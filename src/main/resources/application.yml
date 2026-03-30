@@ -1,0 +1,78 @@
+spring:
+  application:
+    name: moovpark-backend
+
+  datasource:
+    url: jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark;encrypt=true;trustServerCertificate=true;
+    username: sa
+    password: "sapassword"
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+#    kidmoov:
+#      jdbc-url: jdbc:sqlserver://localhost:1433;databaseName=moo90019_kidmoov_2025;encrypt=true;trustServerCertificate=true;
+#      username: sa
+#      password: "sapassword"
+#      driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+#    kidmoov:
+#      hibernate:
+#        ddl-auto: update
+#      show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.SQLServerDialect
+
+  mail:
+    host: pro207.emailserver.vn
+    port: 465
+    username: contact@moovpark.com
+    password: "Tinhyeu75@"
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          ssl:
+            enable: true
+  security:
+    user:
+      name: admin
+      password: 123456
+
+application:
+  security:
+    jwt:
+      # ⚠️  Thay bằng secret >= 64 ký tự trong production (HS512 cần min 64 bytes)
+      secret-key: "MoovPark@SecretKey2025!X9kL2mN8pQ3rS6tV0wY4zA7bC1dE5fG"
+      expiration: 86400000            # 24 giờ (milliseconds)
+      refresh-token:
+        expiration: 604800000         # 7 ngày (milliseconds)
+
+app:
+  jwt:
+    secret: KIDSMOOV@124
+    static-token: 40da3460c037cf6f6edf3ad92d89acd6
+
+onesignal:
+  app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
+  rest-key: "os_v2_app_mcf2bph3bvgmncrht7xns3uxdfxcbuba6cdugjv45n7pklhkijxwoz5cp2tdzojh5ckmg65lypdyefmdc2wolwyah7en67w4mgkqk7y"
+
+  vnpay:
+    tmn-code: 3Z2PFAX4
+    hash-secret: GVYOPPY8VNXS1FGMSA9KAO15ZLOYZ69M
+    base-url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+    payment-return-url: "https://moovpark.com/Payment/PaymentReturnUrl"
+
+  azure-translator:
+    key: FXl15YJS0yhmqj6ksjjF4875EqS7d9j1yNqEH8rlmOdX3sTE4MPtJQQJ99BCACi5YpzXJ3w3AAAbACOGXfre
+    endpoint: https://api.cognitive.microsofttranslator.com
+    region: northeurope
+
+  zoom:
+    client-id: kIQpHnhiRDKlYoZOQWu_qA
+    client-secret: yb4NGqb57y7d29tp7obVU2CNEFymXbJX
+    account-id: pfzUFIFJTN-3Z67UWU3L8Q

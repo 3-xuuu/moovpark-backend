@@ -1,0 +1,429 @@
+
+> Task :compileJava
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:114: error: cannot find symbol
+                authService.resetTeacherPasswordByEmail(request.email());
+                           ^
+  symbol:   method resetTeacherPasswordByEmail(@jakarta.validation.constraints.NotBlank,@jakarta.validation.constraints.Email(message="Valid email is required") String)
+  location: variable authService of type AuthService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:160: error: cannot find symbol
+            authService.changePassword(request.username(), request.currentPassword(), request.newPassword());
+                       ^
+  symbol:   method changePassword(@jakarta.validation.constraints.NotBlank String,@jakarta.validation.constraints.NotBlank String,@jakarta.validation.constraints.NotBlank,@jakarta.validation.constraints.Size(min=8, message="New password must be at least 8 characters") String)
+  location: variable authService of type AuthService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:225: error: cannot find symbol
+        return ResponseEntity.ok(moovPassService.getTodayCheckInHistory(staffId));
+                                                ^
+  symbol:   method getTodayCheckInHistory(Integer)
+  location: variable moovPassService of type MoovPassService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:235: error: cannot find symbol
+        return ResponseEntity.ok(moovPassService.getClassesForStaff(staffId));
+                                                ^
+  symbol:   method getClassesForStaff(Integer)
+  location: variable moovPassService of type MoovPassService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:105: error: cannot find symbol
+                "isRead",      m.isRead(),
+                                ^
+  symbol:   method isRead()
+  location: variable m of type Message
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:247: error: cannot find symbol
+        var schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, partnerId, startOfWeek, endOfWeek);
+                                       ^
+  symbol:   method getSchedulesByTeacherAndWeek(Integer,Integer,LocalDate,LocalDate)
+  location: variable scheduleService of type ScheduleService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:263: error: cannot find symbol
+        var classes = scheduleService.getClassesForTeacher(teacherId, partnerId, startOfWeek, endOfWeek);
+                                     ^
+  symbol:   method getClassesForTeacher(Integer,Integer,LocalDate,LocalDate)
+  location: variable scheduleService of type ScheduleService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:275: error: cannot find symbol
+        var students = scheduleService.getStudentsByClassIds(classIds, partnerId);
+                                      ^
+  symbol:   method getStudentsByClassIds(List<Integer>,Integer)
+  location: variable scheduleService of type ScheduleService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\PartnerService.java:88: error: cannot find symbol
+                .centerId(center.getCenterId())
+                                ^
+  symbol:   method getCenterId()
+  location: variable center of type Partner
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:74: error: cannot find symbol
+                    .markedAt(LocalDateTime.now())
+                    ^
+  symbol:   method markedAt(LocalDateTime)
+  location: class AttendanceBuilder
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:98: error: cannot find symbol
+                .checkInAt(LocalDateTime.now())
+                ^
+  symbol:   method checkInAt(LocalDateTime)
+  location: class CheckInBuilder
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:120: error: cannot find symbol
+                .reason(reason)
+                ^
+  symbol:   method reason(String)
+  location: class LeaveRequestBuilder
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:142: error: cannot find symbol
+        request.setRespondedAt(LocalDateTime.now());
+               ^
+  symbol:   method setRespondedAt(LocalDateTime)
+  location: variable request of type LeaveRequest
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:161: error: cannot find symbol
+        request.setRespondedAt(LocalDateTime.now());
+               ^
+  symbol:   method setRespondedAt(LocalDateTime)
+  location: variable request of type LeaveRequest
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:72: error: cannot find symbol
+                .createdAt(LocalDateTime.now())
+                ^
+  symbol:   method createdAt(LocalDateTime)
+  location: class RegistrationRequestBuilder
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:95: error: cannot find symbol
+        request.setStatus(RegistrationStatus.APPROVED);
+                                            ^
+  symbol:   variable APPROVED
+  location: class RegistrationStatus
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:96: error: cannot find symbol
+        request.setProcessedAt(LocalDateTime.now());
+               ^
+  symbol:   method setProcessedAt(LocalDateTime)
+  location: variable request of type RegistrationRequest
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:111: error: cannot find symbol
+        request.setStatus(RegistrationStatus.REJECTED);
+                                            ^
+  symbol:   variable REJECTED
+  location: class RegistrationStatus
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:112: error: cannot find symbol
+        request.setRejectedReason(reason);
+               ^
+  symbol:   method setRejectedReason(String)
+  location: variable request of type RegistrationRequest
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:113: error: cannot find symbol
+        request.setProcessedAt(LocalDateTime.now());
+               ^
+  symbol:   method setProcessedAt(LocalDateTime)
+  location: variable request of type RegistrationRequest
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:146: error: cannot find symbol
+                .content("Học sinh #%d yêu cầu vào lớp #%d".formatted(studentId, classId))
+                ^
+  symbol:   method content(String)
+  location: class NotificationBuilder
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:56: error: cannot find symbol
+                    .map(sl -> sl.getScannedDate())
+                                 ^
+  symbol:   method getScannedDate()
+  location: variable sl of type CAP#1
+  where CAP#1 is a fresh type-variable:
+    CAP#1 extends Object from capture of ? extends Object
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:61: error: cannot find symbol
+                    .filter(sl -> sl.getStaff() != null)
+                                    ^
+  symbol:   method getStaff()
+  location: variable sl of type CAP#1
+  where CAP#1 is a fresh type-variable:
+    CAP#1 extends Object from capture of ? extends Object
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:62: error: cannot find symbol
+                    .max(java.util.Comparator.comparing(sl -> sl.getScannedAt()))
+                                                                ^
+  symbol:   method getScannedAt()
+  location: variable sl of type CAP#1
+  where CAP#1 is a fresh type-variable:
+    CAP#1 extends Object from capture of ? extends Object
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:63: error: cannot find symbol
+                    .map(sl -> sl.getStaff().getFullName())
+                                 ^
+  symbol:   method getStaff()
+  location: variable sl of type CAP#1
+  where CAP#1 is a fresh type-variable:
+    CAP#1 extends Object from capture of ? extends Object
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:64: error: incompatible types: Object cannot be converted to String
+                    .orElse("N/A");
+                           ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:77: error: bad operand types for binary operator '!='
+                    "passType", k.getDurationDays() != null ? k.getDurationDays() : 0,
+                                                    ^
+  first type:  int
+  second type: <null>
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\NotificationController.java:73: error: cannot find symbol
+                .content(request.message())
+                ^
+  symbol:   method content(@jakarta.validation.constraints.NotBlank(message="Message is required") String)
+  location: class NotificationBuilder
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:72: error: cannot find symbol
+            var result = partnerService.register(new RegisterWithFileRequest(request, cvFile));
+                                       ^
+  symbol:   method register(RegisterWithFileRequest)
+  location: variable partnerService of type PartnerService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:90: error: cannot find symbol
+            var result = partnerService.createPartnerAccount(request);
+                                       ^
+  symbol:   method createPartnerAccount(@jakarta.validation.Valid RegisterRequest)
+  location: variable partnerService of type PartnerService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:66: error: cannot find symbol
+        if (Boolean.TRUE.equals(partner.getIsCenter())) {
+                                       ^
+  symbol:   method getIsCenter()
+  location: variable partner of type Partner
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:67: error: cannot find symbol
+            List<Integer> partnerIds = partnerRepository.findIdsByCenterId(partner.getCenterId());
+                                                                                  ^
+  symbol:   method getCenterId()
+  location: variable partner of type Partner
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:100: error: cannot find symbol
+        long totalKeys = partner.getIsCenter()
+                                ^
+  symbol:   method getIsCenter()
+  location: variable partner of type Partner
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:101: error: cannot find symbol
+                ? moovPassKeyRepository.countByOwner(partner.getCenterId(), true)
+                                                            ^
+  symbol:   method getCenterId()
+  location: variable partner of type Partner
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:121: error: constructor RegisterRequest in record RegisterRequest cannot be applied to given types;
+                RegisterRequest registerRequest = new RegisterRequest(
+                                                  ^
+  required: @jakarta.validation.constraints.NotBlank(message="FullName is required") String,String,@jakarta.validation.constraints.NotBlank,@jakarta.validation.constraints.Email(message="Valid email is required") String,String,@jakarta.validation.constraints.NotBlank,@jakarta.validation.constraints.Size(min=8, message="Password must be at least 8 characters") String,@jakarta.validation.constraints.NotBlank(message="userType must be \'partner\' or \'teacher\'"),@jakarta.validation.constraints.Pattern(regexp="^(partner|teacher)$", message="userType must be \'partner\' or \'teacher\'") String,String,String,String,String,String,String
+  found:    String,String,String,String,String,String,String
+  reason: actual and formal argument lists differ in length
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:133: error: cannot find symbol
+                    var createResult = partnerService.createPartnerAccount(registerRequest);
+                                                     ^
+  symbol:   method createPartnerAccount(RegisterRequest)
+  location: variable partnerService of type PartnerService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\TokenClaimsBuilder.java:71: error: cannot find symbol
+            String role = Boolean.TRUE.equals(partner.getIsCenter()) ? "Center" : "Partner";
+                                                     ^
+  symbol:   method getIsCenter()
+  location: variable partner of type Partner
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\TokenClaimsBuilder.java:75: error: cannot find symbol
+            if (partner.getCenterId() != null) {
+                       ^
+  symbol:   method getCenterId()
+  location: variable partner of type Partner
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\TokenClaimsBuilder.java:76: error: cannot find symbol
+                claims.put("centerId", partner.getCenterId());
+                                              ^
+  symbol:   method getCenterId()
+  location: variable partner of type Partner
+Note: D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\MeetingService.java uses unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+39 errors
+
+> Task :compileJava FAILED
+
+[Incubating] Problems report is available at: file:///D:/src_moovpark/be/moovpark-backend/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileJava'.
+> Compilation failed; see the compiler output below.
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:121: error: constructor RegisterRequest in record RegisterRequest cannot be applied to given types;
+                  RegisterRequest registerRequest = new RegisterRequest(
+                                                    ^
+    required: @jakarta.validation.constraints.NotBlank(message="FullName is required") String,String,@jakarta.validation.constraints.NotBlank,@jakarta.validation.constraints.Email(message="Valid email is required") String,String,@jakarta.validation.constraints.NotBlank,@jakarta.validation.constraints.Size(min=8, message="Password must be at least 8 characters") String,@jakarta.validation.constraints.NotBlank(message="userType must be \'partner\' or \'teacher\'"),@jakarta.validation.constraints.Pattern(regexp="^(partner|teacher)$", message="userType must be \'partner\' or \'teacher\'") String,String,String,String,String,String,String
+    found:    String,String,String,String,String,String,String
+    reason: actual and formal argument lists differ in length
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:64: error: incompatible types: Object cannot be converted to String
+                      .orElse("N/A");
+                             ^
+  Note: D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\MeetingService.java uses unchecked or unsafe operations.
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:95: error: cannot find symbol
+          request.setStatus(RegistrationStatus.APPROVED);
+                                              ^
+    symbol:   variable APPROVED
+    location: class RegistrationStatus
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:111: error: cannot find symbol
+          request.setStatus(RegistrationStatus.REJECTED);
+                                              ^
+    symbol:   variable REJECTED
+    location: class RegistrationStatus
+  Note: Recompile with -Xlint:unchecked for details.
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:77: error: bad operand types for binary operator '!='
+                      "passType", k.getDurationDays() != null ? k.getDurationDays() : 0,
+                                                      ^
+    first type:  int
+    second type: <null>
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:114: error: cannot find symbol
+                  authService.resetTeacherPasswordByEmail(request.email());
+                             ^
+    symbol:   method resetTeacherPasswordByEmail(@jakarta.validation.constraints.NotBlank,@jakarta.validation.constraints.Email(message="Valid email is required") String)
+    location: variable authService of type AuthService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:160: error: cannot find symbol
+              authService.changePassword(request.username(), request.currentPassword(), request.newPassword());
+                         ^
+    symbol:   method changePassword(@jakarta.validation.constraints.NotBlank String,@jakarta.validation.constraints.NotBlank String,@jakarta.validation.constraints.NotBlank,@jakarta.validation.constraints.Size(min=8, message="New password must be at least 8 characters") String)
+    location: variable authService of type AuthService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:225: error: cannot find symbol
+          return ResponseEntity.ok(moovPassService.getTodayCheckInHistory(staffId));
+                                                  ^
+    symbol:   method getTodayCheckInHistory(Integer)
+    location: variable moovPassService of type MoovPassService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:235: error: cannot find symbol
+          return ResponseEntity.ok(moovPassService.getClassesForStaff(staffId));
+                                                  ^
+    symbol:   method getClassesForStaff(Integer)
+    location: variable moovPassService of type MoovPassService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:105: error: cannot find symbol
+                  "isRead",      m.isRead(),
+                                  ^
+    symbol:   method isRead()
+    location: variable m of type Message
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:247: error: cannot find symbol
+          var schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, partnerId, startOfWeek, endOfWeek);
+                                         ^
+    symbol:   method getSchedulesByTeacherAndWeek(Integer,Integer,LocalDate,LocalDate)
+    location: variable scheduleService of type ScheduleService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:263: error: cannot find symbol
+          var classes = scheduleService.getClassesForTeacher(teacherId, partnerId, startOfWeek, endOfWeek);
+                                       ^
+    symbol:   method getClassesForTeacher(Integer,Integer,LocalDate,LocalDate)
+    location: variable scheduleService of type ScheduleService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:275: error: cannot find symbol
+          var students = scheduleService.getStudentsByClassIds(classIds, partnerId);
+                                        ^
+    symbol:   method getStudentsByClassIds(List<Integer>,Integer)
+    location: variable scheduleService of type ScheduleService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\PartnerService.java:88: error: cannot find symbol
+                  .centerId(center.getCenterId())
+                                  ^
+    symbol:   method getCenterId()
+    location: variable center of type Partner
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:74: error: cannot find symbol
+                      .markedAt(LocalDateTime.now())
+                      ^
+    symbol:   method markedAt(LocalDateTime)
+    location: class AttendanceBuilder
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:98: error: cannot find symbol
+                  .checkInAt(LocalDateTime.now())
+                  ^
+    symbol:   method checkInAt(LocalDateTime)
+    location: class CheckInBuilder
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:120: error: cannot find symbol
+                  .reason(reason)
+                  ^
+    symbol:   method reason(String)
+    location: class LeaveRequestBuilder
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:142: error: cannot find symbol
+          request.setRespondedAt(LocalDateTime.now());
+                 ^
+    symbol:   method setRespondedAt(LocalDateTime)
+    location: variable request of type LeaveRequest
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AttendanceService.java:161: error: cannot find symbol
+          request.setRespondedAt(LocalDateTime.now());
+                 ^
+    symbol:   method setRespondedAt(LocalDateTime)
+    location: variable request of type LeaveRequest
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:72: error: cannot find symbol
+                  .createdAt(LocalDateTime.now())
+                  ^
+    symbol:   method createdAt(LocalDateTime)
+    location: class RegistrationRequestBuilder
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:96: error: cannot find symbol
+          request.setProcessedAt(LocalDateTime.now());
+                 ^
+    symbol:   method setProcessedAt(LocalDateTime)
+    location: variable request of type RegistrationRequest
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:112: error: cannot find symbol
+          request.setRejectedReason(reason);
+                 ^
+    symbol:   method setRejectedReason(String)
+    location: variable request of type RegistrationRequest
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:113: error: cannot find symbol
+          request.setProcessedAt(LocalDateTime.now());
+                 ^
+    symbol:   method setProcessedAt(LocalDateTime)
+    location: variable request of type RegistrationRequest
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\RegistrationService.java:146: error: cannot find symbol
+                  .content("Học sinh #%d yêu cầu vào lớp #%d".formatted(studentId, classId))
+                  ^
+    symbol:   method content(String)
+    location: class NotificationBuilder
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:56: error: cannot find symbol
+                      .map(sl -> sl.getScannedDate())
+                                   ^
+    symbol:   method getScannedDate()
+    location: variable sl of type CAP#1
+    where CAP#1 is a fresh type-variable:
+      CAP#1 extends Object from capture of ? extends Object
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:61: error: cannot find symbol
+                      .filter(sl -> sl.getStaff() != null)
+                                      ^
+    symbol:   method getStaff()
+    location: variable sl of type CAP#1
+    where CAP#1 is a fresh type-variable:
+      CAP#1 extends Object from capture of ? extends Object
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:62: error: cannot find symbol
+                      .max(java.util.Comparator.comparing(sl -> sl.getScannedAt()))
+                                                                  ^
+    symbol:   method getScannedAt()
+    location: variable sl of type CAP#1
+    where CAP#1 is a fresh type-variable:
+      CAP#1 extends Object from capture of ? extends Object
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:63: error: cannot find symbol
+                      .map(sl -> sl.getStaff().getFullName())
+                                   ^
+    symbol:   method getStaff()
+    location: variable sl of type CAP#1
+    where CAP#1 is a fresh type-variable:
+      CAP#1 extends Object from capture of ? extends Object
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\NotificationController.java:73: error: cannot find symbol
+                  .content(request.message())
+                  ^
+    symbol:   method content(@jakarta.validation.constraints.NotBlank(message="Message is required") String)
+    location: class NotificationBuilder
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:72: error: cannot find symbol
+              var result = partnerService.register(new RegisterWithFileRequest(request, cvFile));
+                                         ^
+    symbol:   method register(RegisterWithFileRequest)
+    location: variable partnerService of type PartnerService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:90: error: cannot find symbol
+              var result = partnerService.createPartnerAccount(request);
+                                         ^
+    symbol:   method createPartnerAccount(@jakarta.validation.Valid RegisterRequest)
+    location: variable partnerService of type PartnerService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:66: error: cannot find symbol
+          if (Boolean.TRUE.equals(partner.getIsCenter())) {
+                                         ^
+    symbol:   method getIsCenter()
+    location: variable partner of type Partner
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:67: error: cannot find symbol
+              List<Integer> partnerIds = partnerRepository.findIdsByCenterId(partner.getCenterId());
+                                                                                    ^
+    symbol:   method getCenterId()
+    location: variable partner of type Partner
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:100: error: cannot find symbol
+          long totalKeys = partner.getIsCenter()
+                                  ^
+    symbol:   method getIsCenter()
+    location: variable partner of type Partner
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:101: error: cannot find symbol
+                  ? moovPassKeyRepository.countByOwner(partner.getCenterId(), true)
+                                                              ^
+    symbol:   method getCenterId()
+    location: variable partner of type Partner
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:133: error: cannot find symbol
+                      var createResult = partnerService.createPartnerAccount(registerRequest);
+                                                       ^
+    symbol:   method createPartnerAccount(RegisterRequest)
+    location: variable partnerService of type PartnerService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\TokenClaimsBuilder.java:71: error: cannot find symbol
+              String role = Boolean.TRUE.equals(partner.getIsCenter()) ? "Center" : "Partner";
+                                                       ^
+    symbol:   method getIsCenter()
+    location: variable partner of type Partner
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\TokenClaimsBuilder.java:75: error: cannot find symbol
+              if (partner.getCenterId() != null) {
+                         ^
+    symbol:   method getCenterId()
+    location: variable partner of type Partner
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\TokenClaimsBuilder.java:76: error: cannot find symbol
+                  claims.put("centerId", partner.getCenterId());
+                                                ^
+    symbol:   method getCenterId()
+    location: variable partner of type Partner
+  39 errors
+
+* Try:
+> Check your code and dependencies to fix the compilation error(s)
+> Run with --scan to get full insights.
+
+BUILD FAILED in 6s
+1 actionable task: 1 executed

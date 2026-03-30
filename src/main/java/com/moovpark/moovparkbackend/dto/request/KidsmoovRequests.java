@@ -1,0 +1,96 @@
+package com.moovpark.moovparkbackend.dto.request;
+
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.DayOfWeek;
+import java.util.List;
+
+/**
+ * DTOs cho Kidsmoov operations (Teacher, Schedule, Attendance, etc.)
+ */
+public class KidsmoovRequests {
+
+    // ── Teacher apply vào Partner ──
+    public record TeacherApplyRequest(
+            @NotNull @Min(1) Integer teacherId,
+            @NotNull @Min(1) Integer partnerId
+    ) {}
+
+    // ── Teacher accept/reject invitation ──
+    public record TeacherInvitationRequest(
+            @NotNull Integer id,
+            @NotNull @Min(1) Integer teacherId,
+            @NotNull @Min(1) Integer partnerId
+    ) {}
+
+    // ── Tạo lịch học cho 1 buổi ──
+    public record CreateScheduleRequest(
+            @NotNull Integer teacherId,
+            @NotNull Integer classId,
+            @NotNull Integer partnerId,
+            @NotNull LocalDate date,
+            @NotNull LocalTime startTime,
+            @NotNull LocalTime endTime,
+            List<Integer> lessonIds
+    ) {}
+
+    // ── Tạo lịch lặp theo tuần ──
+    public record CreateWeeklyScheduleRequest(
+            @NotNull Integer teacherId,
+            @NotNull Integer partnerId,
+            @NotNull LocalDate fromDate,
+            @NotNull LocalDate toDate,
+            @NotNull List<WeeklyItem> items
+    ) {
+        public record WeeklyItem(
+                @NotNull Integer classId,
+                @NotNull DayOfWeek dayOfWeek,
+                @NotNull LocalTime startTime,
+                @NotNull LocalTime endTime,
+                List<Integer> lessonIds
+        ) {}
+    }
+
+    // ── Notification gửi OneSignal ──
+    public record SendNotificationRequest(
+            @NotBlank(message = "Title is required") String title,
+            @NotBlank(message = "Message is required") String message,
+            String url,
+            String type    // "teacher" | "parent"
+    ) {}
+
+    // ── Wallet transfer ──
+    public record WalletTransferRequest(
+            @NotNull Integer recipientPartnerId,
+            @NotNull @Positive BigDecimal amount,
+            String description
+    ) {}
+
+    // ── Điểm danh 1 học sinh ──
+    public record AttendanceRequest(
+            @NotNull Integer scheduleId,
+            @NotNull Integer studentId,
+            @NotNull String status,   // "PRESENT" | "ABSENT" | "EXCUSED"
+            String note
+    ) {}
+
+    // ── Đơn nghỉ phép ──
+    public record LeaveRequestSubmit(
+            @NotNull Integer scheduleId,
+            @NotNull Integer studentId,
+            @NotNull Integer parentId,
+            @NotBlank String reason
+    ) {}
+
+    // ── Đăng ký lớp học ──
+    public record ClassRegistrationRequest(
+            @NotNull Integer studentId,
+            @NotNull Integer classId,
+            @NotNull Integer parentId
+    ) {}
+}
