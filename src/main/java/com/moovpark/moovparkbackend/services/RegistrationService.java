@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.services.*;
+import com.moovpark.moovparkbackend.dto.*;
+
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -16,5 +19,6 @@ public interface RegistrationService {
     RegistrationRequest reject(Integer requestId, Integer partnerId, String reason);
     List<RegistrationRequest> getByPartner(Integer partnerId);
     List<RegistrationRequest> getByStudent(Integer studentId);
+    List<Attendance> getSessionsByStudentId(Integer studentId);
 
 }

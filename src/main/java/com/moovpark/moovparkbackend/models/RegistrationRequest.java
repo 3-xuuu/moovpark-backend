@@ -48,6 +48,20 @@ public class RegistrationRequest {
     @Column(columnDefinition = "TEXT")
     private String note;
 
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
+
+    @Column(name = "processed_at")
+    private LocalDateTime processedAt;
+
+    @Column(name = "rejected_reason")
+    private String rejectedReason;
+
+    @PrePersist
+    protected void onCreate() {
+        createdAt = LocalDateTime.now();
+    }
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -57,6 +71,10 @@ public class RegistrationRequest {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "class_id", insertable = false, updatable = false)
     private ClassEntity classEntity;
+
+    public ClassEntity getClazz() {
+        return classEntity;
+    }
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id", insertable = false, updatable = false)

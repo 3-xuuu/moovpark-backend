@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.services.*;
+import com.moovpark.moovparkbackend.dto.*;
+
 import com.moovpark.moovparkbackend.services.RegistrationService;
 
 import com.moovpark.moovparkbackend.models.*;
@@ -36,6 +39,7 @@ public class RegistrationServiceImpl implements RegistrationService {
     private final ClassRepository classRepository;
     private final WalletService walletService;
     private final NotificationRepository notificationRepository;
+    private final AttendanceRepository attendanceRepository;
 
     /**
      * Parent đăng ký lớp học cho học sinh — KidsmoovController.RegisterClass().
@@ -126,8 +130,14 @@ public class RegistrationServiceImpl implements RegistrationService {
     /**
      * Lấy lịch sử đăng ký của Student.
      */
+    @Override
     public List<RegistrationRequest> getByStudent(Integer studentId) {
         return registrationRepository.findByStudentId(studentId);
+    }
+
+    @Override
+    public List<Attendance> getSessionsByStudentId(Integer studentId) {
+        return attendanceRepository.findByStudentId(studentId);
     }
 
     // ──────────────────── Private helpers ────────────────────

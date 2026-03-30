@@ -71,8 +71,15 @@ public class Partner {
     private String planName = "";
 
     @Column(name = "is_center")
-    @Builder.Default
-    private boolean isCenter = false;
+    private Boolean isCenter;
+
+    public Boolean getIsCenter() {
+        return isCenter;
+    }
+
+    public Integer getCenterId() {
+        return center != null ? center.getId() : null;
+    }
 
     // --- Relationships ---
 

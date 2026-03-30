@@ -28,4 +28,12 @@ public class StudentClass {
     @MapsId("classId")
     @JoinColumn(name = "class_id")
     private ClassEntity classEntity;
+
+    public ClassEntity getClazz() {
+        return classEntity;
+    }
+
+    public Integer getClassId() {
+        return id != null ? id.getClassId() : null;
+    }
 }

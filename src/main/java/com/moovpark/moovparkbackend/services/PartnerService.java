@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.services.*;
+import com.moovpark.moovparkbackend.dto.*;
+
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -19,5 +22,9 @@ public interface PartnerService {
     List<Partner> findActiveNonTrialPartners();
     Partner findByUserId(String userId);
     Wallet getOrCreateWallet(Integer partnerId);
+
+    record RegistrationResult(String userId, Integer partnerId) {}
+    RegistrationResult register(com.moovpark.moovparkbackend.dto.request.PartnerRequests.RegisterWithFileRequest request);
+    RegistrationResult createPartnerAccount(com.moovpark.moovparkbackend.dto.request.PartnerRequests.RegisterRequest request);
 
 }

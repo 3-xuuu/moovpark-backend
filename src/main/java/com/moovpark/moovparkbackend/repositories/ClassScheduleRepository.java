@@ -59,6 +59,8 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
     // LINQ: ClassSchedules.Where(s => s.ClassId == classId)
     List<ClassSchedule> findByClassId(Integer classId);
 
+    List<ClassSchedule> findByTeacherIdAndDateBetween(Integer teacherId, LocalDate fromDate, LocalDate toDate);
+
     // LINQ: ClassSchedules.Where(s => s.PartnerId == partnerId && s.Date >= from && s.Date <= to)
     @Query("""
             SELECT s FROM ClassSchedule s

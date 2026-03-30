@@ -1,0 +1,31 @@
+
+> Task :compileJava
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\ScheduleService.java:25: error: cannot find symbol
+    List<ClassSchedule> createWeeklySchedule(CreateWeeklyRequest request);
+                                             ^
+  symbol:   class CreateWeeklyRequest
+  location: interface ScheduleService
+1 error
+
+> Task :compileJava FAILED
+
+[Incubating] Problems report is available at: file:///D:/src_moovpark/be/moovpark-backend/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileJava'.
+> Compilation failed; see the compiler output below.
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\ScheduleService.java:25: error: cannot find symbol
+      List<ClassSchedule> createWeeklySchedule(CreateWeeklyRequest request);
+                                               ^
+    symbol:   class CreateWeeklyRequest
+    location: interface ScheduleService
+  1 error
+
+* Try:
+> Check your code and dependencies to fix the compilation error(s)
+> Run with --scan to get full insights.
+
+BUILD FAILED in 5s
+1 actionable task: 1 executed

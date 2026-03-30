@@ -1,0 +1,757 @@
+
+> Task :compileJava
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\OpenApiConfig.java:3: error: package io.swagger.v3.oas.models does not exist
+import io.swagger.v3.oas.models.OpenAPI;
+                               ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\OpenApiConfig.java:4: error: package io.swagger.v3.oas.models.info does not exist
+import io.swagger.v3.oas.models.info.Info;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\OpenApiConfig.java:5: error: package io.swagger.v3.oas.models.info does not exist
+import io.swagger.v3.oas.models.info.License;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\OpenApiConfig.java:13: error: cannot find symbol
+    public OpenAPI moovparkOpenAPI() {
+           ^
+  symbol:   class OpenAPI
+  location: class OpenApiConfig
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:3: error: package com.fasterxml.jackson.databind does not exist
+import com.fasterxml.jackson.databind.ObjectMapper;
+                                     ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:4: error: package io.jsonwebtoken does not exist
+import io.jsonwebtoken.ExpiredJwtException;
+                      ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:5: error: package io.jsonwebtoken does not exist
+import io.jsonwebtoken.MalformedJwtException;
+                      ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:6: error: package io.jsonwebtoken.security does not exist
+import io.jsonwebtoken.security.SignatureException;
+                               ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthEntryPoint.java:3: error: package com.fasterxml.jackson.databind does not exist
+import com.fasterxml.jackson.databind.ObjectMapper;
+                                     ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAccessDeniedHandler.java:3: error: package com.fasterxml.jackson.databind does not exist
+import com.fasterxml.jackson.databind.ObjectMapper;
+                                     ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAccessDeniedHandler.java:21: error: cannot find symbol
+    private final ObjectMapper objectMapper;
+                  ^
+  symbol:   class ObjectMapper
+  location: class JwtAccessDeniedHandler
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAccessDeniedHandler.java:23: error: cannot find symbol
+    public JwtAccessDeniedHandler(ObjectMapper objectMapper) {
+                                  ^
+  symbol:   class ObjectMapper
+  location: class JwtAccessDeniedHandler
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthEntryPoint.java:29: error: cannot find symbol
+    private final ObjectMapper objectMapper;
+                  ^
+  symbol:   class ObjectMapper
+  location: class JwtAuthEntryPoint
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthEntryPoint.java:26: error: cannot find symbol
+@RequiredArgsConstructor
+^
+  symbol:   class ObjectMapper
+  location: class JwtAuthEntryPoint
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:4: error: package io.jsonwebtoken does not exist
+import io.jsonwebtoken.Claims;
+                      ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:5: error: package io.jsonwebtoken does not exist
+import io.jsonwebtoken.ExpiredJwtException;
+                      ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:6: error: package io.jsonwebtoken does not exist
+import io.jsonwebtoken.Jwts;
+                      ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:7: error: package io.jsonwebtoken does not exist
+import io.jsonwebtoken.MalformedJwtException;
+                      ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:8: error: package io.jsonwebtoken.security does not exist
+import io.jsonwebtoken.security.Keys;
+                               ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:9: error: package io.jsonwebtoken.security does not exist
+import io.jsonwebtoken.security.SignatureException;
+                               ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:51: error: cannot find symbol
+    private final ObjectMapper objectMapper;
+                  ^
+  symbol:   class ObjectMapper
+  location: class JwtAuthenticationFilter
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:45: error: cannot find symbol
+@RequiredArgsConstructor
+^
+  symbol:   class ObjectMapper
+  location: class JwtAuthenticationFilter
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:129: error: cannot find symbol
+    public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
+                                                     ^
+  symbol:   class Claims
+  location: class JwtService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:150: error: cannot find symbol
+    private Claims extractAllClaims(String token) {
+            ^
+  symbol:   class Claims
+  location: class JwtService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:3: error: package io.swagger.v3.oas.models does not exist
+import io.swagger.v3.oas.models.OpenAPI;
+                               ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:4: error: package io.swagger.v3.oas.models.info does not exist
+import io.swagger.v3.oas.models.info.Contact;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:5: error: package io.swagger.v3.oas.models.info does not exist
+import io.swagger.v3.oas.models.info.Info;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:6: error: package io.swagger.v3.oas.models.info does not exist
+import io.swagger.v3.oas.models.info.License;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:7: error: package io.swagger.v3.oas.models.security does not exist
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+                                        ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:8: error: package io.swagger.v3.oas.models.security does not exist
+import io.swagger.v3.oas.models.security.SecurityScheme;
+                                        ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:9: error: package io.swagger.v3.oas.models does not exist
+import io.swagger.v3.oas.models.Components;
+                               ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:25: error: cannot find symbol
+    public OpenAPI moovParkOpenAPI() {
+           ^
+  symbol:   class OpenAPI
+  location: class SwaggerConfig
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:4: error: package org.springframework.messaging.simp.config does not exist
+import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+                                                ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:5: error: package org.springframework.web.socket.config.annotation does not exist
+import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
+                                                       ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:6: error: package org.springframework.web.socket.config.annotation does not exist
+import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+                                                       ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:7: error: package org.springframework.web.socket.config.annotation does not exist
+import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+                                                       ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:14: error: cannot find symbol
+public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
+                                        ^
+  symbol: class WebSocketMessageBrokerConfigurer
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:13: error: cannot find symbol
+@EnableWebSocketMessageBroker
+ ^
+  symbol: class EnableWebSocketMessageBroker
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:17: error: cannot find symbol
+    public void configureMessageBroker(MessageBrokerRegistry config) {
+                                       ^
+  symbol:   class MessageBrokerRegistry
+  location: class WebSocketConfig
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:25: error: cannot find symbol
+    public void registerStompEndpoints(StompEndpointRegistry registry) {
+                                       ^
+  symbol:   class StompEndpointRegistry
+  location: class WebSocketConfig
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AcademicController.java:7: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AcademicController.java:8: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AcademicController.java:26: error: cannot find symbol
+@Tag(name = "Academic", description = "Academic Program and Course Management APIs")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:6: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:7: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:40: error: cannot find symbol
+@Tag(name = "Authentication", description = "Login, logout, password management")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\MoovPassService.java:16: error: cannot find symbol
+    CheckInResult checkIn(String keyCode, Integer staffId, Integer classId);
+    ^
+  symbol:   class CheckInResult
+  location: interface MoovPassService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AuthService.java:14: error: cannot find symbol
+    LoginResult loginForApp(String username, String rawPassword, String clientType);
+    ^
+  symbol:   class LoginResult
+  location: interface AuthService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AuthService.java:16: error: cannot find symbol
+    LoginResult loginForWeb(String username, String rawPassword);
+    ^
+  symbol:   class LoginResult
+  location: interface AuthService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:7: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:8: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:18: error: package org.springframework.messaging.handler.annotation does not exist
+import org.springframework.messaging.handler.annotation.MessageMapping;
+                                                       ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:19: error: package org.springframework.messaging.handler.annotation does not exist
+import org.springframework.messaging.handler.annotation.Payload;
+                                                       ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:20: error: package org.springframework.messaging.simp does not exist
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:32: error: cannot find symbol
+@Tag(name = "Chat", description = "Messaging history and chat rooms between Teacher and Parent")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:38: error: cannot find symbol
+    private final SimpMessagingTemplate messagingTemplate;
+                  ^
+  symbol:   class SimpMessagingTemplate
+  location: class ChatController
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:30: error: cannot find symbol
+@RequiredArgsConstructor
+^
+  symbol:   class SimpMessagingTemplate
+  location: class ChatController
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:6: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:7: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:42: error: cannot find symbol
+@Tag(name = "Kidsmoov", description = "Teacher & Parent mobile app endpoints")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\models\ClassSchedule.java:6: error: cannot find symbol
+import org.hibernate.annotations.Index;
+                                ^
+  symbol:   class Index
+  location: package org.hibernate.annotations
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\ScheduleService.java:22: error: cannot find symbol
+    List<ClassSchedule> createWeeklySchedule(CreateWeeklyRequest request);
+                                             ^
+  symbol:   class CreateWeeklyRequest
+  location: interface ScheduleService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:8: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:9: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:34: error: cannot find symbol
+@Tag(name = "MoovPass", description = "MoovPass key management")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\NotificationController.java:6: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\NotificationController.java:7: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\NotificationController.java:38: error: cannot find symbol
+@Tag(name = "Notifications", description = "Push notification management")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:6: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:7: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:45: error: cannot find symbol
+@Tag(name = "Partners", description = "Partner and Center management")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:21: error: cannot find symbol
+    DashboardData getDashboardData(Integer partnerId,
+    ^
+  symbol:   class DashboardData
+  location: interface DashboardService
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ScheduleController.java:5: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ScheduleController.java:6: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ScheduleController.java:36: error: cannot find symbol
+@Tag(name = "Schedules", description = "Class schedule management")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\TranslationController.java:4: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\TranslationController.java:5: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\TranslationController.java:16: error: cannot find symbol
+@Tag(name = "Translation", description = "Azure Text Translation APIs")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:10: error: package io.swagger.v3.oas.annotations does not exist
+import io.swagger.v3.oas.annotations.Operation;
+                                    ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:11: error: package io.swagger.v3.oas.annotations.tags does not exist
+import io.swagger.v3.oas.annotations.tags.Tag;
+                                         ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:31: error: cannot find symbol
+@Tag(name = "VnPay", description = "VNPAY integration for invoice payments")
+ ^
+  symbol: class Tag
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:3: error: package com.fasterxml.jackson.core does not exist
+import com.fasterxml.jackson.core.JsonProcessingException;
+                                 ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:4: error: package com.fasterxml.jackson.core.type does not exist
+import com.fasterxml.jackson.core.type.TypeReference;
+                                      ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:5: error: package com.fasterxml.jackson.databind does not exist
+import com.fasterxml.jackson.databind.ObjectMapper;
+                                     ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:35: error: cannot find symbol
+    private final ObjectMapper objectMapper;
+                  ^
+  symbol:   class ObjectMapper
+  location: class AcademicServiceImpl
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:28: error: cannot find symbol
+@RequiredArgsConstructor
+^
+  symbol:   class ObjectMapper
+  location: class AcademicServiceImpl
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AuthServiceImpl.java:41: error: cannot find symbol
+    private final EmailService emailService;
+                  ^
+  symbol:   class EmailService
+  location: class AuthServiceImpl
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AuthServiceImpl.java:42: error: cannot find symbol
+    private final PasswordGeneratorService passwordGenerator;
+                  ^
+  symbol:   class PasswordGeneratorService
+  location: class AuthServiceImpl
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AuthServiceImpl.java:30: error: cannot find symbol
+@RequiredArgsConstructor
+^
+  symbol:   class EmailService
+  location: class AuthServiceImpl
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\PartnerServiceImpl.java:35: error: cannot find symbol
+    private final EmailService emailService;
+                  ^
+  symbol:   class EmailService
+  location: class PartnerServiceImpl
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\PartnerServiceImpl.java:36: error: cannot find symbol
+    private final PasswordGeneratorService passwordGenerator;
+                  ^
+  symbol:   class PasswordGeneratorService
+  location: class PartnerServiceImpl
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\PartnerServiceImpl.java:27: error: cannot find symbol
+@RequiredArgsConstructor
+^
+  symbol:   class EmailService
+  location: class PartnerServiceImpl
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:5: error: package com.google.zxing does not exist
+import com.google.zxing.BarcodeFormat;
+                       ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:6: error: package com.google.zxing does not exist
+import com.google.zxing.EncodeHintType;
+                       ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:7: error: package com.google.zxing does not exist
+import com.google.zxing.WriterException;
+                       ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:8: error: package com.google.zxing.client.j2se does not exist
+import com.google.zxing.client.j2se.MatrixToImageWriter;
+                                   ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:9: error: package com.google.zxing.common does not exist
+import com.google.zxing.common.BitMatrix;
+                              ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:10: error: package com.google.zxing.qrcode does not exist
+import com.google.zxing.qrcode.QRCodeWriter;
+                              ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:11: error: package com.google.zxing.qrcode.decoder does not exist
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+                                      ^
+D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\QRCodeService.java:3: error: package com.google.zxing does not exist
+import com.google.zxing.BarcodeFormat;
+                       ^
+100 errors
+
+> Task :compileJava FAILED
+
+[Incubating] Problems report is available at: file:///D:/src_moovpark/be/moovpark-backend/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileJava'.
+> Compilation failed; see the compiler output below.
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\OpenApiConfig.java:13: error: cannot find symbol
+      public OpenAPI moovparkOpenAPI() {
+             ^
+    symbol:   class OpenAPI
+    location: class OpenApiConfig
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAccessDeniedHandler.java:21: error: cannot find symbol
+      private final ObjectMapper objectMapper;
+                    ^
+    symbol:   class ObjectMapper
+    location: class JwtAccessDeniedHandler
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAccessDeniedHandler.java:23: error: cannot find symbol
+      public JwtAccessDeniedHandler(ObjectMapper objectMapper) {
+                                    ^
+    symbol:   class ObjectMapper
+    location: class JwtAccessDeniedHandler
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthEntryPoint.java:29: error: cannot find symbol
+      private final ObjectMapper objectMapper;
+                    ^
+    symbol:   class ObjectMapper
+    location: class JwtAuthEntryPoint
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthEntryPoint.java:26: error: cannot find symbol
+  @RequiredArgsConstructor
+  ^
+    symbol:   class ObjectMapper
+    location: class JwtAuthEntryPoint
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:51: error: cannot find symbol
+      private final ObjectMapper objectMapper;
+                    ^
+    symbol:   class ObjectMapper
+    location: class JwtAuthenticationFilter
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:45: error: cannot find symbol
+  @RequiredArgsConstructor
+  ^
+    symbol:   class ObjectMapper
+    location: class JwtAuthenticationFilter
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:129: error: cannot find symbol
+      public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
+                                                       ^
+    symbol:   class Claims
+    location: class JwtService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:150: error: cannot find symbol
+      private Claims extractAllClaims(String token) {
+              ^
+    symbol:   class Claims
+    location: class JwtService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:25: error: cannot find symbol
+      public OpenAPI moovParkOpenAPI() {
+             ^
+    symbol:   class OpenAPI
+    location: class SwaggerConfig
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:17: error: cannot find symbol
+      public void configureMessageBroker(MessageBrokerRegistry config) {
+                                         ^
+    symbol:   class MessageBrokerRegistry
+    location: class WebSocketConfig
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:25: error: cannot find symbol
+      public void registerStompEndpoints(StompEndpointRegistry registry) {
+                                         ^
+    symbol:   class StompEndpointRegistry
+    location: class WebSocketConfig
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\MoovPassService.java:16: error: cannot find symbol
+      CheckInResult checkIn(String keyCode, Integer staffId, Integer classId);
+      ^
+    symbol:   class CheckInResult
+    location: interface MoovPassService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AuthService.java:14: error: cannot find symbol
+      LoginResult loginForApp(String username, String rawPassword, String clientType);
+      ^
+    symbol:   class LoginResult
+    location: interface AuthService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\AuthService.java:16: error: cannot find symbol
+      LoginResult loginForWeb(String username, String rawPassword);
+      ^
+    symbol:   class LoginResult
+    location: interface AuthService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:38: error: cannot find symbol
+      private final SimpMessagingTemplate messagingTemplate;
+                    ^
+    symbol:   class SimpMessagingTemplate
+    location: class ChatController
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:30: error: cannot find symbol
+  @RequiredArgsConstructor
+  ^
+    symbol:   class SimpMessagingTemplate
+    location: class ChatController
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\models\ClassSchedule.java:6: error: cannot find symbol
+  import org.hibernate.annotations.Index;
+                                  ^
+    symbol:   class Index
+    location: package org.hibernate.annotations
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\ScheduleService.java:22: error: cannot find symbol
+      List<ClassSchedule> createWeeklySchedule(CreateWeeklyRequest request);
+                                               ^
+    symbol:   class CreateWeeklyRequest
+    location: interface ScheduleService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\DashboardService.java:21: error: cannot find symbol
+      DashboardData getDashboardData(Integer partnerId,
+      ^
+    symbol:   class DashboardData
+    location: interface DashboardService
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:35: error: cannot find symbol
+      private final ObjectMapper objectMapper;
+                    ^
+    symbol:   class ObjectMapper
+    location: class AcademicServiceImpl
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:28: error: cannot find symbol
+  @RequiredArgsConstructor
+  ^
+    symbol:   class ObjectMapper
+    location: class AcademicServiceImpl
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AuthServiceImpl.java:41: error: cannot find symbol
+      private final EmailService emailService;
+                    ^
+    symbol:   class EmailService
+    location: class AuthServiceImpl
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AuthServiceImpl.java:42: error: cannot find symbol
+      private final PasswordGeneratorService passwordGenerator;
+                    ^
+    symbol:   class PasswordGeneratorService
+    location: class AuthServiceImpl
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AuthServiceImpl.java:30: error: cannot find symbol
+  @RequiredArgsConstructor
+  ^
+    symbol:   class EmailService
+    location: class AuthServiceImpl
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\PartnerServiceImpl.java:35: error: cannot find symbol
+      private final EmailService emailService;
+                    ^
+    symbol:   class EmailService
+    location: class PartnerServiceImpl
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\PartnerServiceImpl.java:36: error: cannot find symbol
+      private final PasswordGeneratorService passwordGenerator;
+                    ^
+    symbol:   class PasswordGeneratorService
+    location: class PartnerServiceImpl
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\PartnerServiceImpl.java:27: error: cannot find symbol
+  @RequiredArgsConstructor
+  ^
+    symbol:   class EmailService
+    location: class PartnerServiceImpl
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:14: error: cannot find symbol
+  public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
+                                          ^
+    symbol: class WebSocketMessageBrokerConfigurer
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:13: error: cannot find symbol
+  @EnableWebSocketMessageBroker
+   ^
+    symbol: class EnableWebSocketMessageBroker
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AcademicController.java:26: error: cannot find symbol
+  @Tag(name = "Academic", description = "Academic Program and Course Management APIs")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:40: error: cannot find symbol
+  @Tag(name = "Authentication", description = "Login, logout, password management")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:32: error: cannot find symbol
+  @Tag(name = "Chat", description = "Messaging history and chat rooms between Teacher and Parent")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:42: error: cannot find symbol
+  @Tag(name = "Kidsmoov", description = "Teacher & Parent mobile app endpoints")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:34: error: cannot find symbol
+  @Tag(name = "MoovPass", description = "MoovPass key management")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\NotificationController.java:38: error: cannot find symbol
+  @Tag(name = "Notifications", description = "Push notification management")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:45: error: cannot find symbol
+  @Tag(name = "Partners", description = "Partner and Center management")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ScheduleController.java:36: error: cannot find symbol
+  @Tag(name = "Schedules", description = "Class schedule management")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\TranslationController.java:16: error: cannot find symbol
+  @Tag(name = "Translation", description = "Azure Text Translation APIs")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:31: error: cannot find symbol
+  @Tag(name = "VnPay", description = "VNPAY integration for invoice payments")
+   ^
+    symbol: class Tag
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\OpenApiConfig.java:3: error: package io.swagger.v3.oas.models does not exist
+  import io.swagger.v3.oas.models.OpenAPI;
+                                 ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\OpenApiConfig.java:4: error: package io.swagger.v3.oas.models.info does not exist
+  import io.swagger.v3.oas.models.info.Info;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\OpenApiConfig.java:5: error: package io.swagger.v3.oas.models.info does not exist
+  import io.swagger.v3.oas.models.info.License;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:3: error: package com.fasterxml.jackson.databind does not exist
+  import com.fasterxml.jackson.databind.ObjectMapper;
+                                       ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:4: error: package io.jsonwebtoken does not exist
+  import io.jsonwebtoken.ExpiredJwtException;
+                        ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:5: error: package io.jsonwebtoken does not exist
+  import io.jsonwebtoken.MalformedJwtException;
+                        ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthenticationFilter.java:6: error: package io.jsonwebtoken.security does not exist
+  import io.jsonwebtoken.security.SignatureException;
+                                 ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAuthEntryPoint.java:3: error: package com.fasterxml.jackson.databind does not exist
+  import com.fasterxml.jackson.databind.ObjectMapper;
+                                       ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtAccessDeniedHandler.java:3: error: package com.fasterxml.jackson.databind does not exist
+  import com.fasterxml.jackson.databind.ObjectMapper;
+                                       ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:4: error: package io.jsonwebtoken does not exist
+  import io.jsonwebtoken.Claims;
+                        ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:5: error: package io.jsonwebtoken does not exist
+  import io.jsonwebtoken.ExpiredJwtException;
+                        ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:6: error: package io.jsonwebtoken does not exist
+  import io.jsonwebtoken.Jwts;
+                        ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:7: error: package io.jsonwebtoken does not exist
+  import io.jsonwebtoken.MalformedJwtException;
+                        ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:8: error: package io.jsonwebtoken.security does not exist
+  import io.jsonwebtoken.security.Keys;
+                                 ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\security\JwtService.java:9: error: package io.jsonwebtoken.security does not exist
+  import io.jsonwebtoken.security.SignatureException;
+                                 ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:3: error: package io.swagger.v3.oas.models does not exist
+  import io.swagger.v3.oas.models.OpenAPI;
+                                 ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:4: error: package io.swagger.v3.oas.models.info does not exist
+  import io.swagger.v3.oas.models.info.Contact;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:5: error: package io.swagger.v3.oas.models.info does not exist
+  import io.swagger.v3.oas.models.info.Info;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:6: error: package io.swagger.v3.oas.models.info does not exist
+  import io.swagger.v3.oas.models.info.License;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:7: error: package io.swagger.v3.oas.models.security does not exist
+  import io.swagger.v3.oas.models.security.SecurityRequirement;
+                                          ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:8: error: package io.swagger.v3.oas.models.security does not exist
+  import io.swagger.v3.oas.models.security.SecurityScheme;
+                                          ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\SwaggerConfig.java:9: error: package io.swagger.v3.oas.models does not exist
+  import io.swagger.v3.oas.models.Components;
+                                 ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:4: error: package org.springframework.messaging.simp.config does not exist
+  import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+                                                  ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:5: error: package org.springframework.web.socket.config.annotation does not exist
+  import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
+                                                         ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:6: error: package org.springframework.web.socket.config.annotation does not exist
+  import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+                                                         ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\config\WebSocketConfig.java:7: error: package org.springframework.web.socket.config.annotation does not exist
+  import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+                                                         ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AcademicController.java:7: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AcademicController.java:8: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:6: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\AuthController.java:7: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:7: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:8: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:18: error: package org.springframework.messaging.handler.annotation does not exist
+  import org.springframework.messaging.handler.annotation.MessageMapping;
+                                                         ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:19: error: package org.springframework.messaging.handler.annotation does not exist
+  import org.springframework.messaging.handler.annotation.Payload;
+                                                         ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ChatController.java:20: error: package org.springframework.messaging.simp does not exist
+  import org.springframework.messaging.simp.SimpMessagingTemplate;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:6: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\KidsmoovController.java:7: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:8: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\MoovPassController.java:9: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\NotificationController.java:6: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\NotificationController.java:7: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:6: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\PartnerController.java:7: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ScheduleController.java:5: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\ScheduleController.java:6: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\TranslationController.java:4: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\TranslationController.java:5: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:10: error: package io.swagger.v3.oas.annotations does not exist
+  import io.swagger.v3.oas.annotations.Operation;
+                                      ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\controllers\VnPayController.java:11: error: package io.swagger.v3.oas.annotations.tags does not exist
+  import io.swagger.v3.oas.annotations.tags.Tag;
+                                           ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:3: error: package com.fasterxml.jackson.core does not exist
+  import com.fasterxml.jackson.core.JsonProcessingException;
+                                   ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:4: error: package com.fasterxml.jackson.core.type does not exist
+  import com.fasterxml.jackson.core.type.TypeReference;
+                                        ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\AcademicServiceImpl.java:5: error: package com.fasterxml.jackson.databind does not exist
+  import com.fasterxml.jackson.databind.ObjectMapper;
+                                       ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:5: error: package com.google.zxing does not exist
+  import com.google.zxing.BarcodeFormat;
+                         ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:6: error: package com.google.zxing does not exist
+  import com.google.zxing.EncodeHintType;
+                         ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:7: error: package com.google.zxing does not exist
+  import com.google.zxing.WriterException;
+                         ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:8: error: package com.google.zxing.client.j2se does not exist
+  import com.google.zxing.client.j2se.MatrixToImageWriter;
+                                     ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:9: error: package com.google.zxing.common does not exist
+  import com.google.zxing.common.BitMatrix;
+                                ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:10: error: package com.google.zxing.qrcode does not exist
+  import com.google.zxing.qrcode.QRCodeWriter;
+                                ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\impl\QRCodeServiceImpl.java:11: error: package com.google.zxing.qrcode.decoder does not exist
+  import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
+                                        ^
+  D:\src_moovpark\be\moovpark-backend\src\main\java\com\moovpark\moovparkbackend\services\QRCodeService.java:3: error: package com.google.zxing does not exist
+  import com.google.zxing.BarcodeFormat;
+                         ^
+  100 errors
+
+* Try:
+> Check your code and dependencies to fix the compilation error(s)
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 6s
+1 actionable task: 1 executed

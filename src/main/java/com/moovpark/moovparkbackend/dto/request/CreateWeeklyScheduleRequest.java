@@ -15,6 +15,7 @@ import java.util.List;
 @AllArgsConstructor
 public class CreateWeeklyScheduleRequest {
     private Long teacherId;
+    private Integer partnerId;
     private LocalDate fromDate;
     private LocalDate toDate;
     private List<WeeklyScheduleItem> items;

@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.services.*;
+import com.moovpark.moovparkbackend.dto.*;
+
 import com.moovpark.moovparkbackend.services.ScheduleService;
 
 import com.moovpark.moovparkbackend.models.*;
@@ -27,6 +30,8 @@ import java.util.List;
  *      - Kiểm tra xung đột nội bộ batch (createdSchedules.Any())
  *   4. GetLessonsByCourseAsync → getLessonsByCourse()
  */
+import com.moovpark.moovparkbackend.dto.request.CreateWeeklyScheduleRequest;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -38,41 +43,14 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final PartnerRepository partnerRepository;
     private final LessonRepository lessonRepository;
 
-    /**
-     * Request DTO cho tạo lịch tuần — tương đương CreateWeeklyScheduleDto
-     */
-    public record CreateWeeklyRequest(
-            Integer teacherId,
-            Integer partnerId,
-            LocalDate fromDate,
-            LocalDate toDate,
-            List<WeeklyScheduleItem> items
-    ) {}
-
-    public record WeeklyScheduleItem(
-            Integer classId,
-            DayOfWeek dayOfWeek,
-            LocalTime startTime,
-            LocalTime endTime,
-            List<Integer> lessonIds
-    ) {}
-
-    /**
-     * Kiểm tra xung đột lịch — dịch trực tiếp từ HasConflictAsync().
-     *
-     * WHY dùng ScheduleStatus enum thay vì string "Scheduled":
-     *   C# dùng string magic — Java đổi sang type-safe enum.
-     */
+    @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
                                LocalDate date, LocalTime startTime, LocalTime endTime) {
         return scheduleRepository.existsConflict(
                 teacherId, classId, date, startTime, endTime, ScheduleStatus.SCHEDULED);
     }
 
-    /**
-     * Tạo 1 lịch — tương đương CreateAsync().
-     * Throw exception nếu có xung đột (giống C# throw InvalidOperationException).
-     */
+    @Override
     @Transactional
     public ClassSchedule createSchedule(Integer teacherId, Integer classId,
                                         Integer partnerId, LocalDate date,
@@ -95,32 +73,21 @@ public class ScheduleServiceImpl implements ScheduleService {
         return scheduleRepository.save(schedule);
     }
 
-    /**
-     * Tạo lịch lặp theo tuần — tương đương CreateWeeklyAsync().
-     *
-     * Algorithm (giữ nguyên từ C#):
-     *   For each item (DayOfWeek, classId, startTime, endTime):
-     *     For each date in [fromDate, toDate]:
-     *       if date.DayOfWeek != item.DayOfWeek → skip
-     *       Check DB conflict → throw if conflict
-     *       Check batch-internal conflict → throw if duplicate
-     *       Build ClassSchedule và add vào list
-     *   SaveAll()
-     */
+    @Override
     @Transactional
-    public List<ClassSchedule> createWeeklySchedule(CreateWeeklyRequest request) {
+    public List<ClassSchedule> createWeeklySchedule(com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest request) {
         LocalDate from = request.fromDate();
         LocalDate to   = request.toDate();
         List<ClassSchedule> batch = new ArrayList<>();
 
-        for (WeeklyScheduleItem item : request.items()) {
+        for (var item : request.items()) {
+            DayOfWeek itemDay = item.dayOfWeek();
 
             for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
-                if (date.getDayOfWeek() != item.dayOfWeek()) continue;
+                if (date.getDayOfWeek() != itemDay) continue;
 
-                final LocalDate currentDate = date; // effectively final cho lambda
+                final LocalDate currentDate = date;
 
-                // 1. Kiểm tra xung đột với DB — tương đương C# HasConflictAsync()
                 if (hasConflict(request.teacherId(), item.classId(),
                         currentDate, item.startTime(), item.endTime())) {
                     throw new IllegalStateException(
@@ -128,7 +95,6 @@ public class ScheduleServiceImpl implements ScheduleService {
                             .formatted(currentDate, item.startTime(), item.endTime()));
                 }
 
-                // 2. Kiểm tra xung đột nội bộ batch — tương đương C# createdSchedules.Any(...)
                 boolean internalConflict = batch.stream().anyMatch(s ->
                         s.getDate().equals(currentDate)
                         && (s.getTeacherId().equals(request.teacherId())
@@ -143,7 +109,6 @@ public class ScheduleServiceImpl implements ScheduleService {
                             .formatted(currentDate, item.startTime(), item.endTime()));
                 }
 
-                // 3. Tạo ClassSchedule
                 ClassSchedule schedule = ClassSchedule.builder()
                         .teacherId(request.teacherId())
                         .classId(item.classId())
@@ -171,8 +136,21 @@ public class ScheduleServiceImpl implements ScheduleService {
     /**
      * Lấy lịch theo partnerId và khoảng ngày.
      */
+    @Override
     public List<ClassSchedule> getSchedulesByPartner(Integer partnerId,
                                                       LocalDate from, LocalDate to) {
         return scheduleRepository.findByPartnerIdAndDateBetween(partnerId, from, to);
+    }
+
+    @Override
+    public List<ClassSchedule> getSchedulesByClass(Integer classId) {
+        return scheduleRepository.findByClassId(classId);
+    }
+
+    @Override
+    public List<ClassSchedule> getSchedulesByTeacher(Integer teacherId, LocalDate from, LocalDate to) {
+        // LINQ: ClassSchedules.Where(s => s.TeacherId == teacherId && s.Date >= from && s.Date <= to)
+        // Need to add this to repository or use a custom query
+        return scheduleRepository.findByTeacherIdAndDateBetween(teacherId, from, to);
     }
 }

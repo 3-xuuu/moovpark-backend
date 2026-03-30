@@ -43,6 +43,7 @@ public class AuthController {
     private final AuthService authService;
     private final MoovPassService moovPassService;
     private final PasswordEncoder passwordEncoder;
+    private final com.moovpark.moovparkbackend.services.DashboardService dashboardService;
 
     // ──────────────────── App Login (Teacher / Parent) ────────────────────
 
@@ -235,10 +236,6 @@ public class AuthController {
         return ResponseEntity.ok(moovPassService.getClassesForStaff(staffId));
     }
 
-    /**
-     * GET /api/auth/dashboard?partnerId=&fromDate=&toDate=&staffId=
-     * Tương đương AuthController.GetDashboardData()
-     */
     @Operation(summary = "Get scan dashboard data for Partner/Center")
     @GetMapping("/dashboard")
     public ResponseEntity<?> dashboard(
@@ -248,11 +245,7 @@ public class AuthController {
             @RequestParam(required = false) Integer staffId) {
 
         try {
-            com.moovpark.moovparkbackend.services.DashboardService.DashboardData data =
-                    new com.moovpark.moovparkbackend.services.DashboardService(
-                            null, null, null, null) // placeholder — inject via constructor
-                    .getDashboardData(partnerId, fromDate, toDate, staffId);
-
+            var data = dashboardService.getDashboardData(partnerId, fromDate, toDate, staffId);
             return ResponseEntity.ok(Map.of("success", true, "data", data));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));

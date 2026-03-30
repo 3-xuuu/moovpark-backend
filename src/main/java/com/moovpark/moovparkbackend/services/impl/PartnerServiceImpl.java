@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.services.*;
+import com.moovpark.moovparkbackend.dto.*;
+
 import com.moovpark.moovparkbackend.services.PartnerService;
 
 import com.moovpark.moovparkbackend.models.*;
@@ -34,6 +37,7 @@ public class PartnerServiceImpl implements PartnerService {
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final PasswordGeneratorService passwordGenerator;
+    private final FileService fileService;
 
     /**
      * Thêm partner mới dưới một Center — tương đương PartnerController.AddPartner().
@@ -55,9 +59,9 @@ public class PartnerServiceImpl implements PartnerService {
         }
 
         // Validate caller là Center
-        Partner center = partnerRepository.findById(currentPartnerId)
+        Partner callerPartner = partnerRepository.findById(currentPartnerId)
                 .orElseThrow(() -> new IllegalArgumentException("Current partner not found."));
-        if (!center.isCenter()) {
+        if (!Boolean.TRUE.equals(callerPartner.getIsCenter())) {
             throw new IllegalArgumentException("Unauthorized access.");
         }
 
@@ -71,28 +75,25 @@ public class PartnerServiceImpl implements PartnerService {
 
         // Tạo User
         String rawPassword = passwordGenerator.generate(12);
-        User user = User.builder()
-                .username(email)
-                .email(email)
-                .phoneNumber(phone)
-                .fullName(centerName)
-                .password(passwordEncoder.encode(rawPassword))
-                .isActive(true)
-                .build();
+        User user = new User();
+        user.setUsername(email);
+        user.setEmail(email);
+        user.setPhoneNumber(phone);
+        user.setFullName(centerName);
+        user.setPassword(passwordEncoder.encode(rawPassword));
+        user.setActive(true);
         userRepository.save(user);
 
         // Tạo Partner
-        Partner partner = Partner.builder()
-                .userId(user.getId())
-                .email(email)
-                .centerName(centerName)
-                .phone(phone)
-                .centerId(center.getCenterId())
-                .status(PartnerStatus.APPROVED) // Mapping "Activate" → APPROVED
-                .isCenter(false)
-                .planName("Premium")
-                .createdAt(LocalDateTime.now())
-                .build();
+        Partner partner = new Partner();
+        partner.setUserId(user.getId());
+        partner.setEmail(email);
+        partner.setCenterName(centerName);
+        partner.setPhone(phone);
+        partner.setCenter(callerPartner.getCenter());
+        partner.setStatus(PartnerStatus.APPROVED); // Mapping "Activate" → APPROVED
+        partner.setIsCenter(false);
+        partner.setPlanName("Premium");
         partnerRepository.save(partner);
 
         // Gửi email async
@@ -155,5 +156,52 @@ public class PartnerServiceImpl implements PartnerService {
                             .build();
                     return walletRepository.save(wallet);
                 });
+    }
+
+    @Override
+    @Transactional
+    public RegistrationResult register(com.moovpark.moovparkbackend.dto.request.PartnerRequests.RegisterWithFileRequest request) {
+        var data = request.data();
+        
+        // 1. Create User
+        String rawPassword = passwordGenerator.generate(12);
+        User user = User.builder()
+                .username(data.email())
+                .email(data.email())
+                .fullName(data.fullName()) // Corrected from centerName to fullName
+                .phoneNumber(data.phone())
+                .password(passwordEncoder.encode(rawPassword))
+                .isActive(true)
+                .build();
+        userRepository.save(user);
+
+        // 2. Create Partner
+        Partner partner = Partner.builder()
+                .userId(user.getId())
+                .email(data.email())
+                .centerName(data.fullName()) // Using fullName as centerName for self-reg
+                .phone(data.phone())
+                .isCenter(data.userType().equalsIgnoreCase("partner"))
+                .status(PartnerStatus.PENDING)
+                .createdAt(LocalDateTime.now())
+                .build();
+        
+        if (request.cvFile() != null && !request.cvFile().isEmpty()) {
+            String path = fileService.saveFile(request.cvFile(), "cv");
+            log.info("CV saved at: {}", path);
+        }
+
+        partnerRepository.save(partner);
+
+        // 3. Email
+        emailService.sendNewAccountEmail(data.email(), data.email(), rawPassword, data.userType());
+
+        return new RegistrationResult(user.getId(), partner.getId());
+    }
+
+    @Override
+    @Transactional
+    public RegistrationResult createPartnerAccount(com.moovpark.moovparkbackend.dto.request.PartnerRequests.RegisterRequest request) {
+        return register(new com.moovpark.moovparkbackend.dto.request.PartnerRequests.RegisterWithFileRequest(request, null));
     }
 }
