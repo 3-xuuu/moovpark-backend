@@ -102,7 +102,7 @@ public class ChatController {
                 "receiverId",  m.getReceiverId(),
                 "messageText", m.getMessageText() != null ? m.getMessageText() : "",
                 "sentAt",      m.getSentAt() != null ? m.getSentAt() : LocalDateTime.now(),
-                "isRead",      m.isRead(),
+                "isRead",      m.getIsRead() != null ? m.getIsRead() : false,
                 "partnerId",   m.getPartnerId() != null ? m.getPartnerId() : 0
         )).toList();
 

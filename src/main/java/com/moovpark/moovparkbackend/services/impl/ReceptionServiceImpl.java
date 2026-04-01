@@ -72,7 +72,6 @@ public class ReceptionServiceImpl implements ReceptionService {
         } else {
             // Create new User and Parent
             User user = new User();
-            user.setId(UUID.randomUUID().toString());
             user.setUsername(request.getUserName());
             user.setPassword(passwordEncoder.encode(request.getPassword()));
             user.setEmail(request.getParentEmail());

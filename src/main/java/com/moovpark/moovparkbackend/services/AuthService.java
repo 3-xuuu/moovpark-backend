@@ -24,4 +24,5 @@ public interface AuthService {
     void changePassword(String username, String currentPassword, String newPassword);
     void resetParentPasswordByEmail(String email);
     Optional<String> resetPasswordWithLink(String email, String baseUrl);
+    boolean confirmResetPassword(String token);
 }

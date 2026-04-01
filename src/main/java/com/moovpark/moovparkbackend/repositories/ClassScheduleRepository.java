@@ -77,4 +77,15 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
     // Load kèm scheduleLessons để tránh N+1 khi cần lesson list của buổi học
     @EntityGraph(attributePaths = {"scheduleLessons", "scheduleLessons.lesson"})
     List<ClassSchedule> findWithLessonsByClassId(Integer classId);
+
+    @Query("SELECT cs FROM ClassSchedule cs " +
+            "JOIN FETCH cs.classEntity " +
+            "JOIN FETCH cs.teacher " +
+            "LEFT JOIN FETCH cs.scheduleLessons " + // LEFT JOIN để lấy danh sách lessons
+            "WHERE cs.teacherId = :teacherId AND cs.partnerId = :partnerId " +
+            "AND cs.date >= :startOfWeek AND cs.date <= :endOfWeek")
+    List<ClassSchedule> findByTeacherAndPartnerAndDateRange(
+            @Param("teacherId") Integer teacherId, @Param("partnerId") Integer partnerId,
+            @Param("startOfWeek") LocalDate startOfWeek, @Param("endOfWeek") LocalDate endOfWeek);
+
 }

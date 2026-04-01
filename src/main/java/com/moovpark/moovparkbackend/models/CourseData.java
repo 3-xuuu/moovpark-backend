@@ -52,7 +52,7 @@ public class CourseData {
 
     // WHY: JSON type mapping — Hibernate 6 native, không cần custom converter
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "extra_fields", columnDefinition = "jsonb")
+    @Column(name = "extra_fields", columnDefinition = "NVARCHAR(MAX)")
     @Builder.Default
     private Map<String, List<String>> extraFields = new HashMap<>();
 

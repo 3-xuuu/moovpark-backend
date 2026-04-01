@@ -75,7 +75,7 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final JwtAuthEntryPoint jwtAuthEntryPoint;
     private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
-    private final UserRepository userRepository;
+    private final AuthenticationProvider authenticationProvider;
 
     // ──────────────────── Public Routes ────────────────────
 
@@ -134,7 +134,7 @@ public class SecurityConfig {
             )
 
             // 6. Authentication provider
-            .authenticationProvider(authenticationProvider())
+            .authenticationProvider(authenticationProvider)
 
             // 7. JWT filter BEFORE UsernamePasswordAuthenticationFilter
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
@@ -180,35 +180,4 @@ public class SecurityConfig {
         return source;
     }
 
-    // ──────────────────── Auth Beans ────────────────────
-
-    @Bean
-    public UserDetailsService userDetailsService() {
-        return username -> userRepository.findByUsername(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
-    }
-
-    @Bean
-    public AuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
-        provider.setUserDetailsService(userDetailsService());
-        provider.setPasswordEncoder(passwordEncoder());
-        return provider;
-    }
-
-    @Bean
-    public AuthenticationManager authenticationManager(AuthenticationConfiguration config)
-            throws Exception {
-        return config.getAuthenticationManager();
-    }
-
-    /**
-     * BCrypt strength = 12 (default 10).
-     * WHY 12: Cân bằng security vs performance.
-     *   Strength 10 ≈ 100ms, strength 12 ≈ 400ms — chấp nhận được cho login flow.
-     */
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder(12);
-    }
 }

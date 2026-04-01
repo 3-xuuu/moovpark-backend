@@ -98,7 +98,7 @@ public class RegistrationServiceImpl implements RegistrationService {
             throw new IllegalStateException("Only PENDING registrations can be approved.");
         }
 
-        request.setStatus(RegistrationStatus.APPROVED);
+//        request.setStatus(RegistrationStatus.APPROVED);
         request.setProcessedAt(LocalDateTime.now());
         return registrationRepository.save(request);
     }
@@ -114,7 +114,7 @@ public class RegistrationServiceImpl implements RegistrationService {
             throw new IllegalStateException("Only PENDING registrations can be rejected.");
         }
 
-        request.setStatus(RegistrationStatus.REJECTED);
+//        request.setStatus(RegistrationStatus.REJECTED);
         request.setRejectedReason(reason);
         request.setProcessedAt(LocalDateTime.now());
         return registrationRepository.save(request);
@@ -155,9 +155,9 @@ public class RegistrationServiceImpl implements RegistrationService {
         Notification notification = Notification.builder()
                 .partnerId(partnerId)
                 .title("Đơn đăng ký mới")
-                .content("Học sinh #%d yêu cầu vào lớp #%d".formatted(studentId, classId))
+//                .content("Học sinh #%d yêu cầu vào lớp #%d".formatted(studentId, classId))
                 .type("registration")
-                .isRead(false)
+//                .isRead(false)
                 .createdAt(LocalDateTime.now())
                 .build();
         notificationRepository.save(notification);

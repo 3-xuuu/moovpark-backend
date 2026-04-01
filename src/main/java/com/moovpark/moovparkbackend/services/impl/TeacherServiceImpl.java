@@ -1,8 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
+import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.TeacherService;
 
 import com.moovpark.moovparkbackend.models.*;
@@ -58,9 +57,10 @@ public class TeacherServiceImpl implements TeacherService {
             throw new IllegalStateException("You are already associated with another partner.");
         }
 
-        // Tìm invitation/application cũ
+        // BUG 5 FIX: Dùng findByTeacherIdAndPartnerId thay vì findByIdAndTeacherIdAndPartnerId
+        // (invitationId ≠ teacherId — query cũ truyền sai tham số)
         Optional<TeacherInvitation> existing = invitationRepository
-                .findByIdAndTeacherIdAndPartnerId(teacherId, teacherId, partnerId);
+                .findByTeacherIdAndPartnerId(teacherId, partnerId);
 
         // "Pending/Approved/Rejected" status logic
         if (existing.isPresent()) {

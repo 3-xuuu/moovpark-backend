@@ -22,7 +22,7 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
     Optional<Partner> findByUserId(String userId);
 
     // LINQ: Partners.Where(p => p.CenterId == centerId && p.Id != excludeId)
-    List<Partner> findByCenterIdAndIdNot(Integer centerId, Integer excludeId);
+    List<Partner> findByCenter_IdAndIdNot(Integer centerId, Integer excludeId);
 
     // LINQ: Partners.Where(p => p.CenterId == centerId).Select(p => p.Id)
     @Query("SELECT p.id FROM Partner p WHERE p.center.id = :centerId")

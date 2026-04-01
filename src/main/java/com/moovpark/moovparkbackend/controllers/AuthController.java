@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.AuthRequests.*;
+import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
 import com.moovpark.moovparkbackend.services.AuthService;
 import com.moovpark.moovparkbackend.services.MoovPassService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -43,7 +44,6 @@ public class AuthController {
     private final AuthService authService;
     private final MoovPassService moovPassService;
     private final PasswordEncoder passwordEncoder;
-    private final com.moovpark.moovparkbackend.services.DashboardService dashboardService;
 
     // ──────────────────── App Login (Teacher / Parent) ────────────────────
 
@@ -69,7 +69,8 @@ public class AuthController {
                 "success", true,
                 "message", result.message(),
                 "role", result.role(),
-                "data", result.profile()
+                "data", result.profile(),
+                "token", result.token()
         ));
     }
 
@@ -97,7 +98,8 @@ public class AuthController {
                 "success", true,
                 "message", result.message(),
                 "role", result.role(),
-                "data", result.profile()
+                "data", result.profile(),
+                "token", result.token()
         ));
     }
 
@@ -183,14 +185,12 @@ public class AuthController {
         }
 
         try {
-            MoovPassService.CheckInResult result = moovPassService.checkIn(
+            MoovPassResponses.CheckInResult result = moovPassService.checkIn(
                     request.keyCode(), request.staffId(), request.classId());
 
             return ResponseEntity.ok(Map.of(
                     "success", result.success(),
-                    "message", result.message(),
-                    "errorCode", result.errorCode() != null ? result.errorCode() : "",
-                    "data", result.data() != null ? result.data() : Map.of()
+                    "message", result.message()
             ));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(401).body(Map.of(
@@ -236,19 +236,14 @@ public class AuthController {
         return ResponseEntity.ok(moovPassService.getClassesForStaff(staffId));
     }
 
-    @Operation(summary = "Get scan dashboard data for Partner/Center")
-    @GetMapping("/dashboard")
-    public ResponseEntity<?> dashboard(
-            @RequestParam Integer partnerId,
-            @RequestParam(required = false) java.time.LocalDateTime fromDate,
-            @RequestParam(required = false) java.time.LocalDateTime toDate,
-            @RequestParam(required = false) Integer staffId) {
-
-        try {
-            var data = dashboardService.getDashboardData(partnerId, fromDate, toDate, staffId);
-            return ResponseEntity.ok(Map.of("success", true, "data", data));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
+    @Operation(summary = "Confirm password reset via email link")
+    @GetMapping("/confirm-reset-password")
+    public ResponseEntity<?> confirmResetPassword(@RequestParam String token) {
+        boolean success = authService.confirmResetPassword(token);
+        if (success) {
+            return ResponseEntity.ok(Map.of("success", true, "message", "✅ Your password has been reset. You can now log in."));
+        } else {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "❌ Invalid or expired reset token."));
         }
     }
 }

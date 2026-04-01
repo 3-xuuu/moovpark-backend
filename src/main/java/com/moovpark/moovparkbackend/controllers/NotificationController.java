@@ -70,10 +70,10 @@ public class NotificationController {
         Notification notif = Notification.builder()
                 .partnerId(partnerId)
                 .title(request.title())
-                .content(request.message())
+//                .content(request.message())
                 .url(request.url())
                 .type(type)
-                .isRead(false)
+//                .isRead(false)
                 .createdAt(LocalDateTime.now())
                 .build();
         notificationRepository.save(notif);

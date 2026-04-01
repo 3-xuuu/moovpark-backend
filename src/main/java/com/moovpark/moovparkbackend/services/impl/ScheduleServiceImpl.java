@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses;
 import com.moovpark.moovparkbackend.services.*;
 import com.moovpark.moovparkbackend.dto.*;
 
@@ -8,6 +9,7 @@ import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.utils.ResolveDateRange;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * ScheduleService — dịch từ IScheduleService.cs.
@@ -152,5 +155,53 @@ public class ScheduleServiceImpl implements ScheduleService {
         // LINQ: ClassSchedules.Where(s => s.TeacherId == teacherId && s.Date >= from && s.Date <= to)
         // Need to add this to repository or use a custom query
         return scheduleRepository.findByTeacherIdAndDateBetween(teacherId, from, to);
+    }
+
+    @Override
+    public List<KidsmoovResponses.ScheduleDto> getSchedulesByTeacherAndWeek(Integer teacherId, Integer partnerId, LocalDate weekStart, LocalDate weekEnd) {
+        LocalDate[] dates = ResolveDateRange.resolveDateRange(weekStart, weekEnd);
+
+        List<ClassSchedule> schedules = scheduleRepository.findByTeacherAndPartnerAndDateRange(
+                teacherId, partnerId, dates[0], dates[1]);
+
+        return schedules.stream().map(cs -> new KidsmoovResponses.ScheduleDto(
+                cs.getId(), cs.getClassId(),
+                cs.getClassEntity() != null ? cs.getClassEntity().getClassName() : "",
+                cs.getTeacherId(),
+                cs.getTeacher() != null ? cs.getTeacher().getFullName() : "",
+                cs.getPartnerId(), cs.getDate(), cs.getStartTime(), cs.getEndTime(), cs.getStatus().name(),
+                cs.getScheduleLessons().stream()
+                        .map(sl -> new KidsmoovResponses.ScheduleLessonDto(sl.getId().getLessonId(), sl.getId().getClassScheduleId()))
+                        .collect(Collectors.toList())
+        )).collect(Collectors.toList());
+    }
+
+    @Override
+    public List<KidsmoovResponses.ClassDetailDto> getClassesForTeacher(Integer teacherId, Integer partnerId, LocalDate weekStart, LocalDate weekEnd) {
+        LocalDate[] dates = ResolveDateRange.resolveDateRange(weekStart, weekEnd);
+
+        // 1. Lấy classIds từ ClassSchedules
+        List<Integer> classIds = scheduleRepository.findByTeacherAndPartnerAndDateRange(
+                        teacherId, partnerId, dates[0], dates[1])
+                .stream().map(ClassSchedule::getClassId).distinct().toList();
+
+        if (classIds.isEmpty()) return List.of();
+
+        // 2. Lấy Classes + StudentClasses
+        List<ClassEntity> classes = classRepository.findByIdInWithStudentClasses(classIds);
+
+//        return classes.stream().map(c -> new KidsmoovResponses.ClassDetailDto(
+//                c.getId(), c.getTeacherId(), c.getClassName(), c.getPartnerId(), c.getNote(), c.getCapacity(),
+//                c.getStudentClasses().stream()
+//                        .filter(sc -> !Boolean.TRUE.equals(sc.getIsWithdrawn())) // C# !sl.IsWithdrawn
+//                        .map(sc -> new KidsmoovResponses.StudentClassBasicDto(sc.getId().getStudentId(), sc.getClassId(), sc.getRegistrationDate()))
+//                        .collect(Collectors.toList())
+//        )).collect(Collectors.toList());
+        return List.of();
+    }
+
+    @Override
+    public List<KidsmoovResponses.StudentDto> getStudentsByClassIds(List<Integer> classIds, Integer partnerId) {
+        return List.of();
     }
 }

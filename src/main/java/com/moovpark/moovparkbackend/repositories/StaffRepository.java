@@ -14,6 +14,9 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
 
     Optional<Staff> findByUserId(String userId);
 
+    // Dùng trong AuthService.resetPasswordWithLink() — tránh findAll() N+1 bug
+    Optional<Staff> findByEmail(String email);
+
     // LINQ: Staffs.Where(s => s.PartnerId == partnerId && s.isActive)
     List<Staff> findByPartnerIdAndIsActiveTrue(Integer partnerId);
 

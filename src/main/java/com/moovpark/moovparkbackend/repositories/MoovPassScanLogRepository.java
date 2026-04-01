@@ -67,4 +67,20 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to
     );
+
+    @Query("SELECT s FROM MoovPassScanLog s " +
+            "LEFT JOIN FETCH s.partnerMoovPass " +
+            "JOIN FETCH s.moovPassKey " +
+            "WHERE s.staffId = :staffId " +
+            "AND s.scannedAt >= :startOfDay AND s.scannedAt < :startOfTomorrow " +
+            "ORDER BY s.scannedAt DESC")
+    List<MoovPassScanLog> findTodayLogsByStaffId(
+            @Param("staffId") Integer staffId,
+            @Param("startOfDay") LocalDateTime startOfDay,
+            @Param("startOfTomorrow") LocalDateTime startOfTomorrow
+    );
+
+    long countByStaffIdAndScannedAtBetween(Integer staffId, LocalDateTime startOfDay, LocalDateTime startOfTomorrow);
+
+    long countByStaffId(Integer staffId);
 }

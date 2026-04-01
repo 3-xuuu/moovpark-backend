@@ -74,6 +74,16 @@ public class JwtService {
         return buildToken(Map.of("type", "refresh"), user.getUsername(), refreshTokenExpiration);
     }
 
+    /**
+     * Tạo Password Reset Token (5 phút) chứa newPassword trong claims.
+     */
+    public String generatePasswordResetToken(String userId, String newPassword) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("type", "reset_password");
+        claims.put("newPassword", newPassword);
+        return buildToken(claims, userId, 300000); // 5 mins
+    }
+
     // ──────────────────── Token Validation ────────────────────
 
     /**

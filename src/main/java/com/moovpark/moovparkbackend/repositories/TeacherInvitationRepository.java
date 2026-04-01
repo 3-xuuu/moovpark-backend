@@ -22,4 +22,8 @@ public interface TeacherInvitationRepository extends JpaRepository<TeacherInvita
     // Kiểm tra teacher đã có invitation pending/accepted với partner chưa
     boolean existsByTeacherIdAndPartnerIdAndStatus(
             Integer teacherId, Integer partnerId, String status);
+
+    // BUG 5 FIX: Tìm invitation/application hiện tại theo teacherId + partnerId
+    // Dùng trong applyToPartner() để check trạng thái apply trước đó (không cần invitationId)
+    Optional<TeacherInvitation> findByTeacherIdAndPartnerId(Integer teacherId, Integer partnerId);
 }

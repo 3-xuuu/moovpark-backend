@@ -130,10 +130,9 @@ public class VnPayController {
                 );
 
                 try {
-                    // C# flow gọi "/api/PartnerApi/Create-Account-Partner" => ta xử lý thẳng qua AuthService/PartnerService
-                    // (Giả lập việc gọi service đăng ký Partner)
-                    // var createResult = partnerService.register(new PartnerRequests.RegisterWithFileRequest(registerRequest, null));
-                    // invoice.setPartnerId(createResult.partnerId());
+                    // Mua thành công => tự động tạo Account Partner và gửi email
+                    var createResult = partnerService.createPartnerAccount(registerRequest);
+                    invoice.setPartnerId(createResult.partnerId());
 
                     // Gửi email chào mừng asynchronously
                     emailService.sendNewAccountEmail(

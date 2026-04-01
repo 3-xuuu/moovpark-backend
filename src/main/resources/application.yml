@@ -3,7 +3,7 @@ spring:
     name: moovpark-backend
 
   datasource:
-    url: jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark;encrypt=true;trustServerCertificate=true;
+    url: jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark_test;encrypt=true;trustServerCertificate=true;
     username: sa
     password: "sapassword"
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
@@ -57,10 +57,6 @@ app:
     secret: KIDSMOOV@124
     static-token: 40da3460c037cf6f6edf3ad92d89acd6
 
-onesignal:
-  app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
-  rest-key: "os_v2_app_mcf2bph3bvgmncrht7xns3uxdfxcbuba6cdugjv45n7pklhkijxwoz5cp2tdzojh5ckmg65lypdyefmdc2wolwyah7en67w4mgkqk7y"
-
   vnpay:
     tmn-code: 3Z2PFAX4
     hash-secret: GVYOPPY8VNXS1FGMSA9KAO15ZLOYZ69M
@@ -76,3 +72,7 @@ onesignal:
     client-id: kIQpHnhiRDKlYoZOQWu_qA
     client-secret: yb4NGqb57y7d29tp7obVU2CNEFymXbJX
     account-id: pfzUFIFJTN-3Z67UWU3L8Q
+
+onesignal:
+  app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
+  rest-key: "os_v2_app_mcf2bph3bvgmncrht7xns3uxdfxcbuba6cdugjv45n7pklhkijxwoz5cp2tdzojh5ckmg65lypdyefmdc2wolwyah7en67w4mgkqk7y"

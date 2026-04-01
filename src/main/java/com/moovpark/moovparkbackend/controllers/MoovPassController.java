@@ -52,16 +52,16 @@ public class MoovPassController {
         var dto = keys.stream().map(k -> {
             var scanLogs = k.getScanLogs() != null ? k.getScanLogs() : List.of();
 
-            long daysUsed = scanLogs.stream()
-                    .map(sl -> sl.getScannedDate())
-                    .distinct()
-                    .count();
-
-            String lastStaff = scanLogs.stream()
-                    .filter(sl -> sl.getStaff() != null)
-                    .max(java.util.Comparator.comparing(sl -> sl.getScannedAt()))
-                    .map(sl -> sl.getStaff().getFullName())
-                    .orElse("N/A");
+//            long daysUsed = scanLogs.stream()
+//                    .map(sl -> sl.getScannedDate())
+//                    .distinct()
+//                    .count();
+//
+//            String lastStaff = scanLogs.stream()
+//                    .filter(sl -> sl.getStaff() != null)
+//                    .max(java.util.Comparator.comparing(sl -> sl.getScannedAt()))
+//                    .map(sl -> sl.getStaff().getFullName())
+//                    .orElse("N/A");
 
             String status;
             if (k.isUsageExpired()) {
@@ -72,15 +72,22 @@ public class MoovPassController {
                 status = "unused";
             }
 
-            return Map.<String, Object>of(
-                    "keyCode", k.getKeyCode(),
-                    "passType", k.getDurationDays() != null ? k.getDurationDays() : 0,
-                    "generatedAt", k.getGeneratedAt() != null ? k.getGeneratedAt().toLocalDate().toString() : "",
-                    "firstScanAt", k.getFirstScanAt() != null ? k.getFirstScanAt().toLocalDate().toString() : null,
-                    "daysUsed", daysUsed,
-                    "status", status,
-                    "staff", lastStaff
-            );
+//            return Map.<String, Object>of(
+//                    "keyCode", k.getKeyCode(),
+//                    "passType", k.getDurationDays() != null ? k.getDurationDays() : 0,
+//                    "generatedAt", k.getGeneratedAt() != null ? k.getGeneratedAt().toLocalDate().toString() : "",
+//                    "firstScanAt", k.getFirstScanAt() != null ? k.getFirstScanAt().toLocalDate().toString() : null,
+//                    "daysUsed", daysUsed,
+//                    "status", status,
+//                    "staff", lastStaff
+//            );
+                return Map.<String, Object>of(
+                        "keyCode", k.getKeyCode(),
+//                        "passType", k.getDurationDays() != null ? k.getDurationDays() : 0,
+                        "generatedAt", k.getGeneratedAt() != null ? k.getGeneratedAt().toLocalDate().toString() : "",
+                        "firstScanAt", k.getFirstScanAt() != null ? k.getFirstScanAt().toLocalDate().toString() : null,
+                        "status", status
+                );
         }).toList();
 
         return ResponseEntity.ok(Map.of("keys", dto));

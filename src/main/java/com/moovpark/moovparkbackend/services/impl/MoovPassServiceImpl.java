@@ -13,6 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * MoovPassService implementation.
@@ -25,6 +28,8 @@ public class MoovPassServiceImpl implements MoovPassService {
     private final MoovPassKeyRepository moovPassKeyRepository;
     private final MoovPassScanLogRepository scanLogRepository;
     private final StaffRepository staffRepository;
+    private final PartnerRepository partnerRepository;
+    private final ClassRepository classRepository;
 
     private static final int PASS_TYPE_ENTRY = 1;
     private static final int PASS_TYPE_CLASS = 2;
@@ -56,6 +61,82 @@ public class MoovPassServiceImpl implements MoovPassService {
             default -> failure("Unsupported pass category.");
         };
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MoovPassResponses.ClassDto> getClassesForStaff(Integer staffId) {
+        Staff staff = staffRepository.findById(staffId).orElse(null);
+
+        if (staff == null || staff.getPartner() == null) {
+            return List.of(); // Trả về list rỗng
+        }
+
+        Partner partner = staff.getPartner();
+        List<ClassEntity> classes;
+
+        if (Boolean.TRUE.equals(partner.getIsCenter())) {
+            // Nếu partner là Center → lấy tất cả class thuộc các partner trong center đó
+            List<Integer> partnerIdsInCenter = partnerRepository.findIdsByCenterId(partner.getCenterId());
+            classes = classRepository.findByPartnerIdIn(partnerIdsInCenter);
+        } else {
+            // Nếu partner không phải center → chỉ lấy class của partner đó
+            classes = classRepository.findByPartnerId(partner.getId());
+        }
+
+        // Mapping Entity -> DTO
+        return classes.stream()
+                .map(c -> new MoovPassResponses.ClassDto(
+                        c.getId(),
+                        c.getClassName(),
+                        c.getPartnerId()
+                ))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MoovPassResponses.TodayHistoryResponse getTodayCheckInHistory(Integer staffId) {
+        // Validation được đẩy lên Service thay vì rải rác ở Controller
+        Staff staff = staffRepository.findById(staffId)
+                .filter(Staff::isActive)
+                .orElseThrow(() -> new IllegalArgumentException("UNAUTHORIZED"));
+
+        // Tính toán thời gian (UTC +7) chuẩn xác
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
+        LocalDateTime today = now.truncatedTo(ChronoUnit.DAYS); // Đưa về 00:00:00
+        LocalDateTime tomorrow = today.plusDays(1);
+
+        // Lấy danh sách logs trong hôm nay
+        List<MoovPassScanLog> logs = scanLogRepository.findTodayLogsByStaffId(staffId, today, tomorrow);
+
+        // Count
+        long todayCount = scanLogRepository.countByStaffIdAndScannedAtBetween(staffId, today, tomorrow.minusNanos(1));
+        long totalCount = scanLogRepository.countByStaffId(staffId);
+
+        // Mapping
+        List<MoovPassResponses.ScanLogDetailDto> logDtos = logs.stream().map(log -> {
+            Integer partnerMoovPassId = log.getPartnerMoovPassId() != null
+                    ? log.getPartnerMoovPassId()
+                    : log.getPartnerId();
+
+            String partnerName = (log.getPartnerMoovPass() != null)
+                    ? log.getPartnerMoovPass().getCenterName()
+                    : null;
+
+            return new MoovPassResponses.ScanLogDetailDto(
+                    log.getMoovPassKeyId(),
+                    log.getScannedAt(),
+                    partnerMoovPassId,
+                    log.getStaffId(),
+                    partnerName,
+                    log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : null,
+                    log.getMoovPassKey() != null ? log.getMoovPassKey().getPassType() : null
+            );
+        }).collect(Collectors.toList());
+
+        return new MoovPassResponses.TodayHistoryResponse(todayCount, totalCount, logDtos);
+    }
+
 
     private MoovPassResponses.CheckInResult handleEntryPassCheckIn(MoovPassKey key, int staffCenterId, int staffId) {
 

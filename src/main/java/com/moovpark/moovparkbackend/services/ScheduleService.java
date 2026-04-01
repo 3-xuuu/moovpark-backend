@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Lesson;
 import java.time.LocalDate;
@@ -18,5 +19,7 @@ public interface ScheduleService {
                                                       LocalDate from, LocalDate to);
     List<ClassSchedule> getSchedulesByClass(Integer classId);
     List<ClassSchedule> getSchedulesByTeacher(Integer teacherId, LocalDate from, LocalDate to);
-
+    List<KidsmoovResponses.ScheduleDto> getSchedulesByTeacherAndWeek(Integer teacherId, Integer partnerId, LocalDate weekStart, LocalDate weekEnd);
+    List<KidsmoovResponses.ClassDetailDto> getClassesForTeacher(Integer teacherId, Integer partnerId, LocalDate weekStart, LocalDate weekEnd);
+    List<KidsmoovResponses.StudentDto> getStudentsByClassIds(List<Integer> classIds, Integer partnerId);
 }

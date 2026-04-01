@@ -1,3 +1,5 @@
+package com.moovpark.moovparkbackend.services.impl;
+
 import com.moovpark.moovparkbackend.services.DashboardService;
 import com.moovpark.moovparkbackend.dto.response.AdminResponses;
 import com.moovpark.moovparkbackend.models.MoovPassScanLog;

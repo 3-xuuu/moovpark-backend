@@ -18,11 +18,24 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     List<Student> findByPartnerId(Integer partnerId);
 
     // LINQ: Students.Where(s => s.Partner.CenterId == centerId)
-    List<Student> findByPartner_CenterId(Integer centerId);
+    List<Student> findByPartner_Center_Id(Integer centerId);
 
     // LINQ: Students.AnyAsync(s => s.ParentId == parentId && s.Status == status)
     boolean existsByParentIdAndStatus(Integer parentId, String status);
 
     // LINQ: Students.Where(s => s.ParentId == parentId && s.Status == status)
     List<Student> findByParentIdAndStatus(Integer parentId, String status);
+
+    @Query("SELECT DISTINCT s FROM Student s " +
+            "LEFT JOIN FETCH s.studentClasses sc " +
+            "WHERE s.status != 'No longer studying' " +
+            "AND s.partnerId = :partnerId " +
+            "AND sc.classEntity.id IN :classIds")
+    List<Student> findActiveStudentsByPartnerAndClassIds(
+            @Param("partnerId") Integer partnerId, @Param("classIds") List<Integer> classIds);
+
+    @Query("SELECT DISTINCT s.parentId FROM Student s " +
+            "WHERE s.id IN :studentIds AND s.partnerId = :partnerId AND s.parentId IS NOT NULL")
+    List<Integer> findParentIdsByStudentIdsAndPartnerId(
+            @Param("studentIds") List<Integer> studentIds, @Param("partnerId") Integer partnerId);
 }

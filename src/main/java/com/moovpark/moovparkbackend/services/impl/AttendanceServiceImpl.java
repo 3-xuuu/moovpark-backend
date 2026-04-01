@@ -76,7 +76,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                     .studentId(studentId)
                     .status(com.moovpark.moovparkbackend.models.enums.AttendanceStatus.valueOf(status))
                     .note(note)
-                    .markedAt(LocalDateTime.now())
+//                    .markedAt(LocalDateTime.now())
                     .build();
         }
 
@@ -100,7 +100,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         CheckIn checkIn = CheckIn.builder()
                 .scheduleId(scheduleId)
                 .teacherId(teacherId)
-                .checkInAt(LocalDateTime.now())
+//                .checkInAt(LocalDateTime.now())
                 .build();
 
         return checkInRepository.save(checkIn);
@@ -122,9 +122,9 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .classScheduleId(scheduleId)
                 .studentId(studentId)
                 .parentId(parentId)
-                .reason(reason)
+//                .reason(reason)
                 .status(com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.PENDING)
-                .requestedAt(LocalDateTime.now())
+//                .requestedAt(LocalDateTime.now())
                 .build();
 
         return leaveRequestRepository.save(request);
@@ -144,7 +144,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         request.setStatus(com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.APPROVED);
         request.setApprovedByTeacherId(teacherId);
-        request.setRespondedAt(LocalDateTime.now());
+//        request.setRespondedAt(LocalDateTime.now());
 
         return leaveRequestRepository.save(request);
     }
@@ -163,7 +163,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         request.setStatus(com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.REJECTED);
         request.setApprovedByTeacherId(teacherId);
-        request.setRespondedAt(LocalDateTime.now());
+//        request.setRespondedAt(LocalDateTime.now());
 
         return leaveRequestRepository.save(request);
     }

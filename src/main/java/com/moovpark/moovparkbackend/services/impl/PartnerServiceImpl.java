@@ -1,9 +1,9 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
+import com.moovpark.moovparkbackend.services.FileService;
 
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
@@ -120,7 +120,7 @@ public class PartnerServiceImpl implements PartnerService {
      *   Partners.Where(s => s.CenterId == centerId && s.Id != partnerId)
      */
     public List<Partner> findSiblingPartners(Integer centerId, Integer excludePartnerId) {
-        return partnerRepository.findByCenterIdAndIdNot(centerId, excludePartnerId);
+        return partnerRepository.findByCenter_IdAndIdNot(centerId, excludePartnerId);
     }
 
     /**
