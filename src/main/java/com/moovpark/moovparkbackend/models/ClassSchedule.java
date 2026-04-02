@@ -3,7 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.Index;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -11,28 +11,19 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lịch học (ClassSchedule) — một buổi học cụ thể của một lớp tại một thời điểm.
- * WHY: Unique index (teacher_id, date, start_time, end_time) để ngăn Teacher bị đặt
- *      lịch chồng chéo — constraint này được enforce ở cả DB và service layer.
+ * ClassSchedule — Lịch học cụ thể cho 1 buổi.
+ * WHY: .NET dùng TimeSpan cho StartTime/EndTime → Java dùng LocalTime.
  */
 @Entity
-@Table(
-    name = "class_schedules",
-    indexes = @jakarta.persistence.Index(
-        name = "IX_Schedule_Teacher_Date_Time",
-        columnList = "teacher_id, date, start_time, end_time"
-    )
-)
+@Table(name = "class_schedules",
+        indexes = @Index(name = "IX_Schedule_Teacher_Date_Time",
+                columnList = "teacher_id, date, start_time, end_time"))
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class ClassSchedule {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class ClassSchedule extends BaseEntity {
 
     @Column(name = "class_id")
     private Integer classId;
@@ -51,6 +42,7 @@ public class ClassSchedule {
     @Column(name = "end_time")
     private LocalTime endTime;
 
+    /** Scheduled / Completed / Cancelled */
     @Enumerated(EnumType.STRING)
     private ScheduleStatus status;
 

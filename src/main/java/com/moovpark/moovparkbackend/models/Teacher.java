@@ -2,30 +2,26 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Giáo viên (Teacher) — nhân sự giảng dạy liên kết với một Partner.
- * Teacher có thể được mời (TeacherInvitation) từ nhiều Partner khác nhau.
+ * Teacher — Giáo viên thuộc 1 Partner.
  */
 @Entity
 @Table(name = "teachers")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Teacher {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Teacher extends BaseEntity {
 
     @Column(name = "user_id")
-    private String userId;
+    private Integer userId;
 
     @Column(name = "partner_id")
     private Integer partnerId;
@@ -70,19 +66,18 @@ public class Teacher {
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", insertable = false, updatable = false)
+    @JoinColumn(name = "user_id", referencedColumnName = "id", insertable = false, updatable = false)
     private User user;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
 
-    // WHY: CascadeType.ALL để khi xóa Teacher thì Certificate và Invitation bị xóa theo
-    @OneToMany(mappedBy = "teacher", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "teacher", fetch = FetchType.LAZY)
     @Builder.Default
     private List<Certificate> certificates = new ArrayList<>();
 
-    @OneToMany(mappedBy = "teacher", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "teacher", fetch = FetchType.LAZY)
     @Builder.Default
-    private List<TeacherInvitation> invitations = new ArrayList<>();
+    private List<TeacherRequest> requests = new ArrayList<>();
 }

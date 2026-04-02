@@ -2,39 +2,32 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-import java.util.ArrayList;
-import java.util.List;
-
-/** Bài học (Lesson) trong một Course. */
+/**
+ * Lesson — Bài học thuộc Course.
+ * WHY: Attachments dùng polymorphic Attachment (AttachableType.LESSON).
+ */
 @Entity
 @Table(name = "lessons")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Lesson {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Lesson extends BaseEntity {
 
     @Column(name = "course_id", nullable = false)
-    private Integer courseId;
+    private int courseId;
 
     private String title;
 
     @Column(columnDefinition = "TEXT")
     private String content;
 
-    // --- Relationships ---
+    // --- Relationship ---
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "course_id", insertable = false, updatable = false)
     private Course course;
-
-    @OneToMany(mappedBy = "lesson", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    @Builder.Default
-    private List<LessonAttachment> attachments = new ArrayList<>();
 }

@@ -1,64 +1,77 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Đối tác (Partner) — trung tâm/cơ sở giáo dục được cấp phép hoạt động trên nền tảng MoovPark.
- * Partner là pivot entity: gần như mọi entity khác đều tham chiếu đến Partner để đảm bảo data isolation.
+ * Partner — Aggregate Root cho Center, Partner, PartnerMoovPass.
+ * <p>
+ * WHY: .NET tách thành 3 bảng (centers, partners, partner_moov_passes) với ~95% fields trùng nhau.
+ * Java refactor gộp thành 1 entity duy nhất, phân biệt qua {@link PartnerType}.
+ * <ul>
+ *   <li>CENTER → trung tâm điều hành (top-level, parentId = null)</li>
+ *   <li>PARTNER → chi nhánh (parentId trỏ về CENTER)</li>
+ *   <li>MOOVPASS → đơn vị cung cấp dịch vụ MoovPass (parentId trỏ về CENTER)</li>
+ * </ul>
  */
 @Entity
 @Table(name = "partners")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Partner {
+public class Partner extends BaseEntity {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
-
-    // WHY: UserId là String vì User dùng UUID (Spring Security / Identity)
     @Column(name = "user_id")
-    private String userId;
+    private Integer userId;
 
-    @Column(name = "country_id")
-    private Integer countryId;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "partner_type", nullable = false)
+    @Builder.Default
+    private PartnerType type = PartnerType.PARTNER;
 
-    @Column(name = "center_name")
-    private String centerName;
+    @Column(nullable = false)
+    private String name;
 
     private String address;
     private String phone;
     private String email;
-    private String avt;
 
-    @Column(name = "cover_avt")
-    private String coverAvt;
+    @Column(name = "avatar_url")
+    private String avatarUrl;
+
+    @Column(name = "cover_url")
+    private String coverUrl;
 
     @Column(columnDefinition = "TEXT")
     private String introduction;
 
-    // WHY: Dùng @Enumerated(STRING) thay vì ORDINAL để DB-readable và an toàn khi thêm enum value
+    /** Pending / Activate / Approved / Rejected */
     @Enumerated(EnumType.STRING)
-    @Column(name = "status")
     private PartnerStatus status;
 
-    @Column(name = "created_at")
-    private LocalDateTime createdAt;
+    @Column(name = "country_id")
+    private Integer countryId;
 
     private String image;
 
+    // --- Verification & Trial (từ PartnerMoovPass) ---
+
+    @Column(name = "is_verified")
+    @Builder.Default
+    private boolean isVerified = false;
+
     @Column(name = "is_trial")
     @Builder.Default
-    private boolean isTrial = false;
+    private Boolean isTrial = false;
 
     @Column(name = "trial_start_date")
     private LocalDateTime trialStartDate;
@@ -70,26 +83,36 @@ public class Partner {
     @Builder.Default
     private String planName = "";
 
+    /**
+     * WHY: Giữ lại isCenter flag từ .NET legacy — dùng CÙNG với PartnerType 
+     * để backward-compatible với code query cũ.
+     */
     @Column(name = "is_center")
-    private Boolean isCenter;
+    @Builder.Default
+    private boolean isCenter = false;
 
-    public Boolean getIsCenter() {
-        return isCenter;
-    }
+    // --- Self-referencing hierarchy ---
 
-    public Integer getCenterId() {
-        return center != null ? center.getId() : null;
-    }
+    /**
+     * WHY: parentId thay thế centerId từ .NET — 
+     * Partner/MoovPass trỏ về Center cha thông qua self-referencing FK.
+     */
+    @Column(name = "parent_id")
+    private Integer parentId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_id", insertable = false, updatable = false)
+    private Partner parent;
+
+    @OneToMany(mappedBy = "parent", fetch = FetchType.LAZY)
+    @Builder.Default
+    private List<Partner> children = new ArrayList<>();
 
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", insertable = false, updatable = false)
+    @JoinColumn(name = "user_id", referencedColumnName = "id", insertable = false, updatable = false)
     private User user;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "center_id")
-    private Center center;
 
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
@@ -109,9 +132,9 @@ public class Partner {
 
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
-    private List<ReportTemplate> reportTemplates = new ArrayList<>();
+    private List<Staff> staffs = new ArrayList<>();
 
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
-    private List<TeacherInvitation> invitations = new ArrayList<>();
+    private List<ReportTemplate> reportTemplates = new ArrayList<>();
 }

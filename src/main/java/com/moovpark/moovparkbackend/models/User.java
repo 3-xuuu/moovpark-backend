@@ -1,26 +1,31 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
-import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+/**
+ * User Entity — JWT-optimized identity model.
+ * WHY: Thay thế ASP.NET IdentityUser bằng stateless JWT model.
+ * Mỗi user có Set<UserRole> lưu trực tiếp, không cần bảng role trung gian phức tạp.
+ */
 @Entity
 @Table(name = "users")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
 public class User extends BaseEntity implements UserDetails {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private String id;
 
     @Column(unique = true, nullable = false)
     private String username;
@@ -41,39 +46,34 @@ public class User extends BaseEntity implements UserDetails {
     @Builder.Default
     private Boolean isActive = true;
 
-    /**
-     * Authorities — sẽ được override bởi JWT claims sau khi token được parse.
-     * Trả về ROLE_USER mặc định; role thực được set trong JwtAuthenticationFilter
-     * thông qua TokenClaimsBuilder.
-     *
-     * WHY danh sách authorities rỗng context:
-     *   Fine-grained authorization dùng @PreAuthorize với custom claims trong token.
-     *   Spring Security roles chỉ là backup.
-     */
+    @Column(name = "email_confirmed")
+    @Builder.Default
+    private boolean emailConfirmed = false;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "user_roles", joinColumns = @JoinColumn(name = "user_id"))
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private Set<UserRole> roles = new HashSet<>();
+
+    // --- Spring Security UserDetails ---
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        // Sẽ được ghi đè bởi custom claims từ JWT
-        return List.of(new SimpleGrantedAuthority("ROLE_USER"));
+        return roles.stream()
+                .map(role -> new SimpleGrantedAuthority("ROLE_" + role.name()))
+                .collect(Collectors.toSet());
     }
 
     @Override
-    public boolean isAccountNonExpired() {
-        return true;
-    }
+    public boolean isAccountNonExpired() { return true; }
 
     @Override
-    public boolean isAccountNonLocked() {
-        return true;
-    }
+    public boolean isAccountNonLocked() { return true; }
 
     @Override
-    public boolean isCredentialsNonExpired() {
-        return true;
-    }
+    public boolean isCredentialsNonExpired() { return true; }
 
-    /** isEnabled() driven by isActive field — disabled users cannot login */
     @Override
-    public boolean isEnabled() {
-        return Boolean.TRUE.equals(isActive);
-    }
+    public boolean isEnabled() { return Boolean.TRUE.equals(this.isActive); }
 }

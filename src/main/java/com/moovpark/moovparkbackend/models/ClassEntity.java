@@ -2,36 +2,31 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lớp học (ClassEntity) — tên được đổi sang ClassEntity để tránh xung đột với java.lang.Class.
- * Lớp thuộc về một Partner và được giao cho một Teacher giảng dạy.
+ * ClassEntity — Lớp học thuộc Partner.
+ * WHY: Đặt tên ClassEntity vì "Class" là reserved word trong Java.
  */
 @Entity
 @Table(name = "classes")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class ClassEntity {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class ClassEntity extends BaseEntity {
 
     @Column(name = "partner_id", nullable = false)
-    private Integer partnerId;
+    private int partnerId;
 
     @Column(name = "class_name")
     private String className;
 
-    @Column(columnDefinition = "TEXT")
     private String note;
-
     private Integer capacity;
 
     @Column(name = "teacher_id")

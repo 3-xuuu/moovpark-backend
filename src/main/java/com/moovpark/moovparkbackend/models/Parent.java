@@ -2,32 +2,28 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Phụ huynh (Parent) — tài khoản phụ huynh học sinh, liên kết với User và Partner.
- * Parent có thể theo dõi nhiều lớp học thông qua ParentClass (many-to-many).
+ * Parent — Phụ huynh thuộc 1 Partner.
  */
 @Entity
 @Table(name = "parents")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Parent {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Parent extends BaseEntity {
 
     @Column(name = "user_id")
-    private String userId;
+    private Integer userId;
 
     @Column(name = "partner_id", nullable = false)
-    private Integer partnerId;
+    private int partnerId;
 
     @Column(name = "full_name")
     private String fullName;
@@ -39,7 +35,7 @@ public class Parent {
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", insertable = false, updatable = false)
+    @JoinColumn(name = "user_id", referencedColumnName = "id", insertable = false, updatable = false)
     private User user;
 
     @ManyToOne(fetch = FetchType.LAZY)

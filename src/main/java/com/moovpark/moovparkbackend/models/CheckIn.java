@@ -2,22 +2,21 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
-/** Check-in của Teacher tại buổi học — ghi nhận có mặt và ảnh điểm danh. */
+/**
+ * CheckIn — Giáo viên check-in khi đến lớp.
+ */
 @Entity
 @Table(name = "check_ins")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class CheckIn {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class CheckIn extends BaseEntity {
 
     @Column(name = "schedule_id")
     private Integer scheduleId;

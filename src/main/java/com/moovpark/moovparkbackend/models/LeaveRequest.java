@@ -4,50 +4,42 @@ import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
 /**
- * Đơn xin nghỉ (LeaveRequest) — phụ huynh/học sinh gửi để teacher duyệt.
- * ApprovedByTeacher được cấu hình OnDelete=NoAction để tránh xung đột cascade
- * khi Teacher bị deactivate (không xóa đơn nghỉ đã tạo).
+ * LeaveRequest — Đơn xin phép nghỉ học.
  */
 @Entity
 @Table(name = "leave_requests")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class LeaveRequest {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class LeaveRequest extends BaseEntity {
 
     @Column(name = "class_schedule_id", nullable = false)
-    private Integer classScheduleId;
+    private int classScheduleId;
 
     @Column(name = "student_id", nullable = false)
-    private Integer studentId;
+    private int studentId;
 
     @Column(name = "parent_id")
     private Integer parentId;
 
-    @Enumerated(EnumType.STRING)
+    @Enumerated(EnumType.ORDINAL)
     @Column(name = "reason_type")
     private LeaveReasonType reasonType;
 
-    @Column(name = "custom_reason", columnDefinition = "TEXT")
+    @Column(name = "custom_reason")
     private String customReason;
 
     @Column(name = "attachment_url")
     private String attachmentUrl;
 
-    @Column(name = "created_at")
-    private LocalDateTime createdAt;
-
-    @Enumerated(EnumType.STRING)
+    @Enumerated(EnumType.ORDINAL)
     @Builder.Default
     private LeaveRequestStatus status = LeaveRequestStatus.PENDING;
 

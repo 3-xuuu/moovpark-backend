@@ -6,11 +6,11 @@ import lombok.*;
 import java.io.Serializable;
 
 /**
- * Bảng nối giữa ClassSchedule và Lesson — một buổi học gảng dạy bài học nào.
- * Composite PK = (classScheduleId, lessonId).
+ * ClassScheduleLesson — Bảng trung gian M:N giữa ClassSchedule và Lesson.
  */
 @Entity
 @Table(name = "class_schedule_lessons")
+@IdClass(ClassScheduleLesson.ClassScheduleLessonId.class)
 @Getter
 @Setter
 @Builder
@@ -18,30 +18,31 @@ import java.io.Serializable;
 @AllArgsConstructor
 public class ClassScheduleLesson {
 
-    @EmbeddedId
-    private ClassScheduleLessonKey id;
+    @Id
+    @Column(name = "class_schedule_id")
+    private int classScheduleId;
+
+    @Id
+    @Column(name = "lesson_id")
+    private int lessonId;
+
+    // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @MapsId("classScheduleId")
-    @JoinColumn(name = "class_schedule_id")
+    @JoinColumn(name = "class_schedule_id", insertable = false, updatable = false)
     private ClassSchedule classSchedule;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @MapsId("lessonId")
-    @JoinColumn(name = "lesson_id")
+    @JoinColumn(name = "lesson_id", insertable = false, updatable = false)
     private Lesson lesson;
 
-    @Embeddable
-    @Getter
-    @Setter
+    // --- Composite Key class ---
+
     @EqualsAndHashCode
     @NoArgsConstructor
     @AllArgsConstructor
-    public static class ClassScheduleLessonKey implements Serializable {
-        @Column(name = "class_schedule_id")
-        private Integer classScheduleId;
-
-        @Column(name = "lesson_id")
-        private Integer lessonId;
+    public static class ClassScheduleLessonId implements Serializable {
+        private int classScheduleId;
+        private int lessonId;
     }
 }

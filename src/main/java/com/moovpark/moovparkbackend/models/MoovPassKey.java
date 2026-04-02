@@ -2,33 +2,26 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Thẻ MoovPass (MoovPassKey) — được cấp cho Student hoặc Parent để check-in tại trung tâm.
- *
- * PassCategory: 1 = EntryPass (vào cổng), 2 = ClassPass (vào lớp cụ thể)
- * PassType: 1 = theo ngày (DurationDays), 2 = theo buổi (RemainingSessions)
- *
- * WHY: ExpirationAtByTime và IsTimeExpired/IsUsageExpired là computed properties,
- *      không lưu DB — tính tại runtime trong service, không phải @Transient field
- *      để tránh nhầm lẫn với lazy-load context.
+ * Thẻ MoovPass (MoovPassKey).
+ * 
+ * WHY: Triệt tiêu Center & PartnerMoovPass — tất cả quy về Partner Aggregate Root.
+ * Đồng bộ hóa computed properties.
  */
 @Entity
 @Table(name = "moov_pass_keys")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class MoovPassKey {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer moovPassKeyId;
+public class MoovPassKey extends BaseEntity {
 
     @Column(name = "student_id")
     private Integer studentId;
@@ -36,17 +29,11 @@ public class MoovPassKey {
     @Column(name = "parent_id")
     private Integer parentId;
 
-    @Column(name = "center_id", nullable = false)
-    private Integer centerId;
+    @Column(name = "partner_id")
+    private Integer partnerId;
 
     @Column(name = "class_id")
     private Integer classId;
-
-    @Column(name = "partner_moov_pass_id")
-    private Integer partnerMoovPassId;
-
-    @Column(name = "partner_id")
-    private Integer partnerId;
 
     @Column(name = "key_code", nullable = false, length = 255)
     private String keyCode;
@@ -81,19 +68,15 @@ public class MoovPassKey {
     @Builder.Default
     private int remainingSessions = 0;
 
-    // --- Relationships ---
+    // --- Relationships (Lazy) ---
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "partner_moov_pass_id", insertable = false, updatable = false)
-    private PartnerMoovPass partnerMoovPass;
+    @JoinColumn(name = "partner_id", insertable = false, updatable = false)
+    private Partner partner;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "student_id", insertable = false, updatable = false)
     private Student student;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "center_id", insertable = false, updatable = false)
-    private Center center;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id", insertable = false, updatable = false)
@@ -109,9 +92,6 @@ public class MoovPassKey {
 
     // --- Computed helpers (không lưu DB) ---
 
-    /**
-     * Thẻ hết hạn theo thời gian sau 6 tháng từ lần quét đầu tiên.
-     */
     @Transient
     public LocalDateTime getExpirationAtByTime() {
         return firstScanAt != null ? firstScanAt.plusMonths(6) : null;

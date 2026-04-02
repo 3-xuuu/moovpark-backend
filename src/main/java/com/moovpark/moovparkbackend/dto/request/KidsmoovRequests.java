@@ -22,7 +22,7 @@ public class KidsmoovRequests {
     ) {}
 
     // ── Teacher accept/reject invitation ──
-    public record TeacherInvitationRequest(
+    public record TeacherRequestAction(
             @NotNull Integer id,
             @NotNull @Min(1) Integer teacherId,
             @NotNull @Min(1) Integer partnerId

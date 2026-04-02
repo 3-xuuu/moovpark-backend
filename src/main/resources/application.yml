@@ -3,23 +3,16 @@ spring:
     name: moovpark-backend
 
   datasource:
-    url: jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark_test;encrypt=true;trustServerCertificate=true;
+    url: jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark;encrypt=true;trustServerCertificate=true;
     username: sa
     password: "sapassword"
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
-#    kidmoov:
-#      jdbc-url: jdbc:sqlserver://localhost:1433;databaseName=moo90019_kidmoov_2025;encrypt=true;trustServerCertificate=true;
-#      username: sa
-#      password: "sapassword"
-#      driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+
   jpa:
     hibernate:
       ddl-auto: update
     show-sql: true
-#    kidmoov:
-#      hibernate:
-#        ddl-auto: update
-#      show-sql: true
+
     properties:
       hibernate:
         dialect: org.hibernate.dialect.SQLServerDialect
@@ -46,8 +39,7 @@ spring:
 application:
   security:
     jwt:
-      # ⚠️  Thay bằng secret >= 64 ký tự trong production (HS512 cần min 64 bytes)
-      secret-key: "MoovPark@SecretKey2025!X9kL2mN8pQ3rS6tV0wY4zA7bC1dE5fG"
+      secret-key: "MoovPark@SecretKey2025!SystemBackendProduction64CharsLongKeyStringX9kL2mN8pQ3rS6tV0wY4zA7bC1dE5fG"
       expiration: 86400000            # 24 giờ (milliseconds)
       refresh-token:
         expiration: 604800000         # 7 ngày (milliseconds)

@@ -12,27 +12,24 @@ import java.util.Optional;
 @Repository
 public interface StaffRepository extends JpaRepository<Staff, Integer> {
 
-    Optional<Staff> findByUserId(String userId);
+        Optional<Staff> findByUserId(Integer userId);
 
-    // Dùng trong AuthService.resetPasswordWithLink() — tránh findAll() N+1 bug
-    Optional<Staff> findByEmail(String email);
+        Optional<Staff> findByEmail(String email);
 
-    // LINQ: Staffs.Where(s => s.PartnerId == partnerId && s.isActive)
-    List<Staff> findByPartnerIdAndIsActiveTrue(Integer partnerId);
+        List<Staff> findByPartnerIdAndIsActiveTrue(Integer partnerId);
 
-    // LINQ: Center scope — Staffs.Where(s => s.PartnerId IN partnerIds && s.isActive)
-    @Query("""
-            SELECT s FROM Staff s
-            WHERE s.partnerId IN :partnerIds AND s.isActive = true
-            """)
-    List<Staff> findActiveByPartnerIds(@Param("partnerIds") List<Integer> partnerIds);
+        @Query("""
+                SELECT s FROM Staff s
+                WHERE s.partnerId IN :partnerIds AND s.isActive = true
+                """)
+        List<Staff> findActiveByPartnerIds(@Param("partnerIds") List<Integer> partnerIds);
 
-    // LINQ: Staffs.Where(s => s.Partner.CenterId == centerId)
-    @Query("""
-            SELECT s FROM Staff s
-            WHERE s.partner.center.id = :centerId
-            """)
-    List<Staff> findByCenterId(@Param("centerId") Integer centerId);
+        // WHY: Thay thế CenterId bằng ParentId (Aggregate Root).
+        @Query("""
+                SELECT s FROM Staff s
+                WHERE s.partner.parent.id = :parentId
+                """)
+        List<Staff> findByParentId(@Param("parentId") Integer parentId);
 
-    List<Staff> findByPartnerId(Integer partnerId);
+        List<Staff> findByPartnerId(Integer partnerId);
 }

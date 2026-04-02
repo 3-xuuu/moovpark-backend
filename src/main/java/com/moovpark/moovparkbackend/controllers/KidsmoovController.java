@@ -1,7 +1,8 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.*;
-import com.moovpark.moovparkbackend.models.TeacherInvitation;
+import com.moovpark.moovparkbackend.models.TeacherRequest;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.*;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -15,26 +16,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
-/**
- * KidsmoovController — API cho app Teacher & Parent.
- *
- * Mapping endpoint từ C# KidsmoovController:
- *   GET  /get-partners           → GET  /api/kidsmoov/partners
- *   POST /teacher-apply-partner  → POST /api/kidsmoov/teacher/apply
- *   GET  /get-applications       → GET  /api/kidsmoov/teacher/applications
- *   GET  /teacher-invitations    → GET  /api/kidsmoov/teacher/invitations
- *   POST /teacher-accept         → POST /api/kidsmoov/teacher/invitations/accept
- *   POST /teacher-reject         → POST /api/kidsmoov/teacher/invitations/reject
- *   GET  /getByTeacher/{userName} → GET /api/kidsmoov/teacher/{username}
- *   POST /update-teacher         → PUT  /api/kidsmoov/teacher/{id}
- *   GET  /schedules              → GET  /api/kidsmoov/schedules
- *   GET  /classes                → GET  /api/kidsmoov/classes
- *   GET  /students               → GET  /api/kidsmoov/students
- *
- * WHY @RestController thay vì @Controller:
- *   C# KidsmoovController là ControllerBase (API-only, không có MVC Views)
- *   → @RestController = @Controller + @ResponseBody.
- */
 @RestController
 @RequestMapping("/api/kidsmoov")
 @RequiredArgsConstructor
@@ -47,25 +28,21 @@ public class KidsmoovController {
     private final ScheduleService scheduleService;
     private final AttendanceService attendanceService;
     private final RegistrationService registrationService;
+    private final UserRepository userRepository;
 
     // ──────────────────── Partners ────────────────────
 
-    /**
-     * GET /api/kidsmoov/partners
-     * Tương đương KidsmoovController.GetActivePartners()
-     * Lấy danh sách partner active, non-trial (dùng cho app chọn trung tâm)
-     */
     @Operation(summary = "Get active non-trial partners")
     @GetMapping("/partners")
     public ResponseEntity<?> getActivePartners() {
         var partners = partnerService.findActiveNonTrialPartners();
         var result = partners.stream().map(p -> Map.<String, Object>of(
                 "id", p.getId(),
-                "centerName", p.getCenterName() != null ? p.getCenterName() : "",
+                "name", p.getName() != null ? p.getName() : "",
                 "address", p.getAddress() != null ? p.getAddress() : "",
                 "phone", p.getPhone() != null ? p.getPhone() : "",
                 "email", p.getEmail() != null ? p.getEmail() : "",
-                "image", p.getImage() != null ? p.getImage() : "",
+                "avatarUrl", p.getAvatarUrl() != null ? p.getAvatarUrl() : "",
                 "introduction", p.getIntroduction() != null ? p.getIntroduction() : ""
         )).toList();
         return ResponseEntity.ok(result);
@@ -73,14 +50,12 @@ public class KidsmoovController {
 
     // ──────────────────── Teacher ────────────────────
 
-    /**
-     * GET /api/kidsmoov/teacher/{username}
-     * Tương đương KidsmoovController.GetTeacherByUserId(userName)
-     */
     @Operation(summary = "Get teacher profile by username")
     @GetMapping("/teacher/{username}")
     public ResponseEntity<?> getTeacherByUsername(@PathVariable String username) {
-        return teacherService.findWithCertificatesByUserId(username)
+        // WHY: Chuyển đổi username -> Integer userId để đồng bộ với DDD service layer.
+        return userRepository.findByUsername(username)
+                .flatMap(user -> teacherService.findWithCertificatesByUserId(user.getId()))
                 .map(teacher -> {
                     var certs = teacher.getCertificates() != null
                             ? teacher.getCertificates().stream().map(c -> Map.<String, Object>of(
@@ -112,11 +87,6 @@ public class KidsmoovController {
                         Map.of("success", false, "error", "Teacher not found")));
     }
 
-    /**
-     * PUT /api/kidsmoov/teacher/{id}
-     * Tương đương KidsmoovController.UpdateTeacherWithFiles() — cập nhật thông tin cơ bản.
-     * File upload (Avatar, Certificates) sẽ được xử lý riêng qua endpoint upload.
-     */
     @Operation(summary = "Update teacher basic information")
     @PutMapping("/teacher/{id}")
     public ResponseEntity<?> updateTeacher(@PathVariable Integer id,
@@ -142,17 +112,13 @@ public class KidsmoovController {
         }
     }
 
-    // ──────────────────── Teacher Applications / Invitations ────────────────────
+    // ──────────────────── Teacher Applications / Requests ────────────────────
 
-    /**
-     * POST /api/kidsmoov/teacher/apply
-     * Tương đương KidsmoovController.TeacherApply()
-     */
     @Operation(summary = "Teacher applies to join a partner")
     @PostMapping("/teacher/apply")
     public ResponseEntity<?> teacherApply(@Valid @RequestBody TeacherApplyRequest request) {
         try {
-            TeacherInvitation result = teacherService.applyToPartner(
+            TeacherRequest result = teacherService.applyToPartner(
                     request.teacherId(), request.partnerId());
             return ResponseEntity.ok(Map.of(
                     "success", true,
@@ -166,10 +132,6 @@ public class KidsmoovController {
         }
     }
 
-    /**
-     * GET /api/kidsmoov/teacher/applications?teacherId=
-     * Tương đương KidsmoovController.GetTeacherApplications()
-     */
     @Operation(summary = "Get teacher's partner applications")
     @GetMapping("/teacher/applications")
     public ResponseEntity<?> getApplications(@RequestParam Integer teacherId) {
@@ -180,10 +142,6 @@ public class KidsmoovController {
         return ResponseEntity.ok(Map.of("success", true, "data", apps));
     }
 
-    /**
-     * GET /api/kidsmoov/teacher/invitations?teacherId=
-     * Tương đương KidsmoovController.GetTeacherInvitations()
-     */
     @Operation(summary = "Get invitations sent to teacher")
     @GetMapping("/teacher/invitations")
     public ResponseEntity<?> getInvitations(@RequestParam Integer teacherId) {
@@ -194,16 +152,12 @@ public class KidsmoovController {
         return ResponseEntity.ok(Map.of("success", true, "data", invitations));
     }
 
-    /**
-     * POST /api/kidsmoov/teacher/invitations/accept
-     * Tương đương KidsmoovController.TeacherAccept()
-     */
-    @Operation(summary = "Teacher accepts an invitation")
+    @Operation(summary = "Teacher accepts a request")
     @PostMapping("/teacher/invitations/accept")
-    public ResponseEntity<?> acceptInvitation(@Valid @RequestBody TeacherInvitationRequest request) {
+    public ResponseEntity<?> acceptInvitation(@Valid @RequestBody TeacherRequestAction request) {
         try {
             teacherService.acceptInvitation(request.id(), request.teacherId(), request.partnerId());
-            return ResponseEntity.ok(Map.of("success", true, "message", "Invitation accepted successfully."));
+            return ResponseEntity.ok(Map.of("success", true, "message", "Request accepted successfully."));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
         } catch (IllegalArgumentException ex) {
@@ -211,16 +165,12 @@ public class KidsmoovController {
         }
     }
 
-    /**
-     * POST /api/kidsmoov/teacher/invitations/reject
-     * Tương đương KidsmoovController.TeacherReject()
-     */
-    @Operation(summary = "Teacher rejects an invitation")
+    @Operation(summary = "Teacher rejects a request")
     @PostMapping("/teacher/invitations/reject")
-    public ResponseEntity<?> rejectInvitation(@Valid @RequestBody TeacherInvitationRequest request) {
+    public ResponseEntity<?> rejectInvitation(@Valid @RequestBody TeacherRequestAction request) {
         try {
             teacherService.rejectInvitation(request.id(), request.teacherId(), request.partnerId());
-            return ResponseEntity.ok(Map.of("success", true, "message", "Invitation rejected successfully."));
+            return ResponseEntity.ok(Map.of("success", true, "message", "Request rejected successfully."));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
         } catch (IllegalArgumentException ex) {
@@ -230,16 +180,10 @@ public class KidsmoovController {
 
     // ──────────────────── Schedules ────────────────────
 
-    /**
-     * GET /api/kidsmoov/schedules?teacherId=&partnerId=
-     * Tương đương KidsmoovController.GetSchedulesByTeacherAndPartner()
-     * Lấy lịch học tuần hiện tại (Chủ nhật → Thứ bảy)
-     */
     @Operation(summary = "Get schedules for teacher in current week")
     @GetMapping("/schedules")
     public ResponseEntity<?> getSchedules(@RequestParam Integer teacherId,
                                           @RequestParam Integer partnerId) {
-        // Tính startOfWeek theo C# logic
         LocalDate today = LocalDate.now();
         LocalDate startOfWeek = today.minusDays(today.getDayOfWeek().getValue() % 7);
         LocalDate endOfWeek = startOfWeek.plusDays(6);
@@ -248,10 +192,6 @@ public class KidsmoovController {
         return ResponseEntity.ok(schedules);
     }
 
-    /**
-     * GET /api/kidsmoov/classes?teacherId=&partnerId=
-     * Tương đương KidsmoovController.GetClassesByPartner()
-     */
     @Operation(summary = "Get classes for teacher-partner in current week")
     @GetMapping("/classes")
     public ResponseEntity<?> getClasses(@RequestParam Integer teacherId,
@@ -264,10 +204,6 @@ public class KidsmoovController {
         return ResponseEntity.ok(classes);
     }
 
-    /**
-     * GET /api/kidsmoov/students?classIds=&partnerId=
-     * Tương đương KidsmoovController.GetStudentsByPartner()
-     */
     @Operation(summary = "Get students in specified classes")
     @GetMapping("/students")
     public ResponseEntity<?> getStudents(@RequestParam List<Integer> classIds,
@@ -278,10 +214,6 @@ public class KidsmoovController {
 
     // ──────────────────── Attendance ────────────────────
 
-    /**
-     * POST /api/kidsmoov/attendance
-     * Tương đương KidsmoovController.SubmitAttendance()
-     */
     @Operation(summary = "Teacher submits attendance for a student")
     @PostMapping("/attendance")
     public ResponseEntity<?> submitAttendance(@Valid @RequestBody AttendanceRequest request) {
@@ -294,10 +226,6 @@ public class KidsmoovController {
         }
     }
 
-    /**
-     * GET /api/kidsmoov/attendance/{scheduleId}
-     * Lấy điểm danh của 1 buổi học
-     */
     @Operation(summary = "Get attendance list for a schedule")
     @GetMapping("/attendance/{scheduleId}")
     public ResponseEntity<?> getAttendance(@PathVariable Integer scheduleId) {
@@ -305,10 +233,6 @@ public class KidsmoovController {
         return ResponseEntity.ok(attendanceList);
     }
 
-    /**
-     * POST /api/kidsmoov/teacher/checkin
-     * Teacher check-in bắt đầu buổi dạy
-     */
     @Operation(summary = "Teacher checks in for a class session")
     @PostMapping("/teacher/checkin")
     public ResponseEntity<?> teacherCheckIn(@RequestParam Integer scheduleId,
@@ -323,10 +247,6 @@ public class KidsmoovController {
 
     // ──────────────────── Leave Requests ────────────────────
 
-    /**
-     * POST /api/kidsmoov/leave-request
-     * Parent gửi đơn nghỉ phép
-     */
     @Operation(summary = "Parent submits a leave request")
     @PostMapping("/leave-request")
     public ResponseEntity<?> submitLeaveRequest(@Valid @RequestBody LeaveRequestSubmit request) {
@@ -339,10 +259,6 @@ public class KidsmoovController {
         }
     }
 
-    /**
-     * PUT /api/kidsmoov/leave-request/{id}/approve
-     * Teacher duyệt đơn nghỉ
-     */
     @Operation(summary = "Teacher approves a leave request")
     @PutMapping("/leave-request/{id}/approve")
     public ResponseEntity<?> approveLeaveRequest(@PathVariable Integer id,
@@ -355,10 +271,6 @@ public class KidsmoovController {
         }
     }
 
-    /**
-     * PUT /api/kidsmoov/leave-request/{id}/reject
-     * Teacher từ chối đơn nghỉ
-     */
     @Operation(summary = "Teacher rejects a leave request")
     @PutMapping("/leave-request/{id}/reject")
     public ResponseEntity<?> rejectLeaveRequest(@PathVariable Integer id,
@@ -373,10 +285,6 @@ public class KidsmoovController {
 
     // ──────────────────── Registrations ────────────────────
 
-    /**
-     * POST /api/kidsmoov/registrations
-     * Parent đăng ký lớp học cho con
-     */
     @Operation(summary = "Parent registers student for a class")
     @PostMapping("/registrations")
     public ResponseEntity<?> registerClass(@Valid @RequestBody ClassRegistrationRequest request) {
@@ -390,8 +298,6 @@ public class KidsmoovController {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
         }
     }
-
-    // ──────────────────── Inner request records ────────────────────
 
     record UpdateTeacherRequest(
             String degree, boolean isActive, String fullName,

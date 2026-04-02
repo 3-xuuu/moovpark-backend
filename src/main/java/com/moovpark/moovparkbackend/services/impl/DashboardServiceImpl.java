@@ -3,7 +3,6 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.services.DashboardService;
 import com.moovpark.moovparkbackend.dto.response.AdminResponses;
 import com.moovpark.moovparkbackend.models.MoovPassScanLog;
-import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassScanLogRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -20,9 +19,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * DashboardService implementation.
- */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -37,48 +33,22 @@ public class DashboardServiceImpl implements DashboardService {
     public AdminResponses.PartnerDashboardData getDashboardData(Integer partnerId,
                                            LocalDateTime fromDate, LocalDateTime toDate,
                                            Integer staffId) {
-        Partner partner = partnerRepository.findById(partnerId)
-                .orElseThrow(() -> new IllegalArgumentException("Partner not found."));
-
         if (fromDate == null) fromDate = LocalDateTime.now().minusDays(7).toLocalDate().atStartOfDay();
         if (toDate == null) toDate = LocalDate.now().atTime(LocalTime.MAX);
 
-        List<MoovPassScanLog> scanLogs;
-        List<Map<String, Object>> staffList;
+        // WHY: Loại bỏ logic Center rườm rà. Dashboard tập trung vào PartnerId (Aggregate Root).
+        List<MoovPassScanLog> scanLogs = staffId != null
+                ? scanLogRepository.findByPartnerIdsAndStaffIdAndDateRange(List.of(partnerId), staffId, fromDate, toDate)
+                : scanLogRepository.findByPartnerIdAndDateRange(partnerId, fromDate, toDate);
 
-        if (Boolean.TRUE.equals(partner.getIsCenter())) {
-            List<Integer> partnerIds = partnerRepository.findIdsByCenterId(partner.getCenterId());
+        List<Map<String, Object>> staffList = staffRepository.findByPartnerIdAndIsActiveTrue(partnerId).stream()
+                .map(s -> Map.<String, Object>of(
+                        "id", s.getId(),
+                        "fullName", s.getFullName() != null ? s.getFullName() : "Unknown"
+                ))
+                .toList();
 
-            scanLogs = staffId != null
-                    ? scanLogRepository.findByPartnerIdsAndStaffIdAndDateRange(partnerIds, staffId, fromDate, toDate)
-                    : scanLogRepository.findByPartnerIdsAndDateRange(partnerIds, fromDate, toDate);
-
-            staffList = staffRepository.findActiveByPartnerIds(partnerIds).stream()
-                    .map(s -> Map.<String, Object>of(
-                            "id", s.getId(),
-                            "fullName", s.getFullName() != null ? s.getFullName() : "Unknown",
-                            "partnerId", s.getPartnerId()
-                    ))
-                    .toList();
-        } else {
-            scanLogs = staffId != null
-                    ? scanLogRepository.findByPartnerIdAndDateRange(partnerId, fromDate, toDate)
-                              .stream()
-                              .filter(sl -> sl.getStaffId() != null && sl.getStaffId().equals(staffId))
-                              .toList()
-                    : scanLogRepository.findByPartnerIdAndDateRange(partnerId, fromDate, toDate);
-
-            staffList = staffRepository.findByPartnerIdAndIsActiveTrue(partnerId).stream()
-                    .map(s -> Map.<String, Object>of(
-                            "id", s.getId(),
-                            "fullName", s.getFullName() != null ? s.getFullName() : "Unknown"
-                    ))
-                    .toList();
-        }
-
-        long totalKeys = partner.getIsCenter()
-                ? moovPassKeyRepository.countByOwner(partner.getCenterId(), true)
-                : moovPassKeyRepository.countByOwner(partner.getId(), false);
+        long totalKeys = moovPassKeyRepository.countByPartnerId(partnerId);
 
         long totalScannedUnique = scanLogs.stream()
                 .map(MoovPassScanLog::getMoovPassKeyId)
@@ -90,7 +60,7 @@ public class DashboardServiceImpl implements DashboardService {
                         "code",      log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : "",
                         "staffName", log.getStaff() != null && log.getStaff().getFullName() != null
                                      ? log.getStaff().getFullName() : "Unknown Staff",
-                        "usedAt",   log.getScannedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                        "usedAt",   log.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
                 ))
                 .toList();
 
@@ -100,7 +70,7 @@ public class DashboardServiceImpl implements DashboardService {
         while (!cursor.isAfter(endLocalDate)) {
             final LocalDate day = cursor;
             long count = scanLogs.stream()
-                    .filter(sl -> sl.getScannedAt().toLocalDate().equals(day))
+                    .filter(sl -> sl.getCreatedAt().toLocalDate().equals(day))
                     .map(MoovPassScanLog::getMoovPassKeyId)
                     .distinct()
                     .count();

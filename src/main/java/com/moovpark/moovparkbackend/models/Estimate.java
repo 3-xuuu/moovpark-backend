@@ -2,24 +2,20 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
-
-/** Báo giá (Estimate) do Teacher lập sau buổi học. */
+/**
+ * Estimate — Đánh giá/Báo giá do Teacher lập sau buổi học.
+ * WHY: Attachments dùng polymorphic Attachment (AttachableType.ESTIMATE).
+ */
 @Entity
 @Table(name = "estimates")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Estimate {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Estimate extends BaseEntity {
 
     private String title;
 
@@ -27,10 +23,10 @@ public class Estimate {
     private String description;
 
     @Column(name = "teacher_id", nullable = false)
-    private Integer teacherId;
+    private int teacherId;
 
     @Column(name = "class_schedule_id", nullable = false)
-    private Integer classScheduleId;
+    private int classScheduleId;
 
     // --- Relationships ---
 
@@ -41,8 +37,4 @@ public class Estimate {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "teacher_id", insertable = false, updatable = false)
     private Teacher teacher;
-
-    @OneToMany(mappedBy = "estimate", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    @Builder.Default
-    private List<EstimateAttachment> attachments = new ArrayList<>();
 }

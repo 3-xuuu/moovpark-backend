@@ -7,8 +7,7 @@ import java.time.LocalDateTime;
 
 /**
  * Tin nhắn nội bộ giữa các user trong hệ thống.
- * WHY: SenderId và ReceiverId trỏ đến User.id (String/UUID), không phải int —
- *      cần insertable=false/updatable=false để tránh JPA cập nhật 2 chiều cùng cột.
+ * WHY: SenderId và ReceiverId trỏ đến User.id (Integer).
  */
 @Entity
 @Table(name = "messages")
@@ -24,10 +23,10 @@ public class Message {
     private Integer id;
 
     @Column(name = "sender_id")
-    private String senderId;
+    private Integer senderId;
 
     @Column(name = "receiver_id")
-    private String receiverId;
+    private Integer receiverId;
 
     @Column(name = "message_text", columnDefinition = "TEXT")
     private String messageText;

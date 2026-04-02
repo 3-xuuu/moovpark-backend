@@ -2,33 +2,28 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
- * Bài tập về nhà (Assignment) — được tạo bởi Teacher sau một buổi học.
- * Mỗi Assignment có thể có nhiều file đính kèm (AssignmentAttachment).
+ * Assignment — Bài tập giao bởi giáo viên cho 1 buổi học.
+ * WHY: Attachments giờ dùng polymorphic Attachment entity (AttachableType.ASSIGNMENT).
  */
 @Entity
 @Table(name = "assignments")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Assignment {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Assignment extends BaseEntity {
 
     @Column(name = "class_schedule_id", nullable = false)
-    private Integer classScheduleId;
+    private int classScheduleId;
 
     @Column(name = "teacher_id", nullable = false)
-    private Integer teacherId;
+    private int teacherId;
 
     @Column(nullable = false)
     private String title;
@@ -52,7 +47,6 @@ public class Assignment {
     @JoinColumn(name = "teacher_id", insertable = false, updatable = false)
     private Teacher teacher;
 
-    @OneToMany(mappedBy = "assignment", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    @Builder.Default
-    private List<AssignmentAttachment> attachments = new ArrayList<>();
+    // WHY: Attachments query qua AttachmentRepository.findByAttachableTypeAndAttachableId()
+    // thay vì cascade trực tiếp → giảm coupling, reuse logic cho 4 loại attachment.
 }

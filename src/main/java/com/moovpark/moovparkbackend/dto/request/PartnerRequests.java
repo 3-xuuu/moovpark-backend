@@ -4,11 +4,13 @@ import jakarta.validation.constraints.*;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * DTOs cho Partner/Teacher registration và các thao tác quản lý.
+ * DTOs cho các yêu cầu liên quan đến Partner và registration.
  */
 public class PartnerRequests {
 
-    // ── Đăng ký Partner hoặc Teacher (PartnerApiController.RegisterPartner) ──
+    /**
+     * DTO đăng ký tài khoản Partner / Teacher cơ bản.
+     */
     public record RegisterRequest(
             @NotBlank(message = "FullName is required")
             String fullName,
@@ -23,13 +25,12 @@ public class PartnerRequests {
             @NotBlank @Size(min = 8, message = "Password must be at least 8 characters")
             String password,
 
-            @NotBlank(message = "userType must be 'partner' or 'teacher'")
-            @Pattern(regexp = "^(partner|teacher)$", message = "userType must be 'partner' or 'teacher'")
+            @NotBlank(message = "userType must be 'partner', 'teacher' or 'center'")
             String userType,
 
             String planName,
 
-            // Teacher-specific fields
+            // Teacher secondary info
             String preferredContact,
             String areaOfExpertise,
             String yearsOfExperience,
@@ -37,21 +38,25 @@ public class PartnerRequests {
             String tellUs
     ) {}
 
-    // ── Gộp file upload vào DTO wrapper vì MultipartFile không dùng trong record ──
+    /**
+     * Wrapper bao gồm cả file đính kèm cho Teacher.
+     */
     public record RegisterWithFileRequest(
             RegisterRequest data,
-            MultipartFile cvFile       // nullable — chỉ dùng cho Teacher
+            MultipartFile cvFile
     ) {}
 
-    // ── Thêm partner con dưới Center ──
+    /**
+     * CENTER thêm Partner con (Sub-partner).
+     * WHY: Đổi centerName -> name để đồng bộ với định nghĩa Partner Aggregate Root.
+     */
     public record AddPartnerRequest(
             @NotBlank @Email String email,
-            @NotBlank String centerName,
+            @NotBlank String name,
             @NotBlank String phone,
             String planName
     ) {}
 
-    // ── Cập nhật trạng thái Partner ──
     public record UpdateStatusRequest(
             @NotBlank String status
     ) {}

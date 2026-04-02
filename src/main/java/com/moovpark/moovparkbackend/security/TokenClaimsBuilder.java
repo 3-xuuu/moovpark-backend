@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,19 +14,13 @@ import java.util.Optional;
 /**
  * TokenClaimsBuilder — xây dựng custom JWT claims theo role.
  *
- * WHY tách riêng thành Service:
- *   Logic "tìm profile tương ứng với user → đóng gói vào claims" cần query nhiều bảng.
- *   Tách ra để JwtService và AuthService không bị phụ thuộc lẫn nhau (SRP).
- *
  * CLAIMS SCHEMA:
  *   {
  *     "sub":       "username",          // Spring Security subject
- *     "type":      "access|refresh",    // Token type
- *     "role":      "Teacher|Parent|Staff|Partner|Center", // App role
- *     "userId":    "uuid-string",       // User.id
- *     "profileId": 123,                 // Teacher.id | Parent.id | Staff.id | Partner.id
- *     "partnerId": 456,                 // Scope cho multi-tenant isolation
- *     "centerId":  789                  // Scope cho Center
+ *     "role":      "Teacher|Parent|Staff|Partner|Center", 
+ *     "userId":    123,                 // User.id (Integer)
+ *     "profileId": 456,                 // Teacher.id | Parent.id | Staff.id | Partner.id
+ *     "partnerId": 789                  // Scope cho multi-tenant isolation
  *   }
  */
 @Service
@@ -38,76 +33,53 @@ public class TokenClaimsBuilder {
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
 
-    /**
-     * Tìm profile của user và đóng gói thành JWT claims.
-     *
-     * Thứ tự ưu tiên (theo business logic):
-     *   1. Staff (web MoovPass portal)
-     *   2. Partner / Center (web admin)
-     *   3. Teacher (mobile app)
-     *   4. Parent (mobile app)
-     *
-     * Nếu không tìm thấy profile → trả về claims tối thiểu (role = User).
-     */
     public Map<String, Object> buildClaims(User user) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", user.getId());
 
-        // 1. Staff
+        // 1. Staff (Vận hành hệ thống MoovPass)
         Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {
             Staff staff = staffOpt.get();
             claims.put("role", "Staff");
             claims.put("profileId", staff.getId());
             claims.put("partnerId", staff.getPartnerId());
-            log.debug("Built Staff claims for user: {}", user.getUsername());
             return claims;
         }
 
-        // 2. Partner / Center
+        // 2. Partner (Đối tác học viện/trung tâm)
         Optional<Partner> partnerOpt = partnerRepository.findByUserId(user.getId());
         if (partnerOpt.isPresent()) {
             Partner partner = partnerOpt.get();
-            String role = Boolean.TRUE.equals(partner.getIsCenter()) ? "Center" : "Partner";
+            String role = partner.getType() == PartnerType.CENTER ? "Center" : "Partner";
             claims.put("role", role);
             claims.put("profileId", partner.getId());
             claims.put("partnerId", partner.getId());
-            if (partner.getCenterId() != null) {
-                claims.put("centerId", partner.getCenterId());
-            }
-            log.debug("Built {} claims for user: {}", role, user.getUsername());
             return claims;
         }
 
-        // 3. Teacher
+        // 3. Teacher (Mobile App)
         Optional<Teacher> teacherOpt = teacherRepository.findByUserId(user.getId());
         if (teacherOpt.isPresent()) {
             Teacher teacher = teacherOpt.get();
             claims.put("role", "Teacher");
             claims.put("profileId", teacher.getId());
-            if (teacher.getPartnerId() != null) {
-                claims.put("partnerId", teacher.getPartnerId());
-            }
-            log.debug("Built Teacher claims for user: {}", user.getUsername());
+            claims.put("partnerId", teacher.getPartnerId());
             return claims;
         }
 
-        // 4. Parent
+        // 4. Parent (Mobile App)
         Optional<Parent> parentOpt = parentRepository.findByUserId(user.getId());
         if (parentOpt.isPresent()) {
             Parent parent = parentOpt.get();
             claims.put("role", "Parent");
             claims.put("profileId", parent.getId());
-            if (parent.getPartnerId() != null) {
-                claims.put("partnerId", parent.getPartnerId());
-            }
-            log.debug("Built Parent claims for user: {}", user.getUsername());
+            claims.put("partnerId", parent.getPartnerId());
             return claims;
         }
 
         // Fallback
         claims.put("role", "User");
-        log.warn("No profile found for user: {} — using minimal claims", user.getUsername());
         return claims;
     }
 }

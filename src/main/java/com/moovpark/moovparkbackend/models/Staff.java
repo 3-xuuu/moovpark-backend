@@ -2,30 +2,23 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-import java.time.LocalDateTime;
 
 /**
- * Nhân viên (Staff) thuộc một PartnerMoovPass — người quét thẻ MoovPass tại cổng.
+ * Staff — Nhân viên thuộc Partner và/hoặc PartnerMoovPass.
  */
 @Entity
 @Table(name = "staffs")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Staff {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Staff extends BaseEntity {
 
     @Column(name = "user_id", nullable = false)
-    private String userId;
-
-    @Column(name = "partner_moov_pass_id")
-    private Integer partnerMoovPassId;
+    private Integer userId;
 
     @Column(name = "partner_id")
     private Integer partnerId;
@@ -46,18 +39,11 @@ public class Staff {
     @Builder.Default
     private boolean isActive = false;
 
-    @Column(name = "created_at")
-    private LocalDateTime createdAt;
-
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", insertable = false, updatable = false)
+    @JoinColumn(name = "user_id", referencedColumnName = "id", insertable = false, updatable = false)
     private User user;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "partner_moov_pass_id", insertable = false, updatable = false)
-    private PartnerMoovPass partnerMoovPass;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)

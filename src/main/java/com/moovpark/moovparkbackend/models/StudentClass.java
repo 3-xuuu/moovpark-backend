@@ -3,12 +3,16 @@ package com.moovpark.moovparkbackend.models;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.io.Serializable;
+import java.time.LocalDateTime;
+
 /**
- * Bảng nối nhiều-nhiều giữa Student và ClassEntity.
- * Sử dụng @EmbeddedId thay vì composite key riêng lẻ để type-safe hơn.
+ * StudentClass — Bảng trung gian M:N giữa Student và Class.
+ * WHY: Sử dụng @IdClass thay vì @EmbeddedId vì readability tốt hơn cho composite key đơn giản.
  */
 @Entity
 @Table(name = "student_classes")
+@IdClass(StudentClass.StudentClassId.class)
 @Getter
 @Setter
 @Builder
@@ -16,24 +20,38 @@ import lombok.*;
 @AllArgsConstructor
 public class StudentClass {
 
-    @EmbeddedId
-    private StudentClassKey id;
+    @Id
+    @Column(name = "student_id")
+    private int studentId;
+
+    @Id
+    @Column(name = "class_id")
+    private int classId;
+
+    @Column(name = "registration_date")
+    private LocalDateTime registrationDate;
+
+    @Column(name = "is_withdrawn")
+    @Builder.Default
+    private boolean isWithdrawn = false;
+
+    // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @MapsId("studentId")
-    @JoinColumn(name = "student_id")
+    @JoinColumn(name = "student_id", insertable = false, updatable = false)
     private Student student;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @MapsId("classId")
-    @JoinColumn(name = "class_id")
+    @JoinColumn(name = "class_id", insertable = false, updatable = false)
     private ClassEntity classEntity;
 
-    public ClassEntity getClazz() {
-        return classEntity;
-    }
+    // --- Composite Key class ---
 
-    public Integer getClassId() {
-        return id != null ? id.getClassId() : null;
+    @EqualsAndHashCode
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class StudentClassId implements Serializable {
+        private int studentId;
+        private int classId;
     }
 }

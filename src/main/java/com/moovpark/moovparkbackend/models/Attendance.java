@@ -3,40 +3,35 @@ package com.moovpark.moovparkbackend.models;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 /**
- * Điểm danh (Attendance) — ghi nhận trạng thái tham gia của Student trong một ClassSchedule.
- * WHY: LeaveRequest liên kết optional — Attendance có thể tồn tại mà không cần đơn xin nghỉ.
+ * Attendance — Điểm danh học sinh cho 1 buổi học.
  */
 @Entity
 @Table(name = "attendances")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Attendance {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Attendance extends BaseEntity {
 
     @Column(name = "class_schedule_id", nullable = false)
-    private Integer classScheduleId;
+    private int classScheduleId;
 
     @Column(name = "student_id", nullable = false)
-    private Integer studentId;
+    private int studentId;
 
     @Column(name = "partner_id", nullable = false)
-    private Integer partnerId;
+    private int partnerId;
 
-    @Enumerated(EnumType.STRING)
+    @Enumerated(EnumType.ORDINAL)
     private AttendanceStatus status;
 
-    @Column(columnDefinition = "TEXT")
     private String note;
 
-    @Column(name = "teacher_comment", columnDefinition = "TEXT")
+    @Column(name = "teacher_comment")
     private String teacherComment;
 
     @Column(name = "leave_request_id")
@@ -52,7 +47,6 @@ public class Attendance {
     @JoinColumn(name = "student_id", insertable = false, updatable = false)
     private Student student;
 
-    // WHY: RESTRICT ở DB — không xóa LeaveRequest khi còn Attendance tham chiếu
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "leave_request_id", insertable = false, updatable = false)
     private LeaveRequest leaveRequest;

@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
+
+import java.io.UnsupportedEncodingException;
 import java.util.List;
 
 /**
@@ -32,8 +34,9 @@ public class EmailServiceImpl implements EmailService {
 
     private final JavaMailSender mailSender;
 
-    @Value("${spring.mail.from:Kids Moov <noreply@moovpark.com>}")
-    private String fromAddress;
+    @Value("${spring.mail.username}")
+    private String smtpUsername;
+
 
     public EmailServiceImpl(JavaMailSender mailSender) {
         this.mailSender = mailSender;
@@ -48,13 +51,13 @@ public class EmailServiceImpl implements EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(fromAddress);
+            helper.setFrom(smtpUsername, "MoovPark System");
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true); // true = isHtml
             mailSender.send(message);
             return true;
-        } catch (MessagingException ex) {
+        } catch (MessagingException | UnsupportedEncodingException ex) {
             log.error("Email sending failed to {}: {}", toEmail, ex.getMessage());
             return false;
         }
@@ -69,7 +72,7 @@ public class EmailServiceImpl implements EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(fromAddress);
+            helper.setFrom(smtpUsername, "MoovPark System");
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true);
@@ -83,7 +86,7 @@ public class EmailServiceImpl implements EmailService {
 
             mailSender.send(message);
             return true;
-        } catch (MessagingException ex) {
+        } catch (MessagingException | UnsupportedEncodingException ex) {
             log.error("Email with attachments failed to {}: {}", toEmail, ex.getMessage());
             return false;
         }

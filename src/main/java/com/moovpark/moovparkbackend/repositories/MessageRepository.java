@@ -11,15 +11,13 @@ import java.util.List;
 @Repository
 public interface MessageRepository extends JpaRepository<Message, Integer> {
 
-    // LINQ: Messages.Where(m => m.SenderId == userId || m.ReceiverId == userId)
     @Query("""
             SELECT m FROM Message m
             WHERE m.senderId = :userId OR m.receiverId = :userId
             ORDER BY m.sentAt DESC
             """)
-    List<Message> findConversationByUserId(@Param("userId") String userId);
+    List<Message> findConversationByUserId(@Param("userId") Integer userId);
 
-    // Lấy thread giữa 2 người
     @Query("""
             SELECT m FROM Message m
             WHERE (m.senderId = :userId1 AND m.receiverId = :userId2)
@@ -27,9 +25,9 @@ public interface MessageRepository extends JpaRepository<Message, Integer> {
             ORDER BY m.sentAt ASC
             """)
     List<Message> findThreadBetween(
-            @Param("userId1") String userId1,
-            @Param("userId2") String userId2
+            @Param("userId1") Integer userId1,
+            @Param("userId2") Integer userId2
     );
 
-    long countByReceiverIdAndIsReadFalse(String receiverId);
+    long countByReceiverIdAndIsReadFalse(Integer receiverId);
 }

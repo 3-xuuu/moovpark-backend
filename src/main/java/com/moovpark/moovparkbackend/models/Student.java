@@ -3,27 +3,23 @@ package com.moovpark.moovparkbackend.models;
 import com.moovpark.moovparkbackend.models.enums.Gender;
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Học viên (Student) — được gán vào nhiều lớp thông qua StudentClass (many-to-many).
- * DescriptionJson lưu thông tin bổ sung dynamic của từng học sinh theo định dạng JSON.
+ * Student — Học sinh thuộc 1 Partner, có thể được gắn với Parent.
  */
 @Entity
 @Table(name = "students")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Student {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Student extends BaseEntity {
 
     @Column(name = "parent_id")
     private Integer parentId;
@@ -34,11 +30,12 @@ public class Student {
     @Column(name = "full_name")
     private String fullName;
 
-    // WHY: ORDINAL bị loại bỏ → dùng STRING để tránh bug khi thêm/đổi thứ tự enum
-    @Enumerated(EnumType.STRING)
+    @Enumerated(EnumType.ORDINAL)
+    @Column(name = "gt")
     @Builder.Default
     private Gender gender = Gender.MALE;
 
+    /** Căn cước công dân */
     private String cccd;
 
     @Column(name = "date_of_birth")
@@ -46,7 +43,7 @@ public class Student {
 
     private String status;
 
-    // WHY: JSON được lưu dưới dạng TEXT để hỗ trợ dynamic field của từng Partner
+    /** JSON mô tả mở rộng */
     @Column(name = "description_json", columnDefinition = "TEXT")
     private String descriptionJson;
 

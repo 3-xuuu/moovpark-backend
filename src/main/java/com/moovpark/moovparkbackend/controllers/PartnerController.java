@@ -18,25 +18,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
- * PartnerController — quản lý Partner/Center.
- *
- * Mapping từ C#:
- *   PartnerApiController:
- *     POST /register             → POST /api/partners/register
- *     POST /Create-Account-Partner → POST /api/partners/create-account
- *
- *   PartnerController (web):
- *     AddPartner()               → POST /api/partners/add-under-center
- *     UpdateStatus()             → PUT  /api/partners/{id}/status
- *     ShareAccount()             → GET  /api/partners/siblings
- *     Wallet/Deposit/Withdraw    → POST /api/partners/wallet/*
- *     Transactions               → GET  /api/partners/wallet/transactions
- *
- *   MoovPassController.Dashboard → GET  /api/partners/dashboard
- *
- * WHY tách file upload (multipart) khỏi JSON endpoint:
- *   Spring không xử lý @RequestBody JSON + MultipartFile trong cùng 1 method tốt. 
- *   Dùng @RequestPart cho multipart/form-data requests.
+ * PartnerController — Management for all Partner levels (Center/Branch).
  */
 @RestController
 @RequestMapping("/api/partners")
@@ -53,10 +35,6 @@ public class PartnerController {
 
     // ──────────────────── Registration ────────────────────
 
-    /**
-     * POST /api/partners/register
-     * Tương đương PartnerApiController.RegisterPartner() — self-registration (multipart/form-data)
-     */
     @Operation(summary = "Self-register as Partner or Teacher")
     @PostMapping(value = "/register", consumes = "multipart/form-data")
     public ResponseEntity<?> register(
@@ -64,7 +42,7 @@ public class PartnerController {
             @RequestPart(value = "cvFile", required = false) MultipartFile cvFile) {
 
         String userType = request.userType().trim().toLowerCase();
-        if (!userType.equals("partner") && !userType.equals("teacher")) {
+        if (!userType.equals("partner") && !userType.equals("teacher") && !userType.equals("center")) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid user type."));
         }
 
@@ -75,49 +53,34 @@ public class PartnerController {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", ex.getMessage()));
         } catch (Exception ex) {
             log.error("Registration failed: {}", ex.getMessage());
-            return ResponseEntity.status(500).body(Map.of("success", false, "message", "An unexpected error occurred."));
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Registration failed."));
         }
     }
 
-    /**
-     * POST /api/partners/create-account
-     * Tương đương PartnerApiController.CreateAccountPartner() — admin tạo tài khoản Partner
-     */
     @Operation(summary = "Admin creates a Partner account")
     @PostMapping("/create-account")
     public ResponseEntity<?> createAccount(@Valid @RequestBody RegisterRequest request) {
         try {
             var result = partnerService.createPartnerAccount(request);
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "partnerId", result.partnerId(),
-                    "userId", result.userId()
-            ));
+            return ResponseEntity.ok(Map.of("success", true, "partnerId", result.partnerId(), "userId", result.userId()));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", ex.getMessage()));
-        } catch (Exception ex) {
-            log.error("Create account failed: {}", ex.getMessage());
-            return ResponseEntity.status(500).body(Map.of("success", false, "message", "An unexpected error occurred."));
         }
     }
 
-    // ──────────────────── Center → Sub-Partner ────────────────────
+    // ──────────────────── Hierarchy Management ────────────────────
 
-    /**
-     * POST /api/partners/center/add-partner
-     * Tương đương PartnerController.AddPartner() — Center thêm partner con
-     */
     @Operation(summary = "Center adds a sub-partner")
     @PostMapping("/center/add-partner")
     public ResponseEntity<?> addPartner(
             @Valid @RequestBody AddPartnerRequest request,
             @RequestParam Integer currentPartnerId) {
         try {
-            var partner = partnerService.addPartnerUnderCenter(
-                    request.email(), request.centerName(), request.phone(), currentPartnerId);
+            var partner = partnerService.addSubPartner(
+                    request.email(), request.name(), request.phone(), currentPartnerId);
             return ResponseEntity.ok(Map.of(
                     "success", true,
-                    "message", "Partner added successfully.",
+                    "message", "Sub-partner added successfully.",
                     "partnerId", partner.getId()
             ));
         } catch (IllegalArgumentException ex) {
@@ -125,23 +88,15 @@ public class PartnerController {
         }
     }
 
-    /**
-     * GET /api/partners/siblings?centerId=&excludeId=
-     * Tương đương PartnerController.ShareAccount() — lấy danh sách partner anh em trong center
-     */
-    @Operation(summary = "Get sibling partners in same center")
+    @Operation(summary = "Get sibling partners under the same parent")
     @GetMapping("/siblings")
-    public ResponseEntity<?> getSiblings(@RequestParam Integer centerId,
+    public ResponseEntity<?> getSiblings(@RequestParam Integer parentId,
                                           @RequestParam Integer excludeId) {
-        return ResponseEntity.ok(partnerService.findSiblingPartners(centerId, excludeId));
+        return ResponseEntity.ok(partnerService.findSiblingPartners(parentId, excludeId));
     }
 
     // ──────────────────── Status Management ────────────────────
 
-    /**
-     * PUT /api/partners/{id}/status
-     * Tương đương PartnerController.UpdateStatus()
-     */
     @Operation(summary = "Update partner status")
     @PutMapping("/{id}/status")
     public ResponseEntity<?> updateStatus(@PathVariable Integer id,
@@ -151,27 +106,19 @@ public class PartnerController {
             var updated = partnerService.updateStatus(id, status);
             return ResponseEntity.ok(Map.of("success", true, "data", updated));
         } catch (IllegalArgumentException ex) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid status: " + request.status()));
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid status."));
         }
     }
 
     // ──────────────────── Wallet ────────────────────
 
-    /**
-     * GET /api/partners/{partnerId}/wallet
-     * Lấy hoặc tạo ví của Partner
-     */
-    @Operation(summary = "Get partner wallet (creates if not exists)")
+    @Operation(summary = "Get partner wallet")
     @GetMapping("/{partnerId}/wallet")
     public ResponseEntity<?> getWallet(@PathVariable Integer partnerId) {
         var wallet = walletService.getOrCreate(partnerId);
         return ResponseEntity.ok(wallet);
     }
 
-    /**
-     * POST /api/partners/{partnerId}/wallet/deposit
-     * Tương đương PartnerController.Deposit()
-     */
     @Operation(summary = "Deposit to partner wallet")
     @PostMapping("/{partnerId}/wallet/deposit")
     public ResponseEntity<?> deposit(@PathVariable Integer partnerId,
@@ -184,10 +131,6 @@ public class PartnerController {
         }
     }
 
-    /**
-     * POST /api/partners/{partnerId}/wallet/withdraw
-     * Tương đương PartnerController.Withdraw()
-     */
     @Operation(summary = "Withdraw from partner wallet")
     @PostMapping("/{partnerId}/wallet/withdraw")
     public ResponseEntity<?> withdraw(@PathVariable Integer partnerId,
@@ -195,15 +138,11 @@ public class PartnerController {
         try {
             var wallet = walletService.withdraw(partnerId, request.amount(), request.description(), request.referenceId());
             return ResponseEntity.ok(Map.of("success", true, "balance", wallet.getBalance()));
-        } catch (IllegalStateException ex) {
+        } catch (Exception ex) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", ex.getMessage()));
         }
     }
 
-    /**
-     * POST /api/partners/{partnerId}/wallet/transfer
-     * Tương đương PartnerController.Transfer()
-     */
     @Operation(summary = "Transfer between partner wallets")
     @PostMapping("/{partnerId}/wallet/transfer")
     public ResponseEntity<?> transfer(@PathVariable Integer partnerId,
@@ -211,15 +150,11 @@ public class PartnerController {
         try {
             walletService.transfer(partnerId, request.recipientPartnerId(), request.amount(), request.description());
             return ResponseEntity.ok(Map.of("success", true, "message", "Transfer completed."));
-        } catch (IllegalStateException ex) {
+        } catch (Exception ex) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", ex.getMessage()));
         }
     }
 
-    /**
-     * GET /api/partners/{partnerId}/wallet/transactions?filter=&type=&page=&size=
-     * Tương đương PartnerController.Transactions() với .Skip().Take()
-     */
     @Operation(summary = "Get paginated wallet transactions")
     @GetMapping("/{partnerId}/wallet/transactions")
     public ResponseEntity<?> getTransactions(
@@ -239,10 +174,6 @@ public class PartnerController {
         ));
     }
 
-    /**
-     * GET /api/partners/{partnerId}/wallet/statistics
-     * Tương đương PartnerController.Statistics()
-     */
     @Operation(summary = "Get wallet statistics")
     @GetMapping("/{partnerId}/wallet/statistics")
     public ResponseEntity<?> getStatistics(@PathVariable Integer partnerId) {
@@ -251,20 +182,12 @@ public class PartnerController {
 
     // ──────────────────── Staff Management ────────────────────
 
-    /**
-     * GET /api/partners/{partnerId}/staff
-     * Tương đương MoovPassController.Employees()
-     */
     @Operation(summary = "Get staff list for partner")
     @GetMapping("/{partnerId}/staff")
     public ResponseEntity<?> getStaff(@PathVariable Integer partnerId) {
-        return ResponseEntity.ok(staffService.findByPartnerMoovPassId(partnerId));
+        return ResponseEntity.ok(staffService.findByPartnerId(partnerId));
     }
 
-    /**
-     * POST /api/partners/{partnerId}/staff
-     * Tương đương MoovPassController.SaveStaff() — tạo staff mới
-     */
     @Operation(summary = "Create a new staff member")
     @PostMapping("/{partnerId}/staff")
     public ResponseEntity<?> createStaff(@PathVariable Integer partnerId,
@@ -272,17 +195,13 @@ public class PartnerController {
         try {
             var staff = staffService.createStaff(
                     request.fullName(), request.email(), request.phone(),
-                    request.position(), partnerId, partnerId);
-            return ResponseEntity.ok(Map.of("success", true, "message", "Employee information saved successfully!", "data", staff));
-        } catch (IllegalArgumentException ex) {
+                    request.position(), partnerId);
+            return ResponseEntity.ok(Map.of("success", true, "data", staff));
+        } catch (Exception ex) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", ex.getMessage()));
         }
     }
 
-    /**
-     * PUT /api/partners/{partnerId}/staff/{staffId}
-     * Tương đương MoovPassController.SaveStaff() — cập nhật staff
-     */
     @Operation(summary = "Update staff information")
     @PutMapping("/{partnerId}/staff/{staffId}")
     public ResponseEntity<?> updateStaff(@PathVariable Integer partnerId,
@@ -292,67 +211,42 @@ public class PartnerController {
             var staff = staffService.updateStaff(staffId, partnerId,
                     request.fullName(), request.email(), request.phone(),
                     request.position(), request.isActive());
-            return ResponseEntity.ok(Map.of("success", true, "message", "Employee information saved successfully!", "data", staff));
-        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.ok(Map.of("success", true, "data", staff));
+        } catch (Exception ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
         }
     }
 
-    /**
-     * PUT /api/partners/{partnerId}/staff/{staffId}/toggle
-     * Tương đương MoovPassController.ToggleStaffStatus()
-     */
     @Operation(summary = "Toggle staff active status")
     @PutMapping("/{partnerId}/staff/{staffId}/toggle")
     public ResponseEntity<?> toggleStaff(@PathVariable Integer partnerId,
                                           @PathVariable Integer staffId) {
         try {
             boolean isActive = staffService.toggleStatus(staffId, partnerId);
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "message", isActive ? "Staff has been activated." : "Staff has been deactivated."
-            ));
-        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.ok(Map.of("success", true, "isActive", isActive));
+        } catch (Exception ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
         }
     }
 
-    // ──────────────────── Dashboard ────────────────────
+    // ──────────────────── Dashboard & Registrations ────────────────────
 
-    /**
-     * GET /api/partners/{partnerId}/dashboard?fromDate=&toDate=&staffId=
-     * Tương đương MoovPassController.GetDashboardData() + AuthController.GetDashboardData()
-     */
-    @Operation(summary = "Get MoovPass dashboard aggregated data")
+    @Operation(summary = "Get partner dashboard statistics")
     @GetMapping("/{partnerId}/dashboard")
     public ResponseEntity<?> getDashboard(
             @PathVariable Integer partnerId,
             @RequestParam(required = false) LocalDateTime fromDate,
             @RequestParam(required = false) LocalDateTime toDate,
             @RequestParam(required = false) Integer staffId) {
-        try {
-            var data = dashboardService.getDashboardData(partnerId, fromDate, toDate, staffId);
-            return ResponseEntity.ok(Map.of("success", true, "data", data));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
-        }
+        return ResponseEntity.ok(dashboardService.getDashboardData(partnerId, fromDate, toDate, staffId));
     }
 
-    // ──────────────────── Registrations ────────────────────
-
-    /**
-     * GET /api/partners/{partnerId}/registrations
-     * Danh sách đơn đăng ký của Partner
-     */
     @Operation(summary = "Get registration requests for partner")
     @GetMapping("/{partnerId}/registrations")
     public ResponseEntity<?> getRegistrations(@PathVariable Integer partnerId) {
         return ResponseEntity.ok(registrationService.getByPartner(partnerId));
     }
 
-    /**
-     * PUT /api/partners/{partnerId}/registrations/{requestId}/approve
-     */
     @Operation(summary = "Approve a registration request")
     @PutMapping("/{partnerId}/registrations/{requestId}/approve")
     public ResponseEntity<?> approveRegistration(@PathVariable Integer partnerId,
@@ -365,9 +259,6 @@ public class PartnerController {
         }
     }
 
-    /**
-     * PUT /api/partners/{partnerId}/registrations/{requestId}/reject
-     */
     @Operation(summary = "Reject a registration request")
     @PutMapping("/{partnerId}/registrations/{requestId}/reject")
     public ResponseEntity<?> rejectRegistration(@PathVariable Integer partnerId,
@@ -380,8 +271,6 @@ public class PartnerController {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", ex.getMessage()));
         }
     }
-
-    // ──────────────────── Inner request records ────────────────────
 
     record WalletOperationRequest(BigDecimal amount, String description, String referenceId) {}
     record TransferRequest(Integer recipientPartnerId, BigDecimal amount, String description) {}

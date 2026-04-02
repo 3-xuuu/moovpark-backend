@@ -1,10 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
 import com.moovpark.moovparkbackend.services.StaffService;
-
+import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.repositories.*;
 import lombok.RequiredArgsConstructor;
@@ -13,22 +11,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * StaffService — nghiệp vụ quản lý nhân viên (Staff).
- *
- * Tổng hợp business logic từ:
- *   - MoovPassController.SaveStaff()
- *   - MoovPassController.ToggleStaffStatus()
- *   - AuthController.Login() — phần Staff role
- *
- * WHY Constructor Injection (@RequiredArgsConstructor):
- *   Lombok tự sinh constructor với tất cả final fields — đây là best practice Spring,
- *   không dùng @Autowired field injection vì không thể test mà không có Spring context.
- */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -40,25 +25,15 @@ public class StaffServiceImpl implements StaffService {
     private final EmailService emailService;
     private final PasswordGeneratorService passwordGenerator;
 
-    /**
-     * Tạo Staff mới — tương đương MoovPassController.SaveStaff() (id == 0 branch).
-     *
-     * Business rules giữ nguyên:
-     *  1. Kiểm tra email chưa tồn tại trong User table
-     *  2. Tạo User với mật khẩu ngẫu nhiên
-     *  3. Tạo Staff entity liên kết với PartnerMoovPass
-     *  4. Gửi email thông báo với password
-     */
+    @Override
     @Transactional
     public Staff createStaff(String fullName, String email, String phone,
-                             String position, Integer partnerMoovPassId, Integer partnerId) {
+                             String position, Integer partnerId) {
 
-        // 1. Kiểm tra email đã tồn tại chưa
         if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email này đã tồn tại trong hệ thống.");
+            throw new IllegalArgumentException("Email already exists.");
         }
 
-        // 2. Tạo User
         String rawPassword = passwordGenerator.generate(12);
         User newUser = User.builder()
                 .username(email)
@@ -70,38 +45,32 @@ public class StaffServiceImpl implements StaffService {
                 .build();
         userRepository.save(newUser);
 
-        // 3. Tạo Staff
         Staff staff = Staff.builder()
                 .userId(newUser.getId())
                 .fullName(fullName)
                 .email(email)
                 .phone(phone)
                 .position(position)
-                .partnerMoovPassId(partnerMoovPassId)
                 .partnerId(partnerId)
                 .isActive(true)
-                .createdAt(LocalDateTime.now())
                 .build();
+        
         Staff saved = staffRepository.save(staff);
-
-        // 4. Gửi email (async — không block transaction)
         emailService.sendNewAccountEmail(email, email, rawPassword, "Staff");
 
         log.info("Staff created: {} (userId={})", email, newUser.getId());
         return saved;
     }
 
-    /**
-     * Cập nhật thông tin Staff — tương đương MoovPassController.SaveStaff() (id != 0 branch).
-     */
+    @Override
     @Transactional
-    public Staff updateStaff(Integer staffId, Integer ownerPartnerMoovPassId,
+    public Staff updateStaff(Integer staffId, Integer ownerPartnerId,
                              String fullName, String email, String phone,
                              String position, boolean isActive) {
 
         Staff staff = staffRepository.findById(staffId)
-                .filter(s -> s.getPartnerMoovPassId().equals(ownerPartnerMoovPassId))
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy nhân viên."));
+                .filter(s -> s.getPartnerId().equals(ownerPartnerId))
+                .orElseThrow(() -> new IllegalArgumentException("Staff not found."));
 
         staff.setFullName(fullName);
         staff.setEmail(email);
@@ -112,14 +81,11 @@ public class StaffServiceImpl implements StaffService {
         return staffRepository.save(staff);
     }
 
-    /**
-     * Bật/tắt trạng thái hoạt động của Staff.
-     * Tương đương MoovPassController.ToggleStaffStatus().
-     */
+    @Override
     @Transactional
-    public boolean toggleStatus(Integer staffId, Integer ownerPartnerMoovPassId) {
+    public boolean toggleStatus(Integer staffId, Integer ownerPartnerId) {
         Staff staff = staffRepository.findById(staffId)
-                .filter(s -> ownerPartnerMoovPassId.equals(s.getPartnerMoovPassId()))
+                .filter(s -> ownerPartnerId.equals(s.getPartnerId()))
                 .orElseThrow(() -> new IllegalArgumentException("Staff not found."));
 
         staff.setActive(!staff.isActive());
@@ -127,18 +93,13 @@ public class StaffServiceImpl implements StaffService {
         return staff.isActive();
     }
 
-    /**
-     * Lấy danh sách Staff của một PartnerMoovPass — MoovPassController.Employees().
-     */
-    public List<Staff> findByPartnerMoovPassId(Integer partnerMoovPassId) {
-        return staffRepository.findByPartnerId(partnerMoovPassId);
+    @Override
+    public List<Staff> findByPartnerId(Integer partnerId) {
+        return staffRepository.findByPartnerId(partnerId);
     }
 
-    /**
-     * Tìm Staff active theo userId — phục vụ JWT authentication.
-     * Tương đương AuthController.Login() phần Staff: "s.UserId == userId && s.isActive"
-     */
-    public Optional<Staff> findActiveByUserId(String userId) {
+    @Override
+    public Optional<Staff> findActiveByUserId(Integer userId) {
         return staffRepository.findByUserId(userId)
                 .filter(Staff::isActive);
     }

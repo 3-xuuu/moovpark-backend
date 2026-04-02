@@ -2,29 +2,26 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Chương trình học (AcademicProgram) — tập hợp nhiều Course theo cấu trúc chương trình.
- * WHY: Đổi tên sang AcademicProgram vì 'Program' là reserved class trong java.lang.
+ * AcademicProgram — Chương trình đào tạo.
+ * WHY: Maps từ .NET "Program" entity (trùng tên với java.lang.Program, nên đổi tên).
  */
 @Entity
 @Table(name = "programs")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class AcademicProgram {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class AcademicProgram extends BaseEntity {
 
     @Column(name = "partner_id", nullable = false)
-    private Integer partnerId;
+    private int partnerId;
 
     private String name;
 

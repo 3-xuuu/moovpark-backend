@@ -2,30 +2,28 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
-/** Bài nộp của Student/Parent cho một Assignment. */
+/**
+ * AssignmentSubmission — Bài nộp của học sinh.
+ * WHY: Attachments dùng polymorphic Attachment entity (AttachableType.SUBMISSION).
+ */
 @Entity
 @Table(name = "assignment_submissions")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class AssignmentSubmission {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class AssignmentSubmission extends BaseEntity {
 
     @Column(name = "assignment_id", nullable = false)
-    private Integer assignmentId;
+    private int assignmentId;
 
     @Column(name = "student_id", nullable = false)
-    private Integer studentId;
+    private int studentId;
 
     @Column(name = "parent_id")
     private Integer parentId;
@@ -49,8 +47,4 @@ public class AssignmentSubmission {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id", insertable = false, updatable = false)
     private Parent parent;
-
-    @OneToMany(mappedBy = "assignmentSubmission", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
-    @Builder.Default
-    private List<AssignmentSubmissionAttachment> attachments = new ArrayList<>();
 }

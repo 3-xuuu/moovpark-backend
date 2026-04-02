@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.TeacherService;
 
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.RequestType;
 import com.moovpark.moovparkbackend.repositories.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +32,7 @@ import java.util.Optional;
 public class TeacherServiceImpl implements TeacherService {
 
     private final TeacherRepository teacherRepository;
-    private final TeacherInvitationRepository invitationRepository;
+    private final TeacherRequestRepository requestRepository;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
@@ -45,10 +46,10 @@ public class TeacherServiceImpl implements TeacherService {
      *  2. Đã apply Pending → báo lại
      *  3. Đã apply Approved → báo lại
      *  4. Đã bị Rejected → cho apply lại (reset status về Pending)
-     *  5. Chưa apply → tạo mới TeacherApplication (dùng TeacherInvitation entity)
+     *  5. Chưa apply → tạo mới TeacherRequest (Application)
      */
     @Transactional
-    public TeacherInvitation applyToPartner(Integer teacherId, Integer partnerId) {
+    public TeacherRequest applyToPartner(Integer teacherId, Integer partnerId) {
         Teacher teacher = teacherRepository.findById(teacherId)
                 .orElseThrow(() -> new IllegalArgumentException("Teacher not found."));
 
@@ -57,60 +58,54 @@ public class TeacherServiceImpl implements TeacherService {
             throw new IllegalStateException("You are already associated with another partner.");
         }
 
-        // BUG 5 FIX: Dùng findByTeacherIdAndPartnerId thay vì findByIdAndTeacherIdAndPartnerId
-        // (invitationId ≠ teacherId — query cũ truyền sai tham số)
-        Optional<TeacherInvitation> existing = invitationRepository
+        Optional<TeacherRequest> existing = requestRepository
                 .findByTeacherIdAndPartnerId(teacherId, partnerId);
 
         // "Pending/Approved/Rejected" status logic
         if (existing.isPresent()) {
-            TeacherInvitation inv = existing.get();
-            return switch (inv.getStatus()) {
+            TeacherRequest req = existing.get();
+            return switch (req.getStatus()) {
                 case "PENDING"   -> throw new IllegalStateException(
                         "You have already applied and your application is pending.");
-                case "ACCEPTED"  -> throw new IllegalStateException(
+                case "ACCEPTED", "APPROVED"  -> throw new IllegalStateException(
                         "You have already been approved by this partner.");
                 case "REJECTED" -> {
-                    // Cho phép apply lại sau khi bị reject — tương đương C# re-apply branch
-                    inv.setStatus("PENDING");
-                    inv.setSentAt(java.time.LocalDateTime.now());
-                    inv.setRespondedAt(null);
-                    yield invitationRepository.save(inv);
+                    // Cho phép apply lại sau khi bị reject
+                    req.setStatus("PENDING");
+                    req.setSentAt(java.time.LocalDateTime.now());
+                    req.setRespondedAt(null);
+                    yield requestRepository.save(req);
                 }
                 default -> throw new IllegalStateException("Unknown application status.");
             };
         }
 
         // Tạo mới
-        TeacherInvitation newApplication = TeacherInvitation.builder()
+        TeacherRequest newApplication = TeacherRequest.builder()
+                .requestType(RequestType.APPLICATION)
                 .teacherId(teacherId)
                 .partnerId(partnerId)
                 .status("PENDING")
                 .sentAt(java.time.LocalDateTime.now())
                 .build();
 
-        return invitationRepository.save(newApplication);
+        return requestRepository.save(newApplication);
     }
 
     /**
-     * Teacher chấp nhận lời mời từ Partner — tương đương KidsmoovController.TeacherAccept().
-     *
-     * Business rules:
-     *  1. Invitation phải ở trạng thái chưa xử lý (không phải Accepted/Rejected)
-     *  2. Teacher chưa thuộc partner nào
-     *  3. Cập nhật invitation.Status = Accepted + teacher.PartnerId
+     * Teacher chấp nhận lời mời/kết quả từ Partner — tương đương KidsmoovController.TeacherAccept().
      */
     @Transactional
-    public void acceptInvitation(Integer invitationId, Integer teacherId, Integer partnerId) {
-        TeacherInvitation invitation = invitationRepository
-                .findByIdAndTeacherIdAndPartnerId(invitationId, teacherId, partnerId)
-                .orElseThrow(() -> new IllegalArgumentException("Invitation not found."));
+    public void acceptInvitation(Integer requestId, Integer teacherId, Integer partnerId) {
+        TeacherRequest req = requestRepository
+                .findByIdAndTeacherIdAndPartnerId(requestId, teacherId, partnerId)
+                .orElseThrow(() -> new IllegalArgumentException("Request not found."));
 
-        if ("ACCEPTED".equals(invitation.getStatus())) {
-            throw new IllegalStateException("You have already accepted this invitation.");
+        if ("ACCEPTED".equals(req.getStatus()) || "APPROVED".equals(req.getStatus())) {
+            throw new IllegalStateException("You have already accepted this request.");
         }
-        if ("REJECTED".equals(invitation.getStatus())) {
-            throw new IllegalStateException("You have already rejected this invitation.");
+        if ("REJECTED".equals(req.getStatus())) {
+            throw new IllegalStateException("You have already rejected this request.");
         }
 
         Teacher teacher = teacherRepository.findById(teacherId)
@@ -120,62 +115,53 @@ public class TeacherServiceImpl implements TeacherService {
             throw new IllegalStateException("You already belong to another partner.");
         }
 
-        invitation.setStatus("ACCEPTED");
-        invitation.setRespondedAt(java.time.LocalDateTime.now());
-        teacher.setPartnerId(invitation.getPartnerId());
+        req.setStatus("ACCEPTED");
+        req.setRespondedAt(java.time.LocalDateTime.now());
+        teacher.setPartnerId(req.getPartnerId());
 
-        invitationRepository.save(invitation);
+        requestRepository.save(req);
         teacherRepository.save(teacher);
 
-        log.info("Teacher {} accepted invitation from partner {}", teacherId, partnerId);
+        log.info("Teacher {} accepted request from partner {}", teacherId, partnerId);
     }
 
     /**
      * Teacher từ chối lời mời — tương đương KidsmoovController.TeacherReject().
      */
     @Transactional
-    public void rejectInvitation(Integer invitationId, Integer teacherId, Integer partnerId) {
-        TeacherInvitation invitation = invitationRepository
-                .findByIdAndTeacherIdAndPartnerId(invitationId, teacherId, partnerId)
-                .orElseThrow(() -> new IllegalArgumentException("Invitation not found."));
+    public void rejectInvitation(Integer requestId, Integer teacherId, Integer partnerId) {
+        TeacherRequest req = requestRepository
+                .findByIdAndTeacherIdAndPartnerId(requestId, teacherId, partnerId)
+                .orElseThrow(() -> new IllegalArgumentException("Request not found."));
 
-        if ("ACCEPTED".equals(invitation.getStatus())) {
-            throw new IllegalStateException("You have already accepted this invitation.");
+        if ("ACCEPTED".equals(req.getStatus()) || "APPROVED".equals(req.getStatus())) {
+            throw new IllegalStateException("You have already accepted this request.");
         }
-        if ("REJECTED".equals(invitation.getStatus())) {
-            throw new IllegalStateException("You have already rejected this invitation.");
+        if ("REJECTED".equals(req.getStatus())) {
+            throw new IllegalStateException("You have already rejected this request.");
         }
 
-        invitation.setStatus("REJECTED");
-        invitation.setRespondedAt(java.time.LocalDateTime.now());
-        invitationRepository.save(invitation);
+        req.setStatus("REJECTED");
+        req.setRespondedAt(java.time.LocalDateTime.now());
+        requestRepository.save(req);
 
-        log.info("Teacher {} rejected invitation from partner {}", teacherId, partnerId);
+        log.info("Teacher {} rejected request from partner {}", teacherId, partnerId);
     }
 
     /**
      * Lấy danh sách invitation của Teacher — KidsmoovController.GetTeacherInvitations().
      */
-    public List<TeacherInvitation> getInvitations(Integer teacherId) {
-        return invitationRepository.findByTeacherIdOrderBySentAtDesc(teacherId);
+    public List<TeacherRequest> getInvitations(Integer teacherId) {
+        return requestRepository.findByTeacherIdOrderBySentAtDesc(teacherId);
     }
 
-    /**
-     * Lấy Teacher theo UserId (username) — KidsmoovController.GetTeacherByUserId().
-     * Include Certificates — dùng @EntityGraph trong repository.
-     */
-    public Optional<Teacher> findWithCertificatesByUserId(String userId) {
+    // WHY: Đồng bộ hóa kiểu dữ liệu Integer cho userId.
+    public Optional<Teacher> findWithCertificatesByUserId(Integer userId) {
         return teacherRepository.findWithCertificatesByUserId(userId);
     }
 
     /**
      * Reset mật khẩu cho Teacher — KidsmoovController.ResetPassword() phần Teacher.
-     *
-     * Business rules:
-     *  1. Tìm Teacher theo email
-     *  2. Tìm User theo UserId
-     *  3. Sinh mật khẩu mới → encode → save
-     *  4. Gửi email async
      */
     @Transactional
     public void resetPasswordByEmail(String email) {

@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AuthService;
 import com.moovpark.moovparkbackend.services.EmailService;
@@ -34,7 +36,6 @@ public class AuthServiceImpl implements AuthService {
     private final TokenClaimsBuilder claimsBuilder;
 
     private static final String STATUS_CURRENTLY_STUDYING = "Currently studying";
-    private static final String STATUS_DEACTIVATE = "Deactivate";
 
     @Override
     public LoginResult loginForApp(String username, String rawPassword, String deviceToken) {
@@ -47,7 +48,7 @@ public class AuthServiceImpl implements AuthService {
             return LoginResult.fail("Incorrect username or password.", "INVALID_CREDENTIALS");
         }
 
-        // Check teacher first then parent based on some logic or the user profile
+        // WHY: Sử dụng Integer userId cho các repository lookups.
         Optional<Teacher> teacherOpt = teacherRepository.findWithPartnerByUserId(user.getId());
         if (teacherOpt.isPresent())
             return processTeacherLogin(user, teacherOpt.get());
@@ -62,33 +63,35 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public LoginResult loginForWeb(String username, String rawPassword) {
         User user = userRepository.findByUsername(username).orElse(null);
-        if (user == null) {
-            return LoginResult.fail("Invalid credentials.", "USER_NOT_FOUND");
+        if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
+            return LoginResult.fail("Invalid credentials or account inactive.", "USER_NOT_FOUND");
         }
 
         if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
             return LoginResult.fail("Invalid credentials.", "INVALID_PASSWORD");
         }
 
-        // Staff login
         Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {
             Staff staff = staffOpt.get();
             if (!staff.isActive()) {
-                return LoginResult.fail("Access denied or staff account inactive.", "ACCOUNT_DEACTIVATED");
+                return LoginResult.fail("Staff account inactive.", "ACCOUNT_DEACTIVATED");
             }
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
             String token = jwtService.generateAccessToken(user, claims);
             return LoginResult.ok(token, "Staff", staff);
         }
 
-        // Partner/Center login
         Optional<Partner> partnerOpt = partnerRepository.findByUserId(user.getId());
         if (partnerOpt.isPresent()) {
             Partner p = partnerOpt.get();
+            if (p.getStatus() == PartnerStatus.INACTIVE) {
+                 return LoginResult.fail("Your organization has been deactivated.", "PARTNER_INACTIVE");
+            }
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
             String token = jwtService.generateAccessToken(user, claims);
-            return LoginResult.ok(token, "Center", p);
+            String role = p.getType() == PartnerType.CENTER ? "Center" : "Partner";
+            return LoginResult.ok(token, role, p);
         }
 
         return LoginResult.fail("Access denied. Unknown role.", "UNKNOWN_ROLE");
@@ -112,7 +115,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     public void resetTeacherPasswordByEmail(String email) {
         Teacher teacher = teacherRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("No teacher account found with this email."));
+                .orElseThrow(() -> new IllegalArgumentException("No teacher account found."));
 
         User user = userRepository.findById(teacher.getUserId())
                 .orElseThrow(() -> new IllegalArgumentException("User account not found."));
@@ -122,14 +125,14 @@ public class AuthServiceImpl implements AuthService {
         userRepository.save(user);
 
         String html = "<p>Your password has been reset to: <b>" + newPassword + "</b></p>";
-        emailService.sendEmail(email, "Password Reset - Teacher Account", html);
+        emailService.sendEmail(email, "Password Reset - Teacher", html);
     }
 
     @Override
     @Transactional
     public void resetParentPasswordByEmail(String email) {
         Parent parent = parentRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("No parent account found with this email."));
+                .orElseThrow(() -> new IllegalArgumentException("No parent account found."));
 
         User user = userRepository.findById(parent.getUserId())
                 .orElseThrow(() -> new IllegalArgumentException("User account not found."));
@@ -139,7 +142,7 @@ public class AuthServiceImpl implements AuthService {
         userRepository.save(user);
 
         String html = "<p>Your password has been reset to: <b>" + newPassword + "</b></p>";
-        emailService.sendEmail(email, "Password Reset - Parent Account", html);
+        emailService.sendEmail(email, "Password Reset - Parent", html);
     }
 
     @Override
@@ -147,19 +150,16 @@ public class AuthServiceImpl implements AuthService {
     public Optional<String> resetPasswordWithLink(String email, String baseUrl) {
         email = email.trim().toLowerCase();
 
-        // Tìm theo Staff email trước — dùng findByEmail thay vì findAll() để tránh N+1
         Optional<Staff> staffOpt = staffRepository.findByEmail(email);
         if (staffOpt.isPresent()) {
             return generateResetLink(staffOpt.get().getUserId(), email, "Staff", baseUrl);
         }
 
-        // Tìm theo Partner email
         Optional<Partner> partnerOpt = partnerRepository.findByEmail(email);
         if (partnerOpt.isPresent()) {
-            return generateResetLink(partnerOpt.get().getUserId(), email, "MoovPass", baseUrl);
+            return generateResetLink(partnerOpt.get().getUserId(), email, "Partner", baseUrl);
         }
 
-        // Email không tìm thấy — vẫn trả Optional.empty() (không lộ thông tin)
         return Optional.empty();
     }
 
@@ -168,13 +168,16 @@ public class AuthServiceImpl implements AuthService {
     public boolean confirmResetPassword(String token) {
         try {
             String type = jwtService.extractClaim(token, claims -> claims.get("type", String.class));
-            if (!"reset_password".equals(type)) return false;
+            if (!"reset_password".equals(type))
+                return false;
 
-            String userId = jwtService.extractUsername(token);
+            String subject = jwtService.extractUsername(token);
+            Integer userId = Integer.parseInt(subject);
             String newPassword = jwtService.extractClaim(token, claims -> claims.get("newPassword", String.class));
 
             User user = userRepository.findById(userId).orElse(null);
-            if (user == null) return false;
+            if (user == null)
+                return false;
 
             user.setPassword(passwordEncoder.encode(newPassword));
             userRepository.save(user);
@@ -185,42 +188,28 @@ public class AuthServiceImpl implements AuthService {
         }
     }
 
-    // ──────────────────── Private helpers ────────────────────
-
-    /**
-     * Sinh mật khẩu mới, cập nhật DB, gửi email chứa link reset + mật khẩu mới.
-     * Tương đương C# AuthController.ResetPassword() flow:
-     *   GenerateSecurePassword() → IdentityToken → buildResetUrl → SendEmail
-     */
-    private Optional<String> generateResetLink(String userId, String email, String role, String baseUrl) {
+    private Optional<String> generateResetLink(Integer userId, String email, String role, String baseUrl) {
         User user = userRepository.findById(userId).orElse(null);
-        if (user == null) return Optional.empty();
+        if (user == null)
+            return Optional.empty();
 
         String newPassword = passwordGenerator.generate(10);
-        String token = jwtService.generatePasswordResetToken(userId, newPassword);
+        String token = jwtService.generatePasswordResetToken(userId.toString(), newPassword);
 
-        // Build reset URL (tương đương C# resetUrl với token)
-        String resetUrl = baseUrl + "/MoovPass/ConfirmPassWord?token=" + token;
+        String resetUrl = baseUrl + "/auth/confirm-reset?token=" + token;
 
-        // HTML email tương đương .NET template
         String html = "<p>Dear " + role + ",</p>"
-                + "<p>We received a request to reset your account password.</p>"
-                + "<p>Click the link below to reset it automatically:</p>"
-                + "<p><a href='" + resetUrl + "' style='color:#127BF9'>Reset My Password</a></p>"
-                + "<p><strong>New Password:</strong> <b>" + newPassword + "</b></p>"
-                + "<p><strong>Note:</strong> This link is valid for <b>5 minutes</b> only.</p>"
-                + "<p>If you did not request this, please ignore this email.</p>"
-                + "<br><p>Best regards,<br>The Support Team</p>";
+                + "<p>Click the link below to reset your password:</p>"
+                + "<p><a href='" + resetUrl + "'>Reset My Password</a></p>"
+                + "<p>New Password: <b>" + newPassword + "</b></p>";
 
         emailService.sendEmail(email, "Reset Your Password", html);
-        log.info("Password reset link sent to: {} (role: {})", email, role);
         return Optional.of(resetUrl);
     }
 
     private LoginResult processTeacherLogin(User user, Teacher teacher) {
-        if (teacher.getPartner() != null
-                && STATUS_DEACTIVATE.equals(teacher.getPartner().getStatus().name())) {
-            return LoginResult.fail("Your center has been deactivated.", "CENTER_DEACTIVATED");
+        if (teacher.getPartner() != null && teacher.getPartner().getStatus() == PartnerStatus.INACTIVE) {
+            return LoginResult.fail("Your organization has been deactivated.", "PARTNER_INACTIVE");
         }
         Map<String, Object> claims = claimsBuilder.buildClaims(user);
         String token = jwtService.generateAccessToken(user, claims);
@@ -228,14 +217,13 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private LoginResult processParentLogin(User user, Parent parent) {
-        if (parent.getPartner() != null
-                && STATUS_DEACTIVATE.equals(parent.getPartner().getStatus().name())) {
-            return LoginResult.fail("Your center has been deactivated.", "CENTER_DEACTIVATED");
+        if (parent.getPartner() != null && parent.getPartner().getStatus() == PartnerStatus.INACTIVE) {
+            return LoginResult.fail("Your organization has been deactivated.", "PARTNER_INACTIVE");
         }
 
         boolean hasStudying = studentRepository.existsByParentIdAndStatus(parent.getId(), STATUS_CURRENTLY_STUDYING);
         if (!hasStudying) {
-            return LoginResult.fail("You have no students currently studying.", "NO_ACTIVE_STUDENTS");
+            return LoginResult.fail("No students currently studying.", "NO_ACTIVE_STUDENTS");
         }
 
         Map<String, Object> claims = claimsBuilder.buildClaims(user);

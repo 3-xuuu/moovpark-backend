@@ -2,32 +2,25 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Khóa học (Course) — thuộc một Program, chứa nhiều Lesson.
- * TotalLessons là denormalization field để tra cứu nhanh mà không cần COUNT(*).
+ * Course — Khóa học thuộc Partner, gắn với AcademicProgram.
  */
 @Entity
 @Table(name = "courses")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Course {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Course extends BaseEntity {
 
     @Column(name = "partner_id", nullable = false)
-    private Integer partnerId;
-
-    @Column(name = "program_id", nullable = false)
-    private Integer programId;
+    private int partnerId;
 
     private String title;
     private String level;
@@ -41,22 +34,24 @@ public class Course {
     @Column(columnDefinition = "TEXT")
     private String content;
 
-    // --- Relationships ---
+    @Column(name = "program_id", nullable = false)
+    private int programId;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "partner_id", insertable = false, updatable = false)
-    private Partner partner;
+    // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "program_id", insertable = false, updatable = false)
     private AcademicProgram program;
 
-    // WHY: Cascade PERSIST,MERGE (không ALL) vì Lesson không nên tự xóa khi Course bị detach
-    @OneToMany(mappedBy = "course", cascade = {CascadeType.PERSIST, CascadeType.MERGE}, orphanRemoval = true, fetch = FetchType.LAZY)
-    @Builder.Default
-    private List<Lesson> lessons = new ArrayList<>();
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "partner_id", insertable = false, updatable = false)
+    private Partner partner;
 
     @OneToMany(mappedBy = "course", fetch = FetchType.LAZY)
     @Builder.Default
     private List<ReportTemplate> reportTemplates = new ArrayList<>();
+
+    @OneToMany(mappedBy = "course", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private List<Lesson> lessons = new ArrayList<>();
 }
