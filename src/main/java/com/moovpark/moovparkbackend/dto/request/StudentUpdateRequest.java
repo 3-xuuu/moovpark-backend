@@ -1,29 +1,25 @@
 package com.moovpark.moovparkbackend.dto.request;
 
-import com.moovpark.moovparkbackend.dto.DescriptionItemDto;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import com.moovpark.moovparkbackend.dto.response.StudentResponse;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class StudentUpdateRequest {
-    private Long id;
-    private String fullName;
-    private String gt;
-    private LocalDateTime dateOfBirth;
-    private List<Long> classIds;
-    private String status;
-    private Long parentId;
-    private String parentFullName;
-    private String parentPhone;
-    private String parentEmail;
-    private String parentAddress;
-    private List<DescriptionItemDto> descriptions;
-}
+/** Update student + parent info together — no class changes here (use BulkAssign/Withdraw). */
+public record StudentUpdateRequest(
+        @NotNull Integer id,
+        @NotBlank String fullName,
+        String gender,
+        LocalDate dateOfBirth,
+        String status,
+
+        @NotNull Integer parentId,
+        String parentFullName,
+        String parentPhone,
+        String parentEmail,
+        String parentAddress,
+
+        List<StudentResponse.DescriptionItem> descriptions
+) {}

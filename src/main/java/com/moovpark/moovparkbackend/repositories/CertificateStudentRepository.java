@@ -1,0 +1,41 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.CertificateStudent;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+@Repository
+public interface CertificateStudentRepository extends JpaRepository<CertificateStudent, Integer> {
+
+    List<CertificateStudent> findByStudentId(Integer studentId);
+
+    /**
+     * WHY: Certificate list cần student + parent info — JOIN FETCH prevents N+1.
+     * Filter by partner qua student.partnerId.
+     */
+    @Query("""
+            SELECT cs FROM CertificateStudent cs
+            JOIN FETCH cs.student s
+            LEFT JOIN FETCH s.parent
+            WHERE s.partnerId = :partnerId
+            ORDER BY cs.createdAt DESC
+            """)
+    List<CertificateStudent> findWithStudentDetailsByPartnerId(@Param("partnerId") Integer partnerId);
+
+    @Query("""
+            SELECT cs FROM CertificateStudent cs
+            JOIN FETCH cs.student s
+            LEFT JOIN FETCH s.parent
+            WHERE s.partnerId = :partnerId
+            AND (LOWER(s.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                 OR :keyword IS NULL)
+            ORDER BY cs.createdAt DESC
+            """)
+    List<CertificateStudent> searchByPartnerAndKeyword(
+            @Param("partnerId") Integer partnerId,
+            @Param("keyword") String keyword);
+}

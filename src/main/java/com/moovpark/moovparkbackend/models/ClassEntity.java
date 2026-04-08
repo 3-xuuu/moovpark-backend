@@ -49,4 +49,15 @@ public class ClassEntity extends BaseEntity {
     @OneToMany(mappedBy = "classEntity", fetch = FetchType.LAZY)
     @Builder.Default
     private List<ParentClass> parentClasses = new ArrayList<>();
+
+    // ──────────────────── Domain Behavior ────────────────────
+
+    /** WHY: Capacity check là business rule — thuộc về entity, không phải service. */
+    public boolean hasCapacity(int currentStudentCount) {
+        return capacity == null || currentStudentCount < capacity;
+    }
+
+    public int activeStudentCount() {
+        return (int) studentClasses.stream().filter(sc -> !sc.isWithdrawn()).count();
+    }
 }

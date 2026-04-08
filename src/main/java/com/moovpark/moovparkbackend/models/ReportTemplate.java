@@ -2,20 +2,21 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-/** Template mẫu nhận xét của Partner/Course. */
+/**
+ * ReportTemplate — Template mẫu nhận xét của Partner/Course.
+ * WHY: Mỗi Course có thể có nhiều tiêu chí đánh giá (template metrics),
+ * Teacher dùng các template này khi tạo Report cho Student.
+ */
 @Entity
 @Table(name = "report_templates")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class ReportTemplate {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class ReportTemplate extends BaseEntity {
 
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;

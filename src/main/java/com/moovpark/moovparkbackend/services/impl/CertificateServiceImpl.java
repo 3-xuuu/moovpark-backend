@@ -1,0 +1,116 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.CertificateResponses.*;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.CertificateStudent;
+import com.moovpark.moovparkbackend.models.Parent;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.enums.StudentStatus;
+import com.moovpark.moovparkbackend.repositories.CertificateStudentRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.services.CertificateService;
+import com.moovpark.moovparkbackend.services.FileService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class CertificateServiceImpl implements CertificateService {
+
+    private static final long MAX_CERT_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
+
+    private final CertificateStudentRepository certificateRepository;
+    private final StudentRepository studentRepository;
+    private final FileService fileService;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CertificateStudentResponse> getCertificateStudents(Integer partnerId) {
+        return certificateRepository.findWithStudentDetailsByPartnerId(partnerId).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CertificateStudentResponse> searchCertificateStudents(Integer partnerId, String keyword) {
+        return certificateRepository.searchByPartnerAndKeyword(partnerId, keyword).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CertificateStudentDetail getCertificateDetail(Integer id) {
+        CertificateStudent cert = findOrThrow(id);
+        Student student = cert.getStudent();
+        return new CertificateStudentDetail(
+                cert.getId(), cert.getTitle(), cert.getImage(),
+                cert.getStudentId(),
+                student != null ? student.getFullName() : null,
+                cert.getCreatedAt(), cert.getUpdatedAt()
+        );
+    }
+
+    @Override
+    @Transactional
+    public CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile) {
+        Student student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found for ID: " + studentId));
+
+        String imageUrl = fileService.saveImageFile(imageFile, "certificates", MAX_CERT_IMAGE_SIZE);
+
+        CertificateStudent cert = CertificateStudent.builder()
+                .studentId(studentId)
+                .title(title)
+                .image(imageUrl)
+                .build();
+        certificateRepository.save(cert);
+
+        // WHY: .NET legacy auto-updates student status to "Finish" upon certificate creation —
+        // receiving a certificate means the student has completed the program.
+        student.setStatus(StudentStatus.FINISH);
+        studentRepository.save(student);
+
+        return new CertificateStudentDetail(
+                cert.getId(), cert.getTitle(), cert.getImage(),
+                studentId, student.getFullName(),
+                cert.getCreatedAt(), cert.getUpdatedAt()
+        );
+    }
+
+    @Override
+    @Transactional
+    public void deleteCertificate(Integer id) {
+        CertificateStudent cert = findOrThrow(id);
+        fileService.deleteFile(cert.getImage());
+        certificateRepository.delete(cert);
+    }
+
+    private CertificateStudent findOrThrow(Integer id) {
+        return certificateRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Certificate not found for ID: " + id));
+    }
+
+    private CertificateStudentResponse toResponse(CertificateStudent cert) {
+        Student student = cert.getStudent();
+        Parent parent = student != null ? student.getParent() : null;
+
+        StudentInfo studentInfo = student != null
+                ? new StudentInfo(
+                        student.getId(), student.getFullName(), student.getDateOfBirth(),
+                        student.getStatus(),
+                        parent != null ? parent.getFullName() : null,
+                        parent != null ? parent.getPhone() : null)
+                : null;
+
+        return new CertificateStudentResponse(
+                cert.getId(), cert.getTitle(), cert.getImage(),
+                studentInfo, cert.getCreatedAt()
+        );
+    }
+}

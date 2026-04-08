@@ -6,7 +6,12 @@ import lombok.*;
 
 import java.time.LocalDateTime;
 
-/** Yêu cầu đăng ký học (RegistrationRequest) — phụ huynh gửi để đăng ký con vào lớp. */
+/**
+ * RegistrationRequest — Yêu cầu đăng ký học.
+ * <p>
+ * Rich Domain: State transitions nằm bên trong entity, không phải Service.
+ * Mỗi method enforce business rule riêng, tránh invalid state.
+ */
 @Entity
 @Table(name = "registration_requests")
 @Getter
@@ -62,7 +67,46 @@ public class RegistrationRequest {
         createdAt = LocalDateTime.now();
     }
 
-    // --- Relationships ---
+    // ──────────────────── Domain Behavior ────────────────────
+
+    /** WHY: Chỉ PENDING mới được duyệt — enforce tại entity, không phải service. */
+    public void approve() {
+        guardStatus(RegistrationStatus.PENDING, "approve");
+        this.status = RegistrationStatus.PAID;
+        this.processedAt = LocalDateTime.now();
+    }
+
+    public void reject(String reason) {
+        guardStatus(RegistrationStatus.PENDING, "reject");
+        this.status = RegistrationStatus.CANCELLED;
+        this.rejectedReason = reason;
+        this.processedAt = LocalDateTime.now();
+    }
+
+    /**
+     * WHY: ConfirmInvoice là workflow phức tạp nhất — PAID → CONFIRMED.
+     * Đánh dấu đã thanh toán + xác nhận vào lớp.
+     */
+    public void confirmPayment() {
+        guardStatus(RegistrationStatus.PAID, "confirm payment for");
+        this.status = RegistrationStatus.CONFIRMED;
+        this.paidAt = LocalDateTime.now();
+        this.confirmedAt = LocalDateTime.now();
+    }
+
+    public boolean isPending() { return this.status == RegistrationStatus.PENDING; }
+    public boolean isPaid() { return this.status == RegistrationStatus.PAID; }
+    public boolean isConfirmed() { return this.status == RegistrationStatus.CONFIRMED; }
+
+    private void guardStatus(RegistrationStatus expected, String action) {
+        if (this.status != expected) {
+            throw new IllegalStateException(
+                    "Cannot %s a registration with status %s (expected %s)."
+                            .formatted(action, this.status, expected));
+        }
+    }
+
+    // ──────────────────── Relationships ────────────────────
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "student_id", insertable = false, updatable = false)
@@ -71,10 +115,6 @@ public class RegistrationRequest {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "class_id", insertable = false, updatable = false)
     private ClassEntity classEntity;
-
-    public ClassEntity getClazz() {
-        return classEntity;
-    }
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id", insertable = false, updatable = false)

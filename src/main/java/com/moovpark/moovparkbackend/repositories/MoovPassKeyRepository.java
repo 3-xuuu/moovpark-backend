@@ -24,11 +24,37 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
     List<MoovPassKey> findWithScanLogsByPartnerId(Integer partnerId);
 
     @Query("""
-            SELECT k FROM MoovPassKey k 
+            SELECT k FROM MoovPassKey k
             WHERE k.studentId = :studentId OR k.parentId = :parentId
             """)
     List<MoovPassKey> findByStudentIdOrParentId(
             @Param("studentId") Integer studentId,
             @Param("parentId") Integer parentId
     );
+
+    boolean existsByKeyCode(String keyCode);
+
+    /**
+     * WHY: Center-aware query — center sees all keys under its children too.
+     * Used when Partner.type == CENTER.
+     */
+    @EntityGraph(attributePaths = {"student", "parent", "classEntity", "scanLogs", "scanLogs.staff"})
+    @Query("""
+            SELECT k FROM MoovPassKey k
+            WHERE k.partnerId IN :partnerIds
+            ORDER BY k.generatedAt DESC
+            """)
+    List<MoovPassKey> findWithDetailsByPartnerIds(@Param("partnerIds") List<Integer> partnerIds);
+
+    /** WHY: Single partner — normal partner sees only own keys. */
+    @EntityGraph(attributePaths = {"student", "parent", "classEntity", "scanLogs", "scanLogs.staff"})
+    @Query("""
+            SELECT k FROM MoovPassKey k
+            WHERE k.partnerId = :partnerId
+            ORDER BY k.generatedAt DESC
+            """)
+    List<MoovPassKey> findWithDetailsByPartnerId(@Param("partnerId") Integer partnerId);
+
+    @EntityGraph(attributePaths = {"student", "parent", "classEntity", "partner"})
+    List<MoovPassKey> findByIdIn(List<Integer> ids);
 }

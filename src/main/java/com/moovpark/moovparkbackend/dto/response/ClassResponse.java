@@ -1,19 +1,39 @@
 package com.moovpark.moovparkbackend.dto.response;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import java.time.LocalDateTime;
+import java.util.List;
 
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
+/** Response DTOs cho Class module. Entity NEVER leaks ra controller. */
 public class ClassResponse {
-    private Long id;
-    private String className;
-    private String note;
-    private Integer capacity;
-    private int studentCount;
-    private String teacherName;
+
+    /** Danh sách lớp — kèm student count + teacher name. */
+    public record ClassSummary(
+            Integer id,
+            String className,
+            String note,
+            Integer capacity,
+            int studentCount,
+            String teacherName,
+            LocalDateTime createdAt
+    ) {}
+
+    /** Chi tiết lớp — kèm danh sách students. */
+    public record ClassDetail(
+            Integer id,
+            String className,
+            String note,
+            Integer capacity,
+            Integer teacherId,
+            String teacherName,
+            int partnerId,
+            List<StudentInClass> students,
+            LocalDateTime createdAt
+    ) {}
+
+    public record StudentInClass(
+            int studentId,
+            String fullName,
+            boolean withdrawn,
+            LocalDateTime registrationDate
+    ) {}
 }

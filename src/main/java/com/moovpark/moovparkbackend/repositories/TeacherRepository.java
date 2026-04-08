@@ -26,4 +26,17 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
     List<Teacher> findByPartnerId(Integer partnerId);
 
     Optional<Teacher> findByEmail(String email);
+
+    /** WHY: Center-aware listing — center sees all teachers under its children. */
+    @EntityGraph(attributePaths = {"certificates", "partner"})
+    List<Teacher> findByPartnerIdIn(List<Integer> partnerIds);
+
+    /** WHY: Single partner with certs — avoid N+1. */
+    @EntityGraph(attributePaths = {"certificates"})
+    List<Teacher> findWithCertificatesByPartnerId(Integer partnerId);
+
+    /** Unassigned teachers — for invitation feature. */
+    List<Teacher> findByPartnerIdIsNull();
+
+    Optional<Teacher> findByIdAndPartnerId(Integer id, Integer partnerId);
 }

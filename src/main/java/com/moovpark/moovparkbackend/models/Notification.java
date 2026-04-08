@@ -2,22 +2,20 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-import java.time.LocalDateTime;
-
-/** Thông báo hệ thống (Notification) gửi đến Teacher hoặc Parent. */
+/**
+ * Notification — Thông báo hệ thống gửi đến Teacher hoặc Parent qua OneSignal.
+ * WHY: type = "teacher" | "parent" xác định đối tượng nhận thông báo.
+ */
 @Entity
 @Table(name = "notifications")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Notification {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Notification extends BaseEntity {
 
     @Column(name = "partner_id")
     private Integer partnerId;
@@ -29,11 +27,7 @@ public class Notification {
 
     private String url;
 
-    // "teacher" | "parent" — xác định đối tượng nhận thông báo
     private String type;
-
-    @Column(name = "created_at")
-    private LocalDateTime createdAt;
 
     // --- Relationships ---
 

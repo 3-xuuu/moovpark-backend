@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface StudentRepository extends JpaRepository<Student, Integer> {
@@ -17,10 +18,10 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     // WHY: Thay thế 'studentClasses' bằng 'classes' (Many-to-Many trực tiếp).
     @Query("SELECT DISTINCT s FROM Student s " +
-            "LEFT JOIN FETCH s.classes c " +
+            "LEFT JOIN FETCH s.studentClasses c " +
             "WHERE s.status != 'No longer studying' " +
             "AND s.partnerId = :partnerId " +
-            "AND c.id IN :classIds")
+            "AND c.classEntity IN :classIds")
     List<Student> findActiveStudentsByPartnerAndClassIds(
             @Param("partnerId") Integer partnerId, @Param("classIds") List<Integer> classIds);
 
@@ -32,4 +33,17 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     boolean existsByParentIdAndStatus(Integer parentId, String status);
 
     List<Student> findByParentIdAndStatus(Integer parentId, String status);
+
+    Optional<Student> findByIdAndPartnerId(Integer id, Integer partnerId);
+
+    /** WHY: Student list needs parent + class info — single query prevents N+1. */
+    @Query("""
+            SELECT DISTINCT s FROM Student s
+            LEFT JOIN FETCH s.parent
+            LEFT JOIN FETCH s.studentClasses sc
+            LEFT JOIN FETCH sc.classEntity
+            WHERE s.partnerId = :partnerId
+            ORDER BY s.fullName ASC
+            """)
+    List<Student> findWithDetailsByPartnerId(@Param("partnerId") Integer partnerId);
 }

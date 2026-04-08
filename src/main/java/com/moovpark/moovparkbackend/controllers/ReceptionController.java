@@ -34,10 +34,7 @@ public class ReceptionController {
         }
         var user = (com.moovpark.moovparkbackend.models.User) auth.getPrincipal();
         var partner = partnerService.findByUserId(user.getId());
-        if (partner == null) {
-            throw new IllegalStateException("User is not associated with a partner.");
-        }
-        return partner.getId();
+        return partner.id();
     }
 
     @Operation(summary = "Search students")

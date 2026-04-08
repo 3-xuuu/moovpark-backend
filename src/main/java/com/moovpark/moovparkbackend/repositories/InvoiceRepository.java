@@ -17,6 +17,6 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
 
     List<Invoice> findByPartnerIdAndStatus(Integer partnerId, InvoiceStatus status);
 
-    @EntityGraph(attributePaths = {"registrationRequest", "bankInfo"})
+    @EntityGraph(attributePaths = {"registrationRequest"})
     List<Invoice> findWithDetailsByPartnerId(Integer partnerId);
 }

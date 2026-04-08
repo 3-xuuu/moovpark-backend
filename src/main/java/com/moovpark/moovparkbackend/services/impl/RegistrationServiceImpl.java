@@ -1,33 +1,32 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
-import com.moovpark.moovparkbackend.services.RegistrationService;
-
+import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
+import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.RegistrationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * RegistrationService — nghiệp vụ đăng ký học của học sinh.
- *
- * Tổng hợp từ KidsmoovController:
- *   - RegisterClass() — parent đăng ký cho con
- *   - ApproveRegistration() — partner duyệt đơn
- *   - RejectRegistration() — partner từ chối
- *   - GetRegistrationsByPartner() — partner xem danh sách
- *
- * Clean Architecture note:
- *   Business rule "đã đăng ký rồi" được check tại Service layer thay vì Controller,
- *   tránh duplicate check code như trong C# controller.
+ * RegistrationService — nghiệp vụ đăng ký học + ConfirmInvoice workflow.
+ * <p>
+ * State machine: PENDING → PAID (approve) → CONFIRMED (confirmInvoice)
+ *                PENDING → CANCELLED (reject)
+ * <p>
+ * State transitions live in {@link RegistrationRequest} entity (Rich Domain).
+ * Service orchestrates the workflow: validate → transition → persist side-effects.
  */
 @Service
 @RequiredArgsConstructor
@@ -37,129 +36,287 @@ public class RegistrationServiceImpl implements RegistrationService {
     private final RegistrationRequestRepository registrationRepository;
     private final StudentRepository studentRepository;
     private final ClassRepository classRepository;
-    private final WalletService walletService;
+    private final ParentRepository parentRepository;
+    private final StudentClassRepository studentClassRepository;
+    private final InvoiceRepository invoiceRepository;
+    private final PartnerRepository partnerRepository;
     private final NotificationRepository notificationRepository;
     private final AttendanceRepository attendanceRepository;
+    private final FileService fileService;
+
+    // ══════════════════════════════════════════════════════════
+    //                         CRUD
+    // ══════════════════════════════════════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
+    public RegistrationResponse.RegisterFormPage listRegisterForm(Integer partnerId) {
+        var requests = registrationRepository.findWithDetailsByPartnerId(partnerId)
+                .stream().map(this::toSummary).toList();
+
+        var students = studentRepository.findByPartnerId(partnerId)
+                .stream().map(s -> new RegistrationResponse.StudentDropdown(s.getId(), s.getFullName())).toList();
+
+        var classes = classRepository.findByPartnerId(partnerId)
+                .stream().map(c -> new RegistrationResponse.ClassDropdown(c.getId(), c.getClassName())).toList();
+
+        var bankList = loadBankList(partnerId);
+
+        return new RegistrationResponse.RegisterFormPage(requests, students, classes, bankList);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RegistrationResponse.RegistrationSummary getRequest(Integer requestId, Integer partnerId) {
+        return toSummary(findOwnedRequest(requestId, partnerId));
+    }
+
+    @Override
+    @Transactional
+    public void saveRequest(com.moovpark.moovparkbackend.dto.request.RegistrationRequest req, Integer partnerId) {
+        // Guard: duplicate check
+        if (registrationRepository.existsByStudentIdAndClassId(req.studentId(), req.classId())) {
+            throw new BusinessException("Student already registered for this class.");
+        }
+
+        var request = RegistrationRequest.builder()
+                .studentId(req.studentId())
+                .classId(req.classId())
+                .parentId(req.parentId())
+                .partnerId(partnerId)
+                .status(req.status() != null ? req.status() : RegistrationStatus.PENDING)
+                .note(req.note())
+                .requestedAt(LocalDateTime.now())
+                .build();
+
+        registrationRepository.save(request);
+        log.info("Registration saved: student={}, class={}", req.studentId(), req.classId());
+    }
+
+    @Override
+    @Transactional
+    public void deleteRequest(Integer requestId, Integer partnerId) {
+        var request = findOwnedRequest(requestId, partnerId);
+        registrationRepository.delete(request);
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                       WORKFLOW
+    // ══════════════════════════════════════════════════════════
 
     /**
-     * Parent đăng ký lớp học cho học sinh — KidsmoovController.RegisterClass().
-     *
-     * Business rules (giữ nguyên):
+     * Parent đăng ký lớp học cho học sinh.
+     * Business rules:
      *  1. Học sinh phải có status "Currently studying"
      *  2. Chưa đăng ký lớp này trước đó
-     *  3. Lớp học phải còn tồn tại
-     *  4. Tạo RegistrationRequest với status PENDING
-     *  5. Thông báo cho Partner
+     *  3. Lớp phải tồn tại
      */
+    @Override
     @Transactional
     public RegistrationRequest registerClass(Integer studentId, Integer classId, Integer parentId) {
-
-        Student student = studentRepository.findById(studentId)
-                .orElseThrow(() -> new IllegalArgumentException("Student not found."));
+        var student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
 
         if (!"Currently studying".equals(student.getStatus())) {
-            throw new IllegalStateException("Student is not currently studying.");
+            throw new BusinessException("Student is not currently studying.");
         }
 
-        ClassEntity classEntity = classRepository.findById(classId)
-                .orElseThrow(() -> new IllegalArgumentException("Class not found."));
+        var classEntity = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
 
-        // Kiểm tra đã đăng ký chưa
         if (registrationRepository.existsByStudentIdAndClassId(studentId, classId)) {
-            throw new IllegalStateException("Student has already registered for this class.");
+            throw new BusinessException("Student has already registered for this class.");
         }
 
-        RegistrationRequest request = RegistrationRequest.builder()
+        var request = RegistrationRequest.builder()
                 .studentId(studentId)
                 .classId(classId)
                 .parentId(parentId)
                 .partnerId(classEntity.getPartnerId())
                 .status(RegistrationStatus.PENDING)
-                .createdAt(LocalDateTime.now())
                 .build();
 
-        RegistrationRequest saved = registrationRepository.save(request);
-
-        // Gửi thông báo cho Partner
+        var saved = registrationRepository.save(request);
         sendNotificationToPartner(classEntity.getPartnerId(), studentId, classId);
-
         log.info("Registration created: student={}, class={}", studentId, classId);
         return saved;
     }
 
-    /**
-     * Partner duyệt đơn đăng ký — KidsmoovController.ApproveRegistration().
-     */
+    /** Partner duyệt đơn — PENDING → PAID. State transition in entity. */
+    @Override
     @Transactional
-    public RegistrationRequest approve(Integer requestId, Integer partnerId) {
-        RegistrationRequest request = getOwnedRequest(requestId, partnerId);
+    public void approve(Integer requestId, Integer partnerId) {
+        var request = findOwnedRequest(requestId, partnerId);
+        request.approve(); // Rich Domain: entity enforces PENDING guard
+        registrationRepository.save(request);
+        log.info("Registration approved: id={}", requestId);
+    }
 
-        if (request.getStatus() != RegistrationStatus.PENDING) {
-            throw new IllegalStateException("Only PENDING registrations can be approved.");
-        }
-
-//        request.setStatus(RegistrationStatus.APPROVED);
-        request.setProcessedAt(LocalDateTime.now());
-        return registrationRepository.save(request);
+    /** Partner từ chối — PENDING → CANCELLED. */
+    @Override
+    @Transactional
+    public void reject(Integer requestId, Integer partnerId, String reason) {
+        var request = findOwnedRequest(requestId, partnerId);
+        request.reject(reason); // Rich Domain: entity enforces PENDING guard
+        registrationRepository.save(request);
+        log.info("Registration rejected: id={}", requestId);
     }
 
     /**
-     * Partner từ chối đơn đăng ký — KidsmoovController.RejectRegistration().
+     * THE CRITICAL WORKFLOW — ConfirmInvoice.
+     * <p>
+     * Story:
+     * 1. Find the registration request
+     * 2. Upload payment proof (if provided)
+     * 3. Snapshot bank info for audit trail
+     * 4. Create Invoice with CONFIRMED status
+     * 5. Transition registration: PAID → CONFIRMED (Rich Domain)
+     * 6. Create StudentClass association (enroll student in class)
      */
+    @Override
     @Transactional
-    public RegistrationRequest reject(Integer requestId, Integer partnerId, String reason) {
-        RegistrationRequest request = getOwnedRequest(requestId, partnerId);
+    public void confirmInvoice(ConfirmInvoiceRequest req, MultipartFile proof, Integer partnerId) {
+        var registration = findOwnedRequest(req.registrationRequestId(), partnerId);
 
-        if (request.getStatus() != RegistrationStatus.PENDING) {
-            throw new IllegalStateException("Only PENDING registrations can be rejected.");
-        }
+        String proofUrl = uploadPaymentProof(proof);
+        BankAccount bankSnapshot = snapshotBankInfo(partnerId, req.bankAccountIndex());
+        Invoice invoice = createConfirmedInvoice(req, partnerId, proofUrl, bankSnapshot);
+        invoiceRepository.save(invoice);
 
-//        request.setStatus(RegistrationStatus.REJECTED);
-        request.setRejectedReason(reason);
-        request.setProcessedAt(LocalDateTime.now());
-        return registrationRepository.save(request);
+        // Rich Domain: entity enforces PAID → CONFIRMED transition
+        registration.confirmPayment();
+        registrationRepository.save(registration);
+
+        enrollStudentInClass(registration.getStudentId(), registration.getClassId());
+
+        log.info("Invoice confirmed: registration={}, invoice={}", registration.getId(), invoice.getId());
     }
 
-    /**
-     * Lấy danh sách đơn đăng ký của Partner.
-     */
+    // ══════════════════════════════════════════════════════════
+    //                       QUERIES
+    // ══════════════════════════════════════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
     public List<RegistrationRequest> getByPartner(Integer partnerId) {
         return registrationRepository.findWithDetailsByPartnerId(partnerId);
     }
 
-    /**
-     * Lấy lịch sử đăng ký của Student.
-     */
     @Override
+    @Transactional(readOnly = true)
     public List<RegistrationRequest> getByStudent(Integer studentId) {
         return registrationRepository.findByStudentId(studentId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Attendance> getSessionsByStudentId(Integer studentId) {
         return attendanceRepository.findByStudentId(studentId);
     }
 
-    // ──────────────────── Private helpers ────────────────────
+    // ══════════════════════════════════════════════════════════
+    //                    PRIVATE HELPERS
+    // ══════════════════════════════════════════════════════════
 
-    private RegistrationRequest getOwnedRequest(Integer requestId, Integer partnerId) {
-        RegistrationRequest request = registrationRepository.findById(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("Registration request not found."));
+    private RegistrationRequest findOwnedRequest(Integer requestId, Integer partnerId) {
+        var request = registrationRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Registration request not found."));
         if (!partnerId.equals(request.getPartnerId())) {
-            throw new IllegalArgumentException("You are not authorized to process this request.");
+            throw new BusinessException("You are not authorized to process this request.");
         }
         return request;
     }
 
+    private String uploadPaymentProof(MultipartFile proof) {
+        if (proof == null || proof.isEmpty()) return null;
+        return fileService.saveFile(proof, "partner/ImgInvoice");
+    }
+
+    /**
+     * WHY: Snapshot bank info at invoice creation time — audit trail.
+     * Even if partner changes bank info later, the invoice retains the original.
+     */
+    private BankAccount snapshotBankInfo(Integer partnerId, Integer bankIndex) {
+        if (bankIndex == null) return null;
+        var partner = partnerRepository.findById(partnerId).orElse(null);
+        if (partner == null || partner.getBankAccounts() == null) return null;
+
+        var banks = partner.getBankAccounts();
+        if (bankIndex < 0 || bankIndex >= banks.size()) return null;
+        return banks.get(bankIndex);
+    }
+
+    private Invoice createConfirmedInvoice(ConfirmInvoiceRequest req, Integer partnerId,
+                                           String proofUrl, BankAccount bankSnapshot) {
+        return Invoice.builder()
+                .registrationRequestId(req.registrationRequestId())
+                .partnerId(partnerId)
+                .amount(req.amount())
+                .note(req.note())
+                .status(InvoiceStatus.CONFIRMED)
+                .paymentProofUrl(proofUrl)
+                .paymentUploadedAt(proofUrl != null ? LocalDateTime.now() : null)
+                .confirmedAt(LocalDateTime.now())
+                .createdAt(LocalDateTime.now())
+                .bankInfoSnapshot(bankSnapshot)
+                .build();
+    }
+
+    /**
+     * WHY: Idempotent — if StudentClass already exists, skip silently.
+     * This matches legacy .NET behavior.
+     */
+    private void enrollStudentInClass(Integer studentId, Integer classId) {
+        if (studentClassRepository.existsByStudentIdAndClassId(studentId, classId)) return;
+
+        studentClassRepository.save(StudentClass.builder()
+                .studentId(studentId)
+                .classId(classId)
+                .registrationDate(LocalDateTime.now())
+                .build());
+    }
+
     private void sendNotificationToPartner(Integer partnerId, Integer studentId, Integer classId) {
-        Notification notification = Notification.builder()
+        var notification = Notification.builder()
                 .partnerId(partnerId)
                 .title("Đơn đăng ký mới")
-//                .content("Học sinh #%d yêu cầu vào lớp #%d".formatted(studentId, classId))
+                .message("Học sinh #%d yêu cầu vào lớp #%d".formatted(studentId, classId))
                 .type("registration")
-//                .isRead(false)
                 .createdAt(LocalDateTime.now())
                 .build();
         notificationRepository.save(notification);
+    }
+
+    private RegistrationResponse.RegistrationSummary toSummary(RegistrationRequest r) {
+        return new RegistrationResponse.RegistrationSummary(
+                r.getId(),
+                r.getStudentId(),
+                r.getStudent() != null ? r.getStudent().getFullName() : null,
+                r.getClassId(),
+                r.getClassEntity() != null ? r.getClassEntity().getClassName() : null,
+                r.getParentId(),
+                r.getParent() != null ? r.getParent().getFullName() : null,
+                r.getStatus(),
+                r.getRequestedAt(),
+                r.getPaidAt(),
+                r.getConfirmedAt(),
+                r.getNote()
+        );
+    }
+
+    private List<RegistrationResponse.BankInfo> loadBankList(Integer partnerId) {
+        var partner = partnerRepository.findById(partnerId).orElse(null);
+        if (partner == null || partner.getBankAccounts() == null) return List.of();
+
+        var banks = partner.getBankAccounts();
+        return java.util.stream.IntStream.range(0, banks.size())
+                .mapToObj(i -> {
+                    var b = banks.get(i);
+                    return new RegistrationResponse.BankInfo(
+                            i, b.bankAccountNumber(), b.bankName(),
+                            b.accountHolder(), b.qrCodeUrl(), b.active());
+                })
+                .filter(RegistrationResponse.BankInfo::active)
+                .toList();
     }
 }

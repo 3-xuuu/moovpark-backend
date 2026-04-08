@@ -1,0 +1,375 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.RequestType;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.TeacherManagementService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * TeacherManagementService — Partner-side teacher lifecycle.
+ * <p>
+ * Improvement over .NET:
+ * - Unified TeacherRequest model (no separate TeacherInvitation + TeacherApplication tables)
+ * - Rich Domain: state transitions in entity, not service
+ * - Center-aware listing via Partner.isCenter() + resolveCenterId()
+ * - Premium gate as reusable guard method
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class TeacherManagementServiceImpl implements TeacherManagementService {
+
+    private final TeacherRepository teacherRepository;
+    private final TeacherRequestRepository requestRepository;
+    private final CertificateRepository certificateRepository;
+    private final PartnerRepository partnerRepository;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final FileService fileService;
+
+    // ══════════════════════════════════════════════════════════
+    //                         CRUD
+    // ══════════════════════════════════════════════════════════
+
+    /** Center-aware: CENTER sees all teachers under hierarchy, PARTNER sees own. */
+    @Override
+    @Transactional(readOnly = true)
+    public List<TeacherSummary> listTeachers(Integer partnerId) {
+        var partner = findPartner(partnerId);
+        var teachers = loadTeachersByCenterAwareness(partner);
+        return teachers.stream().map(this::toSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TeacherDetail getTeacher(Integer teacherId, Integer partnerId) {
+        var teacher = teacherRepository.findWithCertificatesById(teacherId)
+                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
+        return toDetail(teacher);
+    }
+
+    /**
+     * Story:
+     * 1. Create User account with TEACHER role
+     * 2. Create Teacher linked to User + Partner
+     * 3. Upload certificate files + create Certificate records
+     */
+    @Override
+    @Transactional
+    public void createTeacher(CreateTeacherRequest request, MultipartFile[] certificateFiles,
+                              String[] certificateTitles, Integer partnerId) {
+        guardUsernameAvailable(request.username());
+
+        var user = createUserAccount(request);
+        var teacher = createTeacherRecord(request, user.getId(), partnerId);
+        uploadCertificates(teacher.getId(), certificateFiles, certificateTitles);
+
+        log.info("Teacher created: name={}, partnerId={}", request.fullName(), partnerId);
+    }
+
+    /** WHY: Bi-directional sync — Teacher.isActive AND User.isActive must stay in sync. */
+    @Override
+    @Transactional
+    public void toggleStatus(Integer teacherId, boolean active, Integer partnerId) {
+        var teacher = findOwnedTeacher(teacherId, partnerId);
+        teacher.setActive(active);
+
+        syncUserActiveStatus(teacher.getUserId(), active);
+        log.info("Teacher status toggled: id={}, active={}", teacherId, active);
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                   INVITATIONS (Premium)
+    // ══════════════════════════════════════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InvitableTeacher> listInvitableTeachers(Integer partnerId) {
+        guardPremiumPlan(partnerId);
+        return teacherRepository.findByPartnerIdIsNull()
+                .stream()
+                .map(t -> new InvitableTeacher(t.getId(), t.getFullName(), t.getEmail(), t.getAreaOfExpertise()))
+                .toList();
+    }
+
+    /**
+     * Story:
+     * 1. Guard: teacher exists + not already assigned
+     * 2. Guard: no duplicate pending invitation
+     * 3. Create TeacherRequest with type=INVITATION
+     */
+    @Override
+    @Transactional
+    public void sendInvitation(Integer teacherId, Integer partnerId) {
+        var teacher = teacherRepository.findById(teacherId)
+                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
+
+        guardTeacherNotAssigned(teacher, partnerId);
+        guardNoDuplicatePendingRequest(teacherId, partnerId);
+
+        var request = TeacherRequest.builder()
+                .requestType(RequestType.INVITATION)
+                .teacherId(teacherId)
+                .partnerId(partnerId)
+                .status(TeacherRequest.STATUS_PENDING)
+                .sentAt(LocalDateTime.now())
+                .build();
+
+        requestRepository.save(request);
+        log.info("Invitation sent: teacher={}, partner={}", teacherId, partnerId);
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                  APPLICATIONS (Premium)
+    // ══════════════════════════════════════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RequestSummary> listApplications(Integer partnerId) {
+        guardPremiumPlan(partnerId);
+        return requestRepository.findByPartnerIdAndRequestTypeOrderBySentAtDesc(partnerId, RequestType.APPLICATION)
+                .stream()
+                .map(this::toRequestSummary)
+                .toList();
+    }
+
+    /**
+     * THE CRITICAL WORKFLOW — ApproveApplication.
+     * <p>
+     * Story:
+     * 1. Find + validate request ownership
+     * 2. Rich Domain: request.approve() (state guard in entity)
+     * 3. Assign teacher to this partner
+     * 4. Auto-reject all other pending applications for same teacher
+     */
+    @Override
+    @Transactional
+    public void approveApplication(Integer requestId, Integer partnerId) {
+        var request = findOwnedRequest(requestId, partnerId);
+        var teacher = teacherRepository.findById(request.getTeacherId())
+                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
+
+        guardTeacherNotAssigned(teacher, partnerId);
+
+        // Rich Domain: entity enforces state transition
+        request.approve();
+
+        // Assign teacher to partner
+        teacher.setPartnerId(partnerId);
+
+        // Auto-reject all other pending applications for this teacher
+        autoRejectOtherApplications(request.getTeacherId(), requestId);
+
+        log.info("Application approved: request={}, teacher={} → partner={}", requestId, teacher.getId(), partnerId);
+    }
+
+    @Override
+    @Transactional
+    public void rejectApplication(Integer requestId, Integer partnerId) {
+        var request = findOwnedRequest(requestId, partnerId);
+
+        // Rich Domain: entity enforces "cannot reject already approved"
+        request.reject();
+
+        log.info("Application rejected: request={}", requestId);
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                    PRIVATE HELPERS
+    // ══════════════════════════════════════════════════════════
+
+    private Partner findPartner(Integer partnerId) {
+        return partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
+    }
+
+    private Teacher findOwnedTeacher(Integer teacherId, Integer partnerId) {
+        return teacherRepository.findByIdAndPartnerId(teacherId, partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
+    }
+
+    private TeacherRequest findOwnedRequest(Integer requestId, Integer partnerId) {
+        var request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Request not found."));
+        if (request.getPartnerId() != partnerId) {
+            throw new BusinessException("You are not authorized to process this request.");
+        }
+        return request;
+    }
+
+    // ──── Center-awareness ────
+
+    private List<Teacher> loadTeachersByCenterAwareness(Partner partner) {
+        if (partner.isCenter()) {
+            var childIds = partnerRepository.findIdsByParentId(partner.getId());
+            var allIds = new ArrayList<>(childIds);
+            allIds.add(partner.getId());
+            return teacherRepository.findByPartnerIdIn(allIds);
+        }
+        return teacherRepository.findWithCertificatesByPartnerId(partner.getId());
+    }
+
+    // ──── Premium gate ────
+
+    private void guardPremiumPlan(Integer partnerId) {
+        var partner = findPartner(partnerId);
+        if (!"Premium".equalsIgnoreCase(partner.getPlanName())) {
+            throw new BusinessException("This feature requires a Premium plan.");
+        }
+    }
+
+    // ──── Create flow helpers ────
+
+    private void guardUsernameAvailable(String username) {
+        if (userRepository.existsByUsername(username)) {
+            throw new BusinessException("Username '%s' is already taken.".formatted(username));
+        }
+    }
+
+    private User createUserAccount(CreateTeacherRequest request) {
+        var user = User.builder()
+                .username(request.username())
+                .password(passwordEncoder.encode(request.password()))
+                .email(request.email())
+                .fullName(request.fullName())
+                .roles(Set.of(UserRole.TEACHER))
+                .build();
+        return userRepository.save(user);
+    }
+
+    private Teacher createTeacherRecord(CreateTeacherRequest request, Integer userId, Integer partnerId) {
+        var teacher = Teacher.builder()
+                .userId(userId)
+                .partnerId(partnerId)
+                .fullName(request.fullName())
+                .email(request.email())
+                .degree(request.degree())
+                .dateOfBirth(request.dateOfBirth())
+                .gender(request.gender())
+                .phoneNumber(request.phoneNumber())
+                .address(request.address())
+                .areaOfExpertise(request.areaOfExpertise())
+                .yearsOfExperience(request.yearsOfExperience())
+                .portfolioUrl(request.portfolioUrl())
+                .tellUs(request.tellUs())
+                .isActive(true)
+                .build();
+        return teacherRepository.save(teacher);
+    }
+
+    private void uploadCertificates(Integer teacherId, MultipartFile[] files, String[] titles) {
+        if (files == null) return;
+
+        for (int i = 0; i < files.length; i++) {
+            var file = files[i];
+            if (file == null || file.isEmpty()) continue;
+
+            String fileUrl = fileService.saveFile(file, "certificates");
+            String title = (titles != null && i < titles.length && titles[i] != null)
+                    ? titles[i]
+                    : file.getOriginalFilename();
+
+            certificateRepository.save(Certificate.builder()
+                    .teacherId(teacherId)
+                    .fileUrl(fileUrl)
+                    .title(title)
+                    .build());
+        }
+    }
+
+    // ──── Invitation guards ────
+
+    private void guardTeacherNotAssigned(Teacher teacher, Integer partnerId) {
+        if (teacher.getPartnerId() != null && !teacher.getPartnerId().equals(partnerId)) {
+            throw new BusinessException("This teacher is already associated with another partner.");
+        }
+    }
+
+    private void guardNoDuplicatePendingRequest(Integer teacherId, Integer partnerId) {
+        if (requestRepository.existsByTeacherIdAndPartnerIdAndStatus(teacherId, partnerId, TeacherRequest.STATUS_PENDING)) {
+            throw new BusinessException("An invitation is already pending for this teacher.");
+        }
+    }
+
+    // ──── Auto-reject ────
+
+    private void autoRejectOtherApplications(int teacherId, Integer approvedRequestId) {
+        var others = requestRepository.findOtherPendingApplications(teacherId, approvedRequestId);
+        for (var other : others) {
+            other.reject();
+        }
+        log.info("Auto-rejected {} other applications for teacher={}", others.size(), teacherId);
+    }
+
+    // ──── User sync ────
+
+    private void syncUserActiveStatus(Integer userId, boolean active) {
+        if (userId == null) return;
+        userRepository.findById(userId).ifPresent(user -> {
+            user.setIsActive(active);
+            userRepository.save(user);
+        });
+    }
+
+    // ──── Mapping ────
+
+    private TeacherSummary toSummary(Teacher t) {
+        return new TeacherSummary(
+                t.getId(),
+                t.getFullName(),
+                t.getEmail(),
+                t.getPhoneNumber(),
+                t.getDegree(),
+                t.isActive(),
+                t.getPartner() != null ? t.getPartner().getName() : null,
+                t.getCertificates() != null ? t.getCertificates().size() : 0
+        );
+    }
+
+    private TeacherDetail toDetail(Teacher t) {
+        var certs = t.getCertificates() != null
+                ? t.getCertificates().stream()
+                    .map(c -> new CertificateInfo(c.getId(), c.getTitle(), c.getFileUrl(), c.getExpiryDate()))
+                    .toList()
+                : List.<CertificateInfo>of();
+
+        return new TeacherDetail(
+                t.getId(), t.getFullName(), t.getEmail(), t.getPhoneNumber(),
+                t.getDegree(), t.isActive(), t.getDateOfBirth(), t.getGender(),
+                t.getAddress(), t.getAvatar(), t.getAreaOfExpertise(),
+                t.getYearsOfExperience(), t.getPortfolioUrl(), t.getTellUs(),
+                certs
+        );
+    }
+
+    private RequestSummary toRequestSummary(TeacherRequest r) {
+        return new RequestSummary(
+                r.getId(),
+                r.getTeacherId(),
+                r.getTeacher() != null ? r.getTeacher().getFullName() : null,
+                r.getTeacher() != null ? r.getTeacher().getEmail() : null,
+                r.getRequestType().name(),
+                r.getStatus(),
+                r.getMessage(),
+                r.getSentAt(),
+                r.getRespondedAt()
+        );
+    }
+}

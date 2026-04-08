@@ -1,31 +1,25 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.dto.request.AcademicRequests.*;
+import com.moovpark.moovparkbackend.dto.response.AcademicResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
-import com.moovpark.moovparkbackend.models.AcademicProgram;
-import com.moovpark.moovparkbackend.models.Course;
-import com.moovpark.moovparkbackend.models.Lesson;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
+import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.LessonRepository;
 import com.moovpark.moovparkbackend.services.AcademicService;
+import com.moovpark.moovparkbackend.services.FileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -35,214 +29,262 @@ public class AcademicServiceImpl implements AcademicService {
     private final AcademicProgramRepository programRepository;
     private final CourseRepository courseRepository;
     private final LessonRepository lessonRepository;
-    private final ObjectMapper objectMapper;
+    private final AttachmentRepository attachmentRepository;
+    private final FileService fileService;
 
-    // --- Programs ---
+    // ==================== PROGRAMS ====================
+
     @Override
-    public List<AcademicProgram> getPrograms(Integer partnerId) {
-        return programRepository.findByPartnerId(partnerId);
+    public List<ProgramSummary> getPrograms(Integer partnerId) {
+        return programRepository.findByPartnerId(partnerId).stream()
+                .map(this::toProgramSummary)
+                .toList();
     }
 
     @Override
-    public AcademicProgram getProgram(Integer id, Integer partnerId) {
-        return programRepository.findByIdAndPartnerId(id, partnerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Program not found for ID: " + id));
+    public ProgramDetail getProgram(Integer id, Integer partnerId) {
+        AcademicProgram program = findProgramOrThrow(id, partnerId);
+        List<CourseSummary> courses = courseRepository.findByProgramIdAndPartnerId(id, partnerId).stream()
+                .map(this::toCourseSummary)
+                .toList();
+        return new ProgramDetail(
+                program.getId(), program.getName(), program.getDescription(),
+                courses, program.getCreatedAt(), program.getUpdatedAt()
+        );
     }
 
     @Override
     @Transactional
-    public AcademicProgram createProgram(AcademicProgram program, Integer partnerId) {
-        if (program.getName() == null || program.getName().isBlank()) {
-            throw new BusinessException("Program name is required.");
-        }
-        program.setPartnerId(partnerId);
-        return programRepository.save(program);
+    public ProgramSummary createProgram(CreateProgramRequest request, Integer partnerId) {
+        AcademicProgram program = AcademicProgram.builder()
+                .partnerId(partnerId)
+                .name(request.name())
+                .description(request.description())
+                .build();
+        return toProgramSummary(programRepository.save(program));
     }
 
     @Override
     @Transactional
-    public AcademicProgram editProgram(AcademicProgram command, Integer partnerId) {
-        AcademicProgram program = getProgram(command.getId(), partnerId);
-        program.setName(command.getName());
-        program.setDescription(command.getDescription());
-        return programRepository.save(program);
+    public ProgramSummary updateProgram(Integer id, UpdateProgramRequest request, Integer partnerId) {
+        AcademicProgram program = findProgramOrThrow(id, partnerId);
+        program.setName(request.name());
+        program.setDescription(request.description());
+        return toProgramSummary(programRepository.save(program));
     }
 
     @Override
     @Transactional
     public void deleteProgram(Integer id, Integer partnerId) {
-        AcademicProgram program = getProgram(id, partnerId);
+        AcademicProgram program = findProgramOrThrow(id, partnerId);
         programRepository.delete(program);
     }
 
-    // --- Courses ---
+    // ==================== COURSES ====================
+
     @Override
-    public List<Course> getCourses(Integer programId, Integer partnerId) {
-        return courseRepository.findByProgramIdAndPartnerId(programId, partnerId);
+    public List<CourseSummary> getCourses(Integer programId, Integer partnerId) {
+        return courseRepository.findByProgramIdAndPartnerId(programId, partnerId).stream()
+                .map(this::toCourseSummary)
+                .toList();
     }
 
     @Override
-    public Course getCourse(Integer id, Integer partnerId) {
-        return courseRepository.findByIdAndPartnerId(id, partnerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Course not found"));
-    }
-
-    @Override
-    @Transactional
-    public Course createCourse(Course course, MultipartFile file, String[] activitiesColumns, String activitiesData,
-            Integer partnerId) {
-        if (course.getTitle() == null || course.getTitle().isBlank()) {
-            throw new BusinessException("Title is required.");
-        }
-        if (activitiesColumns == null || activitiesColumns.length == 0) {
-            throw new BusinessException("At least one activity column is required.");
-        }
-
-        course.setPartnerId(partnerId);
-        course.setContent(buildCourseContent(course.getTitle(), activitiesColumns, activitiesData));
-        handleCourseUpload(course, file);
-
-        return courseRepository.save(course);
+    public CourseDetail getCourse(Integer id, Integer partnerId) {
+        Course course = findCourseOrThrow(id, partnerId);
+        List<LessonSummary> lessons = lessonRepository.findByCourseId(id).stream()
+                .map(this::toLessonSummary)
+                .toList();
+        return new CourseDetail(
+                course.getId(), course.getTitle(), course.getLevel(), course.getFileUrl(),
+                course.getTotalLessons(), course.getProgramId(), course.getActivities(),
+                lessons, course.getCreatedAt(), course.getUpdatedAt()
+        );
     }
 
     @Override
     @Transactional
-    public Course editCourse(Course courseCmd, MultipartFile file, String[] activitiesColumns, String activitiesData,
-            Integer partnerId) {
-        Course existing = getCourse(courseCmd.getId(), partnerId);
-
-        if (courseCmd.getTitle() == null || courseCmd.getTitle().isBlank()) {
-            throw new BusinessException("Title is required.");
-        }
-        if (activitiesColumns == null || activitiesColumns.length == 0) {
-            throw new BusinessException("At least one activity column is required.");
-        }
-
-        existing.setTitle(courseCmd.getTitle());
-        existing.setLevel(courseCmd.getLevel());
-        existing.setTotalLessons(courseCmd.getTotalLessons());
-        existing.setContent(buildCourseContent(existing.getTitle(), activitiesColumns, activitiesData));
+    public CourseSummary createCourse(CreateCourseRequest request, MultipartFile file, Integer partnerId) {
+        Course course = Course.builder()
+                .partnerId(partnerId)
+                .programId(request.programId())
+                .title(request.title())
+                .level(request.level())
+                .totalLessons(request.totalLessons())
+                .activities(buildActivities(request.title(), request.activityColumns(), request.activityRows()))
+                .build();
 
         if (file != null && !file.isEmpty()) {
-            // Xóa file cũ nếu có
-            if (existing.getFileUrl() != null) {
-                deleteFileSilently(existing.getFileUrl());
-            }
-            handleCourseUpload(existing, file);
+            course.setFileUrl(fileService.saveFile(file, "course/documents"));
         }
 
-        return courseRepository.save(existing);
+        return toCourseSummary(courseRepository.save(course));
+    }
+
+    @Override
+    @Transactional
+    public CourseSummary updateCourse(Integer id, UpdateCourseRequest request, MultipartFile file, Integer partnerId) {
+        Course course = findCourseOrThrow(id, partnerId);
+
+        course.setTitle(request.title());
+        course.setLevel(request.level());
+        course.setTotalLessons(request.totalLessons());
+        course.setActivities(buildActivities(request.title(), request.activityColumns(), request.activityRows()));
+
+        if (file != null && !file.isEmpty()) {
+            fileService.deleteFile(course.getFileUrl());
+            course.setFileUrl(fileService.saveFile(file, "course/documents"));
+        }
+
+        return toCourseSummary(courseRepository.save(course));
     }
 
     @Override
     @Transactional
     public void deleteCourse(Integer id, Integer partnerId) {
-        Course course = getCourse(id, partnerId);
-        if (course.getFileUrl() != null) {
-            deleteFileSilently(course.getFileUrl());
-        }
+        Course course = findCourseOrThrow(id, partnerId);
+        fileService.deleteFile(course.getFileUrl());
         courseRepository.delete(course);
     }
 
-    // --- Helper logic for Course Activities Content ---
-    private String buildCourseContent(String title, String[] columns, String activitiesDataJson) {
-        List<Map<String, String>> rows = new ArrayList<>();
-        if (activitiesDataJson != null && !activitiesDataJson.isBlank()) {
-            try {
-                String[][] parsedData = objectMapper.readValue(activitiesDataJson, String[][].class);
-                for (String[] rowData : parsedData) {
-                    Map<String, String> row = new LinkedHashMap<>();
-                    for (int i = 0; i < columns.length && i < rowData.length; i++) {
-                        row.put(columns[i], rowData[i] != null ? rowData[i] : "");
-                    }
-                    rows.add(row);
-                }
-            } catch (Exception ex) {
-                throw new BusinessException("Invalid Activities data format: " + ex.getMessage());
-            }
-        }
-        try {
-            Map<String, Object> contentMap = new HashMap<>();
-            contentMap.put("CourseTitle", title);
-            contentMap.put("Activities", Map.of(
-                    "Columns", columns,
-                    "Rows", rows));
-            return objectMapper.writeValueAsString(contentMap);
-        } catch (JsonProcessingException e) {
-            throw new BusinessException("Cannot serialize course content.");
-        }
-    }
+    // ==================== LESSONS ====================
 
-    private void handleCourseUpload(Course course, MultipartFile file) {
-        if (file == null || file.isEmpty())
-            return;
-        try {
-            String dirPath = "wwwroot/course/documents";
-            Path uploadDir = Paths.get(dirPath);
-            if (!Files.exists(uploadDir)) {
-                Files.createDirectories(uploadDir);
-            }
-            String ext = file.getOriginalFilename() != null && file.getOriginalFilename().contains(".")
-                    ? file.getOriginalFilename().substring(file.getOriginalFilename().lastIndexOf("."))
-                    : "";
-            String fileName = UUID.randomUUID().toString() + ext;
-            Path filePath = uploadDir.resolve(fileName);
-            file.transferTo(filePath);
-            course.setFileUrl("/course/documents/" + fileName);
-        } catch (IOException e) {
-            throw new BusinessException("File upload failed: " + e.getMessage());
-        }
-    }
-
-    private void deleteFileSilently(String relativeUrl) {
-        try {
-            String sanitizedPath = relativeUrl.startsWith("/") ? relativeUrl.substring(1) : relativeUrl;
-            Path path = Paths.get("wwwroot").resolve(sanitizedPath);
-            Files.deleteIfExists(path);
-        } catch (Exception ignored) {
-            log.warn("Could not delete old course file: {}", relativeUrl);
-        }
-    }
-
-    // --- Lessons ---
     @Override
-    public List<Lesson> getLessons(Integer courseId, Integer partnerId) {
-        // Có thể validate PartnerId thông qua Course, nhưng Repository đã filter
-        // CourseId
-        return lessonRepository.findByCourseId(courseId);
+    public List<LessonSummary> getLessons(Integer courseId) {
+        return lessonRepository.findByCourseId(courseId).stream()
+                .map(this::toLessonSummary)
+                .toList();
     }
 
     @Override
-    public Lesson getLesson(Integer id, Integer partnerId) {
-        return lessonRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found"));
+    public LessonDetail getLesson(Integer id) {
+        Lesson lesson = findLessonOrThrow(id);
+        List<AttachmentResponse> attachments = attachmentRepository
+                .findByAttachableTypeAndAttachableId(AttachableType.LESSON, id).stream()
+                .map(this::toAttachmentResponse)
+                .toList();
+        return new LessonDetail(
+                lesson.getId(), lesson.getTitle(), lesson.getContent(), lesson.getCourseId(),
+                attachments, lesson.getCreatedAt(), lesson.getUpdatedAt()
+        );
     }
 
     @Override
     @Transactional
-    public Lesson createLesson(Lesson lesson, Integer partnerId) {
-        if (lesson.getTitle() == null || lesson.getTitle().isBlank()) {
-            throw new BusinessException("Title is required for lesson");
-        }
-        return lessonRepository.save(lesson);
+    public LessonSummary createLesson(Integer courseId, CreateLessonRequest request) {
+        Lesson lesson = Lesson.builder()
+                .courseId(courseId)
+                .title(request.title())
+                .content(request.content())
+                .build();
+        return toLessonSummary(lessonRepository.save(lesson));
     }
 
     @Override
     @Transactional
-    public Lesson editLesson(Lesson lessonCmd, Integer partnerId) {
-        Lesson existing = getLesson(lessonCmd.getId(), partnerId);
-        if (lessonCmd.getTitle() == null || lessonCmd.getTitle().isBlank()) {
-            throw new BusinessException("Title is required for lesson");
-        }
-        existing.setTitle(lessonCmd.getTitle());
-        existing.setContent(lessonCmd.getContent());
-        return lessonRepository.save(existing);
+    public LessonSummary updateLesson(Integer id, UpdateLessonRequest request) {
+        Lesson lesson = findLessonOrThrow(id);
+        lesson.setTitle(request.title());
+        lesson.setContent(request.content());
+        return toLessonSummary(lessonRepository.save(lesson));
     }
 
     @Override
     @Transactional
-    public void deleteLesson(Integer id, Integer partnerId) {
-        Lesson lesson = getLesson(id, partnerId);
+    public void deleteLesson(Integer id) {
+        Lesson lesson = findLessonOrThrow(id);
+        // WHY: Xóa tất cả polymorphic attachments trước khi xóa lesson, tránh orphan files
+        List<Attachment> attachments = attachmentRepository
+                .findByAttachableTypeAndAttachableId(AttachableType.LESSON, id);
+        attachments.forEach(a -> fileService.deleteFile(a.getFileUrl()));
+        attachmentRepository.deleteByAttachableTypeAndAttachableId(AttachableType.LESSON, id);
         lessonRepository.delete(lesson);
+    }
+
+    // ==================== LESSON ATTACHMENTS ====================
+
+    @Override
+    public List<AttachmentResponse> getLessonAttachments(Integer lessonId) {
+        return attachmentRepository
+                .findByAttachableTypeAndAttachableId(AttachableType.LESSON, lessonId).stream()
+                .map(this::toAttachmentResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public AttachmentResponse addLessonAttachment(Integer lessonId, MultipartFile file, String description) {
+        findLessonOrThrow(lessonId);
+
+        String fileUrl = fileService.saveFile(file, "lesson/attachments");
+        Attachment attachment = Attachment.builder()
+                .attachableType(AttachableType.LESSON)
+                .attachableId(lessonId)
+                .fileUrl(fileUrl)
+                .fileType(file.getContentType())
+                .description(description)
+                .build();
+        return toAttachmentResponse(attachmentRepository.save(attachment));
+    }
+
+    @Override
+    @Transactional
+    public void deleteLessonAttachment(Integer attachmentId) {
+        Attachment attachment = attachmentRepository.findById(attachmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Attachment not found"));
+        fileService.deleteFile(attachment.getFileUrl());
+        attachmentRepository.delete(attachment);
+    }
+
+    // ==================== PRIVATE HELPERS ====================
+
+    private AcademicProgram findProgramOrThrow(Integer id, Integer partnerId) {
+        return programRepository.findByIdAndPartnerId(id, partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Program not found for ID: " + id));
+    }
+
+    private Course findCourseOrThrow(Integer id, Integer partnerId) {
+        return courseRepository.findByIdAndPartnerId(id, partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found for ID: " + id));
+    }
+
+    private Lesson findLessonOrThrow(Integer id) {
+        return lessonRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found for ID: " + id));
+    }
+
+    /**
+     * WHY: Tạo typed CourseActivities thay vì raw JSON string.
+     * Hibernate tự serialize sang JSON khi persist vào DB.
+     */
+    private CourseActivities buildActivities(String courseTitle, List<String> columns, List<Map<String, String>> rows) {
+        if (columns == null || columns.isEmpty()) return null;
+        return new CourseActivities(
+                courseTitle,
+                columns,
+                rows != null ? rows : List.of()
+        );
+    }
+
+    // ==================== MAPPERS ====================
+
+    private ProgramSummary toProgramSummary(AcademicProgram p) {
+        int courseCount = courseRepository.findByProgramId(p.getId()).size();
+        return new ProgramSummary(p.getId(), p.getName(), p.getDescription(), courseCount, p.getCreatedAt());
+    }
+
+    private CourseSummary toCourseSummary(Course c) {
+        return new CourseSummary(
+                c.getId(), c.getTitle(), c.getLevel(), c.getFileUrl(),
+                c.getTotalLessons(), c.getProgramId(), c.getCreatedAt()
+        );
+    }
+
+    private LessonSummary toLessonSummary(Lesson l) {
+        return new LessonSummary(l.getId(), l.getTitle(), l.getCourseId(), l.getCreatedAt());
+    }
+
+    private AttachmentResponse toAttachmentResponse(Attachment a) {
+        return new AttachmentResponse(a.getId(), a.getFileUrl(), a.getFileType(), a.getDescription());
     }
 }

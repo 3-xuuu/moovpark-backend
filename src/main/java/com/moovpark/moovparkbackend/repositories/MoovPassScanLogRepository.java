@@ -18,7 +18,7 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
     boolean existsByMoovPassKeyIdAndPartnerIdAndScannedDate(
             Integer moovPassKeyId, Integer partnerId, LocalDate scannedDate);
 
-    @EntityGraph(attributePaths = {"moovPassKey", "staff"})
+    @EntityGraph(attributePaths = {"moovPassKey", "staff", "staff.user"})
     @Query("""
             SELECT s FROM MoovPassScanLog s
             WHERE s.partnerId = :partnerId
@@ -31,7 +31,7 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             @Param("to") LocalDateTime to
     );
 
-    @EntityGraph(attributePaths = {"moovPassKey", "staff"})
+    @EntityGraph(attributePaths = {"moovPassKey", "staff", "staff.user"})
     @Query("""
             SELECT s FROM MoovPassScanLog s
             WHERE s.partnerId IN :partnerIds
@@ -44,7 +44,7 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             @Param("to") LocalDateTime to
     );
 
-    @EntityGraph(attributePaths = {"moovPassKey", "staff"})
+    @EntityGraph(attributePaths = {"moovPassKey", "staff", "staff.user"})
     @Query("""
             SELECT s FROM MoovPassScanLog s
             WHERE s.partnerId IN :partnerIds

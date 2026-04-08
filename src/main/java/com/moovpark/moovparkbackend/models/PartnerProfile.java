@@ -25,7 +25,7 @@ public class PartnerProfile extends BaseEntity {
     private ProfileType profileType;
 
     @Column(name = "user_id", nullable = false)
-    private String userId;
+    private Integer userId;
 
     @Column(name = "partner_id")
     private Integer partnerId;

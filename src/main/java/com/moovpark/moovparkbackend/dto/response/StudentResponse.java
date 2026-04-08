@@ -1,39 +1,52 @@
 package com.moovpark.moovparkbackend.dto.response;
 
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
+/** Response DTOs cho Student module. Entity NEVER leaks ra controller. */
 public class StudentResponse {
-    private Long id;
-    private String fullName;
-    private LocalDateTime dateOfBirth;
-    private List<Long> withdrawnClassIds;
-    private boolean isWithdrawn;
-    private String classes;
-    private List<Long> classIds;
-    private String className;
-    private String status;
-    private String parentFullName;
-    private String parentPhone;
-    private String parentEmail;
-    private List<ClassSimplifiedResponse> classList;
-    
-    @Data
-    @Builder
-    @NoArgsConstructor
-    @AllArgsConstructor
-    public static class ClassSimplifiedResponse {
-        private Long classId;
-        private String className;
-        private boolean isWithdrawn;
-    }
+
+    /** Danh sách học sinh — kèm parent info + class info. */
+    public record StudentSummary(
+            Integer id,
+            String fullName,
+            LocalDate dateOfBirth,
+            String status,
+            boolean isWithdrawn,
+            String classes,
+            List<Integer> classIds,
+            List<Integer> withdrawnClassIds,
+            String parentFullName,
+            String parentPhone,
+            String parentEmail,
+            List<ClassInfo> classList
+    ) {}
+
+    public record ClassInfo(
+            Integer classId,
+            String className,
+            boolean isWithdrawn
+    ) {}
+
+    /** Chi tiết 1 học sinh — dùng cho EditStudent GET. */
+    public record StudentDetail(
+            Integer id,
+            String fullName,
+            String gender,
+            LocalDate dateOfBirth,
+            String status,
+            Integer parentId,
+            String parentFullName,
+            String parentPhone,
+            String parentEmail,
+            String parentAddress,
+            List<Integer> classIds,
+            List<DescriptionItem> descriptions
+    ) {}
+
+    public record DescriptionItem(
+            String title,
+            String value
+    ) {}
 }

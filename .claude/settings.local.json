@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls -1 /d/src_moovpark/be/moovpark-backend/src/main/java/com/moovpark/moovparkbackend/models/*.java)",
+      "Bash(xargs basename:*)"
+    ]
+  }
+}

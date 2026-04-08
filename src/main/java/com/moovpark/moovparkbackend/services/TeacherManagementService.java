@@ -1,0 +1,31 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+/**
+ * Partner-side Teacher management.
+ * Separate from teacher-side TeacherService (which handles teacher's own profile/applications).
+ */
+public interface TeacherManagementService {
+
+    // ──── CRUD ────
+    List<TeacherSummary> listTeachers(Integer partnerId);
+    TeacherDetail getTeacher(Integer teacherId, Integer partnerId);
+    void createTeacher(CreateTeacherRequest request, MultipartFile[] certificateFiles,
+                       String[] certificateTitles, Integer partnerId);
+    void toggleStatus(Integer teacherId, boolean active, Integer partnerId);
+
+    // ──── Invitations (Premium) ────
+    List<InvitableTeacher> listInvitableTeachers(Integer partnerId);
+    void sendInvitation(Integer teacherId, Integer partnerId);
+
+    // ──── Applications (Premium) ────
+    List<RequestSummary> listApplications(Integer partnerId);
+    void approveApplication(Integer requestId, Integer partnerId);
+    void rejectApplication(Integer requestId, Integer partnerId);
+}

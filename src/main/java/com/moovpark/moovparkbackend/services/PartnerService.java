@@ -1,28 +1,48 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.models.Partner;
-import com.moovpark.moovparkbackend.models.Wallet;
-import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
-import com.moovpark.moovparkbackend.dto.request.PartnerRequests;
+import com.moovpark.moovparkbackend.dto.request.PartnerRequests.*;
+import com.moovpark.moovparkbackend.dto.response.PartnerResponses.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
+/**
+ * PartnerService — Business logic cho Partner Aggregate Root.
+ * WHY: Tách hoàn toàn khỏi Controller. Mọi validation, authorization, mapping đều nằm ở đây.
+ * Trả về DTO, KHÔNG trả entity.
+ */
 public interface PartnerService {
-    Partner addSubPartner(String email, String name, String phone, Integer parentPartnerId);
 
-    Partner updateStatus(Integer partnerId, PartnerStatus newStatus);
+    // --- Registration ---
 
-    List<Partner> findSiblingPartners(Integer parentId, Integer excludePartnerId);
+    RegistrationResult register(RegisterWithFileRequest request);
 
-    List<Partner> findActiveNonTrialPartners();
+    RegistrationResult createPartnerAccount(RegisterRequest request);
 
-    Partner findByUserId(Integer userId);
+    // --- Hierarchy ---
 
-    Wallet getOrCreateWallet(Integer partnerId);
+    SubPartnerCreated addSubPartner(AddPartnerRequest request, Integer parentPartnerId);
 
-    record RegistrationResult(String userId, Integer partnerId) {}
+    List<PartnerSummary> findSiblingPartners(Integer parentId, Integer excludePartnerId);
 
-    RegistrationResult register(PartnerRequests.RegisterWithFileRequest request);
+    List<PartnerSummary> findChildPartners(Integer parentId);
 
-    RegistrationResult createPartnerAccount(PartnerRequests.RegisterRequest request);
+    // --- CRUD ---
+
+    PartnerDetail findById(Integer partnerId);
+
+    PartnerDetail findByUserId(Integer userId);
+
+    PartnerDetail updateProfile(Integer partnerId, UpdateProfileRequest request,
+                                MultipartFile avatar, MultipartFile cover, MultipartFile image);
+
+    boolean isProfileCompleted(Integer partnerId);
+
+    // --- Status ---
+
+    StatusUpdated updateStatus(Integer partnerId, String newStatus);
+
+    // --- Query ---
+
+    List<PartnerSummary> findActiveNonTrialPartners();
 }

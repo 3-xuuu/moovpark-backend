@@ -30,4 +30,13 @@ public interface MessageRepository extends JpaRepository<Message, Integer> {
     );
 
     long countByReceiverIdAndIsReadFalse(Integer receiverId);
+
+    @Query("""
+            SELECT m FROM Message m
+            LEFT JOIN FETCH m.sender
+            LEFT JOIN FETCH m.receiver
+            WHERE m.partnerId = :partnerId
+            ORDER BY m.sentAt DESC
+            """)
+    List<Message> findWithUsersByPartnerId(@Param("partnerId") Integer partnerId);
 }

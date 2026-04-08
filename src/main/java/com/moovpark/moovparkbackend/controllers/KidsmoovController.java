@@ -37,13 +37,13 @@ public class KidsmoovController {
     public ResponseEntity<?> getActivePartners() {
         var partners = partnerService.findActiveNonTrialPartners();
         var result = partners.stream().map(p -> Map.<String, Object>of(
-                "id", p.getId(),
-                "name", p.getName() != null ? p.getName() : "",
-                "address", p.getAddress() != null ? p.getAddress() : "",
-                "phone", p.getPhone() != null ? p.getPhone() : "",
-                "email", p.getEmail() != null ? p.getEmail() : "",
-                "avatarUrl", p.getAvatarUrl() != null ? p.getAvatarUrl() : "",
-                "introduction", p.getIntroduction() != null ? p.getIntroduction() : ""
+                "id", p.id(),
+                "name", p.name() != null ? p.name() : "",
+                "address", p.address() != null ? p.address() : "",
+                "phone", p.phone() != null ? p.phone() : "",
+                "email", p.email() != null ? p.email() : "",
+                "avatarUrl", p.avatarUrl() != null ? p.avatarUrl() : "",
+                "introduction", p.introduction() != null ? p.introduction() : ""
         )).toList();
         return ResponseEntity.ok(result);
     }

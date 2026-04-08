@@ -90,7 +90,7 @@ public class MoovPassKey extends BaseEntity {
     @Builder.Default
     private List<MoovPassScanLog> scanLogs = new ArrayList<>();
 
-    // --- Computed helpers (không lưu DB) ---
+    // ──────────────────── Domain Behavior ────────────────────
 
     @Transient
     public LocalDateTime getExpirationAtByTime() {
@@ -106,5 +106,27 @@ public class MoovPassKey extends BaseEntity {
     @Transient
     public boolean isUsageExpired() {
         return remainingSessions <= 0;
+    }
+
+    /**
+     * WHY: .NET dùng computed property phức tạp để tính status.
+     * Gom lại trong 1 method duy nhất — enum-safe.
+     */
+    @Transient
+    public String computeStatus() {
+        if (isTimeExpired()) return "expired";
+        if (isUsageExpired()) return "expired";
+        if (scanLogs != null && !scanLogs.isEmpty()) return "used";
+        return "unused";
+    }
+
+    /** WHY: Tên staff quét cuối cùng — dùng cho dashboard hiển thị. */
+    @Transient
+    public String getLastScannedStaffName() {
+        if (scanLogs == null || scanLogs.isEmpty()) return null;
+        return scanLogs.stream()
+                .max(java.util.Comparator.comparing(MoovPassScanLog::getCreatedAt))
+                .map(sl -> sl.getStaff() != null ? sl.getStaff().getFullName() : null)
+                .orElse(null);
     }
 }

@@ -1,31 +1,36 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.models.AcademicProgram;
-import com.moovpark.moovparkbackend.models.Course;
-import com.moovpark.moovparkbackend.models.Lesson;
+import com.moovpark.moovparkbackend.dto.request.AcademicRequests.*;
+import com.moovpark.moovparkbackend.dto.response.AcademicResponses.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
 public interface AcademicService {
+
     // --- Programs ---
-    List<AcademicProgram> getPrograms(Integer partnerId);
-    AcademicProgram getProgram(Integer id, Integer partnerId);
-    AcademicProgram createProgram(AcademicProgram program, Integer partnerId);
-    AcademicProgram editProgram(AcademicProgram program, Integer partnerId);
+    List<ProgramSummary> getPrograms(Integer partnerId);
+    ProgramDetail getProgram(Integer id, Integer partnerId);
+    ProgramSummary createProgram(CreateProgramRequest request, Integer partnerId);
+    ProgramSummary updateProgram(Integer id, UpdateProgramRequest request, Integer partnerId);
     void deleteProgram(Integer id, Integer partnerId);
 
     // --- Courses ---
-    List<Course> getCourses(Integer programId, Integer partnerId);
-    Course getCourse(Integer id, Integer partnerId);
-    Course createCourse(Course course, MultipartFile file, String[] activitiesColumns, String activitiesData, Integer partnerId);
-    Course editCourse(Course course, MultipartFile file, String[] activitiesColumns, String activitiesData, Integer partnerId);
+    List<CourseSummary> getCourses(Integer programId, Integer partnerId);
+    CourseDetail getCourse(Integer id, Integer partnerId);
+    CourseSummary createCourse(CreateCourseRequest request, MultipartFile file, Integer partnerId);
+    CourseSummary updateCourse(Integer id, UpdateCourseRequest request, MultipartFile file, Integer partnerId);
     void deleteCourse(Integer id, Integer partnerId);
 
     // --- Lessons ---
-    List<Lesson> getLessons(Integer courseId, Integer partnerId);
-    Lesson getLesson(Integer id, Integer partnerId);
-    Lesson createLesson(Lesson lesson, Integer partnerId);
-    Lesson editLesson(Lesson lesson, Integer partnerId);
-    void deleteLesson(Integer id, Integer partnerId);
+    List<LessonSummary> getLessons(Integer courseId);
+    LessonDetail getLesson(Integer id);
+    LessonSummary createLesson(Integer courseId, CreateLessonRequest request);
+    LessonSummary updateLesson(Integer id, UpdateLessonRequest request);
+    void deleteLesson(Integer id);
+
+    // --- Lesson Attachments ---
+    List<AttachmentResponse> getLessonAttachments(Integer lessonId);
+    AttachmentResponse addLessonAttachment(Integer lessonId, MultipartFile file, String description);
+    void deleteLessonAttachment(Integer attachmentId);
 }

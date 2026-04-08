@@ -4,15 +4,14 @@ import jakarta.validation.constraints.*;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * DTOs cho các yêu cầu liên quan đến Partner và registration.
+ * Request DTOs cho Partner module.
+ * Mỗi record tương ứng 1 use-case cụ thể.
  */
 public class PartnerRequests {
 
-    /**
-     * DTO đăng ký tài khoản Partner / Teacher cơ bản.
-     */
+    /** Đăng ký tài khoản Partner / Teacher / Center. */
     public record RegisterRequest(
-            @NotBlank(message = "FullName is required")
+            @NotBlank(message = "Full name is required")
             String fullName,
 
             String username,
@@ -25,12 +24,12 @@ public class PartnerRequests {
             @NotBlank @Size(min = 8, message = "Password must be at least 8 characters")
             String password,
 
-            @NotBlank(message = "userType must be 'partner', 'teacher' or 'center'")
+            @NotBlank(message = "User type must be 'partner', 'teacher', or 'center'")
             String userType,
 
             String planName,
 
-            // Teacher secondary info
+            // Teacher-specific fields
             String preferredContact,
             String areaOfExpertise,
             String yearsOfExperience,
@@ -38,18 +37,13 @@ public class PartnerRequests {
             String tellUs
     ) {}
 
-    /**
-     * Wrapper bao gồm cả file đính kèm cho Teacher.
-     */
+    /** Wrapper kèm file CV cho Teacher registration. */
     public record RegisterWithFileRequest(
             RegisterRequest data,
             MultipartFile cvFile
     ) {}
 
-    /**
-     * CENTER thêm Partner con (Sub-partner).
-     * WHY: Đổi centerName -> name để đồng bộ với định nghĩa Partner Aggregate Root.
-     */
+    /** CENTER thêm sub-partner. */
     public record AddPartnerRequest(
             @NotBlank @Email String email,
             @NotBlank String name,
@@ -57,7 +51,20 @@ public class PartnerRequests {
             String planName
     ) {}
 
+    /** Cập nhật status Partner. */
     public record UpdateStatusRequest(
             @NotBlank String status
+    ) {}
+
+    /** Cập nhật thông tin profile Partner. */
+    public record UpdateProfileRequest(
+            String name,
+            String address,
+            String phone,
+            String introduction,
+            String avatarUrl,
+            String coverUrl,
+            String image,
+            Integer countryId
     ) {}
 }

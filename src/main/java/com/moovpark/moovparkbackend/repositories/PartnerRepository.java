@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -18,16 +21,21 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
 
     Optional<Partner> findByUserId(Integer userId);
 
-    // WHY: Thay thế CenterId bằng ParentId (Hierarchy Aggregate Root).
+    /** Siblings = cùng parent, loại trừ chính mình. */
     List<Partner> findByParentIdAndIdNot(Integer parentId, Integer excludeId);
 
-    @Query("SELECT p.id FROM Partner p WHERE p.parent.id = :parentId")
+    @Query("SELECT p.id FROM Partner p WHERE p.parentId = :parentId")
     List<Integer> findIdsByParentId(@Param("parentId") Integer parentId);
 
-    @Query("""
-            SELECT p FROM Partner p
-            WHERE p.status = 'ACTIVE'
-              AND p.isTrial = false
-            """)
-    List<Partner> findActiveNonTrialPartners();
+    List<Partner> findByStatusAndIsTrialFalse(PartnerStatus status);
+
+    /** Fetch partner kèm user — tránh N+1 khi cần thông tin user. */
+    @EntityGraph(attributePaths = {"user"})
+    Optional<Partner> findWithUserById(Integer id);
+
+    /** Children kèm user info cho danh sách sub-partners. */
+    @EntityGraph(attributePaths = {"user"})
+    List<Partner> findByParentId(Integer parentId);
+
+    boolean existsByEmailAndIdNot(String email, Integer id);
 }

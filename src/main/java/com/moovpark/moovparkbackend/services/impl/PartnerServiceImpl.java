@@ -1,27 +1,33 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.PartnerService;
-import com.moovpark.moovparkbackend.services.EmailService;
-import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
-import com.moovpark.moovparkbackend.services.FileService;
-
-import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.dto.request.PartnerRequests.*;
+import com.moovpark.moovparkbackend.dto.response.PartnerResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
-import com.moovpark.moovparkbackend.repositories.*;
-import com.moovpark.moovparkbackend.dto.request.PartnerRequests;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * PartnerService — Aggregate Root management.
- * Consolidates legacy Center/Partner hierarchy into a single entity structure.
+ * PartnerServiceImpl — Aggregate Root management.
+ * <p>
+ * WHY: .NET legacy gộp toàn bộ business logic vào Controller (4000+ dòng).
+ * Java tách service layer riêng biệt, controller chỉ routing + mapping.
  */
 @Service
 @RequiredArgsConstructor
@@ -30,142 +36,263 @@ public class PartnerServiceImpl implements PartnerService {
 
     private final PartnerRepository partnerRepository;
     private final UserRepository userRepository;
-    private final WalletRepository walletRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final PasswordGeneratorService passwordGenerator;
     private final FileService fileService;
 
-    @Override
-    @Transactional
-    public Partner addSubPartner(String email, String name, String phone, Integer parentPartnerId) {
-
-        if (email == null || name == null || phone == null) {
-            throw new IllegalArgumentException("All fields are required.");
-        }
-
-        Partner parentPartner = partnerRepository.findById(parentPartnerId)
-                .orElseThrow(() -> new IllegalArgumentException("Parent partner not found."));
-        
-        // WHY: Chỉ CENTER mới có quyền tạo Partner con.
-        if (parentPartner.getType() != PartnerType.CENTER) {
-            throw new IllegalArgumentException("Only CENTER can create sub-partners.");
-        }
-
-        if (partnerRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("Email already exists.");
-        }
-        if (userRepository.existsByEmail(email)) {
-            throw new IllegalArgumentException("User with this email already exists.");
-        }
-
-        String rawPassword = passwordGenerator.generate(12);
-        User user = User.builder()
-                .username(email)
-                .email(email)
-                .phoneNumber(phone)
-                .fullName(name)
-                .password(passwordEncoder.encode(rawPassword))
-                .isActive(true)
-                .build();
-        userRepository.save(user);
-
-        Partner partner = Partner.builder()
-                .userId(user.getId())
-                .name(name)
-                .email(email)
-                .phone(phone)
-                .parent(parentPartner)
-                .type(PartnerType.PARTNER)
-                .status(PartnerStatus.ACTIVATE)
-                .build();
-        partnerRepository.save(partner);
-
-        emailService.sendNewAccountEmail(email, email, rawPassword, "Partner");
-
-        log.info("Sub-partner created: {} under parent {}", email, parentPartnerId);
-        return partner;
-    }
+    // ──────────────────── Registration ────────────────────
 
     @Override
     @Transactional
-    public Partner updateStatus(Integer partnerId, PartnerStatus newStatus) {
-        Partner partner = partnerRepository.findById(partnerId)
-                .orElseThrow(() -> new RuntimeException("Partner not found"));
-        partner.setStatus(newStatus);
-        return partnerRepository.save(partner);
-    }
-
-    @Override
-    public List<Partner> findSiblingPartners(Integer parentId, Integer excludePartnerId) {
-        return partnerRepository.findByParentIdAndIdNot(parentId, excludePartnerId);
-    }
-
-    @Override
-    public List<Partner> findActiveNonTrialPartners() {
-        return partnerRepository.findActiveNonTrialPartners();
-    }
-
-    @Override
-    public Partner findByUserId(Integer userId) {
-        return partnerRepository.findByUserId(userId)
-                .orElse(null);
-    }
-
-    @Override
-    @Transactional
-    public Wallet getOrCreateWallet(Integer partnerId) {
-        return walletRepository.findByPartnerId(partnerId)
-                .orElseGet(() -> {
-                    Wallet wallet = Wallet.builder()
-                            .partnerId(partnerId)
-                            .balance(java.math.BigDecimal.ZERO)
-                            .passPoint(java.math.BigDecimal.ZERO)
-                            .createdAt(LocalDateTime.now())
-                            .currency("VND")
-                            .build();
-                    return walletRepository.save(wallet);
-                });
-    }
-
-    @Override
-    @Transactional
-    public RegistrationResult register(PartnerRequests.RegisterWithFileRequest request) {
+    public RegistrationResult register(RegisterWithFileRequest request) {
         var data = request.data();
-        
-        String rawPassword = passwordGenerator.generate(12);
-        User user = User.builder()
-                .username(data.email())
-                .email(data.email())
-                .fullName(data.fullName())
-                .phoneNumber(data.phone())
-                .password(passwordEncoder.encode(rawPassword))
-                .isActive(true)
-                .build();
-        userRepository.save(user);
+        validateRegistrationEmail(data.email());
 
+        PartnerType type = resolvePartnerType(data.userType());
+
+        User user = createUser(data.fullName(), data.email(), data.phone());
         Partner partner = Partner.builder()
                 .userId(user.getId())
                 .name(data.fullName())
                 .email(data.email())
                 .phone(data.phone())
-                .type(data.userType().equalsIgnoreCase("partner") ? PartnerType.PARTNER : PartnerType.CENTER)
+                .type(type)
                 .status(PartnerStatus.PENDING)
+                .planName(data.planName() != null ? data.planName() : "")
                 .build();
-        
+
         if (request.cvFile() != null && !request.cvFile().isEmpty()) {
             fileService.saveFile(request.cvFile(), "cv");
         }
 
         partnerRepository.save(partner);
-        emailService.sendNewAccountEmail(data.email(), data.email(), rawPassword, data.userType());
+        log.info("Partner registered: {} (type={})", data.email(), type);
 
         return new RegistrationResult(user.getId().toString(), partner.getId());
     }
 
     @Override
     @Transactional
-    public RegistrationResult createPartnerAccount(PartnerRequests.RegisterRequest request) {
-        return register(new PartnerRequests.RegisterWithFileRequest(request, null));
+    public RegistrationResult createPartnerAccount(RegisterRequest request) {
+        return register(new RegisterWithFileRequest(request, null));
+    }
+
+    // ──────────────────── Hierarchy ────────────────────
+
+    @Override
+    @Transactional
+    public SubPartnerCreated addSubPartner(AddPartnerRequest request, Integer parentPartnerId) {
+        Partner parent = getPartnerOrThrow(parentPartnerId);
+
+        // WHY: Chỉ CENTER mới có quyền tạo Partner con — business rule từ .NET legacy.
+        if (parent.getType() != PartnerType.CENTER) {
+            throw new BusinessException("Only CENTER-type partners can create sub-partners.");
+        }
+
+        validateRegistrationEmail(request.email());
+
+        User user = createUser(request.name(), request.email(), request.phone());
+        Partner partner = Partner.builder()
+                .userId(user.getId())
+                .name(request.name())
+                .email(request.email())
+                .phone(request.phone())
+                .parentId(parentPartnerId)
+                .type(PartnerType.PARTNER)
+                .status(PartnerStatus.ACTIVATE)
+                .planName(request.planName() != null ? request.planName() : "Premium")
+                .build();
+        partnerRepository.save(partner);
+
+        emailService.sendNewAccountEmail(request.email(), request.email(),
+                "Password sent via email", "Partner");
+
+        log.info("Sub-partner created: {} under parent #{}", request.email(), parentPartnerId);
+        return new SubPartnerCreated(partner.getId(), partner.getName(), partner.getEmail());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PartnerSummary> findSiblingPartners(Integer parentId, Integer excludePartnerId) {
+        return partnerRepository.findByParentIdAndIdNot(parentId, excludePartnerId)
+                .stream().map(this::toSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PartnerSummary> findChildPartners(Integer parentId) {
+        return partnerRepository.findByParentId(parentId)
+                .stream().map(this::toSummary).toList();
+    }
+
+    // ──────────────────── CRUD ────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public PartnerDetail findById(Integer partnerId) {
+        return toDetail(getPartnerOrThrow(partnerId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PartnerDetail findByUserId(Integer userId) {
+        Partner partner = partnerRepository.findByUserId(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found for userId: " + userId));
+        return toDetail(partner);
+    }
+
+    private static final long MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
+
+    @Override
+    @Transactional
+    public PartnerDetail updateProfile(Integer partnerId, UpdateProfileRequest req,
+                                       MultipartFile avatar, MultipartFile cover, MultipartFile image) {
+        Partner partner = getPartnerOrThrow(partnerId);
+
+        // JSON fields
+        if (req != null) {
+            if (req.name() != null) partner.setName(req.name());
+            if (req.address() != null) partner.setAddress(req.address());
+            if (req.phone() != null) partner.setPhone(req.phone());
+            if (req.introduction() != null) partner.setIntroduction(req.introduction());
+            if (req.countryId() != null) partner.setCountryId(req.countryId());
+        }
+
+        // WHY: .NET validates 5MB + content-type (jpg/png/gif) for each image field,
+        // deletes old file before saving new one to prevent orphan files on disk.
+        if (avatar != null && !avatar.isEmpty()) {
+            fileService.deleteFile(partner.getAvatarUrl());
+            partner.setAvatarUrl(fileService.saveImageFile(avatar, "partner/avatars", MAX_IMAGE_SIZE));
+        }
+        if (cover != null && !cover.isEmpty()) {
+            fileService.deleteFile(partner.getCoverUrl());
+            partner.setCoverUrl(fileService.saveImageFile(cover, "partner/covers", MAX_IMAGE_SIZE));
+        }
+        if (image != null && !image.isEmpty()) {
+            fileService.deleteFile(partner.getImage());
+            partner.setImage(fileService.saveImageFile(image, "partner/images", MAX_IMAGE_SIZE));
+        }
+
+        return toDetail(partnerRepository.save(partner));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isProfileCompleted(Integer partnerId) {
+        Partner p = getPartnerOrThrow(partnerId);
+        // WHY: .NET IsPartnerProfileCompleted checks all 9 fields — all must be non-blank.
+        return isNotBlank(p.getName())
+                && isNotBlank(p.getAddress())
+                && isNotBlank(p.getPhone())
+                && isNotBlank(p.getEmail())
+                && isNotBlank(p.getAvatarUrl())
+                && isNotBlank(p.getCoverUrl())
+                && isNotBlank(p.getIntroduction())
+                && p.getCountryId() != null
+                && isNotBlank(p.getImage());
+    }
+
+    private boolean isNotBlank(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    // ──────────────────── Status ────────────────────
+
+    @Override
+    @Transactional
+    public StatusUpdated updateStatus(Integer partnerId, String newStatus) {
+        Partner partner = getPartnerOrThrow(partnerId);
+        PartnerStatus status = parseStatus(newStatus);
+        partner.setStatus(status);
+        partnerRepository.save(partner);
+
+        log.info("Partner #{} status updated to {}", partnerId, status);
+        return new StatusUpdated(partnerId, status);
+    }
+
+    // ──────────────────── Query ────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PartnerSummary> findActiveNonTrialPartners() {
+        return partnerRepository.findByStatusAndIsTrialFalse(PartnerStatus.ACTIVATE)
+                .stream().map(this::toSummary).toList();
+    }
+
+    // ──────────────────── Private helpers ────────────────────
+
+    private Partner getPartnerOrThrow(Integer partnerId) {
+        return partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: #" + partnerId));
+    }
+
+    private void validateRegistrationEmail(String email) {
+        if (partnerRepository.existsByEmail(email)) {
+            throw new BusinessException("Partner with email '" + email + "' already exists.");
+        }
+        if (userRepository.existsByEmail(email)) {
+            throw new BusinessException("User with email '" + email + "' already exists.");
+        }
+    }
+
+    /**
+     * WHY: Tách logic tạo User ra helper — .NET lặp lại đoạn này 4 lần
+     * (AddPartner, CreateAcademic, CreateSales, CreateReception).
+     */
+    private User createUser(String fullName, String email, String phone) {
+        String rawPassword = passwordGenerator.generate(12);
+        User user = User.builder()
+                .username(email)
+                .email(email)
+                .fullName(fullName)
+                .phoneNumber(phone)
+                .password(passwordEncoder.encode(rawPassword))
+                .isActive(true)
+                .build();
+        userRepository.save(user);
+
+        emailService.sendNewAccountEmail(email, email, rawPassword, "Partner");
+        return user;
+    }
+
+    private PartnerType resolvePartnerType(String userType) {
+        return switch (userType.trim().toLowerCase()) {
+            case "center" -> PartnerType.CENTER;
+            case "moovpass" -> PartnerType.MOOVPASS;
+            default -> PartnerType.PARTNER;
+        };
+    }
+
+    private PartnerStatus parseStatus(String status) {
+        try {
+            return PartnerStatus.valueOf(status.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("Invalid partner status: '" + status + "'. "
+                    + "Allowed: PENDING, ACTIVATE, APPROVED, REJECTED, SUSPENDED, INACTIVE.");
+        }
+    }
+
+    // ──────────────────── Entity → DTO mappers ────────────────────
+
+    private PartnerSummary toSummary(Partner p) {
+        return new PartnerSummary(
+                p.getId(), p.getName(), p.getEmail(), p.getPhone(), p.getAddress(),
+                p.getType(), p.getStatus(), p.getAvatarUrl(), p.getIntroduction(),
+                p.getPlanName(), p.getCreatedAt()
+        );
+    }
+
+    private PartnerDetail toDetail(Partner p) {
+        return new PartnerDetail(
+                p.getId(), p.getName(), p.getEmail(), p.getPhone(), p.getAddress(),
+                p.getType(), p.getStatus(), p.getAvatarUrl(), p.getCoverUrl(),
+                p.getIntroduction(), p.getImage(), p.getCountryId(),
+                p.isVerified(), p.getIsTrial(),
+                p.getTrialStartDate(), p.getTrialEndDate(),
+                p.getPlanName(), p.getSubscriptionExpiry(),
+                p.getParentId(), p.getBankAccounts(), p.getPassConfigs(),
+                p.getCreatedAt(), p.getUpdatedAt()
+        );
     }
 }

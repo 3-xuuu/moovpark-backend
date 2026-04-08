@@ -2,22 +2,22 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
-/** Chứng chỉ của Teacher (Certificate). */
+/**
+ * Certificate — Chứng chỉ của Teacher.
+ * WHY: Teacher có thể upload nhiều chứng chỉ (bằng cấp, certification, v.v.)
+ */
 @Entity
 @Table(name = "certificates")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Certificate {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Certificate extends BaseEntity {
 
     @Column(name = "teacher_id", nullable = false)
     private Integer teacherId;
@@ -29,8 +29,6 @@ public class Certificate {
     private LocalDateTime expiryDate;
 
     private String title;
-
-    // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "teacher_id", insertable = false, updatable = false)

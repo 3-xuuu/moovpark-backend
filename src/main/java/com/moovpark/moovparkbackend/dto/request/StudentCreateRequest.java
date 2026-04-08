@@ -1,30 +1,32 @@
 package com.moovpark.moovparkbackend.dto.request;
 
-import com.moovpark.moovparkbackend.dto.DescriptionItemDto;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import com.moovpark.moovparkbackend.dto.response.StudentResponse;
+import jakarta.validation.constraints.NotBlank;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 
-@Data
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
-public class StudentCreateRequest {
-    private Long id;
-    private String fullName;
-    private String gt; // Gender mapping "Male"/"Female" or Enum
-    private LocalDateTime dateOfBirth;
-    private String status;
-    private Long parentId;
-    private String parentFullName;
-    private String parentPhone;
-    private String parentEmail;
-    private String parentAddress;
-    private String userName;
-    private String password;
-    private List<DescriptionItemDto> descriptions;
-}
+/**
+ * CreateStudent request — dual-mode:
+ * - parentId != null → link to existing parent
+ * - parentId == null → create new parent (userName + password required)
+ */
+public record StudentCreateRequest(
+        @NotBlank String fullName,
+        String gender,
+        LocalDate dateOfBirth,
+        String status,
+
+        // Existing parent mode
+        Integer parentId,
+
+        // New parent mode
+        String parentFullName,
+        String parentPhone,
+        String parentEmail,
+        String parentAddress,
+        String userName,
+        String password,
+
+        List<StudentResponse.DescriptionItem> descriptions
+) {}

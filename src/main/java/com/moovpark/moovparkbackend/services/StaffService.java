@@ -1,20 +1,20 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.models.Staff;
+import com.moovpark.moovparkbackend.dto.request.StaffRequests.*;
+import com.moovpark.moovparkbackend.dto.response.StaffResponses.*;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+
 import java.util.List;
-import java.util.Optional;
 
 public interface StaffService {
-    Staff createStaff(String fullName, String email, String phone,
-                             String position, Integer partnerId);
-                             
-    Staff updateStaff(Integer staffId, Integer ownerPartnerId,
-                             String fullName, String email, String phone,
-                             String position, boolean isActive);
-                             
-    boolean toggleStatus(Integer staffId, Integer ownerPartnerId);
-    
-    List<Staff> findByPartnerId(Integer partnerId);
-    
-    Optional<Staff> findActiveByUserId(Integer userId);
+
+    StaffSummary createStaff(CreateStaffRequest request, Integer partnerId);
+
+    StaffSummary updateStaff(Integer staffId, UpdateStaffRequest request, Integer partnerId);
+
+    boolean toggleStatus(Integer staffId, Integer partnerId);
+
+    List<StaffSummary> findByPartnerId(Integer partnerId);
+
+    List<StaffSummary> findByPartnerIdAndRole(Integer partnerId, StaffRole role);
 }

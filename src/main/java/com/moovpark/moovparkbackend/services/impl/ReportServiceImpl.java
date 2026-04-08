@@ -1,0 +1,116 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.repositories.ReportRepository;
+import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.ReportService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class ReportServiceImpl implements ReportService {
+
+    private final ReportRepository reportRepository;
+    private final FileService fileService;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReportSummary> getReports(Integer partnerId) {
+        return reportRepository.findWithDetailsByPartnerId(partnerId).stream()
+                .map(this::toSummary)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReportDetail getReport(Integer id) {
+        Report report = reportRepository.findWithDetailsById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found for ID: " + id));
+        return toDetail(report);
+    }
+
+    @Override
+    @Transactional
+    public ReportDetail createReport(CreateReportRequest request, MultipartFile file, Integer partnerId) {
+        Report report = Report.builder()
+                .partnerId(partnerId)
+                .studentId(request.studentId())
+                .classId(request.classId())
+                .programId(request.programId())
+                .teacherId(request.teacherId())
+                .comment(request.comment())
+                .results(request.results() != null ? request.results() : List.of())
+                .build();
+
+        if (file != null && !file.isEmpty()) {
+            report.setFileUrl(fileService.saveFile(file, "reports"));
+        }
+
+        reportRepository.save(report);
+
+        // WHY: Re-fetch with JOIN FETCH to populate relationship names for response
+        return getReport(report.getId());
+    }
+
+    @Override
+    @Transactional
+    public ReportDetail updateReport(Integer id, UpdateReportRequest request, MultipartFile file, Integer partnerId) {
+        Report report = reportRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found for ID: " + id));
+
+        if (request.comment() != null) report.setComment(request.comment());
+        if (request.results() != null) report.setResults(request.results());
+
+        if (file != null && !file.isEmpty()) {
+            fileService.deleteFile(report.getFileUrl());
+            report.setFileUrl(fileService.saveFile(file, "reports"));
+        }
+
+        reportRepository.save(report);
+        return getReport(id);
+    }
+
+    @Override
+    @Transactional
+    public void deleteReport(Integer id) {
+        Report report = reportRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found for ID: " + id));
+        fileService.deleteFile(report.getFileUrl());
+        reportRepository.delete(report);
+    }
+
+    private ReportSummary toSummary(Report r) {
+        return new ReportSummary(
+                r.getId(),
+                r.getStudent() != null ? r.getStudent().getFullName() : null,
+                r.getTeacher() != null ? r.getTeacher().getFullName() : null,
+                r.getClassEntity() != null ? r.getClassEntity().getClassName() : null,
+                r.getProgram() != null ? r.getProgram().getName() : null,
+                r.getComment(), r.getFileUrl(), r.getCreatedAt()
+        );
+    }
+
+    private ReportDetail toDetail(Report r) {
+        return new ReportDetail(
+                r.getId(),
+                r.getClassId(),
+                r.getClassEntity() != null ? r.getClassEntity().getClassName() : null,
+                r.getProgramId(),
+                r.getProgram() != null ? r.getProgram().getName() : null,
+                r.getStudentId(),
+                r.getStudent() != null ? r.getStudent().getFullName() : null,
+                r.getTeacherId(),
+                r.getTeacher() != null ? r.getTeacher().getFullName() : null,
+                r.getComment(), r.getFileUrl(), r.getResults(),
+                r.getCreatedAt(), r.getUpdatedAt()
+        );
+    }
+}

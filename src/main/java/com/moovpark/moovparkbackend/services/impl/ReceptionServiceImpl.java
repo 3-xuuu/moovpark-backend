@@ -59,37 +59,37 @@ public class ReceptionServiceImpl implements ReceptionService {
     public Student createStudent(Integer partnerId, StudentCreateRequest request) {
         Integer actualParentId;
         
-        if (request.getParentId() != null) {
-            actualParentId = request.getParentId().intValue();
+        if (request.parentId() != null) {
+            actualParentId = request.parentId();
         } else {
             User user = User.builder()
-                    .username(request.getUserName())
-                    .password(passwordEncoder.encode(request.getPassword()))
-                    .email(request.getParentEmail())
-                    .fullName(request.getParentFullName())
+                    .username(request.userName())
+                    .password(passwordEncoder.encode(request.password()))
+                    .email(request.parentEmail())
+                    .fullName(request.parentFullName())
                     .isActive(true)
                     .build();
             userRepository.save(user);
-            
+
             Parent parent = Parent.builder()
                     .userId(user.getId())
                     .partnerId(partnerId)
-                    .fullName(request.getParentFullName())
-                    .phone(request.getParentPhone())
-                    .email(request.getParentEmail())
-                    .address(request.getParentAddress())
+                    .fullName(request.parentFullName())
+                    .phone(request.parentPhone())
+                    .email(request.parentEmail())
+                    .address(request.parentAddress())
                     .build();
             parentRepository.save(parent);
             actualParentId = parent.getId();
         }
 
         Student student = Student.builder()
-                .fullName(request.getFullName())
-                .dateOfBirth(request.getDateOfBirth() != null ? request.getDateOfBirth().toLocalDate() : null)
-                .status(request.getStatus())
+                .fullName(request.fullName())
+                .dateOfBirth(request.dateOfBirth())
+                .status(request.status())
                 .partnerId(partnerId)
                 .parentId(actualParentId)
-                .descriptionJson(request.getDescriptions() != null ? request.getDescriptions().toString() : "[]") // mapped to string directly
+                .descriptionJson(request.descriptions() != null ? request.descriptions().toString() : "[]")
                 .build();
         
         return studentRepository.save(student);
@@ -115,20 +115,20 @@ public class ReceptionServiceImpl implements ReceptionService {
     @Override
     @Transactional
     public String generateMoovPassKey(Integer partnerId, GenerateMoovPassRequest request) {
-        String[] parts = request.getUserId().split("-");
+        String[] parts = request.userId().split("-");
         String type = parts[0];
         Integer actualId = Integer.parseInt(parts[1]);
 
         String key = generateUniqueKey();
-        
+
         MoovPassKey passKey = MoovPassKey.builder()
                 .partnerId(partnerId)
-                .classId(request.getPassCategory() == 2 ? request.getClassId().intValue() : null)
+                .classId(request.passCategory() == 2 ? request.classId() : null)
                 .studentId(type.equals("stu") ? actualId : null)
                 .parentId(type.equals("par") ? actualId : null)
-                .passCategory(request.getPassCategory())
-                .passType(request.getPassCategory() == 1 ? 1 : 2)
-                .remainingSessions(request.getQuantity())
+                .passCategory(request.passCategory())
+                .passType(request.passCategory() == 1 ? 1 : 2)
+                .remainingSessions(request.quantity())
                 .keyCode(key)
                 .generatedAt(LocalDateTime.now())
                 .build();
@@ -177,7 +177,7 @@ public class ReceptionServiceImpl implements ReceptionService {
                 r.getStudentId(),
                 r.getStudent() != null ? r.getStudent().getFullName() : "Unknown",
                 r.getClassId(),
-                r.getClazz() != null ? r.getClazz().getClassName() : "Unknown",
+                r.getClassEntity() != null ? r.getClassEntity().getClassName() : "Unknown",
                 r.getParentId(),
                 r.getParent() != null ? r.getParent().getFullName() : "Unknown",
                 r.getCreatedAt(),

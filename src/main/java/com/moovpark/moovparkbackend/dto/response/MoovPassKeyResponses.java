@@ -1,0 +1,59 @@
+package com.moovpark.moovparkbackend.dto.response;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/** Response DTOs cho Partner-side MoovPass Key management. */
+public class MoovPassKeyResponses {
+
+    /** Danh sách key — ManagerKey view. */
+    public record KeySummary(
+            Integer id,
+            String keyCode,
+            LocalDateTime generatedAt,
+            LocalDateTime firstScanAt,
+            String status,
+            String lastStaffName,
+            int passCategory,
+            int passType,
+            int totalSessions,
+            int remainingSessions,
+            String studentName,
+            String parentName,
+            String className
+    ) {}
+
+    /** Form data cho GenerateKey GET — dropdowns. */
+    public record GenerateFormData(
+            List<UserSelection> users,
+            List<ClassSelection> classes
+    ) {}
+
+    public record UserSelection(String id, String name) {}
+    public record ClassSelection(Integer id, String className) {}
+
+    /** Kết quả sau khi generate keys. */
+    public record GenerateResult(
+            int count,
+            List<CreatedKey> keys
+    ) {}
+
+    public record CreatedKey(Integer id, String keyCode) {}
+
+    /** Print view — chi tiết key kèm QR code. */
+    public record PrintKeyData(
+            Integer id,
+            String keyCode,
+            String qrCodeData,
+            LocalDateTime generatedAt,
+            int passCategory,
+            int passType,
+            int totalSessions,
+            int remainingSessions,
+            int durationDays,
+            String studentName,
+            String parentName,
+            String className,
+            String partnerName
+    ) {}
+}

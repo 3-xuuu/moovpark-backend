@@ -58,7 +58,7 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
     @Query("SELECT cs FROM ClassSchedule cs " +
             "JOIN FETCH cs.classEntity " +
             "JOIN FETCH cs.teacher " +
-            "LEFT JOIN FETCH cs.lessons " + 
+            "LEFT JOIN FETCH cs.scheduleLessons " +
             "WHERE cs.teacherId = :teacherId AND cs.partnerId = :partnerId " +
             "AND cs.date >= :startOfWeek AND cs.date <= :endOfWeek")
     List<ClassSchedule> findByTeacherAndPartnerAndDateRange(

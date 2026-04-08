@@ -1,0 +1,85 @@
+package com.moovpark.moovparkbackend.dto.response;
+
+import com.moovpark.moovparkbackend.models.CourseActivities;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Response DTOs cho Academic module.
+ * WHY: Entity TUYỆT ĐỐI không được leak ra Controller — mọi response đều qua record này.
+ */
+public class AcademicResponses {
+
+    // --- Program ---
+
+    public record ProgramSummary(
+            Integer id,
+            String name,
+            String description,
+            int courseCount,
+            LocalDateTime createdAt
+    ) {}
+
+    public record ProgramDetail(
+            Integer id,
+            String name,
+            String description,
+            List<CourseSummary> courses,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {}
+
+    // --- Course ---
+
+    public record CourseSummary(
+            Integer id,
+            String title,
+            String level,
+            String fileUrl,
+            Integer totalLessons,
+            Integer programId,
+            LocalDateTime createdAt
+    ) {}
+
+    public record CourseDetail(
+            Integer id,
+            String title,
+            String level,
+            String fileUrl,
+            Integer totalLessons,
+            Integer programId,
+            CourseActivities activities,
+            List<LessonSummary> lessons,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {}
+
+    // --- Lesson ---
+
+    public record LessonSummary(
+            Integer id,
+            String title,
+            Integer courseId,
+            LocalDateTime createdAt
+    ) {}
+
+    public record LessonDetail(
+            Integer id,
+            String title,
+            String content,
+            Integer courseId,
+            List<AttachmentResponse> attachments,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {}
+
+    // --- Attachment ---
+
+    public record AttachmentResponse(
+            Integer id,
+            String fileUrl,
+            String fileType,
+            String description
+    ) {}
+}

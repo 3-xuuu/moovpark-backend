@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.models;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -26,9 +28,6 @@ public class Invoice {
 
     @Column(name = "registration_request_id", nullable = false)
     private Integer registrationRequestId;
-
-    @Column(name = "bank_info_id", nullable = false)
-    private Integer bankInfoId;
 
     @Column(name = "partner_id")
     private Integer partnerId;
@@ -55,15 +54,19 @@ public class Invoice {
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
 
+    /**
+     * WHY: Snapshot thông tin bank tại thời điểm tạo invoice — đảm bảo audit trail
+     * ngay cả khi partner thay đổi bank info sau đó. Thay thế FK bank_info_id.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "bank_info_snapshot", columnDefinition = "NVARCHAR(MAX)")
+    private BankAccount bankInfoSnapshot;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "registration_request_id", insertable = false, updatable = false)
     private RegistrationRequest registrationRequest;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "bank_info_id", insertable = false, updatable = false)
-    private PartnerBankInfo bankInfo;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)

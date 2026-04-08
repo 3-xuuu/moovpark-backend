@@ -1,0 +1,338 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.request.BulkAssignRequest;
+import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
+import com.moovpark.moovparkbackend.dto.request.StudentUpdateRequest;
+import com.moovpark.moovparkbackend.dto.request.WithdrawRequest;
+import com.moovpark.moovparkbackend.dto.response.StudentResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.Gender;
+import com.moovpark.moovparkbackend.models.enums.StudentStatus;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * StudentService — CRUD + BulkAssign + Withdraw.
+ * <p>
+ * Story-telling code: mỗi method public đọc như câu chuyện high-level,
+ * chi tiết nằm trong private helpers.
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class StudentServiceImpl implements com.moovpark.moovparkbackend.services.StudentService {
+
+    private final StudentRepository studentRepository;
+    private final ParentRepository parentRepository;
+    private final ClassRepository classRepository;
+    private final StudentClassRepository studentClassRepository;
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final ObjectMapper objectMapper;
+
+    // ──────────────────── List ────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<StudentResponse.StudentSummary> listStudents(Integer partnerId) {
+        return studentRepository.findWithDetailsByPartnerId(partnerId)
+                .stream()
+                .map(this::toSummary)
+                .toList();
+    }
+
+    // ──────────────────── Detail ────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public StudentResponse.StudentDetail getStudent(Integer studentId, Integer partnerId) {
+        var student = findOwnedStudent(studentId, partnerId);
+        var descriptions = parseDescriptions(student.getDescriptionJson());
+
+        return new StudentResponse.StudentDetail(
+                student.getId(),
+                student.getFullName(),
+                student.getGender() != null ? student.getGender().name() : null,
+                student.getDateOfBirth(),
+                student.getStatus(),
+                student.getParentId(),
+                student.getParent() != null ? student.getParent().getFullName() : null,
+                student.getParent() != null ? student.getParent().getPhone() : null,
+                student.getParent() != null ? student.getParent().getEmail() : null,
+                student.getParent() != null ? student.getParent().getAddress() : null,
+                student.getStudentClasses().stream().map(StudentClass::getClassId).toList(),
+                descriptions
+        );
+    }
+
+    // ──────────────────── Create (dual-mode) ────────────────────
+
+    /**
+     * WHY: Dual-mode — parentId != null means link to existing parent,
+     * parentId == null means create new User + Parent.
+     * Flows are clearly separated so intent is obvious.
+     */
+    @Override
+    @Transactional
+    public void createStudent(StudentCreateRequest request, Integer partnerId) {
+        int parentId = resolveParent(request, partnerId);
+        var student = buildStudent(request, partnerId, parentId);
+        studentRepository.save(student);
+        log.info("Student created: name={}, partnerId={}", request.fullName(), partnerId);
+    }
+
+    // ──────────────────── Update ────────────────────
+
+    @Override
+    @Transactional
+    public void updateStudent(StudentUpdateRequest request, Integer partnerId) {
+        var student = findOwnedStudent(request.id(), partnerId);
+
+        student.setFullName(request.fullName());
+        student.setGender(parseGender(request.gender()));
+        student.setDateOfBirth(request.dateOfBirth());
+        student.setStatus(request.status());
+        student.setDescriptionJson(serializeDescriptions(request.descriptions()));
+
+        updateParentInfo(student.getParent(), request);
+
+        log.info("Student updated: id={}", request.id());
+    }
+
+    // ──────────────────── Toggle Status ────────────────────
+
+    @Override
+    @Transactional
+    public void toggleStatus(Integer studentId, String status, Integer partnerId) {
+        var student = findOwnedStudent(studentId, partnerId);
+        student.setStatus(status);
+    }
+
+    // ──────────────────── Bulk Assign ────────────────────
+
+    /**
+     * WHY: Capacity check first, then assign — prevents partial assignments
+     * where some students get in but others are rejected by capacity.
+     */
+    @Override
+    @Transactional
+    public void bulkAssign(BulkAssignRequest request, Integer partnerId) {
+        var clazz = classRepository.findByIdAndPartnerId(request.classId(), partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+
+        validateCapacity(clazz, request.studentIds().size());
+
+        for (Integer studentId : request.studentIds()) {
+            assignStudentToClass(studentId, request.classId(), partnerId);
+        }
+
+        log.info("Bulk assigned {} students to class {}", request.studentIds().size(), request.classId());
+    }
+
+    // ──────────────────── Withdraw ────────────────────
+
+    @Override
+    @Transactional
+    public void withdrawClasses(WithdrawRequest request, Integer partnerId) {
+        var studentClasses = studentClassRepository
+                .findByStudentIdAndPartnerId(request.studentId(), partnerId);
+
+        Set<Integer> withdrawClassIds = new HashSet<>(request.classIds());
+
+        for (var sc : studentClasses) {
+            sc.setWithdrawn(withdrawClassIds.contains(sc.getClassId()));
+        }
+
+        log.info("Withdrawal updated: student={}, classes={}", request.studentId(), request.classIds());
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                    PRIVATE HELPERS
+    // ══════════════════════════════════════════════════════════
+
+    private Student findOwnedStudent(Integer studentId, Integer partnerId) {
+        return studentRepository.findByIdAndPartnerId(studentId, partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+    }
+
+    /**
+     * Dual-mode parent resolution:
+     * - parentId present → validate existing parent
+     * - parentId absent → create User + Parent
+     */
+    private int resolveParent(StudentCreateRequest req, int partnerId) {
+        if (req.parentId() != null) {
+            return resolveExistingParent(req.parentId(), partnerId);
+        }
+        return createNewParent(req, partnerId);
+    }
+
+    private int resolveExistingParent(Integer parentId, int partnerId) {
+        boolean exists = parentRepository.findById(parentId)
+                .map(p -> p.getPartnerId() == partnerId)
+                .orElse(false);
+        if (!exists) {
+            throw new BusinessException("Selected parent does not exist.");
+        }
+        return parentId;
+    }
+
+    private int createNewParent(StudentCreateRequest req, int partnerId) {
+        guardNewParentFields(req);
+
+        // 1. Create User account
+        var user = User.builder()
+                .username(req.userName())
+                .password(passwordEncoder.encode(req.password()))
+                .email(req.parentEmail())
+                .fullName(req.parentFullName())
+                .roles(Set.of(UserRole.PARENT))
+                .build();
+        userRepository.save(user);
+
+        // 2. Create Parent linked to User
+        var parent = Parent.builder()
+                .userId(user.getId())
+                .partnerId(partnerId)
+                .fullName(req.parentFullName())
+                .phone(req.parentPhone())
+                .email(req.parentEmail())
+                .address(req.parentAddress())
+                .build();
+        parentRepository.save(parent);
+
+        return parent.getId();
+    }
+
+    private void guardNewParentFields(StudentCreateRequest req) {
+        if (req.userName() == null || req.userName().isBlank()) {
+            throw new BusinessException("Username is required when creating a new parent.");
+        }
+        if (req.password() == null || req.password().isBlank()) {
+            throw new BusinessException("Password is required when creating a new parent.");
+        }
+        if (userRepository.existsByUsername(req.userName())) {
+            throw new BusinessException("Username '%s' is already taken.".formatted(req.userName()));
+        }
+    }
+
+    private Student buildStudent(StudentCreateRequest req, int partnerId, int parentId) {
+        return Student.builder()
+                .fullName(req.fullName())
+                .gender(parseGender(req.gender()))
+                .dateOfBirth(req.dateOfBirth())
+                .status(req.status() != null ? req.status() : StudentStatus.CURRENTLY_STUDYING)
+                .partnerId(partnerId)
+                .parentId(parentId)
+                .descriptionJson(serializeDescriptions(req.descriptions()))
+                .build();
+    }
+
+    private void updateParentInfo(Parent parent, StudentUpdateRequest req) {
+        if (parent == null) return;
+        parent.setFullName(req.parentFullName());
+        parent.setPhone(req.parentPhone());
+        parent.setEmail(req.parentEmail());
+        parent.setAddress(req.parentAddress());
+    }
+
+    private void validateCapacity(ClassEntity clazz, int newStudentCount) {
+        if (clazz.getCapacity() == null) return;
+        int current = studentClassRepository.countActiveByClassId(clazz.getId());
+        if (current + newStudentCount > clazz.getCapacity()) {
+            throw new BusinessException(
+                    "Class '%s' has reached its capacity (%d/%d)."
+                            .formatted(clazz.getClassName(), current, clazz.getCapacity()));
+        }
+    }
+
+    private void assignStudentToClass(Integer studentId, Integer classId, Integer partnerId) {
+        // Guard: student must belong to this partner
+        if (studentRepository.findByIdAndPartnerId(studentId, partnerId).isEmpty()) {
+            return; // Skip silently like legacy .NET behavior
+        }
+
+        // Guard: already assigned → skip
+        if (studentClassRepository.existsByStudentIdAndClassId(studentId, classId)) {
+            return;
+        }
+
+        studentClassRepository.save(StudentClass.builder()
+                .studentId(studentId)
+                .classId(classId)
+                .registrationDate(LocalDateTime.now())
+                .build());
+    }
+
+    private Gender parseGender(String gender) {
+        if (gender == null) return Gender.MALE;
+        return switch (gender.toLowerCase()) {
+            case "female" -> Gender.FEMALE;
+            default -> Gender.MALE;
+        };
+    }
+
+    private List<StudentResponse.DescriptionItem> parseDescriptions(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {});
+        } catch (Exception e) {
+            log.warn("Failed to parse description JSON: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    private String serializeDescriptions(List<StudentResponse.DescriptionItem> descriptions) {
+        if (descriptions == null || descriptions.isEmpty()) return null;
+        try {
+            return objectMapper.writeValueAsString(descriptions);
+        } catch (Exception e) {
+            log.warn("Failed to serialize descriptions: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private StudentResponse.StudentSummary toSummary(Student s) {
+        var classList = s.getStudentClasses().stream()
+                .map(sc -> new StudentResponse.ClassInfo(
+                        sc.getClassId(),
+                        sc.getClassEntity() != null ? sc.getClassEntity().getClassName() : null,
+                        sc.isWithdrawn()
+                ))
+                .toList();
+
+        var classNames = classList.stream()
+                .map(StudentResponse.ClassInfo::className)
+                .filter(n -> n != null)
+                .toList();
+
+        return new StudentResponse.StudentSummary(
+                s.getId(),
+                s.getFullName(),
+                s.getDateOfBirth(),
+                s.getStatus(),
+                s.getStudentClasses().stream().allMatch(StudentClass::isWithdrawn),
+                String.join(", ", classNames),
+                s.getStudentClasses().stream().map(StudentClass::getClassId).toList(),
+                s.getStudentClasses().stream().filter(StudentClass::isWithdrawn).map(StudentClass::getClassId).toList(),
+                s.getParent() != null ? s.getParent().getFullName() : "—",
+                s.getParent() != null ? s.getParent().getPhone() : "—",
+                s.getParent() != null ? s.getParent().getEmail() : "—",
+                classList
+        );
+    }
+}

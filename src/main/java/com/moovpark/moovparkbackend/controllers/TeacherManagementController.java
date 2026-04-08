@@ -1,0 +1,119 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.TeacherManagementService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+/**
+ * TeacherManagementController — Partner-side teacher lifecycle.
+ * Center-awareness + Premium gates handled at service layer.
+ */
+@RestController
+@RequestMapping("/api/partner/teachers")
+@RequiredArgsConstructor
+@Tag(name = "Partner - Teachers", description = "Teacher CRUD, Invitations, Applications")
+public class TeacherManagementController {
+
+    private final TeacherManagementService teacherService;
+    private final PartnerService partnerService;
+
+    // ──── CRUD ────
+
+    @Operation(summary = "List teachers (center-aware)")
+    @GetMapping
+    public ResponseEntity<List<TeacherSummary>> listTeachers(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(teacherService.listTeachers(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Get teacher detail with certificates")
+    @GetMapping("/{id}")
+    public ResponseEntity<TeacherDetail> getTeacher(
+            @PathVariable Integer id,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(teacherService.getTeacher(id, getPartnerId(user)));
+    }
+
+    @Operation(summary = "Create teacher account (User + Teacher + Certificate files)")
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> createTeacher(
+            @Valid @RequestPart("teacher") CreateTeacherRequest request,
+            @RequestPart(value = "certificateFiles", required = false) MultipartFile[] certificateFiles,
+            @RequestParam(value = "certificateTitles", required = false) String[] certificateTitles,
+            @AuthenticationPrincipal User user) {
+        teacherService.createTeacher(request, certificateFiles, certificateTitles, getPartnerId(user));
+        return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @Operation(summary = "Toggle teacher active/inactive (syncs User.isActive)")
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<Void> toggleStatus(
+            @PathVariable Integer id,
+            @RequestParam boolean active,
+            @AuthenticationPrincipal User user) {
+        teacherService.toggleStatus(id, active, getPartnerId(user));
+        return ResponseEntity.ok().build();
+    }
+
+    // ──── Invitations (Premium) ────
+
+    @Operation(summary = "List unassigned teachers available for invitation (Premium)")
+    @GetMapping("/invitable")
+    public ResponseEntity<List<InvitableTeacher>> listInvitableTeachers(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(teacherService.listInvitableTeachers(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Send invitation to a teacher (Premium)")
+    @PostMapping("/invitations/{teacherId}")
+    public ResponseEntity<Void> sendInvitation(
+            @PathVariable Integer teacherId,
+            @AuthenticationPrincipal User user) {
+        teacherService.sendInvitation(teacherId, getPartnerId(user));
+        return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    // ──── Applications (Premium) ────
+
+    @Operation(summary = "List teacher applications for this partner (Premium)")
+    @GetMapping("/applications")
+    public ResponseEntity<List<RequestSummary>> listApplications(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(teacherService.listApplications(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Approve application → assign teacher + auto-reject others")
+    @PatchMapping("/applications/{id}/approve")
+    public ResponseEntity<Void> approveApplication(
+            @PathVariable Integer id,
+            @AuthenticationPrincipal User user) {
+        teacherService.approveApplication(id, getPartnerId(user));
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "Reject application (cannot reject already approved)")
+    @PatchMapping("/applications/{id}/reject")
+    public ResponseEntity<Void> rejectApplication(
+            @PathVariable Integer id,
+            @AuthenticationPrincipal User user) {
+        teacherService.rejectApplication(id, getPartnerId(user));
+        return ResponseEntity.ok().build();
+    }
+
+    private Integer getPartnerId(User user) {
+        return partnerService.findByUserId(user.getId()).id();
+    }
+}

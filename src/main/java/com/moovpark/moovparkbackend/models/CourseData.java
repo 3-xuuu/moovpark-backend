@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -10,23 +11,18 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Dữ liệu khóa học mở rộng (CourseData) — lưu thông tin catalog/marketing của Course.
- * WHY: ExtraFields là Map<String, List<String>> được serialize thành JSON column.
- *      Dùng @JdbcTypeCode(SqlTypes.JSON) của Hibernate 6 thay vì custom converter —
- *      hiện đại hơn, tự động serialize/deserialize, không cần đăng ký ValueComparer như EF Core.
+ * CourseData — Dữ liệu catalog/marketing mở rộng của Course.
+ * WHY: Premium feature "CoursesWithMoovPark" — Partner đăng khóa học lên MoovPark marketplace.
+ * ExtraFields là Map&lt;String, List&lt;String&gt;&gt; được serialize thành JSON column.
  */
 @Entity
 @Table(name = "course_datas")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class CourseData {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class CourseData extends BaseEntity {
 
     @Column(columnDefinition = "TEXT")
     private String introduction;
@@ -50,7 +46,6 @@ public class CourseData {
     @Builder.Default
     private boolean isActive = true;
 
-    // WHY: JSON type mapping — Hibernate 6 native, không cần custom converter
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "extra_fields", columnDefinition = "NVARCHAR(MAX)")
     @Builder.Default

@@ -41,7 +41,8 @@ public class DashboardServiceImpl implements DashboardService {
                 ? scanLogRepository.findByPartnerIdsAndStaffIdAndDateRange(List.of(partnerId), staffId, fromDate, toDate)
                 : scanLogRepository.findByPartnerIdAndDateRange(partnerId, fromDate, toDate);
 
-        List<Map<String, Object>> staffList = staffRepository.findByPartnerIdAndIsActiveTrue(partnerId).stream()
+        // WHY: findActiveWithUserByPartnerId JOIN FETCH User → getFullName() lấy từ User (SSoT)
+        List<Map<String, Object>> staffList = staffRepository.findActiveWithUserByPartnerId(partnerId).stream()
                 .map(s -> Map.<String, Object>of(
                         "id", s.getId(),
                         "fullName", s.getFullName() != null ? s.getFullName() : "Unknown"

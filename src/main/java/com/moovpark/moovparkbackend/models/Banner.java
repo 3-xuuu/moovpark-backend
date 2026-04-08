@@ -2,22 +2,20 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-import java.time.LocalDateTime;
-
-/** Banner quảng cáo của Partner trên app. */
+/**
+ * Banner — Ảnh quảng cáo của Partner trên app.
+ * WHY: Mỗi partner tối đa 3 banner active — business rule từ .NET legacy.
+ */
 @Entity
 @Table(name = "banners")
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Banner {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+public class Banner extends BaseEntity {
 
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;

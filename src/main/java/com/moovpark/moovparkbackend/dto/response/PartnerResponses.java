@@ -1,0 +1,77 @@
+package com.moovpark.moovparkbackend.dto.response;
+
+import com.moovpark.moovparkbackend.models.BankAccount;
+import com.moovpark.moovparkbackend.models.PassConfig;
+import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Response DTOs cho Partner module.
+ * WHY: Entity TUYỆT ĐỐI không được leak ra Controller — mọi response đều qua record này.
+ */
+public class PartnerResponses {
+
+    /** Summary nhẹ — dùng cho danh sách, siblings, search results. */
+    public record PartnerSummary(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String address,
+            PartnerType type,
+            PartnerStatus status,
+            String avatarUrl,
+            String introduction,
+            String planName,
+            LocalDateTime createdAt
+    ) {}
+
+    /** Detail đầy đủ — dùng cho GET /partners/{id}, profile view. */
+    public record PartnerDetail(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String address,
+            PartnerType type,
+            PartnerStatus status,
+            String avatarUrl,
+            String coverUrl,
+            String introduction,
+            String image,
+            Integer countryId,
+            boolean verified,
+            Boolean trial,
+            LocalDateTime trialStartDate,
+            LocalDateTime trialEndDate,
+            String planName,
+            LocalDateTime subscriptionExpiry,
+            Integer parentId,
+            List<BankAccount> bankAccounts,
+            List<PassConfig> passConfigs,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {}
+
+    /** Kết quả đăng ký tài khoản Partner. */
+    public record RegistrationResult(
+            String userId,
+            Integer partnerId
+    ) {}
+
+    /** Kết quả thêm sub-partner. */
+    public record SubPartnerCreated(
+            Integer partnerId,
+            String name,
+            String email
+    ) {}
+
+    /** Kết quả cập nhật status. */
+    public record StatusUpdated(
+            Integer partnerId,
+            PartnerStatus status
+    ) {}
+}
