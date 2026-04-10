@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AuthService;
 import com.moovpark.moovparkbackend.services.EmailService;
@@ -71,17 +73,38 @@ public class AuthServiceImpl implements AuthService {
             return LoginResult.fail("Invalid credentials.", "INVALID_PASSWORD");
         }
 
+        // === 1. SYSTEM_ADMIN: user có SYSTEM_ADMIN role nhưng KHÔNG có Partner/Staff profile ===
+        if (user.getRoles().contains(UserRole.SYSTEM_ADMIN)) {
+            boolean isPartner = partnerRepository.findByUserId(user.getId()).isPresent();
+            boolean isStaff = staffRepository.findByUserId(user.getId()).isPresent();
+            if (!isPartner && !isStaff) {
+                Map<String, Object> claims = claimsBuilder.buildClaims(user);
+                String token = jwtService.generateAccessToken(user, claims);
+                String refreshToken = jwtService.generateRefreshToken(user);
+                return LoginResult.ok(token, refreshToken, "SystemAdmin", user);
+            }
+        }
+
+        // === 2. STAFF: nhân viên trong Partner (Chỉ cho phép RECEPTION, ACADEMIC, SALES login Web) ===
         Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {
             Staff staff = staffOpt.get();
             if (!staff.isActive()) {
                 return LoginResult.fail("Staff account inactive.", "ACCOUNT_DEACTIVATED");
             }
+            
+            // GATE_SCANNER chỉ được login App
+            if (staff.getRole() == StaffRole.GATE_SCANNER) {
+                return LoginResult.fail("Gate Scanner role is restricted to mobile app only.", "RESTRICTED_ROLE");
+            }
+
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
             String token = jwtService.generateAccessToken(user, claims);
-            return LoginResult.ok(token, "Staff", staff);
+            String refreshToken = jwtService.generateRefreshToken(user);
+            return LoginResult.ok(token, refreshToken, "Staff", staff);
         }
 
+        // === 3. CENTER / PARTNER: đối tác ===
         Optional<Partner> partnerOpt = partnerRepository.findByUserId(user.getId());
         if (partnerOpt.isPresent()) {
             Partner p = partnerOpt.get();
@@ -90,8 +113,10 @@ public class AuthServiceImpl implements AuthService {
             }
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
             String token = jwtService.generateAccessToken(user, claims);
+            String refreshToken = jwtService.generateRefreshToken(user);
+            // CENTER = quản lý chuỗi, PARTNER = trung tâm nhỏ (sử dụng chức năng vận hành)
             String role = p.getType() == PartnerType.CENTER ? "Center" : "Partner";
-            return LoginResult.ok(token, role, p);
+            return LoginResult.ok(token, refreshToken, role, p);
         }
 
         return LoginResult.fail("Access denied. Unknown role.", "UNKNOWN_ROLE");
@@ -213,7 +238,8 @@ public class AuthServiceImpl implements AuthService {
         }
         Map<String, Object> claims = claimsBuilder.buildClaims(user);
         String token = jwtService.generateAccessToken(user, claims);
-        return LoginResult.ok(token, "Teacher", teacher);
+        String refreshToken = jwtService.generateRefreshToken(user);
+        return LoginResult.ok(token, refreshToken, "Teacher", teacher);
     }
 
     private LoginResult processParentLogin(User user, Parent parent) {
@@ -228,6 +254,7 @@ public class AuthServiceImpl implements AuthService {
 
         Map<String, Object> claims = claimsBuilder.buildClaims(user);
         String token = jwtService.generateAccessToken(user, claims);
-        return LoginResult.ok(token, "Parent", parent);
+        String refreshToken = jwtService.generateRefreshToken(user);
+        return LoginResult.ok(token, refreshToken, "Parent", parent);
     }
 }

@@ -70,7 +70,8 @@ public class AuthController {
                 "message", result.message(),
                 "role", result.role(),
                 "data", result.profile(),
-                "token", result.token()
+                "token", result.token(),
+                "refreshToken", result.refreshToken()
         ));
     }
 
@@ -99,7 +100,8 @@ public class AuthController {
                 "message", result.message(),
                 "role", result.role(),
                 "data", result.profile(),
-                "token", result.token()
+                "token", result.token(),
+                "refreshToken", result.refreshToken()
         ));
     }
 

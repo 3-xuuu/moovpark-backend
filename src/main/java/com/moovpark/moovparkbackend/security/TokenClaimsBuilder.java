@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -11,18 +12,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
-/**
- * TokenClaimsBuilder — xây dựng custom JWT claims theo role.
- *
- * CLAIMS SCHEMA:
- *   {
- *     "sub":       "username",          // Spring Security subject
- *     "role":      "Teacher|Parent|Staff|Partner|Center", 
- *     "userId":    123,                 // User.id (Integer)
- *     "profileId": 456,                 // Teacher.id | Parent.id | Staff.id | Partner.id
- *     "partnerId": 789                  // Scope cho multi-tenant isolation
- *   }
- */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -37,17 +26,32 @@ public class TokenClaimsBuilder {
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", user.getId());
 
-        // 1. Staff (Vận hành hệ thống MoovPass)
+        // 0. SYSTEM_ADMIN — user có role SYSTEM_ADMIN
+        if (user.getRoles().contains(UserRole.SYSTEM_ADMIN)) {
+            // Kiểm tra xem user có phải là Partner/Staff không
+            // Nếu KHÔNG phải → là SYSTEM_ADMIN thật (MoovPark Admin)
+            boolean isPartner = partnerRepository.findByUserId(user.getId()).isPresent();
+            boolean isStaff = staffRepository.findByUserId(user.getId()).isPresent();
+            if (!isPartner && !isStaff) {
+                claims.put("role", "SystemAdmin");
+                claims.put("profileId", user.getId());
+                claims.put("partnerId", 0);
+                return claims;
+            }
+        }
+
+        // 1. Staff (Nhân viên trong Partner)
         Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {
             Staff staff = staffOpt.get();
             claims.put("role", "Staff");
+            claims.put("staffRole", staff.getRole().name()); // RECEPTION, ACADEMIC, SALES, GATE_SCANNER
             claims.put("profileId", staff.getId());
             claims.put("partnerId", staff.getPartnerId());
             return claims;
         }
 
-        // 2. Partner (Đối tác học viện/trung tâm)
+        // 2. Partner / Center (Đối tác / Trung tâm chuỗi)
         Optional<Partner> partnerOpt = partnerRepository.findByUserId(user.getId());
         if (partnerOpt.isPresent()) {
             Partner partner = partnerOpt.get();
