@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
@@ -18,10 +18,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
-/**
- * TeacherManagementController — Partner-side teacher lifecycle.
- * Center-awareness + Premium gates handled at service layer.
- */
 @RestController
 @RequestMapping("/api/partner/teachers")
 @RequiredArgsConstructor
@@ -30,8 +26,6 @@ public class TeacherManagementController {
 
     private final TeacherManagementService teacherService;
     private final PartnerService partnerService;
-
-    // ──── CRUD ────
 
     @Operation(summary = "List teachers (center-aware)")
     @GetMapping
@@ -68,8 +62,6 @@ public class TeacherManagementController {
         return ResponseEntity.ok().build();
     }
 
-    // ──── Invitations (Premium) ────
-
     @Operation(summary = "List unassigned teachers available for invitation (Premium)")
     @GetMapping("/invitable")
     public ResponseEntity<List<InvitableTeacher>> listInvitableTeachers(
@@ -86,8 +78,6 @@ public class TeacherManagementController {
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
-    // ──── Applications (Premium) ────
-
     @Operation(summary = "List teacher applications for this partner (Premium)")
     @GetMapping("/applications")
     public ResponseEntity<List<RequestSummary>> listApplications(
@@ -95,7 +85,7 @@ public class TeacherManagementController {
         return ResponseEntity.ok(teacherService.listApplications(getPartnerId(user)));
     }
 
-    @Operation(summary = "Approve application → assign teacher + auto-reject others")
+    @Operation(summary = "Approve application â†’ assign teacher + auto-reject others")
     @PatchMapping("/applications/{id}/approve")
     public ResponseEntity<Void> approveApplication(
             @PathVariable Integer id,
@@ -115,5 +105,14 @@ public class TeacherManagementController {
 
     private Integer getPartnerId(User user) {
         return partnerService.findByUserId(user.getId()).id();
+    }
+
+    // ──────────────────── System Admin Endpoints ────────────────────
+
+    @Operation(summary = "System Admin: List all teachers across the entire system")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/all")
+    public ResponseEntity<List<TeacherSummary>> getSystemAllTeachers() {
+        return ResponseEntity.ok(teacherService.listSystemTeachers());
     }
 }

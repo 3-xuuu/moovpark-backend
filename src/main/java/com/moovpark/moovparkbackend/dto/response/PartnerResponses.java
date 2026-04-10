@@ -74,4 +74,40 @@ public class PartnerResponses {
             Integer partnerId,
             PartnerStatus status
     ) {}
+
+    // --- System Admin DTOs ---
+
+    public record CenterSystemSummary(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String status,
+            String avatarUrl,
+            String planName,
+            long subPartnerCount,
+            String createdAt
+    ) {}
+
+    public record SubPartnerSystemSummary(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String status,
+            String address,
+            String createdAt
+    ) {}
+
+    public record CenterSystemDetail(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String address,
+            String status,
+            String avatarUrl,
+            String planName,
+            List<SubPartnerSystemSummary> subPartners
+    ) {}
 }

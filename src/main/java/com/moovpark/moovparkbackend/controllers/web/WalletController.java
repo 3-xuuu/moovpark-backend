@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.WalletRequests.*;
 import com.moovpark.moovparkbackend.dto.response.WalletResponses.*;
@@ -12,11 +12,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-/**
- * WalletController — Ví điện tử của Partner.
- * WHY: Tách khỏi PartnerController để giữ SRP.
- * Giữ URL nested dưới /api/partners/{partnerId}/wallet để maintain RESTful hierarchy.
- */
 @RestController
 @RequestMapping("/api/partners/{partnerId}/wallet")
 @RequiredArgsConstructor

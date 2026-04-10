@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.MessageRequests.*;
 import com.moovpark.moovparkbackend.dto.response.MessageResponses.*;
@@ -13,11 +13,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-/**
- * MessageController — Tin nhắn nội bộ giữa các user trong hệ thống Partner.
- * WHY: .NET legacy chỉ có read-only list từ PartnerController.
- * Java mở rộng thêm send + thread view + unread count cho UX tốt hơn.
- */
 @RestController
 @RequestMapping("/api/messages")
 @RequiredArgsConstructor
@@ -56,3 +51,4 @@ public class MessageController {
         return ResponseEntity.ok(messageService.getUnreadCount(userId));
     }
 }
+

@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.AcademicRequests.*;
 import com.moovpark.moovparkbackend.dto.response.AcademicResponses.*;
@@ -15,10 +15,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
-/**
- * AcademicController — THIN controller cho Programs, Courses, Lessons.
- * WHY: Chỉ delegate xuống Service, không chứa business logic.
- */
 @RestController
 @RequestMapping("/api/academic")
 @RequiredArgsConstructor
@@ -170,3 +166,4 @@ public class AcademicController {
         academicService.deleteLessonAttachment(id);
     }
 }
+

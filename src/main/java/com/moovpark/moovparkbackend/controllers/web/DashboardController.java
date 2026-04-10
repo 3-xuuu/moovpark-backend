@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.response.AdminResponses.PartnerDashboardData;
 import com.moovpark.moovparkbackend.services.DashboardService;
@@ -10,10 +10,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 
-/**
- * DashboardController — MoovPass scan statistics per partner.
- * WHY: Tách khỏi PartnerController (4000+ LOC legacy) để giữ SRP.
- */
 @RestController
 @RequestMapping("/api/partners/{partnerId}/dashboard")
 @RequiredArgsConstructor
@@ -32,3 +28,4 @@ public class DashboardController {
         return ResponseEntity.ok(dashboardService.getDashboardData(partnerId, fromDate, toDate, staffId));
     }
 }
+

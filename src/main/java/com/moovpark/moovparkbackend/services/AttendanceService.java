@@ -1,18 +1,10 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
+import com.moovpark.moovparkbackend.models.Attendance;
+import com.moovpark.moovparkbackend.models.CheckIn;
+import com.moovpark.moovparkbackend.models.LeaveRequest;
 
-import com.moovpark.moovparkbackend.models.*;
-import com.moovpark.moovparkbackend.repositories.*;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 public interface AttendanceService {
     Attendance recordAttendance(Integer scheduleId, Integer studentId,

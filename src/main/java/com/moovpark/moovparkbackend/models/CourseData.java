@@ -12,8 +12,6 @@ import java.util.Map;
 
 /**
  * CourseData — Dữ liệu catalog/marketing mở rộng của Course.
- * WHY: Premium feature "CoursesWithMoovPark" — Partner đăng khóa học lên MoovPark marketplace.
- * ExtraFields là Map&lt;String, List&lt;String&gt;&gt; được serialize thành JSON column.
  */
 @Entity
 @Table(name = "course_datas")

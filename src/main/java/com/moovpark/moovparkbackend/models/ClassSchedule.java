@@ -12,7 +12,6 @@ import java.util.List;
 
 /**
  * ClassSchedule — Lịch học cụ thể cho 1 buổi.
- * WHY: .NET dùng TimeSpan cho StartTime/EndTime → Java dùng LocalTime.
  */
 @Entity
 @Table(name = "class_schedules",

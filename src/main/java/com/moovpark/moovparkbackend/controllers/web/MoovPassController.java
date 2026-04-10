@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import io.swagger.v3.oas.annotations.Operation;
@@ -10,9 +10,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
-/**
- * MoovPassController — MoovPass key lifecycle management.
- */
 @RestController
 @RequestMapping("/api/moovpass")
 @RequiredArgsConstructor
@@ -46,3 +43,4 @@ public class MoovPassController {
                 .orElse(ResponseEntity.status(404).body(Map.of("error", "Key not found.")));
     }
 }
+

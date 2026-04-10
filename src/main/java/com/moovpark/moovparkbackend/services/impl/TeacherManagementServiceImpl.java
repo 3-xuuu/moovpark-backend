@@ -22,15 +22,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/**
- * TeacherManagementService — Partner-side teacher lifecycle.
- * <p>
- * Improvement over .NET:
- * - Unified TeacherRequest model (no separate TeacherInvitation + TeacherApplication tables)
- * - Rich Domain: state transitions in entity, not service
- * - Center-aware listing via Partner.isCenter() + resolveCenterId()
- * - Premium gate as reusable guard method
- */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -326,6 +317,17 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
             user.setIsActive(active);
             userRepository.save(user);
         });
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                   SYSTEM ADMIN
+    // ══════════════════════════════════════════════════════════
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TeacherSummary> listSystemTeachers() {
+        // Có thể tối ưu thành findAllWithPartner() để tránh N+1
+        return teacherRepository.findAll().stream().map(this::toSummary).toList();
     }
 
     // ──── Mapping ────

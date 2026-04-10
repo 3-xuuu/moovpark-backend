@@ -6,7 +6,6 @@ import lombok.experimental.SuperBuilder;
 
 /**
  * Estimate — Đánh giá/Báo giá do Teacher lập sau buổi học.
- * WHY: Attachments dùng polymorphic Attachment (AttachableType.ESTIMATE).
  */
 @Entity
 @Table(name = "estimates")

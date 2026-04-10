@@ -8,7 +8,6 @@ import java.util.List;
 
 /**
  * PartnerService — Business logic cho Partner Aggregate Root.
- * WHY: Tách hoàn toàn khỏi Controller. Mọi validation, authorization, mapping đều nằm ở đây.
  * Trả về DTO, KHÔNG trả entity.
  */
 public interface PartnerService {
@@ -45,4 +44,12 @@ public interface PartnerService {
     // --- Query ---
 
     List<PartnerSummary> findActiveNonTrialPartners();
+
+    // --- System Admin ---
+
+    List<CenterSystemSummary> getSystemCenters();
+
+    CenterSystemDetail getSystemCenterDetail(Integer centerId);
+
+    StatusUpdated updateCenterSystemStatus(Integer centerId, String status);
 }

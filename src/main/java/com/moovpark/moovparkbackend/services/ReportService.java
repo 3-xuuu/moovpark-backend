@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
-import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportRequest;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportSummary;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;

@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.PartnerRequests.*;
 import com.moovpark.moovparkbackend.dto.request.StaffRequests.*;
@@ -17,15 +17,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
-/**
- * PartnerController — THIN controller, chỉ routing + HTTP status.
- * <p>
- * WHY: .NET legacy nhồi 4000+ dòng logic vào Controller.
- * Java tách 100% business logic sang Service layer, Controller chỉ làm 3 việc:
- * (1) nhận request, (2) gọi service, (3) trả response đúng HTTP status.
- * <p>
- * Exception handling được delegate hoàn toàn cho {@code GlobalExceptionHandler}.
- */
 @RestController
 @RequestMapping("/api/partners")
 @RequiredArgsConstructor
@@ -35,8 +26,6 @@ public class PartnerController {
     private final PartnerService partnerService;
     private final StaffService staffService;
     private final RegistrationService registrationService;
-
-    // ──────────────────── Registration ────────────────────
 
     @Operation(summary = "Self-register as Partner or Teacher")
     @PostMapping(value = "/register", consumes = "multipart/form-data")
@@ -55,7 +44,6 @@ public class PartnerController {
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
     }
 
-    // ──────────────────── CRUD ────────────────────
 
     @Operation(summary = "Get partner by ID")
     @GetMapping("/{id}")
@@ -86,8 +74,6 @@ public class PartnerController {
         return ResponseEntity.ok(partnerService.isProfileCompleted(id));
     }
 
-    // ──────────────────── Hierarchy ────────────────────
-
     @Operation(summary = "Center adds a sub-partner")
     @PostMapping("/{parentId}/sub-partners")
     public ResponseEntity<SubPartnerCreated> addSubPartner(
@@ -112,7 +98,6 @@ public class PartnerController {
         return ResponseEntity.ok(partnerService.findSiblingPartners(parentId, excludeId));
     }
 
-    // ──────────────────── Status ────────────────────
 
     @Operation(summary = "Update partner status")
     @PatchMapping("/{id}/status")
@@ -122,15 +107,12 @@ public class PartnerController {
         return ResponseEntity.ok(partnerService.updateStatus(id, request.status()));
     }
 
-    // ──────────────────── Query ────────────────────
 
     @Operation(summary = "List active non-trial partners")
     @GetMapping("/active")
     public ResponseEntity<List<PartnerSummary>> getActivePartners() {
         return ResponseEntity.ok(partnerService.findActiveNonTrialPartners());
     }
-
-    // ──────────────────── Staff (delegate to StaffService) ────────────────────
 
     @Operation(summary = "Get staff list for partner, optionally filter by role")
     @GetMapping("/{partnerId}/staff")
@@ -169,8 +151,6 @@ public class PartnerController {
         return ResponseEntity.ok(staffService.toggleStatus(staffId, partnerId));
     }
 
-    // ──────────────────── Registration Requests (delegate to RegistrationService) ────────────────────
-
     @Operation(summary = "Get registration requests for partner")
     @GetMapping("/{partnerId}/registration-requests")
     public ResponseEntity<?> getRegistrations(@PathVariable Integer partnerId) {
@@ -196,4 +176,29 @@ public class PartnerController {
         return ResponseEntity.ok().build();
     }
 
+    // ──────────────────── System Admin Endpoints ────────────────────
+
+    @Operation(summary = "System Admin: List all centers")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/centers")
+    public ResponseEntity<List<CenterSystemSummary>> getSystemCenters() {
+        return ResponseEntity.ok(partnerService.getSystemCenters());
+    }
+
+    @Operation(summary = "System Admin: Get center detail with sub-partners")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/centers/{id}")
+    public ResponseEntity<CenterSystemDetail> getSystemCenterDetail(@PathVariable Integer id) {
+        return ResponseEntity.ok(partnerService.getSystemCenterDetail(id));
+    }
+
+    @Operation(summary = "System Admin: Update center status")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PatchMapping("/admin/centers/{id}/status")
+    public ResponseEntity<StatusUpdated> updateSystemCenterStatus(
+            @PathVariable Integer id,
+            @RequestParam String status) {
+        return ResponseEntity.ok(partnerService.updateCenterSystemStatus(id, status));
+    }
 }
+

@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;

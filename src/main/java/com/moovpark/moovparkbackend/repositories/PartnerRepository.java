@@ -2,7 +2,6 @@ package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
-import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;

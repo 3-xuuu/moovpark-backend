@@ -8,7 +8,6 @@ import java.util.List;
 
 /**
  * BankAccountService — CRUD on Partner.bankAccounts JSONB array.
- * WHY: .NET used separate PartnerBankInfo table. Java consolidates to JSONB
  * since bank accounts share lifecycle with Partner (max 1-2 records).
  */
 public interface BankAccountService {

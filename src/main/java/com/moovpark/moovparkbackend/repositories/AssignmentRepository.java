@@ -15,10 +15,6 @@ public interface AssignmentRepository extends JpaRepository<Assignment, Integer>
 
     List<Assignment> findByTeacherId(Integer teacherId);
 
-    /**
-     * WHY: List assignments scoped to partner via ClassSchedule → partnerId.
-     * JOIN FETCH teacher + classSchedule to prevent N+1.
-     */
     @Query("""
             SELECT a FROM Assignment a
             JOIN FETCH a.teacher

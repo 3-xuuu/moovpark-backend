@@ -16,8 +16,6 @@ import java.util.UUID;
 
 /**
  * FileService — Quản lý file upload/delete trên local disk.
- * WHY: .NET dùng wwwroot/ pattern, Java giữ tương thích nhưng centralize logic
- * thay vì mỗi service tự xử lý file riêng.
  */
 @Service
 @Slf4j

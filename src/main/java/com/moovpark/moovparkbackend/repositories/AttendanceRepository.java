@@ -1,7 +1,6 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Attendance;
-import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;

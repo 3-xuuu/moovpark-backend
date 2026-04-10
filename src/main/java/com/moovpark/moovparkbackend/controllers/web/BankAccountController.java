@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.SaveBankAccountRequest;
 import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
@@ -17,10 +17,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
-/**
- * BankAccountController — CRUD on Partner.bankAccounts JSONB.
- * Index-based access (JSONB array, not separate table).
- */
 @RestController
 @RequestMapping("/api/partner/bank-accounts")
 @RequiredArgsConstructor
@@ -67,3 +63,4 @@ public class BankAccountController {
         return partnerService.findByUserId(user.getId()).id();
     }
 }
+

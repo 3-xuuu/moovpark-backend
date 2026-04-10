@@ -1,18 +1,20 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
+import com.moovpark.moovparkbackend.models.Attendance;
+import com.moovpark.moovparkbackend.models.CheckIn;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.LeaveRequest;
+import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
+import com.moovpark.moovparkbackend.repositories.AttendanceRepository;
+import com.moovpark.moovparkbackend.repositories.CheckInRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
+import com.moovpark.moovparkbackend.repositories.LeaveRequestRepository;
 import com.moovpark.moovparkbackend.services.AttendanceService;
-
-import com.moovpark.moovparkbackend.models.*;
-import com.moovpark.moovparkbackend.repositories.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -122,9 +124,8 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .classScheduleId(scheduleId)
                 .studentId(studentId)
                 .parentId(parentId)
-//                .reason(reason)
-                .status(com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.PENDING)
-//                .requestedAt(LocalDateTime.now())
+                .customReason(reason)
+                .status(LeaveRequestStatus.PENDING)
                 .build();
 
         return leaveRequestRepository.save(request);
@@ -138,13 +139,13 @@ public class AttendanceServiceImpl implements AttendanceService {
         LeaveRequest request = leaveRequestRepository.findById(leaveRequestId)
                 .orElseThrow(() -> new IllegalArgumentException("Leave request not found."));
 
-        if (request.getStatus() != com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.PENDING) {
+        if (request.getStatus() != LeaveRequestStatus.PENDING) {
             throw new IllegalStateException("Only PENDING requests can be approved.");
         }
 
-        request.setStatus(com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.APPROVED);
+        request.setStatus(LeaveRequestStatus.APPROVED);
         request.setApprovedByTeacherId(teacherId);
-//        request.setRespondedAt(LocalDateTime.now());
+        request.setRespondedAt(LocalDateTime.now());
 
         return leaveRequestRepository.save(request);
     }
@@ -163,7 +164,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         request.setStatus(com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.REJECTED);
         request.setApprovedByTeacherId(teacherId);
-//        request.setRespondedAt(LocalDateTime.now());
+        request.setRespondedAt(LocalDateTime.now());
 
         return leaveRequestRepository.save(request);
     }

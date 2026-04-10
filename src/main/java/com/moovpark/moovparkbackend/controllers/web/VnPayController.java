@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.PartnerRequests.RegisterRequest;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
@@ -20,10 +20,6 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
-/**
- * VnPayController — xử lý thanh toán VNPAY (IPN callback & tạo URL).
- * Tương đương với VnPayController của .NET.
- */
 @RestController
 @RequestMapping("/api/vnpay")
 @RequiredArgsConstructor
@@ -40,8 +36,8 @@ public class VnPayController {
     @Operation(summary = "Generate VNPAY Payment URL")
     @PostMapping("/payment-url")
     public ResponseEntity<?> createPaymentUrl(HttpServletRequest request,
-                                              @RequestParam String orderId,
-                                              @RequestParam long amount) {
+            @RequestParam String orderId,
+            @RequestParam long amount) {
         try {
             String url = vnPayService.createPaymentUrl(request, orderId, amount);
             return ResponseEntity.ok(Map.of("success", true, "paymentUrl", url));
@@ -51,9 +47,6 @@ public class VnPayController {
         }
     }
 
-    /**
-     * VNPAY IPN Webhook (Server-to-Server callbacks)
-     */
     @Operation(summary = "VNPAY IPN specific endpoint")
     @GetMapping("/ipn")
     public ResponseEntity<?> ipn(HttpServletRequest request) {
@@ -85,7 +78,8 @@ public class VnPayController {
         long vnpAmount = 0;
         try {
             vnpAmount = Long.parseLong(vnpParams.getOrDefault("vnp_Amount", "0")) / 100;
-        } catch (NumberFormatException ignored) {}
+        } catch (NumberFormatException ignored) {
+        }
 
         String vnpTranId = vnpParams.get("vnp_TransactionNo");
         String vnpResponseCode = vnpParams.get("vnp_ResponseCode");
@@ -104,9 +98,10 @@ public class VnPayController {
         }
 
         if ("PAID".equalsIgnoreCase(invoice.getPaymentStatus()) ||
-            "FAILED".equalsIgnoreCase(invoice.getPaymentStatus()) ||
-            "CANCELLED".equalsIgnoreCase(invoice.getPaymentStatus())) {
-            log.info("IPN result - Order already confirmed, OrderId: {}, Status: {}", orderId, invoice.getPaymentStatus());
+                "FAILED".equalsIgnoreCase(invoice.getPaymentStatus()) ||
+                "CANCELLED".equalsIgnoreCase(invoice.getPaymentStatus())) {
+            log.info("IPN result - Order already confirmed, OrderId: {}, Status: {}", orderId,
+                    invoice.getPaymentStatus());
             return buildIpnResponse("02", "Order already confirmed");
         }
 
@@ -116,7 +111,6 @@ public class VnPayController {
                 invoice.setPaymentDate(LocalDateTime.now());
                 invoice.setTransactionId(vnpTranId);
 
-                // Mua thành công => tự động tạo Account Partner và gửi email như C# workflow
                 String generatedPassword = passwordGenerator.generate(10);
                 RegisterRequest registerRequest = new RegisterRequest(
                         invoice.getFullName().trim(),
@@ -126,21 +120,17 @@ public class VnPayController {
                         generatedPassword,
                         "partner",
                         invoice.getPlanName(),
-                        null, null, null, null, null
-                );
+                        null, null, null, null, null);
 
                 try {
-                    // Mua thành công => tự động tạo Account Partner và gửi email
                     var createResult = partnerService.createPartnerAccount(registerRequest);
                     invoice.setPartnerId(createResult.partnerId());
 
-                    // Gửi email chào mừng asynchronously
                     emailService.sendNewAccountEmail(
                             invoice.getEmail().trim(),
                             invoice.getUsername(),
                             generatedPassword,
-                            "Partner"
-                    );
+                            "Partner");
 
                     log.info("IPN result - Payment successful, OrderId: {}, VNPAY TranId: {}", orderId, vnpTranId);
                 } catch (Exception ex) {
@@ -155,11 +145,13 @@ public class VnPayController {
                 invoice.setPaymentStatus("FAILED");
                 invoice.setPaymentDate(LocalDateTime.now());
                 invoice.setTransactionId(vnpTranId);
-                log.warn("IPN result - Payment failed, OrderId: {}, VNPAY TranId: {}, ResponseCode: {}", orderId, vnpTranId, vnpResponseCode);
+                log.warn("IPN result - Payment failed, OrderId: {}, VNPAY TranId: {}, ResponseCode: {}", orderId,
+                        vnpTranId, vnpResponseCode);
             }
 
             invoiceRepository.save(invoice);
-            log.info("IPN completed - OrderId: {}, FinalStatus: {}, ResponseCode: 00", orderId, invoice.getPaymentStatus());
+            log.info("IPN completed - OrderId: {}, FinalStatus: {}, ResponseCode: 00", orderId,
+                    invoice.getPaymentStatus());
             return buildIpnResponse("00", "Confirm Success");
 
         } catch (Exception ex) {

@@ -1,7 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.dto.request.CourseDataRequests.*;
-import com.moovpark.moovparkbackend.dto.response.CourseDataResponses.*;
+import com.moovpark.moovparkbackend.dto.request.CourseDataRequests.CreateCourseDataRequest;
+import com.moovpark.moovparkbackend.dto.request.CourseDataRequests.UpdateCourseDataRequest;
+import com.moovpark.moovparkbackend.dto.response.CourseDataResponses.CourseDataResponse;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CourseData;
 import com.moovpark.moovparkbackend.repositories.CourseDataRepository;

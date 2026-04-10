@@ -7,9 +7,6 @@ import lombok.experimental.SuperBuilder;
 
 /**
  * PartnerProfile — Gộp Academic + Sales + Reception.
- * <p>
- * WHY: .NET có 3 bảng giống nhau 100% (userId, partnerId, fullName, phoneNumber, emailAddress).
- * Vi phạm nguyên tắc DRY nghiêm trọng. Gộp thành 1 entity duy nhất với {@link ProfileType} discriminator.
  */
 @Entity
 @Table(name = "partner_profiles")

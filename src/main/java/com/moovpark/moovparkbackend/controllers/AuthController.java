@@ -15,25 +15,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
-/**
- * AuthController — xác thực cho toàn bộ client types.
- *
- * Mapping từ C#:
- *   - KidsmoovController.Login()        → POST /api/auth/app/login
- *   - KidsmoovController.ChangePassword() → PUT  /api/auth/change-password
- *   - KidsmoovController.ResetPassword() → POST /api/auth/reset-password
- *   - AuthController.Login()            → POST /api/auth/web/login
- *   - AuthController.ResetPassword()   → POST /api/auth/web/reset-password
- *   - AuthController.CheckInMoovPass() → POST /api/auth/checkin
- *   - AuthController.GetTodayCheckInHistory() → GET /api/auth/checkin-history/today
- *
- * WHY chia 2 endpoints login (app + web):
- *   C# có 2 Controller riêng biệt — gộp lại nhưng phân route rõ ràng theo client type.
- *
- * WHY ResponseEntity<Map<String, Object>>:
- *   Giữ format response JSON linh hoạt như C# anonymous object,
- *   sẽ refactor thành typed records khi hoàn thiện DTO layer.
- */
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor

@@ -49,4 +49,17 @@ public class StatisticsResponses {
             List<TeacherMonthlyStats> teachers,
             long totalTeachers
     ) {}
+
+    // --- System Admin DTOs ---
+
+    public record SystemOverviewStats(
+            long totalCenters,
+            long activeCenters,
+            long totalPartners,
+            long totalTeachers,
+            long totalStudents,
+            long totalStaff,
+            long totalKeysGenerated,
+            long systemRevenue
+    ) {}
 }

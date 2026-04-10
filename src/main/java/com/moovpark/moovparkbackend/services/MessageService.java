@@ -1,7 +1,8 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.dto.request.MessageRequests.*;
-import com.moovpark.moovparkbackend.dto.response.MessageResponses.*;
+import com.moovpark.moovparkbackend.dto.request.MessageRequests.SendMessageRequest;
+import com.moovpark.moovparkbackend.dto.response.MessageResponses.MessageSummary;
+import com.moovpark.moovparkbackend.dto.response.MessageResponses.UnreadCount;
 
 import java.util.List;
 

@@ -1,7 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
-import com.moovpark.moovparkbackend.dto.response.NotificationResponses.*;
+import com.moovpark.moovparkbackend.dto.response.NotificationResponses.NotificationSummary;
+import com.moovpark.moovparkbackend.dto.response.NotificationResponses.SendResult;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;

@@ -71,7 +71,6 @@ public class CertificateServiceImpl implements CertificateService {
                 .build();
         certificateRepository.save(cert);
 
-        // WHY: .NET legacy auto-updates student status to "Finish" upon certificate creation —
         // receiving a certificate means the student has completed the program.
         student.setStatus(StudentStatus.FINISH);
         studentRepository.save(student);

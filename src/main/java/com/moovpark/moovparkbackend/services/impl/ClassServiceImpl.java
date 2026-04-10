@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.services.ClassService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,13 +16,12 @@ import java.util.List;
 
 /**
  * ClassService — CRUD cho lớp học.
- * <p>
  * Story-telling: mỗi method public đọc như 1 câu chuyện ngắn gọn,
  * chi tiết mapping nằm trong private helpers.
  */
 @Service
 @RequiredArgsConstructor
-public class ClassServiceImpl implements com.moovpark.moovparkbackend.services.ClassService {
+public class ClassServiceImpl implements ClassService {
 
     private final ClassRepository classRepository;
     private final StudentClassRepository studentClassRepository;

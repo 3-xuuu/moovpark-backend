@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
@@ -19,9 +19,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-/**
- * StudentController — THIN controller for Student CRUD + assignment operations.
- */
 @RestController
 @RequestMapping("/api/partner/students")
 @RequiredArgsConstructor

@@ -3,9 +3,11 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
-import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.security.JwtService;
+import com.moovpark.moovparkbackend.security.TokenClaimsBuilder;
 import com.moovpark.moovparkbackend.services.AuthService;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
@@ -15,8 +17,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.moovpark.moovparkbackend.security.JwtService;
-import com.moovpark.moovparkbackend.security.TokenClaimsBuilder;
 import java.util.Map;
 import java.util.Optional;
 
@@ -81,7 +81,8 @@ public class AuthServiceImpl implements AuthService {
                 Map<String, Object> claims = claimsBuilder.buildClaims(user);
                 String token = jwtService.generateAccessToken(user, claims);
                 String refreshToken = jwtService.generateRefreshToken(user);
-                return LoginResult.ok(token, refreshToken, "SystemAdmin", user);
+                AuthProfile profile = new AuthProfile(user.getId(), user.getUsername(), user.getEmail(), user.getFullName(), null);
+                return LoginResult.ok(token, refreshToken, "SystemAdmin", profile);
             }
         }
 
@@ -101,14 +102,15 @@ public class AuthServiceImpl implements AuthService {
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
             String token = jwtService.generateAccessToken(user, claims);
             String refreshToken = jwtService.generateRefreshToken(user);
-            return LoginResult.ok(token, refreshToken, "Staff", staff);
+            AuthProfile profile = new AuthProfile(staff.getId(), user.getUsername(), user.getEmail(), user.getFullName(), staff.getPartnerId());
+            return LoginResult.ok(token, refreshToken, "Staff", profile);
         }
 
         // === 3. CENTER / PARTNER: đối tác ===
         Optional<Partner> partnerOpt = partnerRepository.findByUserId(user.getId());
         if (partnerOpt.isPresent()) {
             Partner p = partnerOpt.get();
-            if (p.getStatus() == PartnerStatus.INACTIVE) {
+            if (p.getStatus() == PartnerStatus.INACTIVE || p.getStatus() == PartnerStatus.SUSPENDED) {
                  return LoginResult.fail("Your organization has been deactivated.", "PARTNER_INACTIVE");
             }
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
@@ -116,7 +118,8 @@ public class AuthServiceImpl implements AuthService {
             String refreshToken = jwtService.generateRefreshToken(user);
             // CENTER = quản lý chuỗi, PARTNER = trung tâm nhỏ (sử dụng chức năng vận hành)
             String role = p.getType() == PartnerType.CENTER ? "Center" : "Partner";
-            return LoginResult.ok(token, refreshToken, role, p);
+            AuthProfile profile = new AuthProfile(p.getId(), user.getUsername(), user.getEmail(), p.getName(), p.getId());
+            return LoginResult.ok(token, refreshToken, role, profile);
         }
 
         return LoginResult.fail("Access denied. Unknown role.", "UNKNOWN_ROLE");
@@ -239,7 +242,8 @@ public class AuthServiceImpl implements AuthService {
         Map<String, Object> claims = claimsBuilder.buildClaims(user);
         String token = jwtService.generateAccessToken(user, claims);
         String refreshToken = jwtService.generateRefreshToken(user);
-        return LoginResult.ok(token, refreshToken, "Teacher", teacher);
+        AuthProfile profile = new AuthProfile(teacher.getId(), user.getUsername(), user.getEmail(), teacher.getFullName(), teacher.getPartnerId());
+        return LoginResult.ok(token, refreshToken, "Teacher", profile);
     }
 
     private LoginResult processParentLogin(User user, Parent parent) {
@@ -255,6 +259,7 @@ public class AuthServiceImpl implements AuthService {
         Map<String, Object> claims = claimsBuilder.buildClaims(user);
         String token = jwtService.generateAccessToken(user, claims);
         String refreshToken = jwtService.generateRefreshToken(user);
-        return LoginResult.ok(token, refreshToken, "Parent", parent);
+        AuthProfile profile = new AuthProfile(parent.getId(), user.getUsername(), user.getEmail(), parent.getFullName(), parent.getPartnerId());
+        return LoginResult.ok(token, refreshToken, "Parent", profile);
     }
 }

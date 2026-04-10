@@ -1,8 +1,10 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
-import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses;
-import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.InvitableTeacher;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.RequestSummary;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherDetail;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherSummary;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -28,4 +30,7 @@ public interface TeacherManagementService {
     List<RequestSummary> listApplications(Integer partnerId);
     void approveApplication(Integer requestId, Integer partnerId);
     void rejectApplication(Integer requestId, Integer partnerId);
+
+    // ──── System Admin ────
+    List<TeacherSummary> listSystemTeachers();
 }

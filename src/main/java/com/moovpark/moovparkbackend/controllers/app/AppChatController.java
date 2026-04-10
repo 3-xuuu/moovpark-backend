@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.app;
 
 import com.moovpark.moovparkbackend.models.Message;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
@@ -19,12 +19,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * AppChatController — Mobile app chat between Teacher and Parent.
+ * WHY tách: Chat là chức năng 100% mobile app, không liên quan web dashboard.
+ */
 @RestController
-@RequestMapping("/api/chat")
+@RequestMapping("/api/app/chat")
 @RequiredArgsConstructor
 @Slf4j
-@Tag(name = "Chat", description = "Messaging history and chat rooms between Teacher and Parent")
-public class ChatController {
+@Tag(name = "App - Chat", description = "Teacher-Parent messaging (mobile app)")
+public class AppChatController {
 
     private final MessageRepository messageRepository;
     private final TeacherRepository teacherRepository;
@@ -107,23 +111,23 @@ public class ChatController {
                     Integer otherId = entry.getKey();
                     Message msg = entry.getValue();
 
-                    var parent = parents.stream().filter(p -> otherId.equals(p.getUserId())).findFirst();
-                    if (parent.isPresent()) {
+                    var parentOpt = parents.stream().filter(p -> otherId.equals(p.getUserId())).findFirst();
+                    if (parentOpt.isPresent()) {
                         return Map.<String, Object>of(
                                 "partnerType", "Parent",
-                                "partnerId", parent.get().getId(),
+                                "partnerId", parentOpt.get().getId(),
                                 "partnerUserId", otherId,
-                                "partnerName", parent.get().getFullName(),
+                                "partnerName", parentOpt.get().getFullName(),
                                 "lastMessage", msg.getMessageText(),
                                 "lastAt", msg.getSentAt()
                         );
                     }
-                    var teacher = teachers.stream().filter(t -> otherId.equals(t.getUserId())).findFirst();
+                    var teacherOpt = teachers.stream().filter(t -> otherId.equals(t.getUserId())).findFirst();
                     return Map.<String, Object>of(
                             "partnerType", "Teacher",
-                            "partnerId", teacher.map(t -> (Object) t.getId()).orElse(0),
+                            "partnerId", teacherOpt.map(t -> (Object) t.getId()).orElse(0),
                             "partnerUserId", otherId,
-                            "partnerName", teacher.map(t -> t.getFullName()).orElse("Unknown"),
+                            "partnerName", teacherOpt.map(t -> t.getFullName()).orElse("Unknown"),
                             "lastMessage", msg.getMessageText(),
                             "lastAt", msg.getSentAt()
                     );

@@ -7,13 +7,6 @@ import lombok.experimental.SuperBuilder;
 
 /**
  * Staff — Nhân viên thuộc Partner (gộp Reception, Academic, Sales, Gate Scanner).
- * <p>
- * WHY: .NET legacy tách 4 bảng (Staff, Reception, Academic, Sales) với ~95% fields trùng.
- * Java gộp thành 1 entity duy nhất, phân biệt qua {@link StaffRole}.
- * <p>
- * WHY không duplicate fullName/phone/email:
- * Dữ liệu cá nhân chỉ nằm ở User (Single Source of Truth).
- * Lấy qua JOIN FETCH khi cần — tránh data sync issues.
  */
 @Entity
 @Table(name = "staffs",

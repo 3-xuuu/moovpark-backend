@@ -9,7 +9,6 @@ import java.util.List;
 
 /**
  * ClassEntity — Lớp học thuộc Partner.
- * WHY: Đặt tên ClassEntity vì "Class" là reserved word trong Java.
  */
 @Entity
 @Table(name = "classes")

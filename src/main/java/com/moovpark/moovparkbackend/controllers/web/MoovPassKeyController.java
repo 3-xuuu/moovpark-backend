@@ -1,7 +1,6 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
-import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
@@ -18,10 +17,6 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * MoovPassKeyController — Partner-side key management.
- * Center-awareness is handled at service layer.
- */
 @RestController
 @RequestMapping("/api/partner/moovpass-keys")
 @RequiredArgsConstructor
@@ -77,3 +72,4 @@ public class MoovPassKeyController {
         return partnerService.findByUserId(user.getId()).id();
     }
 }
+

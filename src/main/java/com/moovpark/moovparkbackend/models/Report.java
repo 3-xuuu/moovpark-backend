@@ -11,8 +11,6 @@ import java.util.List;
 
 /**
  * Nhận xét định kỳ của Teacher về Student.
- * 
- * WHY: Triệt tiêu report_details. Lưu trữ các tiêu chí đánh giá trực tiếp qua JSON.
  */
 @Entity
 @Table(name = "reports")

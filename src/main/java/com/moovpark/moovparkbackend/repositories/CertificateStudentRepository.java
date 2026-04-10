@@ -13,10 +13,6 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
 
     List<CertificateStudent> findByStudentId(Integer studentId);
 
-    /**
-     * WHY: Certificate list cần student + parent info — JOIN FETCH prevents N+1.
-     * Filter by partner qua student.partnerId.
-     */
     @Query("""
             SELECT cs FROM CertificateStudent cs
             JOIN FETCH cs.student s

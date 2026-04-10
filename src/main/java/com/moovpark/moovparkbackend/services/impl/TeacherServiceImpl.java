@@ -18,13 +18,6 @@ import java.util.Optional;
 
 /**
  * TeacherService — nghiệp vụ giáo viên.
- *
- * Tổng hợp từ:
- *   - KidsmoovController.TeacherApply()
- *   - KidsmoovController.GetTeacherByUserId()
- *   - KidsmoovController.UpdateTeacherWithFiles()
- *   - KidsmoovController.ResetPassword() — phần Teacher
- *   - KidsmoovController.GetTeacherApplications()
  */
 @Service
 @RequiredArgsConstructor

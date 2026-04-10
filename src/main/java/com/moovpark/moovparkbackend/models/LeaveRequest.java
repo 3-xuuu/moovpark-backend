@@ -46,8 +46,8 @@ public class LeaveRequest extends BaseEntity {
     @Column(name = "approved_by_teacher_id")
     private Integer approvedByTeacherId;
 
-    @Column(name = "approved_at")
-    private LocalDateTime approvedAt;
+    @Column(name = "responded_at")
+    private LocalDateTime respondedAt;
 
     // --- Relationships ---
 

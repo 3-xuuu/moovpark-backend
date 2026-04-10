@@ -26,6 +26,4 @@ public interface ReceptionService {
     void saveRequest(Integer partnerId, RegistrationRequest request);
     void deleteRequest(Integer requestId, Integer partnerId);
     
-    // Schedules
-    // Using existing ScheduleService for view-schedule logic
 }

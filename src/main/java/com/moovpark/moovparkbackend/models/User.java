@@ -15,7 +15,6 @@ import java.util.stream.Collectors;
 
 /**
  * User Entity — JWT-optimized identity model.
- * WHY: Thay thế ASP.NET IdentityUser bằng stateless JWT model.
  * Mỗi user có Set<UserRole> lưu trực tiếp, không cần bảng role trung gian phức tạp.
  */
 @Entity

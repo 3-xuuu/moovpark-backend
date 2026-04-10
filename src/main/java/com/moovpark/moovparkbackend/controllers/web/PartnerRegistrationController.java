@@ -1,6 +1,7 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
+import com.moovpark.moovparkbackend.dto.request.RegistrationRequest;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -16,12 +17,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-/**
- * PartnerRegistrationController — Registration CRUD + ConfirmInvoice workflow.
- * <p>
- * Separated from generic RegistrationController (which handles parent-side registration)
- * because partner-side has different auth context and richer operations.
- */
 @RestController
 @RequestMapping("/api/partner/registrations")
 @RequiredArgsConstructor
@@ -49,7 +44,7 @@ public class PartnerRegistrationController {
     @Operation(summary = "Save (create) a registration request")
     @PostMapping
     public ResponseEntity<Void> saveRequest(
-            @Valid @RequestBody com.moovpark.moovparkbackend.dto.request.RegistrationRequest request,
+            @Valid @RequestBody RegistrationRequest request,
             @AuthenticationPrincipal User user) {
         registrationService.saveRequest(request, getPartnerId(user));
         return ResponseEntity.status(HttpStatus.CREATED).build();
@@ -64,7 +59,7 @@ public class PartnerRegistrationController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Approve a pending registration (PENDING → PAID)")
+    @Operation(summary = "Approve a pending registration (PENDING at PAID)")
     @PatchMapping("/{id}/approve")
     public ResponseEntity<Void> approve(
             @PathVariable Integer id,
@@ -73,7 +68,7 @@ public class PartnerRegistrationController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "Reject a pending registration (PENDING → CANCELLED)")
+    @Operation(summary = "Reject a pending registration (PENDING at CANCELLED)")
     @PatchMapping("/{id}/reject")
     public ResponseEntity<Void> reject(
             @PathVariable Integer id,
@@ -83,11 +78,7 @@ public class PartnerRegistrationController {
         return ResponseEntity.ok().build();
     }
 
-    /**
-     * THE CRITICAL WORKFLOW — ConfirmInvoice.
-     * Accepts multipart: invoice metadata + optional payment proof image.
-     */
-    @Operation(summary = "Confirm invoice: upload proof → create invoice → enroll student")
+    @Operation(summary = "Confirm invoice: upload proof of payment and mark as PAID")
     @PostMapping(value = "/confirm-invoice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Void> confirmInvoice(
             @Valid @RequestPart("invoice") ConfirmInvoiceRequest request,
@@ -101,3 +92,4 @@ public class PartnerRegistrationController {
         return partnerService.findByUserId(user.getId()).id();
     }
 }
+

@@ -1,8 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
 import com.moovpark.moovparkbackend.services.VnPayService;
 
 import com.moovpark.moovparkbackend.utils.VnPayLibrary;
@@ -19,7 +17,6 @@ import java.util.Map;
 
 /**
  * VnPayService - Logic khởi tạo url thanh toán và check response.
- * Tương đương với VnPayService trong C#.
  */
 @Service
 @RequiredArgsConstructor

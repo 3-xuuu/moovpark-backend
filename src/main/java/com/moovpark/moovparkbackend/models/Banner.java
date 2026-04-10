@@ -4,10 +4,6 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 
-/**
- * Banner — Ảnh quảng cáo của Partner trên app.
- * WHY: Mỗi partner tối đa 3 banner active — business rule từ .NET legacy.
- */
 @Entity
 @Table(name = "banners")
 @Getter

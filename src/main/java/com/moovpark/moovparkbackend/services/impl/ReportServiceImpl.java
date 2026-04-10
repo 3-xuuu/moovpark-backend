@@ -1,9 +1,11 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
-import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportRequest;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportSummary;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
-import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.Report;
 import com.moovpark.moovparkbackend.repositories.ReportRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.ReportService;

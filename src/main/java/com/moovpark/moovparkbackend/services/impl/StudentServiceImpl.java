@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.request.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentUpdateRequest;
@@ -12,8 +14,7 @@ import com.moovpark.moovparkbackend.models.enums.Gender;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.services.StudentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -25,16 +26,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * StudentService — CRUD + BulkAssign + Withdraw.
- * <p>
- * Story-telling code: mỗi method public đọc như câu chuyện high-level,
- * chi tiết nằm trong private helpers.
- */
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class StudentServiceImpl implements com.moovpark.moovparkbackend.services.StudentService {
+public class StudentServiceImpl implements StudentService {
 
     private final StudentRepository studentRepository;
     private final ParentRepository parentRepository;

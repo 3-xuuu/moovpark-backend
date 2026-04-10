@@ -5,9 +5,6 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 
-/**
- * Attendance — Điểm danh học sinh cho 1 buổi học.
- */
 @Entity
 @Table(name = "attendances")
 @Getter

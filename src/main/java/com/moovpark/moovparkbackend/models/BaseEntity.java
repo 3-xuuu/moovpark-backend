@@ -11,11 +11,6 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
 
-/**
- * Base class cho tất cả JPA entities.
- * WHY: Đồng bộ hóa ID generation và audit fields.
- * Sử dụng @SuperBuilder để subclass cũng dùng được builder pattern.
- */
 @Getter
 @Setter
 @SuperBuilder

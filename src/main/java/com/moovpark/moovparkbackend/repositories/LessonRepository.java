@@ -9,7 +9,5 @@ import java.util.List;
 @Repository
 public interface LessonRepository extends JpaRepository<Lesson, Integer> {
 
-    // LINQ: Lessons.Where(l => l.CourseId == courseId).ToListAsync()
-    // (từ IScheduleService.GetLessonsByCourseAsync)
     List<Lesson> findByCourseId(Integer courseId);
 }

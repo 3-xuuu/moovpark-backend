@@ -8,7 +8,6 @@ import java.time.LocalDateTime;
 
 /**
  * StudentClass — Bảng trung gian M:N giữa Student và Class.
- * WHY: Sử dụng @IdClass thay vì @EmbeddedId vì readability tốt hơn cho composite key đơn giản.
  */
 @Entity
 @Table(name = "student_classes")

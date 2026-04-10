@@ -6,10 +6,6 @@ import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
-/**
- * AssignmentSubmission — Bài nộp của học sinh.
- * WHY: Attachments dùng polymorphic Attachment entity (AttachableType.SUBMISSION).
- */
 @Entity
 @Table(name = "assignment_submissions")
 @Getter

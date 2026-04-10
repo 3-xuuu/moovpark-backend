@@ -11,10 +11,6 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * WHY: Renamed from TeacherInvitationRepository → TeacherRequestRepository
- * sau khi gộp TeacherInvitation + TeacherApplication thành TeacherRequest.
- */
 @Repository
 public interface TeacherRequestRepository extends JpaRepository<TeacherRequest, Integer> {
 

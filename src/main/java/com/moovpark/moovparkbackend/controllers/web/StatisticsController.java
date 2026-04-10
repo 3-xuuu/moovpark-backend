@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.response.StatisticsResponses.*;
 import com.moovpark.moovparkbackend.services.StatisticsService;
@@ -11,11 +11,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 
-/**
- * StatisticsController — Thống kê học sinh và giáo viên.
- * WHY: .NET PartnerController nhồi 2 endpoint thống kê nặng (4000+ LOC controller).
- * Java tách riêng controller để giữ single responsibility.
- */
 @RestController
 @RequestMapping("/api/statistics")
 @RequiredArgsConstructor
@@ -38,4 +33,14 @@ public class StatisticsController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
         return ResponseEntity.ok(statisticsService.getTeacherMonthlyStats(partnerId, fromDate, toDate));
     }
+
+    // ──────────────────── System Admin Endpoints ────────────────────
+
+    @Operation(summary = "System Admin: Get system-wide overview statistics")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/overview")
+    public ResponseEntity<SystemOverviewStats> getSystemOverviewStats() {
+        return ResponseEntity.ok(statisticsService.getSystemOverviewStats());
+    }
 }
+

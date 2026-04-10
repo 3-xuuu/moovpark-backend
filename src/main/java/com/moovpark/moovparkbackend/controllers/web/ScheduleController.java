@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateScheduleRequest;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest;
@@ -45,8 +45,7 @@ public class ScheduleController {
             return ResponseEntity.ok(Map.of(
                     "success", true,
                     "message", schedules.size() + " schedules created.",
-                    "data", schedules
-            ));
+                    "data", schedules));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
         }
@@ -60,7 +59,7 @@ public class ScheduleController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
 
         LocalDate fromDate = from != null ? from : LocalDate.now().minusDays(7);
-        LocalDate toDate   = to   != null ? to   : LocalDate.now().plusDays(30);
+        LocalDate toDate = to != null ? to : LocalDate.now().plusDays(30);
 
         var schedules = scheduleService.getSchedulesByPartner(partnerId, fromDate, toDate);
         return ResponseEntity.ok(schedules);

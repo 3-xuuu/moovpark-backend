@@ -1,7 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
-import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -22,7 +21,6 @@ import java.util.UUID;
 
 /**
  * MoovPassKeyService — Partner-side key management.
- * <p>
  * Center-awareness: CENTER sees keys of all children partners.
  * PARTNER sees only own keys.
  */

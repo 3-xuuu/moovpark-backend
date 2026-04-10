@@ -14,21 +14,8 @@ import java.util.List;
 
 /**
  * Partner — Aggregate Root cho Center, Partner, PartnerMoovPass.
- * <p>
- * WHY: .NET tách thành 3 bảng (centers, partners, partner_moov_passes) với ~95% fields trùng nhau.
- * Java refactor gộp thành 1 entity duy nhất, phân biệt qua {@link PartnerType}.
- * <ul>
- *   <li>CENTER  → trung tâm điều hành (top-level, parentId = null)</li>
- *   <li>PARTNER → chi nhánh (parentId trỏ về CENTER)</li>
- *   <li>MOOVPASS → đơn vị cung cấp dịch vụ MoovPass (parentId trỏ về CENTER)</li>
- * </ul>
- * <p>
- * Consolidation:
- * <ul>
- *   <li>partner_bank_infos → {@link #bankAccounts} JSONB (cùng lifecycle, max 1-2 records)</li>
- *   <li>center_key_configs → {@link #passConfigs} JSONB (pricing config, max 3 records)</li>
- * </ul>
  */
+
 @Entity
 @Table(name = "partners")
 @Getter
@@ -124,7 +111,6 @@ public class Partner extends BaseEntity {
     @Builder.Default
     private List<BankAccount> bankAccounts = new ArrayList<>();
 
-    // --- JSONB: Consolidated from center_key_configs ---
 
     /**
      * WHY: CenterKeyConfig là pricing config, mỗi partner tối đa 3 records (Entry/Day/Session).

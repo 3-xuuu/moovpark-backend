@@ -7,10 +7,7 @@ import lombok.experimental.SuperBuilder;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * AcademicProgram — Chương trình đào tạo.
- * WHY: Maps từ .NET "Program" entity (trùng tên với java.lang.Program, nên đổi tên).
- */
+
 @Entity
 @Table(name = "programs")
 @Getter

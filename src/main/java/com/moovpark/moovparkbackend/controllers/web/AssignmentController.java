@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.*;
 import com.moovpark.moovparkbackend.services.AssignmentService;
@@ -11,12 +11,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-/**
- * AssignmentController — Xem bài tập và bài nộp (read-only từ phía Partner).
- * WHY: .NET PartnerController chỉ có 2 endpoint read-only cho Assignment:
- * AssignmentList (danh sách) và AssignmentDetail (chi tiết + submissions).
- * Create/Edit được thực hiện từ Teacher/Parent app (KidsmoovController).
- */
 @RestController
 @RequestMapping("/api/assignments")
 @RequiredArgsConstructor
@@ -25,7 +19,7 @@ public class AssignmentController {
 
     private final AssignmentService assignmentService;
 
-    @Operation(summary = "List assignments for a partner (via schedule → class → partner)")
+    @Operation(summary = "List assignments for a partner")
     @GetMapping
     public ResponseEntity<List<AssignmentSummary>> getAssignments(@RequestParam Integer partnerId) {
         return ResponseEntity.ok(assignmentService.getAssignments(partnerId));
@@ -44,3 +38,4 @@ public class AssignmentController {
         assignmentService.deleteAssignment(id);
     }
 }
+

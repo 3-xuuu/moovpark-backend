@@ -8,8 +8,6 @@ import java.time.LocalDateTime;
 
 /**
  * Ví điện tử (Wallet) — mỗi user (Partner/Teacher/Student/Parent) có một Wallet riêng.
- * WHY: Dùng BigDecimal cho Balance/PassPoint thay vì double để tránh lỗi làm tròn số thập phân
- *      trong các phép tính tài chính — đây là best practice bắt buộc với tiền tệ.
  */
 @Entity
 @Table(name = "wallets")

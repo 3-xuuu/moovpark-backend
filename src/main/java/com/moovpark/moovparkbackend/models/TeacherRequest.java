@@ -9,9 +9,6 @@ import java.time.LocalDateTime;
 
 /**
  * TeacherRequest — Gộp TeacherInvitation + TeacherApplication.
- * <p>
- * WHY: Invitation (partner mời teacher) và Application (teacher ứng tuyển) 
- * có cùng cấu trúc dữ liệu. Phân biệt qua {@link RequestType}.
  */
 @Entity
 @Table(name = "teacher_requests")

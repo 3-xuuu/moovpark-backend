@@ -1,6 +1,7 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
-import com.moovpark.moovparkbackend.dto.response.CertificateResponses.*;
+import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentDetail;
+import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentResponse;
 import com.moovpark.moovparkbackend.services.CertificateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -13,10 +14,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
-/**
- * CertificateController — Quản lý chứng chỉ học sinh (Student Certificates).
- * WHY: Tách từ .NET PartnerController — tạo certificate tự động cập nhật student status = "Finish".
- */
 @RestController
 @RequestMapping("/api/certificates")
 @RequiredArgsConstructor

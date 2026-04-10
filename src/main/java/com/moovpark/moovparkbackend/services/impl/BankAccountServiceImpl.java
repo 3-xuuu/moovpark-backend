@@ -1,7 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.SaveBankAccountRequest;
-import com.moovpark.moovparkbackend.dto.response.BankAccountResponses;
 import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -22,9 +21,6 @@ import java.util.stream.IntStream;
 
 /**
  * BankAccountService — CRUD operations on Partner.bankAccounts JSONB array.
- * <p>
- * WHY JSONB: Eliminates separate partner_bank_infos table.
- * Trade-off: index-based access instead of ID-based.
  */
 @Service
 @RequiredArgsConstructor

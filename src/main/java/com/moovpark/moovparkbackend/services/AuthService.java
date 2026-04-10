@@ -1,20 +1,16 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.dto.response.AuthResponses.LoginResult;
 import java.util.Optional;
 
 public interface AuthService {
     
     /**
-     * LoginResult — kết quả xác thực.
-     * 
-     * WHY thêm refreshToken:
-     *   Web frontend cần refresh token để tự động gia hạn session
-     *   mà không bắt user đăng nhập lại khi access token hết hạn.
-     *   Mobile app cũng cần refresh flow tương tự.
+     * DTO chứa thông tin profile cơ bản để trả về client.
      */
-    record LoginResult(boolean success, String message, String token, String refreshToken, String role, String errorCode, Object profile) {
-        public static LoginResult ok(String token, String refreshToken, String role, Object profile) {
+    record AuthProfile(Integer id, String username, String email, String fullName, Integer partnerId) {}
+
+    record LoginResult(boolean success, String message, String token, String refreshToken, String role, String errorCode, AuthProfile profile) {
+        public static LoginResult ok(String token, String refreshToken, String role, AuthProfile profile) {
             return new LoginResult(true, "Login successful", token, refreshToken, role, null, profile);
         }
         public static LoginResult fail(String message) {

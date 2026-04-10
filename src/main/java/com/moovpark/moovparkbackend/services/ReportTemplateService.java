@@ -1,7 +1,8 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
-import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportTemplateRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportTemplateRequest;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateResponse;
 
 import java.util.List;
 

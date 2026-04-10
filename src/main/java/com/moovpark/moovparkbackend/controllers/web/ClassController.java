@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.ClassCreateRequest;
 import com.moovpark.moovparkbackend.dto.response.ClassResponse;
@@ -16,10 +16,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-/**
- * ClassController — THIN controller: validate → delegate → respond.
- * All business logic lives in ClassService.
- */
 @RestController
 @RequestMapping("/api/partner/classes")
 @RequiredArgsConstructor
@@ -74,3 +70,4 @@ public class ClassController {
         return partnerService.findByUserId(user.getId()).id();
     }
 }
+

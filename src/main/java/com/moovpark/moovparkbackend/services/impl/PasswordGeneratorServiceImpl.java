@@ -1,25 +1,10 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
-
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
 
-/**
- * PasswordGeneratorService — tập trung hóa logic sinh mật khẩu ngẫu nhiên.
- *
- * WHY tách riêng thành Service thay vì static util:
- *   - C# có 2 copies của cùng logic (KidsmoovController + MoovPassController)
- *   - Tách ra để DRY, dễ test, dễ thay thế bằng stronger algorithm sau này
- *
- * WHY SecureRandom thay vì new Random():
- *   - C# new Random() không cryptographically secure
- *   - SecureRandom là cryptographic PRNG — bắt buộc cho password generation
- */
 @Service
 public class PasswordGeneratorServiceImpl implements PasswordGeneratorService {
 
@@ -33,8 +18,6 @@ public class PasswordGeneratorServiceImpl implements PasswordGeneratorService {
 
     /**
      * Tạo mật khẩu đảm bảo: ≥1 uppercase, ≥1 lowercase, ≥1 digit, ≥1 special char.
-     * Tương đương C# GenerateSecurePassword(length) trong AuthController + KidsmoovController.
-     *
      * @param length độ dài mật khẩu (min 8, mặc định 10)
      */
     public String generate(int length) {

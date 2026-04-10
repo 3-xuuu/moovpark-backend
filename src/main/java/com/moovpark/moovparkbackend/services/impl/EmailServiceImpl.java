@@ -1,10 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
 import com.moovpark.moovparkbackend.services.EmailService;
-
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -12,22 +10,9 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import jakarta.mail.MessagingException;
-import jakarta.mail.internet.MimeMessage;
-
 import java.io.UnsupportedEncodingException;
 import java.util.List;
 
-/**
- * EmailService — dịch từ EmailService.cs (MailKit) sang Spring Boot JavaMail.
- *
- * WHY @Async: Gửi email là I/O blocking operation — không nên block request thread.
- *   Spring @Async chạy trên thread pool riêng (TaskExecutor), tương đương
- *   C# `await smtp.SendAsync()` nhưng không block controller thread.
- *
- * WHY @Value thay vì _configuration["EmailSettings:..."] của C#:
- *   Spring Boot bind properties từ application.yml tự động qua @Value.
- */
 @Service
 @Slf4j
 public class EmailServiceImpl implements EmailService {
@@ -42,10 +27,6 @@ public class EmailServiceImpl implements EmailService {
         this.mailSender = mailSender;
     }
 
-    /**
-     * Gửi email HTML — tương đương C# SendEmailWithAttachments.
-     * WHY trả về boolean: giữ đúng contract của code cũ để dễ migrate caller.
-     */
     @Async
     public boolean sendEmail(String toEmail, String subject, String htmlContent) {
         try {
@@ -63,9 +44,6 @@ public class EmailServiceImpl implements EmailService {
         }
     }
 
-    /**
-     * Gửi email có file đính kèm từ đường dẫn local — tương đương C# attachmentPaths.
-     */
     @Async
     public boolean sendEmailWithAttachments(String toEmail, String subject,
                                             String htmlContent, List<String> attachmentPaths) {
@@ -96,7 +74,6 @@ public class EmailServiceImpl implements EmailService {
 
     /**
      * Gửi mật khẩu mới cho Staff/Partner vừa được tạo.
-     * Tương đương _emailSender.SendEmailAsync(email, "Your MoovPass Staff Account...", html)
      */
     @Async
     public void sendNewAccountEmail(String toEmail, String username,

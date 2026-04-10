@@ -1,11 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
-import com.moovpark.moovparkbackend.services.MeetingService;
-
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.moovpark.moovparkbackend.services.MeetingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,7 +22,6 @@ import java.util.Map;
 
 /**
  * MeetingService - Zoom API integration.
- * Tương đương với MeetingService trong C#
  */
 @Service
 @RequiredArgsConstructor

@@ -6,7 +6,6 @@ import lombok.experimental.SuperBuilder;
 
 /**
  * Notification — Thông báo hệ thống gửi đến Teacher hoặc Parent qua OneSignal.
- * WHY: type = "teacher" | "parent" xác định đối tượng nhận thông báo.
  */
 @Entity
 @Table(name = "notifications")

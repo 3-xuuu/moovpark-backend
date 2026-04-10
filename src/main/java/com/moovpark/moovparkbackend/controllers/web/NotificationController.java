@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.*;
@@ -12,11 +12,6 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-/**
- * NotificationController — THIN controller, delegate hoàn toàn cho NotificationService.
- * WHY: Refactored từ version cũ — loại bỏ OneSignal logic khỏi Controller,
- * tuân thủ Controller → Service → Repository layer separation.
- */
 @RestController
 @RequestMapping("/api/notifications")
 @RequiredArgsConstructor
@@ -41,3 +36,4 @@ public class NotificationController {
         return ResponseEntity.ok(notificationService.getNotifications(partnerId, type));
     }
 }
+

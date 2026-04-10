@@ -6,10 +6,6 @@ import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 
-/**
- * Assignment — Bài tập giao bởi giáo viên cho 1 buổi học.
- * WHY: Attachments giờ dùng polymorphic Attachment entity (AttachableType.ASSIGNMENT).
- */
 @Entity
 @Table(name = "assignments")
 @Getter
@@ -47,6 +43,4 @@ public class Assignment extends BaseEntity {
     @JoinColumn(name = "teacher_id", insertable = false, updatable = false)
     private Teacher teacher;
 
-    // WHY: Attachments query qua AttachmentRepository.findByAttachableTypeAndAttachableId()
-    // thay vì cascade trực tiếp → giảm coupling, reuse logic cho 4 loại attachment.
 }

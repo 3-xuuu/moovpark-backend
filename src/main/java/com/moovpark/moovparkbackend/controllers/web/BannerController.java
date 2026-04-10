@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.response.BannerResponses.BannerResponse;
 import com.moovpark.moovparkbackend.services.BannerService;
@@ -13,10 +13,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
-/**
- * BannerController — Quản lý banner quảng cáo của Partner.
- * WHY: Mỗi partner có tối đa 3 banner active (business rule từ .NET legacy).
- */
 @RestController
 @RequestMapping("/api/partners/{partnerId}/banners")
 @RequiredArgsConstructor
@@ -62,3 +58,4 @@ public class BannerController {
         bannerService.deleteBanner(id, partnerId);
     }
 }
+

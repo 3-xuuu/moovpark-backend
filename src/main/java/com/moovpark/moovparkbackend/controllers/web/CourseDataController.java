@@ -1,4 +1,4 @@
-package com.moovpark.moovparkbackend.controllers;
+package com.moovpark.moovparkbackend.controllers.web;
 
 import com.moovpark.moovparkbackend.dto.request.CourseDataRequests.*;
 import com.moovpark.moovparkbackend.dto.response.CourseDataResponses.*;
@@ -14,11 +14,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
-/**
- * CourseDataController — Premium feature "CoursesWithMoovPark".
- * WHY: Partner đăng khóa học lên MoovPark marketplace với marketing data riêng.
- * Chỉ Partner có subscription Premium mới truy cập được (gate ở Security layer).
- */
 @RestController
 @RequestMapping("/api/course-data")
 @RequiredArgsConstructor
@@ -76,3 +71,4 @@ public class CourseDataController {
         courseDataService.deleteCourseData(id, partnerId);
     }
 }
+

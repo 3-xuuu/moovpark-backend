@@ -4,9 +4,6 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 
-/**
- * CertificateStudent — Chứng chỉ dành cho học sinh (khác với Certificate của Teacher).
- */
 @Entity
 @Table(name = "certificate_students")
 @Getter

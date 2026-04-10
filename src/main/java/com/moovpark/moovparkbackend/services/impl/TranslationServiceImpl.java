@@ -1,8 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.dto.*;
-
 import com.moovpark.moovparkbackend.services.TranslationService;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -22,7 +20,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * TranslationService - Tương đương TranslationService bằng C#.
  * Dùng Azure Translator API để dịch văn bản tiếng Việt sang ngôn ngữ khác.
  */
 @Service

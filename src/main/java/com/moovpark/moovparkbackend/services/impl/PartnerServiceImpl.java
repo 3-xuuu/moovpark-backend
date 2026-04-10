@@ -25,9 +25,6 @@ import java.util.List;
 
 /**
  * PartnerServiceImpl — Aggregate Root management.
- * <p>
- * WHY: .NET legacy gộp toàn bộ business logic vào Controller (4000+ dòng).
- * Java tách service layer riêng biệt, controller chỉ routing + mapping.
  */
 @Service
 @RequiredArgsConstructor
@@ -181,7 +178,6 @@ public class PartnerServiceImpl implements PartnerService {
     @Transactional(readOnly = true)
     public boolean isProfileCompleted(Integer partnerId) {
         Partner p = getPartnerOrThrow(partnerId);
-        // WHY: .NET IsPartnerProfileCompleted checks all 9 fields — all must be non-blank.
         return isNotBlank(p.getName())
                 && isNotBlank(p.getAddress())
                 && isNotBlank(p.getPhone())
@@ -218,6 +214,76 @@ public class PartnerServiceImpl implements PartnerService {
     public List<PartnerSummary> findActiveNonTrialPartners() {
         return partnerRepository.findByStatusAndIsTrialFalse(PartnerStatus.ACTIVATE)
                 .stream().map(this::toSummary).toList();
+    }
+
+    // ──────────────────── System Admin ────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CenterSystemSummary> getSystemCenters() {
+        return partnerRepository.findAll().stream()
+                .filter(p -> p.getType() == PartnerType.CENTER)
+                .map(c -> {
+                    long subPartnerCount = partnerRepository.findByParentId(c.getId()).size();
+                    return new CenterSystemSummary(
+                            c.getId(),
+                            c.getName() != null ? c.getName() : "",
+                            c.getEmail() != null ? c.getEmail() : "",
+                            c.getPhone() != null ? c.getPhone() : "",
+                            c.getStatus() != null ? c.getStatus().name() : "",
+                            c.getAvatarUrl() != null ? c.getAvatarUrl() : "",
+                            c.getPlanName() != null ? c.getPlanName() : "Free",
+                            subPartnerCount,
+                            c.getCreatedAt() != null ? c.getCreatedAt().toString() : ""
+                    );
+                }).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CenterSystemDetail getSystemCenterDetail(Integer centerId) {
+        Partner center = getPartnerOrThrow(centerId);
+        if (center.getType() != PartnerType.CENTER) {
+            throw new ResourceNotFoundException("Center not found: #" + centerId);
+        }
+
+        List<SubPartnerSystemSummary> subPartners = partnerRepository.findByParentId(center.getId())
+                .stream()
+                .map(sp -> new SubPartnerSystemSummary(
+                        sp.getId(),
+                        sp.getName() != null ? sp.getName() : "",
+                        sp.getEmail() != null ? sp.getEmail() : "",
+                        sp.getPhone() != null ? sp.getPhone() : "",
+                        sp.getStatus() != null ? sp.getStatus().name() : "",
+                        sp.getAddress() != null ? sp.getAddress() : "",
+                        sp.getCreatedAt() != null ? sp.getCreatedAt().toString() : ""
+                )).toList();
+
+        return new CenterSystemDetail(
+                center.getId(),
+                center.getName() != null ? center.getName() : "",
+                center.getEmail() != null ? center.getEmail() : "",
+                center.getPhone() != null ? center.getPhone() : "",
+                center.getAddress() != null ? center.getAddress() : "",
+                center.getStatus() != null ? center.getStatus().name() : "",
+                center.getAvatarUrl() != null ? center.getAvatarUrl() : "",
+                center.getPlanName() != null ? center.getPlanName() : "Free",
+                subPartners
+        );
+    }
+
+    @Override
+    @Transactional
+    public StatusUpdated updateCenterSystemStatus(Integer centerId, String status) {
+        Partner center = getPartnerOrThrow(centerId);
+        if (center.getType() != PartnerType.CENTER) {
+            throw new ResourceNotFoundException("Center not found: #" + centerId);
+        }
+        PartnerStatus newStatus = parseStatus(status);
+        center.setStatus(newStatus);
+        partnerRepository.save(center);
+        log.info("System Admin updated Center #{} status to {}", centerId, newStatus);
+        return new StatusUpdated(centerId, newStatus);
     }
 
     // ──────────────────── Private helpers ────────────────────

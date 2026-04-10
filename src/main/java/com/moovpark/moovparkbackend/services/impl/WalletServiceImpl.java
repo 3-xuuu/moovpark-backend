@@ -20,8 +20,6 @@ import java.time.LocalDateTime;
 
 /**
  * WalletService — nghiệp vụ ví điện tử.
- * WHY BigDecimal: C# dùng decimal — Java equivalent là BigDecimal.
- * Không dùng double/float vì lỗi làm tròn (0.1 + 0.2 != 0.3).
  */
 @Service
 @RequiredArgsConstructor
