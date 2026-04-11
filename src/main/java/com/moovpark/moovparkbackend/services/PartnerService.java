@@ -26,6 +26,8 @@ public interface PartnerService {
 
     List<PartnerSummary> findChildPartners(Integer parentId);
 
+    List<ChildPartnerSummary> getChildPartnersWithStats(Integer parentId);
+
     // --- CRUD ---
 
     PartnerDetail findById(Integer partnerId);

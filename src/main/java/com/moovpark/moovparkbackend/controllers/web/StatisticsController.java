@@ -59,4 +59,38 @@ public class StatisticsController {
 
         return ResponseEntity.ok(statisticsService.getAdminDashboard(fromDate, toDate));
     }
+
+    // ──────────────────── Center Admin Endpoints ────────────────────
+
+    @Operation(summary = "Center Admin: Enhanced dashboard for Center")
+    @PreAuthorize("hasRole('CENTER')")
+    @GetMapping("/center/dashboard")
+    public ResponseEntity<CenterDashboardResponse> getCenterDashboard(
+            @RequestParam Integer centerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+
+        if (fromDate == null)
+            fromDate = LocalDate.now().minusDays(30);
+        if (toDate == null)
+            toDate = LocalDate.now();
+
+        return ResponseEntity.ok(statisticsService.getCenterDashboard(centerId, fromDate, toDate));
+    }
+
+    @Operation(summary = "Center Admin: Get revenue statistics per center")
+    @PreAuthorize("hasRole('CENTER')")
+    @GetMapping("/center/revenue")
+    public ResponseEntity<CenterRevenueReport> getCenterRevenue(
+            @RequestParam Integer centerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+
+        if (fromDate == null)
+            fromDate = LocalDate.now().minusDays(30);
+        if (toDate == null)
+            toDate = LocalDate.now();
+
+        return ResponseEntity.ok(statisticsService.getCenterRevenueReport(centerId, fromDate, toDate));
+    }
 }

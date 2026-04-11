@@ -98,4 +98,35 @@ public class StatisticsResponses {
             long keysGenerated,
             long revenue
     ) {}
+
+    // ──── Center Admin DTOs ────
+    public record CenterDashboardResponse(
+            long totalPartners,
+            long activePartners,
+            long totalTeachers,
+            long totalStudents,
+            long totalRevenue,
+            List<TopPartnerStats> topPartners
+    ) {}
+
+    public record TopPartnerStats(
+            Integer partnerId,
+            String partnerName,
+            long revenue
+    ) {}
+
+    public record CenterRevenueReport(
+            long totalRevenue,
+            long totalKeys,
+            List<DailyKeyStats> dailyTrend,
+            List<PartnerRevenueItem> partnerBreakdown
+    ) {}
+
+    public record PartnerRevenueItem(
+            Integer partnerId,
+            String partnerName,
+            long keysGenerated,
+            long revenue,
+            double contributionPercentage
+    ) {}
 }

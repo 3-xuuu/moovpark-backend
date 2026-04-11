@@ -163,6 +163,24 @@ public class PartnerResponses {
             long totalPartners,
             long activePartners,
             long pendingPartners,
-            long suspendedPartners
+            long suspendedPartners,
+            long totalStudents,
+            long totalRevenue
+    ) {}
+
+    /** WHY: Center Admin nhìn CHILD PARTNERS của mình. */
+    public record ChildPartnerSummary(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String address,
+            String status,
+            String avatarUrl,
+            String planName,
+            long studentCount,
+            long teacherCount,
+            long keyCount,
+            String createdAt
     ) {}
 }

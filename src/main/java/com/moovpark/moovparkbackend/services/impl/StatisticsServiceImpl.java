@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.dto.response.StatisticsResponses.StudentStat
 import com.moovpark.moovparkbackend.dto.response.StatisticsResponses.TeacherMonthlyStats;
 import com.moovpark.moovparkbackend.dto.response.StatisticsResponses.TeacherStatsResult;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
@@ -19,9 +21,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -225,5 +229,124 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 summary, dailyTrend, categoryBreakdown, topCenters,
                                 keysInRange, revenueInRange);
         }
-}
 
+        @Override
+        @Transactional(readOnly = true)
+        public StatisticsResponses.CenterDashboardResponse getCenterDashboard(
+                        Integer centerId, LocalDate fromDate, LocalDate toDate) {
+
+                LocalDateTime from = fromDate.atStartOfDay();
+                LocalDateTime to = toDate.atTime(23, 59, 59);
+
+                // Lấy danh sách sub-partners
+                List<com.moovpark.moovparkbackend.models.Partner> subPartners = partnerRepository
+                                .findByParentId(centerId);
+                List<Integer> partnerIds = subPartners.stream().map(com.moovpark.moovparkbackend.models.Partner::getId)
+                                .toList();
+
+                long totalPartners = subPartners.size();
+                long activePartners = subPartners.stream().filter(p -> p.getStatus() == PartnerStatus.ACTIVATE).count();
+
+                // Lấy các metrics
+                long totalTeachers = partnerIds.isEmpty() ? 0 : teacherRepository.findByPartnerIdIn(partnerIds).size();
+
+                // Học viên
+                long totalStudents = partnerIds.isEmpty() ? 0 : studentRepository.findByPartnerIdIn(partnerIds).size();
+
+                // Doanh thu và top partners
+                List<StatisticsResponses.TopPartnerStats> topPartners = new java.util.ArrayList<>();
+                long totalRevenue = 0;
+
+                if (!partnerIds.isEmpty()) {
+                        List<Object[]> rawCounts = keyRepository.countGroupByPartnerIdsAndDateRange(partnerIds, from,
+                                        to);
+
+                        // Map id -> name (batch lookup avoids N+1)
+                        List<Integer> foundIds = rawCounts.stream().map(row -> (Integer) row[0]).toList();
+                        Map<Integer, String> partnerNames = partnerRepository.findAllById(foundIds).stream()
+                                        .collect(Collectors.toMap(Partner::getId,
+                                                        Partner::getName));
+
+                        for (Object[] row : rawCounts) {
+                                Integer pId = (Integer) row[0];
+                                long keysGenerated = (Long) row[1];
+                                long revenue = keysGenerated * 100_000L; // Giả sử 1 key mang lại 100k doanh thu
+
+                                totalRevenue += revenue;
+                                String name = partnerNames.getOrDefault(pId, "Unknown Partner");
+                                topPartners.add(new StatisticsResponses.TopPartnerStats(pId, name, revenue));
+                        }
+                }
+
+                return new StatisticsResponses.CenterDashboardResponse(
+                                totalPartners, activePartners, totalTeachers, totalStudents, totalRevenue, topPartners);
+        }
+
+        @Override
+        @Transactional(readOnly = true)
+        public StatisticsResponses.CenterRevenueReport getCenterRevenueReport(
+                        Integer centerId, LocalDate fromDate, LocalDate toDate) {
+
+                LocalDateTime from = fromDate.atStartOfDay();
+                LocalDateTime to = toDate.atTime(23, 59, 59);
+
+                List<Partner> subPartners = partnerRepository.findByParentId(centerId);
+                List<Integer> partnerIds = subPartners.stream().map(Partner::getId).toList();
+
+                long totalKeys = 0;
+                long totalRevenue = 0;
+                List<StatisticsResponses.DailyKeyStats> dailyTrend = new ArrayList<>();
+                List<StatisticsResponses.PartnerRevenueItem> partnerBreakdown = new ArrayList<>();
+
+                if (!partnerIds.isEmpty()) {
+                        // 1. Daily trend
+                        // Note: MoovPassKeyRepository countByDateRange is system-wide. We need one for
+                        // partnerIds!
+                        // But wait! We don't have countByPartnerIdsAndDateRange grouped by DATE.
+                        // I will fetch all keys and aggregate in memory to save creating a new query.
+                        List<MoovPassKey> keys = keyRepository.findWithDetailsByPartnerIds(partnerIds).stream()
+                                        .filter(k -> !k.getGeneratedAt().isBefore(from)
+                                                        && !k.getGeneratedAt().isAfter(to))
+                                        .toList();
+
+                        totalKeys = keys.size();
+                        totalRevenue = totalKeys * 100_000L;
+
+                        // Aggregate Daily Trend
+                        Map<String, Long> dailyCounts = keys.stream()
+                                        .collect(Collectors.groupingBy(
+                                                        k -> k.getGeneratedAt().toLocalDate().toString(),
+                                                        Collectors.counting()));
+
+                        // Sort by date string
+                        dailyTrend = dailyCounts.entrySet().stream()
+                                        .sorted(Map.Entry.comparingByKey())
+                                        .map(e -> new StatisticsResponses.DailyKeyStats(
+                                                        e.getKey(), e.getValue(), e.getValue() * 100_000L))
+                                        .toList();
+
+                        // 2. Partner Breakdown
+                        Map<Integer, Long> partnerCounts = keys.stream()
+                                        .collect(Collectors.groupingBy(MoovPassKey::getPartnerId,
+                                                        Collectors.counting()));
+
+                        Map<Integer, String> partnerNames = subPartners.stream()
+                                        .collect(Collectors.toMap(Partner::getId, Partner::getName));
+
+                        for (Map.Entry<Integer, Long> entry : partnerCounts.entrySet()) {
+                                Integer pId = entry.getKey();
+                                long count = entry.getValue();
+                                long rev = count * 100_000L;
+                                double pct = totalRevenue == 0 ? 0 : (double) rev / totalRevenue * 100.0;
+                                partnerBreakdown.add(new StatisticsResponses.PartnerRevenueItem(
+                                                pId, partnerNames.getOrDefault(pId, "Unknown"), count, rev,
+                                                Math.round(pct * 100.0) / 100.0));
+                        }
+
+                        partnerBreakdown.sort((a, b) -> Long.compare(b.revenue(), a.revenue()));
+                }
+
+                return new StatisticsResponses.CenterRevenueReport(
+                                totalRevenue, totalKeys, dailyTrend, partnerBreakdown);
+        }
+}

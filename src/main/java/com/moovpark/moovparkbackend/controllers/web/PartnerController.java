@@ -232,5 +232,12 @@ public class PartnerController {
             @RequestParam String status) {
         return ResponseEntity.ok(partnerService.updateStatus(id, status));
     }
+
+    @Operation(summary = "Center Admin: Get child partners with full stats")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('CENTER')")
+    @GetMapping("/center/sub-partners")
+    public ResponseEntity<List<ChildPartnerSummary>> getChildPartnersWithStats(@RequestParam Integer centerId) {
+        return ResponseEntity.ok(partnerService.getChildPartnersWithStats(centerId));
+    }
 }
 

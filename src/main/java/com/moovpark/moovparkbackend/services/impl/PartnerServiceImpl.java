@@ -129,6 +129,27 @@ public class PartnerServiceImpl implements PartnerService {
                 .stream().map(this::toSummary).toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<ChildPartnerSummary> getChildPartnersWithStats(Integer parentId) {
+        List<Partner> children = partnerRepository.findByParentId(parentId);
+        
+        return children.stream().map(p -> new ChildPartnerSummary(
+                p.getId(),
+                orEmpty(p.getName()),
+                orEmpty(p.getEmail()),
+                orEmpty(p.getPhone()),
+                orEmpty(p.getAddress()),
+                p.getStatus() != null ? p.getStatus().name() : "",
+                orEmpty(p.getAvatarUrl()),
+                orEmpty(p.getPlanName()),
+                studentRepository.countByPartnerId(p.getId()),
+                teacherRepository.countByPartnerId(p.getId()),
+                keyRepository.countByPartnerId(p.getId()),
+                p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
+        )).toList();
+    }
+
     // ──────────────────── CRUD ────────────────────
 
     @Override
@@ -377,7 +398,9 @@ public class PartnerServiceImpl implements PartnerService {
                 partnerRepository.countByType(PartnerType.PARTNER),
                 partnerRepository.countByTypeAndStatus(PartnerType.PARTNER, PartnerStatus.ACTIVATE),
                 partnerRepository.countByTypeAndStatus(PartnerType.PARTNER, PartnerStatus.PENDING),
-                partnerRepository.countByTypeAndStatus(PartnerType.PARTNER, PartnerStatus.SUSPENDED)
+                partnerRepository.countByTypeAndStatus(PartnerType.PARTNER, PartnerStatus.SUSPENDED),
+                0, // totalStudents - logic can be added later if needed
+                0  // totalRevenue - logic can be added later if needed
         );
     }
 

@@ -16,6 +16,8 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     List<Student> findByPartnerId(Integer partnerId);
 
+    List<Student> findByPartnerIdIn(List<Integer> partnerIds);
+
     // WHY: Thay thế 'studentClasses' bằng 'classes' (Many-to-Many trực tiếp).
     @Query("SELECT DISTINCT s FROM Student s " +
             "LEFT JOIN FETCH s.studentClasses c " +

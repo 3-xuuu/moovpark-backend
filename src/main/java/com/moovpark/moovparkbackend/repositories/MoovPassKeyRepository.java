@@ -99,5 +99,17 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to);
 
+    @Query("""
+            SELECT k.partnerId, COUNT(k)
+            FROM MoovPassKey k
+            WHERE k.partnerId IN :partnerIds AND k.generatedAt BETWEEN :from AND :to
+            GROUP BY k.partnerId
+            ORDER BY COUNT(k) DESC
+            """)
+    List<Object[]> countGroupByPartnerIdsAndDateRange(
+            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
     long countByGeneratedAtBetween(LocalDateTime from, LocalDateTime to);
 }
