@@ -3,9 +3,9 @@ spring:
     name: moovpark-backend
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL}
-    username: ${SPRING_DATASOURCE_USERNAME}
-    password: ${SPRING_DATASOURCE_PASSWORD}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres.railway.internal:5432/railway}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:vnYyduphlXNlhaEouqUxGnDrsQSQxEEa}
 #    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
     driver-class-name: org.postgresql.Driver
   jpa:
@@ -21,7 +21,7 @@ spring:
     host: pro207.emailserver.vn
     port: 465
     username: contact@moovpark.com
-    password: ${SPRING_MAIL_PASSWORD}
+    password: ${SPRING_MAIL_PASSWORD:Tinhyeu75@}
     properties:
       mail:
         smtp:
@@ -39,32 +39,32 @@ spring:
 application:
   security:
     jwt:
-      secret-key: ${APPLICATION_SECURITY_JWT_SECRET_KEY}
+      secret-key: ${APPLICATION_SECURITY_JWT_SECRET_KEY:MoovPark@SecretKey2025!SystemBackendProduction64CharsLongKeyStringX9kL2mN8pQ3rS6tV0wY4zA7bC1dE5fG}
       expiration: 86400000            # 24 giờ (milliseconds)
       refresh-token:
         expiration: 604800000         # 7 ngày (milliseconds)
 
 app:
   jwt:
-    secret: ${APP_JWT_TOKEN}
-    static-token: ${APP_JWT_STATIC_TOKEN}
+    secret: ${APP_JWT_TOKEN:KIDSMOOV@124}
+    static-token: ${APP_JWT_STATIC_TOKEN:40da3460c037cf6f6edf3ad92d89acd6}
 
   vnpay:
     tmn-code: 3Z2PFAX4
-    hash-secret: ${APP_VNPAY_HASH_SECRET}
+    hash-secret: ${APP_VNPAY_HASH_SECRET:GVYOPPY8VNXS1FGMSA9KAO15ZLOYZ69M}
     base-url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
     payment-return-url: "https://moovpark.com/Payment/PaymentReturnUrl"
 
   azure-translator:
-    key: ${APP_AZURE_TRANSLATOR_KEY}
+    key: ${APP_AZURE_TRANSLATOR_KEY:FXl15YJS0yhmqj6ksjjF4875EqS7d9j1yNqEH8rlmOdX3sTE4MPtJQQJ99BCACi5YpzXJ3w3AAAbACOGXfre}
     endpoint: https://api.cognitive.microsofttranslator.com
     region: northeurope
 
   zoom:
     client-id: kIQpHnhiRDKlYoZOQWu_qA
-    client-secret: ${APP_ZOOM_CLIENT_SECRET}
+    client-secret: ${APP_ZOOM_CLIENT_SECRET:yb4NGqb57y7d29tp7obVU2CNEFymXbJX}
     account-id: pfzUFIFJTN-3Z67UWU3L8Q
 
 onesignal:
   app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
-  rest-key: ${ONESIGNAL_REST_KEY}
+  rest-key: ${ONESIGNAL_REST_KEY:os_v2_app_mcf2bph3bvgmncrht7xns3uxdfxcbuba6cdugjv45n7pklhkijxwoz5cp2tdzojh5ckmg65lypdyefmdc2wolwyah7en67w4mgkqk7y}
