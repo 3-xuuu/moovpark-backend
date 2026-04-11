@@ -121,8 +121,10 @@ public class SecurityConfig {
 
                 // Origins được phép — production & development
                 config.setAllowedOriginPatterns(List.of(
-                                "https://admin.moovpark.com",
-                                "https://system.moovpark.com",
+                                "https://kidsmoov.moovpark.com/**", // app subdomain
+                                "https://system.moovpark.com/**", // admin subdomain
+                                "https://admin.moovpark.com/**",
+                                "https://system.moovpark.com/**",
                                 "https://app.moovpark.com",
                                 "http://localhost:*", // local development
                                 "http://127.0.0.1:*"));
