@@ -10,6 +10,9 @@ import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -37,6 +40,9 @@ public class PartnerServiceImpl implements PartnerService {
     private final EmailService emailService;
     private final PasswordGeneratorService passwordGenerator;
     private final FileService fileService;
+    private final StudentRepository studentRepository;
+    private final TeacherRepository teacherRepository;
+    private final MoovPassKeyRepository keyRepository;
 
     // ──────────────────── Registration ────────────────────
 
@@ -284,6 +290,99 @@ public class PartnerServiceImpl implements PartnerService {
         partnerRepository.save(center);
         log.info("System Admin updated Center #{} status to {}", centerId, newStatus);
         return new StatusUpdated(centerId, newStatus);
+    }
+
+    // ──────────────────── System Admin: Partners ────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PartnerSystemSummary> getSystemPartners() {
+        List<Partner> partners = partnerRepository.findByType(PartnerType.PARTNER);
+
+        // WHY: Batch resolve center names — tất cả partners có parentId trỏ về CENTER.
+        // Collect unique parentIds, batch fetch, build map → tránh N+1.
+        List<Integer> parentIds = partners.stream()
+                .map(Partner::getParentId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        java.util.Map<Integer, String> centerNameMap = partnerRepository.findAllById(parentIds)
+                .stream()
+                .collect(java.util.stream.Collectors.toMap(
+                        Partner::getId,
+                        p -> p.getName() != null ? p.getName() : "Unknown"));
+
+        return partners.stream().map(p -> new PartnerSystemSummary(
+                p.getId(),
+                orEmpty(p.getName()),
+                orEmpty(p.getEmail()),
+                orEmpty(p.getPhone()),
+                orEmpty(p.getAddress()),
+                p.getStatus() != null ? p.getStatus().name() : "",
+                orEmpty(p.getAvatarUrl()),
+                orEmpty(p.getPlanName()),
+                p.getParentId() != null ? centerNameMap.getOrDefault(p.getParentId(), "—") : "Independent",
+                studentRepository.countByPartnerId(p.getId()),
+                teacherRepository.countByPartnerId(p.getId()),
+                keyRepository.countByPartnerId(p.getId()),
+                p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
+        )).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PartnerSystemDetail getSystemPartnerDetail(Integer partnerId) {
+        Partner p = getPartnerOrThrow(partnerId);
+        if (p.getType() != PartnerType.PARTNER) {
+            throw new ResourceNotFoundException("Partner (type=PARTNER) not found: #" + partnerId);
+        }
+
+        String centerName = "Independent";
+        Integer centerId = p.getParentId();
+        if (centerId != null) {
+            centerName = partnerRepository.findById(centerId)
+                    .map(c -> c.getName() != null ? c.getName() : "Unknown")
+                    .orElse("Unknown");
+        }
+
+        return new PartnerSystemDetail(
+                p.getId(),
+                orEmpty(p.getName()),
+                orEmpty(p.getEmail()),
+                orEmpty(p.getPhone()),
+                orEmpty(p.getAddress()),
+                p.getStatus() != null ? p.getStatus().name() : "",
+                orEmpty(p.getAvatarUrl()),
+                orEmpty(p.getCoverUrl()),
+                orEmpty(p.getIntroduction()),
+                orEmpty(p.getPlanName()),
+                centerName,
+                centerId,
+                p.isVerified(),
+                p.getIsTrial(),
+                p.getTrialStartDate() != null ? p.getTrialStartDate().toString() : null,
+                p.getTrialEndDate() != null ? p.getTrialEndDate().toString() : null,
+                p.getSubscriptionExpiry() != null ? p.getSubscriptionExpiry().toString() : null,
+                studentRepository.countByPartnerId(p.getId()),
+                teacherRepository.countByPartnerId(p.getId()),
+                keyRepository.countByPartnerId(p.getId()),
+                p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PartnerSystemOverview getSystemPartnerOverview() {
+        return new PartnerSystemOverview(
+                partnerRepository.countByType(PartnerType.PARTNER),
+                partnerRepository.countByTypeAndStatus(PartnerType.PARTNER, PartnerStatus.ACTIVATE),
+                partnerRepository.countByTypeAndStatus(PartnerType.PARTNER, PartnerStatus.PENDING),
+                partnerRepository.countByTypeAndStatus(PartnerType.PARTNER, PartnerStatus.SUSPENDED)
+        );
+    }
+
+    private String orEmpty(String value) {
+        return value != null ? value : "";
     }
 
     // ──────────────────── Private helpers ────────────────────

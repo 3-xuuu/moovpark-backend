@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -57,4 +58,46 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
 
     @EntityGraph(attributePaths = {"student", "parent", "classEntity", "partner"})
     List<MoovPassKey> findByIdIn(List<Integer> ids);
+
+    // ──────────────────── System Admin Aggregate Queries ────────────────────
+
+    /**
+     * WHY: Dashboard revenue chart cần aggregate keys theo ngày.
+     * Dùng JPQL COUNT + GROUP BY thay vì load all entities → O(1) memory.
+     */
+    @Query("""
+            SELECT CAST(k.generatedAt AS LocalDate), COUNT(k)
+            FROM MoovPassKey k
+            WHERE k.generatedAt BETWEEN :from AND :to
+            GROUP BY CAST(k.generatedAt AS LocalDate)
+            ORDER BY CAST(k.generatedAt AS LocalDate)
+            """)
+    List<Object[]> countByDateRange(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
+    /** WHY: Donut chart cần split theo passCategory (Entry vs Class). */
+    @Query("""
+            SELECT k.passCategory, COUNT(k)
+            FROM MoovPassKey k
+            WHERE k.generatedAt BETWEEN :from AND :to
+            GROUP BY k.passCategory
+            """)
+    List<Object[]> countByCategoryAndDateRange(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
+    /** WHY: Top centers bar chart — aggregate key count per partner. */
+    @Query("""
+            SELECT k.partnerId, COUNT(k)
+            FROM MoovPassKey k
+            WHERE k.generatedAt BETWEEN :from AND :to
+            GROUP BY k.partnerId
+            ORDER BY COUNT(k) DESC
+            """)
+    List<Object[]> countGroupByPartnerAndDateRange(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
+    long countByGeneratedAtBetween(LocalDateTime from, LocalDateTime to);
 }

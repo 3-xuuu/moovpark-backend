@@ -39,4 +39,8 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
     List<Teacher> findByPartnerIdIsNull();
 
     Optional<Teacher> findByIdAndPartnerId(Integer id, Integer partnerId);
+
+    // ──── System Admin Aggregate ────
+    long countByPartnerId(Integer partnerId);
 }
+

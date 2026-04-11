@@ -46,4 +46,8 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             ORDER BY s.fullName ASC
             """)
     List<Student> findWithDetailsByPartnerId(@Param("partnerId") Integer partnerId);
+
+    // ──── System Admin Aggregate ────
+    long countByPartnerId(Integer partnerId);
 }
+

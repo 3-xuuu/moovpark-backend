@@ -32,5 +32,5 @@ public interface TeacherManagementService {
     void rejectApplication(Integer requestId, Integer partnerId);
 
     // ──── System Admin ────
-    List<TeacherSummary> listSystemTeachers();
+    List<TeacherSummary> listSystemTeachers(Integer partnerId);
 }

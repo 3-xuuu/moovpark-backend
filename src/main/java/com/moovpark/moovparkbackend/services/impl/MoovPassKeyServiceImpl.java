@@ -37,6 +37,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final StudentRepository studentRepository;
     private final ParentRepository parentRepository;
     private final QRCodeService qrCodeService;
+    private final CenterKeyConfigRepository keyConfigRepository;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -62,7 +63,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .map(c -> new ClassSelection(c.getId(), c.getClassName()))
                 .toList();
 
-        return new GenerateFormData(users, classes);
+        return new GenerateFormData(users, classes, resolveAvailablePassTypes(partner));
     }
 
     // ──────────────────── Generate Keys ────────────────────
@@ -78,6 +79,10 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     public GenerateResult generateKeys(GenerateMoovPassRequest request, Integer partnerId) {
         var partner = findPartner(partnerId);
         var parsed = parseUserId(request.userId());
+
+        // WHY: Business rule — SystemAdmin phải cấu hình giá cho center trước.
+        // Nếu chưa có active CenterKeyConfig cho center + passType → chặn tạo key.
+        guardKeyConfigExists(partner, request.passCategory());
 
         guardClassPassRequirements(request, parsed);
 
@@ -182,6 +187,57 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 throw new BusinessException("Class Pass requires selecting a class.");
             }
         }
+    }
+
+    /**
+     * WHY: Chặn tạo key nếu SystemAdmin chưa cấu hình giá cho center.
+     * Logic: partner.resolveCenterId() → tìm CENTER id → check active config.
+     * passCategory 1 (Entry) → passType 1. passCategory 2 (Class) → passType 2 hoặc 3.
+     */
+    private void guardKeyConfigExists(Partner partner, int passCategory) {
+        Integer centerId = partner.resolveCenterId();
+        if (centerId == null) {
+            throw new BusinessException(
+                    "Cannot generate key: Partner is not associated with any Center. "
+                    + "Please contact System Admin.");
+        }
+
+        int passType = (passCategory == 1) ? 1 : 2;
+
+        boolean hasConfig = keyConfigRepository
+                .existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, passType);
+
+        // WHY: Class Pass có thể dùng passType 3 (Session Pass) thay vì 2 (Day Pass)
+        if (!hasConfig && passCategory == 2) {
+            hasConfig = keyConfigRepository
+                    .existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3);
+        }
+
+        if (!hasConfig) {
+            String passTypeName = passCategory == 1 ? "Entry Pass" : "Class Pass";
+            throw new BusinessException(
+                    "Cannot generate " + passTypeName + " key: System Admin has not configured "
+                    + "pricing for this center yet. Please contact your administrator.");
+        }
+    }
+
+    /**
+     * WHY: Trả về danh sách pass types đã được cấu hình giá cho center này.
+     * Frontend dùng để disable/hide pass type chưa có config.
+     */
+    private List<Integer> resolveAvailablePassTypes(Partner partner) {
+        Integer centerId = partner.resolveCenterId();
+        if (centerId == null) return List.of();
+
+        var available = new ArrayList<Integer>();
+        if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 1)) {
+            available.add(1); // Entry Pass
+        }
+        if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 2)
+            || keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3)) {
+            available.add(2); // Class Pass (Day or Session)
+        }
+        return available;
     }
 
     private MoovPassKey buildAndSaveKey(GenerateMoovPassRequest request, Partner partner, ParsedUserId parsed) {

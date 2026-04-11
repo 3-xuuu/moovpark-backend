@@ -62,4 +62,40 @@ public class StatisticsResponses {
             long totalKeysGenerated,
             long systemRevenue
     ) {}
+
+    // ──── Enhanced Dashboard (v2) ────
+
+    /**
+     * WHY: Dashboard v2 trả về structured data cho biểu đồ client-side.
+     * Tất cả metrics đều filtered theo date range (fromDate-toDate).
+     */
+    public record AdminDashboardResponse(
+            SystemOverviewStats summary,
+            java.util.List<DailyKeyStats> dailyTrend,
+            java.util.List<CategoryStats> categoryBreakdown,
+            java.util.List<TopCenterStats> topCenters,
+            long keysInRange,
+            long revenueInRange
+    ) {}
+
+    /** WHY: Mỗi điểm trên area chart = 1 ngày, count keys generated ngày đó. */
+    public record DailyKeyStats(
+            String date,
+            long keysGenerated,
+            long revenue
+    ) {}
+
+    /** WHY: Donut chart segments — split theo passCategory (Entry/Class). */
+    public record CategoryStats(
+            String category,
+            long count
+    ) {}
+
+    /** WHY: Horizontal bar chart — top N centers xếp hạng theo keys generated. */
+    public record TopCenterStats(
+            Integer centerId,
+            String centerName,
+            long keysGenerated,
+            long revenue
+    ) {}
 }

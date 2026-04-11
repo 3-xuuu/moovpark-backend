@@ -110,4 +110,59 @@ public class PartnerResponses {
             String planName,
             List<SubPartnerSystemSummary> subPartners
     ) {}
+
+    // --- System Admin: Partners ---
+
+    /**
+     * WHY: System Admin nhìn PARTNER-type system-wide.
+     * Kèm centerName (resolve từ parentId), studentCount, teacherCount
+     * → hiển thị trên DataTable không cần thêm API call.
+     */
+    public record PartnerSystemSummary(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String address,
+            String status,
+            String avatarUrl,
+            String planName,
+            String centerName,
+            long studentCount,
+            long teacherCount,
+            long keyCount,
+            String createdAt
+    ) {}
+
+    public record PartnerSystemDetail(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String address,
+            String status,
+            String avatarUrl,
+            String coverUrl,
+            String introduction,
+            String planName,
+            String centerName,
+            Integer centerId,
+            boolean verified,
+            Boolean trial,
+            String trialStartDate,
+            String trialEndDate,
+            String subscriptionExpiry,
+            long studentCount,
+            long teacherCount,
+            long keyCount,
+            String createdAt
+    ) {}
+
+    /** WHY: Aggregate summary cho KPI cards trên Partners page. */
+    public record PartnerSystemOverview(
+            long totalPartners,
+            long activePartners,
+            long pendingPartners,
+            long suspendedPartners
+    ) {}
 }

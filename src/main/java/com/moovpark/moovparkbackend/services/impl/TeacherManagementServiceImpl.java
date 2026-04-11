@@ -325,7 +325,14 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<TeacherSummary> listSystemTeachers() {
+    public List<TeacherSummary> listSystemTeachers(Integer partnerId) {
+        if (partnerId != null) {
+            // Re-use logic to support filtering by a specific partner/center (center-aware view)
+            var partner = findPartner(partnerId);
+            var teachers = loadTeachersByCenterAwareness(partner);
+            return teachers.stream().map(this::toSummary).toList();
+        }
+        
         // Có thể tối ưu thành findAllWithPartner() để tránh N+1
         return teacherRepository.findAll().stream().map(this::toSummary).toList();
     }

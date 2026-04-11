@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -149,4 +150,80 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 totalCenters, activeCenters, totalPartners, totalTeachers, totalStudents, totalStaff,
                                 totalKeys, systemRevenue);
         }
+
+        // ──── System Admin Dashboard v2 ────
+
+        /** Platform fee per key — 5% of assumed average price 100,000đ = 5,000đ. */
+        private static final long PLATFORM_FEE_PER_KEY = 5_000L;
+
+        @Override
+        @Transactional(readOnly = true)
+        public StatisticsResponses.AdminDashboardResponse getAdminDashboard(
+                        LocalDate fromDate, LocalDate toDate) {
+
+                LocalDateTime from = fromDate.atStartOfDay();
+                LocalDateTime to = toDate.atTime(23, 59, 59);
+
+                // 1. Summary KPIs (reuse existing logic)
+                StatisticsResponses.SystemOverviewStats summary = getSystemOverviewStats();
+
+                // 2. Daily trend — area chart data
+                // WHY: JPQL GROUP BY date → trả về List<Object[]> {date, count}
+                List<StatisticsResponses.DailyKeyStats> dailyTrend = keyRepository.countByDateRange(from, to)
+                                .stream()
+                                .map(row -> new StatisticsResponses.DailyKeyStats(
+                                                row[0].toString(),
+                                                (Long) row[1],
+                                                (Long) row[1] * PLATFORM_FEE_PER_KEY))
+                                .toList();
+
+                // 3. Category breakdown — donut chart
+                List<StatisticsResponses.CategoryStats> categoryBreakdown = keyRepository
+                                .countByCategoryAndDateRange(from, to)
+                                .stream()
+                                .map(row -> {
+                                        // WHY: passCategory lưu int trong DB (1=Entry, 2=Class)
+                                        int code = (Integer) row[0];
+                                        String label = code == 1 ? "Entry Pass" : "Class Pass";
+                                        return new StatisticsResponses.CategoryStats(label, (Long) row[1]);
+                                })
+                                .toList();
+
+                // 4. Top centers — horizontal bar chart
+                // WHY: Query trả về partnerId + count, cần resolve tên center.
+                // Dùng batch lookup thay vì N+1.
+                List<Object[]> rawTopCenters = keyRepository.countGroupByPartnerAndDateRange(from, to);
+                List<Integer> partnerIds = rawTopCenters.stream()
+                                .map(row -> (Integer) row[0])
+                                .toList();
+
+                // WHY: Batch fetch tên partner — tránh N+1 query khi map partnerId → name
+                Map<Integer, String> partnerNameMap = partnerRepository.findAllById(partnerIds)
+                                .stream()
+                                .collect(java.util.stream.Collectors.toMap(
+                                                p -> p.getId(),
+                                                p -> p.getName() != null ? p.getName() : "Unknown"));
+
+                List<StatisticsResponses.TopCenterStats> topCenters = rawTopCenters.stream()
+                                .limit(10) // top 10
+                                .map(row -> {
+                                        Integer pid = (Integer) row[0];
+                                        long count = (Long) row[1];
+                                        return new StatisticsResponses.TopCenterStats(
+                                                        pid,
+                                                        partnerNameMap.getOrDefault(pid, "Unknown"),
+                                                        count,
+                                                        count * PLATFORM_FEE_PER_KEY);
+                                })
+                                .toList();
+
+                // 5. Aggregated totals for the selected date range
+                long keysInRange = keyRepository.countByGeneratedAtBetween(from, to);
+                long revenueInRange = keysInRange * PLATFORM_FEE_PER_KEY;
+
+                return new StatisticsResponses.AdminDashboardResponse(
+                                summary, dailyTrend, categoryBreakdown, topCenters,
+                                keysInRange, revenueInRange);
+        }
 }
+

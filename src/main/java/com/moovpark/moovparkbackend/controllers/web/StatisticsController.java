@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -37,10 +38,25 @@ public class StatisticsController {
     // ──────────────────── System Admin Endpoints ────────────────────
 
     @Operation(summary = "System Admin: Get system-wide overview statistics")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @GetMapping("/admin/overview")
     public ResponseEntity<SystemOverviewStats> getSystemOverviewStats() {
         return ResponseEntity.ok(statisticsService.getSystemOverviewStats());
     }
-}
 
+    @Operation(summary = "System Admin: Enhanced dashboard with chart data (filtered by date range)")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/dashboard")
+    public ResponseEntity<AdminDashboardResponse> getAdminDashboard(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+
+        // WHY: Default range = 30 ngày gần nhất nếu client không truyền params
+        if (fromDate == null)
+            fromDate = LocalDate.now().minusDays(30);
+        if (toDate == null)
+            toDate = LocalDate.now();
+
+        return ResponseEntity.ok(statisticsService.getAdminDashboard(fromDate, toDate));
+    }
+}

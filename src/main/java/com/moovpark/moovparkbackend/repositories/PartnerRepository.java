@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -29,12 +31,25 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
     List<Partner> findByStatusAndIsTrialFalse(PartnerStatus status);
 
     /** Fetch partner kèm user — tránh N+1 khi cần thông tin user. */
-    @EntityGraph(attributePaths = {"user"})
+    @EntityGraph(attributePaths = { "user" })
     Optional<Partner> findWithUserById(Integer id);
 
     /** Children kèm user info cho danh sách sub-partners. */
-    @EntityGraph(attributePaths = {"user"})
+    @EntityGraph(attributePaths = { "user" })
     List<Partner> findByParentId(Integer parentId);
 
     boolean existsByEmailAndIdNot(String email, Integer id);
+
+    // ──────────────────── System Admin Queries ────────────────────
+
+    /**
+     * WHY: List all entities by type — System Admin cần tách CENTER vs PARTNER vs
+     * MOOVPASS.
+     */
+    List<Partner> findByType(PartnerType type);
+
+    /** WHY: Đếm partners theo status nhanh hơn load all rồi filter in-memory. */
+    long countByTypeAndStatus(PartnerType type, PartnerStatus status);
+
+    long countByType(PartnerType type);
 }

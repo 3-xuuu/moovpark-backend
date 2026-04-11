@@ -45,11 +45,20 @@ public interface PartnerService {
 
     List<PartnerSummary> findActiveNonTrialPartners();
 
-    // --- System Admin ---
+    // --- System Admin: Centers ---
 
     List<CenterSystemSummary> getSystemCenters();
 
     CenterSystemDetail getSystemCenterDetail(Integer centerId);
 
     StatusUpdated updateCenterSystemStatus(Integer centerId, String status);
+
+    // --- System Admin: Partners ---
+
+    List<PartnerSystemSummary> getSystemPartners();
+
+    PartnerSystemDetail getSystemPartnerDetail(Integer partnerId);
+
+    PartnerSystemOverview getSystemPartnerOverview();
 }
+

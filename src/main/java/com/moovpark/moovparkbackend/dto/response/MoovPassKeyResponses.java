@@ -23,10 +23,15 @@ public class MoovPassKeyResponses {
             String className
     ) {}
 
-    /** Form data cho GenerateKey GET — dropdowns. */
+    /**
+     * Form data cho GenerateKey GET — dropdowns.
+     * availablePassTypes: pass types đã được SystemAdmin cấu hình giá cho center này.
+     * Empty list = chưa có config → FE hiển thị warning, disable form.
+     */
     public record GenerateFormData(
             List<UserSelection> users,
-            List<ClassSelection> classes
+            List<ClassSelection> classes,
+            List<Integer> availablePassTypes
     ) {}
 
     public record UserSelection(String id, String name) {}

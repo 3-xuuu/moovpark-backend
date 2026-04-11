@@ -112,7 +112,8 @@ public class TeacherManagementController {
     @Operation(summary = "System Admin: List all teachers across the entire system")
     @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @GetMapping("/admin/all")
-    public ResponseEntity<List<TeacherSummary>> getSystemAllTeachers() {
-        return ResponseEntity.ok(teacherService.listSystemTeachers());
+    public ResponseEntity<List<TeacherSummary>> getSystemAllTeachers(
+            @RequestParam(required = false) Integer partnerId) {
+        return ResponseEntity.ok(teacherService.listSystemTeachers(partnerId));
     }
 }

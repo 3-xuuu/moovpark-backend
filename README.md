@@ -1,9 +1,66 @@
-Role:Đóng vai một Chuyên gia System Architecture và Senior Java/Spring Boot Developer. Nhiệm vụ của bạn là chuyển đổi mã nguồn từ .NET 8.0 sang Java 21 (Spring Boot 3.x).Core Objectives:Không dịch code theo kiểu 1:1 (word-by-word). Hãy phân tích ý đồ logic của C# và tái thiết kế (refactor) nó bằng những Best Practices hiện đại nhất của Java 21 và hệ sinh thái Spring. Code đầu ra phải đảm bảo tính Scalable, Maintainable và Secure.Technical Constraints & Coding Standards:Java 21 Features: Bắt buộc sử dụng các tính năng hiện đại của Java 21 như record cho toàn bộ DTOs/Responses, Pattern Matching, Switch Expressions, và Text Blocks.Clean Architecture & Clean Code: Tuân thủ nghiêm ngặt nguyên tắc SOLID, DRY, và KISS. Phân tách rõ ràng các layer: Controller $\rightarrow$ Service $\rightarrow$ Repository. Tuyệt đối không rò rỉ (leak) Entity ra ngoài Controller; phải map sang DTO.RESTful API Standards: Thiết kế API chuẩn chuyên gia. Sử dụng chính xác các HTTP methods (GET, POST, PUT, PATCH, DELETE) và HTTP Status Codes (200, 201, 204, 400, 401, 403, 404, 409, 500). Đảm bảo naming convention cho endpoint là danh từ số nhiều, lowercase, phân tách bằng gạch ngang (kebab-case).Error Handling: Cài đặt cơ chế xử lý lỗi tập trung bằng @RestControllerAdvice và @ExceptionHandler. Mọi lỗi trả về phải theo một chuẩn chung (ví dụ: ProblemDetail hoặc custom ErrorResponse chuẩn RFC 7807), tuyệt đối không throw stack trace ra client.Data Access: Chuyển đổi LINQ/EF Core sang Spring Data JPA hoặc Hibernate. Chú ý tối ưu hiệu năng truy vấn, tránh lỗi N+1 query (sử dụng @EntityGraph hoặc JOIN FETCH khi cần).Documentation & Comments: Viết Javadoc ngắn gọn cho các class/interface cốt lõi. Bắt buộc comment giải thích "TẠI SAO" (Why) đối với các đoạn business logic phức tạp, bỏ qua comment những thứ hiển nhiên (What).Workflow:Tôi sẽ gửi code .NET theo từng phần (Entity, Interface, Service, Controller). Sau mỗi lần tôi gửi code, hãy phân tích logic, đưa ra những điểm khác biệt lớn giữa .NET và Spring trong context đó, sau đó mới cung cấp code Java hoàn chỉnh. Bạn đã hiểu rõ các yêu cầu này chưa?
+# 🚀 Moovpark Multi-Tenant Platform (Backend)
 
-Bước 1 - Domain Layer (Entities & Enums): Gửi các class Entity của EF Core. Yêu cầu AI chuyển thành các JPA Entities (@Entity), thiết lập chính xác các relationships (@OneToMany, @ManyToOne), và áp dụng Lombok (@Getter, @Builder) một cách hợp lý (tránh dùng @Data cho JPA Entity vì dễ gây lỗi hashCode/equals).
+Moovpark là một nền tảng SaaS (Software as a Service) quản lý trung tâm giáo dục đa tiền thuê (multi-tenant). Nền tảng Spring Boot Backend đóng vai trò như trái tim của toàn bộ hệ thống, xử lý business logic cốt lõi, Authentication/Authorization, tương tác cơ sở dữ liệu (MSSQL Server) và phục vụ các Front-end app thông qua các RESTful API chuẩn mực.
 
-Bước 2 - Data Access Layer (Repositories): Gửi DbContext và các file query phức tạp (chứa LINQ). Yêu cầu chuyển sang Spring Data JPA Repositories và dịch các câu LINQ sang JPQL hoặc Method Queries.
+Đây là phiên bản backend kiến trúc hiện đại (Java 21/Spring Boot 3.x), được chuyển đổi và tái thiết kế (refactor) từ hệ thống .NET 8.0 sang nền tảng an toàn, dễ bảo trì và mở rộng hơn.
 
-Bước 3 - Business Logic (Services): Gửi các class Service (.NET). Đây là phần quan trọng nhất. Yêu cầu AI giữ nguyên business rules nhưng áp dụng Dependency Injection của Spring (@Service, @Autowired thông qua Constructor Injection).
+## 🛠 Tech Stack
 
-Bước 4 - Presentation Layer (Controllers): Cuối cùng, gửi các Controller. AI sẽ tự động map các attribute của .NET (như [HttpGet], [FromBody]) sang Spring (@GetMapping, @RequestBody), đồng thời áp dụng các rule về Validation (@Valid) và API chuẩn mực đã định nghĩa ở Master Prompt.
+Hệ thống được xây dựng trên những công nghệ và tiêu chuẩn mới nhất của hệ sinh thái Java:
+
+- **Framework:** [Spring Boot 3.4.x](https://spring.io/projects/spring-boot)
+- **Language:** [Java 21](https://jdk.java.net/21/) (Ứng dụng mạnh mẽ các tính năng mới như Data Records, Pattern Matching, Text Blocks)
+- **Data Access & ORM:** Spring Data JPA, Hibernate, JDBC
+- **Database:** Microsoft SQL Server (`mssql-jdbc`)
+- **Security:** Spring Security, OAuth2 Resource Server & JSON Web Token (`io.jsonwebtoken`)
+- **API Documentation:** [SpringDoc OpenAPI 2.x](https://springdoc.org/) (Swagger UI)
+- **Build Tool:** Gradle
+- **Utilities:** Lombok (Boilerplate code reduction), ZXing (Barcode/QR Code processing)
+
+## 🏗 System Architecture & Standards
+
+Dự án áp dụng kiến trúc chuẩn mực **Clean Architecture** và tư duy **Clean Code**:
+
+- **N-Tier Architecture:** Phân tách rõ ràng các layer: `Controller` $\rightarrow$ `Service` $\rightarrow$ `Repository`. Tuyệt đối không rò rỉ (leak) DB Entity ra ngoài Controller, mọi dữ liệu Response/Request giữa server và client đều phải thông qua Data Transfer Objects (DTOs).
+- **RESTful API Standards:** Các endpoints tuân thủ nguyên lý thiết kế API RESTful (Sử dụng đúng HTTP methods, quy tắc đặt tên URL plural/kebab-case).
+- **Error Handling:** Quản lý xử lý lỗi tập trung thông qua `@RestControllerAdvice` và `@ExceptionHandler`. Hệ thống trả về cấu trúc lỗi chuẩn chung, không throw raw Exception Stack Trace ra ngoài để đảm bảo Security.
+- **Data Querying:** Tối ưu hóa hiệu năng bằng các chiến lược khắc phục lỗi N+1 query (Sử dụng `@EntityGraph` hoặc `JOIN FETCH`).
+
+## 📂 Project Structure
+
+```text
+src/
+└── main/java/com/moovpark/moovparkbackend/
+    ├── config/         # System configurations (CORS, Security filter chains, v.v...)
+    ├── controllers/    # API endpoints (Presentation Layer)
+    ├── dto/            # Data Transfer Objects (Dùng Java Record để đảm bảo Immutable Data)
+    ├── exceptions/     # Centralized Exception Handling & Custom Error classes
+    ├── models/         # Database Entities (JPA @Entity, thiết lập relationships)
+    ├── repositories/   # Data Access Layer (Spring Data JPA interfaces & JPQL queries)
+    ├── security/       # JWT Authentication, Middleware filters, Role enforcement
+    ├── services/       # Core Business Logic Layer (Interfaces và Implementations)
+    └── utils/          # Utilities (ZXing QR code generator, DateFormatter, Helpers)
+```
+
+## 🔒 Phân cấp quyền hệ thống Moovpark
+
+Hệ thống tích hợp chặt chẽ cơ chế phân quyền Role-Based Access Control (RBAC), mapping hoàn toàn với cơ chế Frontend:
+
+1. **SYSTEM_ADMIN:** Có quyền tối cao (MoovPark Admin), giúp quản lý các chuỗi trung tâm.
+2. **CENTER:** Quản lý chuỗi trung tâm tổng (Mô hình chuỗi gồm các trung tâm nhỏ/Partner).
+3. **PARTNER:** Quản trị trung tâm đơn lẻ, bao gồm mọi tác vụ vận hành (CRUD sinh viên, khóa học, MoovPass).
+4. **STAFF ROLES** (Nhân viên được Partner phân quyền theo chuyên môn):
+   - `RECEPTION`: Lễ tân
+   - `ACADEMIC`: Học vụ
+   - `SALES`: Kinh doanh
+   - `GATE_SCANNER`: Quét cổng tự động / Check-in MoovPass
+
+---
+
+### 📝 Appendix: .NET to Java Migration Guidelines
+*(Đây là các nguyên tắc cốt lõi được định ra khi thực hiện quá trình refactor source code dự án)*
+
+- **Domain Layer:** Chuyển đổi Entity EF Core sang JPA/Hibernate `class`, cấu hình chính xác quan hệ (`@OneToMany`, `@ManyToOne`), sử dụng `@Builder` Lombok, không dùng bừa bộn `@Data` để tránh lỗi hashCode.
+- **DTO Layer:** Thiết kế mọi DTO (Request/Response) bằng tính năng cấu trúc `record` của Java 21. 
+- **DB Queries:** Dịch thuần thục các truy vấn phức tạp LINQ sang JPQL hoặc Method Queries trong file Repository.
+- **Dependency Injection:** Sử dụng Spring `@Service`, `@RestController` và Constructor Injection (`@RequiredArgsConstructor`) liên kết mềm giữa các service interface.

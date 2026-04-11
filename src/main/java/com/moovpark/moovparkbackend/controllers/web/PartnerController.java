@@ -200,5 +200,37 @@ public class PartnerController {
             @RequestParam String status) {
         return ResponseEntity.ok(partnerService.updateCenterSystemStatus(id, status));
     }
+
+    // ──────────────────── System Admin: Partners ────────────────────
+
+    @Operation(summary = "System Admin: List all partners (type=PARTNER) system-wide")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/partners")
+    public ResponseEntity<List<PartnerSystemSummary>> getSystemPartners() {
+        return ResponseEntity.ok(partnerService.getSystemPartners());
+    }
+
+    @Operation(summary = "System Admin: Get partner detail by ID")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/partners/{id}")
+    public ResponseEntity<PartnerSystemDetail> getSystemPartnerDetail(@PathVariable Integer id) {
+        return ResponseEntity.ok(partnerService.getSystemPartnerDetail(id));
+    }
+
+    @Operation(summary = "System Admin: Get partners overview stats (KPI cards)")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/partners/overview")
+    public ResponseEntity<PartnerSystemOverview> getSystemPartnerOverview() {
+        return ResponseEntity.ok(partnerService.getSystemPartnerOverview());
+    }
+
+    @Operation(summary = "System Admin: Update partner status")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PatchMapping("/admin/partners/{id}/status")
+    public ResponseEntity<StatusUpdated> updateSystemPartnerStatus(
+            @PathVariable Integer id,
+            @RequestParam String status) {
+        return ResponseEntity.ok(partnerService.updateStatus(id, status));
+    }
 }
 
