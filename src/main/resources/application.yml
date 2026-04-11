@@ -10,13 +10,16 @@ spring:
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: create
     show-sql: true
 
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.SQLServerDialect
-
+#        dialect: org.hibernate.dialect.SQLServerDialect
+        # 2. Ép Hibernate không được hoãn việc tạo bảng
+        hbm2ddl.auto: create
+        # 3. Tắt tính năng tự kiểm tra schema (để tránh lỗi xung đột khi tạo)
+        schema_update.unique_constraint_strategy: DROP_RECREATE_QUIETLY
   mail:
     host: pro207.emailserver.vn
     port: 465
