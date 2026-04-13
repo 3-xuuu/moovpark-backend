@@ -10,6 +10,8 @@ import java.util.List;
 
 public interface StudentService {
 
+    List<StudentResponse.ParentSummary> listParents(Integer partnerId);
+
     List<StudentResponse.StudentSummary> listStudents(Integer partnerId);
 
     StudentResponse.StudentDetail getStudent(Integer studentId, Integer partnerId);

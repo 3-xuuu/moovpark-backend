@@ -3,23 +3,23 @@ spring:
     name: moovpark-backend
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres.railway.internal:5432/railway}
-    username: ${SPRING_DATASOURCE_USERNAME:postgres}
-    password: ${SPRING_DATASOURCE_PASSWORD:vnYyduphlXNlhaEouqUxGnDrsQSQxEEa}
-#    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
-    driver-class-name: org.postgresql.Driver
+    url: ${SPRING_DATASOURCE_URL:jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark;encrypt=true;trustServerCertificate=true;}
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:sapassword}
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+#    driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
-      ddl-auto: create
-    show-sql: true
+      ddl-auto: update
+    show-sql: false
 
     properties:
       hibernate:
-#        dialect: org.hibernate.dialect.SQLServerDialect
+        dialect: org.hibernate.dialect.SQLServerDialect
         # 2. Ép Hibernate không được hoãn việc tạo bảng
-        hbm2ddl.auto: create
+#        hbm2ddl.auto: create
         # 3. Tắt tính năng tự kiểm tra schema (để tránh lỗi xung đột khi tạo)
-        schema_update.unique_constraint_strategy: DROP_RECREATE_QUIETLY
+#        schema_update.unique_constraint_strategy: DROP_RECREATE_QUIETLY
   mail:
     host: pro207.emailserver.vn
     port: 465
@@ -56,7 +56,18 @@ app:
     tmn-code: 3Z2PFAX4
     hash-secret: ${APP_VNPAY_HASH_SECRET:GVYOPPY8VNXS1FGMSA9KAO15ZLOYZ69M}
     base-url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-    payment-return-url: "https://moovpark.com/Payment/PaymentReturnUrl"
+    # Khi chạy dev local, đổi về localhost:3000 để Sandbox VNPay không chặn
+    payment-return-url: "http://localhost:3000/admin/subscription"
+
+  tenant:
+    # Base domain dùng để build subdomain URL: {slug}.{base-domain}
+    base-domain: ${APP_TENANT_BASE_DOMAIN:moovpark.com}
+
+  stripe:
+    secret-key: ${APP_STRIPE_SECRET_KEY:sk_test_51RxmBz95B9s1JoZlrx6dB0Y9RF1JsradUdldA8ymjhgDutipcdrgT5OzUfHOv8Rr0BI2EtSgL00CZ0CbFSnbsScq00FuNGl8Uo}
+    webhook-secret: ${APP_STRIPE_WEBHOOK_SECRET:pk_test_51RxmBz95B9s1JoZltU6aJatgKkq4FJJD0LIFF8NHF6k7sp8za2GECq9zDVizsqUEkuvZs49EgOFCtMIYvV7sBxUh00zfWkOo4h}
+    success-url: "https://admin.moovpark.com/admin/subscription?status=success"
+    cancel-url: "https://admin.moovpark.com/admin/subscription?status=cancelled"
 
   azure-translator:
     key: ${APP_AZURE_TRANSLATOR_KEY:FXl15YJS0yhmqj6ksjjF4875EqS7d9j1yNqEH8rlmOdX3sTE4MPtJQQJ99BCACi5YpzXJ3w3AAAbACOGXfre}

@@ -28,6 +28,13 @@ public class StudentController {
     private final StudentService studentService;
     private final PartnerService partnerService;
 
+    @Operation(summary = "List all parents for current partner")
+    @GetMapping("/parents")
+    public ResponseEntity<List<StudentResponse.ParentSummary>> listParents(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(studentService.listParents(getPartnerId(user)));
+    }
+
     @Operation(summary = "List all students for current partner")
     @GetMapping
     public ResponseEntity<List<StudentResponse.StudentSummary>> listStudents(

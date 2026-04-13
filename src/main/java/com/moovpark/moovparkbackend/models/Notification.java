@@ -28,9 +28,25 @@ public class Notification extends BaseEntity {
 
     private String type;
 
+    /** Optional: target a specific course (null = all courses) */
+    @Column(name = "course_id")
+    private Integer courseId;
+
+    /** Optional: target a specific class within the course (null = all classes) */
+    @Column(name = "class_id")
+    private Integer classId;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "course_id", insertable = false, updatable = false)
+    private Course course;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "class_id", insertable = false, updatable = false)
+    private ClassEntity classEntity;
 }

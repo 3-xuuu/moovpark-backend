@@ -25,7 +25,7 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
             """)
     List<ClassEntity> findByParentIdOrderByClassName(@Param("parentId") Integer parentId);
 
-    @Query("SELECT DISTINCT c FROM ClassEntity c " +
+    @Query("SELECT c FROM ClassEntity c " +
             "LEFT JOIN FETCH c.studentClasses s " +
             "WHERE c.id IN :classIds")
     List<ClassEntity> findByIdInWithStudents(@Param("classIds") List<Integer> classIds);

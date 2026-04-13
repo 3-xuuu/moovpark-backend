@@ -61,7 +61,9 @@ public class KidsmoovRequests {
             @NotBlank(message = "Title is required") String title,
             @NotBlank(message = "Message is required") String message,
             String url,
-            String type    // "teacher" | "parent"
+            String type,       // "teacher" | "parent"
+            Integer courseId,   // optional: target specific course
+            Integer classId    // optional: target specific class
     ) {}
 
     // ── Wallet transfer ──

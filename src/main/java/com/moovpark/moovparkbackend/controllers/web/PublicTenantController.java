@@ -1,0 +1,62 @@
+package com.moovpark.moovparkbackend.controllers.web;
+
+import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.TenantService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Public Tenant Controller — phục vụ subdomain landing pages.
+ *
+ * WHY 2 base path?
+ * -> /api/public/tenants/{slug}: public endpoint, không cần auth (visitor xem trang).
+ * -> /api/partner/tenant-info:    authenticated, Partner xem info subdomain của mình.
+ */
+@RestController
+@RequiredArgsConstructor
+@Tag(name = "Public Tenant", description = "Subdomain landing pages + admin tenant info")
+public class PublicTenantController {
+
+    private final TenantService tenantService;
+    private final PartnerService partnerService;
+
+    // ==========================================
+    // PUBLIC: Visitor truy cập subdomain
+    // ==========================================
+
+    @Operation(summary = "Resolve subdomain slug -> tenant info (public, no auth)")
+    @GetMapping("/api/public/tenants/{slug}")
+    public ResponseEntity<PublicTenantResponse> getTenantBySlug(@PathVariable String slug) {
+        return ResponseEntity.ok(tenantService.getTenantBySlug(slug));
+    }
+
+    // ==========================================
+    // ADMIN: Partner xem/quản lý subdomain của mình
+    // ==========================================
+
+    @Operation(summary = "Get current partner's tenant/subdomain info")
+    @GetMapping("/api/partner/tenant-info")
+    public ResponseEntity<TenantAdminInfo> getAdminInfo(@AuthenticationPrincipal User user) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(tenantService.getAdminInfo(partnerId));
+    }
+
+    /**
+     * WHY endpoint riêng để ensure slug?
+     * -> User muốn kích hoạt subdomain ngay khi upgrade xong, không chờ IPN.
+     *    Hoặc legacy Partner (tạo trước khi có field slug) tự trigger.
+     */
+    @Operation(summary = "Ensure partner has a slug (auto-generate if missing)")
+    @PostMapping("/api/partner/tenant-info/ensure-slug")
+    public ResponseEntity<TenantAdminInfo> ensureSlug(@AuthenticationPrincipal User user) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        tenantService.ensureSlug(partnerId);
+        return ResponseEntity.ok(tenantService.getAdminInfo(partnerId));
+    }
+}

@@ -48,10 +48,13 @@ public class SecurityConfig {
                         "/api/auth/token/revoke", // Logout
                         "/api/partners/register", // Self-registration
                         "/api/partners/create-account", // Admin create account
+                        "/api/subscription/webhook/stripe", // Stripe webhook (verified by signature)
+                        "/api/subscription/confirm/vnpay", // VNPay subscription callback
         };
 
         private static final String[] PUBLIC_GET_ROUTES = {
                         "/api/kidsmoov/partners", // Public partner list (app)
+                        "/api/public/tenants/**", // Public tenant landing pages (by slug)
                         "/v3/api-docs/**", // OpenAPI JSON
                         "/swagger-ui/**", // Swagger UI static
                         "/swagger-ui.html",

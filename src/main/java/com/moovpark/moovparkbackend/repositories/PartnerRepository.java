@@ -20,6 +20,13 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
 
     boolean existsByEmail(String email);
 
+    // ──────────────────── Public Tenant (Subdomain) Queries ────────────────────
+
+    /** Resolve tenant subdomain slug → Partner (public endpoint). */
+    Optional<Partner> findBySlug(String slug);
+
+    boolean existsBySlug(String slug);
+
     Optional<Partner> findByUserId(Integer userId);
 
     /** Siblings = cùng parent, loại trừ chính mình. */

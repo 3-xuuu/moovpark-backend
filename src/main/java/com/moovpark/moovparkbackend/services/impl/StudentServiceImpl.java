@@ -43,6 +43,20 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<StudentResponse.ParentSummary> listParents(Integer partnerId) {
+        return parentRepository.findByPartnerId(partnerId)
+                .stream()
+                .map(p -> new StudentResponse.ParentSummary(
+                        p.getId(),
+                        p.getFullName(),
+                        p.getPhone(),
+                        p.getEmail()
+                ))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<StudentResponse.StudentSummary> listStudents(Integer partnerId) {
         return studentRepository.findWithDetailsByPartnerId(partnerId)
                 .stream()

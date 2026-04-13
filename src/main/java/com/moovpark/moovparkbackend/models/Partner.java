@@ -36,6 +36,17 @@ public class Partner extends BaseEntity {
     @Column(nullable = false)
     private String name;
 
+    /**
+     * Slug dùng cho subdomain routing: [slug].moovpark.com.
+     *
+     * WHY unique + nullable=true?
+     * -> Unique để đảm bảo 1 subdomain = 1 Partner (tránh xung đột).
+     *    Nullable để Partner legacy chưa có slug vẫn hoạt động; auto-provision
+     *    khi upgrade lên gói trả phí thông qua {@code TenantService.ensureSlug()}.
+     */
+    @Column(unique = true, length = 100)
+    private String slug;
+
     private String address;
     private String phone;
     private String email;

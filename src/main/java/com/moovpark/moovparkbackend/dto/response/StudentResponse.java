@@ -7,6 +7,13 @@ import java.util.List;
 /** Response DTOs cho Student module. Entity NEVER leaks ra controller. */
 public class StudentResponse {
 
+    public record ParentSummary(
+            Integer id,
+            String fullName,
+            String phone,
+            String email
+    ) {}
+
     /** Danh sách học sinh — kèm parent info + class info. */
     public record StudentSummary(
             Integer id,

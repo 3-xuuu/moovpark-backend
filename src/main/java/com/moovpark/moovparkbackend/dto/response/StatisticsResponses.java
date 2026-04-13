@@ -10,123 +10,125 @@ import java.util.Map;
  */
 public class StatisticsResponses {
 
-    /**
-     * WHY: .NET aggregates registrations + attendance + leave requests + invoices per student.
-     * Used for the "Student Registration Statistics" view.
-     */
-    public record StudentRegistrationStats(
-            Integer studentId,
-            String studentName,
-            String parentName,
-            String className,
-            long totalRegistrations,
-            long totalPresent,
-            long totalAbsent,
-            long totalLate,
-            long totalLeaveRequests,
-            long totalInvoices
-    ) {}
+        /**
+         * WHY: .NET aggregates registrations + attendance + leave requests + invoices
+         * per student.
+         * Used for the "Student Registration Statistics" view.
+         */
+        public record StudentRegistrationStats(
+                        Integer studentId,
+                        String studentName,
+                        String parentName,
+                        String className,
+                        long totalRegistrations,
+                        long totalPresent,
+                        long totalAbsent,
+                        long totalLate,
+                        long totalLeaveRequests,
+                        long totalInvoices) {
+        }
 
-    /**
-     * WHY: .NET calculates teacher attendance rate = check-ins / scheduled sessions.
-     * Used for the "Teacher Monthly Statistics" view.
-     */
-    public record TeacherMonthlyStats(
-            Integer teacherId,
-            String teacherName,
-            long scheduledSessions,
-            long checkedInSessions,
-            double attendanceRate
-    ) {}
+        /**
+         * WHY: .NET calculates teacher attendance rate = check-ins / scheduled
+         * sessions.
+         * Used for the "Teacher Monthly Statistics" view.
+         */
+        public record TeacherMonthlyStats(
+                        Integer teacherId,
+                        String teacherName,
+                        long scheduledSessions,
+                        long checkedInSessions,
+                        double attendanceRate) {
+        }
 
-    /** Wrapper cho list response. */
-    public record StudentStatsResult(
-            List<StudentRegistrationStats> students,
-            long totalStudents
-    ) {}
+        /** Wrapper cho list response. */
+        public record StudentStatsResult(
+                        List<StudentRegistrationStats> students,
+                        long totalStudents) {
+        }
 
-    public record TeacherStatsResult(
-            List<TeacherMonthlyStats> teachers,
-            long totalTeachers
-    ) {}
+        public record TeacherStatsResult(
+                        List<TeacherMonthlyStats> teachers,
+                        long totalTeachers) {
+        }
 
-    // --- System Admin DTOs ---
+        // --- System Admin DTOs ---
 
-    public record SystemOverviewStats(
-            long totalCenters,
-            long activeCenters,
-            long totalPartners,
-            long totalTeachers,
-            long totalStudents,
-            long totalStaff,
-            long totalKeysGenerated,
-            long systemRevenue
-    ) {}
+        public record SystemOverviewStats(
+                        long totalCenters,
+                        long activeCenters,
+                        long totalPartners,
+                        long totalTeachers,
+                        long totalStudents,
+                        long totalStaff,
+                        long totalKeysGenerated,
+                        long systemRevenue) {
+        }
 
-    // ──── Enhanced Dashboard (v2) ────
+        // ──── Enhanced Dashboard (v2) ────
 
-    /**
-     * WHY: Dashboard v2 trả về structured data cho biểu đồ client-side.
-     * Tất cả metrics đều filtered theo date range (fromDate-toDate).
-     */
-    public record AdminDashboardResponse(
-            SystemOverviewStats summary,
-            java.util.List<DailyKeyStats> dailyTrend,
-            java.util.List<CategoryStats> categoryBreakdown,
-            java.util.List<TopCenterStats> topCenters,
-            long keysInRange,
-            long revenueInRange
-    ) {}
+        /**
+         * WHY: Dashboard v2 trả về structured data cho biểu đồ client-side.
+         * Tất cả metrics đều filtered theo date range (fromDate-toDate).
+         */
+        public record AdminDashboardResponse(
+                        SystemOverviewStats summary,
+                        List<DailyKeyStats> dailyTrend,
+                        List<CategoryStats> categoryBreakdown,
+                        List<TopCenterStats> topCenters,
+                        long keysInRange,
+                        long revenueInRange) {
+        }
 
-    /** WHY: Mỗi điểm trên area chart = 1 ngày, count keys generated ngày đó. */
-    public record DailyKeyStats(
-            String date,
-            long keysGenerated,
-            long revenue
-    ) {}
+        /** WHY: Mỗi điểm trên area chart = 1 ngày, count keys generated ngày đó. */
+        public record DailyKeyStats(
+                        String date,
+                        long keysGenerated,
+                        long revenue) {
+        }
 
-    /** WHY: Donut chart segments — split theo passCategory (Entry/Class). */
-    public record CategoryStats(
-            String category,
-            long count
-    ) {}
+        /** WHY: Donut chart segments — split theo passCategory (Entry/Class). */
+        public record CategoryStats(
+                        String category,
+                        long count) {
+        }
 
-    /** WHY: Horizontal bar chart — top N centers xếp hạng theo keys generated. */
-    public record TopCenterStats(
-            Integer centerId,
-            String centerName,
-            long keysGenerated,
-            long revenue
-    ) {}
+        /** WHY: Horizontal bar chart — top N centers xếp hạng theo keys generated. */
+        public record TopCenterStats(
+                        Integer centerId,
+                        String centerName,
+                        long keysGenerated,
+                        long revenue) {
+        }
 
-    // ──── Center Admin DTOs ────
-    public record CenterDashboardResponse(
-            long totalPartners,
-            long activePartners,
-            long totalTeachers,
-            long totalStudents,
-            long totalRevenue,
-            List<TopPartnerStats> topPartners
-    ) {}
+        // ──── Center Admin DTOs ────
+        public record CenterDashboardResponse(
+                        long totalPartners,
+                        long activePartners,
+                        long totalTeachers,
+                        long totalStudents,
+                        long totalRevenue,
+                        List<TopPartnerStats> topPartners) {
+        }
 
-    public record TopPartnerStats(
-            Integer partnerId,
-            String partnerName,
-            long revenue
-    ) {}
+        public record TopPartnerStats(
+                        Integer partnerId,
+                        String partnerName,
+                        long revenue) {
+        }
 
-    public record CenterRevenueReport(
-            long totalRevenue,
-            long totalKeys,
-            List<DailyKeyStats> dailyTrend,
-            List<PartnerRevenueItem> partnerBreakdown
-    ) {}
+        public record CenterRevenueReport(
+                        long totalRevenue,
+                        long totalKeys,
+                        List<DailyKeyStats> dailyTrend,
+                        List<PartnerRevenueItem> partnerBreakdown) {
+        }
 
-    public record PartnerRevenueItem(
-            Integer partnerId,
-            String partnerName,
-            long keysGenerated,
-            long revenue,
-            double contributionPercentage
-    ) {}
+        public record PartnerRevenueItem(
+                        Integer partnerId,
+                        String partnerName,
+                        long keysGenerated,
+                        long revenue,
+                        double contributionPercentage) {
+        }
 }

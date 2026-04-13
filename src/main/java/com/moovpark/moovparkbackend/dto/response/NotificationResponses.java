@@ -14,6 +14,10 @@ public class NotificationResponses {
             String message,
             String url,
             String type,
+            Integer courseId,
+            String courseName,
+            Integer classId,
+            String className,
             LocalDateTime createdAt
     ) {}
 

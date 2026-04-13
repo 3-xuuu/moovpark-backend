@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -47,11 +48,14 @@ public class NotificationServiceImpl implements NotificationService {
                 .message(request.message())
                 .url(request.url())
                 .type(type)
+                .courseId(request.courseId())
+                .classId(request.classId())
                 .build();
         notificationRepository.save(notif);
 
         // 2. Push via OneSignal
-        pushToOneSignal(request.title(), request.message(), url, type, partnerId);
+        pushToOneSignal(request.title(), request.message(), url, type, partnerId,
+                request.courseId(), request.classId());
 
         return new SendResult(true, url);
     }
@@ -66,7 +70,12 @@ public class NotificationServiceImpl implements NotificationService {
         return notifications.stream()
                 .map(n -> new NotificationSummary(
                         n.getId(), n.getTitle(), n.getMessage(),
-                        n.getUrl(), n.getType(), n.getCreatedAt()))
+                        n.getUrl(), n.getType(),
+                        n.getCourseId(),
+                        n.getCourse() != null ? n.getCourse().getTitle() : null,
+                        n.getClassId(),
+                        n.getClassEntity() != null ? n.getClassEntity().getClassName() : null,
+                        n.getCreatedAt()))
                 .toList();
     }
 
@@ -76,11 +85,13 @@ public class NotificationServiceImpl implements NotificationService {
      * WHY: Tách riêng OneSignal call để send() đọc như story.
      * Nếu push fail, vẫn log error nhưng KHÔNG rollback DB persistence.
      */
-    private void pushToOneSignal(String title, String message, String url, String type, Integer partnerId) {
+    private void pushToOneSignal(String title, String message, String url,
+                                  String type, Integer partnerId,
+                                  Integer courseId, Integer classId) {
         try {
             Map<String, Object> payload = Map.of(
                     "app_id", oneSignalAppId,
-                    "filters", buildFilters(type, partnerId),
+                    "filters", buildFilters(type, partnerId, courseId, classId),
                     "headings", Map.of("en", title),
                     "contents", Map.of("en", message),
                     "android_channel_id", "df7ac559-bbbd-49b8-b089-252d03cb2c27",
@@ -103,11 +114,35 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
-    private List<Map<String, Object>> buildFilters(String role, Integer partnerId) {
-        return List.of(
-                Map.of("field", "tag", "key", "role", "relation", "=", "value", role),
-                Map.of("operator", "AND"),
-                Map.of("field", "tag", "key", "partnerId", "relation", "=", "value", partnerId.toString())
-        );
+    /**
+     * Build OneSignal filter list.
+     * Base filters: role + partnerId (always required).
+     * Optional filters: courseId, classId — narrow down audience.
+     *
+     * WHY courseId/classId as OneSignal tags?
+     * -> Mobile apps set tags on each user device:
+     *    tag "courseId" = enrolled course IDs (comma-separated or per-tag).
+     *    tag "classId" = enrolled class IDs.
+     *    This lets OneSignal target only users in a specific course/class.
+     */
+    private List<Map<String, Object>> buildFilters(String role, Integer partnerId,
+                                                    Integer courseId, Integer classId) {
+        List<Map<String, Object>> filters = new ArrayList<>();
+
+        filters.add(Map.of("field", "tag", "key", "role", "relation", "=", "value", role));
+        filters.add(Map.of("operator", "AND"));
+        filters.add(Map.of("field", "tag", "key", "partnerId", "relation", "=", "value", partnerId.toString()));
+
+        if (courseId != null) {
+            filters.add(Map.of("operator", "AND"));
+            filters.add(Map.of("field", "tag", "key", "courseId", "relation", "=", "value", courseId.toString()));
+        }
+
+        if (classId != null) {
+            filters.add(Map.of("operator", "AND"));
+            filters.add(Map.of("field", "tag", "key", "classId", "relation", "=", "value", classId.toString()));
+        }
+
+        return filters;
     }
 }
