@@ -53,8 +53,8 @@ app:
     static-token: ${APP_JWT_STATIC_TOKEN:40da3460c037cf6f6edf3ad92d89acd6}
 
   vnpay:
-    tmn-code: 3Z2PFAX4
-    hash-secret: ${APP_VNPAY_HASH_SECRET:GVYOPPY8VNXS1FGMSA9KAO15ZLOYZ69M}
+    tmn-code: 9WYECUG1
+    hash-secret: ${APP_VNPAY_HASH_SECRET:KTYABFTTLR8R3G2NYUA2D8SZOAZNLTRC}
     base-url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
     # Khi chạy dev local, đổi về localhost:3000 để Sandbox VNPay không chặn
     payment-return-url: "http://localhost:3000/admin/subscription"
@@ -64,11 +64,14 @@ app:
     base-domain: ${APP_TENANT_BASE_DOMAIN:moovpark.com}
 
   stripe:
-    secret-key: ${APP_STRIPE_SECRET_KEY:sk_test_51RxmBz95B9s1JoZlrx6dB0Y9RF1JsradUdldA8ymjhgDutipcdrgT5OzUfHOv8Rr0BI2EtSgL00CZ0CbFSnbsScq00FuNGl8Uo}
-    webhook-secret: ${APP_STRIPE_WEBHOOK_SECRET:pk_test_51RxmBz95B9s1JoZltU6aJatgKkq4FJJD0LIFF8NHF6k7sp8za2GECq9zDVizsqUEkuvZs49EgOFCtMIYvV7sBxUh00zfWkOo4h}
-    success-url: "https://admin.moovpark.com/admin/subscription?status=success"
-    cancel-url: "https://admin.moovpark.com/admin/subscription?status=cancelled"
-
+#    secret-key: ${APP_STRIPE_SECRET_KEY:sk_test_51RxmBz95B9s1JoZlrx6dB0Y9RF1JsradUdldA8ymjhgDutipcdrgT5OzUfHOv8Rr0BI2EtSgL00CZ0CbFSnbsScq00FuNGl8Uo}
+#    webhook-secret: ${APP_STRIPE_WEBHOOK_SECRET:pk_test_51RxmBz95B9s1JoZltU6aJatgKkq4FJJD0LIFF8NHF6k7sp8za2GECq9zDVizsqUEkuvZs49EgOFCtMIYvV7sBxUh00zfWkOo4h}
+    secret-key: ${APP_STRIPE_SECRET_KEY:sk_test_51TLgicJZO4030DXze6zMEmzWjeRNx10r8piePJCuihDTOWlTFG6ftYNnC9FSpieSNAVfpExmv55ctFXmZmZUZe2c00KTN5pDwS}
+    webhook-secret: ${APP_STRIPE_WEBHOOK_SECRET:pk_test_51TLgicJZO4030DXzRRE6KQM1opEq63wVnViZBqHVvxF4atsC6kiI1JllXYON7bLElbGvh7CuRdtkl3tRyVGzoljH00fJOPWiuw}
+#    success-url: "https://admin.moovpark.com/admin/subscription?status=success"
+#    cancel-url: "https://admin.moovpark.com/admin/subscription?status=cancelled"
+    success-url: "http://localhost:3000/admin/subscription?status=success"
+    cancel-url: "http://localhost:3000/admin/subscription?status=cancelled"
   azure-translator:
     key: ${APP_AZURE_TRANSLATOR_KEY:FXl15YJS0yhmqj6ksjjF4875EqS7d9j1yNqEH8rlmOdX3sTE4MPtJQQJ99BCACi5YpzXJ3w3AAAbACOGXfre}
     endpoint: https://api.cognitive.microsofttranslator.com

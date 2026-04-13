@@ -35,6 +35,22 @@ public class StatisticsController {
         return ResponseEntity.ok(statisticsService.getTeacherMonthlyStats(partnerId, fromDate, toDate));
     }
 
+    // ──────────────────── Partner Admin Endpoints ────────────────────
+
+    @Operation(summary = "Partner Admin: Get dashboard KPI metrics")
+    @PreAuthorize("hasRole('PARTNER')")
+    @GetMapping("/partner/dashboard-kpi")
+    public ResponseEntity<PartnerDashboardData> getPartnerDashboardKpi(@RequestParam Integer partnerId) {
+        return ResponseEntity.ok(statisticsService.getPartnerDashboardKpi(partnerId));
+    }
+
+    @Operation(summary = "Partner Admin: Get student distribution statistics")
+    @PreAuthorize("hasRole('PARTNER')")
+    @GetMapping("/partner/student-distribution")
+    public ResponseEntity<StudentDistributionStats> getStudentDistribution(@RequestParam Integer partnerId) {
+        return ResponseEntity.ok(statisticsService.getStudentDistribution(partnerId));
+    }
+
     // ──────────────────── System Admin Endpoints ────────────────────
 
     @Operation(summary = "System Admin: Get system-wide overview statistics")
@@ -63,7 +79,7 @@ public class StatisticsController {
     // ──────────────────── Center Admin Endpoints ────────────────────
 
     @Operation(summary = "Center Admin: Enhanced dashboard for Center")
-    @PreAuthorize("hasRole('CENTER')")
+    @PreAuthorize("hasAnyRole('CENTER', 'PARTNER')")
     @GetMapping("/center/dashboard")
     public ResponseEntity<CenterDashboardResponse> getCenterDashboard(
             @RequestParam Integer centerId,
@@ -79,7 +95,7 @@ public class StatisticsController {
     }
 
     @Operation(summary = "Center Admin: Get revenue statistics per center")
-    @PreAuthorize("hasRole('CENTER')")
+    @PreAuthorize("hasAnyRole('CENTER', 'PARTNER')")
     @GetMapping("/center/revenue")
     public ResponseEntity<CenterRevenueReport> getCenterRevenue(
             @RequestParam Integer centerId,

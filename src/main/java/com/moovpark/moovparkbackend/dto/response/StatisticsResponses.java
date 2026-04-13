@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -9,6 +10,25 @@ import java.util.Map;
  * StudentRegistrationStats and TeacherMonthlyStatistics.
  */
 public class StatisticsResponses {
+
+        public record PartnerDashboardData(
+                        Integer partnerId,
+                        long totalKeysGenerated,
+                        long totalScanLogsThisMonth,
+                        double activeMoovPassRate,
+                        long pendingRegistrations,
+                        long activeStudents,
+                        long activeTeachers) {
+        }
+
+        public record StudentDistributionStats(
+                        long totalStudents,
+                        long studyingStudents,
+                        long reservedStudents,
+                        long leavedStudents,
+                        long graduatedStudents,
+                        long totalLeaveRequests) {
+        }
 
         /**
          * WHY: .NET aggregates registrations + attendance + leave requests + invoices
@@ -62,7 +82,7 @@ public class StatisticsResponses {
                         long totalStudents,
                         long totalStaff,
                         long totalKeysGenerated,
-                        long systemRevenue) {
+                        BigDecimal systemRevenue) {
         }
 
         // ──── Enhanced Dashboard (v2) ────
@@ -77,14 +97,14 @@ public class StatisticsResponses {
                         List<CategoryStats> categoryBreakdown,
                         List<TopCenterStats> topCenters,
                         long keysInRange,
-                        long revenueInRange) {
+                        BigDecimal revenueInRange) {
         }
 
         /** WHY: Mỗi điểm trên area chart = 1 ngày, count keys generated ngày đó. */
         public record DailyKeyStats(
                         String date,
                         long keysGenerated,
-                        long revenue) {
+                        BigDecimal revenue) {
         }
 
         /** WHY: Donut chart segments — split theo passCategory (Entry/Class). */
@@ -98,7 +118,7 @@ public class StatisticsResponses {
                         Integer centerId,
                         String centerName,
                         long keysGenerated,
-                        long revenue) {
+                        BigDecimal revenue) {
         }
 
         // ──── Center Admin DTOs ────
@@ -107,18 +127,18 @@ public class StatisticsResponses {
                         long activePartners,
                         long totalTeachers,
                         long totalStudents,
-                        long totalRevenue,
+                        BigDecimal totalRevenue,
                         List<TopPartnerStats> topPartners) {
         }
 
         public record TopPartnerStats(
                         Integer partnerId,
                         String partnerName,
-                        long revenue) {
+                        BigDecimal revenue) {
         }
 
         public record CenterRevenueReport(
-                        long totalRevenue,
+                        BigDecimal totalRevenue,
                         long totalKeys,
                         List<DailyKeyStats> dailyTrend,
                         List<PartnerRevenueItem> partnerBreakdown) {
@@ -128,7 +148,7 @@ public class StatisticsResponses {
                         Integer partnerId,
                         String partnerName,
                         long keysGenerated,
-                        long revenue,
+                        BigDecimal revenue,
                         double contributionPercentage) {
         }
 }

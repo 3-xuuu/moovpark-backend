@@ -8,25 +8,30 @@ import java.time.LocalDate;
 
 public interface StatisticsService {
 
-    StudentStatsResult getStudentRegistrationStats(Integer partnerId);
+        StudentStatsResult getStudentRegistrationStats(Integer partnerId);
 
-    TeacherStatsResult getTeacherMonthlyStats(Integer partnerId, LocalDate fromDate, LocalDate toDate);
+        TeacherStatsResult getTeacherMonthlyStats(Integer partnerId, LocalDate fromDate, LocalDate toDate);
 
-    // ──── System Admin ────
-    StatisticsResponses.SystemOverviewStats getSystemOverviewStats();
+        // ──── Partner Admin ────
+        StatisticsResponses.PartnerDashboardData getPartnerDashboardKpi(Integer partnerId);
 
-    /**
-     * WHY: Dashboard v2 — trả DTO nặng hơn bao gồm chart data (daily trend,
-     * category, top centers).
-     * Tất cả filter theo date range để client có thể drill-down.
-     */
-    StatisticsResponses.AdminDashboardResponse getAdminDashboard(
-            LocalDate fromDate, LocalDate toDate);
+        StatisticsResponses.StudentDistributionStats getStudentDistribution(Integer partnerId);
 
-    // ──── Center Admin ────
-    StatisticsResponses.CenterDashboardResponse getCenterDashboard(
-            Integer centerId, LocalDate fromDate, LocalDate toDate);
+        // ──── System Admin ────
+        StatisticsResponses.SystemOverviewStats getSystemOverviewStats();
 
-    StatisticsResponses.CenterRevenueReport getCenterRevenueReport(
-            Integer centerId, LocalDate fromDate, LocalDate toDate);
+        /**
+         * WHY: Dashboard v2 — trả DTO nặng hơn bao gồm chart data (daily trend,
+         * category, top centers).
+         * Tất cả filter theo date range để client có thể drill-down.
+         */
+        StatisticsResponses.AdminDashboardResponse getAdminDashboard(
+                        LocalDate fromDate, LocalDate toDate);
+
+        // ──── Center Admin ────
+        StatisticsResponses.CenterDashboardResponse getCenterDashboard(
+                        Integer centerId, LocalDate fromDate, LocalDate toDate);
+
+        StatisticsResponses.CenterRevenueReport getCenterRevenueReport(
+                        Integer centerId, LocalDate fromDate, LocalDate toDate);
 }
