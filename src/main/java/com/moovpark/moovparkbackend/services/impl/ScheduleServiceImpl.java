@@ -64,7 +64,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     @Transactional
-    public List<ClassSchedule> createWeeklySchedule(KidsmoovRequests.CreateWeeklyScheduleRequest request) {
+    public List<KidsmoovResponses.ScheduleDto> createWeeklySchedule(KidsmoovRequests.CreateWeeklyScheduleRequest request) {
         LocalDate from = request.fromDate();
         LocalDate to = request.toDate();
         List<ClassSchedule> batch = new ArrayList<>();
@@ -76,10 +76,12 @@ public class ScheduleServiceImpl implements ScheduleService {
                 if (date.getDayOfWeek() != itemDay) continue;
 
                 LocalDate currentDate = date;
+//                log.info("Checking conflict for teacher {} and class {} on {} at {} - {}",
+//                        request.teacherId(), item.classId(), currentDate, item.startTime(), item.endTime());
 
                 if (hasConflict(request.teacherId(), item.classId(),
                         currentDate, item.startTime(), item.endTime())) {
-                    throw new IllegalStateException("Conflict on %s from %s to %s"
+                    throw new IllegalStateException("Schedule conflict detected on %s at %s - %s. It seems the teacher or class is already busy at this time."
                             .formatted(currentDate, item.startTime(), item.endTime()));
                 }
 
@@ -92,7 +94,8 @@ public class ScheduleServiceImpl implements ScheduleService {
                 );
 
                 if (internalConflict) {
-                    throw new IllegalStateException("Batch duplicate conflict on %s".formatted(currentDate));
+                    throw new IllegalStateException("Batch duplicate conflict on %s at %s. You've added overlapping slots in the same form."
+                            .formatted(currentDate, item.startTime()));
                 }
 
                 ClassSchedule schedule = ClassSchedule.builder()
@@ -109,7 +112,8 @@ public class ScheduleServiceImpl implements ScheduleService {
             }
         }
 
-        return scheduleRepository.saveAll(batch);
+        List<ClassSchedule> saved = scheduleRepository.saveAll(batch);
+        return saved.stream().map(this::mapToDto).collect(Collectors.toList());
     }
 
     @Override
@@ -118,8 +122,9 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
     @Override
-    public List<ClassSchedule> getSchedulesByPartner(Integer partnerId, LocalDate from, LocalDate to) {
-        return scheduleRepository.findByPartnerIdAndDateBetween(partnerId, from, to);
+    public List<KidsmoovResponses.ScheduleDto> getSchedulesByPartner(Integer partnerId, LocalDate from, LocalDate to) {
+        List<ClassSchedule> schedules = scheduleRepository.findByPartnerIdAndDateBetween(partnerId, from, to);
+        return schedules.stream().map(this::mapToDto).collect(Collectors.toList());
     }
 
     @Override
@@ -139,16 +144,21 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<ClassSchedule> schedules = scheduleRepository.findByTeacherAndPartnerAndDateRange(
                 teacherId, partnerId, dates[0], dates[1]);
 
-        return schedules.stream().map(cs -> new KidsmoovResponses.ScheduleDto(
+        return schedules.stream().map(this::mapToDto).collect(Collectors.toList());
+    }
+
+    private KidsmoovResponses.ScheduleDto mapToDto(ClassSchedule cs) {
+        return new KidsmoovResponses.ScheduleDto(
                 cs.getId(), cs.getClassId(),
-                cs.getClassEntity() != null ? cs.getClassEntity().getClassName() : "",
+                cs.getClassEntity() != null ? cs.getClassEntity().getClassName() : "N/A",
                 cs.getTeacherId(),
-                cs.getTeacher() != null ? cs.getTeacher().getFullName() : "",
-                cs.getPartnerId(), cs.getDate(), cs.getStartTime(), cs.getEndTime(), cs.getStatus().name(),
-                cs.getScheduleLessons().stream()
+                cs.getTeacher() != null ? cs.getTeacher().getFullName() : "N/A",
+                cs.getPartnerId(), cs.getDate(), cs.getStartTime(), cs.getEndTime(),
+                cs.getStatus() != null ? cs.getStatus().name() : null,
+                cs.getScheduleLessons() != null ? cs.getScheduleLessons().stream()
                         .map(l -> new KidsmoovResponses.ScheduleLessonDto(l.getLessonId(), cs.getId()))
-                        .collect(Collectors.toList())
-        )).collect(Collectors.toList());
+                        .collect(Collectors.toList()) : List.of()
+        );
     }
 
     @Override

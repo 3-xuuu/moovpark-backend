@@ -5,6 +5,9 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import java.sql.Types;
+
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
@@ -14,9 +17,7 @@ import java.util.List;
  * ClassSchedule — Lịch học cụ thể cho 1 buổi.
  */
 @Entity
-@Table(name = "class_schedules",
-        indexes = @Index(name = "IX_Schedule_Teacher_Date_Time",
-                columnList = "teacher_id, date, start_time, end_time"))
+@Table(name = "class_schedules", indexes = @Index(name = "IX_Schedule_Teacher_Date_Time", columnList = "teacher_id, date, start_time, end_time"))
 @Getter
 @Setter
 @SuperBuilder
@@ -35,10 +36,12 @@ public class ClassSchedule extends BaseEntity {
 
     private LocalDate date;
 
-    @Column(name = "start_time")
+    @Column(name = "start_time", columnDefinition = "time")
+    @JdbcTypeCode(Types.TIME)
     private LocalTime startTime;
 
-    @Column(name = "end_time")
+    @Column(name = "end_time", columnDefinition = "time")
+    @JdbcTypeCode(Types.TIME)
     private LocalTime endTime;
 
     /** Scheduled / Completed / Cancelled */

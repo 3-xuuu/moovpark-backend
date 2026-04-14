@@ -6,7 +6,9 @@ import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
+import com.moovpark.moovparkbackend.services.SubscriptionService;
 import com.moovpark.moovparkbackend.services.VnPayService;
+import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,6 +34,7 @@ public class VnPayController {
     private final PartnerService partnerService;
     private final EmailService emailService;
     private final PasswordGeneratorService passwordGenerator;
+    private final SubscriptionService subscriptionService;
 
     @Operation(summary = "Generate VNPAY Payment URL")
     @PostMapping("/payment-url")
@@ -66,10 +69,28 @@ public class VnPayController {
             }
         }
 
+        String orderId = vnpParams.get("vnp_TxnRef");
+
+        // WHY route early based on orderId prefix?
+        // -> VNPay chỉ cho cấu hình 1 IPN URL. Dùng chung endpoint này cho 2 flows:
+        //    - "SUB-*" → subscription upgrade (delegate SubscriptionService, giữ logic verify + upgrade plan)
+        //    - Khác → flow đăng ký partner mới (legacy, giữ nguyên code dưới)
+        //    Tách early tránh ghi đè logic (bug cũ: SUB-* rơi vào createPartnerAccount).
+        if (orderId != null && orderId.startsWith("SUB-")) {
+            log.info("IPN - Subscription order detected, delegating: orderId={}", orderId);
+            CallbackResult result = subscriptionService.handleVnPayCallback(vnpParams);
+            String rspCode = switch (result.status()) {
+                case "UPGRADED", "ALREADY_PROCESSED" -> "00";
+                case "INVALID" -> "97";
+                case "CANCELLED" -> "02";
+                default -> "99";
+            };
+            return buildIpnResponse(rspCode, result.message());
+        }
+
         String vnpSecureHash = request.getParameter("vnp_SecureHash");
         boolean checkSignature = vnPayService.validateSignature(vnpParams, vnpSecureHash);
 
-        String orderId = vnpParams.get("vnp_TxnRef");
         if (!checkSignature) {
             log.warn("IPN result - Invalid signature, OrderId: {}", orderId);
             return buildIpnResponse("97", "Invalid signature");

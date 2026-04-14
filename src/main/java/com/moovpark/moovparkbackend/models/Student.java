@@ -27,7 +27,7 @@ public class Student extends BaseEntity {
     @Column(name = "partner_id")
     private Integer partnerId;
 
-    @Column(name = "full_name")
+    @Column(name = "full_name", columnDefinition = "NVARCHAR(255)")
     private String fullName;
 
     @Enumerated(EnumType.ORDINAL)

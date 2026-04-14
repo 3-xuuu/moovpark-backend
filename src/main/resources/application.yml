@@ -3,7 +3,7 @@ spring:
     name: moovpark-backend
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark;encrypt=true;trustServerCertificate=true;}
+    url: ${SPRING_DATASOURCE_URL:jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark;encrypt=true;trustServerCertificate=true;sendStringParametersAsUnicode=true;}
     username: ${SPRING_DATASOURCE_USERNAME:sa}
     password: ${SPRING_DATASOURCE_PASSWORD:sapassword}
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
@@ -16,10 +16,6 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.SQLServerDialect
-        # 2. Ép Hibernate không được hoãn việc tạo bảng
-#        hbm2ddl.auto: create
-        # 3. Tắt tính năng tự kiểm tra schema (để tránh lỗi xung đột khi tạo)
-#        schema_update.unique_constraint_strategy: DROP_RECREATE_QUIETLY
   mail:
     host: pro207.emailserver.vn
     port: 465

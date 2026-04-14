@@ -15,54 +15,61 @@ import java.util.List;
 @Repository
 public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, Integer> {
 
-    @Query("""
-            SELECT COUNT(s) > 0 FROM ClassSchedule s
-            WHERE s.date = :date
-              AND s.status = :status
-              AND :startTime < s.endTime
-              AND :endTime > s.startTime
-              AND (s.teacherId = :teacherId OR s.classId = :classId)
-            """)
-    boolean existsConflict(
+    @Query(value = """
+            SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END
+            FROM class_schedules
+            WHERE date = :date
+              AND status = :status
+              AND CAST(:startTime AS time) < end_time
+              AND CAST(:endTime AS time) > start_time
+              AND (teacher_id = :teacherId OR class_id = :classId)
+            """, nativeQuery = true)
+    int existsConflictCount(
             @Param("teacherId") Integer teacherId,
             @Param("classId") Integer classId,
             @Param("date") LocalDate date,
             @Param("startTime") LocalTime startTime,
             @Param("endTime") LocalTime endTime,
-            @Param("status") ScheduleStatus status
+            @Param("status") String status
     );
 
-    List<ClassSchedule> findByPartnerIdOrderByDateAsc(Integer partnerId);
+    default boolean existsConflict(Integer teacherId, Integer classId, LocalDate date, 
+                                  LocalTime startTime, LocalTime endTime, ScheduleStatus status) {
+        return existsConflictCount(teacherId, classId, date, startTime, endTime, status.name()) > 0;
+    }
 
-    List<ClassSchedule> findByTeacherIdAndDate(Integer teacherId, LocalDate date);
+        List<ClassSchedule> findByPartnerIdOrderByDateAsc(Integer partnerId);
 
-    List<ClassSchedule> findByClassId(Integer classId);
+        List<ClassSchedule> findByTeacherIdAndDate(Integer teacherId, LocalDate date);
 
-    List<ClassSchedule> findByTeacherIdAndDateBetween(Integer teacherId, LocalDate fromDate, LocalDate toDate);
+        List<ClassSchedule> findByClassId(Integer classId);
 
-    @Query("""
-            SELECT s FROM ClassSchedule s
-            WHERE s.partnerId = :partnerId
-              AND s.date BETWEEN :fromDate AND :toDate
-            ORDER BY s.date ASC, s.startTime ASC
-            """)
-    List<ClassSchedule> findByPartnerIdAndDateBetween(
-            @Param("partnerId") Integer partnerId,
-            @Param("fromDate") LocalDate fromDate,
-            @Param("toDate") LocalDate toDate
-    );
+        List<ClassSchedule> findByTeacherIdAndDateBetween(Integer teacherId, LocalDate fromDate, LocalDate toDate);
 
-    @EntityGraph(attributePaths = {"lessons"})
-    List<ClassSchedule> findWithLessonsByClassId(Integer classId);
+        @Query("""
+                        SELECT s FROM ClassSchedule s
+                        LEFT JOIN FETCH s.classEntity
+                        LEFT JOIN FETCH s.teacher
+                        WHERE s.partnerId = :partnerId
+                          AND s.date BETWEEN :fromDate AND :toDate
+                        ORDER BY s.date ASC, s.startTime ASC
+                        """)
+        List<ClassSchedule> findByPartnerIdAndDateBetween(
+                        @Param("partnerId") Integer partnerId,
+                        @Param("fromDate") LocalDate fromDate,
+                        @Param("toDate") LocalDate toDate);
 
-    @Query("SELECT cs FROM ClassSchedule cs " +
-            "JOIN FETCH cs.classEntity " +
-            "JOIN FETCH cs.teacher " +
-            "LEFT JOIN FETCH cs.scheduleLessons " +
-            "WHERE cs.teacherId = :teacherId AND cs.partnerId = :partnerId " +
-            "AND cs.date >= :startOfWeek AND cs.date <= :endOfWeek")
-    List<ClassSchedule> findByTeacherAndPartnerAndDateRange(
-            @Param("teacherId") Integer teacherId, @Param("partnerId") Integer partnerId,
-            @Param("startOfWeek") LocalDate startOfWeek, @Param("endOfWeek") LocalDate endOfWeek);
+        @EntityGraph(attributePaths = { "lessons" })
+        List<ClassSchedule> findWithLessonsByClassId(Integer classId);
+
+        @Query("SELECT cs FROM ClassSchedule cs " +
+                        "JOIN FETCH cs.classEntity " +
+                        "JOIN FETCH cs.teacher " +
+                        "LEFT JOIN FETCH cs.scheduleLessons " +
+                        "WHERE cs.teacherId = :teacherId AND cs.partnerId = :partnerId " +
+                        "AND cs.date >= :startOfWeek AND cs.date <= :endOfWeek")
+        List<ClassSchedule> findByTeacherAndPartnerAndDateRange(
+                        @Param("teacherId") Integer teacherId, @Param("partnerId") Integer partnerId,
+                        @Param("startOfWeek") LocalDate startOfWeek, @Param("endOfWeek") LocalDate endOfWeek);
 
 }

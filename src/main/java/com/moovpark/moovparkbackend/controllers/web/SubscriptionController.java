@@ -19,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -28,7 +29,6 @@ import java.util.Map;
  * -> VnPayController hiện tại xử lý flow "đăng ký partner mới".
  *    Subscription upgrade là domain riêng: partner đã tồn tại,
  *    có thêm Stripe (quốc tế) bên cạnh VNPay (Việt Nam).
- *    Tách controller giúp routing rõ ràng và dễ bảo trì.
  */
 @RestController
 @RequestMapping("/api/subscription")
@@ -44,7 +44,7 @@ public class SubscriptionController {
     private String stripeWebhookSecret;
 
     // ===================================================
-    // PUBLIC: Pricing & Current Plan
+    // Pricing & Checkout
     // ===================================================
 
     @Operation(summary = "Get subscription overview: current plan + all available plans with pricing")
@@ -52,10 +52,6 @@ public class SubscriptionController {
     public ResponseEntity<SubscriptionOverview> getPlans(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(subscriptionService.getOverview(getPartnerId(user)));
     }
-
-    // ===================================================
-    // VNPAY CHECKOUT (Việt Nam)
-    // ===================================================
 
     @Operation(summary = "Create VNPay checkout URL for plan upgrade (Vietnam)")
     @PostMapping("/checkout/vnpay")
@@ -67,10 +63,6 @@ public class SubscriptionController {
                 subscriptionService.createVnPayCheckout(request.planName(), getPartnerId(user), httpRequest));
     }
 
-    // ===================================================
-    // STRIPE CHECKOUT (International)
-    // ===================================================
-
     @Operation(summary = "Create Stripe Checkout Session for plan upgrade (International)")
     @PostMapping("/checkout/stripe")
     public ResponseEntity<CheckoutResult> checkoutStripe(
@@ -81,15 +73,83 @@ public class SubscriptionController {
     }
 
     // ===================================================
-    // STRIPE WEBHOOK
+    // VNPay Callbacks — 3 endpoints cho 3 scenarios
     // ===================================================
 
     /**
-     * WHY endpoint riêng cho Stripe webhook?
-     * -> Stripe gửi event qua POST body (raw JSON) + Stripe-Signature header.
-     *    Cần verify signature trước khi xử lý — khác hoàn toàn VNPay (query params).
+     * Callback được frontend gọi SAU KHI user được VNPay redirect về.
+     *
+     * WHY POST thay vì GET?
+     * -> Frontend gom tất cả vnp_* params từ URL redirect, POST lên để
+     *    backend verify đầy đủ (signature, amount, status...). POST phù hợp vì
+     *    đây là "action trigger", không phải "query resource".
+     *
+     * WHY public (no auth)?
+     * -> User có thể logout/session expired khi trở về từ gateway. Backend
+     *    verify bằng signature từ VNPay đã đủ để chứng minh payment hợp lệ.
+     *    Không cần JWT.
      */
-    @Operation(summary = "Stripe webhook endpoint (called by Stripe)")
+    @Operation(summary = "Confirm VNPay payment after redirect (called by frontend)")
+    @PostMapping("/callback/vnpay")
+    public ResponseEntity<CallbackResult> callbackVnPay(@RequestBody Map<String, String> params) {
+        return ResponseEntity.ok(subscriptionService.handleVnPayCallback(params));
+    }
+
+    /**
+     * VNPay IPN endpoint cho subscription orders.
+     *
+     * WHY endpoint riêng với /api/vnpay/ipn?
+     * -> /api/vnpay/ipn (VnPayController) xử lý flow đăng ký mới (legacy).
+     *    Endpoint này dành riêng subscription. Nếu muốn VNPay cấu hình chỉ 1 IPN URL,
+     *    VnPayController sẽ tự route based on orderId prefix (xem VnPayController fix).
+     */
+    @Operation(summary = "VNPay IPN endpoint for subscription (server-to-server)")
+    @GetMapping("/ipn/vnpay")
+    public ResponseEntity<Map<String, String>> ipnVnPay(HttpServletRequest request) {
+        Map<String, String> params = new HashMap<>();
+        for (String paramName : request.getParameterMap().keySet()) {
+            String paramValue = request.getParameter(paramName);
+            if (paramValue != null && !paramValue.isEmpty()) {
+                params.put(paramName, paramValue);
+            }
+        }
+        CallbackResult result = subscriptionService.handleVnPayCallback(params);
+
+        // VNPay IPN response format: RspCode + Message
+        String rspCode = switch (result.status()) {
+            case "UPGRADED", "ALREADY_PROCESSED" -> "00";
+            case "INVALID" -> "97"; // invalid signature/data
+            case "CANCELLED" -> "02"; // already confirmed (cancelled)
+            default -> "99"; // unknown error
+        };
+        return ResponseEntity.ok(Map.of("RspCode", rspCode, "Message", result.message()));
+    }
+
+    // ===================================================
+    // Stripe Callbacks
+    // ===================================================
+
+    /**
+     * Fallback callback cho dev/local khi Stripe webhook không reach được.
+     *
+     * WHY cần fallback ngoài webhook?
+     * -> Stripe webhook không gửi đến localhost được. Dev bị stuck ở PENDING.
+     *    Frontend gọi endpoint này với session_id (từ URL redirect) → backend
+     *    retrieve session từ Stripe API và verify status.
+     */
+    @Operation(summary = "Confirm Stripe payment after redirect (fallback for webhook)")
+    @PostMapping("/callback/stripe")
+    public ResponseEntity<CallbackResult> callbackStripe(@RequestParam String sessionId) {
+        return ResponseEntity.ok(subscriptionService.handleStripeCallback(sessionId));
+    }
+
+    /**
+     * Stripe webhook endpoint — production flow.
+     *
+     * WHY separate từ /callback/stripe?
+     * -> Webhook verify bằng signature header từ Stripe, khác với callback thông thường.
+     */
+    @Operation(summary = "Stripe webhook endpoint (called by Stripe servers)")
     @PostMapping("/webhook/stripe")
     public ResponseEntity<?> stripeWebhook(
             @RequestBody String payload,
@@ -101,8 +161,9 @@ public class SubscriptionController {
                 Session session = (Session) event.getDataObjectDeserializer()
                         .getObject().orElse(null);
                 if (session != null) {
-                    subscriptionService.handleStripeSuccess(session.getId());
-                    log.info("Stripe webhook processed: sessionId={}", session.getId());
+                    CallbackResult result = subscriptionService.handleStripeCallback(session.getId());
+                    log.info("Stripe webhook processed: sessionId={}, status={}",
+                            session.getId(), result.status());
                 }
             }
 
@@ -111,23 +172,6 @@ public class SubscriptionController {
             log.error("Stripe webhook verification failed", ex);
             return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
         }
-    }
-
-    // ===================================================
-    // VNPAY SUCCESS CALLBACK (reuse from existing IPN flow)
-    // ===================================================
-
-    /**
-     * WHY thêm endpoint confirm riêng cho subscription?
-     * -> VnPayController.ipn() hiện tại tạo account mới.
-     *    Subscription upgrade chỉ cần đổi plan, không tạo account.
-     *    Client gọi endpoint này sau khi VNPay redirect về.
-     */
-    @Operation(summary = "Confirm VNPay subscription payment (called after VNPay redirect)")
-    @PostMapping("/confirm/vnpay")
-    public ResponseEntity<?> confirmVnPay(@RequestParam String orderId) {
-        subscriptionService.handleVnPaySuccess(orderId);
-        return ResponseEntity.ok(Map.of("success", true));
     }
 
     // ===================================================

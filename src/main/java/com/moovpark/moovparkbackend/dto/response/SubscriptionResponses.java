@@ -47,4 +47,36 @@ public class SubscriptionResponses {
             String orderId,
             String provider   // "vnpay" | "stripe"
     ) {}
+
+    /**
+     * Kết quả xử lý callback từ payment gateway.
+     *
+     * WHY dùng status enum-like string thay vì throw exception?
+     * -> Callback endpoint cần trả về 200 OK cho gateway (để gateway không retry vô hạn).
+     *    Status string giúp frontend biết chính xác case gì: success / cancelled /
+     *    failed / already_processed / invalid — và hiển thị UI phù hợp.
+     */
+    public record CallbackResult(
+            boolean success,
+            String status,       // "UPGRADED" | "ALREADY_PROCESSED" | "CANCELLED" | "FAILED" | "INVALID"
+            String message,
+            String orderId,
+            String planName      // null nếu không thành công
+    ) {
+        public static CallbackResult upgraded(String orderId, String planName) {
+            return new CallbackResult(true, "UPGRADED", "Plan upgraded successfully", orderId, planName);
+        }
+        public static CallbackResult alreadyProcessed(String orderId, String planName) {
+            return new CallbackResult(true, "ALREADY_PROCESSED", "Invoice already processed", orderId, planName);
+        }
+        public static CallbackResult cancelled(String orderId) {
+            return new CallbackResult(false, "CANCELLED", "Payment cancelled by user", orderId, null);
+        }
+        public static CallbackResult failed(String orderId, String reason) {
+            return new CallbackResult(false, "FAILED", reason, orderId, null);
+        }
+        public static CallbackResult invalid(String reason) {
+            return new CallbackResult(false, "INVALID", reason, null, null);
+        }
+    }
 }

@@ -27,6 +27,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -278,48 +279,176 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     // ===================================================
 
     /**
-     * WHY tách handleSuccess thay vì gộp vào IPN controller?
-     * -> Cho phép reuse logic upgrade plan cho cả VNPay lẫn Stripe.
-     *    Controller chỉ validate signature rồi delegate xuống đây.
+     * VNPay callback — full validation pipeline.
+     *
+     * WHY tách thành nhiều step rõ ràng (early return pattern)?
+     * -> Mỗi failure case trả về status code cụ thể → frontend/log debug dễ.
+     *    Fail fast: signature sai → return ngay, không load invoice vô ích.
      */
     @Override
     @Transactional
-    public void handleVnPaySuccess(String orderId) {
-        upgradePartnerPlan(orderId);
+    public CallbackResult handleVnPayCallback(Map<String, String> params) {
+        // Step 1: Extract + check required params
+        String orderId = params.get("vnp_TxnRef");
+        String secureHash = params.get("vnp_SecureHash");
+        String responseCode = params.get("vnp_ResponseCode");
+        String transactionStatus = params.get("vnp_TransactionStatus");
+        String transactionNo = params.get("vnp_TransactionNo");
+        String amountStr = params.get("vnp_Amount");
+
+        if (orderId == null || secureHash == null || responseCode == null) {
+            log.warn("VNPay callback missing required params: {}", params.keySet());
+            return CallbackResult.invalid("Missing required VNPay parameters");
+        }
+
+        // Step 2: Verify signature — CRITICAL cho security
+        if (!vnPayService.validateSignature(params, secureHash)) {
+            log.warn("VNPay callback INVALID SIGNATURE: orderId={}", orderId);
+            return CallbackResult.invalid("Invalid VNPay signature");
+        }
+
+        // Step 3: Chỉ xử lý subscription orders (prefix SUB-)
+        if (!orderId.startsWith("SUB-")) {
+            return CallbackResult.invalid("Not a subscription order: " + orderId);
+        }
+
+        // Step 4: Load invoice
+        InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId).orElse(null);
+        if (invoice == null) {
+            log.warn("VNPay callback - Invoice not found: {}", orderId);
+            return CallbackResult.invalid("Invoice not found: " + orderId);
+        }
+
+        // Step 5: Idempotency — đã processed trước đó?
+        String currentStatus = invoice.getPaymentStatus();
+        if ("PAID".equalsIgnoreCase(currentStatus)) {
+            return CallbackResult.alreadyProcessed(orderId, invoice.getPlanName());
+        }
+        if ("CANCELLED".equalsIgnoreCase(currentStatus) || "FAILED".equalsIgnoreCase(currentStatus)) {
+            // Đã terminal state — không cho re-process, tránh double-charge confusion
+            return CallbackResult.failed(orderId, "Invoice already marked as " + currentStatus);
+        }
+
+        // Step 6: Validate amount khớp
+        long expectedAmount = invoice.getTotalAmount().longValue();
+        try {
+            long vnpAmount = Long.parseLong(amountStr != null ? amountStr : "0") / 100;
+            if (vnpAmount != expectedAmount) {
+                log.warn("VNPay amount mismatch: orderId={}, expected={}, got={}",
+                        orderId, expectedAmount, vnpAmount);
+                invoice.setPaymentStatus("FAILED");
+                invoice.setTransactionId(transactionNo);
+                invoiceSubRepository.save(invoice);
+                return CallbackResult.failed(orderId, "Amount mismatch");
+            }
+        } catch (NumberFormatException e) {
+            return CallbackResult.invalid("Invalid amount format");
+        }
+
+        // Step 7: Branch theo response code
+        if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
+            // SUCCESS — upgrade plan
+            invoice.setTransactionId(transactionNo);
+            upgradePartnerPlan(invoice);
+            log.info("VNPay payment successful: orderId={}, tranId={}", orderId, transactionNo);
+            return CallbackResult.upgraded(orderId, invoice.getPlanName());
+
+        } else if ("24".equals(responseCode)) {
+            // User cancelled
+            invoice.setPaymentStatus("CANCELLED");
+            invoice.setTransactionId(transactionNo);
+            invoice.setPaymentDate(LocalDateTime.now());
+            invoiceSubRepository.save(invoice);
+            log.info("VNPay payment cancelled: orderId={}", orderId);
+            return CallbackResult.cancelled(orderId);
+
+        } else {
+            // Other failures (card declined, timeout, etc.)
+            invoice.setPaymentStatus("FAILED");
+            invoice.setTransactionId(transactionNo);
+            invoice.setPaymentDate(LocalDateTime.now());
+            invoiceSubRepository.save(invoice);
+            log.warn("VNPay payment failed: orderId={}, responseCode={}", orderId, responseCode);
+            return CallbackResult.failed(orderId, "Payment failed with code: " + responseCode);
+        }
     }
 
+    /**
+     * Stripe callback — verify session từ Stripe API rồi upgrade.
+     *
+     * WHY retrieve từ Stripe API thay vì tin URL params?
+     * -> URL có thể bị user tamper. Stripe.retrieve() đảm bảo session thực sự
+     *    tồn tại + trạng thái đúng trên Stripe server.
+     */
     @Override
     @Transactional
-    public void handleStripeSuccess(String sessionId) {
-        try {
-            Session session = Session.retrieve(sessionId);
-            String orderId = session.getClientReferenceId();
-            if (orderId == null) orderId = session.getMetadata().get("orderId");
-
-            if ("complete".equals(session.getStatus()) || "paid".equals(session.getPaymentStatus())) {
-                upgradePartnerPlan(orderId);
-            } else {
-                log.warn("Stripe session not paid: sessionId={}, status={}", sessionId, session.getStatus());
-            }
-        } catch (Exception ex) {
-            log.error("Stripe success handling failed: sessionId={}", sessionId, ex);
-            throw new BusinessException("Failed to process Stripe payment: " + ex.getMessage());
+    public CallbackResult handleStripeCallback(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return CallbackResult.invalid("Missing sessionId");
         }
+
+        final Session session;
+        try {
+            session = Session.retrieve(sessionId);
+        } catch (Exception ex) {
+            log.error("Stripe session retrieval failed: sessionId={}", sessionId, ex);
+            return CallbackResult.invalid("Failed to retrieve Stripe session: " + ex.getMessage());
+        }
+
+        // Extract orderId — ưu tiên clientReferenceId, fallback metadata
+        String orderId = session.getClientReferenceId();
+        if (orderId == null && session.getMetadata() != null) {
+            orderId = session.getMetadata().get("orderId");
+        }
+        if (orderId == null) {
+            return CallbackResult.invalid("No orderId in Stripe session");
+        }
+
+        InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId).orElse(null);
+        if (invoice == null) {
+            return CallbackResult.invalid("Invoice not found: " + orderId);
+        }
+
+        // Idempotency
+        if ("PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
+            return CallbackResult.alreadyProcessed(orderId, invoice.getPlanName());
+        }
+
+        // Verify Stripe session status
+        boolean isComplete = "complete".equals(session.getStatus());
+        boolean isPaid = "paid".equals(session.getPaymentStatus());
+
+        if (isComplete && isPaid) {
+            invoice.setTransactionId(session.getPaymentIntent());
+            upgradePartnerPlan(invoice);
+            log.info("Stripe payment successful: orderId={}, sessionId={}", orderId, sessionId);
+            return CallbackResult.upgraded(orderId, invoice.getPlanName());
+        }
+
+        // Session exists nhưng chưa complete (user chưa pay xong, hoặc expired)
+        if ("expired".equals(session.getStatus())) {
+            invoice.setPaymentStatus("FAILED");
+            invoice.setPaymentDate(LocalDateTime.now());
+            invoiceSubRepository.save(invoice);
+            return CallbackResult.failed(orderId, "Stripe session expired");
+        }
+
+        log.warn("Stripe session not paid yet: sessionId={}, status={}, paymentStatus={}",
+                sessionId, session.getStatus(), session.getPaymentStatus());
+        return CallbackResult.failed(orderId,
+                "Payment not completed. Session status: " + session.getStatus());
     }
 
     // ===================================================
     // PRIVATE HELPERS
     // ===================================================
 
-    private void upgradePartnerPlan(String orderId) {
-        InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId)
-                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + orderId));
-
-        if ("PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
-            log.info("Invoice already processed (idempotent): orderId={}", orderId);
-            return;
-        }
-
+    /**
+     * WHY nhận Invoice thay vì orderId?
+     * -> Caller (handleVnPayCallback/handleStripeCallback) đã load invoice.
+     *    Tránh re-query DB. Callers chịu trách nhiệm idempotency check trước khi gọi.
+     */
+    private void upgradePartnerPlan(InvoiceSubscription invoice) {
         // Mark invoice as PAID
         invoice.setPaymentStatus("PAID");
         invoice.setPaymentDate(LocalDateTime.now());

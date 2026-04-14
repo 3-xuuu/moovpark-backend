@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,9 +23,11 @@ public class ClassEntity extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private int partnerId;
 
+    @Nationalized
     @Column(name = "class_name")
     private String className;
 
+    @Nationalized
     private String note;
     private Integer capacity;
 

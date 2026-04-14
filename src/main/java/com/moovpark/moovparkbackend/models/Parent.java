@@ -25,7 +25,7 @@ public class Parent extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private int partnerId;
 
-    @Column(name = "full_name")
+    @Column(name = "full_name", columnDefinition = "NVARCHAR(255)")
     private String fullName;
 
     private String phone;

@@ -49,15 +49,17 @@ public class SecurityConfig {
                         "/api/partners/register", // Self-registration
                         "/api/partners/create-account", // Admin create account
                         "/api/subscription/webhook/stripe", // Stripe webhook (verified by signature)
-                        "/api/subscription/confirm/vnpay", // VNPay subscription callback
+                        "/api/subscription/callback/vnpay", // VNPay redirect callback (verified by signature)
+                        "/api/subscription/callback/stripe", // Stripe fallback (verified via Stripe API)
         };
 
         private static final String[] PUBLIC_GET_ROUTES = {
                         "/api/kidsmoov/partners", // Public partner list (app)
                         "/api/public/tenants/**", // Public tenant landing pages (by slug)
+                        "/api/subscription/ipn/vnpay", // VNPay IPN for subscription (server-to-server, signature-verified)
                         "/v3/api-docs/**", // OpenAPI JSON
                         "/swagger-ui/**", // Swagger UI static
-                        "/swagger-ui.html",
+                        "swagger-ui.html/",
                         "/actuator/health", // Health check
         };
 

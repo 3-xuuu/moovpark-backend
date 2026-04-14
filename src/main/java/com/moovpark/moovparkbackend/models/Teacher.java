@@ -32,7 +32,7 @@ public class Teacher extends BaseEntity {
     @Builder.Default
     private boolean isActive = true;
 
-    @Column(name = "full_name")
+    @Column(name = "full_name", columnDefinition = "NVARCHAR(255)")
     private String fullName;
 
     private String email;

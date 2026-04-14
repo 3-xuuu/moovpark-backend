@@ -34,6 +34,9 @@ public class ScheduleController {
             return ResponseEntity.ok(Map.of("success", true, "data", schedule));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (Exception ex) {
+//            log.error("Unexpected error in schedule operation", ex);
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
         }
     }
 
@@ -48,6 +51,9 @@ public class ScheduleController {
                     "data", schedules));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (Exception ex) {
+//            log.error("Unexpected error in schedule operation", ex);
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
         }
     }
 
