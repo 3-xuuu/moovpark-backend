@@ -33,7 +33,7 @@ public class Partner extends BaseEntity {
     @Builder.Default
     private PartnerType type = PartnerType.PARTNER;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "NVARCHAR(255)")
     private String name;
 
     /**
@@ -44,9 +44,10 @@ public class Partner extends BaseEntity {
      *    Nullable để Partner legacy chưa có slug vẫn hoạt động; auto-provision
      *    khi upgrade lên gói trả phí thông qua {@code TenantService.ensureSlug()}.
      */
-    @Column(unique = true, length = 100)
+    @Column(unique = true, length = 100, columnDefinition = "NVARCHAR(255)")
     private String slug;
 
+    @Column(columnDefinition = "NVARCHAR(255)")
     private String address;
     private String phone;
     private String email;

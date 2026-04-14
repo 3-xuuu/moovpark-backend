@@ -116,4 +116,11 @@ public class TeacherManagementController {
             @RequestParam(required = false) Integer partnerId) {
         return ResponseEntity.ok(teacherService.listSystemTeachers(partnerId));
     }
+
+    @Operation(summary = "System Admin: Get teacher detail (ignore partner-scope)")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/{id}")
+    public ResponseEntity<TeacherDetail> getSystemTeacherDetail(@PathVariable Integer id) {
+        return ResponseEntity.ok(teacherService.getSystemTeacherDetail(id));
+    }
 }

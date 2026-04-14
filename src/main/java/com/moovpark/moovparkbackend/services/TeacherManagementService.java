@@ -33,4 +33,5 @@ public interface TeacherManagementService {
 
     // ──── System Admin ────
     List<TeacherSummary> listSystemTeachers(Integer partnerId);
+    TeacherDetail getSystemTeacherDetail(Integer teacherId);
 }

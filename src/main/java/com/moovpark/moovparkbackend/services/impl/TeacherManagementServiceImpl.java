@@ -337,6 +337,14 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         return teacherRepository.findAll().stream().map(this::toSummary).toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public TeacherDetail getSystemTeacherDetail(Integer teacherId) {
+        var teacher = teacherRepository.findWithCertificatesById(teacherId)
+                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
+        return toDetail(teacher);
+    }
+
     // ──── Mapping ────
 
     private TeacherSummary toSummary(Teacher t) {

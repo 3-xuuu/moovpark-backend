@@ -104,7 +104,7 @@ public class PartnerServiceImpl implements PartnerService {
                 .parentId(parentPartnerId)
                 .type(PartnerType.PARTNER)
                 .status(PartnerStatus.ACTIVATE)
-                .planName(request.planName() != null ? request.planName() : "Premium")
+                .planName(parent.getPlanName() != null ? parent.getPlanName() : "Trial")
                 .build();
         partnerRepository.save(partner);
 
