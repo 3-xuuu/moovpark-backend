@@ -85,6 +85,28 @@ public class Partner extends BaseEntity {
     @Column(name = "trial_end_date")
     private LocalDateTime trialEndDate;
 
+    // --- Branding ---
+
+    /**
+     * WHY lưu branding trực tiếp trên Partner thay vì bảng riêng?
+     * -> Mỗi Partner chỉ có 1 bộ branding, luôn load cùng Partner.
+     *    Tách bảng riêng chỉ thêm JOIN mà không có lợi ích gì.
+     */
+    @Column(length = 255)
+    private String slogan;
+
+    @Column(name = "primary_color", length = 7)
+    private String primaryColor;  // Hex color, e.g. "#3B82F6"
+
+    @Column(name = "facebook_url", length = 255)
+    private String facebookUrl;
+
+    @Column(name = "instagram_url", length = 255)
+    private String instagramUrl;
+
+    @Column(name = "youtube_url", length = 255)
+    private String youtubeUrl;
+
     // --- Subscription ---
 
     @Column(name = "plan_name")

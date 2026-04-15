@@ -13,10 +13,6 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/**
- * User Entity — JWT-optimized identity model.
- * Mỗi user có Set<UserRole> lưu trực tiếp, không cần bảng role trung gian phức tạp.
- */
 @Entity
 @Table(name = "users")
 @Getter

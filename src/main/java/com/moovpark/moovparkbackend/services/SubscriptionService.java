@@ -1,20 +1,21 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
+import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Map;
 
 public interface SubscriptionService {
 
-    /** Lấy overview: gói hiện tại + danh sách tất cả gói với pricing. */
+    /** Lấy overview: gói hiện tại + danh sách tất cả gói với pricing (cả monthly + yearly). */
     SubscriptionOverview getOverview(Integer partnerId);
 
     /** Tạo VNPay checkout URL để upgrade gói (cho user Việt Nam). */
-    CheckoutResult createVnPayCheckout(String planName, Integer partnerId, HttpServletRequest httpRequest);
+    CheckoutResult createVnPayCheckout(String planName, BillingPeriod billingPeriod, Integer partnerId, HttpServletRequest httpRequest);
 
     /** Tạo Stripe Checkout Session (cho user quốc tế). */
-    CheckoutResult createStripeCheckout(String planName, Integer partnerId);
+    CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod, Integer partnerId);
 
     /**
      * Xử lý callback VNPay — full validation flow.

@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
@@ -127,15 +128,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             PlanType inheritedPlan = PlanType.fromDisplayName(center.getPlanName());
 
             List<PlanInfo> plans = Arrays.stream(PlanType.values())
-                    .map(p -> new PlanInfo(
-                            p.name(),
-                            p.getDisplayName(),
-                            p.getPriceVnd(),
-                            p.getPriceUsdCents(),
-                            getFeaturesForPlan(p),
-                            p == inheritedPlan,
-                            false // sub-partner không được upgrade độc lập
-                    ))
+                    .map(p -> buildPlanInfo(p, p == inheritedPlan, false))
                     .toList();
 
             return new SubscriptionOverview(
@@ -155,17 +148,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         boolean canPurchase = partner.getType() == PartnerType.CENTER;
 
         List<PlanInfo> plans = Arrays.stream(PlanType.values())
-                .map(p -> new PlanInfo(
-                        p.name(),
-                        p.getDisplayName(),
-                        p.getPriceVnd(),
-                        p.getPriceUsdCents(),
-                        getFeaturesForPlan(p),
-                        p == currentPlan,
-                        // Chỉ CENTER mới có quyền upgrade; PARTNER standalone thấy được pricing
-                        // nhưng không upgrade được (phải register as CENTER trước)
-                        canPurchase && p.ordinal() > currentPlan.ordinal()
-                ))
+                .map(p -> buildPlanInfo(p, p == currentPlan,
+                        canPurchase && p.ordinal() > currentPlan.ordinal()))
                 .toList();
 
         return new SubscriptionOverview(
@@ -186,9 +170,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     @Override
     @Transactional
-    public CheckoutResult createVnPayCheckout(String planName, Integer partnerId, HttpServletRequest httpRequest) {
+    public CheckoutResult createVnPayCheckout(String planName, BillingPeriod billingPeriod,
+                                               Integer partnerId, HttpServletRequest httpRequest) {
         Partner partner = findPartner(partnerId);
         PlanType targetPlan = validateUpgrade(partner, planName);
+
+        // Tính giá theo billing period: YEARLY = trả 10 tháng cho 12 tháng
+        long totalVnd = billingPeriod.calculateTotal(targetPlan.getPriceVnd());
 
         // Tạo orderId unique cho idempotency
         String orderId = "SUB-" + partnerId + "-" + System.currentTimeMillis();
@@ -199,18 +187,20 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .orderId(orderId)
                 .email(partner.getUser() != null ? partner.getUser().getEmail() : "")
                 .fullName(partner.getName())
-                .totalAmount(BigDecimal.valueOf(targetPlan.getPriceVnd()))
+                .totalAmount(BigDecimal.valueOf(totalVnd))
                 .currency("VND")
                 .planName(targetPlan.getDisplayName())
+                .billingPeriod(billingPeriod)
                 .paymentStatus("PENDING")
                 .createdAt(LocalDateTime.now())
                 .build();
         invoiceSubRepository.save(invoice);
 
         // Tạo VNPay URL (reuse VnPayService hiện tại)
-        String paymentUrl = vnPayService.createPaymentUrl(httpRequest, orderId, targetPlan.getPriceVnd());
+        String paymentUrl = vnPayService.createPaymentUrl(httpRequest, orderId, totalVnd);
 
-        log.info("VNPay checkout created: orderId={}, plan={}, amount={}", orderId, targetPlan, targetPlan.getPriceVnd());
+        log.info("VNPay checkout created: orderId={}, plan={}, period={}, amount={}",
+                orderId, targetPlan, billingPeriod, totalVnd);
         return new CheckoutResult(paymentUrl, orderId, "vnpay");
     }
 
@@ -220,9 +210,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     @Override
     @Transactional
-    public CheckoutResult createStripeCheckout(String planName, Integer partnerId) {
+    public CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod, Integer partnerId) {
         Partner partner = findPartner(partnerId);
         PlanType targetPlan = validateUpgrade(partner, planName);
+
+        // Tính giá theo billing period (đơn vị cents)
+        long totalSgdCents = billingPeriod.calculateTotal(targetPlan.getPriceSgdCents());
 
         String orderId = "SUB-" + partnerId + "-" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -232,13 +225,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .orderId(orderId)
                 .email(partner.getUser() != null ? partner.getUser().getEmail() : "")
                 .fullName(partner.getName())
-                .totalAmount(BigDecimal.valueOf(targetPlan.getPriceUsdCents())) // cents
-                .currency("USD")
+                .totalAmount(BigDecimal.valueOf(totalSgdCents)) // cents
+                .currency("SGD")
                 .planName(targetPlan.getDisplayName())
+                .billingPeriod(billingPeriod)
                 .paymentStatus("PENDING")
                 .createdAt(LocalDateTime.now())
                 .build();
         invoiceSubRepository.save(invoice);
+
+        String periodLabel = billingPeriod == BillingPeriod.YEARLY ? "Yearly" : "Monthly";
 
         try {
             // Stripe Checkout Session
@@ -249,15 +245,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                     .setClientReferenceId(orderId)
                     .putMetadata("partnerId", partnerId.toString())
                     .putMetadata("planName", targetPlan.getDisplayName())
+                    .putMetadata("billingPeriod", billingPeriod.name())
                     .putMetadata("orderId", orderId)
                     .addLineItem(SessionCreateParams.LineItem.builder()
                             .setQuantity(1L)
                             .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
-                                    .setCurrency("usd")
-                                    .setUnitAmount(targetPlan.getPriceUsdCents())
+                                    .setCurrency("sgd")
+                                    .setUnitAmount(totalSgdCents)
                                     .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
                                             .setName("MoovPark " + targetPlan.getDisplayName())
-                                            .setDescription("Monthly subscription — " + targetPlan.getDisplayName())
+                                            .setDescription(periodLabel + " subscription — " + targetPlan.getDisplayName())
                                             .build())
                                     .build())
                             .build())
@@ -265,7 +262,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
             Session session = Session.create(params);
 
-            log.info("Stripe checkout created: orderId={}, sessionId={}, plan={}", orderId, session.getId(), targetPlan);
+            log.info("Stripe checkout created: orderId={}, sessionId={}, plan={}, period={}",
+                    orderId, session.getId(), targetPlan, billingPeriod);
             return new CheckoutResult(session.getUrl(), orderId, "stripe");
 
         } catch (Exception ex) {
@@ -459,7 +457,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             Partner partner = findPartner(invoice.getPartnerId());
             partner.setPlanName(invoice.getPlanName());
             partner.setIsTrial(false);
-            partner.setSubscriptionExpiry(LocalDateTime.now().plusMonths(1));
+
+            // WHY dùng billingPeriod từ invoice thay vì hardcode +1 tháng?
+            // -> YEARLY trả 1 lần cho 12 tháng, cần set expiry tương ứng.
+            //    Default MONTHLY cho invoice cũ chưa có field này.
+            BillingPeriod period = invoice.getBillingPeriod() != null
+                    ? invoice.getBillingPeriod() : BillingPeriod.MONTHLY;
+            partner.setSubscriptionExpiry(LocalDateTime.now().plusMonths(period.getMonths()));
             partnerRepository.save(partner);
 
             // WHY auto-provision slug ở đây?
@@ -537,9 +541,42 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             child.setIsTrial(false);
             child.setSubscriptionExpiry(center.getSubscriptionExpiry());
             partnerRepository.save(child);
+
+            // WHY ensureSlug cho từng child?
+            // -> Khi Center upgrade, sub-partner cũng được kế thừa gói trả phí.
+            //    Cần provision slug để tenantActive = true trên frontend,
+            //    tránh trường hợp partner không còn Trial nhưng vẫn hiện "Upgrade your plan".
+            try {
+                tenantService.ensureSlug(child.getId());
+            } catch (Exception ex) {
+                log.error("Failed to ensure slug for child partnerId={}", child.getId(), ex);
+            }
         }
         log.info("Plan cascaded from centerId={} to {} sub-partners: plan={}",
                 center.getId(), children.size(), center.getPlanName());
+    }
+
+    /**
+     * Build PlanInfo DTO với cả monthly + yearly pricing.
+     *
+     * WHY tính yearly ở đây thay vì trong PlanType?
+     * -> PlanType chỉ chứa base monthly price. Yearly logic (discount %, tổng giá)
+     *    thuộc về business rule nên nằm ở Service layer, dễ thay đổi discount
+     *    mà không sửa enum.
+     */
+    private PlanInfo buildPlanInfo(PlanType p, boolean isCurrent, boolean canUpgrade) {
+        return new PlanInfo(
+                p.name(),
+                p.getDisplayName(),
+                p.getPriceVnd(),
+                p.getPriceSgdCents(),
+                BillingPeriod.YEARLY.calculateTotal(p.getPriceVnd()),
+                BillingPeriod.YEARLY.calculateTotal(p.getPriceSgdCents()),
+                BillingPeriod.YEARLY.getSavingsPercent(),
+                getFeaturesForPlan(p),
+                isCurrent,
+                canUpgrade
+        );
     }
 
     private List<String> getFeaturesForPlan(PlanType plan) {

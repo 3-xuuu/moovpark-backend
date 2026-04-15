@@ -60,7 +60,9 @@ public class SubscriptionController {
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(
-                subscriptionService.createVnPayCheckout(request.planName(), getPartnerId(user), httpRequest));
+                subscriptionService.createVnPayCheckout(
+                        request.planName(), request.effectiveBillingPeriod(),
+                        getPartnerId(user), httpRequest));
     }
 
     @Operation(summary = "Create Stripe Checkout Session for plan upgrade (International)")
@@ -69,7 +71,8 @@ public class SubscriptionController {
             @Valid @RequestBody UpgradeRequest request,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(
-                subscriptionService.createStripeCheckout(request.planName(), getPartnerId(user)));
+                subscriptionService.createStripeCheckout(
+                        request.planName(), request.effectiveBillingPeriod(), getPartnerId(user)));
     }
 
     // ===================================================

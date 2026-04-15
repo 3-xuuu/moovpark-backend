@@ -3,10 +3,10 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
-import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +15,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * TenantService — xử lý subdomain/tenant logic.
@@ -31,6 +34,10 @@ import java.util.List;
 public class TenantServiceImpl implements TenantService {
 
     private final PartnerRepository partnerRepository;
+    private final AcademicProgramRepository programRepository;
+    private final CourseRepository courseRepository;
+    private final CourseDataRepository courseDataRepository;
+    private final TeacherRepository teacherRepository;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -80,6 +87,11 @@ public class TenantServiceImpl implements TenantService {
                 partner.getEmail(),
                 partner.getPhone(),
                 partner.getAddress(),
+                partner.getSlogan(),
+                partner.getPrimaryColor(),
+                partner.getFacebookUrl(),
+                partner.getInstagramUrl(),
+                partner.getYoutubeUrl(),
                 subPartners
         );
     }
@@ -107,16 +119,22 @@ public class TenantServiceImpl implements TenantService {
 
         return new TenantAdminInfo(
                 partner.getId(),
-                isTrial ? null : partner.getSlug(), // Trial → trả slug null để FE ẩn
+                isTrial ? null : partner.getSlug(),
                 subdomainUrl,
                 partner.getType() != null ? partner.getType().name() : "PARTNER",
                 partner.getName(),
                 partner.getIntroduction(),
                 partner.getAvatarUrl(),
                 partner.getCoverUrl(),
+                partner.getSlogan(),
+                partner.getPrimaryColor(),
+                partner.getFacebookUrl(),
+                partner.getInstagramUrl(),
+                partner.getYoutubeUrl(),
                 subPartnerCount,
                 partner.getSlug() != null && !isTrial
-                        && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus()))
+                        && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),
+                isTrial
         );
     }
 
@@ -167,6 +185,92 @@ public class TenantServiceImpl implements TenantService {
     }
 
     // ==========================================
+    // PUBLIC CATALOG — courses + teachers cho visitor
+    // ==========================================
+
+    /**
+     * WHY resolve slug → partnerId ở mỗi method thay vì nhận partnerId?
+     * -> Public endpoint nhận slug từ URL, không có auth context.
+     *    Mỗi method tự resolve để đảm bảo Trial blocked + slug valid.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<PublicProgramResponse> getPublicCourses(String slug) {
+        Partner partner = resolvePublicPartner(slug);
+
+        List<AcademicProgram> programs = programRepository.findByPartnerId(partner.getId());
+        if (programs.isEmpty()) return Collections.emptyList();
+
+        // Pre-load courses + courseData để tránh N+1
+        List<Course> allCourses = courseRepository.findByPartnerId(partner.getId());
+        List<CourseData> allCourseData = courseDataRepository.findByPartnerIdAndIsActiveTrue(partner.getId());
+
+        // Index courseData by courseId cho O(1) lookup
+        Map<Integer, CourseData> courseDataMap = allCourseData.stream()
+                .collect(Collectors.toMap(CourseData::getCourseId, cd -> cd, (a, b) -> a));
+
+        return programs.stream()
+                .map(program -> {
+                    List<PublicCourseResponse> courses = allCourses.stream()
+                            .filter(c -> c.getProgramId() == program.getId())
+                            .map(course -> {
+                                CourseData cd = courseDataMap.get(course.getId());
+                                return new PublicCourseResponse(
+                                        course.getId(),
+                                        course.getTitle(),
+                                        course.getLevel(),
+                                        course.getTotalLessons(),
+                                        cd != null ? cd.getImageUrl() : null,
+                                        cd != null ? cd.getIntroduction() : null,
+                                        cd != null ? cd.getExtraFields() : null
+                                );
+                            })
+                            .toList();
+                    return new PublicProgramResponse(
+                            program.getId(),
+                            program.getName(),
+                            program.getDescription(),
+                            courses
+                    );
+                })
+                // Bỏ program rỗng — visitor không cần thấy program chưa có course
+                .filter(p -> !p.courses().isEmpty())
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PublicTeacherResponse> getPublicTeachers(String slug) {
+        Partner partner = resolvePublicPartner(slug);
+
+        return teacherRepository.findByPartnerId(partner.getId()).stream()
+                .filter(Teacher::isActive)
+                .map(t -> new PublicTeacherResponse(
+                        t.getId(),
+                        t.getFullName(),
+                        t.getAvatar(),
+                        t.getDegree(),
+                        t.getAreaOfExpertise(),
+                        t.getYearsOfExperience()
+                ))
+                .toList();
+    }
+
+    /**
+     * Shared helper: resolve slug → Partner, block Trial.
+     * WHY tách ra thay vì duplicate logic?
+     * -> getPublicCourses + getPublicTeachers đều cần cùng validation.
+     */
+    private Partner resolvePublicPartner(String slug) {
+        Partner partner = partnerRepository.findBySlug(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + slug));
+        if (isTrialPlan(partner)) {
+            throw new ResourceNotFoundException("Tenant not available: " + slug);
+        }
+        return partner;
+    }
+
+    // ==========================================
     // PRIVATE HELPERS
     // ==========================================
 
@@ -198,10 +302,15 @@ public class TenantServiceImpl implements TenantService {
     }
 
     private SubPartnerBrief toSubPartnerBrief(Partner p) {
+        int courses = courseRepository.findByPartnerId(p.getId()).size();
+        int teachers = (int) teacherRepository.findByPartnerId(p.getId()).stream()
+                .filter(Teacher::isActive).count();
+
         return new SubPartnerBrief(
                 p.getId(), p.getSlug(), p.getName(),
                 p.getIntroduction(), p.getAvatarUrl(), p.getCoverUrl(),
-                p.getAddress(), p.getPhone()
+                p.getAddress(), p.getPhone(),
+                courses, teachers
         );
     }
 }

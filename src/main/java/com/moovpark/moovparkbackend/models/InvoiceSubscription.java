@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -79,6 +80,17 @@ public class InvoiceSubscription {
     @Column(name = "plan_name")
     @Builder.Default
     private String planName = "";
+
+    /**
+     * WHY lưu billingPeriod trong invoice?
+     * -> Khi callback thành công, cần biết user mua MONTHLY hay YEARLY
+     *    để set subscriptionExpiry đúng (+1 tháng vs +12 tháng).
+     *    Không thể đoán từ totalAmount vì currency khác nhau (VND vs USD).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "billing_period", length = 10)
+    @Builder.Default
+    private BillingPeriod billingPeriod = BillingPeriod.MONTHLY;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)

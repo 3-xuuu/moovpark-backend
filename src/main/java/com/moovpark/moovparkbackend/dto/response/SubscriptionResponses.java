@@ -8,12 +8,22 @@ import java.util.List;
  */
 public class SubscriptionResponses {
 
-    /** Thông tin 1 gói dịch vụ (hiển thị bảng so sánh pricing). */
+    /**
+     * Thông tin 1 gói dịch vụ (hiển thị bảng so sánh pricing).
+     *
+     * WHY có cả monthly lẫn yearly price?
+     * -> Frontend cần cả 2 để hiển thị toggle Monthly/Yearly mà không cần
+     *    gọi API lại. yearlyPriceVnd/yearlyPriceSgdCents là tổng cho 12 tháng
+     *    (đã áp discount), yearlySavingsPercent giúp UI hiển thị badge "Save X%".
+     */
     public record PlanInfo(
             String name,
             String displayName,
             long priceVnd,
-            long priceUsdCents,
+            long priceSgdCents,
+            long yearlyPriceVnd,
+            long yearlyPriceSgdCents,
+            int yearlySavingsPercent,
             List<String> features,
             boolean current,
             boolean canUpgrade

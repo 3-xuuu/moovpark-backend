@@ -11,6 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 /**
  * Public Tenant Controller — phục vụ subdomain landing pages.
  *
@@ -34,6 +36,18 @@ public class PublicTenantController {
     @GetMapping("/api/public/tenants/{slug}")
     public ResponseEntity<PublicTenantResponse> getTenantBySlug(@PathVariable String slug) {
         return ResponseEntity.ok(tenantService.getTenantBySlug(slug));
+    }
+
+    @Operation(summary = "Get programs + courses for tenant landing page (public, no auth)")
+    @GetMapping("/api/public/tenants/{slug}/courses")
+    public ResponseEntity<List<PublicProgramResponse>> getPublicCourses(@PathVariable String slug) {
+        return ResponseEntity.ok(tenantService.getPublicCourses(slug));
+    }
+
+    @Operation(summary = "Get active teachers for tenant landing page (public, no auth)")
+    @GetMapping("/api/public/tenants/{slug}/teachers")
+    public ResponseEntity<List<PublicTeacherResponse>> getPublicTeachers(@PathVariable String slug) {
+        return ResponseEntity.ok(tenantService.getPublicTeachers(slug));
     }
 
     // ==========================================

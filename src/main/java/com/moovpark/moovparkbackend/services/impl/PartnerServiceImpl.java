@@ -181,6 +181,12 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.phone() != null) partner.setPhone(req.phone());
             if (req.introduction() != null) partner.setIntroduction(req.introduction());
             if (req.countryId() != null) partner.setCountryId(req.countryId());
+            // Branding fields
+            if (req.slogan() != null) partner.setSlogan(req.slogan());
+            if (req.primaryColor() != null) partner.setPrimaryColor(req.primaryColor());
+            if (req.facebookUrl() != null) partner.setFacebookUrl(req.facebookUrl());
+            if (req.instagramUrl() != null) partner.setInstagramUrl(req.instagramUrl());
+            if (req.youtubeUrl() != null) partner.setYoutubeUrl(req.youtubeUrl());
         }
 
         // WHY: .NET validates 5MB + content-type (jpg/png/gif) for each image field,
