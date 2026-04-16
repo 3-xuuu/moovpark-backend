@@ -139,7 +139,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                     plans,
                     false,              // canPurchase
                     center.getId(),     // inheritedFromCenterId
-                    center.getName()    // inheritedFromCenterName
+                    center.getName(),   // inheritedFromCenterName
+                    center.getCountry() // country from center
             );
         }
 
@@ -160,7 +161,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 plans,
                 canPurchase,
                 null,
-                null
+                null,
+                partner.getCountry() // country from partner
         );
     }
 
@@ -542,15 +544,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             child.setSubscriptionExpiry(center.getSubscriptionExpiry());
             partnerRepository.save(child);
 
-            // WHY ensureSlug cho từng child?
-            // -> Khi Center upgrade, sub-partner cũng được kế thừa gói trả phí.
-            //    Cần provision slug để tenantActive = true trên frontend,
-            //    tránh trường hợp partner không còn Trial nhưng vẫn hiện "Upgrade your plan".
+            // Removed auto-activation for children as per user request to let them manually activate.
+            /*
             try {
                 tenantService.ensureSlug(child.getId());
             } catch (Exception ex) {
                 log.error("Failed to ensure slug for child partnerId={}", child.getId(), ex);
             }
+            */
         }
         log.info("Plan cascaded from centerId={} to {} sub-partners: plan={}",
                 center.getId(), children.size(), center.getPlanName());

@@ -48,7 +48,9 @@ public class SubscriptionResponses {
             boolean canPurchase,
             /** Non-null khi sub-partner đang kế thừa gói từ 1 Center */
             Integer inheritedFromCenterId,
-            String inheritedFromCenterName
+            String inheritedFromCenterName,
+            /** ISO 3166-1 alpha-2 code from center's account (e.g. "VN", "SG") */
+            String country
     ) {}
 
     /** URL checkout trả về cho client redirect. */

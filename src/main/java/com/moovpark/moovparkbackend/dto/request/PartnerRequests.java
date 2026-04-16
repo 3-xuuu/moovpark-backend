@@ -65,12 +65,14 @@ public class PartnerRequests {
             String avatarUrl,
             String coverUrl,
             String image,
-            Integer countryId,
+            String country,
             // Branding fields
             String slogan,
             String primaryColor,
             String facebookUrl,
             String instagramUrl,
-            String youtubeUrl
+            String youtubeUrl,
+            String fontFamily,
+            String borderRadius
     ) {}
 }

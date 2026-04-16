@@ -64,8 +64,8 @@ public class Partner extends BaseEntity {
     @Enumerated(EnumType.STRING)
     private PartnerStatus status;
 
-    @Column(name = "country_id")
-    private Integer countryId;
+    @Column(name = "country", length = 10)
+    private String country;
 
     private String image;
 
@@ -87,11 +87,6 @@ public class Partner extends BaseEntity {
 
     // --- Branding ---
 
-    /**
-     * WHY lưu branding trực tiếp trên Partner thay vì bảng riêng?
-     * -> Mỗi Partner chỉ có 1 bộ branding, luôn load cùng Partner.
-     *    Tách bảng riêng chỉ thêm JOIN mà không có lợi ích gì.
-     */
     @Column(length = 255)
     private String slogan;
 
@@ -106,6 +101,13 @@ public class Partner extends BaseEntity {
 
     @Column(name = "youtube_url", length = 255)
     private String youtubeUrl;
+
+    @Column(name = "font_family", length = 100)
+    private String fontFamily;
+
+    @Column(name = "border_radius", length = 50)
+    private String borderRadius;
+
 
     // --- Subscription ---
 

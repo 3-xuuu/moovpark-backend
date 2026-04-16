@@ -34,5 +34,7 @@ public class WebConfig implements WebMvcConfigurer {
                 .addResourceLocations("file:./wwwroot/course/");
         registry.addResourceHandler("/certificates/**")
                 .addResourceLocations("file:./wwwroot/certificates/");
+        registry.addResourceHandler("/lesson/**")
+                .addResourceLocations("file:./wwwroot/lesson/");
     }
 }

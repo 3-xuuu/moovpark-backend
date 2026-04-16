@@ -42,7 +42,7 @@ public class PartnerResponses {
             String coverUrl,
             String introduction,
             String image,
-            Integer countryId,
+            String country,
             boolean verified,
             Boolean trial,
             LocalDateTime trialStartDate,

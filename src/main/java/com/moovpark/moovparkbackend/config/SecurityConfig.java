@@ -58,6 +58,7 @@ public class SecurityConfig {
                         "/partner/**",
                         "/banners/**",
                         "/course/**",
+                        "/lesson/**",
                         "/certificates/**",
                         "/api/kidsmoov/partners", // Public partner list (app)
                         "/api/public/tenants/**", // Public tenant landing pages (by slug)

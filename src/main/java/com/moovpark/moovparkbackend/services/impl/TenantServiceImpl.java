@@ -92,6 +92,8 @@ public class TenantServiceImpl implements TenantService {
                 partner.getFacebookUrl(),
                 partner.getInstagramUrl(),
                 partner.getYoutubeUrl(),
+                partner.getFontFamily(),
+                partner.getBorderRadius(),
                 subPartners
         );
     }
@@ -131,6 +133,8 @@ public class TenantServiceImpl implements TenantService {
                 partner.getFacebookUrl(),
                 partner.getInstagramUrl(),
                 partner.getYoutubeUrl(),
+                partner.getFontFamily(),
+                partner.getBorderRadius(),
                 subPartnerCount,
                 partner.getSlug() != null && !isTrial
                         && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),

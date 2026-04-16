@@ -37,6 +37,8 @@ public class TenantResponses {
             String facebookUrl,
             String instagramUrl,
             String youtubeUrl,
+            String fontFamily,
+            String borderRadius,
             /** Chỉ populate khi type = CENTER (chuỗi trung tâm). */
             List<SubPartnerBrief> subPartners
     ) {}
@@ -81,6 +83,8 @@ public class TenantResponses {
             String facebookUrl,
             String instagramUrl,
             String youtubeUrl,
+            String fontFamily,
+            String borderRadius,
             int subPartnerCount,
             boolean tenantActive,   // slug != null && status = ACTIVATE
             boolean isTrial         // true nếu partner đang dùng gói Trial

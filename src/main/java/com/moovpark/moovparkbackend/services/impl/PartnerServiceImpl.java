@@ -180,13 +180,15 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.address() != null) partner.setAddress(req.address());
             if (req.phone() != null) partner.setPhone(req.phone());
             if (req.introduction() != null) partner.setIntroduction(req.introduction());
-            if (req.countryId() != null) partner.setCountryId(req.countryId());
+            if (req.country() != null) partner.setCountry(req.country());
             // Branding fields
             if (req.slogan() != null) partner.setSlogan(req.slogan());
             if (req.primaryColor() != null) partner.setPrimaryColor(req.primaryColor());
             if (req.facebookUrl() != null) partner.setFacebookUrl(req.facebookUrl());
             if (req.instagramUrl() != null) partner.setInstagramUrl(req.instagramUrl());
             if (req.youtubeUrl() != null) partner.setYoutubeUrl(req.youtubeUrl());
+            if (req.fontFamily() != null) partner.setFontFamily(req.fontFamily());
+            if (req.borderRadius() != null) partner.setBorderRadius(req.borderRadius());
         }
 
         // WHY: .NET validates 5MB + content-type (jpg/png/gif) for each image field,
@@ -218,7 +220,7 @@ public class PartnerServiceImpl implements PartnerService {
                 && isNotBlank(p.getAvatarUrl())
                 && isNotBlank(p.getCoverUrl())
                 && isNotBlank(p.getIntroduction())
-                && p.getCountryId() != null
+                && p.getCountry() != null
                 && isNotBlank(p.getImage());
     }
 
@@ -481,7 +483,7 @@ public class PartnerServiceImpl implements PartnerService {
         return new PartnerDetail(
                 p.getId(), p.getName(), p.getEmail(), p.getPhone(), p.getAddress(),
                 p.getType(), p.getStatus(), p.getAvatarUrl(), p.getCoverUrl(),
-                p.getIntroduction(), p.getImage(), p.getCountryId(),
+                p.getIntroduction(), p.getImage(), p.getCountry(),
                 p.isVerified(), p.getIsTrial(),
                 p.getTrialStartDate(), p.getTrialEndDate(),
                 p.getPlanName(), p.getSubscriptionExpiry(),
