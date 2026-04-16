@@ -54,6 +54,11 @@ public class SecurityConfig {
         };
 
         private static final String[] PUBLIC_GET_ROUTES = {
+                        "/wwwroot/**", // Static assets (images, banners, etc.)
+                        "/partner/**",
+                        "/banners/**",
+                        "/course/**",
+                        "/certificates/**",
                         "/api/kidsmoov/partners", // Public partner list (app)
                         "/api/public/tenants/**", // Public tenant landing pages (by slug)
                         "/api/subscription/ipn/vnpay", // VNPay IPN for subscription (server-to-server, signature-verified)

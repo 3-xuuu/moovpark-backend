@@ -21,8 +21,18 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        // Map request bắt đầu bằng /wwwroot/ vào thư mục vật lý wwwroot/
+        // Legacy/Direct support for wwwroot prefix
         registry.addResourceHandler("/wwwroot/**")
                 .addResourceLocations("file:./wwwroot/");
+
+        // Direct mapping for common assets folders (to support shorter URLs in DB)
+        registry.addResourceHandler("/partner/**")
+                .addResourceLocations("file:./wwwroot/partner/");
+        registry.addResourceHandler("/banners/**")
+                .addResourceLocations("file:./wwwroot/banners/");
+        registry.addResourceHandler("/course/**")
+                .addResourceLocations("file:./wwwroot/course/");
+        registry.addResourceHandler("/certificates/**")
+                .addResourceLocations("file:./wwwroot/certificates/");
     }
 }
