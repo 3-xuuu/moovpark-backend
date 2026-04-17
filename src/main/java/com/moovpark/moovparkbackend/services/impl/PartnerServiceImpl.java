@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * PartnerServiceImpl — Aggregate Root management.
@@ -53,8 +55,9 @@ public class PartnerServiceImpl implements PartnerService {
         validateRegistrationEmail(data.email());
 
         PartnerType type = resolvePartnerType(data.userType());
+        UserRole role = resolveUserRole(data.userType());
 
-        User user = createUser(data.fullName(), data.email(), data.phone());
+        User user = createUser(data.fullName(), data.email(), data.phone(), role);
         Partner partner = Partner.builder()
                 .userId(user.getId())
                 .name(data.fullName())
@@ -95,7 +98,7 @@ public class PartnerServiceImpl implements PartnerService {
 
         validateRegistrationEmail(request.email());
 
-        User user = createUser(request.name(), request.email(), request.phone());
+        User user = createUser(request.name(), request.email(), request.phone(), UserRole.PARTNER);
         Partner partner = Partner.builder()
                 .userId(user.getId())
                 .name(request.name())
@@ -412,6 +415,64 @@ public class PartnerServiceImpl implements PartnerService {
         );
     }
 
+    // ──────────────────── System Admin: Complexes ────────────────────
+
+    /**
+     * WHY: COMPLEX là tier mới — tổ hợp đa khu vực (Game, Education, Dining...).
+     * Pattern giống getSystemCenters() nhưng filter theo PartnerType.COMPLEX.
+     * subPartnerCount đại diện cho số "zones" con thuộc complex.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<ComplexSystemSummary> getSystemComplexes() {
+        return partnerRepository.findAll().stream()
+                .filter(p -> p.getType() == PartnerType.COMPLEX)
+                .map(c -> {
+                    long subPartnerCount = partnerRepository.findByParentId(c.getId()).size();
+                    return new ComplexSystemSummary(
+                            c.getId(),
+                            orEmpty(c.getName()),
+                            orEmpty(c.getEmail()),
+                            orEmpty(c.getPhone()),
+                            orEmpty(c.getAddress()),
+                            c.getStatus() != null ? c.getStatus().name() : "",
+                            orEmpty(c.getAvatarUrl()),
+                            orEmpty(c.getPlanName()),
+                            orEmpty(c.getSlogan()),
+                            subPartnerCount,
+                            c.getCreatedAt() != null ? c.getCreatedAt().toString() : ""
+                    );
+                }).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ComplexSystemOverview getSystemComplexOverview() {
+        return new ComplexSystemOverview(
+                partnerRepository.countByType(PartnerType.COMPLEX),
+                partnerRepository.countByTypeAndStatus(PartnerType.COMPLEX, PartnerStatus.ACTIVATE),
+                partnerRepository.countByTypeAndStatus(PartnerType.COMPLEX, PartnerStatus.PENDING),
+                partnerRepository.countByTypeAndStatus(PartnerType.COMPLEX, PartnerStatus.SUSPENDED)
+        );
+    }
+
+    @Override
+    @Transactional
+    public RegistrationResult createComplex(RegisterRequest request) {
+        // Force type to COMPLEX regardless of input
+        RegisterRequest data = new RegisterRequest(
+                request.fullName(),
+                request.username(),
+                request.email(),
+                request.phone(),
+                null, // Password will be auto-generated in createUser
+                "COMPLEX",
+                "Professional Plus",
+                null, null, null, null, null
+        );
+        return register(new RegisterWithFileRequest(data, null));
+    }
+
     private String orEmpty(String value) {
         return value != null ? value : "";
     }
@@ -436,7 +497,7 @@ public class PartnerServiceImpl implements PartnerService {
      * WHY: Tách logic tạo User ra helper — .NET lặp lại đoạn này 4 lần
      * (AddPartner, CreateAcademic, CreateSales, CreateReception).
      */
-    private User createUser(String fullName, String email, String phone) {
+    private User createUser(String fullName, String email, String phone, UserRole role) {
         String rawPassword = passwordGenerator.generate(12);
         User user = User.builder()
                 .username(email)
@@ -445,6 +506,7 @@ public class PartnerServiceImpl implements PartnerService {
                 .phoneNumber(phone)
                 .password(passwordEncoder.encode(rawPassword))
                 .isActive(true)
+                .roles(Set.of(role))
                 .build();
         userRepository.save(user);
 
@@ -455,8 +517,17 @@ public class PartnerServiceImpl implements PartnerService {
     private PartnerType resolvePartnerType(String userType) {
         return switch (userType.trim().toLowerCase()) {
             case "center" -> PartnerType.CENTER;
+            case "complex" -> PartnerType.COMPLEX;
             case "moovpass" -> PartnerType.MOOVPASS;
             default -> PartnerType.PARTNER;
+        };
+    }
+
+    private UserRole resolveUserRole(String userType) {
+        return switch (userType.trim().toLowerCase()) {
+            case "center" -> UserRole.CENTER;
+            case "complex" -> UserRole.COMPLEX;
+            default -> UserRole.PARTNER;
         };
     }
 

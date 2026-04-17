@@ -239,5 +239,37 @@ public class PartnerController {
     public ResponseEntity<List<ChildPartnerSummary>> getChildPartnersWithStats(@RequestParam Integer centerId) {
         return ResponseEntity.ok(partnerService.getChildPartnersWithStats(centerId));
     }
+
+    // ──────────────────── System Admin: Complexes (Hyper Licensing) ────────────────────
+
+    @Operation(summary = "System Admin: List all complexes (type=COMPLEX) system-wide")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/complexes")
+    public ResponseEntity<List<ComplexSystemSummary>> getSystemComplexes() {
+        return ResponseEntity.ok(partnerService.getSystemComplexes());
+    }
+
+    @Operation(summary = "System Admin: Get complexes overview stats (KPI cards)")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @GetMapping("/admin/complexes/overview")
+    public ResponseEntity<ComplexSystemOverview> getSystemComplexOverview() {
+        return ResponseEntity.ok(partnerService.getSystemComplexOverview());
+    }
+
+    @Operation(summary = "System Admin: Create a new complex")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PostMapping("/admin/complexes")
+    public ResponseEntity<RegistrationResult> createComplex(@RequestBody RegisterRequest request) {
+        return ResponseEntity.ok(partnerService.createComplex(request));
+    }
+
+    @Operation(summary = "System Admin: Update complex status")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PatchMapping("/admin/complexes/{id}/status")
+    public ResponseEntity<StatusUpdated> updateSystemComplexStatus(
+            @PathVariable Integer id,
+            @RequestParam String status) {
+        return ResponseEntity.ok(partnerService.updateStatus(id, status));
+    }
 }
 

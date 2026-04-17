@@ -106,7 +106,7 @@ public class AuthServiceImpl implements AuthService {
             return LoginResult.ok(token, refreshToken, "Staff", profile);
         }
 
-        // === 3. CENTER / PARTNER: đối tác ===
+        // === 3. CENTER / PARTNER / COMPLEX: đối tác ===
         Optional<Partner> partnerOpt = partnerRepository.findByUserId(user.getId());
         if (partnerOpt.isPresent()) {
             Partner p = partnerOpt.get();
@@ -116,8 +116,16 @@ public class AuthServiceImpl implements AuthService {
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
             String token = jwtService.generateAccessToken(user, claims);
             String refreshToken = jwtService.generateRefreshToken(user);
-            // CENTER = quản lý chuỗi, PARTNER = trung tâm nhỏ (sử dụng chức năng vận hành)
-            String role = p.getType() == PartnerType.CENTER ? "Center" : "Partner";
+            
+            String role;
+            if (p.getType() == PartnerType.CENTER) {
+                role = "Center";
+            } else if (p.getType() == PartnerType.COMPLEX) {
+                role = "Complex";
+            } else {
+                role = "Partner";
+            }
+            
             AuthProfile profile = new AuthProfile(p.getId(), user.getUsername(), user.getEmail(), p.getName(), p.getId());
             return LoginResult.ok(token, refreshToken, role, profile);
         }

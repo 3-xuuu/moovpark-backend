@@ -54,11 +54,18 @@ public class TokenClaimsBuilder {
             return claims;
         }
 
-        // 2. Partner / Center (Đối tác / Trung tâm chuỗi)
+        // 2. Partner / Center / Complex (Đối tác / Trung tâm chuỗi / Tổ hợp)
         Optional<Partner> partnerOpt = partnerRepository.findByUserId(user.getId());
         if (partnerOpt.isPresent()) {
             Partner partner = partnerOpt.get();
-            String role = partner.getType() == PartnerType.CENTER ? "Center" : "Partner";
+            String role;
+            if (partner.getType() == PartnerType.CENTER) {
+                role = "Center";
+            } else if (partner.getType() == PartnerType.COMPLEX) {
+                role = "Complex";
+            } else {
+                role = "Partner";
+            }
             claims.put("role", role);
             claims.put("profileId", partner.getId());
             claims.put("partnerId", partner.getId());

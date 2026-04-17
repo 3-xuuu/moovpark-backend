@@ -183,4 +183,33 @@ public class PartnerResponses {
             long keyCount,
             String createdAt
     ) {}
+
+    // --- System Admin: Complexes (Hyper Licensing) ---
+
+    /**
+     * WHY: System Admin quản lý COMPLEX-type (tổ hợp đa khu vực).
+     * Complex khác CENTER ở chỗ nó quản lý "zones" (Game, Education, Dining...)
+     * thay vì sub-partners theo mô hình giáo dục.
+     */
+    public record ComplexSystemSummary(
+            Integer id,
+            String name,
+            String email,
+            String phone,
+            String address,
+            String status,
+            String avatarUrl,
+            String planName,
+            String slogan,
+            long subPartnerCount,
+            String createdAt
+    ) {}
+
+    /** WHY: KPI overview cho Complex management page. */
+    public record ComplexSystemOverview(
+            long totalComplexes,
+            long activeComplexes,
+            long pendingComplexes,
+            long suspendedComplexes
+    ) {}
 }

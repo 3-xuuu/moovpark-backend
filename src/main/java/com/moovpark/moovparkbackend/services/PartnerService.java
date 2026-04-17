@@ -62,5 +62,13 @@ public interface PartnerService {
     PartnerSystemDetail getSystemPartnerDetail(Integer partnerId);
 
     PartnerSystemOverview getSystemPartnerOverview();
+
+    // --- System Admin: Complexes ---
+
+    List<ComplexSystemSummary> getSystemComplexes();
+
+    ComplexSystemOverview getSystemComplexOverview();
+
+    RegistrationResult createComplex(RegisterRequest request);
 }
 

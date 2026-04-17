@@ -38,6 +38,7 @@ public class TenantServiceImpl implements TenantService {
     private final CourseRepository courseRepository;
     private final CourseDataRepository courseDataRepository;
     private final TeacherRepository teacherRepository;
+    private final ComplexZoneRepository complexZoneRepository;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -76,6 +77,12 @@ public class TenantServiceImpl implements TenantService {
                     .toList();
         }
 
+        // COMPLEX subdomain -> include zones
+        List<ComplexZone> zones = null;
+        if (partner.getType() == PartnerType.COMPLEX) {
+            zones = complexZoneRepository.findByPartnerId(partner.getId());
+        }
+
         return new PublicTenantResponse(
                 partner.getId(),
                 partner.getSlug(),
@@ -94,7 +101,8 @@ public class TenantServiceImpl implements TenantService {
                 partner.getYoutubeUrl(),
                 partner.getFontFamily(),
                 partner.getBorderRadius(),
-                subPartners
+                subPartners,
+                zones
         );
     }
 
@@ -111,6 +119,11 @@ public class TenantServiceImpl implements TenantService {
         int subPartnerCount = partner.getType() == PartnerType.CENTER
                 ? partnerRepository.findIdsByParentId(partner.getId()).size()
                 : 0;
+
+        List<com.moovpark.moovparkbackend.models.ComplexZone> zones = null;
+        if (partner.getType() == PartnerType.COMPLEX) {
+            zones = complexZoneRepository.findByPartnerId(partner.getId());
+        }
 
         // WHY trả subdomainUrl = null khi Trial?
         // -> Dù Partner có slug (legacy data), Trial không có quyền subdomain.
@@ -138,7 +151,8 @@ public class TenantServiceImpl implements TenantService {
                 subPartnerCount,
                 partner.getSlug() != null && !isTrial
                         && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),
-                isTrial
+                isTrial,
+                zones
         );
     }
 

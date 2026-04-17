@@ -40,7 +40,9 @@ public class TenantResponses {
             String fontFamily,
             String borderRadius,
             /** Chỉ populate khi type = CENTER (chuỗi trung tâm). */
-            List<SubPartnerBrief> subPartners
+            List<SubPartnerBrief> subPartners,
+            /** Chỉ populate khi type = COMPLEX (tổ hợp giải trí). */
+            List<ComplexZone> zones
     ) {}
 
     /**
@@ -87,7 +89,8 @@ public class TenantResponses {
             String borderRadius,
             int subPartnerCount,
             boolean tenantActive,   // slug != null && status = ACTIVATE
-            boolean isTrial         // true nếu partner đang dùng gói Trial
+            boolean isTrial,         // true nếu partner đang dùng gói Trial
+            List<ComplexZone> zones
     ) {}
 
     // ==========================================
