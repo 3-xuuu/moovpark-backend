@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 /**
  * Notification — Thông báo hệ thống gửi đến Teacher hoặc Parent qua OneSignal.
@@ -19,9 +20,10 @@ public class Notification extends BaseEntity {
     @Column(name = "partner_id")
     private Integer partnerId;
 
+    @Nationalized
     private String title;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(columnDefinition = "NVARCHAR(MAX)")
     private String message;
 
     private String url;

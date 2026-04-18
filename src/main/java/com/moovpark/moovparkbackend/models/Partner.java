@@ -1,11 +1,13 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.ComplexModel;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.Nationalized;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
@@ -33,6 +35,16 @@ public class Partner extends BaseEntity {
     @Builder.Default
     private PartnerType type = PartnerType.PARTNER;
 
+    /**
+     * Mô hình Complex — chỉ áp dụng khi type=COMPLEX.
+     * WHY nullable + default STANDARD qua logic thay vì DB?
+     * -> Partner non-COMPLEX không quan tâm field này, giữ null để tiết kiệm index.
+     *    FE resolve null → 'STANDARD' khi render template.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "complex_model", length = 20)
+    private ComplexModel complexModel;
+
     @Column(nullable = false, columnDefinition = "NVARCHAR(255)")
     private String name;
 
@@ -44,7 +56,7 @@ public class Partner extends BaseEntity {
      *    Nullable để Partner legacy chưa có slug vẫn hoạt động; auto-provision
      *    khi upgrade lên gói trả phí thông qua {@code TenantService.ensureSlug()}.
      */
-    @Column(unique = true, length = 100, columnDefinition = "NVARCHAR(255)")
+    @Column(unique = true, length = 100, columnDefinition = "VARCHAR(100)")
     private String slug;
 
     @Column(columnDefinition = "NVARCHAR(255)")
@@ -58,7 +70,7 @@ public class Partner extends BaseEntity {
     @Column(name = "cover_url")
     private String coverUrl;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(columnDefinition = "NVARCHAR(MAX)")
     private String introduction;
 
     @Enumerated(EnumType.STRING)
@@ -87,6 +99,7 @@ public class Partner extends BaseEntity {
 
     // --- Branding ---
 
+    @Nationalized
     @Column(length = 255)
     private String slogan;
 

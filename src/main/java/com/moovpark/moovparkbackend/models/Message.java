@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 import java.time.LocalDateTime;
 
@@ -26,7 +27,7 @@ public class Message extends BaseEntity {
     @Column(name = "receiver_id")
     private Integer receiverId;
 
-    @Column(name = "message_text", columnDefinition = "TEXT")
+    @Column(name = "message_text", columnDefinition = "NVARCHAR(MAX)")
     private String messageText;
 
     @Column(name = "sent_at")

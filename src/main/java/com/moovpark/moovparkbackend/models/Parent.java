@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +31,7 @@ public class Parent extends BaseEntity {
 
     private String phone;
     private String email;
+    @Nationalized
     private String address;
 
     // --- Relationships ---

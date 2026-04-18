@@ -34,7 +34,9 @@ public class PartnerRequests {
             String areaOfExpertise,
             String yearsOfExperience,
             String portfolioUrl,
-            String tellUs
+            String tellUs,
+
+            String complexModel
     ) {}
 
     /** Wrapper kèm file CV cho Teacher registration. */
@@ -73,6 +75,12 @@ public class PartnerRequests {
             String instagramUrl,
             String youtubeUrl,
             String fontFamily,
-            String borderRadius
+            String borderRadius,
+            /**
+             * Mô hình Complex — chỉ áp dụng khi type=COMPLEX.
+             * Giá trị: "STANDARD" | "FLAGSHIP" | "RESORT".
+             * Null → giữ nguyên (không ghi đè).
+             */
+            String complexModel
     ) {}
 }

@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.enums.Gender;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -41,10 +42,11 @@ public class Student extends BaseEntity {
     @Column(name = "date_of_birth")
     private LocalDate dateOfBirth;
 
+    @Nationalized
     private String status;
 
     /** JSON mô tả mở rộng */
-    @Column(name = "description_json", columnDefinition = "TEXT")
+    @Column(name = "description_json", columnDefinition = "NVARCHAR(MAX)")
     private String descriptionJson;
 
     // --- Relationships ---

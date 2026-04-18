@@ -202,7 +202,8 @@ public class PartnerResponses {
             String planName,
             String slogan,
             long subPartnerCount,
-            String createdAt
+            String createdAt,
+            String complexModel
     ) {}
 
     /** WHY: KPI overview cho Complex management page. */

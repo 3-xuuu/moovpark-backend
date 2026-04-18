@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ public class Teacher extends BaseEntity {
     @Column(name = "partner_id")
     private Integer partnerId;
 
+    @Nationalized
     private String degree;
 
     @Column(name = "is_active")
@@ -40,27 +42,31 @@ public class Teacher extends BaseEntity {
     @Column(name = "date_of_birth")
     private LocalDate dateOfBirth;
 
+    @Nationalized
     private String gender;
 
     @Column(name = "phone_number")
     private String phoneNumber;
 
+    @Nationalized
     private String address;
     private String avatar;
 
     @Column(name = "preferred_contact")
     private String preferredContact;
 
+    @Nationalized
     @Column(name = "area_of_expertise")
     private String areaOfExpertise;
 
+    @Nationalized
     @Column(name = "years_of_experience")
     private String yearsOfExperience;
 
     @Column(name = "portfolio_url")
     private String portfolioUrl;
 
-    @Column(name = "tell_us", columnDefinition = "TEXT")
+    @Column(name = "tell_us", columnDefinition = "NVARCHAR(MAX)")
     private String tellUs;
 
     // --- Relationships ---

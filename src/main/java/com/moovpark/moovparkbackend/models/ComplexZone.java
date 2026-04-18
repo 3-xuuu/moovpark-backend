@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.models;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.Nationalized;
 
 @Entity
 @Table(name = "complex_zones")
@@ -19,9 +20,11 @@ public class ComplexZone {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId; // ID of the Complex
 
+    @Nationalized
     @Column(nullable = false, length = 100)
     private String name;
 
+    @Nationalized
     @Column(length = 50)
     private String type; // e.g. 'ENGAGEMENT', 'ACTIVITY'
 

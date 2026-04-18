@@ -36,7 +36,7 @@ public class Report extends BaseEntity {
     @Column(name = "teacher_id")
     private Integer teacherId;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(columnDefinition = "NVARCHAR(MAX)")
     private String comment;
 
     @Column(name = "file_url")

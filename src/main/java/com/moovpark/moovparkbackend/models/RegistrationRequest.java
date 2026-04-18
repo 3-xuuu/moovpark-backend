@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.Nationalized;
 
 import java.time.LocalDateTime;
 
@@ -50,7 +51,7 @@ public class RegistrationRequest {
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(columnDefinition = "NVARCHAR(MAX)")
     private String note;
 
     @Column(name = "created_at")
@@ -59,6 +60,7 @@ public class RegistrationRequest {
     @Column(name = "processed_at")
     private LocalDateTime processedAt;
 
+    @Nationalized
     @Column(name = "rejected_reason")
     private String rejectedReason;
 

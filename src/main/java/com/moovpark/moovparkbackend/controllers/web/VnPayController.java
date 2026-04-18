@@ -141,6 +141,7 @@ public class VnPayController {
                         generatedPassword,
                         "partner",
                         invoice.getPlanName(),
+                        null,
                         null, null, null, null, null);
 
                 try {

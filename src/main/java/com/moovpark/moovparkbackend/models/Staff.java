@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 /**
  * Staff — Nhân viên thuộc Partner (gộp Reception, Academic, Sales, Gate Scanner).
@@ -31,6 +32,7 @@ public class Staff extends BaseEntity {
     @Column(name = "role", nullable = false, length = 20)
     private StaffRole role;
 
+    @Nationalized
     @Column(length = 100)
     private String position;
 

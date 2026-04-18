@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.Nationalized;
 import org.hibernate.type.SqlTypes;
 
 import java.util.ArrayList;
@@ -24,7 +25,9 @@ public class Course extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private int partnerId;
 
+    @Nationalized
     private String title;
+    @Nationalized
     private String level;
 
     @Column(name = "file_url")

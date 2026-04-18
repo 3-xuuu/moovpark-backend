@@ -60,6 +60,7 @@ public class SecurityConfig {
                         "/course/**",
                         "/lesson/**",
                         "/certificates/**",
+                        "/uploads/**",
                         "/api/kidsmoov/partners", // Public partner list (app)
                         "/api/public/tenants/**", // Public tenant landing pages (by slug)
                         "/api/subscription/ipn/vnpay", // VNPay IPN for subscription (server-to-server, signature-verified)

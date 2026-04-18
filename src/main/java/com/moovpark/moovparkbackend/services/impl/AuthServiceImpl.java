@@ -110,9 +110,20 @@ public class AuthServiceImpl implements AuthService {
         Optional<Partner> partnerOpt = partnerRepository.findByUserId(user.getId());
         if (partnerOpt.isPresent()) {
             Partner p = partnerOpt.get();
-            if (p.getStatus() == PartnerStatus.INACTIVE || p.getStatus() == PartnerStatus.SUSPENDED) {
-                 return LoginResult.fail("Your organization has been deactivated.", "PARTNER_INACTIVE");
+            
+            // WHY: Chỉ cho phép login nếu Partner đã được ACTIVATE hoặc APPROVED.
+            // PENDING (chờ duyệt), REJECTED, SUSPENDED, INACTIVE đều bị chặn.
+            if (p.getStatus() != PartnerStatus.ACTIVATE && p.getStatus() != PartnerStatus.APPROVED) {
+                String errorMsg = switch (p.getStatus()) {
+                    case PENDING -> "Your account is pending approval.";
+                    case REJECTED -> "Your registration has been rejected.";
+                    case SUSPENDED -> "Your organization has been suspended.";
+                    case INACTIVE -> "Your organization has been deactivated.";
+                    default -> "Access denied. Your account is not in an active state.";
+                };
+                return LoginResult.fail(errorMsg, "PARTNER_NOT_ACTIVE");
             }
+
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
             String token = jwtService.generateAccessToken(user, claims);
             String refreshToken = jwtService.generateRefreshToken(user);

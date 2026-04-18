@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 import java.time.LocalDateTime;
 
@@ -33,6 +34,7 @@ public class LeaveRequest extends BaseEntity {
     @Column(name = "reason_type")
     private LeaveReasonType reasonType;
 
+    @Nationalized
     @Column(name = "custom_reason")
     private String customReason;
 

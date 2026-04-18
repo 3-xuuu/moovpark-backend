@@ -66,6 +66,9 @@ public class PartnerServiceImpl implements PartnerService {
                 .type(type)
                 .status(PartnerStatus.PENDING)
                 .planName(data.planName() != null ? data.planName() : "")
+                .complexModel(data.complexModel() != null && !data.complexModel().isBlank() 
+                        ? com.moovpark.moovparkbackend.models.enums.ComplexModel.valueOf(data.complexModel().toUpperCase()) 
+                        : null)
                 .build();
 
         if (request.cvFile() != null && !request.cvFile().isEmpty()) {
@@ -192,6 +195,15 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.youtubeUrl() != null) partner.setYoutubeUrl(req.youtubeUrl());
             if (req.fontFamily() != null) partner.setFontFamily(req.fontFamily());
             if (req.borderRadius() != null) partner.setBorderRadius(req.borderRadius());
+            // WHY parse enum thủ công?
+            // -> ComplexModel.valueOf() throws IllegalArgumentException nếu string không hợp lệ
+            //    → GlobalExceptionHandler convert thành 400. FE chỉ truyền "STANDARD"|"FLAGSHIP"|"RESORT".
+            //    Null → giữ nguyên (partial update semantic của PATCH).
+            if (req.complexModel() != null && !req.complexModel().isBlank()) {
+                partner.setComplexModel(
+                        com.moovpark.moovparkbackend.models.enums.ComplexModel.valueOf(req.complexModel())
+                );
+            }
         }
 
         // WHY: .NET validates 5MB + content-type (jpg/png/gif) for each image field,
@@ -440,7 +452,8 @@ public class PartnerServiceImpl implements PartnerService {
                             orEmpty(c.getPlanName()),
                             orEmpty(c.getSlogan()),
                             subPartnerCount,
-                            c.getCreatedAt() != null ? c.getCreatedAt().toString() : ""
+                            c.getCreatedAt() != null ? c.getCreatedAt().toString() : "",
+                            c.getComplexModel() != null ? c.getComplexModel().name() : "STANDARD"
                     );
                 }).toList();
     }
@@ -468,7 +481,8 @@ public class PartnerServiceImpl implements PartnerService {
                 null, // Password will be auto-generated in createUser
                 "COMPLEX",
                 "Professional Plus",
-                null, null, null, null, null
+                null, null, null, null, null,
+                request.complexModel()
         );
         return register(new RegisterWithFileRequest(data, null));
     }

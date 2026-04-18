@@ -39,7 +39,7 @@ public class TeacherRequest extends BaseEntity {
     @Builder.Default
     private String status = STATUS_PENDING;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(columnDefinition = "NVARCHAR(MAX)")
     private String message;
 
     @Column(name = "sent_at")

@@ -83,6 +83,7 @@ public class TenantServiceImpl implements TenantService {
         List<ComplexZone> zones = null;
         List<PublicSignatureProgramResponse> signaturePrograms = null;
         List<PublicComplexEventResponse> events = null;
+        String complexModel = null;
         if (partner.getType() == PartnerType.COMPLEX) {
             zones = complexZoneRepository.findByPartnerId(partner.getId());
             signaturePrograms = complexSignatureProgramRepository
@@ -91,6 +92,10 @@ public class TenantServiceImpl implements TenantService {
             events = complexEventRepository
                     .findByPartnerIdAndIsPublishedTrueOrderByDisplayOrderAsc(partner.getId())
                     .stream().map(this::toPublicEvent).toList();
+            // null → FE default STANDARD. Trả raw string để FE không cần import enum.
+            complexModel = partner.getComplexModel() != null
+                    ? partner.getComplexModel().name()
+                    : null;
         }
 
         return new PublicTenantResponse(
@@ -114,7 +119,8 @@ public class TenantServiceImpl implements TenantService {
                 subPartners,
                 zones,
                 signaturePrograms,
-                events
+                events,
+                complexModel
         );
     }
 
@@ -135,6 +141,7 @@ public class TenantServiceImpl implements TenantService {
         List<com.moovpark.moovparkbackend.models.ComplexZone> zones = null;
         List<PublicSignatureProgramResponse> signaturePrograms = null;
         List<PublicComplexEventResponse> events = null;
+        String complexModel = null;
         if (partner.getType() == PartnerType.COMPLEX) {
             zones = complexZoneRepository.findByPartnerId(partner.getId());
             // Admin view KHÔNG filter isPublished — admin cần thấy cả draft để edit
@@ -144,6 +151,9 @@ public class TenantServiceImpl implements TenantService {
             events = complexEventRepository
                     .findByPartnerIdOrderByDisplayOrderAsc(partner.getId())
                     .stream().map(this::toPublicEvent).toList();
+            complexModel = partner.getComplexModel() != null
+                    ? partner.getComplexModel().name()
+                    : null;
         }
 
         // WHY trả subdomainUrl = null khi Trial?
@@ -175,7 +185,8 @@ public class TenantServiceImpl implements TenantService {
                 isTrial,
                 zones,
                 signaturePrograms,
-                events
+                events,
+                complexModel
         );
     }
 

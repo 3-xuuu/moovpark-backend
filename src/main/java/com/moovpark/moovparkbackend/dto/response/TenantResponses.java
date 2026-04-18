@@ -49,7 +49,9 @@ public class TenantResponses {
             /** Chỉ populate khi type = COMPLEX — signature programs (Moov Sports, STEAM, ...). */
             List<PublicSignatureProgramResponse> signaturePrograms,
             /** Chỉ populate khi type = COMPLEX — events (Birthday service, Sports Day, Workshop, ...). */
-            List<PublicComplexEventResponse> events
+            List<PublicComplexEventResponse> events,
+            /** Chỉ populate khi type = COMPLEX: "STANDARD" | "FLAGSHIP" | "RESORT". Null → FE mặc định STANDARD. */
+            String complexModel
     ) {}
 
     /**
@@ -99,7 +101,8 @@ public class TenantResponses {
             boolean isTrial,         // true nếu partner đang dùng gói Trial
             List<ComplexZone> zones,
             List<PublicSignatureProgramResponse> signaturePrograms,
-            List<PublicComplexEventResponse> events
+            List<PublicComplexEventResponse> events,
+            String complexModel
     ) {}
 
     // ==========================================

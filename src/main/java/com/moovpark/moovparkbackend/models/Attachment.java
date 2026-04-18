@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
 
 @Entity
 @Table(name = "attachments",
@@ -28,5 +29,6 @@ public class Attachment extends BaseEntity {
     @Column(name = "file_type")
     private String fileType;
 
+    @Nationalized
     private String description;
 }
