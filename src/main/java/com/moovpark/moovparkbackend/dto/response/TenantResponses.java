@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.models.ComplexZone;
+
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -42,7 +45,11 @@ public class TenantResponses {
             /** Chỉ populate khi type = CENTER (chuỗi trung tâm). */
             List<SubPartnerBrief> subPartners,
             /** Chỉ populate khi type = COMPLEX (tổ hợp giải trí). */
-            List<ComplexZone> zones
+            List<ComplexZone> zones,
+            /** Chỉ populate khi type = COMPLEX — signature programs (Moov Sports, STEAM, ...). */
+            List<PublicSignatureProgramResponse> signaturePrograms,
+            /** Chỉ populate khi type = COMPLEX — events (Birthday service, Sports Day, Workshop, ...). */
+            List<PublicComplexEventResponse> events
     ) {}
 
     /**
@@ -90,7 +97,9 @@ public class TenantResponses {
             int subPartnerCount,
             boolean tenantActive,   // slug != null && status = ACTIVATE
             boolean isTrial,         // true nếu partner đang dùng gói Trial
-            List<ComplexZone> zones
+            List<ComplexZone> zones,
+            List<PublicSignatureProgramResponse> signaturePrograms,
+            List<PublicComplexEventResponse> events
     ) {}
 
     // ==========================================
@@ -142,5 +151,82 @@ public class TenantResponses {
             String degree,
             String areaOfExpertise,
             String yearsOfExperience
+    ) {}
+
+    // ==========================================
+    // COMPLEX SHOWCASE — signature programs + events
+    // ==========================================
+
+    /**
+     * Signature program của Complex hiển thị trên landing page.
+     * WHY không expose createdAt/updatedAt?
+     * -> Public visitor không cần biết metadata; giảm payload.
+     */
+    public record PublicSignatureProgramResponse(
+            Integer id,
+            String name,
+            String shortDesc,
+            String icon,
+            String image,
+            String themeColor,
+            Integer displayOrder,
+            List<String> gallery
+    ) {}
+
+    /**
+     * Event / dịch vụ showcase. Dùng chung cho cả always-on (startDate=null)
+     * và time-bound. FE tự phân loại dựa trên startDate/endDate.
+     */
+    public record PublicComplexEventResponse(
+            Integer id,
+            String title,
+            String tag,
+            String description,
+            String coverImage,
+            List<String> gallery,
+            LocalDateTime startDate,
+            LocalDateTime endDate,
+            String location,
+            String ctaText,
+            String ctaPhone,
+            Integer displayOrder
+    ) {}
+
+    // ==========================================
+    // ADMIN VIEW — full detail (kèm isPublished, timestamps)
+    // ==========================================
+
+    public record AdminSignatureProgramResponse(
+            Integer id,
+            Integer partnerId,
+            String name,
+            String shortDesc,
+            String icon,
+            String image,
+            String themeColor,
+            Integer displayOrder,
+            Boolean isPublished,
+            List<String> gallery,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {}
+
+    public record AdminComplexEventResponse(
+            Integer id,
+            Integer partnerId,
+            String title,
+            String tag,
+            String description,
+            String coverImage,
+            List<String> gallery,
+            LocalDateTime startDate,
+            LocalDateTime endDate,
+            String location,
+            String ctaText,
+            String ctaPhone,
+            Boolean isPublished,
+            Integer displayOrder,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
     ) {}
 }

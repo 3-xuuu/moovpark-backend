@@ -39,6 +39,8 @@ public class TenantServiceImpl implements TenantService {
     private final CourseDataRepository courseDataRepository;
     private final TeacherRepository teacherRepository;
     private final ComplexZoneRepository complexZoneRepository;
+    private final ComplexSignatureProgramRepository complexSignatureProgramRepository;
+    private final ComplexEventRepository complexEventRepository;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -77,10 +79,18 @@ public class TenantServiceImpl implements TenantService {
                     .toList();
         }
 
-        // COMPLEX subdomain -> include zones
+        // COMPLEX subdomain -> include zones + signature programs + events
         List<ComplexZone> zones = null;
+        List<PublicSignatureProgramResponse> signaturePrograms = null;
+        List<PublicComplexEventResponse> events = null;
         if (partner.getType() == PartnerType.COMPLEX) {
             zones = complexZoneRepository.findByPartnerId(partner.getId());
+            signaturePrograms = complexSignatureProgramRepository
+                    .findByPartnerIdAndIsPublishedTrueOrderByDisplayOrderAsc(partner.getId())
+                    .stream().map(this::toPublicSignatureProgram).toList();
+            events = complexEventRepository
+                    .findByPartnerIdAndIsPublishedTrueOrderByDisplayOrderAsc(partner.getId())
+                    .stream().map(this::toPublicEvent).toList();
         }
 
         return new PublicTenantResponse(
@@ -102,7 +112,9 @@ public class TenantServiceImpl implements TenantService {
                 partner.getFontFamily(),
                 partner.getBorderRadius(),
                 subPartners,
-                zones
+                zones,
+                signaturePrograms,
+                events
         );
     }
 
@@ -121,8 +133,17 @@ public class TenantServiceImpl implements TenantService {
                 : 0;
 
         List<com.moovpark.moovparkbackend.models.ComplexZone> zones = null;
+        List<PublicSignatureProgramResponse> signaturePrograms = null;
+        List<PublicComplexEventResponse> events = null;
         if (partner.getType() == PartnerType.COMPLEX) {
             zones = complexZoneRepository.findByPartnerId(partner.getId());
+            // Admin view KHÔNG filter isPublished — admin cần thấy cả draft để edit
+            signaturePrograms = complexSignatureProgramRepository
+                    .findByPartnerIdOrderByDisplayOrderAsc(partner.getId())
+                    .stream().map(this::toPublicSignatureProgram).toList();
+            events = complexEventRepository
+                    .findByPartnerIdOrderByDisplayOrderAsc(partner.getId())
+                    .stream().map(this::toPublicEvent).toList();
         }
 
         // WHY trả subdomainUrl = null khi Trial?
@@ -152,7 +173,9 @@ public class TenantServiceImpl implements TenantService {
                 partner.getSlug() != null && !isTrial
                         && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),
                 isTrial,
-                zones
+                zones,
+                signaturePrograms,
+                events
         );
     }
 
@@ -329,6 +352,38 @@ public class TenantServiceImpl implements TenantService {
                 p.getIntroduction(), p.getAvatarUrl(), p.getCoverUrl(),
                 p.getAddress(), p.getPhone(),
                 courses, teachers
+        );
+    }
+
+    // ──────────────────── Complex mappers ────────────────────
+
+    private PublicSignatureProgramResponse toPublicSignatureProgram(ComplexSignatureProgram e) {
+        return new PublicSignatureProgramResponse(
+                e.getId(),
+                e.getName(),
+                e.getShortDesc(),
+                e.getIcon(),
+                e.getImage(),
+                e.getThemeColor(),
+                e.getDisplayOrder(),
+                e.getGallery()
+        );
+    }
+
+    private PublicComplexEventResponse toPublicEvent(ComplexEvent e) {
+        return new PublicComplexEventResponse(
+                e.getId(),
+                e.getTitle(),
+                e.getTag(),
+                e.getDescription(),
+                e.getCoverImage(),
+                e.getGallery(),
+                e.getStartDate(),
+                e.getEndDate(),
+                e.getLocation(),
+                e.getCtaText(),
+                e.getCtaPhone(),
+                e.getDisplayOrder()
         );
     }
 }
