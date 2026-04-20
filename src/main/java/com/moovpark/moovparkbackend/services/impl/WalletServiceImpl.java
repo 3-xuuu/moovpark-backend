@@ -182,12 +182,14 @@ public class WalletServiceImpl implements WalletService {
     }
 
     private WalletSummary toSummary(Wallet w) {
-        return new WalletSummary(w.getId(), w.getPartnerId(), w.getBalance(),
-                w.getPassPoint(), w.getCurrency(), w.getCreatedAt());
+        return new WalletSummary(
+                w.getId(), w.getPartnerId(), w.getParentId(), w.getStudentId(), w.getTeacherId(),
+                w.getBalance(), w.getPassPoint(), w.getCurrency(), w.getCreatedAt());
     }
 
     private TransactionSummary toTransactionSummary(WalletTransaction tx) {
-        return new TransactionSummary(tx.getId(), tx.getAmount(), tx.getTransactionType(),
-                tx.getDescription(), tx.getReferenceId(), tx.getTransactionDate());
+        return new TransactionSummary(
+                tx.getId(), tx.getWalletId(), tx.getAmount(), tx.getTransactionType(),
+                tx.getDescription(), tx.getReferenceId(), tx.isPassPoint(), tx.getTransactionDate());
     }
 }

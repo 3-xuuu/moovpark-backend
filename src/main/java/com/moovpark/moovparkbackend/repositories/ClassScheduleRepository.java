@@ -72,4 +72,34 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                         @Param("teacherId") Integer teacherId, @Param("partnerId") Integer partnerId,
                         @Param("startOfWeek") LocalDate startOfWeek, @Param("endOfWeek") LocalDate endOfWeek);
 
+        /**
+         * [APP] Lấy schedule của tất cả các class mà Parent (qua bảng trung gian
+         * parent_classes) đang theo học, trong khoảng date range.
+         *
+         * <p>WHY subquery vào ParentClass:
+         * Parent ↔ Class là M:N qua {@code parent_classes}. Lấy schedule phải
+         * đi qua junction table này. Dùng {@code IN} subquery thay vì JOIN
+         * để tránh trả về duplicate ClassSchedule khi Parent có nhiều record
+         * trong parent_classes cùng class.</p>
+         *
+         * <p>WHY {@code JOIN FETCH}: Tránh N+1 query khi serialize ra DTO
+         * (class name, teacher name, schedule lessons đều được touch).</p>
+         */
+        @Query("SELECT cs FROM ClassSchedule cs " +
+                        "JOIN FETCH cs.classEntity " +
+                        "JOIN FETCH cs.teacher " +
+                        "LEFT JOIN FETCH cs.scheduleLessons " +
+                        "WHERE cs.partnerId = :partnerId " +
+                        "AND cs.date BETWEEN :fromDate AND :toDate " +
+                        "AND cs.classId IN (" +
+                        "    SELECT pc.classId FROM ParentClass pc " +
+                        "    WHERE pc.parentId = :parentId AND pc.isWithdrawn = false" +
+                        ") " +
+                        "ORDER BY cs.date ASC, cs.startTime ASC")
+        List<ClassSchedule> findByParentAndPartnerAndDateRange(
+                        @Param("parentId") Integer parentId,
+                        @Param("partnerId") Integer partnerId,
+                        @Param("fromDate") LocalDate fromDate,
+                        @Param("toDate") LocalDate toDate);
+
 }

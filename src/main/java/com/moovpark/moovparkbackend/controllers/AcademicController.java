@@ -1,0 +1,169 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.AcademicRequests.*;
+import com.moovpark.moovparkbackend.dto.response.AcademicResponses.*;
+import com.moovpark.moovparkbackend.services.AcademicService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/academic")
+@RequiredArgsConstructor
+@Tag(name = "Academic", description = "Academic Program, Course, and Lesson Management")
+public class AcademicController {
+
+    private final AcademicService academicService;
+
+    // ==================== PROGRAMS ====================
+
+    @Operation(summary = "Get all programs for a partner")
+    @GetMapping("/programs")
+    public ResponseEntity<List<ProgramSummary>> getPrograms(@RequestParam Integer partnerId) {
+        return ResponseEntity.ok(academicService.getPrograms(partnerId));
+    }
+
+    @Operation(summary = "Get program details with courses")
+    @GetMapping("/programs/{id}")
+    public ResponseEntity<ProgramDetail> getProgram(
+            @PathVariable Integer id, @RequestParam Integer partnerId) {
+        return ResponseEntity.ok(academicService.getProgram(id, partnerId));
+    }
+
+    @Operation(summary = "Create a new program")
+    @PostMapping("/programs")
+    public ResponseEntity<ProgramSummary> createProgram(
+            @Valid @RequestBody CreateProgramRequest request, @RequestParam Integer partnerId) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(academicService.createProgram(request, partnerId));
+    }
+
+    @Operation(summary = "Update an existing program")
+    @PutMapping("/programs/{id}")
+    public ResponseEntity<ProgramSummary> updateProgram(
+            @PathVariable Integer id,
+            @Valid @RequestBody UpdateProgramRequest request,
+            @RequestParam Integer partnerId) {
+        return ResponseEntity.ok(academicService.updateProgram(id, request, partnerId));
+    }
+
+    @Operation(summary = "Delete a program")
+    @DeleteMapping("/programs/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteProgram(@PathVariable Integer id, @RequestParam Integer partnerId) {
+        academicService.deleteProgram(id, partnerId);
+    }
+
+    // ==================== COURSES ====================
+
+    @Operation(summary = "Get courses for a program")
+    @GetMapping("/programs/{programId}/courses")
+    public ResponseEntity<List<CourseSummary>> getCourses(
+            @PathVariable Integer programId, @RequestParam Integer partnerId) {
+        return ResponseEntity.ok(academicService.getCourses(programId, partnerId));
+    }
+
+    @Operation(summary = "Get course details with lessons")
+    @GetMapping("/courses/{id}")
+    public ResponseEntity<CourseDetail> getCourse(
+            @PathVariable Integer id, @RequestParam Integer partnerId) {
+        return ResponseEntity.ok(academicService.getCourse(id, partnerId));
+    }
+
+    @Operation(summary = "Create a course with optional file upload")
+    @PostMapping(value = "/courses", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<CourseSummary> createCourse(
+            @Valid @RequestPart("data") CreateCourseRequest request,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            @RequestParam Integer partnerId) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(academicService.createCourse(request, file, partnerId));
+    }
+
+    @Operation(summary = "Update a course with optional file upload")
+    @PutMapping(value = "/courses/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<CourseSummary> updateCourse(
+            @PathVariable Integer id,
+            @Valid @RequestPart("data") UpdateCourseRequest request,
+            @RequestPart(value = "file", required = false) MultipartFile file,
+            @RequestParam Integer partnerId) {
+        return ResponseEntity.ok(academicService.updateCourse(id, request, file, partnerId));
+    }
+
+    @Operation(summary = "Delete a course")
+    @DeleteMapping("/courses/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteCourse(@PathVariable Integer id, @RequestParam Integer partnerId) {
+        academicService.deleteCourse(id, partnerId);
+    }
+
+    // ==================== LESSONS ====================
+
+    @Operation(summary = "Get lessons for a course")
+    @GetMapping("/courses/{courseId}/lessons")
+    public ResponseEntity<List<LessonSummary>> getLessons(@PathVariable Integer courseId) {
+        return ResponseEntity.ok(academicService.getLessons(courseId));
+    }
+
+    @Operation(summary = "Get lesson details with attachments")
+    @GetMapping("/lessons/{id}")
+    public ResponseEntity<LessonDetail> getLesson(@PathVariable Integer id) {
+        return ResponseEntity.ok(academicService.getLesson(id));
+    }
+
+    @Operation(summary = "Create a lesson under a course")
+    @PostMapping("/courses/{courseId}/lessons")
+    public ResponseEntity<LessonSummary> createLesson(
+            @PathVariable Integer courseId, @Valid @RequestBody CreateLessonRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(academicService.createLesson(courseId, request));
+    }
+
+    @Operation(summary = "Update a lesson")
+    @PutMapping("/lessons/{id}")
+    public ResponseEntity<LessonSummary> updateLesson(
+            @PathVariable Integer id, @Valid @RequestBody UpdateLessonRequest request) {
+        return ResponseEntity.ok(academicService.updateLesson(id, request));
+    }
+
+    @Operation(summary = "Delete a lesson and its attachments")
+    @DeleteMapping("/lessons/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteLesson(@PathVariable Integer id) {
+        academicService.deleteLesson(id);
+    }
+
+    // ==================== LESSON ATTACHMENTS ====================
+
+    @Operation(summary = "Get all attachments for a lesson")
+    @GetMapping("/lessons/{lessonId}/attachments")
+    public ResponseEntity<List<AttachmentResponse>> getLessonAttachments(@PathVariable Integer lessonId) {
+        return ResponseEntity.ok(academicService.getLessonAttachments(lessonId));
+    }
+
+    @Operation(summary = "Upload an attachment to a lesson")
+    @PostMapping(value = "/lessons/{lessonId}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<AttachmentResponse> addLessonAttachment(
+            @PathVariable Integer lessonId,
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) String description) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(academicService.addLessonAttachment(lessonId, file, description));
+    }
+
+    @Operation(summary = "Delete an attachment")
+    @DeleteMapping("/attachments/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteLessonAttachment(@PathVariable Integer id) {
+        academicService.deleteLessonAttachment(id);
+    }
+}
+

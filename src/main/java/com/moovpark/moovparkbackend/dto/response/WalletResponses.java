@@ -12,6 +12,9 @@ public class WalletResponses {
     public record WalletSummary(
             Integer id,
             Integer partnerId,
+            Integer parentId,
+            Integer studentId,
+            Integer teacherId,
             BigDecimal balance,
             BigDecimal passPoint,
             String currency,
@@ -20,10 +23,12 @@ public class WalletResponses {
 
     public record TransactionSummary(
             Integer id,
+            Integer walletId,
             BigDecimal amount,
             String transactionType,
             String description,
             String referenceId,
+            boolean isPassPoint,
             LocalDateTime transactionDate
     ) {}
 

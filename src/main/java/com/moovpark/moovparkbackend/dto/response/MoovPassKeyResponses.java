@@ -9,6 +9,12 @@ public class MoovPassKeyResponses {
     /** Danh sách key — ManagerKey view. */
     public record KeySummary(
             Integer id,
+            Integer parentId,
+            Integer studentId,
+            Integer centerId,
+            Integer classId,
+            Integer partnerMoovPassId,
+            Integer partnerId,
             String keyCode,
             LocalDateTime generatedAt,
             LocalDateTime firstScanAt,

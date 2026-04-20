@@ -23,4 +23,12 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Inte
     // Load kèm classSchedule và student để tránh N+1 khi teacher duyệt đơn
     @EntityGraph(attributePaths = {"student", "classSchedule", "parent"})
     List<LeaveRequest> findWithDetailsByClassScheduleIdIn(List<Integer> classScheduleIds);
+
+    /**
+     * [APP] Danh sách đơn nghỉ của 1 parent (dùng màn hình "đơn của tôi" trong app).
+     * WHY @EntityGraph: tránh N+1 khi render màn list cần tên student, ngày học,
+     *      tên GV duyệt đơn.
+     */
+    @EntityGraph(attributePaths = {"student", "classSchedule", "approvedByTeacher"})
+    List<LeaveRequest> findByParentIdOrderByIdDesc(Integer parentId);
 }

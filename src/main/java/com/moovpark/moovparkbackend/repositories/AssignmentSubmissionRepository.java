@@ -24,4 +24,17 @@ public interface AssignmentSubmissionRepository extends JpaRepository<Assignment
             ORDER BY s.submittedAt DESC
             """)
     List<AssignmentSubmission> findWithDetailsByAssignmentId(@Param("assignmentId") Integer assignmentId);
+
+    /**
+     * [APP] Lấy submissions theo list assignmentIds — dùng cho app Parent để
+     * hiển thị trạng thái nộp bài của con mình.
+     */
+    @Query("""
+            SELECT s FROM AssignmentSubmission s
+            JOIN FETCH s.student
+            LEFT JOIN FETCH s.parent
+            WHERE s.assignmentId IN :assignmentIds
+            ORDER BY s.submittedAt DESC
+            """)
+    List<AssignmentSubmission> findWithDetailsByAssignmentIdIn(@Param("assignmentIds") List<Integer> assignmentIds);
 }

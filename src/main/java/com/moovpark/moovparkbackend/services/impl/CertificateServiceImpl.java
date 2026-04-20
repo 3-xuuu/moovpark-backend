@@ -45,6 +45,17 @@ public class CertificateServiceImpl implements CertificateService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<CertificateStudentResponse> getCertificatesByStudentIds(List<Integer> studentIds) {
+        if (studentIds == null || studentIds.isEmpty()) {
+            return List.of();
+        }
+        return certificateRepository.findWithStudentDetailsByStudentIdIn(studentIds).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public CertificateStudentDetail getCertificateDetail(Integer id) {
         CertificateStudent cert = findOrThrow(id);
         Student student = cert.getStudent();

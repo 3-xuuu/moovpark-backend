@@ -4,16 +4,19 @@ import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.CheckIn;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.LeaveRequest;
+import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
 import com.moovpark.moovparkbackend.repositories.AttendanceRepository;
 import com.moovpark.moovparkbackend.repositories.CheckInRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.LeaveRequestRepository;
 import com.moovpark.moovparkbackend.services.AttendanceService;
+import com.moovpark.moovparkbackend.services.FileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,6 +40,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final LeaveRequestRepository leaveRequestRepository;
     private final CheckInRepository checkInRepository;
     private final ClassScheduleRepository scheduleRepository;
+    private final FileService fileService;
 
     /**
      * Teacher điểm danh — KidsmoovController.SubmitAttendance().
@@ -109,26 +113,51 @@ public class AttendanceServiceImpl implements AttendanceService {
     }
 
     /**
-     * Parent gửi đơn nghỉ — KidsmoovController.SubmitLeaveRequest().
+     * Parent gửi đơn nghỉ kèm file ảnh minh chứng (optional).
+     *
+     * <p>Business rules:</p>
+     * <ol>
+     *   <li>Không cho gửi 2 đơn cho cùng buổi học.</li>
+     *   <li>Nếu có {@code imageFile}, upload qua FileService và lưu URL vào
+     *       {@code attachmentUrl}.</li>
+     *   <li>Nếu file upload lỗi, transaction rollback để không tạo orphan record.</li>
+     * </ol>
      */
+    @Override
     @Transactional
-    public LeaveRequest submitLeaveRequest(Integer scheduleId, Integer studentId,
-                                           Integer parentId, String reason) {
+    public LeaveRequest submitLeaveRequest(Integer classScheduleId, Integer studentId,
+                                           Integer parentId, LeaveReasonType reasonType,
+                                           String customReason, MultipartFile imageFile) {
 
         // Không cho gửi 2 đơn cho cùng buổi học
-        if (leaveRequestRepository.findByClassScheduleIdAndStudentId(scheduleId, studentId).isPresent()) {
+        if (leaveRequestRepository.findByClassScheduleIdAndStudentId(classScheduleId, studentId).isPresent()) {
             throw new IllegalStateException("Leave request already submitted for this session.");
         }
 
+        // WHY upload file trước khi build entity: nếu upload fail sẽ throw sớm,
+        //      không tạo record DB mồ côi. @Transactional sẽ cover phần save sau.
+        String attachmentUrl = null;
+        if (imageFile != null && !imageFile.isEmpty()) {
+            attachmentUrl = fileService.saveFile(imageFile, "leave-requests");
+        }
+
         LeaveRequest request = LeaveRequest.builder()
-                .classScheduleId(scheduleId)
+                .classScheduleId(classScheduleId)
                 .studentId(studentId)
                 .parentId(parentId)
-                .customReason(reason)
+                .reasonType(reasonType != null ? reasonType : LeaveReasonType.OTHER)
+                .customReason(customReason)
+                .attachmentUrl(attachmentUrl)
                 .status(LeaveRequestStatus.PENDING)
                 .build();
 
         return leaveRequestRepository.save(request);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<LeaveRequest> getLeaveRequestsByParent(Integer parentId) {
+        return leaveRequestRepository.findByParentIdOrderByIdDesc(parentId);
     }
 
     /**

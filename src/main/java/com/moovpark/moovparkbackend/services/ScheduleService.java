@@ -35,4 +35,11 @@ public interface ScheduleService {
             LocalDate weekStart, LocalDate weekEnd);
 
     List<KidsmoovResponses.StudentDto> getStudentsByClassIds(List<Integer> classIds, Integer partnerId);
+
+    /**
+     * [APP] Lấy schedule theo Parent + Partner trong khoảng ngày.
+     * Dùng cho màn hình lịch học của app phụ huynh (parent app).
+     */
+    List<KidsmoovResponses.ScheduleDto> getSchedulesByParentAndDateRange(Integer parentId, Integer partnerId,
+            LocalDate fromDate, LocalDate toDate);
 }

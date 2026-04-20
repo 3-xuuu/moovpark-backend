@@ -1,0 +1,90 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.UpdateParentRequest;
+import com.moovpark.moovparkbackend.services.ParentService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+/**
+ * ParentController — Parent profile endpoints cho mobile app.
+ *
+ * <h3>Audience tag convention:</h3>
+ * <ul>
+ *   <li><b>[APP]</b>  — chỉ mobile app (Flutter) gọi</li>
+ *   <li><b>[WEB]</b>  — chỉ web portal (Next.js) gọi</li>
+ *   <li><b>[BOTH]</b> — cả app và web đều gọi</li>
+ * </ul>
+ *
+ * <p>WHY tách ParentController riêng thay vì gộp vào StudentController:
+ * Parent và Student là 2 resource độc lập (khác bảng DB, khác lifecycle).
+ * Gộp sẽ vi phạm Single Responsibility Principle.</p>
+ *
+ * <p>Các endpoint cross-resource như "schedules của parent", "students của parent",
+ * "teachers của parent" KHÔNG đặt ở đây — chúng thuộc về ScheduleController,
+ * StudentController, TeacherController tương ứng (REST resource-oriented).</p>
+ */
+@RestController
+@RequestMapping("/api/app/parents")
+@RequiredArgsConstructor
+@Slf4j
+@Tag(name = "App - Parents", description = "Parent profile — [APP] only")
+public class ParentController {
+
+    private final ParentService parentService;
+
+    /**
+     * [APP] Lấy thông tin Parent theo username đăng nhập.
+     * <p>WHY dùng /by-username thay vì /me: hiện mobile chưa có JWT claim parse
+     * tự động từ Authorization header (đang dùng staticToken). Khi migration
+     * sang JWT thật sẽ đổi sang {@code GET /api/app/parents/me}.</p>
+     */
+    @Operation(summary = "[APP] Get parent profile by username")
+    @GetMapping("/by-username/{username}")
+    public ResponseEntity<?> getByUsername(@PathVariable String username) {
+        return parentService.findByUsername(username)
+                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .orElse(ResponseEntity.status(404).body(Map.of(
+                        "success", false,
+                        "message", "Parent not found"
+                )));
+    }
+
+    /**
+     * [APP] Cập nhật profile Parent (partial — chỉ gửi field muốn đổi).
+     * <p>WHY dùng PUT + partial body: giữ đúng chuẩn RESTful (PUT cho update
+     * full resource) nhưng cho phép client bỏ qua field null để giảm payload.
+     * Nếu muốn strict PATCH sẽ đổi annotation @PatchMapping sau — hiện tại
+     * giữ PUT để tương thích với behavior .NET cũ của mobile.</p>
+     */
+    @Operation(summary = "[APP] Update parent profile (partial update)")
+    @PutMapping("/{id}")
+    public ResponseEntity<?> updateProfile(@PathVariable Integer id,
+                                           @Valid @RequestBody UpdateParentRequest request) {
+        try {
+            var dto = parentService.updateProfile(
+                    id,
+                    request.fullName(),
+                    request.phone(),
+                    request.email(),
+                    request.address()
+            );
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "Parent profile updated successfully",
+                    "data", dto
+            ));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(404).body(Map.of(
+                    "success", false,
+                    "message", ex.getMessage()
+            ));
+        }
+    }
+}

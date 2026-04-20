@@ -95,4 +95,14 @@ public class KidsmoovRequests {
             @NotNull Integer classId,
             @NotNull Integer parentId
     ) {}
+
+    // ── Cập nhật thông tin Parent (mobile) ──
+    // WHY nullable fields: cho phép partial-update (PATCH-like) dù đang dùng PUT,
+    //      tránh force client phải gửi lại toàn bộ payload.
+    public record UpdateParentRequest(
+            String fullName,
+            String phone,
+            String email,
+            String address
+    ) {}
 }

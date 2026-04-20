@@ -33,6 +33,14 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
             @Param("parentId") Integer parentId
     );
 
+    /**
+     * [APP] Tất cả thẻ MoovPass thuộc về 1 parent — dùng cho màn hình "Thẻ của tôi".
+     * <p>WHY JOIN FETCH student + classEntity: card list hiển thị student name
+     * và class name ở UI, tránh N+1.</p>
+     */
+    @EntityGraph(attributePaths = {"student", "classEntity"})
+    List<MoovPassKey> findByParentIdOrderByGeneratedAtDesc(Integer parentId);
+
     boolean existsByKeyCode(String keyCode);
 
     /**

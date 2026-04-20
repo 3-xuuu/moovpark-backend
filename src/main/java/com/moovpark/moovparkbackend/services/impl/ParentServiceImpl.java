@@ -1,0 +1,63 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.ParentResponses.ParentDto;
+import com.moovpark.moovparkbackend.models.Parent;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.services.ParentService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
+
+/**
+ * ParentServiceImpl — Implementation của {@link ParentService}.
+ *
+ * <p>WHY đặt trong package {@code services.impl}: tuân theo quy ước
+ * phân tách interface/impl đã tồn tại trong project (TeacherServiceImpl,
+ * ScheduleServiceImpl, ...). Giúp Spring IoC container tự wire impl vào
+ * interface mà Controller không biết concrete class.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class ParentServiceImpl implements ParentService {
+
+    private final ParentRepository parentRepository;
+    private final UserRepository userRepository;
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ParentDto> findByUsername(String username) {
+        // WHY flatMap: chain 2 Optional query, nếu 1 trong 2 empty → trả về empty.
+        //      findWithPartnerByUserId dùng @EntityGraph để tránh lazy-load N+1
+        //      khi lỡ có code downstream truy cập partner.
+        return userRepository.findByUsername(username)
+                .flatMap(user -> parentRepository.findWithPartnerByUserId(user.getId()))
+                .map(ParentDto::from);
+    }
+
+    @Override
+    @Transactional
+    public ParentDto updateProfile(Integer id, String fullName, String phone,
+                                   String email, String address) {
+        Parent parent = parentRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Parent not found with id: " + id));
+
+        // WHY check null: partial update — client chỉ gửi field muốn đổi,
+        //      các field còn lại null sẽ bỏ qua (không ghi đè thành null trong DB).
+        if (fullName != null) parent.setFullName(fullName);
+        if (phone    != null) parent.setPhone(phone);
+        if (email    != null) parent.setEmail(email);
+        if (address  != null) parent.setAddress(address);
+
+        // save() không bắt buộc vì @Transactional + dirty check của Hibernate
+        // sẽ tự flush — nhưng gọi explicit cho rõ ý, đỡ bug do detach/merge.
+        Parent saved = parentRepository.save(parent);
+        log.debug("Parent {} profile updated", id);
+        return ParentDto.from(saved);
+    }
+}

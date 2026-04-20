@@ -1,0 +1,199 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateScheduleRequest;
+import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest;
+import com.moovpark.moovparkbackend.services.ScheduleService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * ScheduleController — Unified controller cho tất cả schedule endpoints (web + app).
+ *
+ * <h3>Audience tag convention:</h3>
+ * <ul>
+ *   <li><b>[APP]</b>  — chỉ mobile app (Flutter) gọi</li>
+ *   <li><b>[WEB]</b>  — chỉ web portal (Next.js) gọi</li>
+ *   <li><b>[BOTH]</b> — cả app và web đều gọi</li>
+ * </ul>
+ *
+ * <p>WHY không dùng class-level {@code @RequestMapping}: vì path của web
+ * ({@code /api/schedules/...}) khác prefix với path của app
+ * ({@code /api/app/schedules/...}). Dùng method-level absolute path cho mỗi
+ * endpoint giúp 1 controller phục vụ được cả 2 audience mà không phá URL cũ.</p>
+ *
+ * <p>WHY merge AppScheduleController vào đây: Cùng 1 domain business (Schedule),
+ * dùng chung service — tách controller theo audience sẽ vi phạm DRY và gây
+ * confusion khi debug.</p>
+ */
+@RestController
+@RequiredArgsConstructor
+@Slf4j
+@Tag(name = "Schedules", description = "Class schedule management — [APP] mobile, [WEB] web portal, [BOTH] shared")
+public class ScheduleController {
+
+    private final ScheduleService scheduleService;
+
+    // ══════════════════════════════════════════════════════════════
+    //                      [WEB] Web endpoints
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * [WEB] Tạo 1 buổi học.
+     */
+    @Operation(summary = "[WEB] Create a single class schedule")
+    @PostMapping("/api/schedules")
+    public ResponseEntity<?> createSchedule(@Valid @RequestBody CreateScheduleRequest request) {
+        try {
+            var schedule = scheduleService.createSchedule(
+                    request.teacherId(), request.classId(), request.partnerId(),
+                    request.date(), request.startTime(), request.endTime());
+            return ResponseEntity.ok(Map.of("success", true, "data", schedule));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
+        }
+    }
+
+    /**
+     * [WEB] Tạo lịch lặp theo tuần.
+     */
+    @Operation(summary = "[WEB] Create recurring weekly schedules")
+    @PostMapping("/api/schedules/weekly")
+    public ResponseEntity<?> createWeekly(@Valid @RequestBody CreateWeeklyScheduleRequest request) {
+        try {
+            var schedules = scheduleService.createWeeklySchedule(request);
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", schedules.size() + " schedules created.",
+                    "data", schedules));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
+        }
+    }
+
+    /**
+     * [WEB] Lấy schedule theo partner + khoảng ngày. Dùng cho trang quản lý lịch ở web portal.
+     */
+    @Operation(summary = "[WEB] Get schedules by partner and date range")
+    @GetMapping("/api/schedules/by-partner/{partnerId}")
+    public ResponseEntity<?> getByPartner(
+            @PathVariable Integer partnerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+
+        LocalDate fromDate = from != null ? from : LocalDate.now().minusDays(7);
+        LocalDate toDate = to != null ? to : LocalDate.now().plusDays(30);
+
+        var schedules = scheduleService.getSchedulesByPartner(partnerId, fromDate, toDate);
+        return ResponseEntity.ok(schedules);
+    }
+
+    /**
+     * [WEB] Lấy schedule theo class.
+     */
+    @Operation(summary = "[WEB] Get schedules for a class")
+    @GetMapping("/api/schedules/by-class/{classId}")
+    public ResponseEntity<?> getByClass(@PathVariable Integer classId) {
+        return ResponseEntity.ok(scheduleService.getSchedulesByClass(classId));
+    }
+
+    /**
+     * [WEB] Lấy schedule theo teacher + date range.
+     */
+    @Operation(summary = "[WEB] Get schedules for a teacher")
+    @GetMapping("/api/schedules/by-teacher/{teacherId}")
+    public ResponseEntity<?> getByTeacher(
+            @PathVariable Integer teacherId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ResponseEntity.ok(scheduleService.getSchedulesByTeacher(teacherId, from, to));
+    }
+
+    /**
+     * [BOTH] Lesson list của 1 course — dùng cho form tạo lịch (web) và hiển thị
+     * thông tin buổi học (app).
+     */
+    @Operation(summary = "[BOTH] Get lessons by course")
+    @GetMapping("/api/schedules/lessons/{courseId}")
+    public ResponseEntity<?> getLessonsByCourse(@PathVariable Integer courseId) {
+        return ResponseEntity.ok(scheduleService.getLessonsByCourse(courseId));
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //                      [APP] Mobile endpoints
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * [APP - Teacher] Lịch tuần hiện tại của giáo viên (dùng mặc định week-of-today).
+     * <p>WHY fix week-of-today trong controller: đơn giản hoá client mobile
+     * không phải tính ngày. Nếu cần filter custom sẽ thêm param {@code from/to}.</p>
+     */
+    @Operation(summary = "[APP] Get current-week schedules for teacher")
+    @GetMapping("/api/app/schedules")
+    public ResponseEntity<?> getAppSchedulesForTeacher(@RequestParam Integer teacherId,
+                                                       @RequestParam Integer partnerId) {
+        LocalDate today = LocalDate.now();
+        // ISO: Monday=1..Sunday=7. %7 để quy ước tuần bắt đầu Chủ nhật = ngày 0.
+        LocalDate startOfWeek = today.minusDays(today.getDayOfWeek().getValue() % 7);
+        LocalDate endOfWeek = startOfWeek.plusDays(6);
+
+        var schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, partnerId, startOfWeek, endOfWeek);
+        return ResponseEntity.ok(schedules);
+    }
+
+    /**
+     * [APP - Teacher] Danh sách class của giáo viên trong tuần hiện tại.
+     */
+    @Operation(summary = "[APP] Get current-week classes for teacher")
+    @GetMapping("/api/app/schedules/classes")
+    public ResponseEntity<?> getAppClassesForTeacher(@RequestParam Integer teacherId,
+                                                     @RequestParam Integer partnerId) {
+        LocalDate today = LocalDate.now();
+        LocalDate startOfWeek = today.minusDays(today.getDayOfWeek().getValue() % 7);
+        LocalDate endOfWeek = startOfWeek.plusDays(6);
+
+        var classes = scheduleService.getClassesForTeacher(teacherId, partnerId, startOfWeek, endOfWeek);
+        return ResponseEntity.ok(classes);
+    }
+
+    /**
+     * [APP - Teacher] Học sinh trong các class đã chỉ định.
+     */
+    @Operation(summary = "[APP] Get students in specified classes")
+    @GetMapping("/api/app/schedules/students")
+    public ResponseEntity<?> getAppStudentsInClasses(@RequestParam List<Integer> classIds,
+                                                     @RequestParam Integer partnerId) {
+        var students = scheduleService.getStudentsByClassIds(classIds, partnerId);
+        return ResponseEntity.ok(students);
+    }
+
+    /**
+     * [APP - Parent] Lịch học của tất cả con của 1 phụ huynh, trong khoảng ngày.
+     * <p>Thay thế endpoint .NET cũ {@code /api/Kidsmoov/schedules/weekly-schedule}
+     * mà mobile đang gọi sai. Client truyền parentId + partnerId + date range.</p>
+     */
+    @Operation(summary = "[APP] Get schedules for a parent (all enrolled children's classes)")
+    @GetMapping("/api/app/schedules/for-parent")
+    public ResponseEntity<?> getAppSchedulesForParent(
+            @RequestParam Integer parentId,
+            @RequestParam Integer partnerId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+
+        var schedules = scheduleService.getSchedulesByParentAndDateRange(parentId, partnerId, fromDate, toDate);
+        return ResponseEntity.ok(schedules);
+    }
+}

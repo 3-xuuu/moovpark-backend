@@ -6,9 +6,11 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Lesson;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
+import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.LessonRepository;
+import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.utils.ResolveDateRange;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +33,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final ClassScheduleRepository scheduleRepository;
     private final ClassRepository classRepository;
     private final LessonRepository lessonRepository;
+    private final AttachmentRepository attachmentRepository;
 
     @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
@@ -148,6 +151,34 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
     private KidsmoovResponses.ScheduleDto mapToDto(ClassSchedule cs) {
+        List<KidsmoovResponses.LessonDto> lessons = cs.getScheduleLessons() != null ? cs.getScheduleLessons().stream()
+                .filter(l -> l.getLesson() != null)
+                .map(l -> {
+                    var lesson = l.getLesson();
+                    var atts = attachmentRepository.findByAttachableTypeAndAttachableId(AttachableType.LESSON, lesson.getId())
+                            .stream()
+                            .map(a -> new KidsmoovResponses.AttachmentDto(a.getId(), a.getFileUrl(), a.getFileType(), a.getDescription()))
+                            .collect(Collectors.toList());
+                    
+                    return new KidsmoovResponses.LessonDto(
+                            lesson.getId(), cs.getId(), lesson.getCourseId(), 
+                            lesson.getTitle(), lesson.getContent(), atts
+                    );
+                }).collect(Collectors.toList()) : List.of();
+
+        List<KidsmoovResponses.StudentDto> students = cs.getClassEntity() != null && cs.getClassEntity().getStudentClasses() != null
+                ? cs.getClassEntity().getStudentClasses().stream()
+                .filter(sc -> sc.getStudent() != null)
+                .map(sc -> {
+                    var s = sc.getStudent();
+                    return new KidsmoovResponses.StudentDto(
+                            s.getId(), s.getParentId(), s.getPartnerId(),
+                            s.getFullName(), s.getGt(), s.getCccd(),
+                            s.getDateOfBirth(), s.getStatus(), s.getDescriptionJson(),
+                            List.of() // Skip nested mapping to avoid recursion
+                    );
+                }).collect(Collectors.toList()) : List.of();
+
         return new KidsmoovResponses.ScheduleDto(
                 cs.getId(), cs.getClassId(),
                 cs.getClassEntity() != null ? cs.getClassEntity().getClassName() : "N/A",
@@ -157,8 +188,25 @@ public class ScheduleServiceImpl implements ScheduleService {
                 cs.getStatus() != null ? cs.getStatus().name() : null,
                 cs.getScheduleLessons() != null ? cs.getScheduleLessons().stream()
                         .map(l -> new KidsmoovResponses.ScheduleLessonDto(l.getLessonId(), cs.getId()))
-                        .collect(Collectors.toList()) : List.of()
+                        .collect(Collectors.toList()) : List.of(),
+                lessons,
+                students
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<KidsmoovResponses.ScheduleDto> getSchedulesByParentAndDateRange(
+            Integer parentId, Integer partnerId, LocalDate fromDate, LocalDate toDate) {
+
+        // WHY normalize date range ở đây: mobile có thể gửi toDate < fromDate
+        //      do timezone offset. ResolveDateRange handle edge case đó.
+        LocalDate[] dates = ResolveDateRange.resolveDateRange(fromDate, toDate);
+
+        List<ClassSchedule> schedules = scheduleRepository.findByParentAndPartnerAndDateRange(
+                parentId, partnerId, dates[0], dates[1]);
+
+        return schedules.stream().map(this::mapToDto).collect(Collectors.toList());
     }
 
     @Override

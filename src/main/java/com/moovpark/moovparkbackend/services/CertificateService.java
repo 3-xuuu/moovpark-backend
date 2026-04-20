@@ -11,6 +11,11 @@ public interface CertificateService {
 
     List<CertificateStudentResponse> searchCertificateStudents(Integer partnerId, String keyword);
 
+    /**
+     * [APP] Lấy certificates của nhiều student — dùng cho Parent xem certificate các con.
+     */
+    List<CertificateStudentResponse> getCertificatesByStudentIds(List<Integer> studentIds);
+
     CertificateStudentDetail getCertificateDetail(Integer id);
 
     /**

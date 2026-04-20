@@ -15,11 +15,21 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
+/**
+ * AuthController — Authentication endpoints shared across platforms.
+ *
+ * <h3>Audience tag convention:</h3>
+ * <ul>
+ *   <li><b>[APP]</b>  — chỉ mobile app (Flutter) gọi</li>
+ *   <li><b>[WEB]</b>  — chỉ web portal (Next.js) gọi</li>
+ *   <li><b>[BOTH]</b> — cả app và web đều gọi</li>
+ * </ul>
+ */
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
 @Slf4j
-@Tag(name = "Authentication", description = "Login, logout, password management")
+@Tag(name = "Authentication", description = "Login, logout, password management — [APP] mobile, [WEB] web portal, [BOTH] shared")
 public class AuthController {
 
     private final AuthService authService;
@@ -32,7 +42,11 @@ public class AuthController {
      * POST /api/auth/app/login
      * Tương đương KidsmoovController.Login() — clientType = "Teacher" | "Parent"
      */
-    @Operation(summary = "Login for Teacher/Parent mobile app")
+    /**
+     * [APP] Login for Teacher/Parent mobile app (clientType = "Teacher" | "Parent").
+     * Tương đương KidsmoovController.Login() phía .NET cũ.
+     */
+    @Operation(summary = "[APP] Login for Teacher/Parent mobile app")
     @PostMapping("/app/login")
     public ResponseEntity<?> appLogin(@Valid @RequestBody AppLoginRequest request) {
         AuthService.LoginResult result = authService.loginForApp(
@@ -62,7 +76,11 @@ public class AuthController {
      * POST /api/auth/web/login
      * Tương đương AuthController.Login() — Staff + Partner/Center
      */
-    @Operation(summary = "Login for Staff/MoovPass web portal")
+    /**
+     * [WEB] Login for Staff / Partner / Center admin web portal.
+     * Tương đương AuthController.Login() phía .NET cũ.
+     */
+    @Operation(summary = "[WEB] Login for Staff/MoovPass web portal")
     @PostMapping("/web/login")
     public ResponseEntity<?> webLogin(@Valid @RequestBody WebLoginRequest request) {
         AuthService.LoginResult result = authService.loginForWeb(
@@ -92,7 +110,10 @@ public class AuthController {
      * POST /api/auth/reset-password
      * Tương đương KidsmoovController.ResetPassword() — Teacher + Parent reset flow
      */
-    @Operation(summary = "Reset password for Teacher or Parent")
+    /**
+     * [APP] Mobile reset password — gửi mật khẩu mới qua email (Teacher/Parent).
+     */
+    @Operation(summary = "[APP] Reset password for Teacher or Parent (mobile)")
     @PostMapping("/reset-password")
     public ResponseEntity<?> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         try {
@@ -117,7 +138,10 @@ public class AuthController {
      * POST /api/auth/web/reset-password
      * Tương đương AuthController.ResetPassword() — Staff + MoovPass gửi link reset
      */
-    @Operation(summary = "Send password reset link for Staff/MoovPass")
+    /**
+     * [WEB] Web reset password — gửi link reset qua email (Staff/Partner).
+     */
+    @Operation(summary = "[WEB] Send password reset link for Staff/MoovPass")
     @PostMapping("/web/reset-password")
     public ResponseEntity<?> webResetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         try {
@@ -139,7 +163,11 @@ public class AuthController {
      * PUT /api/auth/change-password
      * Tương đương KidsmoovController.ChangePassword()
      */
-    @Operation(summary = "Change password for authenticated user")
+    /**
+     * [BOTH] Change password for authenticated user.
+     * App (Teacher/Parent) và Web (Staff) đều dùng chung endpoint.
+     */
+    @Operation(summary = "[BOTH] Change password for authenticated user")
     @PutMapping("/change-password")
     public ResponseEntity<?> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         try {
@@ -156,7 +184,10 @@ public class AuthController {
      * POST /api/auth/checkin
      * Tương đương AuthController.CheckInMoovPass() — quét thẻ MoovPass
      */
-    @Operation(summary = "Scan MoovPass key for check-in")
+    /**
+     * [WEB] MoovPass check-in tại quầy lễ tân (Staff quét thẻ).
+     */
+    @Operation(summary = "[WEB] Scan MoovPass key for check-in")
     @PostMapping("/checkin")
     public ResponseEntity<?> checkIn(@Valid @RequestBody CheckInRequest request) {
         if (request.staffId() == null || request.staffId() <= 0) {
@@ -195,7 +226,10 @@ public class AuthController {
      * GET /api/auth/checkin-history/today?staffId=
      * Tương đương AuthController.GetTodayCheckInHistory()
      */
-    @Operation(summary = "Get today's check-in history by staff")
+    /**
+     * [WEB] Lịch sử check-in trong ngày theo Staff.
+     */
+    @Operation(summary = "[WEB] Get today's check-in history by staff")
     @GetMapping("/checkin-history/today")
     public ResponseEntity<?> todayHistory(@RequestParam Integer staffId) {
         if (staffId == null || staffId <= 0) {
@@ -213,13 +247,19 @@ public class AuthController {
      * GET /api/auth/getListClass?staffId=
      * Tương đương AuthController.GetListClass() — lấy classes mà staff có quyền quét
      */
-    @Operation(summary = "Get class list accessible by staff for check-in")
+    /**
+     * [WEB] Danh sách lớp mà Staff có quyền quét check-in.
+     */
+    @Operation(summary = "[WEB] Get class list accessible by staff for check-in")
     @GetMapping("/getListClass")
     public ResponseEntity<?> getListClass(@RequestParam Integer staffId) {
         return ResponseEntity.ok(moovPassService.getClassesForStaff(staffId));
     }
 
-    @Operation(summary = "Confirm password reset via email link")
+    /**
+     * [BOTH] User click link trong email để confirm reset — dùng chung cho cả app và web.
+     */
+    @Operation(summary = "[BOTH] Confirm password reset via email link")
     @GetMapping("/confirm-reset-password")
     public ResponseEntity<?> confirmResetPassword(@RequestParam String token) {
         boolean success = authService.confirmResetPassword(token);

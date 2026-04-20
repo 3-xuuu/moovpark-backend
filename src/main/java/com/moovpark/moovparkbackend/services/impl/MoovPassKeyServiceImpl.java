@@ -278,6 +278,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private KeySummary toKeySummary(MoovPassKey k) {
         return new KeySummary(
                 k.getId(),
+                k.getParentId(),
+                k.getStudentId(),
+                k.getPartner() != null ? k.getPartner().resolveCenterId() : null,
+                k.getClassId(),
+                null, // partnerMoovPassId is merged into partnerId
+                k.getPartnerId(),
                 k.getKeyCode(),
                 k.getGeneratedAt(),
                 k.getFirstScanAt(),

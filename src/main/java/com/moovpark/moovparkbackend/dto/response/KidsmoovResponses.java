@@ -30,7 +30,17 @@ public class KidsmoovResponses {
             Integer id, Integer classId, String className,
             Integer teacherId, String teacherName, Integer partnerId,
             LocalDate date, LocalTime startTime, LocalTime endTime,
-            String status, List<ScheduleLessonDto> scheduleLessons
+            String status, List<ScheduleLessonDto> scheduleLessons,
+            List<LessonDto> lessons, List<StudentDto> studentList
+    ) {}
+
+    public record LessonDto(
+            Integer id, Integer classScheduleId, Integer courseId,
+            String title, String content, List<AttachmentDto> attachments
+    ) {}
+
+    public record AttachmentDto(
+            Integer id, String fileUrl, String fileType, String description
     ) {}
 
     public record StudentClassBasicDto(Integer studentId, Integer classId, LocalDateTime registrationDate) {}
