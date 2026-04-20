@@ -78,6 +78,11 @@ app:
     client-secret: ${APP_ZOOM_CLIENT_SECRET:yb4NGqb57y7d29tp7obVU2CNEFymXbJX}
     account-id: pfzUFIFJTN-3Z67UWU3L8Q
 
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:your_cloud_name}
+    api-key: ${CLOUDINARY_API_KEY:your_api_key}
+    api-secret: ${CLOUDINARY_API_SECRET:your_api_secret}
+
 onesignal:
   app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
   rest-key: ${ONESIGNAL_REST_KEY:os_v2_app_mcf2bph3bvgmncrht7xns3uxdfxcbuba6cdugjv45n7pklhkijxwoz5cp2tdzojh5ckmg65lypdyefmdc2wolwyah7en67w4mgkqk7y}

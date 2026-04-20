@@ -81,7 +81,7 @@ public class AuthServiceImpl implements AuthService {
                 Map<String, Object> claims = claimsBuilder.buildClaims(user);
                 String token = jwtService.generateAccessToken(user, claims);
                 String refreshToken = jwtService.generateRefreshToken(user);
-                AuthProfile profile = new AuthProfile(user.getId(), user.getUsername(), user.getEmail(), user.getFullName(), null);
+                AuthProfile profile = new AuthProfile(user.getId(), user.getUsername(), user.getEmail(), user.getFullName(), null, null);
                 return LoginResult.ok(token, refreshToken, "SystemAdmin", profile);
             }
         }
@@ -102,7 +102,7 @@ public class AuthServiceImpl implements AuthService {
             Map<String, Object> claims = claimsBuilder.buildClaims(user);
             String token = jwtService.generateAccessToken(user, claims);
             String refreshToken = jwtService.generateRefreshToken(user);
-            AuthProfile profile = new AuthProfile(staff.getId(), user.getUsername(), user.getEmail(), user.getFullName(), staff.getPartnerId());
+            AuthProfile profile = new AuthProfile(staff.getId(), user.getUsername(), user.getEmail(), user.getFullName(), staff.getPartnerId(), staff.getRole().name());
             return LoginResult.ok(token, refreshToken, "Staff", profile);
         }
 
@@ -137,7 +137,7 @@ public class AuthServiceImpl implements AuthService {
                 role = "Partner";
             }
             
-            AuthProfile profile = new AuthProfile(p.getId(), user.getUsername(), user.getEmail(), p.getName(), p.getId());
+            AuthProfile profile = new AuthProfile(p.getId(), user.getUsername(), user.getEmail(), p.getName(), p.getId(), null);
             return LoginResult.ok(token, refreshToken, role, profile);
         }
 
@@ -261,7 +261,7 @@ public class AuthServiceImpl implements AuthService {
         Map<String, Object> claims = claimsBuilder.buildClaims(user);
         String token = jwtService.generateAccessToken(user, claims);
         String refreshToken = jwtService.generateRefreshToken(user);
-        AuthProfile profile = new AuthProfile(teacher.getId(), user.getUsername(), user.getEmail(), teacher.getFullName(), teacher.getPartnerId());
+        AuthProfile profile = new AuthProfile(teacher.getId(), user.getUsername(), user.getEmail(), teacher.getFullName(), teacher.getPartnerId(), null);
         return LoginResult.ok(token, refreshToken, "Teacher", profile);
     }
 
@@ -278,7 +278,7 @@ public class AuthServiceImpl implements AuthService {
         Map<String, Object> claims = claimsBuilder.buildClaims(user);
         String token = jwtService.generateAccessToken(user, claims);
         String refreshToken = jwtService.generateRefreshToken(user);
-        AuthProfile profile = new AuthProfile(parent.getId(), user.getUsername(), user.getEmail(), parent.getFullName(), parent.getPartnerId());
+        AuthProfile profile = new AuthProfile(parent.getId(), user.getUsername(), user.getEmail(), parent.getFullName(), parent.getPartnerId(), null);
         return LoginResult.ok(token, refreshToken, "Parent", profile);
     }
 }

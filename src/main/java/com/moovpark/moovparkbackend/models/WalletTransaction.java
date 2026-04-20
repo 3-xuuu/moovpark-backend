@@ -48,4 +48,5 @@ public class WalletTransaction {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "wallet_id", insertable = false, updatable = false)
     private Wallet wallet;
+
 }

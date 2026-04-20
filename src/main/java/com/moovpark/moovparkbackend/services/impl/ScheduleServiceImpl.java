@@ -173,7 +173,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                     var s = sc.getStudent();
                     return new KidsmoovResponses.StudentDto(
                             s.getId(), s.getParentId(), s.getPartnerId(),
-                            s.getFullName(), s.getGt(), s.getCccd(),
+                            s.getFullName(), s.getGender() != null ? s.getGender().name() : null, s.getCccd(),
                             s.getDateOfBirth(), s.getStatus(), s.getDescriptionJson(),
                             List.of() // Skip nested mapping to avoid recursion
                     );

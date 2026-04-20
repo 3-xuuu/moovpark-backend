@@ -43,6 +43,8 @@ dependencies {
     implementation 'io.jsonwebtoken:jjwt-jackson:0.12.6'
     // Stripe — International payment gateway for subscription upgrades
     implementation 'com.stripe:stripe-java:28.2.0'
+    // Cloudinary — Media management for images/videos
+    implementation 'com.cloudinary:cloudinary-http44:1.39.0'
     compileOnly 'org.projectlombok:lombok'
     runtimeOnly 'com.microsoft.sqlserver:mssql-jdbc'
 //    runtimeOnly 'org.postgresql:postgresql'

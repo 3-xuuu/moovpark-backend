@@ -190,6 +190,6 @@ public class WalletServiceImpl implements WalletService {
     private TransactionSummary toTransactionSummary(WalletTransaction tx) {
         return new TransactionSummary(
                 tx.getId(), tx.getWalletId(), tx.getAmount(), tx.getTransactionType(),
-                tx.getDescription(), tx.getReferenceId(), tx.isPassPoint(), tx.getTransactionDate());
+                tx.getDescription(), tx.getReferenceId(), tx.getIsPassPoint(), tx.getTransactionDate());
     }
 }

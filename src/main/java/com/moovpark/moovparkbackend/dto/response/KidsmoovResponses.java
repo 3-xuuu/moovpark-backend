@@ -13,10 +13,6 @@ package com.moovpark.moovparkbackend.dto.response;
  * @created: 31-March-2026 4:09 PM
  */
 
-import lombok.Data;
-import lombok.Getter;
-import lombok.Setter;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -53,7 +49,7 @@ public class KidsmoovResponses {
 
     public record StudentDto(
             Integer id, Integer parentId, Integer partnerId,
-            String fullName, String gt, String cccd,
+            String fullName, String gender, String cccd,
             LocalDate dateOfBirth, String status, String descriptionJson,
             List<StudentClassBasicDto> studentClasses
     ) {}

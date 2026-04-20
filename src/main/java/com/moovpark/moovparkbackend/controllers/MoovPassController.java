@@ -74,7 +74,7 @@ public class MoovPassController {
             Map<String, Object> m = new java.util.LinkedHashMap<>();
             m.put("id", k.getId());
             m.put("keyCode", k.getKeyCode());
-            m.put("passCategory", k.getPassCategory() != null ? k.getPassCategory().name() : null);
+            m.put("passCategory", k.getPassCategory());
             m.put("durationDays", k.getDurationDays());
             m.put("generatedAt", k.getGeneratedAt());
             m.put("firstScanAt", k.getFirstScanAt());

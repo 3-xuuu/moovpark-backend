@@ -201,6 +201,7 @@ public class TokenController {
         try {
             String username  = jwtService.extractUsername(token);
             String role      = jwtService.extractRole(token);
+            String staffRole = jwtService.extractStaffRole(token);
             Object profileId = jwtService.extractProfileId(token);
             Object partnerId = jwtService.extractPartnerId(token);
             java.util.Date expiry = jwtService.extractExpiration(token);
@@ -209,6 +210,7 @@ public class TokenController {
                     "active",     true,
                     "username",   username,
                     "role",       role != null ? role : "User",
+                    "staffRole",  staffRole != null ? staffRole : "",
                     "profileId",  profileId != null ? profileId : 0,
                     "partnerId",  partnerId != null ? partnerId : 0,
                     "exp",        expiry.toInstant().getEpochSecond(),
