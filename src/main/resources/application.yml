@@ -3,14 +3,13 @@ spring:
     name: moovpark-backend
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:sqlserver://localhost:1433;databaseName=moo90019_MoovPark;encrypt=true;trustServerCertificate=true;sendStringParametersAsUnicode=true;}
-    username: ${SPRING_DATASOURCE_USERNAME:sa}
-    password: ${SPRING_DATASOURCE_PASSWORD:sapassword}
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
-#    driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: none
     show-sql: false
 
     properties:
@@ -20,7 +19,7 @@ spring:
     host: pro207.emailserver.vn
     port: 465
     username: contact@moovpark.com
-    password: ${SPRING_MAIL_PASSWORD:Tinhyeu75@}
+    password: ${SPRING_MAIL_PASSWORD}
     properties:
       mail:
         smtp:
@@ -30,59 +29,53 @@ spring:
             required: true
           ssl:
             enable: true
-  security:
-    user:
-      name: admin
-      password: 123456
 
 application:
   security:
     jwt:
-      secret-key: ${APPLICATION_SECURITY_JWT_SECRET_KEY:MoovPark@SecretKey2025!SystemBackendProduction64CharsLongKeyStringX9kL2mN8pQ3rS6tV0wY4zA7bC1dE5fG}
+      secret-key: ${APPLICATION_SECURITY_JWT_SECRET_KEY}
       expiration: 86400000            # 24 giờ (milliseconds)
       refresh-token:
         expiration: 604800000         # 7 ngày (milliseconds)
 
 app:
   jwt:
-    secret: ${APP_JWT_TOKEN:KIDSMOOV@124}
-    static-token: ${APP_JWT_STATIC_TOKEN:40da3460c037cf6f6edf3ad92d89acd6}
+    secret: ${APP_JWT_TOKEN}
+    static-token: ${APP_JWT_STATIC_TOKEN}
 
   vnpay:
     tmn-code: 9WYECUG1
-    hash-secret: ${APP_VNPAY_HASH_SECRET:KTYABFTTLR8R3G2NYUA2D8SZOAZNLTRC}
+    hash-secret: ${APP_VNPAY_HASH_SECRET}
     base-url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
     # Khi chạy dev local, đổi về localhost:3000 để Sandbox VNPay không chặn
     payment-return-url: "http://localhost:3000/admin/subscription"
 
   tenant:
     # Base domain dùng để build subdomain URL: {slug}.{base-domain}
-    base-domain: ${APP_TENANT_BASE_DOMAIN:moovpark.com}
+    base-domain: ${APP_TENANT_BASE_DOMAIN}
 
   stripe:
-#    secret-key: ${APP_STRIPE_SECRET_KEY:sk_test_51RxmBz95B9s1JoZlrx6dB0Y9RF1JsradUdldA8ymjhgDutipcdrgT5OzUfHOv8Rr0BI2EtSgL00CZ0CbFSnbsScq00FuNGl8Uo}
-#    webhook-secret: ${APP_STRIPE_WEBHOOK_SECRET:pk_test_51RxmBz95B9s1JoZltU6aJatgKkq4FJJD0LIFF8NHF6k7sp8za2GECq9zDVizsqUEkuvZs49EgOFCtMIYvV7sBxUh00zfWkOo4h}
-    secret-key: ${APP_STRIPE_SECRET_KEY:sk_test_51TLgicJZO4030DXze6zMEmzWjeRNx10r8piePJCuihDTOWlTFG6ftYNnC9FSpieSNAVfpExmv55ctFXmZmZUZe2c00KTN5pDwS}
-    webhook-secret: ${APP_STRIPE_WEBHOOK_SECRET:pk_test_51TLgicJZO4030DXzRRE6KQM1opEq63wVnViZBqHVvxF4atsC6kiI1JllXYON7bLElbGvh7CuRdtkl3tRyVGzoljH00fJOPWiuw}
+    secret-key: ${APP_STRIPE_SECRET_KEY}
+    webhook-secret: ${APP_STRIPE_WEBHOOK_SECRET}
 #    success-url: "https://admin.moovpark.com/admin/subscription?status=success"
 #    cancel-url: "https://admin.moovpark.com/admin/subscription?status=cancelled"
     success-url: "http://localhost:3000/admin/subscription?status=success"
     cancel-url: "http://localhost:3000/admin/subscription?status=cancelled"
   azure-translator:
-    key: ${APP_AZURE_TRANSLATOR_KEY:FXl15YJS0yhmqj6ksjjF4875EqS7d9j1yNqEH8rlmOdX3sTE4MPtJQQJ99BCACi5YpzXJ3w3AAAbACOGXfre}
+    key: ${APP_AZURE_TRANSLATOR_KEY}
     endpoint: https://api.cognitive.microsofttranslator.com
     region: northeurope
 
   zoom:
     client-id: kIQpHnhiRDKlYoZOQWu_qA
-    client-secret: ${APP_ZOOM_CLIENT_SECRET:yb4NGqb57y7d29tp7obVU2CNEFymXbJX}
+    client-secret: ${APP_ZOOM_CLIENT_SECRET}
     account-id: pfzUFIFJTN-3Z67UWU3L8Q
 
   cloudinary:
-    cloud-name: ${CLOUDINARY_CLOUD_NAME:your_cloud_name}
-    api-key: ${CLOUDINARY_API_KEY:your_api_key}
-    api-secret: ${CLOUDINARY_API_SECRET:your_api_secret}
+    cloud-name: ${CLOUDINARY_CLOUD_NAME}
+    api-key: ${CLOUDINARY_API_KEY}
+    api-secret: ${CLOUDINARY_API_SECRET}
 
 onesignal:
   app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
-  rest-key: ${ONESIGNAL_REST_KEY:os_v2_app_mcf2bph3bvgmncrht7xns3uxdfxcbuba6cdugjv45n7pklhkijxwoz5cp2tdzojh5ckmg65lypdyefmdc2wolwyah7en67w4mgkqk7y}
+  rest-key: ${ONESIGNAL_REST_KEY}
