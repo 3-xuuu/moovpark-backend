@@ -94,9 +94,9 @@ public class PartnerServiceImpl implements PartnerService {
     public SubPartnerCreated addSubPartner(AddPartnerRequest request, Integer parentPartnerId) {
         Partner parent = getPartnerOrThrow(parentPartnerId);
 
-        // WHY: Chỉ CENTER mới có quyền tạo Partner con — business rule từ .NET legacy.
-        if (parent.getType() != PartnerType.CENTER) {
-            throw new BusinessException("Only CENTER-type partners can create sub-partners.");
+        // WHY: Chỉ CENTER hoặc COMPLEX mới có quyền tạo Partner con (Branches/Zones).
+        if (parent.getType() != PartnerType.CENTER && parent.getType() != PartnerType.COMPLEX) {
+            throw new BusinessException("Only CENTER or COMPLEX-type partners can create sub-partners (branches/zones).");
         }
 
         validateRegistrationEmail(request.email());

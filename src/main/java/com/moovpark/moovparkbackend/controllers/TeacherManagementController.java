@@ -110,7 +110,6 @@ public class TeacherManagementController {
     // ──────────────────── System Admin Endpoints ────────────────────
 
     @Operation(summary = "System Admin: List all teachers across the entire system")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @GetMapping("/admin/all")
     public ResponseEntity<List<TeacherSummary>> getSystemAllTeachers(
             @RequestParam(required = false) Integer partnerId) {
@@ -118,7 +117,6 @@ public class TeacherManagementController {
     }
 
     @Operation(summary = "System Admin: Get teacher detail (ignore partner-scope)")
-    @org.springframework.security.access.prepost.PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @GetMapping("/admin/{id}")
     public ResponseEntity<TeacherDetail> getSystemTeacherDetail(@PathVariable Integer id) {
         return ResponseEntity.ok(teacherService.getSystemTeacherDetail(id));

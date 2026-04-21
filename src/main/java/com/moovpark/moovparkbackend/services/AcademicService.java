@@ -11,8 +11,8 @@ public interface AcademicService {
     // --- Programs ---
     List<ProgramSummary> getPrograms(Integer partnerId);
     ProgramDetail getProgram(Integer id, Integer partnerId);
-    ProgramSummary createProgram(CreateProgramRequest request, Integer partnerId);
-    ProgramSummary updateProgram(Integer id, UpdateProgramRequest request, Integer partnerId);
+    ProgramSummary createProgram(CreateProgramRequest request, MultipartFile image, Integer partnerId);
+    ProgramSummary updateProgram(Integer id, UpdateProgramRequest request, MultipartFile image, Integer partnerId);
     void deleteProgram(Integer id, Integer partnerId);
 
     // --- Courses ---

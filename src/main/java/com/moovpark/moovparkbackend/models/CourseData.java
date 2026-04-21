@@ -40,6 +40,10 @@ public class CourseData extends BaseEntity {
     @Column(name = "image_url")
     private String imageUrl;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "gallery", columnDefinition = "NVARCHAR(MAX)")
+    private List<String> gallery;
+
     @Column(name = "is_active")
     @Builder.Default
     private boolean isActive = true;

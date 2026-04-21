@@ -36,24 +36,26 @@ public class CourseDataController {
         return ResponseEntity.ok(courseDataService.getCourseData(id, partnerId));
     }
 
-    @Operation(summary = "Create course data with optional marketing image")
+    @Operation(summary = "Create course data with optional marketing image and gallery")
     @PostMapping(consumes = "multipart/form-data")
     public ResponseEntity<CourseDataResponse> create(
             @RequestPart("data") @Valid CreateCourseDataRequest request,
             @RequestPart(value = "image", required = false) MultipartFile image,
+            @RequestPart(value = "gallery", required = false) List<MultipartFile> gallery,
             @RequestParam Integer partnerId) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(courseDataService.createCourseData(request, image, partnerId));
+                .body(courseDataService.createCourseData(request, image, gallery, partnerId));
     }
 
-    @Operation(summary = "Update course data with optional image replacement")
+    @Operation(summary = "Update course data with optional image replacement and gallery")
     @PutMapping(value = "/{id}", consumes = "multipart/form-data")
     public ResponseEntity<CourseDataResponse> update(
             @PathVariable Integer id,
             @RequestPart("data") @Valid UpdateCourseDataRequest request,
             @RequestPart(value = "image", required = false) MultipartFile image,
+            @RequestPart(value = "gallery", required = false) List<MultipartFile> gallery,
             @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(courseDataService.updateCourseData(id, request, image, partnerId));
+        return ResponseEntity.ok(courseDataService.updateCourseData(id, request, image, gallery, partnerId));
     }
 
     @Operation(summary = "Toggle course data active/inactive")

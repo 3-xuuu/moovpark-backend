@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface CourseRepository extends JpaRepository<Course, Integer> {
 
     List<Course> findByPartnerId(Integer partnerId);
+    List<Course> findByPartnerIdIn(List<Integer> partnerIds);
 
     List<Course> findByProgramId(Integer programId);
 

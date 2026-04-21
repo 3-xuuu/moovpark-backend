@@ -16,13 +16,15 @@ public class AcademicRequests {
     public record CreateProgramRequest(
             @NotBlank(message = "Program name is required")
             String name,
-            String description
+            String description,
+            String imageUrl
     ) {}
 
     public record UpdateProgramRequest(
             @NotBlank(message = "Program name is required")
             String name,
-            String description
+            String description,
+            String imageUrl
     ) {}
 
     // --- Course ---

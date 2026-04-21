@@ -40,7 +40,7 @@ public class CourseDataServiceImpl implements CourseDataService {
 
     @Override
     @Transactional
-    public CourseDataResponse createCourseData(CreateCourseDataRequest request, MultipartFile image, Integer partnerId) {
+    public CourseDataResponse createCourseData(CreateCourseDataRequest request, MultipartFile image, List<MultipartFile> gallery, Integer partnerId) {
         CourseData courseData = CourseData.builder()
                 .partnerId(partnerId)
                 .courseId(request.courseId())
@@ -53,6 +53,18 @@ public class CourseDataServiceImpl implements CourseDataService {
 
         if (image != null && !image.isEmpty()) {
             courseData.setImageUrl(fileService.saveImageFile(image, "course-data", MAX_IMAGE_SIZE));
+        } else if (request.imageUrl() != null) {
+            courseData.setImageUrl(request.imageUrl());
+        }
+        
+        if (gallery != null && !gallery.isEmpty()) {
+            List<String> urls = gallery.stream()
+                    .filter(f -> !f.isEmpty())
+                    .map(f -> fileService.saveImageFile(f, "course-data/gallery", MAX_IMAGE_SIZE))
+                    .toList();
+            courseData.setGallery(urls);
+        } else if (request.gallery() != null) {
+            courseData.setGallery(request.gallery());
         }
 
         return toResponse(courseDataRepository.save(courseData));
@@ -60,7 +72,7 @@ public class CourseDataServiceImpl implements CourseDataService {
 
     @Override
     @Transactional
-    public CourseDataResponse updateCourseData(Integer id, UpdateCourseDataRequest request, MultipartFile image, Integer partnerId) {
+    public CourseDataResponse updateCourseData(Integer id, UpdateCourseDataRequest request, MultipartFile image, List<MultipartFile> gallery, Integer partnerId) {
         CourseData courseData = findOrThrow(id, partnerId);
 
         if (request.introduction() != null) courseData.setIntroduction(request.introduction());
@@ -69,8 +81,25 @@ public class CourseDataServiceImpl implements CourseDataService {
         if (request.extraFields() != null) courseData.setExtraFields(request.extraFields());
 
         if (image != null && !image.isEmpty()) {
-            fileService.deleteFile(courseData.getImageUrl());
+            if (courseData.getImageUrl() != null) {
+                fileService.deleteFile(courseData.getImageUrl());
+            }
             courseData.setImageUrl(fileService.saveImageFile(image, "course-data", MAX_IMAGE_SIZE));
+        } else if (request.imageUrl() != null) {
+            courseData.setImageUrl(request.imageUrl());
+        }
+        
+        if (gallery != null && !gallery.isEmpty()) {
+            if (courseData.getGallery() != null) {
+                courseData.getGallery().forEach(fileService::deleteFile);
+            }
+            List<String> urls = gallery.stream()
+                    .filter(f -> !f.isEmpty())
+                    .map(f -> fileService.saveImageFile(f, "course-data/gallery", MAX_IMAGE_SIZE))
+                    .toList();
+            courseData.setGallery(urls);
+        } else if (request.gallery() != null) {
+            courseData.setGallery(request.gallery());
         }
 
         return toResponse(courseDataRepository.save(courseData));
@@ -88,7 +117,12 @@ public class CourseDataServiceImpl implements CourseDataService {
     @Transactional
     public void deleteCourseData(Integer id, Integer partnerId) {
         CourseData courseData = findOrThrow(id, partnerId);
-        fileService.deleteFile(courseData.getImageUrl());
+        if (courseData.getImageUrl() != null) {
+            fileService.deleteFile(courseData.getImageUrl());
+        }
+        if (courseData.getGallery() != null) {
+            courseData.getGallery().forEach(fileService::deleteFile);
+        }
         courseDataRepository.delete(courseData);
     }
 
@@ -101,7 +135,7 @@ public class CourseDataServiceImpl implements CourseDataService {
         String courseTitle = cd.getCourse() != null ? cd.getCourse().getTitle() : null;
         return new CourseDataResponse(
                 cd.getId(), cd.getIntroduction(), cd.getCourseId(), courseTitle,
-                cd.getCategoryId(), cd.getLevelId(), cd.getImageUrl(), cd.isActive(),
+                cd.getCategoryId(), cd.getLevelId(), cd.getImageUrl(), cd.getGallery(), cd.isActive(),
                 cd.getExtraFields(), cd.getCreatedAt(), cd.getUpdatedAt()
         );
     }

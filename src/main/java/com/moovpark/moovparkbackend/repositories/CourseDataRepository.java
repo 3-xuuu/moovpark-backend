@@ -15,6 +15,7 @@ public interface CourseDataRepository extends JpaRepository<CourseData, Integer>
     List<CourseData> findByPartnerId(Integer partnerId);
 
     List<CourseData> findByPartnerIdAndIsActiveTrue(Integer partnerId);
+    List<CourseData> findByPartnerIdInAndIsActiveTrue(List<Integer> partnerIds);
 
     Optional<CourseData> findByIdAndPartnerId(Integer id, Integer partnerId);
 

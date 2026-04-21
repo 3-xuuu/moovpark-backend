@@ -16,6 +16,8 @@ public class CourseDataRequests {
             String introduction,
             Integer categoryId,
             Integer levelId,
+            String imageUrl,
+            List<String> gallery,
             Map<String, List<String>> extraFields
     ) {}
 
@@ -23,6 +25,8 @@ public class CourseDataRequests {
             String introduction,
             Integer categoryId,
             Integer levelId,
+            String imageUrl,
+            List<String> gallery,
             Map<String, List<String>> extraFields
     ) {}
 }

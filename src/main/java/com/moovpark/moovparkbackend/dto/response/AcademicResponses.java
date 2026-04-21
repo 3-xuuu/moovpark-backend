@@ -17,6 +17,7 @@ public class AcademicResponses {
             Integer id,
             String name,
             String description,
+            String imageUrl,
             int courseCount,
             LocalDateTime createdAt
     ) {}
@@ -25,6 +26,7 @@ public class AcademicResponses {
             Integer id,
             String name,
             String description,
+            String imageUrl,
             List<CourseSummary> courses,
             LocalDateTime createdAt,
             LocalDateTime updatedAt

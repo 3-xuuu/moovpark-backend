@@ -17,6 +17,7 @@ public class CourseDataResponses {
             Integer categoryId,
             Integer levelId,
             String imageUrl,
+            List<String> gallery,
             boolean active,
             Map<String, List<String>> extraFields,
             LocalDateTime createdAt,

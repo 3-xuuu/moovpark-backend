@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import com.moovpark.moovparkbackend.models.enums.ComplexModel;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -141,10 +142,12 @@ public class Partner extends BaseEntity {
     @Column(name = "parent_id")
     private Integer parentId;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id", insertable = false, updatable = false)
     private Partner parent;
-
+    
+    @JsonIgnore
     @OneToMany(mappedBy = "parent", fetch = FetchType.LAZY)
     @Builder.Default
     private List<Partner> children = new ArrayList<>();
@@ -178,13 +181,42 @@ public class Partner extends BaseEntity {
         return type == PartnerType.CENTER;
     }
 
+    @Transient
+    public boolean isComplex() {
+        return type == PartnerType.COMPLEX;
+    }
+
     /**
-     * WHY: Center-awareness — resolve "root" center ID for scoping queries.
-     * CENTER → own id. PARTNER/MOOVPASS → parentId (which points to CENTER).
+     * WHY: Zone = Partner(type=PARTNER) trực thuộc COMPLEX.
+     * Phân biệt với Partner con của CENTER để layout/subdomain logic rẽ đúng.
+     * NOTE: phụ thuộc {@code parent} association — caller phải load kèm parent
+     * (findWithUserById hoặc EntityGraph) nếu muốn dùng trong ngữ cảnh detached.
+     */
+    @Transient
+    public boolean isZone() {
+        return type == PartnerType.PARTNER
+                && parent != null
+                && parent.getType() == PartnerType.COMPLEX;
+    }
+
+    /**
+     * WHY: Center-awareness — resolve "root" center ID cho MoovPass pricing.
+     * CENTER → own id. PARTNER/MOOVPASS → parentId.
+     * LƯU Ý: với Zone (parent=COMPLEX), parentId trỏ về COMPLEX chứ không phải CENTER.
+     * MoovPass pricing hiện chỉ áp dụng cho nhánh CENTER → caller cần guard trước khi dùng.
      */
     @Transient
     public Integer resolveCenterId() {
         return isCenter() ? getId() : parentId;
+    }
+
+    /**
+     * WHY: Subdomain routing — chỉ CENTER và COMPLEX có subdomain riêng.
+     * CENTER/COMPLEX → own id. PARTNER/MOOVPASS → parentId (truy cập qua path của parent).
+     */
+    @Transient
+    public Integer resolveTenantRootId() {
+        return (isCenter() || isComplex()) ? getId() : parentId;
     }
 
     // --- Relationships ---

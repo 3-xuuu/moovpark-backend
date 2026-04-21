@@ -7,7 +7,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -38,14 +37,12 @@ public class StatisticsController {
     // ──────────────────── Partner Admin Endpoints ────────────────────
 
     @Operation(summary = "Partner Admin: Get dashboard KPI metrics")
-    @PreAuthorize("hasRole('PARTNER')")
     @GetMapping("/partner/dashboard-kpi")
     public ResponseEntity<PartnerDashboardData> getPartnerDashboardKpi(@RequestParam Integer partnerId) {
         return ResponseEntity.ok(statisticsService.getPartnerDashboardKpi(partnerId));
     }
 
     @Operation(summary = "Partner Admin: Get student distribution statistics")
-    @PreAuthorize("hasRole('PARTNER')")
     @GetMapping("/partner/student-distribution")
     public ResponseEntity<StudentDistributionStats> getStudentDistribution(@RequestParam Integer partnerId) {
         return ResponseEntity.ok(statisticsService.getStudentDistribution(partnerId));
@@ -54,14 +51,12 @@ public class StatisticsController {
     // ──────────────────── System Admin Endpoints ────────────────────
 
     @Operation(summary = "System Admin: Get system-wide overview statistics")
-    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @GetMapping("/admin/overview")
     public ResponseEntity<SystemOverviewStats> getSystemOverviewStats() {
         return ResponseEntity.ok(statisticsService.getSystemOverviewStats());
     }
 
     @Operation(summary = "System Admin: Enhanced dashboard with chart data (filtered by date range)")
-    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @GetMapping("/admin/dashboard")
     public ResponseEntity<AdminDashboardResponse> getAdminDashboard(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
@@ -79,7 +74,6 @@ public class StatisticsController {
     // ──────────────────── Center Admin Endpoints ────────────────────
 
     @Operation(summary = "Center Admin: Enhanced dashboard for Center")
-    @PreAuthorize("hasAnyRole('CENTER', 'PARTNER')")
     @GetMapping("/center/dashboard")
     public ResponseEntity<CenterDashboardResponse> getCenterDashboard(
             @RequestParam Integer centerId,
@@ -95,7 +89,6 @@ public class StatisticsController {
     }
 
     @Operation(summary = "Center Admin: Get revenue statistics per center")
-    @PreAuthorize("hasAnyRole('CENTER', 'PARTNER')")
     @GetMapping("/center/revenue")
     public ResponseEntity<CenterRevenueReport> getCenterRevenue(
             @RequestParam Integer centerId,

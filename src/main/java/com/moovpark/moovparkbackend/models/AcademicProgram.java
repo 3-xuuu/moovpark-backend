@@ -27,6 +27,9 @@ public class AcademicProgram extends BaseEntity {
     @Column(columnDefinition = "NVARCHAR(MAX)")
     private String description;
 
+    @Column(name = "image_url")
+    private String imageUrl;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

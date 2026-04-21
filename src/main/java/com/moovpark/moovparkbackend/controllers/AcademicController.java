@@ -39,20 +39,23 @@ public class AcademicController {
     }
 
     @Operation(summary = "Create a new program")
-    @PostMapping("/programs")
+    @PostMapping(value = "/programs", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ProgramSummary> createProgram(
-            @Valid @RequestBody CreateProgramRequest request, @RequestParam Integer partnerId) {
+            @Valid @RequestPart("data") CreateProgramRequest request,
+            @RequestPart(value = "image", required = false) MultipartFile image,
+            @RequestParam Integer partnerId) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(academicService.createProgram(request, partnerId));
+                .body(academicService.createProgram(request, image, partnerId));
     }
 
     @Operation(summary = "Update an existing program")
-    @PutMapping("/programs/{id}")
+    @PutMapping(value = "/programs/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ProgramSummary> updateProgram(
             @PathVariable Integer id,
-            @Valid @RequestBody UpdateProgramRequest request,
+            @Valid @RequestPart("data") UpdateProgramRequest request,
+            @RequestPart(value = "image", required = false) MultipartFile image,
             @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(academicService.updateProgram(id, request, partnerId));
+        return ResponseEntity.ok(academicService.updateProgram(id, request, image, partnerId));
     }
 
     @Operation(summary = "Delete a program")

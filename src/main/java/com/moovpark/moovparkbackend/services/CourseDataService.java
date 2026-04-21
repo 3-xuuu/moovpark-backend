@@ -12,9 +12,9 @@ public interface CourseDataService {
 
     CourseDataResponse getCourseData(Integer id, Integer partnerId);
 
-    CourseDataResponse createCourseData(CreateCourseDataRequest request, MultipartFile image, Integer partnerId);
+    CourseDataResponse createCourseData(CreateCourseDataRequest request, MultipartFile image, List<MultipartFile> gallery, Integer partnerId);
 
-    CourseDataResponse updateCourseData(Integer id, UpdateCourseDataRequest request, MultipartFile image, Integer partnerId);
+    CourseDataResponse updateCourseData(Integer id, UpdateCourseDataRequest request, MultipartFile image, List<MultipartFile> gallery, Integer partnerId);
 
     CourseDataResponse toggleActive(Integer id, Integer partnerId);
 

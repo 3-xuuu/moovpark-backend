@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -15,32 +16,34 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /**
  * TenantService — xử lý subdomain/tenant logic.
  *
- * WHY tách riêng khỏi PartnerService?
- * -> Single Responsibility: tenant concerns (slug, subdomain, public data)
- *    khác với partner CRUD. Giúp public endpoint không phải expose toàn bộ
- *    dependency của PartnerServiceImpl (password encoder, file service, etc.).
+ * WHY chỉ CENTER và COMPLEX có subdomain?
+ * -> Partner thường truy cập qua path của tenant-root: {center-slug}/partners/{partnerSlug}
+ *    hoặc {complex-slug}/zones/{zoneId}. Điều này giúp:
+ *    1. Giảm chi phí DNS/cert cho subdomain vô tội vạ.
+ *    2. Giữ ngữ cảnh điều hướng — visitor biết đang ở hệ sinh thái nào.
+ *    3. Đơn giản middleware FE: slug → bắt buộc là CENTER/COMPLEX, tất cả còn lại 404.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class TenantServiceImpl implements TenantService {
 
+    /** Chỉ các type này mới có subdomain riêng. */
+    private static final Set<PartnerType> TENANT_ROOT_TYPES =
+            Set.of(PartnerType.CENTER, PartnerType.COMPLEX);
+
     private final PartnerRepository partnerRepository;
     private final AcademicProgramRepository programRepository;
     private final CourseRepository courseRepository;
     private final CourseDataRepository courseDataRepository;
     private final TeacherRepository teacherRepository;
-    private final ComplexZoneRepository complexZoneRepository;
-    private final ComplexSignatureProgramRepository complexSignatureProgramRepository;
-    private final ComplexEventRepository complexEventRepository;
+    private final EventRepository eventRepository;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -49,59 +52,31 @@ public class TenantServiceImpl implements TenantService {
     // PUBLIC API — resolve slug
     // ==========================================
 
-    /**
-     * WHY block Trial ở public endpoint?
-     * -> Trial chưa trả tiền → không có quyền có subdomain.
-     *    Nếu có ai đó (hoặc hacker) cố tạo slug bằng tay cho Trial partner
-     *    rồi truy cập public URL, endpoint này chặn.
-     *    Visitor thấy 404, không phải trang trung tâm.
-     */
     @Override
     @Transactional(readOnly = true)
     public PublicTenantResponse getTenantBySlug(String slug) {
-        Partner partner = partnerRepository.findBySlug(slug)
-                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + slug));
+        Partner partner = resolveTenantRoot(slug);
 
-        // Block Trial — subdomain là tính năng trả phí
-        if (isTrialPlan(partner)) {
-            throw new ResourceNotFoundException("Tenant not available: " + slug);
-        }
+        // CENTER → sub-partners = chi nhánh nhượng quyền
+        // COMPLEX → sub-partners = zones (Partner type=PARTNER, parent=COMPLEX)
+        // Dùng chung query findByParentId → unified directory schema.
+        List<SubPartnerBrief> subPartners = partnerRepository.findByParentId(partner.getId()).stream()
+                .filter(child -> !isTrialPlan(child) && child.getStatus() != PartnerStatus.SUSPENDED)
+                .map(this::toSubPartnerBrief)
+                .toList();
 
-        // CENTER subdomain → include sub-partners directory
-        List<SubPartnerBrief> subPartners = null;
-        if (partner.getType() == PartnerType.CENTER) {
-            subPartners = partnerRepository.findByParentId(partner.getId()).stream()
-                    // WHY filter Trial sub-partners?
-                    // -> Sub-partner Trial cũng không nên hiện trên directory
-                    //    (chưa trả tiền, chưa sẵn sàng, chưa có content)
-                    .filter(child -> !isTrialPlan(child))
-                    .map(this::toSubPartnerBrief)
-                    .toList();
-        }
+        String complexModel = partner.getType() == PartnerType.COMPLEX && partner.getComplexModel() != null
+                ? partner.getComplexModel().name()
+                : null;
 
-        // COMPLEX subdomain -> include zones + signature programs + events
-        List<ComplexZone> zones = null;
-        List<PublicSignatureProgramResponse> signaturePrograms = null;
-        List<PublicComplexEventResponse> events = null;
-        String complexModel = null;
-        if (partner.getType() == PartnerType.COMPLEX) {
-            zones = complexZoneRepository.findByPartnerId(partner.getId());
-            signaturePrograms = complexSignatureProgramRepository
-                    .findByPartnerIdAndIsPublishedTrueOrderByDisplayOrderAsc(partner.getId())
-                    .stream().map(this::toPublicSignatureProgram).toList();
-            events = complexEventRepository
-                    .findByPartnerIdAndIsPublishedTrueOrderByDisplayOrderAsc(partner.getId())
-                    .stream().map(this::toPublicEvent).toList();
-            // null → FE default STANDARD. Trả raw string để FE không cần import enum.
-            complexModel = partner.getComplexModel() != null
-                    ? partner.getComplexModel().name()
-                    : null;
-        }
+        List<PublicEventBrief> events = eventRepository.findByPartnerIdAndIsActiveTrueOrderByStartDateDesc(partner.getId()).stream()
+                .map(this::toPublicEventBrief)
+                .toList();
 
         return new PublicTenantResponse(
                 partner.getId(),
                 partner.getSlug(),
-                partner.getType() != null ? partner.getType().name() : "PARTNER",
+                partner.getType().name(),
                 partner.getName(),
                 partner.getIntroduction(),
                 partner.getAvatarUrl(),
@@ -117,10 +92,23 @@ public class TenantServiceImpl implements TenantService {
                 partner.getFontFamily(),
                 partner.getBorderRadius(),
                 subPartners,
-                zones,
-                signaturePrograms,
-                events,
-                complexModel
+                complexModel,
+                events
+        );
+    }
+
+    private PublicEventBrief toPublicEventBrief(Event e) {
+        return new PublicEventBrief(
+                e.getId(),
+                e.getTitle(),
+                e.getDescription(),
+                e.getCoverImage(),
+                e.getTag(),
+                e.getStartDate() != null ? e.getStartDate().toString() : null,
+                e.getEndDate() != null ? e.getEndDate().toString() : null,
+                e.getLocation(),
+                e.getCtaText(),
+                e.getCtaPhone()
         );
     }
 
@@ -133,39 +121,26 @@ public class TenantServiceImpl implements TenantService {
     public TenantAdminInfo getAdminInfo(Integer partnerId) {
         Partner partner = findPartner(partnerId);
         boolean isTrial = isTrialPlan(partner);
+        boolean isTenantRoot = TENANT_ROOT_TYPES.contains(partner.getType());
 
-        int subPartnerCount = partner.getType() == PartnerType.CENTER
+        // Chỉ CENTER/COMPLEX mới đếm con; PARTNER thường không có children logic.
+        int subPartnerCount = isTenantRoot
                 ? partnerRepository.findIdsByParentId(partner.getId()).size()
                 : 0;
 
-        List<com.moovpark.moovparkbackend.models.ComplexZone> zones = null;
-        List<PublicSignatureProgramResponse> signaturePrograms = null;
-        List<PublicComplexEventResponse> events = null;
-        String complexModel = null;
-        if (partner.getType() == PartnerType.COMPLEX) {
-            zones = complexZoneRepository.findByPartnerId(partner.getId());
-            // Admin view KHÔNG filter isPublished — admin cần thấy cả draft để edit
-            signaturePrograms = complexSignatureProgramRepository
-                    .findByPartnerIdOrderByDisplayOrderAsc(partner.getId())
-                    .stream().map(this::toPublicSignatureProgram).toList();
-            events = complexEventRepository
-                    .findByPartnerIdOrderByDisplayOrderAsc(partner.getId())
-                    .stream().map(this::toPublicEvent).toList();
-            complexModel = partner.getComplexModel() != null
-                    ? partner.getComplexModel().name()
-                    : null;
-        }
+        String complexModel = partner.getType() == PartnerType.COMPLEX && partner.getComplexModel() != null
+                ? partner.getComplexModel().name()
+                : null;
 
-        // WHY trả subdomainUrl = null khi Trial?
-        // -> Dù Partner có slug (legacy data), Trial không có quyền subdomain.
-        //    Frontend dựa vào subdomainUrl == null để ẩn link "Open subdomain".
-        String subdomainUrl = (partner.getSlug() != null && !isTrial)
+        // WHY chỉ build subdomainUrl cho tenant root + không trial?
+        // -> Partner/MoovPass không có subdomain riêng; Trial chưa trả tiền.
+        String subdomainUrl = (isTenantRoot && partner.getSlug() != null && !isTrial)
                 ? "https://" + partner.getSlug() + "." + baseDomain
                 : null;
 
         return new TenantAdminInfo(
                 partner.getId(),
-                isTrial ? null : partner.getSlug(),
+                isTrial || !isTenantRoot ? null : partner.getSlug(),
                 subdomainUrl,
                 partner.getType() != null ? partner.getType().name() : "PARTNER",
                 partner.getName(),
@@ -180,12 +155,9 @@ public class TenantServiceImpl implements TenantService {
                 partner.getFontFamily(),
                 partner.getBorderRadius(),
                 subPartnerCount,
-                partner.getSlug() != null && !isTrial
+                isTenantRoot && partner.getSlug() != null && !isTrial
                         && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),
                 isTrial,
-                zones,
-                signaturePrograms,
-                events,
                 complexModel
         );
     }
@@ -195,34 +167,30 @@ public class TenantServiceImpl implements TenantService {
     // ==========================================
 
     /**
-     * WHY block Trial ở đây thay vì chỉ ở public endpoint?
-     * -> Defense-in-depth: ngăn slug bị tạo cho Trial từ bất kỳ caller nào
-     *    (SubscriptionService callback, admin manual trigger, etc.).
-     *    Slug là resource (unique column) — tạo rồi không dễ thu hồi.
-     *    Trial không được "chiếm" slug mà chưa trả tiền.
-     *
-     * Flow đúng:
-     *   Trial → mua gói → planName đổi sang "Professional" → TỪ ĐÓ mới ensureSlug().
-     *   SubscriptionServiceImpl.upgradePartnerPlan() sẽ gọi ensureSlug() SAU KHI
-     *   đã set planName và isTrial=false.
+     * WHY chỉ cho CENTER/COMPLEX có slug?
+     * -> Subdomain là tài nguyên giới hạn (1 slug = 1 DNS record). Partner thường
+     *    truy cập qua path dưới subdomain của tenant root. Cấm sớm ở đây để tránh
+     *    Partner gọi ensureSlug "chiếm" slug mà không hợp lệ.
      */
     @Override
     @Transactional
     public String ensureSlug(Integer partnerId) {
         Partner partner = findPartner(partnerId);
 
-        // Block Trial — không cho chiếm slug khi chưa trả tiền
+        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
+            throw new BusinessException(
+                    "Only CENTER and COMPLEX can have a subdomain slug.");
+        }
+
         if (isTrialPlan(partner)) {
             throw new BusinessException(
                     "Subdomain is a paid feature. Please upgrade your plan to activate your subdomain.");
         }
 
-        // Đã có slug → trả luôn, không đổi (idempotent)
         if (partner.getSlug() != null && !partner.getSlug().isBlank()) {
             return partner.getSlug();
         }
 
-        // Generate từ name → đảm bảo unique bằng cách thêm suffix
         String baseSlug = SlugGenerator.toSlug(partner.getName());
         if (baseSlug.isBlank()) {
             baseSlug = "partner-" + partnerId;
@@ -240,24 +208,24 @@ public class TenantServiceImpl implements TenantService {
     // PUBLIC CATALOG — courses + teachers cho visitor
     // ==========================================
 
-    /**
-     * WHY resolve slug → partnerId ở mỗi method thay vì nhận partnerId?
-     * -> Public endpoint nhận slug từ URL, không có auth context.
-     *    Mỗi method tự resolve để đảm bảo Trial blocked + slug valid.
-     */
     @Override
     @Transactional(readOnly = true)
     public List<PublicProgramResponse> getPublicCourses(String slug) {
-        Partner partner = resolvePublicPartner(slug);
+        Partner partner = resolveTenantRoot(slug);
 
-        List<AcademicProgram> programs = programRepository.findByPartnerId(partner.getId());
+        List<Integer> partnerIds = new ArrayList<>();
+        partnerIds.add(partner.getId());
+
+        if (partner.getType() == PartnerType.COMPLEX) {
+            partnerIds.addAll(partnerRepository.findIdsByParentId(partner.getId()));
+        }
+
+        List<AcademicProgram> programs = programRepository.findByPartnerIdIn(partnerIds);
         if (programs.isEmpty()) return Collections.emptyList();
 
-        // Pre-load courses + courseData để tránh N+1
-        List<Course> allCourses = courseRepository.findByPartnerId(partner.getId());
-        List<CourseData> allCourseData = courseDataRepository.findByPartnerIdAndIsActiveTrue(partner.getId());
+        List<Course> allCourses = courseRepository.findByPartnerIdIn(partnerIds);
+        List<CourseData> allCourseData = courseDataRepository.findByPartnerIdInAndIsActiveTrue(partnerIds);
 
-        // Index courseData by courseId cho O(1) lookup
         Map<Integer, CourseData> courseDataMap = allCourseData.stream()
                 .collect(Collectors.toMap(CourseData::getCourseId, cd -> cd, (a, b) -> a));
 
@@ -273,6 +241,7 @@ public class TenantServiceImpl implements TenantService {
                                         course.getLevel(),
                                         course.getTotalLessons(),
                                         cd != null ? cd.getImageUrl() : null,
+                                        cd != null ? cd.getGallery() : null,
                                         cd != null ? cd.getIntroduction() : null,
                                         cd != null ? cd.getExtraFields() : null
                                 );
@@ -282,10 +251,10 @@ public class TenantServiceImpl implements TenantService {
                             program.getId(),
                             program.getName(),
                             program.getDescription(),
+                            program.getImageUrl(),
                             courses
                     );
                 })
-                // Bỏ program rỗng — visitor không cần thấy program chưa có course
                 .filter(p -> !p.courses().isEmpty())
                 .toList();
     }
@@ -293,9 +262,16 @@ public class TenantServiceImpl implements TenantService {
     @Override
     @Transactional(readOnly = true)
     public List<PublicTeacherResponse> getPublicTeachers(String slug) {
-        Partner partner = resolvePublicPartner(slug);
+        Partner partner = resolveTenantRoot(slug);
 
-        return teacherRepository.findByPartnerId(partner.getId()).stream()
+        List<Integer> partnerIds = new java.util.ArrayList<>();
+        partnerIds.add(partner.getId());
+
+        if (partner.getType() == PartnerType.COMPLEX) {
+            partnerIds.addAll(partnerRepository.findIdsByParentId(partner.getId()));
+        }
+
+        return teacherRepository.findByPartnerIdIn(partnerIds).stream()
                 .filter(Teacher::isActive)
                 .map(t -> new PublicTeacherResponse(
                         t.getId(),
@@ -308,31 +284,29 @@ public class TenantServiceImpl implements TenantService {
                 .toList();
     }
 
+    // ==========================================
+    // PRIVATE HELPERS
+    // ==========================================
+
     /**
-     * Shared helper: resolve slug → Partner, block Trial.
-     * WHY tách ra thay vì duplicate logic?
-     * -> getPublicCourses + getPublicTeachers đều cần cùng validation.
+     * Resolve subdomain slug → Partner (chỉ CENTER/COMPLEX). Block Trial.
+     *
+     * WHY validate type ở đây?
+     * -> Defense-in-depth. Nếu data legacy tồn tại Partner thường có slug,
+     *    endpoint public vẫn phải reject → ép dữ liệu sạch dần.
      */
-    private Partner resolvePublicPartner(String slug) {
+    private Partner resolveTenantRoot(String slug) {
         Partner partner = partnerRepository.findBySlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + slug));
+        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
+            throw new ResourceNotFoundException("Tenant not found: " + slug);
+        }
         if (isTrialPlan(partner)) {
             throw new ResourceNotFoundException("Tenant not available: " + slug);
         }
         return partner;
     }
 
-    // ==========================================
-    // PRIVATE HELPERS
-    // ==========================================
-
-    /**
-     * WHY helper method thay vì inline check?
-     * -> Logic "is Trial" có 2 conditions:
-     *    1. isTrial == true (explicit flag)
-     *    2. planName == null/blank/"Trial" (fallback cho legacy data)
-     *    Gom lại 1 method tránh duplicate logic ở 3+ chỗ.
-     */
     private boolean isTrialPlan(Partner partner) {
         if (Boolean.TRUE.equals(partner.getIsTrial())) return true;
         PlanType plan = PlanType.fromDisplayName(partner.getPlanName());
@@ -363,38 +337,6 @@ public class TenantServiceImpl implements TenantService {
                 p.getIntroduction(), p.getAvatarUrl(), p.getCoverUrl(),
                 p.getAddress(), p.getPhone(),
                 courses, teachers
-        );
-    }
-
-    // ──────────────────── Complex mappers ────────────────────
-
-    private PublicSignatureProgramResponse toPublicSignatureProgram(ComplexSignatureProgram e) {
-        return new PublicSignatureProgramResponse(
-                e.getId(),
-                e.getName(),
-                e.getShortDesc(),
-                e.getIcon(),
-                e.getImage(),
-                e.getThemeColor(),
-                e.getDisplayOrder(),
-                e.getGallery()
-        );
-    }
-
-    private PublicComplexEventResponse toPublicEvent(ComplexEvent e) {
-        return new PublicComplexEventResponse(
-                e.getId(),
-                e.getTitle(),
-                e.getTag(),
-                e.getDescription(),
-                e.getCoverImage(),
-                e.getGallery(),
-                e.getStartDate(),
-                e.getEndDate(),
-                e.getLocation(),
-                e.getCtaText(),
-                e.getCtaPhone(),
-                e.getDisplayOrder()
         );
     }
 }

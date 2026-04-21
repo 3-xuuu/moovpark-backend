@@ -47,28 +47,45 @@ public class AcademicServiceImpl implements AcademicService {
                 .map(this::toCourseSummary)
                 .toList();
         return new ProgramDetail(
-                program.getId(), program.getName(), program.getDescription(),
+                program.getId(), program.getName(), program.getDescription(), program.getImageUrl(),
                 courses, program.getCreatedAt(), program.getUpdatedAt()
         );
     }
 
     @Override
     @Transactional
-    public ProgramSummary createProgram(CreateProgramRequest request, Integer partnerId) {
+    public ProgramSummary createProgram(CreateProgramRequest request, MultipartFile image, Integer partnerId) {
         AcademicProgram program = AcademicProgram.builder()
                 .partnerId(partnerId)
                 .name(request.name())
                 .description(request.description())
                 .build();
+        
+        if (image != null && !image.isEmpty()) {
+            program.setImageUrl(fileService.saveFile(image, "programs"));
+        } else if (request.imageUrl() != null) {
+            program.setImageUrl(request.imageUrl());
+        }
+        
         return toProgramSummary(programRepository.save(program));
     }
 
     @Override
     @Transactional
-    public ProgramSummary updateProgram(Integer id, UpdateProgramRequest request, Integer partnerId) {
+    public ProgramSummary updateProgram(Integer id, UpdateProgramRequest request, MultipartFile image, Integer partnerId) {
         AcademicProgram program = findProgramOrThrow(id, partnerId);
         program.setName(request.name());
         program.setDescription(request.description());
+        
+        if (image != null && !image.isEmpty()) {
+            if (program.getImageUrl() != null) {
+                fileService.deleteFile(program.getImageUrl());
+            }
+            program.setImageUrl(fileService.saveFile(image, "programs"));
+        } else if (request.imageUrl() != null) {
+            program.setImageUrl(request.imageUrl());
+        }
+        
         return toProgramSummary(programRepository.save(program));
     }
 
@@ -76,6 +93,9 @@ public class AcademicServiceImpl implements AcademicService {
     @Transactional
     public void deleteProgram(Integer id, Integer partnerId) {
         AcademicProgram program = findProgramOrThrow(id, partnerId);
+        if (program.getImageUrl() != null) {
+            fileService.deleteFile(program.getImageUrl());
+        }
         programRepository.delete(program);
     }
 
@@ -269,7 +289,7 @@ public class AcademicServiceImpl implements AcademicService {
 
     private ProgramSummary toProgramSummary(AcademicProgram p) {
         int courseCount = courseRepository.findByProgramId(p.getId()).size();
-        return new ProgramSummary(p.getId(), p.getName(), p.getDescription(), courseCount, p.getCreatedAt());
+        return new ProgramSummary(p.getId(), p.getName(), p.getDescription(), p.getImageUrl(), courseCount, p.getCreatedAt());
     }
 
     private CourseSummary toCourseSummary(Course c) {

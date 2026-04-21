@@ -10,5 +10,6 @@ import java.util.Optional;
 @Repository
 public interface AcademicProgramRepository extends JpaRepository<AcademicProgram, Integer> {
     List<AcademicProgram> findByPartnerId(Integer partnerId);
+    List<AcademicProgram> findByPartnerIdIn(List<Integer> partnerIds);
     Optional<AcademicProgram> findByIdAndPartnerId(Integer id, Integer partnerId);
 }

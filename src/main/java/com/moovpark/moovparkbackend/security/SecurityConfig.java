@@ -1,0 +1,107 @@
+package com.moovpark.moovparkbackend.security;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
+
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity(prePostEnabled = true) // cho phép @PreAuthorize
+@RequiredArgsConstructor
+public class SecurityConfig {
+
+    private final JwtAuthenticationFilter jwtAuthFilter;
+    private final JwtAuthEntryPoint jwtAuthEntryPoint;
+    private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
+    private final AuthenticationProvider authenticationProvider;
+
+    // ──────────────────── Security Filter Chain ────────────────────
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+                // 1. Disable CSRF — không cần vì stateless JWT
+                .csrf(AbstractHttpConfigurer::disable)
+
+                // 2. CORS configuration
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+
+                // 3. Exception handling — custom JSON responses
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(jwtAuthEntryPoint) // 401
+                        .accessDeniedHandler(jwtAccessDeniedHandler) // 403
+                )
+
+                // 4. Stateless session — no HttpSession
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+
+                // 5. Authorization rules
+                .authorizeHttpRequests(auth -> auth
+                        // Public POST endpoints
+                        .requestMatchers(HttpMethod.POST, Endpoints.PUBLIC_POST_ENDPOINTS).permitAll()
+                        // Public GET endpoints
+                        .requestMatchers(HttpMethod.GET, Endpoints.PUBLIC_GET_ENDPOINTS).permitAll()
+
+                        // Role-based endpoints
+                        .requestMatchers(Endpoints.SYSTEM_ADMIN_ROUTES).hasRole("SYSTEM_ADMIN")
+                        .requestMatchers(Endpoints.CHAIN_MANAGEMENT_ROUTES).hasAnyRole("COMPLEX","CENTER", "PARTNER")
+                        .requestMatchers(Endpoints.PARTNER_MGMT_ROUTES).hasRole("PARTNER")
+
+                        // Everything else requires authentication
+                        .anyRequest().authenticated())
+
+                // 6. Authentication provider
+                .authenticationProvider(authenticationProvider)
+
+                // 7. JWT filter BEFORE UsernamePasswordAuthenticationFilter
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    // ──────────────────── CORS ────────────────────
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration config = new CorsConfiguration();
+
+        // Origins được phép — production & development
+        config.setAllowedOriginPatterns(List.of(
+                "https://kidsmoov.moovpark.com/**", // app subdomain
+                "https://system.moovpark.com/**",  // admin subdomain
+                "https://admin.moovpark.com/**",
+                "https://app.moovpark.com",
+                "http://localhost:*",             // local development
+                "http://127.0.0.1:*"));
+
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
+        config.setAllowedHeaders(List.of(
+                "Authorization",
+                "Content-Type",
+                "Accept",
+                "X-Requested-With",
+                "Origin"));
+        config.setExposedHeaders(List.of("Authorization", "X-Total-Count"));
+        config.setAllowCredentials(true);
+        config.setMaxAge(3600L); // pre-flight cache 1h
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", config);
+        return source;
+    }
+}
+
