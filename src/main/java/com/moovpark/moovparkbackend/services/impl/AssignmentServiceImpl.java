@@ -1,9 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.AssignmentDetail;
-import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.AssignmentSummary;
-import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.AttachmentInfo;
-import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.SubmissionSummary;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.*;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Assignment;
 import com.moovpark.moovparkbackend.models.AssignmentSubmission;
@@ -32,23 +31,13 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final AssignmentSubmissionRepository submissionRepository;
     private final AttachmentRepository attachmentRepository;
     private final FileService fileService;
+    private final ObjectMapper objectMapper;
 
     @Override
     @Transactional(readOnly = true)
     public List<AssignmentSummary> getAssignments(Integer partnerId) {
         return assignmentRepository.findWithDetailsByPartnerId(partnerId).stream()
-                .map(a -> {
-                    int subCount = submissionRepository.findByAssignmentId(a.getId()).size();
-                    ClassSchedule cs = a.getClassSchedule();
-                    String className = cs != null && cs.getClassEntity() != null
-                            ? cs.getClassEntity().getClassName() : null;
-                    return new AssignmentSummary(
-                            a.getId(), a.getTitle(),
-                            a.getTeacher() != null ? a.getTeacher().getFullName() : null,
-                            className,
-                            a.getAssignedAt(), a.getDueAt(), subCount, a.getCreatedAt()
-                    );
-                }).toList();
+                .map(this::toAssignmentSummary).toList();
     }
 
     @Override
@@ -58,26 +47,15 @@ public class AssignmentServiceImpl implements AssignmentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Assignment not found for ID: " + id));
 
         // Polymorphic attachments for assignment
-        List<AttachmentInfo> assignmentAttachments = attachmentRepository
+        List<AssignmentAttachmentInfo> assignmentAttachments = attachmentRepository
                 .findByAttachableTypeAndAttachableId(AttachableType.ASSIGNMENT, id).stream()
-                .map(this::toAttachmentInfo)
+                .map(this::toAssignmentAttachmentInfo)
                 .toList();
 
         // Submissions with their attachments
         List<SubmissionSummary> submissions = submissionRepository
                 .findWithDetailsByAssignmentId(id).stream()
-                .map(s -> {
-                    List<AttachmentInfo> subAttachments = attachmentRepository
-                            .findByAttachableTypeAndAttachableId(AttachableType.SUBMISSION, s.getId()).stream()
-                            .map(this::toAttachmentInfo)
-                            .toList();
-                    return new SubmissionSummary(
-                            s.getId(),
-                            s.getStudent() != null ? s.getStudent().getFullName() : null,
-                            s.getParent() != null ? s.getParent().getFullName() : null,
-                            s.getTextAnswer(), s.getSubmittedAt(), subAttachments
-                    );
-                }).toList();
+                .map(this::toSubmissionSummary).toList();
 
         ClassSchedule cs = assignment.getClassSchedule();
         String className = cs != null && cs.getClassEntity() != null
@@ -114,8 +92,48 @@ public class AssignmentServiceImpl implements AssignmentService {
         attachmentRepository.deleteByAttachableTypeAndAttachableId(type, entityId);
     }
 
-    private AttachmentInfo toAttachmentInfo(Attachment a) {
-        return new AttachmentInfo(a.getId(), a.getFileUrl(), a.getFileType(), a.getDescription());
+    private AssignmentAttachmentInfo toAssignmentAttachmentInfo(Attachment a) {
+        return new AssignmentAttachmentInfo(a.getId(), a.getAttachableId(), a.getFileUrl(), a.getFileType(), a.getDescription());
+    }
+
+    private SubmissionAttachmentInfo toSubmissionAttachmentInfo(Attachment a) {
+        return new SubmissionAttachmentInfo(a.getId(), a.getAttachableId(), a.getFileUrl(), a.getFileType(), a.getDescription());
+    }
+
+    private AssignmentSummary toAssignmentSummary(Assignment a) {
+        int subCount = submissionRepository.findByAssignmentId(a.getId()).size();
+        ClassSchedule cs = a.getClassSchedule();
+        String className = cs != null && cs.getClassEntity() != null
+                ? cs.getClassEntity().getClassName() : null;
+
+        List<AssignmentAttachmentInfo> attachments = attachmentRepository
+                .findByAttachableTypeAndAttachableId(AttachableType.ASSIGNMENT, a.getId()).stream()
+                .map(this::toAssignmentAttachmentInfo)
+                .toList();
+
+        return new AssignmentSummary(
+                a.getId(), a.getTitle(),
+                a.getClassScheduleId(), a.getTeacherId(),
+                a.getTeacher() != null ? a.getTeacher().getFullName() : null,
+                className,
+                a.getAssignedAt(), a.getDueAt(), subCount, attachments, a.getCreatedAt()
+        );
+    }
+
+    private SubmissionSummary toSubmissionSummary(AssignmentSubmission s) {
+        List<SubmissionAttachmentInfo> subAttachments = attachmentRepository
+                .findByAttachableTypeAndAttachableId(AttachableType.SUBMISSION, s.getId()).stream()
+                .map(this::toSubmissionAttachmentInfo)
+                .toList();
+
+        return new SubmissionSummary(
+                s.getId(),
+                s.getAssignmentId(),
+                s.getStudentId(),
+                s.getStudent() != null ? s.getStudent().getFullName() : null,
+                s.getParent() != null ? s.getParent().getFullName() : null,
+                s.getTextAnswer(), s.getSubmittedAt(), subAttachments
+        );
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -132,18 +150,7 @@ public class AssignmentServiceImpl implements AssignmentService {
         }
 
         return assignmentRepository.findWithDetailsByClassScheduleIdIn(classScheduleIds).stream()
-                .map(a -> {
-                    int subCount = submissionRepository.findByAssignmentId(a.getId()).size();
-                    ClassSchedule cs = a.getClassSchedule();
-                    String className = cs != null && cs.getClassEntity() != null
-                            ? cs.getClassEntity().getClassName() : null;
-                    return new AssignmentSummary(
-                            a.getId(), a.getTitle(),
-                            a.getTeacher() != null ? a.getTeacher().getFullName() : null,
-                            className,
-                            a.getAssignedAt(), a.getDueAt(), subCount, a.getCreatedAt()
-                    );
-                }).toList();
+                .map(this::toAssignmentSummary).toList();
     }
 
     @Override
@@ -196,17 +203,110 @@ public class AssignmentServiceImpl implements AssignmentService {
         }
 
         return submissionRepository.findWithDetailsByAssignmentIdIn(assignmentIds).stream()
-                .map(s -> {
-                    List<AttachmentInfo> subAttachments = attachmentRepository
-                            .findByAttachableTypeAndAttachableId(AttachableType.SUBMISSION, s.getId()).stream()
-                            .map(this::toAttachmentInfo)
-                            .toList();
-                    return new SubmissionSummary(
-                            s.getId(),
-                            s.getStudent() != null ? s.getStudent().getFullName() : null,
-                            s.getParent() != null ? s.getParent().getFullName() : null,
-                            s.getTextAnswer(), s.getSubmittedAt(), subAttachments
-                    );
-                }).toList();
+                .map(this::toSubmissionSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AssignmentSummary> getAssignmentsByTeacher(Integer teacherId) {
+        return assignmentRepository.findWithDetailsByTeacherId(teacherId).stream()
+                .map(this::toAssignmentSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SubmissionSummary> getSubmissionsByIds(List<Integer> submissionIds) {
+        if (submissionIds == null || submissionIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return submissionRepository.findWithDetailsByIdIn(submissionIds).stream()
+                .map(this::toSubmissionSummary).toList();
+    }
+
+    @Override
+    @Transactional
+    public Integer createAssignment(String assignmentJson, List<MultipartFile> files) {
+        JsonNode root = parseJson(assignmentJson);
+
+        Assignment a = Assignment.builder()
+                .classScheduleId(root.path("classScheduleId").asInt())
+                .teacherId(root.path("teacherId").asInt())
+                .title(root.path("title").asText())
+                .description(root.path("description").asText(null))
+                .assignedAt(parseDateTime(root, "assignedAt", LocalDateTime.now()))
+                .dueAt(parseDateTime(root, "dueAt", null))
+                .build();
+
+        Assignment saved = assignmentRepository.save(a);
+        saveAttachments(saved.getId(), files);
+        return saved.getId();
+    }
+
+    @Override
+    @Transactional
+    public void updateAssignment(Integer id, String assignmentJson, List<MultipartFile> files) {
+        Assignment a = assignmentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + id));
+
+        JsonNode root = parseJson(assignmentJson);
+
+        if (root.hasNonNull("title"))       a.setTitle(root.get("title").asText());
+        if (root.hasNonNull("description")) a.setDescription(root.get("description").asText());
+        if (root.hasNonNull("assignedAt"))  a.setAssignedAt(parseDateTime(root, "assignedAt", a.getAssignedAt()));
+        if (root.has("dueAt"))              a.setDueAt(parseDateTime(root, "dueAt", null));
+
+        // Remove attachments theo list ID (anti-tamper: chỉ xoá attachment thuộc assignment này).
+        JsonNode removeIds = root.get("removeAttachmentIds");
+        if (removeIds != null && removeIds.isArray()) {
+            for (JsonNode idNode : removeIds) {
+                int attId = idNode.asInt();
+                attachmentRepository.findById(attId).ifPresent(att -> {
+                    if (att.getAttachableType() == AttachableType.ASSIGNMENT
+                            && att.getAttachableId() == id) {
+                        try { fileService.deleteFile(att.getFileUrl()); } catch (Exception ignore) {}
+                        attachmentRepository.delete(att);
+                    }
+                });
+            }
+        }
+
+        saveAttachments(id, files);
+        assignmentRepository.save(a);
+    }
+
+    // ── helpers ─────────────────────────────────────────────────────────
+
+    private JsonNode parseJson(String json) {
+        try { return objectMapper.readTree(json); }
+        catch (Exception e) { throw new IllegalArgumentException("Invalid assignmentJson: " + e.getMessage()); }
+    }
+
+    private LocalDateTime parseDateTime(JsonNode root, String field, LocalDateTime fallback) {
+        if (!root.hasNonNull(field)) return fallback;
+        try {
+            String s = root.get(field).asText();
+            // WHY xử lý 2 format: mobile gửi ISO-8601 có 'Z' hoặc offset — parse qua Instant rồi convert.
+            if (s.endsWith("Z") || s.contains("+") || s.matches(".*\\d-\\d{2}:\\d{2}$")) {
+                return LocalDateTime.ofInstant(java.time.Instant.parse(s), java.time.ZoneId.systemDefault());
+            }
+            return LocalDateTime.parse(s);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    private void saveAttachments(Integer assignmentId, List<MultipartFile> files) {
+        if (files == null || files.isEmpty()) return;
+        for (MultipartFile f : files) {
+            if (f == null || f.isEmpty()) continue;
+            String url = fileService.saveFile(f, "assignments");
+            attachmentRepository.save(Attachment.builder()
+                    .attachableType(AttachableType.ASSIGNMENT)
+                    .attachableId(assignmentId)
+                    .fileUrl(url)
+                    .fileType(f.getContentType())
+                    .description(f.getOriginalFilename())
+                    .build());
+        }
     }
 }

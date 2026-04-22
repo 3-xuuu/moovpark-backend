@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -36,18 +37,22 @@ public class Attendance extends BaseEntity {
 
     // --- Relationships ---
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "class_schedule_id", insertable = false, updatable = false)
     private ClassSchedule classSchedule;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "student_id", insertable = false, updatable = false)
     private Student student;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "leave_request_id", insertable = false, updatable = false)
     private LeaveRequest leaveRequest;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;

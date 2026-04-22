@@ -50,7 +50,7 @@ public class FileServiceImpl implements FileService {
     }
 
     private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of(
-            "image/jpeg", "image/png", "image/gif"
+            "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif"
     );
 
     @Override
@@ -62,7 +62,7 @@ public class FileServiceImpl implements FileService {
             throw new BusinessException("File size exceeds limit of " + (maxSizeBytes / 1024 / 1024) + "MB");
         }
         if (!ALLOWED_IMAGE_TYPES.contains(file.getContentType())) {
-            throw new BusinessException("Only JPG, PNG, and GIF images are allowed");
+            throw new BusinessException("Only JPG, PNG, GIF, WebP, and HEIC images are allowed");
         }
         return saveFile(file, folder);
     }

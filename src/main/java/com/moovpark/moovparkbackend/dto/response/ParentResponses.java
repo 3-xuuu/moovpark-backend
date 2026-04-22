@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.dto.response;
 
 import com.moovpark.moovparkbackend.models.Parent;
+import com.moovpark.moovparkbackend.models.Student;
+
+import java.time.LocalDate;
 
 /**
  * ParentResponses — DTOs trả về từ Parent domain.
@@ -10,6 +13,32 @@ import com.moovpark.moovparkbackend.models.Parent;
 public class ParentResponses {
 
     private ParentResponses() {}
+
+    /**
+     * StudentOfParentDto — Thông tin tối giản của 1 học sinh trả về cho app phụ huynh.
+     * WHY tối giản: mobile chỉ cần hiển thị tên + thông tin cơ bản, không cần full entity.
+     */
+    public record StudentOfParentDto(
+            Integer id,
+            Integer parentId,
+            Integer partnerId,
+            String fullName,
+            String gender,
+            LocalDate dateOfBirth,
+            String status
+    ) {
+        public static StudentOfParentDto from(Student s) {
+            return new StudentOfParentDto(
+                    s.getId(),
+                    s.getParentId(),
+                    s.getPartnerId(),
+                    s.getFullName(),
+                    s.getGender() != null ? s.getGender().name() : null,
+                    s.getDateOfBirth(),
+                    s.getStatus()
+            );
+        }
+    }
 
     /**
      * ParentDto — Thông tin cơ bản của 1 phụ huynh.

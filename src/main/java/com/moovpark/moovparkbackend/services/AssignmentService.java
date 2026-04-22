@@ -37,4 +37,35 @@ public interface AssignmentService {
      * [APP] Lấy submissions theo list assignmentIds.
      */
     List<SubmissionSummary> getSubmissionsByAssignments(List<Integer> assignmentIds);
+
+    /**
+     * [APP - Teacher] Danh sách assignment do 1 giáo viên tạo.
+     * <p>WHY tách khỏi {@link #getAssignments(Integer)}: web list theo partner,
+     * mobile teacher list theo chính mình → khác filter, khác audience.</p>
+     */
+    List<AssignmentSummary> getAssignmentsByTeacher(Integer teacherId);
+
+    /**
+     * [APP - Teacher] Lấy submission theo list submissionIds.
+     * <p>WHY khác {@link #getSubmissionsByAssignments(List)}: teacher có thể
+     * chọn vài submission cụ thể (UI chấm bài) thay vì theo assignment.</p>
+     */
+    List<SubmissionSummary> getSubmissionsByIds(List<Integer> submissionIds);
+
+    /**
+     * [APP - Teacher] Tạo assignment mới + upload file attachments (multipart).
+     *
+     * @param assignmentJson JSON chứa classScheduleId, teacherId, title, description, assignedAt, dueAt
+     * @param files          file attachments (optional)
+     * @return id của assignment vừa tạo
+     */
+    Integer createAssignment(String assignmentJson, List<MultipartFile> files);
+
+    /**
+     * [APP - Teacher] Update assignment (title, description, due) + add/remove attachments.
+     *
+     * @param assignmentJson JSON chứa id + các field cần update + {@code removeAttachmentIds} (optional)
+     * @param files          file attachments mới (optional)
+     */
+    void updateAssignment(Integer id, String assignmentJson, List<MultipartFile> files);
 }

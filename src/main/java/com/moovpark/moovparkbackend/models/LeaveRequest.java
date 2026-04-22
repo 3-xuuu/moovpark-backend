@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -53,18 +54,22 @@ public class LeaveRequest extends BaseEntity {
 
     // --- Relationships ---
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "class_schedule_id", insertable = false, updatable = false)
     private ClassSchedule classSchedule;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "student_id", insertable = false, updatable = false)
     private Student student;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_id", insertable = false, updatable = false)
     private Parent parent;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "approved_by_teacher_id", insertable = false, updatable = false)
     private Teacher approvedByTeacher;

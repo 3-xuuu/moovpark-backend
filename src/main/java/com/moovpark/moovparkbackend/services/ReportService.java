@@ -17,6 +17,13 @@ public interface ReportService {
      */
     List<ReportSummary> getReportsByStudents(List<Integer> studentIds, Integer partnerId);
 
+    /**
+     * [APP - Teacher] Lấy report do 1 teacher tạo trong 1 partner.
+     * <p>WHY lọc theo partnerId: multi-tenant safety — teacher có thể được gán
+     * vào nhiều partner trong tương lai; cần scope rõ ràng.</p>
+     */
+    List<ReportSummary> getReportsByTeacher(Integer teacherId, Integer partnerId);
+
     ReportDetail getReport(Integer id);
 
     ReportDetail createReport(CreateReportRequest request, MultipartFile file, Integer partnerId);

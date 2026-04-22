@@ -44,6 +44,14 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<ReportSummary> getReportsByTeacher(Integer teacherId, Integer partnerId) {
+        return reportRepository.findWithDetailsByTeacherIdAndPartnerId(teacherId, partnerId).stream()
+                .map(this::toSummary)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public ReportDetail getReport(Integer id) {
         Report report = reportRepository.findWithDetailsById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Report not found for ID: " + id));

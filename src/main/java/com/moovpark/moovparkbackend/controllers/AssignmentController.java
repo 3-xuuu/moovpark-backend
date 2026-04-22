@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -136,7 +137,81 @@ public class AssignmentController {
     }
 
     /**
+     * [APP - Teacher] Tạo assignment mới + upload file attachments.
+     *
+     * <p>Multipart:</p>
+     * <ul>
+     *   <li><b>assignmentJson</b>: JSON body chứa classScheduleId, teacherId, title, description, assignedAt, dueAt.</li>
+     *   <li><b>files</b>: 0..n file attachments.</li>
+     * </ul>
+     */
+    @Operation(summary = "[APP] Teacher creates an assignment with optional files")
+    @PostMapping(value = "/api/app/assignments",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> createAppAssignment(
+            @RequestParam("assignmentJson") String assignmentJson,
+            @RequestParam(value = "files", required = false) List<MultipartFile> files) {
+        try {
+            Integer id = assignmentService.createAssignment(assignmentJson, files);
+            return ResponseEntity.ok(Map.of("success", true, "assignmentId", id));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(400).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (Exception ex) {
+            log.error("createAssignment error: {}", ex.getMessage(), ex);
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to create"));
+        }
+    }
+
+    /**
+     * [APP - Teacher] Update assignment + manage attachments.
+     *
+     * <p>{@code assignmentJson} có thể chứa {@code removeAttachmentIds: [1,2,3]}
+     * để xoá các attachment cũ. Files mới được thêm.</p>
+     */
+    @Operation(summary = "[APP] Teacher updates an assignment")
+    @PutMapping(value = "/api/app/assignments/{id}",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> updateAppAssignment(
+            @PathVariable Integer id,
+            @RequestParam("assignmentJson") String assignmentJson,
+            @RequestParam(value = "files", required = false) List<MultipartFile> files) {
+        try {
+            assignmentService.updateAssignment(id, assignmentJson, files);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Assignment updated"));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(400).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (Exception ex) {
+            log.error("updateAssignment error: {}", ex.getMessage(), ex);
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to update"));
+        }
+    }
+
+    /**
+     * [APP - Teacher] Danh sách assignment do 1 giáo viên tạo.
+     * <p>Thay thế {@code /api/Kidsmoov/assignments/by-teacher}.</p>
+     */
+    @Operation(summary = "[APP] Get assignments created by a teacher")
+    @GetMapping("/api/app/assignments/by-teacher")
+    public ResponseEntity<List<AssignmentSummary>> getAppAssignmentsByTeacher(
+            @RequestParam Integer teacherId) {
+        return ResponseEntity.ok(assignmentService.getAssignmentsByTeacher(teacherId));
+    }
+
+    /**
+     * [APP - Teacher] Lấy submission theo list ID — dùng cho màn hình chấm bài.
+     * <p>WHY POST: body List có thể dài, tránh query-string overflow.</p>
+     */
+    @Operation(summary = "[APP] Get submissions by submissionIds")
+    @PostMapping("/api/app/assignments/submissions/by-ids")
+    public ResponseEntity<List<SubmissionSummary>> getAppSubmissionsByIds(
+            @RequestBody SubmissionsByIdsRequest request) {
+        return ResponseEntity.ok(assignmentService.getSubmissionsByIds(request.submissionIds()));
+    }
+
+    /**
      * Inline DTO — keep co-located với endpoint vì request đơn giản, không reuse.
      */
     public record SubmissionsByAssignmentsRequest(List<Integer> assignmentIds) {}
+
+    public record SubmissionsByIdsRequest(List<Integer> submissionIds) {}
 }

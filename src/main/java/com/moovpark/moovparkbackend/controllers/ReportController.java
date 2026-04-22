@@ -94,6 +94,17 @@ public class ReportController {
                 request.studentIds(), request.partnerId()));
     }
 
+    /**
+     * [APP - Teacher] Lấy report do giáo viên tạo trong 1 partner.
+     */
+    @Operation(summary = "[APP] Get reports by teacher within a partner")
+    @GetMapping("/api/app/reports/by-teacher")
+    public ResponseEntity<List<ReportSummary>> getAppReportsByTeacher(
+            @RequestParam Integer teacherId,
+            @RequestParam Integer partnerId) {
+        return ResponseEntity.ok(reportService.getReportsByTeacher(teacherId, partnerId));
+    }
+
     /** Inline DTO — simple enough to keep co-located. */
     public record ReportsByParentRequest(List<Integer> studentIds, Integer partnerId) {}
 }

@@ -15,6 +15,7 @@ public class AcademicResponses {
 
     public record ProgramSummary(
             Integer id,
+            Integer partnerId,
             String name,
             String description,
             String imageUrl,
@@ -36,6 +37,7 @@ public class AcademicResponses {
 
     public record CourseSummary(
             Integer id,
+            Integer partnerId,
             String title,
             String level,
             String fileUrl,
@@ -46,6 +48,7 @@ public class AcademicResponses {
 
     public record CourseDetail(
             Integer id,
+            Integer partnerId,
             String title,
             String level,
             String fileUrl,

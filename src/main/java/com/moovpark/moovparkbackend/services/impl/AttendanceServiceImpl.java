@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.CheckIn;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.LeaveRequest;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
 import com.moovpark.moovparkbackend.repositories.AttendanceRepository;
@@ -56,15 +57,30 @@ public class AttendanceServiceImpl implements AttendanceService {
                                        String status, String note) {
 
         ClassSchedule schedule = scheduleRepository.findById(scheduleId)
-                .orElseThrow(() -> new IllegalArgumentException("Schedule not found."));
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
 
         // Kiểm tra có đơn nghỉ phép được duyệt không → tự động set status EXCUSED
         Optional<LeaveRequest> approvedLeave = leaveRequestRepository
                 .findByClassScheduleIdAndStudentId(scheduleId, studentId)
                 .filter(lr -> "APPROVED".equals(lr.getStatus().name()));
 
-        if (approvedLeave.isPresent() && !"PRESENT".equals(status)) {
-            status = "EXCUSED"; // Override status nếu đã có đơn nghỉ được duyệt
+        // Safe mapping status from Mobile (ints or old strings) to Enum
+        com.moovpark.moovparkbackend.models.enums.AttendanceStatus finalStatus;
+        try {
+            if ("0".equals(status) || "PRESENT".equalsIgnoreCase(status)) {
+                finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.PRESENT;
+            } else if ("1".equals(status) || "ABSENT".equalsIgnoreCase(status)) {
+                finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.ABSENT;
+            } else {
+                finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.valueOf(status.toUpperCase());
+            }
+        } catch (Exception e) {
+            log.warn("Invalid attendance status: {}. Defaulting to PRESENT.", status);
+            finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.PRESENT;
+        }
+
+        if (approvedLeave.isPresent() && finalStatus != com.moovpark.moovparkbackend.models.enums.AttendanceStatus.PRESENT) {
+            finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.LEAVE_APPROVED;
         }
 
         // Upsert: update nếu đã có, tạo mới nếu chưa
@@ -74,15 +90,17 @@ public class AttendanceServiceImpl implements AttendanceService {
         Attendance attendance;
         if (existing.isPresent()) {
             attendance = existing.get();
-            attendance.setStatus(com.moovpark.moovparkbackend.models.enums.AttendanceStatus.valueOf(status));
+            attendance.setStatus(finalStatus);
             attendance.setNote(note);
+            // Ensure partnerId is synced from schedule
+            attendance.setPartnerId(schedule.getPartnerId());
         } else {
             attendance = Attendance.builder()
                     .classScheduleId(scheduleId)
                     .studentId(studentId)
-                    .status(com.moovpark.moovparkbackend.models.enums.AttendanceStatus.valueOf(status))
+                    .partnerId(schedule.getPartnerId())
+                    .status(finalStatus)
                     .note(note)
-//                    .markedAt(LocalDateTime.now())
                     .build();
         }
 
@@ -96,20 +114,18 @@ public class AttendanceServiceImpl implements AttendanceService {
      */
     @Transactional
     public CheckIn teacherCheckIn(Integer scheduleId, Integer teacherId) {
-        if (checkInRepository.existsByScheduleId(scheduleId)) {
-            throw new IllegalStateException("You have already checked in for this session.");
-        }
+        return checkInRepository.findByScheduleId(scheduleId)
+                .orElseGet(() -> {
+                    ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                            .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
 
-        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
-                .orElseThrow(() -> new IllegalArgumentException("Schedule not found."));
+                    CheckIn checkIn = CheckIn.builder()
+                            .scheduleId(scheduleId)
+                            .teacherId(teacherId)
+                            .build();
 
-        CheckIn checkIn = CheckIn.builder()
-                .scheduleId(scheduleId)
-                .teacherId(teacherId)
-//                .checkInAt(LocalDateTime.now())
-                .build();
-
-        return checkInRepository.save(checkIn);
+                    return checkInRepository.save(checkIn);
+                });
     }
 
     /**
@@ -166,7 +182,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional
     public LeaveRequest approveLeaveRequest(Integer leaveRequestId, Integer teacherId) {
         LeaveRequest request = leaveRequestRepository.findById(leaveRequestId)
-                .orElseThrow(() -> new IllegalArgumentException("Leave request not found."));
+                .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
 
         if (request.getStatus() != LeaveRequestStatus.PENDING) {
             throw new IllegalStateException("Only PENDING requests can be approved.");
@@ -185,7 +201,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional
     public LeaveRequest rejectLeaveRequest(Integer leaveRequestId, Integer teacherId) {
         LeaveRequest request = leaveRequestRepository.findById(leaveRequestId)
-                .orElseThrow(() -> new IllegalArgumentException("Leave request not found."));
+                .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
 
         if (request.getStatus() != com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.PENDING) {
             throw new IllegalStateException("Only PENDING requests can be rejected.");
@@ -203,5 +219,55 @@ public class AttendanceServiceImpl implements AttendanceService {
      */
     public List<Attendance> getBySchedule(Integer scheduleId) {
         return attendanceRepository.findWithDetailsByClassScheduleId(scheduleId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Attendance> getByScheduleIds(List<Integer> classScheduleIds) {
+        if (classScheduleIds == null || classScheduleIds.isEmpty()) return List.of();
+        return attendanceRepository.findWithDetailsByClassScheduleIdIn(classScheduleIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<LeaveRequest> getLeaveRequestsByScheduleIds(List<Integer> classScheduleIds) {
+        if (classScheduleIds == null || classScheduleIds.isEmpty()) return List.of();
+        return leaveRequestRepository.findWithDetailsByClassScheduleIdIn(classScheduleIds);
+    }
+
+    @Override
+    @Transactional
+    public CheckIn teacherCheckInWithPhoto(Integer scheduleId, Integer teacherId,
+                                           LocalDateTime checkInTime, MultipartFile photo) {
+        // WHY check idempotent: giữ nguyên rule của teacherCheckIn — mỗi schedule
+        //   chỉ 1 check-in, tránh duplicate record khi user bấm nhiều lần.
+        Optional<CheckIn> existing = checkInRepository.findByScheduleId(scheduleId);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
+        scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+
+        String photoUrl = null;
+        if (photo != null && !photo.isEmpty()) {
+            // 5MB limit để khớp .NET legacy + tránh abuse.
+            photoUrl = fileService.saveImageFile(photo, "check-ins", 5L * 1024 * 1024);
+        }
+
+        CheckIn checkIn = CheckIn.builder()
+                .scheduleId(scheduleId)
+                .teacherId(teacherId)
+                .checkInTime(checkInTime != null ? checkInTime : LocalDateTime.now())
+                .photoUrl(photoUrl)
+                .build();
+
+        return checkInRepository.save(checkIn);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CheckIn> getCheckInsByTeacher(Integer teacherId) {
+        return checkInRepository.findByTeacherId(teacherId);
     }
 }

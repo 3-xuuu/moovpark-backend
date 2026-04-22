@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.TeacherService;
 
@@ -12,8 +15,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -27,9 +33,13 @@ public class TeacherServiceImpl implements TeacherService {
     private final TeacherRepository teacherRepository;
     private final TeacherRequestRepository requestRepository;
     private final UserRepository userRepository;
+    private final ClassScheduleRepository classScheduleRepository;
+    private final CertificateRepository certificateRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final PasswordGeneratorService passwordGenerator;
+    private final FileService fileService;
+    private final ObjectMapper objectMapper;
 
     /**
      * Teacher nộp đơn xin vào Partner — tương đương KidsmoovController.TeacherApply().
@@ -191,6 +201,141 @@ public class TeacherServiceImpl implements TeacherService {
         teacher.setGender(gender);
         teacher.setPhoneNumber(phoneNumber);
         teacher.setAddress(address);
+
+        return teacherRepository.save(teacher);
+    }
+
+    /**
+     * [APP] Lấy distinct teacher đang dạy các con của Parent trong khoảng ngày.
+     *
+     * <p>Tái sử dụng query {@code findByParentAndPartnerAndDateRange} (đã JOIN FETCH
+     * teacher sẵn) để tránh N+1 khi stream distinct. Trả về List Teacher entity
+     * — Controller sẽ map sang DTO để tránh leak entity.</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<Teacher> findTeachersForParent(Integer parentId, Integer partnerId,
+                                                LocalDate fromDate, LocalDate toDate) {
+        return classScheduleRepository
+                .findByParentAndPartnerAndDateRange(parentId, partnerId, fromDate, toDate)
+                .stream()
+                .map(ClassSchedule::getTeacher)
+                .filter(java.util.Objects::nonNull)
+                // WHY use a filter for ID and a merge function: ensure no NPE on map keys.
+                .filter(t -> t.getId() != null)
+                .collect(java.util.stream.Collectors.toMap(
+                        Teacher::getId, t -> t, (existing, replacement) -> existing, java.util.LinkedHashMap::new))
+                .values()
+                .stream()
+                .toList();
+    }
+
+    /**
+     * Update profile + avatar + certificates atomic.
+     *
+     * <p>Flow:
+     * <ol>
+     *   <li>Load Teacher, update basic fields (fullName, degree, isActive, dob, gender, phone, address).</li>
+     *   <li>Nếu có {@code avatar}: upload qua FileService (folder "avatars/teachers") → set teacher.avatar.</li>
+     *   <li>Parse certificates array:
+     *     <ul>
+     *       <li>cert có id > 0 → giữ nguyên (update metadata title/expiryDate nếu khác).</li>
+     *       <li>cert mới (id == 0) → lấy file từ {@code newCertFiles} theo thứ tự, upload, save Certificate mới.</li>
+     *       <li>cert cũ không xuất hiện trong JSON → delete.</li>
+     *     </ul>
+     *   </li>
+     * </ol>
+     * </p>
+     *
+     * <p>WHY không dùng @RequestPart cho certs: mobile đang gửi dạng JSON embedded
+     * trong teacherJson (để tương thích behavior .NET cũ). Parse trong service đơn giản hơn.</p>
+     */
+    @Override
+    @Transactional
+    public Teacher updateWithCertificates(Integer teacherId, String teacherJson,
+                                          MultipartFile avatar,
+                                          List<MultipartFile> newCertFiles) {
+        Teacher teacher = teacherRepository.findWithCertificatesById(teacherId)
+                .orElseThrow(() -> new IllegalArgumentException("Teacher not found: " + teacherId));
+
+        final JsonNode root;
+        try {
+            root = objectMapper.readTree(teacherJson);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid teacherJson: " + e.getMessage());
+        }
+
+        // 1) Basic fields — chỉ update nếu node có tồn tại (partial update).
+        if (root.hasNonNull("fullName"))    teacher.setFullName(root.get("fullName").asText());
+        if (root.hasNonNull("degree"))      teacher.setDegree(root.get("degree").asText());
+        if (root.hasNonNull("isActive"))    teacher.setActive(root.get("isActive").asBoolean());
+        if (root.hasNonNull("gender"))      teacher.setGender(root.get("gender").asText());
+        if (root.hasNonNull("phoneNumber")) teacher.setPhoneNumber(root.get("phoneNumber").asText());
+        if (root.hasNonNull("address"))     teacher.setAddress(root.get("address").asText());
+        if (root.hasNonNull("dateOfBirth")) {
+            try {
+                teacher.setDateOfBirth(java.time.LocalDate.parse(
+                        root.get("dateOfBirth").asText().substring(0, 10)));
+            } catch (Exception ignore) { /* skip malformed */ }
+        }
+
+        // 2) Avatar upload.
+        if (avatar != null && !avatar.isEmpty()) {
+            // 5MB limit, khớp .NET legacy.
+            String url = fileService.saveImageFile(avatar, "avatars/teachers", 5L * 1024 * 1024);
+            teacher.setAvatar(url);
+        }
+
+        // 3) Certificates diff.
+        JsonNode certsNode = root.get("certificates");
+        java.util.Set<Integer> keepIds = new java.util.HashSet<>();
+        List<MultipartFile> filesList = newCertFiles != null ? newCertFiles : List.of();
+        int newCertIndex = 0;
+
+        if (certsNode != null && certsNode.isArray()) {
+            for (JsonNode c : certsNode) {
+                int id = c.path("id").asInt(0);
+                String title = c.path("title").asText(null);
+                java.time.LocalDateTime expiry = null;
+                if (c.hasNonNull("expiryDate")) {
+                    try { expiry = java.time.LocalDateTime.parse(c.get("expiryDate").asText()); }
+                    catch (Exception ignore) { /* allow null */ }
+                }
+
+                if (id > 0) {
+                    // WHY update metadata thay vì skip hẳn: title/expiry có thể thay đổi trong UI.
+                    certificateRepository.findById(id).ifPresent(existing -> {
+                        if (!existing.getTeacherId().equals(teacherId)) return; // anti-tamper
+                        if (title != null) existing.setTitle(title);
+                        existing.setExpiryDate(c.hasNonNull("expiryDate") ? existing.getExpiryDate() : existing.getExpiryDate());
+                        certificateRepository.save(existing);
+                        keepIds.add(id);
+                    });
+                } else {
+                    // New cert — tìm file tương ứng theo thứ tự trong filesList.
+                    if (newCertIndex >= filesList.size()) continue; // thiếu file → bỏ qua cert này
+                    MultipartFile f = filesList.get(newCertIndex++);
+                    if (f == null || f.isEmpty()) continue;
+                    String url = fileService.saveImageFile(f, "certificates", 5L * 1024 * 1024);
+                    Certificate saved = certificateRepository.save(Certificate.builder()
+                            .teacherId(teacherId)
+                            .fileUrl(url)
+                            .title(title)
+                            .expiryDate(expiry)
+                            .build());
+                    keepIds.add(saved.getId());
+                }
+            }
+        }
+
+        // 4) Xoá các cert cũ không có trong payload.
+        for (Certificate existing : certificateRepository.findByTeacherId(teacherId)) {
+            if (!keepIds.contains(existing.getId())) {
+                // Xoá file physical trước (best-effort), rồi DB.
+                try { fileService.deleteFile(existing.getFileUrl()); } catch (Exception ignore) {}
+                certificateRepository.delete(existing);
+            }
+        }
 
         return teacherRepository.save(teacher);
     }

@@ -28,6 +28,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Integer>
     @EntityGraph(attributePaths = {"student", "leaveRequest"})
     List<Attendance> findWithDetailsByClassScheduleId(Integer classScheduleId);
 
+    /** [APP - Teacher] Batch lấy attendance của nhiều schedule để tránh N+1. */
+    @EntityGraph(attributePaths = {"student", "leaveRequest"})
+    List<Attendance> findWithDetailsByClassScheduleIdIn(List<Integer> classScheduleIds);
+
     // Thống kê điểm danh theo trạng thái
     @Query("""
             SELECT a.status, COUNT(a) FROM Attendance a

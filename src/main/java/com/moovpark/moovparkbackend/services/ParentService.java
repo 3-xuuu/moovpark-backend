@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.response.ParentResponses.ParentDto;
+import com.moovpark.moovparkbackend.dto.response.ParentResponses.StudentOfParentDto;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -28,4 +30,22 @@ public interface ParentService {
      */
     ParentDto updateProfile(Integer id, String fullName, String phone,
                             String email, String address);
+
+    /**
+     * Lấy danh sách học sinh của 1 Parent theo parentId.
+     *
+     * <p>WHY đặt ở ParentService (cross-resource): đây là endpoint mobile-centric
+     * hiển thị "các con của tôi" — xem như thuộc về resource Parent (sub-resource
+     * {@code /parents/{id}/students}). StudentController hiện phục vụ web portal
+     * ({@code /api/partner/students}) với logic tìm kiếm/quản lý khác hẳn,
+     * nên tách biệt để tránh mix concerns.</p>
+     */
+    List<StudentOfParentDto> listStudentsByParent(Integer parentId);
+
+    /**
+     * [APP - Teacher] Lấy danh sách Parent từ danh sách studentIds (cùng partner).
+     * <p>WHY lọc partnerId: tránh leak Parent cross-tenant khi student khác
+     * partner có cùng parentId.</p>
+     */
+    List<ParentDto> findParentsByStudentIds(List<Integer> studentIds, Integer partnerId);
 }

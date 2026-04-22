@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -36,6 +37,8 @@ import java.util.Map;
 public class AttendanceController {
 
     private final AttendanceService attendanceService;
+    private final com.moovpark.moovparkbackend.services.ScheduleService scheduleService;
+    private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
 
     // ══════════════════════════════════════════════════════════════
     //                      [APP - Teacher] Attendance
@@ -47,13 +50,9 @@ public class AttendanceController {
     @Operation(summary = "[APP] Teacher submits attendance for a student")
     @PostMapping
     public ResponseEntity<?> submitAttendance(@Valid @RequestBody AttendanceRequest request) {
-        try {
-            var attendance = attendanceService.recordAttendance(
-                    request.scheduleId(), request.studentId(), request.status(), request.note());
-            return ResponseEntity.ok(Map.of("success", true, "data", attendance));
-        } catch (IllegalArgumentException ex) {
-            return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
-        }
+        var attendance = attendanceService.recordAttendance(
+                request.scheduleId(), request.studentId(), request.status(), request.note());
+        return ResponseEntity.ok(Map.of("success", true, "data", attendance));
     }
 
     /**
@@ -72,12 +71,8 @@ public class AttendanceController {
     @PostMapping("/teacher-checkin")
     public ResponseEntity<?> teacherCheckIn(@RequestParam Integer scheduleId,
                                             @RequestParam Integer teacherId) {
-        try {
-            var checkIn = attendanceService.teacherCheckIn(scheduleId, teacherId);
-            return ResponseEntity.ok(Map.of("success", true, "data", checkIn));
-        } catch (IllegalStateException ex) {
-            return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
-        }
+        attendanceService.teacherCheckIn(scheduleId, teacherId);
+        return ResponseEntity.ok(buildCheckinResponse(teacherId));
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -153,26 +148,109 @@ public class AttendanceController {
     @PutMapping("/leave-requests/{id}/approve")
     public ResponseEntity<?> approveLeaveRequest(@PathVariable Integer id,
                                                  @RequestParam Integer teacherId) {
-        try {
-            var result = attendanceService.approveLeaveRequest(id, teacherId);
-            return ResponseEntity.ok(Map.of("success", true, "data", result));
-        } catch (IllegalStateException ex) {
-            return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
-        }
+        var result = attendanceService.approveLeaveRequest(id, teacherId);
+        return ResponseEntity.ok(Map.of("success", true, "data", result));
     }
 
     /**
      * [APP - Teacher] Từ chối đơn nghỉ.
      */
+    /**
+     * [APP - Teacher] Check-in kèm ảnh minh chứng (multipart).
+     *
+     * <p>Thay thế cho {@code /api/Kidsmoov/checkin} cũ. {@code checkInTime} dạng
+     * ISO-8601 (vd {@code 2026-04-21T08:15:00}). Nếu null, BE lấy thời điểm hiện tại.</p>
+     */
+    @Operation(summary = "[APP] Teacher check-in with photo evidence")
+    @PostMapping(value = "/teacher-checkin-with-photo",
+            consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> teacherCheckInWithPhoto(
+            @RequestParam Integer scheduleId,
+            @RequestParam Integer teacherId,
+            @RequestParam(value = "checkInTime", required = false) String checkInTime,
+            @RequestParam(value = "file", required = false) MultipartFile file) {
+        try {
+            java.time.LocalDateTime ts = null;
+            if (checkInTime != null && !checkInTime.isBlank()) {
+                try {
+                    // WHY accept cả Instant (Z) và LocalDateTime plain — mobile có thể
+                    //   gửi bất kỳ format ISO nào tuỳ lib.
+                    if (checkInTime.endsWith("Z") || checkInTime.contains("+")) {
+                        ts = java.time.LocalDateTime.ofInstant(
+                                java.time.Instant.parse(checkInTime),
+                                java.time.ZoneId.systemDefault());
+                    } else {
+                        ts = java.time.LocalDateTime.parse(checkInTime);
+                    }
+                } catch (Exception ignore) { /* fallback to now in service */ }
+            }
+            var result = attendanceService.teacherCheckInWithPhoto(scheduleId, teacherId, ts, file);
+            return ResponseEntity.ok(buildCheckinResponse(teacherId));
+        } catch (Exception ex) {
+            log.error("teacherCheckInWithPhoto error: {}", ex.getMessage(), ex);
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to check in: " + ex.getMessage()));
+        }
+    }
+
+    private Map<String, Object> buildCheckinResponse(Integer teacherId) {
+        // Lấy lại danh sách checkin của giáo viên
+        var checkins = attendanceService.getCheckInsByTeacher(teacherId);
+
+        // Lấy lại danh sách schedule tuần này để update UI
+        var teacher = teacherRepository.findById(teacherId).orElse(null);
+        List<?> schedules = List.of();
+        if (teacher != null) {
+            var today = java.time.LocalDate.now();
+            var start = today.minusDays(today.getDayOfWeek().getValue() % 7);
+            var end = start.plusDays(6);
+            schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, teacher.getPartnerId(), start, end);
+        }
+
+        return Map.of(
+                "success", true,
+                "checkins", checkins,
+                "result", schedules
+        );
+    }
+
+    /**
+     * [APP - Teacher] Lịch sử check-in của giáo viên.
+     */
+    @Operation(summary = "[APP] Get check-in history of a teacher")
+    @GetMapping("/check-ins")
+    public ResponseEntity<?> getCheckInsByTeacher(@RequestParam Integer teacherId) {
+        return ResponseEntity.ok(attendanceService.getCheckInsByTeacher(teacherId));
+    }
+
+    /**
+     * [APP - Teacher] Batch lấy attendance theo list classScheduleIds.
+     * <p>WHY POST: body list ID dài, tránh overflow URL khi nhiều schedule.</p>
+     */
+    @Operation(summary = "[APP] Get attendance for multiple class schedules")
+    @PostMapping("/by-class-schedules")
+    public ResponseEntity<?> getAttendancesByScheduleIds(@RequestBody ScheduleIdsRequest request) {
+        var list = attendanceService.getByScheduleIds(request.classScheduleIds());
+        return ResponseEntity.ok(Map.of("success", true, "data", list));
+    }
+
+    /**
+     * [APP - Teacher] Batch lấy leave request theo list classScheduleIds.
+     */
+    @Operation(summary = "[APP] Get leave requests for multiple class schedules")
+    @PostMapping("/leave-requests/by-class-schedules")
+    public ResponseEntity<?> getLeaveRequestsByScheduleIds(@RequestBody ScheduleIdsRequest request) {
+        var list = attendanceService.getLeaveRequestsByScheduleIds(request.classScheduleIds());
+        return ResponseEntity.ok(Map.of("success", true, "data", list));
+    }
+
+    /** Inline DTO cho batch query theo list schedule IDs. */
+    public record ScheduleIdsRequest(List<Integer> classScheduleIds) {}
+
     @Operation(summary = "[APP] Teacher rejects a leave request")
     @PutMapping("/leave-requests/{id}/reject")
     public ResponseEntity<?> rejectLeaveRequest(@PathVariable Integer id,
                                                 @RequestParam Integer teacherId) {
-        try {
-            var result = attendanceService.rejectLeaveRequest(id, teacherId);
-            return ResponseEntity.ok(Map.of("success", true, "data", result));
-        } catch (IllegalStateException ex) {
-            return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
-        }
+        var result = attendanceService.rejectLeaveRequest(id, teacherId);
+        return ResponseEntity.ok(Map.of("success", true, "data", result));
     }
 }

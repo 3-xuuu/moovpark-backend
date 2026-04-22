@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.LessonRepository;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.utils.ResolveDateRange;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final ClassRepository classRepository;
     private final LessonRepository lessonRepository;
     private final AttachmentRepository attachmentRepository;
+    private final StudentClassRepository studentClassRepository;
 
     @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
@@ -116,7 +118,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         }
 
         List<ClassSchedule> saved = scheduleRepository.saveAll(batch);
-        return saved.stream().map(this::mapToDto).collect(Collectors.toList());
+        return saved.stream().map(s -> mapToDto(s, null)).collect(Collectors.toList());
     }
 
     @Override
@@ -127,7 +129,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     @Override
     public List<KidsmoovResponses.ScheduleDto> getSchedulesByPartner(Integer partnerId, LocalDate from, LocalDate to) {
         List<ClassSchedule> schedules = scheduleRepository.findByPartnerIdAndDateBetween(partnerId, from, to);
-        return schedules.stream().map(this::mapToDto).collect(Collectors.toList());
+        return schedules.stream().map(cs -> mapToDto(cs, null)).collect(Collectors.toList());
     }
 
     @Override
@@ -147,10 +149,10 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<ClassSchedule> schedules = scheduleRepository.findByTeacherAndPartnerAndDateRange(
                 teacherId, partnerId, dates[0], dates[1]);
 
-        return schedules.stream().map(this::mapToDto).collect(Collectors.toList());
+        return schedules.stream().map(cs -> mapToDto(cs, null)).collect(Collectors.toList());
     }
 
-    private KidsmoovResponses.ScheduleDto mapToDto(ClassSchedule cs) {
+    private KidsmoovResponses.ScheduleDto mapToDto(ClassSchedule cs, Integer filterParentId) {
         List<KidsmoovResponses.LessonDto> lessons = cs.getScheduleLessons() != null ? cs.getScheduleLessons().stream()
                 .filter(l -> l.getLesson() != null)
                 .map(l -> {
@@ -159,9 +161,9 @@ public class ScheduleServiceImpl implements ScheduleService {
                             .stream()
                             .map(a -> new KidsmoovResponses.AttachmentDto(a.getId(), a.getFileUrl(), a.getFileType(), a.getDescription()))
                             .collect(Collectors.toList());
-                    
+
                     return new KidsmoovResponses.LessonDto(
-                            lesson.getId(), cs.getId(), lesson.getCourseId(), 
+                            lesson.getId(), cs.getId(), lesson.getCourseId(),
                             lesson.getTitle(), lesson.getContent(), atts
                     );
                 }).collect(Collectors.toList()) : List.of();
@@ -169,6 +171,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<KidsmoovResponses.StudentDto> students = cs.getClassEntity() != null && cs.getClassEntity().getStudentClasses() != null
                 ? cs.getClassEntity().getStudentClasses().stream()
                 .filter(sc -> sc.getStudent() != null)
+                .filter(sc -> filterParentId == null || filterParentId.equals(sc.getStudent().getParentId())) // Filter by parent
                 .map(sc -> {
                     var s = sc.getStudent();
                     return new KidsmoovResponses.StudentDto(
@@ -206,7 +209,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<ClassSchedule> schedules = scheduleRepository.findByParentAndPartnerAndDateRange(
                 parentId, partnerId, dates[0], dates[1]);
 
-        return schedules.stream().map(this::mapToDto).collect(Collectors.toList());
+        return schedules.stream().map(cs -> mapToDto(cs, parentId)).collect(Collectors.toList());
     }
 
     @Override
@@ -231,7 +234,30 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     public List<KidsmoovResponses.StudentDto> getStudentsByClassIds(List<Integer> classIds, Integer partnerId) {
-        // Placeholder implementation as per original
-        return List.of();
+        if (classIds == null || classIds.isEmpty()) return List.of();
+
+        // Lấy tất cả student-class mapping của các class này
+        List<ClassEntity> classes = classRepository.findByIdInWithStudents(classIds);
+
+        // Thu thập student duy nhất từ class mapping
+        return classes.stream()
+                .flatMap(c -> c.getStudentClasses().stream())
+                .filter(sc -> sc.getStudent() != null)
+                .map(sc -> sc.getStudent())
+                .distinct() // Tránh trùng học sinh học nhiều class (nếu có)
+                .filter(s -> partnerId == null || partnerId.equals(s.getPartnerId()))
+                .map(s -> new KidsmoovResponses.StudentDto(
+                        s.getId(), s.getParentId(), s.getPartnerId(),
+                        s.getFullName(),
+                        s.getGender() != null ? s.getGender().name() : null,
+                        s.getCccd(),
+                        s.getDateOfBirth(),
+                        s.getStatus(),
+                        s.getDescriptionJson(),
+                        s.getStudentClasses().stream()
+                                .map(sc -> new KidsmoovResponses.StudentClassBasicDto(sc.getStudentId(), sc.getClassId(), sc.getRegistrationDate()))
+                                .collect(Collectors.toList())
+                ))
+                .collect(Collectors.toList());
     }
 }

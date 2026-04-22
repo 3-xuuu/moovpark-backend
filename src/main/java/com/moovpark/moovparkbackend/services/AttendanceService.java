@@ -16,6 +16,21 @@ public interface AttendanceService {
 
     CheckIn teacherCheckIn(Integer scheduleId, Integer teacherId);
 
+    /**
+     * [APP - Teacher] Check-in kèm ảnh minh chứng + thời điểm check-in.
+     *
+     * <p>WHY tách khỏi {@link #teacherCheckIn(Integer, Integer)}: signature
+     * khác hẳn (multipart), giữ method đơn giản cho case không có ảnh.</p>
+     */
+    CheckIn teacherCheckInWithPhoto(Integer scheduleId, Integer teacherId,
+                                    java.time.LocalDateTime checkInTime,
+                                    MultipartFile photo);
+
+    /**
+     * [APP - Teacher] Lịch sử check-in của 1 giáo viên.
+     */
+    List<CheckIn> getCheckInsByTeacher(Integer teacherId);
+
     LeaveRequest approveLeaveRequest(Integer leaveRequestId, Integer teacherId);
 
     LeaveRequest rejectLeaveRequest(Integer leaveRequestId, Integer teacherId);
@@ -39,4 +54,14 @@ public interface AttendanceService {
      * [APP] Lấy tất cả đơn nghỉ của 1 parent (màn hình "đơn của tôi").
      */
     List<LeaveRequest> getLeaveRequestsByParent(Integer parentId);
+
+    /**
+     * [APP - Teacher] Lấy attendance của nhiều buổi học cùng lúc.
+     */
+    List<Attendance> getByScheduleIds(List<Integer> classScheduleIds);
+
+    /**
+     * [APP - Teacher] Lấy leave request của nhiều buổi học cùng lúc.
+     */
+    List<LeaveRequest> getLeaveRequestsByScheduleIds(List<Integer> classScheduleIds);
 }

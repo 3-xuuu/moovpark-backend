@@ -63,4 +63,21 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
     List<Report> findWithDetailsByStudentIdInAndPartnerId(
             @Param("studentIds") List<Integer> studentIds,
             @Param("partnerId") Integer partnerId);
+
+    /**
+     * [APP - Teacher] Lấy report do 1 teacher tạo + partner scope để tránh leak.
+     */
+    @Query("""
+            SELECT r FROM Report r
+            LEFT JOIN FETCH r.student
+            LEFT JOIN FETCH r.teacher
+            LEFT JOIN FETCH r.classEntity
+            LEFT JOIN FETCH r.program
+            WHERE r.teacherId = :teacherId
+              AND r.partnerId = :partnerId
+            ORDER BY r.createdAt DESC
+            """)
+    List<Report> findWithDetailsByTeacherIdAndPartnerId(
+            @Param("teacherId") Integer teacherId,
+            @Param("partnerId") Integer partnerId);
 }

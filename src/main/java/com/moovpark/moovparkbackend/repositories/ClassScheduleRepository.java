@@ -85,17 +85,20 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
          * <p>WHY {@code JOIN FETCH}: Tránh N+1 query khi serialize ra DTO
          * (class name, teacher name, schedule lessons đều được touch).</p>
          */
-        @Query("SELECT cs FROM ClassSchedule cs " +
-                        "JOIN FETCH cs.classEntity " +
-                        "JOIN FETCH cs.teacher " +
-                        "LEFT JOIN FETCH cs.scheduleLessons " +
-                        "WHERE cs.partnerId = :partnerId " +
-                        "AND cs.date BETWEEN :fromDate AND :toDate " +
-                        "AND cs.classId IN (" +
-                        "    SELECT pc.classId FROM ParentClass pc " +
-                        "    WHERE pc.parentId = :parentId AND pc.isWithdrawn = false" +
-                        ") " +
-                        "ORDER BY cs.date ASC, cs.startTime ASC")
+        @Query("""
+                        SELECT cs FROM ClassSchedule cs
+                        JOIN FETCH cs.classEntity
+                        JOIN FETCH cs.teacher
+                        LEFT JOIN FETCH cs.scheduleLessons
+                        WHERE cs.partnerId = :partnerId
+                          AND cs.date BETWEEN :fromDate AND :toDate
+                          AND cs.classId IN (
+                              SELECT sc.classId FROM StudentClass sc
+                              JOIN Student s ON sc.studentId = s.id
+                              WHERE s.parentId = :parentId AND sc.isWithdrawn = false
+                          )
+                        ORDER BY cs.date ASC, cs.startTime ASC
+                        """)
         List<ClassSchedule> findByParentAndPartnerAndDateRange(
                         @Param("parentId") Integer parentId,
                         @Param("partnerId") Integer partnerId,

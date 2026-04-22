@@ -221,30 +221,37 @@ public class Partner extends BaseEntity {
 
     // --- Relationships ---
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", referencedColumnName = "id", insertable = false, updatable = false)
     private User user;
 
+    @JsonIgnore
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
     private List<Teacher> teachers = new ArrayList<>();
 
+    @JsonIgnore
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
     private List<Parent> parents = new ArrayList<>();
 
+    @JsonIgnore
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
     private List<ClassEntity> classes = new ArrayList<>();
 
+    @JsonIgnore
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
     private List<Course> courses = new ArrayList<>();
 
+    @JsonIgnore
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
     private List<Staff> staffs = new ArrayList<>();
 
+    @JsonIgnore
     @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
     @Builder.Default
     private List<ReportTemplate> reportTemplates = new ArrayList<>();

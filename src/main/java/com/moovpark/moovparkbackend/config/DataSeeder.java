@@ -50,7 +50,7 @@ public class DataSeeder {
                                                 .build());
 
                                 // 3. PARTNER ADMIN (Admin trung tâm con)
-                                User partnerAdminUser = createBaseUser(userRepository, "center.partner@moovpark.com",
+                                User partnerAdminUser = createBaseUser(userRepository, "partner@moovpark.com",
                                                 "partner@moovpark.com", "District 1 Center Admin", commonPass,
                                                 UserRole.PARTNER);
                                 partnerRepository.save(Partner.builder()

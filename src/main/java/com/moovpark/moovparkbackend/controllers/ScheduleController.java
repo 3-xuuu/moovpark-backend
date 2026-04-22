@@ -141,31 +141,48 @@ public class ScheduleController {
      * <p>WHY fix week-of-today trong controller: đơn giản hoá client mobile
      * không phải tính ngày. Nếu cần filter custom sẽ thêm param {@code from/to}.</p>
      */
-    @Operation(summary = "[APP] Get current-week schedules for teacher")
+    @Operation(summary = "[APP] Get schedules for teacher (current-week default; optional date range)")
     @GetMapping("/api/app/schedules")
-    public ResponseEntity<?> getAppSchedulesForTeacher(@RequestParam Integer teacherId,
-                                                       @RequestParam Integer partnerId) {
-        LocalDate today = LocalDate.now();
-        // ISO: Monday=1..Sunday=7. %7 để quy ước tuần bắt đầu Chủ nhật = ngày 0.
-        LocalDate startOfWeek = today.minusDays(today.getDayOfWeek().getValue() % 7);
-        LocalDate endOfWeek = startOfWeek.plusDays(6);
+    public ResponseEntity<?> getAppSchedulesForTeacher(
+            @RequestParam Integer teacherId,
+            @RequestParam Integer partnerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
 
-        var schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, partnerId, startOfWeek, endOfWeek);
+        // WHY fallback current-week khi ko truyền dates: giữ backward-compat cho caller cũ
+        //   chỉ gửi teacherId+partnerId. Mobile mới sẽ gửi fromDate/toDate để điều hướng tuần.
+        LocalDate start = fromDate;
+        LocalDate end = toDate;
+        if (start == null || end == null) {
+            LocalDate today = LocalDate.now();
+            start = today.minusDays(today.getDayOfWeek().getValue() % 7);
+            end = start.plusDays(6);
+        }
+
+        var schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, partnerId, start, end);
         return ResponseEntity.ok(schedules);
     }
 
     /**
      * [APP - Teacher] Danh sách class của giáo viên trong tuần hiện tại.
      */
-    @Operation(summary = "[APP] Get current-week classes for teacher")
+    @Operation(summary = "[APP] Get classes for teacher (current-week default; optional date range)")
     @GetMapping("/api/app/schedules/classes")
-    public ResponseEntity<?> getAppClassesForTeacher(@RequestParam Integer teacherId,
-                                                     @RequestParam Integer partnerId) {
-        LocalDate today = LocalDate.now();
-        LocalDate startOfWeek = today.minusDays(today.getDayOfWeek().getValue() % 7);
-        LocalDate endOfWeek = startOfWeek.plusDays(6);
+    public ResponseEntity<?> getAppClassesForTeacher(
+            @RequestParam Integer teacherId,
+            @RequestParam Integer partnerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
 
-        var classes = scheduleService.getClassesForTeacher(teacherId, partnerId, startOfWeek, endOfWeek);
+        LocalDate start = fromDate;
+        LocalDate end = toDate;
+        if (start == null || end == null) {
+            LocalDate today = LocalDate.now();
+            start = today.minusDays(today.getDayOfWeek().getValue() % 7);
+            end = start.plusDays(6);
+        }
+
+        var classes = scheduleService.getClassesForTeacher(teacherId, partnerId, start, end);
         return ResponseEntity.ok(classes);
     }
 

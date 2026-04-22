@@ -1,8 +1,10 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.ParentResponses.ParentDto;
+import com.moovpark.moovparkbackend.dto.response.ParentResponses.StudentOfParentDto;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.ParentService;
 import lombok.RequiredArgsConstructor;
@@ -10,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -27,6 +30,7 @@ public class ParentServiceImpl implements ParentService {
 
     private final ParentRepository parentRepository;
     private final UserRepository userRepository;
+    private final StudentRepository studentRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -59,5 +63,32 @@ public class ParentServiceImpl implements ParentService {
         Parent saved = parentRepository.save(parent);
         log.debug("Parent {} profile updated", id);
         return ParentDto.from(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<StudentOfParentDto> listStudentsByParent(Integer parentId) {
+        // WHY findByParentId (derived query): đơn giản, ko cần JOIN nặng — mobile
+        //      chỉ hiển thị basic info của từng con.
+        return studentRepository.findByParentId(parentId).stream()
+                .map(StudentOfParentDto::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ParentDto> findParentsByStudentIds(List<Integer> studentIds, Integer partnerId) {
+        if (studentIds == null || studentIds.isEmpty()) return List.of();
+
+        // Bước 1: lấy distinct parentIds từ students (scope theo partner để tránh leak).
+        List<Integer> parentIds = studentRepository
+                .findParentIdsByStudentIdsAndPartnerId(studentIds, partnerId);
+
+        if (parentIds.isEmpty()) return List.of();
+
+        // Bước 2: fetch Parent theo list id + partner scope.
+        return parentRepository.findByPartnerIdAndIdIn(partnerId, parentIds).stream()
+                .map(ParentDto::from)
+                .toList();
     }
 }

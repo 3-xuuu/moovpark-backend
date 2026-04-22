@@ -63,6 +63,21 @@ public class ParentController {
      * Nếu muốn strict PATCH sẽ đổi annotation @PatchMapping sau — hiện tại
      * giữ PUT để tương thích với behavior .NET cũ của mobile.</p>
      */
+    /**
+     * [APP] Lấy danh sách học sinh (con) của 1 Parent.
+     * <p>WHY sub-resource URL {@code /{id}/students}: đúng REST convention
+     * cho quan hệ cha–con (Parent "sở hữu" Student list). Endpoint thay thế
+     * cho {@code /api/Kidsmoov/students/by-parent} cũ của .NET.</p>
+     * <p>WHY không đặt ở StudentController: {@code /api/partner/students} phục vụ
+     * web portal với logic quản lý (search/assign/withdraw) — khác audience/scope.</p>
+     */
+    @Operation(summary = "[APP] Get students (children) of a parent")
+    @GetMapping("/{id}/students")
+    public ResponseEntity<?> getStudentsByParent(@PathVariable Integer id) {
+        var students = parentService.listStudentsByParent(id);
+        return ResponseEntity.ok(students);
+    }
+
     @Operation(summary = "[APP] Update parent profile (partial update)")
     @PutMapping("/{id}")
     public ResponseEntity<?> updateProfile(@PathVariable Integer id,

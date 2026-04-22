@@ -40,4 +40,17 @@ public interface AssignmentRepository extends JpaRepository<Assignment, Integer>
             ORDER BY a.assignedAt DESC
             """)
     List<Assignment> findWithDetailsByClassScheduleIdIn(@Param("scheduleIds") List<Integer> scheduleIds);
+
+    /**
+     * [APP - Teacher] Lấy assignment do 1 teacher tạo, kèm detail để tránh N+1.
+     */
+    @Query("""
+            SELECT a FROM Assignment a
+            JOIN FETCH a.teacher
+            JOIN FETCH a.classSchedule cs
+            LEFT JOIN FETCH cs.classEntity
+            WHERE a.teacherId = :teacherId
+            ORDER BY a.assignedAt DESC
+            """)
+    List<Assignment> findWithDetailsByTeacherId(@Param("teacherId") Integer teacherId);
 }

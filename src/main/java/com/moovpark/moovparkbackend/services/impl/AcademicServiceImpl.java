@@ -115,7 +115,7 @@ public class AcademicServiceImpl implements AcademicService {
                 .map(this::toLessonSummary)
                 .toList();
         return new CourseDetail(
-                course.getId(), course.getTitle(), course.getLevel(), course.getFileUrl(),
+                course.getId(), course.getPartnerId(), course.getTitle(), course.getLevel(), course.getFileUrl(),
                 course.getTotalLessons(), course.getProgramId(), course.getActivities(),
                 lessons, course.getCreatedAt(), course.getUpdatedAt()
         );
@@ -289,12 +289,12 @@ public class AcademicServiceImpl implements AcademicService {
 
     private ProgramSummary toProgramSummary(AcademicProgram p) {
         int courseCount = courseRepository.findByProgramId(p.getId()).size();
-        return new ProgramSummary(p.getId(), p.getName(), p.getDescription(), p.getImageUrl(), courseCount, p.getCreatedAt());
+        return new ProgramSummary(p.getId(), p.getPartnerId(), p.getName(), p.getDescription(), p.getImageUrl(), courseCount, p.getCreatedAt());
     }
 
     private CourseSummary toCourseSummary(Course c) {
         return new CourseSummary(
-                c.getId(), c.getTitle(), c.getLevel(), c.getFileUrl(),
+                c.getId(), c.getPartnerId(), c.getTitle(), c.getLevel(), c.getFileUrl(),
                 c.getTotalLessons(), c.getProgramId(), c.getCreatedAt()
         );
     }
