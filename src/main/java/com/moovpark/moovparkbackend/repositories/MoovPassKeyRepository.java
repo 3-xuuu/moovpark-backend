@@ -60,6 +60,7 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
     @Query("""
             SELECT k FROM MoovPassKey k
             WHERE k.partnerId = :partnerId
+               OR k.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
             ORDER BY k.generatedAt DESC
             """)
     List<MoovPassKey> findWithDetailsByPartnerId(@Param("partnerId") Integer partnerId);

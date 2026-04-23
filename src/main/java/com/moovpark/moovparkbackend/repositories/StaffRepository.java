@@ -29,6 +29,7 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
     @Query("""
             SELECT s FROM Staff s JOIN FETCH s.user
             WHERE s.partnerId = :partnerId
+               OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
             ORDER BY s.createdAt DESC
             """)
     List<Staff> findWithUserByPartnerId(@Param("partnerId") Integer partnerId);

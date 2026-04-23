@@ -220,8 +220,28 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 .count();
 
                 long totalKeys = keyRepository.count();
-                // Phí nền tảng cố định giả định là $0.15 đô Sing/key
-                BigDecimal systemRevenue = BigDecimal.valueOf(totalKeys * 0.15);
+                
+                // WHY: Phí nền tảng là 5% tổng doanh thu thực tế, không dùng $0.15 fixed nữa.
+                BigDecimal totalSales = BigDecimal.ZERO;
+                Map<String, CenterKeyConfig> activeConfigMap = keyConfigRepository.findByEffectiveToIsNull()
+                        .stream()
+                        .collect(Collectors.toMap(
+                                c -> c.getCenterId() + "_" + c.getPassType(),
+                                c -> c,
+                                (existing, replacement) -> existing));
+
+                List<MoovPassKey> allKeys = keyRepository.findAll();
+                for (MoovPassKey k : allKeys) {
+                    // Resolve centerId (Complex) to get correct pricing config
+                    Integer centerId = (k.getPartner() != null) ? k.getPartner().resolveCenterId() : null;
+                    if (centerId != null) {
+                        CenterKeyConfig config = activeConfigMap.get(centerId + "_" + k.getPassType());
+                        BigDecimal price = calculateKeyRevenue(config, k);
+                        totalSales = totalSales.add(price);
+                    }
+                }
+
+                BigDecimal systemRevenue = totalSales.multiply(BigDecimal.valueOf(0.05));
 
                 return new StatisticsResponses.SystemOverviewStats(
                                 totalCenters, activeCenters, totalPartners, totalTeachers, totalStudents, totalStaff,
@@ -241,66 +261,72 @@ public class StatisticsServiceImpl implements StatisticsService {
                 LocalDateTime from = fromDate.atStartOfDay();
                 LocalDateTime to = toDate.atTime(23, 59, 59);
 
-                // 1. Summary KPIs (reuse existing logic)
+                // 1. Summary KPIs
                 StatisticsResponses.SystemOverviewStats summary = getSystemOverviewStats();
 
-                // 2. Daily trend — area chart data
-                // WHY: JPQL GROUP BY date → trả về List<Object[]> {date, count}
-                List<StatisticsResponses.DailyKeyStats> dailyTrend = keyRepository.countByDateRange(from, to)
-                                .stream()
-                                .map(row -> new StatisticsResponses.DailyKeyStats(
-                                                row[0].toString(),
-                                                (Long) row[1],
-                                                BigDecimal.valueOf((Long) row[1] * PLATFORM_FEE_PER_KEY)))
-                                .toList();
+                // 2. Fetch all keys in range to calculate real 5% fee
+                List<MoovPassKey> keysInRange = keyRepository.findAll().stream()
+                        .filter(k -> !k.getGeneratedAt().isBefore(from) && !k.getGeneratedAt().isAfter(to))
+                        .toList();
 
-                // 3. Category breakdown — donut chart
-                List<StatisticsResponses.CategoryStats> categoryBreakdown = keyRepository
-                                .countByCategoryAndDateRange(from, to)
-                                .stream()
-                                .map(row -> {
-                                        // WHY: passCategory lưu int trong DB (1=Entry, 2=Class)
-                                        int code = (Integer) row[0];
-                                        String label = code == 1 ? "Entry Pass" : "Class Pass";
-                                        return new StatisticsResponses.CategoryStats(label, (Long) row[1]);
-                                })
-                                .toList();
+                Map<String, CenterKeyConfig> activeConfigMap = keyConfigRepository.findByEffectiveToIsNull()
+                        .stream()
+                        .collect(Collectors.toMap(
+                                c -> c.getCenterId() + "_" + c.getPassType(),
+                                c -> c,
+                                (existing, replacement) -> existing));
 
-                // 4. Top centers — horizontal bar chart
-                // WHY: Query trả về partnerId + count, cần resolve tên center.
-                // Dùng batch lookup thay vì N+1.
-                List<Object[]> rawTopCenters = keyRepository.countGroupByPartnerAndDateRange(from, to);
-                List<Integer> partnerIds = rawTopCenters.stream()
-                                .map(row -> (Integer) row[0])
-                                .toList();
+                // Helper to get 5% fee of a key
+                java.util.function.Function<MoovPassKey, BigDecimal> getFee = (k) -> {
+                    Integer cId = (k.getPartner() != null) ? k.getPartner().resolveCenterId() : null;
+                    if (cId == null) return BigDecimal.ZERO;
+                    CenterKeyConfig config = activeConfigMap.get(cId + "_" + k.getPassType());
+                    return calculateKeyRevenue(config, k).multiply(BigDecimal.valueOf(0.05));
+                };
 
-                // WHY: Batch fetch tên partner — tránh N+1 query khi map partnerId → name
-                Map<Integer, String> partnerNameMap = partnerRepository.findAllById(partnerIds)
-                                .stream()
-                                .collect(java.util.stream.Collectors.toMap(
-                                                p -> p.getId(),
-                                                p -> p.getName() != null ? p.getName() : "Unknown"));
+                // 2. Daily trend
+                Map<String, StatisticsResponses.DailyKeyStats> dailyMap = new java.util.HashMap<>();
+                for (MoovPassKey k : keysInRange) {
+                    String d = k.getGeneratedAt().toLocalDate().toString();
+                    BigDecimal fee = getFee.apply(k);
+                    StatisticsResponses.DailyKeyStats existing = dailyMap.getOrDefault(d, new StatisticsResponses.DailyKeyStats(d, 0L, BigDecimal.ZERO));
+                    dailyMap.put(d, new StatisticsResponses.DailyKeyStats(d, existing.keysGenerated() + 1, existing.revenue().add(fee)));
+                }
+                List<StatisticsResponses.DailyKeyStats> dailyTrend = new ArrayList<>(dailyMap.values());
+                dailyTrend.sort((a,b) -> a.date().compareTo(b.date()));
 
-                List<StatisticsResponses.TopCenterStats> topCenters = rawTopCenters.stream()
-                                .limit(10) // top 10
-                                .map(row -> {
-                                        Integer pid = (Integer) row[0];
-                                        long count = (Long) row[1];
-                                        return new StatisticsResponses.TopCenterStats(
-                                                        pid,
-                                                        partnerNameMap.getOrDefault(pid, "Unknown"),
-                                                        count,
-                                                        BigDecimal.valueOf(count * PLATFORM_FEE_PER_KEY));
-                                })
-                                .toList();
+                // 3. Category breakdown
+                Map<String, Long> catMap = keysInRange.stream()
+                        .collect(Collectors.groupingBy(k -> k.getPassCategory() == 1 ? "Entry Pass" : "Class Pass", Collectors.counting()));
+                List<StatisticsResponses.CategoryStats> categoryBreakdown = catMap.entrySet().stream()
+                        .map(e -> new StatisticsResponses.CategoryStats(e.getKey(), e.getValue()))
+                        .toList();
 
-                // 5. Aggregated totals for the selected date range
-                long keysInRange = keyRepository.countByGeneratedAtBetween(from, to);
-                BigDecimal revenueInRange = BigDecimal.valueOf(keysInRange * PLATFORM_FEE_PER_KEY);
+                // 4. Top centers
+                Map<Integer, BigDecimal> centerFeeMap = new java.util.HashMap<>();
+                Map<Integer, Long> centerCountMap = new java.util.HashMap<>();
+                for (MoovPassKey k : keysInRange) {
+                    Integer pid = k.getPartnerId();
+                    BigDecimal fee = getFee.apply(k);
+                    centerFeeMap.put(pid, centerFeeMap.getOrDefault(pid, BigDecimal.ZERO).add(fee));
+                    centerCountMap.put(pid, centerCountMap.getOrDefault(pid, 0L) + 1);
+                }
+
+                List<Integer> topIds = centerFeeMap.keySet().stream().toList();
+                Map<Integer, String> pNames = partnerRepository.findAllById(topIds).stream()
+                        .collect(Collectors.toMap(Partner::getId, p -> p.getName() != null ? p.getName() : "Unknown"));
+
+                List<StatisticsResponses.TopCenterStats> topCenters = centerFeeMap.entrySet().stream()
+                        .map(e -> new StatisticsResponses.TopCenterStats(e.getKey(), pNames.getOrDefault(e.getKey(), "Unknown"), centerCountMap.get(e.getKey()), e.getValue()))
+                        .sorted((a,b) -> b.revenue().compareTo(a.revenue()))
+                        .limit(10)
+                        .toList();
+
+                BigDecimal revenueInRange = keysInRange.stream().map(getFee).reduce(BigDecimal.ZERO, BigDecimal::add);
 
                 return new StatisticsResponses.AdminDashboardResponse(
                                 summary, dailyTrend, categoryBreakdown, topCenters,
-                                keysInRange, revenueInRange);
+                                (long)keysInRange.size(), revenueInRange);
         }
 
         @Override

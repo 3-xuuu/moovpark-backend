@@ -14,7 +14,8 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     List<Student> findByParentId(Integer parentId);
 
-    List<Student> findByPartnerId(Integer partnerId);
+    @Query("SELECT s FROM Student s WHERE s.partnerId = :partnerId OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
+    List<Student> findByPartnerId(@Param("partnerId") Integer partnerId);
 
     List<Student> findByPartnerIdIn(List<Integer> partnerIds);
 
@@ -45,6 +46,7 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             LEFT JOIN FETCH s.studentClasses sc
             LEFT JOIN FETCH sc.classEntity
             WHERE s.partnerId = :partnerId
+               OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
             ORDER BY s.fullName ASC
             """)
     List<Student> findWithDetailsByPartnerId(@Param("partnerId") Integer partnerId);
@@ -52,4 +54,3 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     // ──── System Admin Aggregate ────
     long countByPartnerId(Integer partnerId);
 }
-

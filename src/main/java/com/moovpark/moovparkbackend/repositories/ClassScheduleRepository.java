@@ -51,7 +51,7 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                         LEFT JOIN FETCH s.classEntity
                         LEFT JOIN FETCH s.teacher
                         LEFT JOIN FETCH s.partner
-                        WHERE s.partnerId = :partnerId
+                        WHERE (s.partnerId = :partnerId OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
                           AND s.date BETWEEN :fromDate AND :toDate
                         ORDER BY s.date ASC, s.startTime ASC
                         """)

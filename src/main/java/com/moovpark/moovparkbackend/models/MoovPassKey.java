@@ -94,13 +94,32 @@ public class MoovPassKey extends BaseEntity {
 
     @Transient
     public LocalDateTime getExpirationAtByTime() {
-        return firstScanAt != null ? firstScanAt.plusMonths(6) : null;
+        if (firstScanAt == null) return null;
+
+        // WHY: Business requirements: Entry = 4h, Day = 24h, Session = 180 days (usage duration).
+        return switch (passType) {
+            case 1 -> firstScanAt.plusHours(4);
+            case 2 -> firstScanAt.plusDays(1);
+            case 3 -> firstScanAt.plusDays(180);
+            default -> firstScanAt.plusDays(30);
+        };
     }
 
     @Transient
     public boolean isTimeExpired() {
-        LocalDateTime expiry = getExpirationAtByTime();
-        return expiry != null && LocalDateTime.now().isAfter(expiry);
+        // WHY: Sử dụng UTC+7 sync với logic check-in.
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7);
+
+        // 1. Kiểm tra Hard Expiry (Shelf-life) kể từ ngày tạo (GeneratedAt).
+        // Entry & Day Pass: 30 ngày. Session Pass: 180 ngày.
+        long shelfLifeDays = (passType == 3) ? 180 : 30;
+        if (java.time.temporal.ChronoUnit.DAYS.between(generatedAt, now) > shelfLifeDays) {
+            return true;
+        }
+
+        // 2. Kiểm tra Expiry kể từ lúc quét lần đầu (Usage duration).
+        LocalDateTime usageExpiry = getExpirationAtByTime();
+        return usageExpiry != null && now.isAfter(usageExpiry);
     }
 
     @Transient

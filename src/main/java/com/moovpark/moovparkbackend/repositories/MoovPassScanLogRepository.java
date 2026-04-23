@@ -21,7 +21,7 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
     @EntityGraph(attributePaths = {"moovPassKey", "staff", "staff.user"})
     @Query("""
             SELECT s FROM MoovPassScanLog s
-            WHERE s.partnerId = :partnerId
+            WHERE (s.partnerId = :partnerId OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND s.createdAt BETWEEN :from AND :to
             ORDER BY s.createdAt DESC
             """)

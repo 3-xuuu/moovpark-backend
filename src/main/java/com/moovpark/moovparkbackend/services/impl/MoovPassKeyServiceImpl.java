@@ -55,15 +55,45 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Transactional(readOnly = true)
     public GenerateFormData getGenerateFormData(Integer partnerId) {
         var partner = findPartner(partnerId);
-        var scopePartnerIds = resolveScopePartnerIds(partner);
+        Integer centerId = partner.resolveCenterId();
 
-        var users = buildUserSelections(scopePartnerIds);
-        var classes = classRepository.findByPartnerIdIn(scopePartnerIds)
-                .stream()
+        var students = studentRepository.findByPartnerId(partnerId);
+        var parents = parentRepository.findByPartnerId(partnerId);
+        var classes = classRepository.findByPartnerId(partnerId);
+
+        var users = new ArrayList<UserSelection>();
+        students.forEach(s -> users.add(new UserSelection("stu-" + s.getId(), s.getFullName() + " (Student)")));
+        parents.forEach(p -> users.add(new UserSelection("par-" + p.getId(), p.getFullName() + " (Parent)")));
+
+        var classSelections = classes.stream()
                 .map(c -> new ClassSelection(c.getId(), c.getClassName()))
                 .toList();
 
-        return new GenerateFormData(users, classes, resolveAvailablePassTypes(partner));
+        var availableTypes = resolveAvailablePassTypes(partner);
+        var configs = new ArrayList<PassTypeConfig>();
+        
+        if (centerId != null) {
+            for (int type : availableTypes) {
+                keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, type)
+                    .ifPresent(cfg -> {
+                        Integer defQ = switch(type) {
+                            case 1 -> cfg.getDefaultUsageCount();
+                            case 2 -> 1; // Day pass is 1 use/day by default?
+                            case 3 -> cfg.getDefaultSessions();
+                            default -> 1;
+                        };
+                        Integer defD = switch(type) {
+                            case 1 -> 1;
+                            case 2 -> cfg.getDurationDays();
+                            case 3 -> 180;
+                            default -> 30;
+                        };
+                        configs.add(new PassTypeConfig(type, defQ, defD));
+                    });
+            }
+        }
+
+        return new GenerateFormData(users, classSelections, availableTypes, configs);
     }
 
     // ──────────────────── Generate Keys ────────────────────
@@ -86,7 +116,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
 
         guardClassPassRequirements(request, parsed);
 
-        int count = (request.passCategory() == 1)
+        int count = (request.passCategory() == 1 || request.passCategory() == 2)
                 ? Math.max(1, request.numberOfKeys())
                 : 1;
 
@@ -133,33 +163,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      * PARTNER sees only own keys.
      */
     private List<MoovPassKey> loadKeysByCenterAwareness(Partner partner) {
-        if (partner.isCenter() || partner.isComplex()) {
-            var allIds = resolveScopePartnerIds(partner);
-            return keyRepository.findWithDetailsByPartnerIds(allIds);
-        }
+        // WHY: Sử dụng findWithDetailsByPartnerId đã được cập nhật logic Cha-Con
         return keyRepository.findWithDetailsByPartnerId(partner.getId());
-    }
-
-    private List<Integer> resolveScopePartnerIds(Partner partner) {
-        if (partner.isCenter() || partner.isComplex()) {
-            var childIds = partnerRepository.findIdsByParentId(partner.getId());
-            var allIds = new ArrayList<>(childIds);
-            allIds.add(partner.getId());
-            return allIds;
-        }
-        return List.of(partner.getId());
-    }
-
-    private List<UserSelection> buildUserSelections(List<Integer> partnerIds) {
-        var users = new ArrayList<UserSelection>();
-
-        for (var partnerId : partnerIds) {
-            studentRepository.findByPartnerId(partnerId)
-                    .forEach(s -> users.add(new UserSelection("stu-" + s.getId(), s.getFullName() + " (Student)")));
-            parentRepository.findByPartnerId(partnerId)
-                    .forEach(p -> users.add(new UserSelection("par-" + p.getId(), p.getFullName() + " (Parent)")));
-        }
-        return users;
     }
 
     private record ParsedUserId(Integer studentId, Integer parentId) {}
@@ -179,12 +184,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     }
 
     private void guardClassPassRequirements(GenerateMoovPassRequest request, ParsedUserId parsed) {
-        if (request.passCategory() == 2) {
+        if (request.passCategory() == 3) { // Only Session Pass requires specific assignment
             if (parsed.studentId() == null && parsed.parentId() == null) {
-                throw new BusinessException("Class Pass requires selecting a student or parent.");
+                throw new BusinessException("Session Pass requires selecting a student or parent.");
             }
             if (request.classId() == null) {
-                throw new BusinessException("Class Pass requires selecting a class.");
+                throw new BusinessException("Session Pass requires selecting a class.");
             }
         }
     }
@@ -194,7 +199,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      * Logic: partner.resolveCenterId() → tìm CENTER id → check active config.
      * passCategory 1 (Entry) → passType 1. passCategory 2 (Class) → passType 2 hoặc 3.
      */
-    private void guardKeyConfigExists(Partner partner, int passCategory) {
+    private void guardKeyConfigExists(Partner partner, int requestedType) {
         Integer centerId = partner.resolveCenterId();
         if (centerId == null) {
             throw new BusinessException(
@@ -202,19 +207,16 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                     + "Please contact System Admin.");
         }
 
-        int passType = (passCategory == 1) ? 1 : 2;
-
         boolean hasConfig = keyConfigRepository
-                .existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, passType);
-
-        // WHY: Class Pass có thể dùng passType 3 (Session Pass) thay vì 2 (Day Pass)
-        if (!hasConfig && passCategory == 2) {
-            hasConfig = keyConfigRepository
-                    .existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3);
-        }
+                .existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, requestedType);
 
         if (!hasConfig) {
-            String passTypeName = passCategory == 1 ? "Entry Pass" : "Class Pass";
+            String passTypeName = switch (requestedType) {
+                case 1 -> "Entry Pass";
+                case 2 -> "Day Pass";
+                case 3 -> "Session Pass";
+                default -> "Unknown Pass";
+            };
             throw new BusinessException(
                     "Cannot generate " + passTypeName + " key: System Admin has not configured "
                     + "pricing for this ecosystem yet. Please contact your administrator.");
@@ -233,9 +235,11 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 1)) {
             available.add(1); // Entry Pass
         }
-        if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 2)
-            || keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3)) {
-            available.add(2); // Class Pass (Day or Session)
+        if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 2)) {
+            available.add(2); // Day Pass
+        }
+        if (keyConfigRepository.existsByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3)) {
+            available.add(3); // Session Pass
         }
         return available;
     }
@@ -244,18 +248,29 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         String keyCode = generateUniqueKeyCode();
         String qrData = qrCodeService.generateQrCode(keyCode);
 
+        int technicalPassType = request.passCategory();
+        int dbPassCategory = (technicalPassType == 1) ? 1 : 2;
+
+        // WHY: Gán thời hạn mặc định theo nghiệp vụ (Shelf-life 30 ngày cho Entry/Day, 180 cho Session).
+        int duration = (technicalPassType == 3) ? 180 : 30;
+
+        // WHY: Entry Pass thì ép 1 lượt duy nhất. Day Pass không dùng sessions (dùng time 24h). 
+        // Session Pass thì dùng số lượng từ request.
+        int sessions = (technicalPassType == 1) ? 1 : request.quantity();
+
         var key = MoovPassKey.builder()
                 .partnerId(partner.getId())
-                .classId(request.passCategory() == 2 ? request.classId() : null)
+                .classId(dbPassCategory == 2 ? request.classId() : null)
                 .studentId(parsed.studentId())
                 .parentId(parsed.parentId())
-                .passCategory(request.passCategory())
-                .passType(request.passCategory() == 1 ? 1 : 2)
-                .totalSessions(request.quantity())
-                .remainingSessions(request.quantity())
+                .passCategory(dbPassCategory)
+                .passType(technicalPassType)
+                .durationDays(duration)
+                .totalSessions(sessions)
+                .remainingSessions(sessions)
                 .keyCode(keyCode)
                 .qrCodeData(qrData)
-                .generatedAt(LocalDateTime.now())
+                .generatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7))
                 .build();
 
         return keyRepository.save(key);

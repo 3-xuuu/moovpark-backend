@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.Teacher;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -33,6 +34,7 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
 
     /** WHY: Single partner with certs — avoid N+1. */
     @EntityGraph(attributePaths = {"certificates"})
+    @Query("SELECT t FROM Teacher t WHERE t.partnerId = :partnerId OR t.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
     List<Teacher> findWithCertificatesByPartnerId(Integer partnerId);
 
     /** Unassigned teachers — for invitation feature. */

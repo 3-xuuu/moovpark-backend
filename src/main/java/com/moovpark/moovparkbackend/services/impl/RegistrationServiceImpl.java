@@ -51,7 +51,8 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Override
     @Transactional(readOnly = true)
     public RegistrationResponse.RegisterFormPage listRegisterForm(Integer partnerId) {
-        var requests = registrationRepository.findWithDetailsByPartnerId(partnerId)
+        var rawRequests = registrationRepository.findWithDetailsByPartnerId(partnerId);
+        var requests = new java.util.LinkedHashSet<>(rawRequests)
                 .stream().map(this::toSummary).toList();
 
         var students = studentRepository.findByPartnerId(partnerId)
@@ -199,7 +200,8 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Override
     @Transactional(readOnly = true)
     public List<RegistrationRequest> getByPartner(Integer partnerId) {
-        return registrationRepository.findWithDetailsByPartnerId(partnerId);
+        var raw = registrationRepository.findWithDetailsByPartnerId(partnerId);
+        return new java.util.ArrayList<>(new java.util.LinkedHashSet<>(raw));
     }
 
     @Override
@@ -221,7 +223,14 @@ public class RegistrationServiceImpl implements RegistrationService {
     private RegistrationRequest findOwnedRequest(Integer requestId, Integer partnerId) {
         var request = registrationRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Registration request not found."));
-        if (!partnerId.equals(request.getPartnerId())) {
+
+        // WHY: Cho phép Complex Root quản lý đăng ký của các Zone con.
+        boolean isOwner = partnerId.equals(request.getPartnerId());
+        boolean isParentOfOwner = partnerRepository.findById(request.getPartnerId())
+                .map(p -> partnerId.equals(p.getParentId()))
+                .orElse(false);
+
+        if (!isOwner && !isParentOfOwner) {
             throw new BusinessException("You are not authorized to process this request.");
         }
         return request;

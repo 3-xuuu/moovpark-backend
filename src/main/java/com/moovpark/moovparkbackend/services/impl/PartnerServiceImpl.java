@@ -10,12 +10,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
-import com.moovpark.moovparkbackend.repositories.UserRepository;
-import com.moovpark.moovparkbackend.repositories.StudentRepository;
-import com.moovpark.moovparkbackend.repositories.TeacherRepository;
-import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
-import com.moovpark.moovparkbackend.repositories.TenantSettingRepository;
+import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -48,6 +43,7 @@ public class PartnerServiceImpl implements PartnerService {
     private final TeacherRepository teacherRepository;
     private final MoovPassKeyRepository keyRepository;
     private final TenantSettingRepository tenantSettingRepository;
+    private final StaffRepository staffRepository;
 
     // ──────────────────── Registration ────────────────────
 
@@ -170,9 +166,20 @@ public class PartnerServiceImpl implements PartnerService {
     @Override
     @Transactional(readOnly = true)
     public PartnerDetail findByUserId(Integer userId) {
-        Partner partner = partnerRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Partner not found for userId: " + userId));
-        return toDetail(partner);
+        // 1. Try to find as a direct Partner owner
+        var partnerOpt = partnerRepository.findByUserId(userId);
+        if (partnerOpt.isPresent()) {
+            return toDetail(partnerOpt.get());
+        }
+
+        // 2. Try to find as a Staff member
+        var staffOpt = staffRepository.findByUserId(userId);
+        if (staffOpt.isPresent()) {
+            Integer partnerId = staffOpt.get().getPartnerId();
+            return toDetail(getPartnerOrThrow(partnerId));
+        }
+
+        throw new ResourceNotFoundException("Partner or Staff context not found for userId: " + userId);
     }
 
     private static final long MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB

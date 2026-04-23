@@ -12,7 +12,8 @@ import java.util.Optional;
 @Repository
 public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
 
-    List<ClassEntity> findByPartnerId(Integer partnerId);
+    @Query("SELECT c FROM ClassEntity c WHERE c.partnerId = :partnerId OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
+    List<ClassEntity> findByPartnerId(@Param("partnerId") Integer partnerId);
 
     List<ClassEntity> findByPartnerIdIn(List<Integer> partnerIds);
 
@@ -35,6 +36,7 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
             SELECT c FROM ClassEntity c
             LEFT JOIN FETCH c.teacher
             WHERE c.partnerId = :partnerId
+               OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
             ORDER BY c.className ASC
             """)
     List<ClassEntity> findByPartnerIdWithTeacher(@Param("partnerId") Integer partnerId);

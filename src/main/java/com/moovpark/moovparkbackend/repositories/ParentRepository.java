@@ -19,7 +19,8 @@ public interface ParentRepository extends JpaRepository<Parent, Integer> {
 
     Optional<Parent> findByEmail(String email);
 
-    List<Parent> findByPartnerId(Integer partnerId);
+    @org.springframework.data.jpa.repository.Query("SELECT p FROM Parent p WHERE p.partnerId = :partnerId OR p.partnerId IN (SELECT sub.id FROM Partner sub WHERE sub.parentId = :partnerId)")
+    List<Parent> findByPartnerId(@org.springframework.data.repository.query.Param("partnerId") Integer partnerId);
 
     List<Parent> findByPartnerIdAndIdIn(Integer partnerId, List<Integer> parentIds);
 }

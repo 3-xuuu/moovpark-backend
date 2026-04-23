@@ -114,10 +114,23 @@ public class MoovPassServiceImpl implements MoovPassService {
         return new MoovPassResponses.TodayHistoryResponse(todayCount, totalCount, logDtos);
     }
 
+    private boolean isAuthorized(Integer cardPartnerId, Integer staffPartnerId) {
+        if (cardPartnerId == null || cardPartnerId.equals(staffPartnerId)) {
+            return true;
+        }
+        // WHY: Cho phép Zone (con) quét thẻ được tạo bởi Complex (cha).
+        return partnerRepository.findById(staffPartnerId)
+                .map(p -> cardPartnerId.equals(p.getParentId()))
+                .orElse(false);
+    }
+
     private MoovPassResponses.CheckInResult handleEntryPassCheckIn(MoovPassKey key, int effectivePartnerId, int staffId) {
-        // Simple isolation check
-        if (key.getPartnerId() != null && !key.getPartnerId().equals(effectivePartnerId)) {
-            return failure("This pass does not belong to this partner.");
+        if (!isAuthorized(key.getPartnerId(), effectivePartnerId)) {
+            return failure("This pass does not belong to this partner or its parent.");
+        }
+
+        if (key.isTimeExpired()) {
+            return failure("This pass has expired (4-hour limit reached).");
         }
 
         if (key.isUsageExpired()) {
@@ -151,12 +164,17 @@ public class MoovPassServiceImpl implements MoovPassService {
     private MoovPassResponses.CheckInResult handleClassPassCheckIn(MoovPassKey key, int effectivePartnerId,
                                                     int classId, int staffId) {
 
-        if (key.getPartnerId() != null && !key.getPartnerId().equals(effectivePartnerId)) {
-            return failure("This pass does not belong to this partner.");
+        if (!isAuthorized(key.getPartnerId(), effectivePartnerId)) {
+            return failure("This pass does not belong to this partner or its parent.");
         }
 
         if (key.getClassId() != null && !key.getClassId().equals(classId)) {
             return failure("This pass is not valid for this class.");
+        }
+
+        if (key.isTimeExpired()) {
+            String msg = key.getPassType() == 2 ? "This day pass has expired (1-day limit)." : "This session pass has expired (6-month limit).";
+            return failure(msg);
         }
 
         if (key.isUsageExpired()) {
@@ -168,7 +186,12 @@ public class MoovPassServiceImpl implements MoovPassService {
         if (key.getFirstScanAt() == null) {
             key.setFirstScanAt(now);
         }
-        key.setRemainingSessions(key.getRemainingSessions() - 1);
+
+        // WHY: Day Pass (Type 2) quét không giới hạn số lần trong 1 ngày (đến khi isTimeExpired).
+        // Session Pass (Type 3) quét trừ lùi số buổi (mỗi ngày 1 lần nhờ DB Constraint).
+        if (key.getPassType() == 3) {
+            key.setRemainingSessions(key.getRemainingSessions() - 1);
+        }
 
         MoovPassScanLog scanLog = MoovPassScanLog.builder()
                 .moovPassKeyId(key.getId())
@@ -181,20 +204,32 @@ public class MoovPassServiceImpl implements MoovPassService {
             moovPassKeyRepository.save(key);
             scanLogRepository.save(scanLog);
         } catch (DataIntegrityViolationException ex) {
-            return failure("This class pass has already been used today.");
+            // WHY: Nếu quét lại trong cùng 1 ngày, Day Pass (Type 2) cho phép pass qua,
+            // Session Pass (Type 3) thì bị chặn.
+            if (key.getPassType() == 2) {
+                return success("Day Pass re-entry successful.", key);
+            }
+            return failure("This pass has already been used today.");
         }
 
         return success("Check-in successful.", key);
     }
 
     private MoovPassResponses.CheckInResult success(String message, MoovPassKey key) {
+        String passTypeName = switch (key.getPassType()) {
+            case 1 -> "Entry Pass (4h)";
+            case 2 -> "Day Pass (1d)";
+            case 3 -> "Session Pass";
+            default -> "N/A";
+        };
+
         return new MoovPassResponses.CheckInResult(
                 true, message,
                 key.getStudent() != null ? key.getStudent().getFullName() : "Common Pass",
-                key.getClassEntity() != null ? key.getClassEntity().getClassName() : "N/A",
+                key.getClassEntity() != null ? key.getClassEntity().getClassName() : "General",
                 key.getRemainingSessions(),
-                key.getPassCategory() == 1 ? "MoovPass" : "ClassPass",
-                key.getPassType() == 1 ? "Daily" : "Monthly"
+                key.getPassCategory() == 1 ? "MoovPass (Play)" : "ClassPass (Study)",
+                passTypeName
         );
     }
 

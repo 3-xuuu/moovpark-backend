@@ -37,10 +37,14 @@ public class MoovPassKeyResponses {
     public record GenerateFormData(
             List<UserSelection> users,
             List<ClassSelection> classes,
-            List<Integer> availablePassTypes
+            List<Integer> availablePassTypes,
+            List<PassTypeConfig> configs
     ) {}
 
+    public record PassTypeConfig(int passType, Integer defaultQuantity, Integer defaultDuration) {}
+
     public record UserSelection(String id, String name) {}
+
     public record ClassSelection(Integer id, String className) {}
 
     /** Kết quả sau khi generate keys. */

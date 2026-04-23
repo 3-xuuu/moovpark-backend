@@ -27,6 +27,8 @@ public interface CenterKeyConfigRepository extends JpaRepository<CenterKeyConfig
     /** WHY: Check business rule — chỉ 1 active config per (centerId, passType). */
     boolean existsByCenterIdAndPassTypeAndEffectiveToIsNull(Integer centerId, int passType);
 
+    Optional<CenterKeyConfig> findByCenterIdAndPassTypeAndEffectiveToIsNull(Integer centerId, int passType);
+
     /** WHY: Exclude self khi update — check duplicate cho center+passType khác id hiện tại. */
     boolean existsByCenterIdAndPassTypeAndEffectiveToIsNullAndIdNot(
             Integer centerId, int passType, Integer excludeId);

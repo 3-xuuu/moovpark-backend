@@ -58,7 +58,10 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional(readOnly = true)
     public List<StudentResponse.StudentSummary> listStudents(Integer partnerId) {
-        return studentRepository.findWithDetailsByPartnerId(partnerId)
+        var students = studentRepository.findWithDetailsByPartnerId(partnerId);
+        // WHY: SQL Server không cho phép DISTINCT trên cột TEXT/NVARCHAR(MAX).
+        // Chúng ta sử dụng Set trong Java để lọc trùng thực thể sau khi Join Fetch.
+        return new java.util.LinkedHashSet<>(students)
                 .stream()
                 .map(this::toSummary)
                 .toList();

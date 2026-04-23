@@ -9,7 +9,8 @@ import java.util.List;
 
 public interface RegistrationRequestRepository extends JpaRepository<RegistrationRequest, Integer> {
 
-    List<RegistrationRequest> findByPartnerId(Integer partnerId);
+    @Query("SELECT r FROM RegistrationRequest r WHERE r.partnerId = :partnerId OR r.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
+    List<RegistrationRequest> findByPartnerId(@Param("partnerId") Integer partnerId);
 
     List<RegistrationRequest> findByStudentId(Integer studentId);
 
@@ -20,6 +21,7 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
            "JOIN FETCH r.classEntity c " +
            "LEFT JOIN FETCH r.parent p " +
            "WHERE r.partnerId = :partnerId " +
+           "   OR r.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId) " +
            "ORDER BY r.createdAt DESC")
     List<RegistrationRequest> findWithDetailsByPartnerId(@Param("partnerId") Integer partnerId);
 }

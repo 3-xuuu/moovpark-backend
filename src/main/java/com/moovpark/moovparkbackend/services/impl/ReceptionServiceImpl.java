@@ -29,6 +29,7 @@ public class ReceptionServiceImpl implements ReceptionService {
     private final UserRepository userRepository;
     private final MoovPassKeyRepository moovPassKeyRepository;
     private final RegistrationRequestRepository registrationRepository;
+    private final PartnerRepository partnerRepository;
     
     private final PasswordEncoder passwordEncoder;
 
@@ -145,10 +146,7 @@ public class ReceptionServiceImpl implements ReceptionService {
 
     @Override
     public RegistrationRequestDetail getRequestDetail(Integer requestId, Integer partnerId) {
-        RegistrationRequest req = registrationRepository.findById(requestId)
-                .filter(r -> r.getPartnerId().equals(partnerId))
-                .orElseThrow(() -> new IllegalArgumentException("Request not found."));
-        return mapToDetail(req);
+        return mapToDetail(findOwnedRequest(requestId, partnerId));
     }
 
     @Override
@@ -165,10 +163,22 @@ public class ReceptionServiceImpl implements ReceptionService {
     @Override
     @Transactional
     public void deleteRequest(Integer requestId, Integer partnerId) {
+        registrationRepository.delete(findOwnedRequest(requestId, partnerId));
+    }
+
+    private RegistrationRequest findOwnedRequest(Integer requestId, Integer partnerId) {
         RegistrationRequest req = registrationRepository.findById(requestId)
-                .filter(r -> r.getPartnerId().equals(partnerId))
-                .orElseThrow(() -> new IllegalArgumentException("Request not found."));
-        registrationRepository.delete(req);
+                .orElseThrow(() -> new IllegalArgumentException("Registration request not found."));
+
+        boolean isOwner = req.getPartnerId().equals(partnerId);
+        boolean isParent = partnerRepository.findById(req.getPartnerId())
+                .map(p -> partnerId.equals(p.getParentId()))
+                .orElse(false);
+
+        if (!isOwner && !isParent) {
+            throw new IllegalArgumentException("You are not authorized to access this registration request.");
+        }
+        return req;
     }
 
     private RegistrationRequestDetail mapToDetail(RegistrationRequest r) {
