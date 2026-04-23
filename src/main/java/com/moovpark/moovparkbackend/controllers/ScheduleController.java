@@ -102,6 +102,40 @@ public class ScheduleController {
     }
 
     /**
+     * [PUBLIC] Lấy schedule theo partner cho landing page.
+     */
+    @Operation(summary = "[PUBLIC] Get schedules by partner for public view")
+    @GetMapping("/api/public/schedules/by-partner/{partnerId}")
+    public ResponseEntity<?> getPublicByPartner(
+            @PathVariable Integer partnerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+
+        LocalDate fromDate = from != null ? from : LocalDate.now().minusDays(7);
+        LocalDate toDate = to != null ? to : LocalDate.now().plusDays(7);
+
+        var schedules = scheduleService.getSchedulesByPartner(partnerId, fromDate, toDate);
+        return ResponseEntity.ok(schedules);
+    }
+
+    /**
+     * [PUBLIC] Lấy schedule gộp cho cả Complex (bao gồm các Zone con).
+     */
+    @Operation(summary = "[PUBLIC] Get aggregated schedules for a Complex and its sub-zones")
+    @GetMapping("/api/public/schedules/by-complex/{complexId}")
+    public ResponseEntity<?> getPublicByComplex(
+            @PathVariable Integer complexId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+
+        LocalDate fromDate = from != null ? from : LocalDate.now().minusDays(7);
+        LocalDate toDate = to != null ? to : LocalDate.now().plusDays(7);
+
+        var schedules = scheduleService.getSchedulesByComplex(complexId, fromDate, toDate);
+        return ResponseEntity.ok(schedules);
+    }
+
+    /**
      * [WEB] Lấy schedule theo class.
      */
     @Operation(summary = "[WEB] Get schedules for a class")

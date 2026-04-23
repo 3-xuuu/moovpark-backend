@@ -47,5 +47,7 @@ public interface CenterKeyConfigRepository extends JpaRepository<CenterKeyConfig
     /** WHY: Active configs only — dùng cho listing/filtering. */
     List<CenterKeyConfig> findByEffectiveToIsNull();
 
+    List<CenterKeyConfig> findByPartnerIdAndEffectiveToIsNull(Integer partnerId);
+
     long countByEffectiveToIsNull();
 }

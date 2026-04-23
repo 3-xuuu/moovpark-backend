@@ -76,6 +76,9 @@ public class PartnerRequests {
             String youtubeUrl,
             String fontFamily,
             String borderRadius,
+            String headerColor,
+            String footerColor,
+            String sectionColor,
             /**
              * Mô hình Complex — chỉ áp dụng khi type=COMPLEX.
              * Giá trị: "STANDARD" | "FLAGSHIP" | "RESORT".

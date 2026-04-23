@@ -19,6 +19,8 @@ public class Endpoints {
     public static final String[] PUBLIC_GET_ENDPOINTS = {
             "/api/kidsmoov/partners",
             "/api/public/tenants/**",
+            "/api/public/schedules/**",
+            "/api/public/faqs/**",
             "/api/subscription/ipn/vnpay",
             "/api/vnpay/ipn",         // VNPay IPN chính
             "/v3/api-docs/**",
@@ -40,7 +42,8 @@ public class Endpoints {
             "/api/partners/create-account",
             "/api/subscription/webhook/stripe",
             "/api/subscription/callback/vnpay",
-            "/api/subscription/callback/stripe"
+            "/api/subscription/callback/stripe",
+            "/api/public/tenants/{slug}/consultations"
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────

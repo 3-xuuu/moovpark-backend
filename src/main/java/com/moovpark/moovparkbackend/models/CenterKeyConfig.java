@@ -97,6 +97,16 @@ public class CenterKeyConfig extends BaseEntity {
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
 
+    /**
+     * WHY: Marketing content for the ticket (list of features/benefits).
+     * Format: JSON string or newline-separated text.
+     */
+    @Column(name = "marketing_features", columnDefinition = "TEXT")
+    private String marketingFeatures;
+
+    @Column(name = "marketing_name", length = 150)
+    private String marketingName;
+
     // ──── Domain Behavior ────
 
     @Transient

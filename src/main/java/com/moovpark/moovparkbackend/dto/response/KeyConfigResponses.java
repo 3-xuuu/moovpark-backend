@@ -31,7 +31,9 @@ public class KeyConfigResponses {
             BigDecimal pricePerSession,
             String effectiveFrom,
             String effectiveTo,
-            boolean active
+            boolean active,
+            String marketingFeatures,
+            String marketingName
     ) {}
 
     public record KeyConfigHistory(
@@ -46,7 +48,9 @@ public class KeyConfigResponses {
             BigDecimal pricePerEntry,
             Integer durationDays,
             Integer defaultSessions,
-            BigDecimal pricePerSession
+            BigDecimal pricePerSession,
+            String marketingFeatures,
+            String marketingName
     ) {}
 
     /** WHY: KPI cards trên Key Config page. */

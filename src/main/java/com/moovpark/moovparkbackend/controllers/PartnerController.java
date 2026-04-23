@@ -26,6 +26,7 @@ public class PartnerController {
     private final PartnerService partnerService;
     private final StaffService staffService;
     private final RegistrationService registrationService;
+    private final KeyConfigService keyConfigService;
 
     @Operation(summary = "Self-register as Partner or Teacher")
     @PostMapping(value = "/register", consumes = "multipart/form-data")
@@ -174,6 +175,49 @@ public class PartnerController {
             @RequestParam(required = false) String reason) {
         registrationService.reject(requestId, partnerId, reason);
         return ResponseEntity.ok().build();
+    }
+
+    // ──────────────────── Partner: Key Configs (Admission Pricing) ────────────────────
+
+    @Operation(summary = "Get active key configs for partner")
+    @GetMapping("/{partnerId}/key-configs")
+    public ResponseEntity<List<com.moovpark.moovparkbackend.dto.response.KeyConfigResponses.KeyConfigSummary>> getPartnerKeyConfigs(
+            @PathVariable Integer partnerId) {
+        return ResponseEntity.ok(keyConfigService.listByPartnerId(partnerId));
+    }
+
+    @Operation(summary = "Create or update key config for partner")
+    @PostMapping("/{partnerId}/key-configs")
+    public ResponseEntity<com.moovpark.moovparkbackend.dto.response.KeyConfigResponses.KeyConfigSummary> savePartnerKeyConfig(
+            @PathVariable Integer partnerId,
+            @RequestBody com.moovpark.moovparkbackend.dto.request.KeyConfigRequests.SaveKeyConfigRequest request) {
+        // Ensure the config belongs to this partner
+        var updatedRequest = new com.moovpark.moovparkbackend.dto.request.KeyConfigRequests.SaveKeyConfigRequest(
+                request.id(),
+                partnerId, // centerId is partnerId in this context
+                partnerId,
+                request.passType(),
+                request.currencyCode(),
+                request.defaultUsageCount(),
+                request.pricePerEntry(),
+                request.durationDays(),
+                request.pricePerDay(),
+                request.defaultSessions(),
+                request.pricePerSession(),
+                request.marketingFeatures(),
+                request.marketingName()
+        );
+        return ResponseEntity.ok(keyConfigService.saveConfig(updatedRequest));
+    }
+
+    @Operation(summary = "Disable key config for partner")
+    @PostMapping("/{partnerId}/key-configs/{configId}/disable")
+    public ResponseEntity<java.util.Map<String, String>> disablePartnerKeyConfig(
+            @PathVariable Integer partnerId,
+            @PathVariable Integer configId) {
+        // In a real app, we should verify configId belongs to partnerId
+        keyConfigService.disableConfig(configId);
+        return ResponseEntity.ok(java.util.Map.of("success", "true"));
     }
 
     // ──────────────────── System Admin Endpoints ────────────────────

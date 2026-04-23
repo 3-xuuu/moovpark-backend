@@ -100,27 +100,9 @@ public class Partner extends BaseEntity {
 
     // --- Branding ---
 
-    @Nationalized
-    @Column(length = 255)
-    private String slogan;
-
-    @Column(name = "primary_color", length = 7)
-    private String primaryColor;  // Hex color, e.g. "#3B82F6"
-
-    @Column(name = "facebook_url", length = 255)
-    private String facebookUrl;
-
-    @Column(name = "instagram_url", length = 255)
-    private String instagramUrl;
-
-    @Column(name = "youtube_url", length = 255)
-    private String youtubeUrl;
-
-    @Column(name = "font_family", length = 100)
-    private String fontFamily;
-
-    @Column(name = "border_radius", length = 50)
-    private String borderRadius;
+    @JsonIgnore
+    @OneToOne(mappedBy = "partner", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    private TenantSetting tenantSetting;
 
 
     // --- Subscription ---

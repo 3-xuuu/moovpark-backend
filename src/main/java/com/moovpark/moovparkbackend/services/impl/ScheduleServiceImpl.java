@@ -6,12 +6,8 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Lesson;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
-import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
-import com.moovpark.moovparkbackend.repositories.ClassRepository;
-import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
-import com.moovpark.moovparkbackend.repositories.LessonRepository;
+import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
-import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.utils.ResolveDateRange;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +32,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final LessonRepository lessonRepository;
     private final AttachmentRepository attachmentRepository;
     private final StudentClassRepository studentClassRepository;
+    private final PartnerRepository partnerRepository;
 
     @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
@@ -127,8 +124,21 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<KidsmoovResponses.ScheduleDto> getSchedulesByPartner(Integer partnerId, LocalDate from, LocalDate to) {
         List<ClassSchedule> schedules = scheduleRepository.findByPartnerIdAndDateBetween(partnerId, from, to);
+        return schedules.stream().map(cs -> mapToDto(cs, null)).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<KidsmoovResponses.ScheduleDto> getSchedulesByComplex(Integer complexId, LocalDate from, LocalDate to) {
+        // Collect all IDs: Complex + all its children (Zones)
+        List<Integer> allIds = new ArrayList<>();
+        allIds.add(complexId);
+        allIds.addAll(partnerRepository.findIdsByParentId(complexId));
+
+        List<ClassSchedule> schedules = scheduleRepository.findByPartnerIdInAndDateBetween(allIds, from, to);
         return schedules.stream().map(cs -> mapToDto(cs, null)).collect(Collectors.toList());
     }
 
@@ -187,7 +197,9 @@ public class ScheduleServiceImpl implements ScheduleService {
                 cs.getClassEntity() != null ? cs.getClassEntity().getClassName() : "N/A",
                 cs.getTeacherId(),
                 cs.getTeacher() != null ? cs.getTeacher().getFullName() : "N/A",
-                cs.getPartnerId(), cs.getDate(), cs.getStartTime(), cs.getEndTime(),
+                cs.getPartnerId(),
+                cs.getPartner() != null ? cs.getPartner().getName() : "N/A",
+                cs.getDate(), cs.getStartTime(), cs.getEndTime(),
                 cs.getStatus() != null ? cs.getStatus().name() : null,
                 cs.getScheduleLessons() != null ? cs.getScheduleLessons().stream()
                         .map(l -> new KidsmoovResponses.ScheduleLessonDto(l.getLessonId(), cs.getId()))

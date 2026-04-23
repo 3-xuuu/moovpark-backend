@@ -24,6 +24,9 @@ public interface ScheduleService {
     List<KidsmoovResponses.ScheduleDto> getSchedulesByPartner(Integer partnerId,
             LocalDate from, LocalDate to);
 
+    List<KidsmoovResponses.ScheduleDto> getSchedulesByComplex(Integer complexId,
+            LocalDate from, LocalDate to);
+
     List<ClassSchedule> getSchedulesByClass(Integer classId);
 
     List<ClassSchedule> getSchedulesByTeacher(Integer teacherId, LocalDate from, LocalDate to);

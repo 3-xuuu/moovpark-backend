@@ -85,6 +85,7 @@ public class SecurityConfig {
                 "https://*.moovpark.com",         // allow all subdomains
                 "https://app.moovpark.com",
                 "http://localhost:*",             // local development
+                "http://*.localhost:*",           // local development with subdomains
                 "http://127.0.0.1:*"));
 
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));

@@ -18,4 +18,6 @@ public interface KeyConfigService {
     List<KeyConfigHistory> getPriceHistory(Integer centerId, int passType);
 
     KeyConfigOverview getOverview();
+
+    List<KeyConfigSummary> listByPartnerId(Integer partnerId);
 }

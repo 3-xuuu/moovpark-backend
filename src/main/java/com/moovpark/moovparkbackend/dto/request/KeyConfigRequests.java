@@ -25,6 +25,8 @@ public class KeyConfigRequests {
             BigDecimal pricePerDay,
             // Session Pass
             Integer defaultSessions,
-            BigDecimal pricePerSession
+            BigDecimal pricePerSession,
+            String marketingFeatures,
+            String marketingName
     ) {}
 }

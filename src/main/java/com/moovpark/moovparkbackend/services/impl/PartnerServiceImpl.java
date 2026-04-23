@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.PartnerResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.TenantSetting;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
@@ -14,6 +15,7 @@ import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.TenantSettingRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -45,6 +47,7 @@ public class PartnerServiceImpl implements PartnerService {
     private final StudentRepository studentRepository;
     private final TeacherRepository teacherRepository;
     private final MoovPassKeyRepository keyRepository;
+    private final TenantSettingRepository tenantSettingRepository;
 
     // ──────────────────── Registration ────────────────────
 
@@ -187,23 +190,26 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.phone() != null) partner.setPhone(req.phone());
             if (req.introduction() != null) partner.setIntroduction(req.introduction());
             if (req.country() != null) partner.setCountry(req.country());
-            // Branding fields
-            if (req.slogan() != null) partner.setSlogan(req.slogan());
-            if (req.primaryColor() != null) partner.setPrimaryColor(req.primaryColor());
-            if (req.facebookUrl() != null) partner.setFacebookUrl(req.facebookUrl());
-            if (req.instagramUrl() != null) partner.setInstagramUrl(req.instagramUrl());
-            if (req.youtubeUrl() != null) partner.setYoutubeUrl(req.youtubeUrl());
-            if (req.fontFamily() != null) partner.setFontFamily(req.fontFamily());
-            if (req.borderRadius() != null) partner.setBorderRadius(req.borderRadius());
-            // WHY parse enum thủ công?
-            // -> ComplexModel.valueOf() throws IllegalArgumentException nếu string không hợp lệ
-            //    → GlobalExceptionHandler convert thành 400. FE chỉ truyền "STANDARD"|"FLAGSHIP"|"RESORT".
-            //    Null → giữ nguyên (partial update semantic của PATCH).
             if (req.complexModel() != null && !req.complexModel().isBlank()) {
                 partner.setComplexModel(
                         com.moovpark.moovparkbackend.models.enums.ComplexModel.valueOf(req.complexModel())
                 );
             }
+            
+            // Handle TenantSetting separately
+            TenantSetting setting = tenantSettingRepository.findByPartnerId(partnerId).orElse(new TenantSetting());
+            setting.setPartnerId(partnerId);
+            if (req.slogan() != null) setting.setSlogan(req.slogan());
+            if (req.primaryColor() != null) setting.setPrimaryColor(req.primaryColor());
+            if (req.facebookUrl() != null) setting.setFacebookUrl(req.facebookUrl());
+            if (req.instagramUrl() != null) setting.setInstagramUrl(req.instagramUrl());
+            if (req.youtubeUrl() != null) setting.setYoutubeUrl(req.youtubeUrl());
+            if (req.fontFamily() != null) setting.setFontFamily(req.fontFamily());
+            if (req.borderRadius() != null) setting.setBorderRadius(req.borderRadius());
+            if (req.headerColor() != null) setting.setHeaderColor(req.headerColor());
+            if (req.footerColor() != null) setting.setFooterColor(req.footerColor());
+            if (req.sectionColor() != null) setting.setSectionColor(req.sectionColor());
+            tenantSettingRepository.save(setting);
         }
 
         // WHY: .NET validates 5MB + content-type (jpg/png/gif) for each image field,
@@ -450,7 +456,7 @@ public class PartnerServiceImpl implements PartnerService {
                             c.getStatus() != null ? c.getStatus().name() : "",
                             orEmpty(c.getAvatarUrl()),
                             orEmpty(c.getPlanName()),
-                            orEmpty(c.getSlogan()),
+                            orEmpty(c.getIntroduction()),
                             subPartnerCount,
                             c.getCreatedAt() != null ? c.getCreatedAt().toString() : "",
                             c.getComplexModel() != null ? c.getComplexModel().name() : "STANDARD"

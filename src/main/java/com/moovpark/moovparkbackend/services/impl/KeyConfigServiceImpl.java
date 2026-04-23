@@ -176,7 +176,9 @@ public class KeyConfigServiceImpl implements KeyConfigService {
                         c.getPricePerEntry(),
                         c.getDurationDays(),
                         c.getDefaultSessions(),
-                        c.getPricePerSession()
+                        c.getPricePerSession(),
+                        c.getMarketingFeatures(),
+                        c.getMarketingName()
                 ))
                 .toList();
     }
@@ -198,6 +200,15 @@ public class KeyConfigServiceImpl implements KeyConfigService {
         return new KeyConfigOverview(total, active, entry, day, session);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<KeyConfigSummary> listByPartnerId(Integer partnerId) {
+        return configRepository.findByPartnerIdAndEffectiveToIsNull(partnerId)
+                .stream()
+                .map(this::toSummary)
+                .toList();
+    }
+
     // ──────────────────── Helpers ────────────────────
 
     private CenterKeyConfig buildConfig(SaveKeyConfigRequest req, BigDecimal calculatedPrice,
@@ -217,6 +228,8 @@ public class KeyConfigServiceImpl implements KeyConfigService {
                 // Session Pass fields
                 .defaultSessions(req.passType() == 3 ? req.defaultSessions() : null)
                 .pricePerSession(req.passType() == 3 ? req.pricePerSession() : null)
+                .marketingFeatures(req.marketingFeatures())
+                .marketingName(req.marketingName())
                 .effectiveFrom(effectiveFrom)
                 .effectiveTo(null) // Active
                 .build();
@@ -249,7 +262,9 @@ public class KeyConfigServiceImpl implements KeyConfigService {
                 c.getPricePerSession(),
                 c.getEffectiveFrom() != null ? c.getEffectiveFrom().toString() : "",
                 c.getEffectiveTo() != null ? c.getEffectiveTo().toString() : null,
-                c.isActive()
+                c.isActive(),
+                c.getMarketingFeatures(),
+                c.getMarketingName()
         );
     }
 

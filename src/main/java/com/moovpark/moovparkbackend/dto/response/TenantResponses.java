@@ -45,12 +45,29 @@ public class TenantResponses {
             String youtubeUrl,
             String fontFamily,
             String borderRadius,
+            String headerColor,
+            String footerColor,
+            String sectionColor,
             /** CENTER: danh sách partner con. COMPLEX: danh sách zone. */
             List<SubPartnerBrief> subPartners,
             /** Chỉ populate khi type = COMPLEX: "STANDARD" | "FLAGSHIP" | "RESORT". */
             String complexModel,
             List<PublicEventBrief> events,
-            List<SignatureProgramBrief> signaturePrograms
+            List<SignatureProgramBrief> signaturePrograms,
+            List<TicketBrief> tickets
+    ) {}
+
+    /**
+     * Ticket brief for landing page display.
+     */
+    public record TicketBrief(
+            Integer id,
+            String name,
+            int passType,
+            double price,
+            String currency,
+            List<String> features,
+            boolean isFeatured
     ) {}
 
     /**
@@ -107,6 +124,9 @@ public class TenantResponses {
             String youtubeUrl,
             String fontFamily,
             String borderRadius,
+            String headerColor,
+            String footerColor,
+            String sectionColor,
             int subPartnerCount,
             boolean tenantActive,   // slug != null && status = ACTIVATE
             boolean isTrial,

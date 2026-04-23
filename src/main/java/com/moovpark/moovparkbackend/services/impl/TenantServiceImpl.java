@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.models.enums.PassConfigType;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +45,7 @@ public class TenantServiceImpl implements TenantService {
     private final CourseDataRepository courseDataRepository;
     private final TeacherRepository teacherRepository;
     private final EventRepository eventRepository;
+    private final CenterKeyConfigRepository keyConfigRepository;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -78,6 +80,23 @@ public class TenantServiceImpl implements TenantService {
                 .map(this::toSignatureProgramBrief)
                 .toList();
 
+        // Lấy danh sách vé (tickets)
+        List<TicketBrief> tickets = keyConfigRepository.findByPartnerIdAndEffectiveToIsNull(partner.getId()).stream()
+                .map(this::toTicketBrief)
+                .toList();
+
+        TenantSetting ts = partner.getTenantSetting();
+        String slogan = ts != null ? ts.getSlogan() : null;
+        String pColor = ts != null ? ts.getPrimaryColor() : null;
+        String fbUrl = ts != null ? ts.getFacebookUrl() : null;
+        String igUrl = ts != null ? ts.getInstagramUrl() : null;
+        String ytUrl = ts != null ? ts.getYoutubeUrl() : null;
+        String font = ts != null ? ts.getFontFamily() : null;
+        String bRadius = ts != null ? ts.getBorderRadius() : null;
+        String headerColor = ts != null ? ts.getHeaderColor() : null;
+        String footerColor = ts != null ? ts.getFooterColor() : null;
+        String sectionColor = ts != null ? ts.getSectionColor() : null;
+
         return new PublicTenantResponse(
                 partner.getId(),
                 partner.getSlug(),
@@ -89,17 +108,21 @@ public class TenantServiceImpl implements TenantService {
                 partner.getEmail(),
                 partner.getPhone(),
                 partner.getAddress(),
-                partner.getSlogan(),
-                partner.getPrimaryColor(),
-                partner.getFacebookUrl(),
-                partner.getInstagramUrl(),
-                partner.getYoutubeUrl(),
-                partner.getFontFamily(),
-                partner.getBorderRadius(),
+                slogan,
+                pColor,
+                fbUrl,
+                igUrl,
+                ytUrl,
+                font,
+                bRadius,
+                headerColor,
+                footerColor,
+                sectionColor,
                 subPartners,
                 complexModel,
                 events,
-                signaturePrograms
+                signaturePrograms,
+                tickets
         );
     }
 
@@ -144,6 +167,8 @@ public class TenantServiceImpl implements TenantService {
                 ? "https://" + partner.getSlug() + "." + baseDomain
                 : null;
 
+        TenantSetting ts = partner.getTenantSetting();
+
         return new TenantAdminInfo(
                 partner.getId(),
                 isTrial || !isTenantRoot ? null : partner.getSlug(),
@@ -153,13 +178,16 @@ public class TenantServiceImpl implements TenantService {
                 partner.getIntroduction(),
                 partner.getAvatarUrl(),
                 partner.getCoverUrl(),
-                partner.getSlogan(),
-                partner.getPrimaryColor(),
-                partner.getFacebookUrl(),
-                partner.getInstagramUrl(),
-                partner.getYoutubeUrl(),
-                partner.getFontFamily(),
-                partner.getBorderRadius(),
+                ts != null ? ts.getSlogan() : null,
+                ts != null ? ts.getPrimaryColor() : null,
+                ts != null ? ts.getFacebookUrl() : null,
+                ts != null ? ts.getInstagramUrl() : null,
+                ts != null ? ts.getYoutubeUrl() : null,
+                ts != null ? ts.getFontFamily() : null,
+                ts != null ? ts.getBorderRadius() : null,
+                ts != null ? ts.getHeaderColor() : null,
+                ts != null ? ts.getFooterColor() : null,
+                ts != null ? ts.getSectionColor() : null,
                 subPartnerCount,
                 isTenantRoot && partner.getSlug() != null && !isTrial
                         && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),
@@ -366,6 +394,27 @@ public class TenantServiceImpl implements TenantService {
                 "blue",     // Default theme
                 0,          // Default order
                 Collections.emptyList() // Gallery empty cho brief
+        );
+    }
+
+    private TicketBrief toTicketBrief(CenterKeyConfig c) {
+        List<String> features = Collections.emptyList();
+        if (c.getMarketingFeatures() != null && !c.getMarketingFeatures().isBlank()) {
+            features = Arrays.asList(c.getMarketingFeatures().split("\n"));
+        }
+        String name = c.getMarketingName();
+        if (name == null || name.isBlank()) {
+            name = c.getPassTypeName();
+        }
+
+        return new TicketBrief(
+                c.getId(),
+                name,
+                c.getPassType(),
+                c.getPrice() != null ? c.getPrice().doubleValue() : 0.0,
+                c.getCurrencyCode(),
+                features,
+                c.getPassType() == 2 // Mẫu: Day Pass được coi là featured
         );
     }
 }
