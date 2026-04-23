@@ -49,7 +49,8 @@ public class TenantResponses {
             List<SubPartnerBrief> subPartners,
             /** Chỉ populate khi type = COMPLEX: "STANDARD" | "FLAGSHIP" | "RESORT". */
             String complexModel,
-            List<PublicEventBrief> events
+            List<PublicEventBrief> events,
+            List<SignatureProgramBrief> signaturePrograms
     ) {}
 
     /**
@@ -68,7 +69,22 @@ public class TenantResponses {
             String address,
             String phone,
             int courseCount,
-            int teacherCount
+            int teacherCount,
+            List<SignatureProgramBrief> programs
+    ) {}
+
+    /**
+     * Brief version của AcademicProgram cho landing pages.
+     */
+    public record SignatureProgramBrief(
+            Integer id,
+            String name,
+            String shortDesc,
+            String icon,
+            String image,
+            String themeColor,
+            Integer displayOrder,
+            List<String> gallery
     ) {}
 
     /**

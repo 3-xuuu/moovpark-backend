@@ -73,6 +73,11 @@ public class TenantServiceImpl implements TenantService {
                 .map(this::toPublicEventBrief)
                 .toList();
 
+        // Lấy danh sách signature programs của tenant root (COMPLEX/CENTER)
+        List<SignatureProgramBrief> signaturePrograms = programRepository.findByPartnerId(partner.getId()).stream()
+                .map(this::toSignatureProgramBrief)
+                .toList();
+
         return new PublicTenantResponse(
                 partner.getId(),
                 partner.getSlug(),
@@ -93,7 +98,8 @@ public class TenantServiceImpl implements TenantService {
                 partner.getBorderRadius(),
                 subPartners,
                 complexModel,
-                events
+                events,
+                signaturePrograms
         );
     }
 
@@ -332,11 +338,34 @@ public class TenantServiceImpl implements TenantService {
         int teachers = (int) teacherRepository.findByPartnerId(p.getId()).stream()
                 .filter(Teacher::isActive).count();
 
+        // Lấy programs trực thuộc Zone/Partner này
+        List<SignatureProgramBrief> programs = programRepository.findByPartnerId(p.getId()).stream()
+                .map(this::toSignatureProgramBrief)
+                .toList();
+
         return new SubPartnerBrief(
                 p.getId(), p.getSlug(), p.getName(),
                 p.getIntroduction(), p.getAvatarUrl(), p.getCoverUrl(),
                 p.getAddress(), p.getPhone(),
-                courses, teachers
+                courses, teachers,
+                programs
+        );
+    }
+
+    private SignatureProgramBrief toSignatureProgramBrief(AcademicProgram p) {
+        // NOTE: Hiện tại AcademicProgram entity chưa có full branding fields (icon, themeColor...).
+        // Map tạm từ các dât có sẵn để FE không bị crash.
+        return new SignatureProgramBrief(
+                p.getId(),
+                p.getName(),
+                p.getDescription() != null && p.getDescription().length() > 100 
+                    ? p.getDescription().substring(0, 97) + "..." 
+                    : p.getDescription(),
+                "Sparkles", // Default icon
+                p.getImageUrl(),
+                "blue",     // Default theme
+                0,          // Default order
+                Collections.emptyList() // Gallery empty cho brief
         );
     }
 }

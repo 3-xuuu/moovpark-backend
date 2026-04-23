@@ -207,7 +207,7 @@ public class Partner extends BaseEntity {
      */
     @Transient
     public Integer resolveCenterId() {
-        return isCenter() ? getId() : parentId;
+        return (isCenter() || isComplex()) ? getId() : parentId;
     }
 
     /**

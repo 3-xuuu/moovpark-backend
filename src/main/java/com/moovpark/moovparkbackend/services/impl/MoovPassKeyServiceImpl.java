@@ -133,7 +133,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      * PARTNER sees only own keys.
      */
     private List<MoovPassKey> loadKeysByCenterAwareness(Partner partner) {
-        if (partner.isCenter()) {
+        if (partner.isCenter() || partner.isComplex()) {
             var allIds = resolveScopePartnerIds(partner);
             return keyRepository.findWithDetailsByPartnerIds(allIds);
         }
@@ -141,7 +141,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     }
 
     private List<Integer> resolveScopePartnerIds(Partner partner) {
-        if (partner.isCenter()) {
+        if (partner.isCenter() || partner.isComplex()) {
             var childIds = partnerRepository.findIdsByParentId(partner.getId());
             var allIds = new ArrayList<>(childIds);
             allIds.add(partner.getId());
@@ -198,7 +198,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         Integer centerId = partner.resolveCenterId();
         if (centerId == null) {
             throw new BusinessException(
-                    "Cannot generate key: Partner is not associated with any Center. "
+                    "Cannot generate key: Partner is not associated with any Center or Complex. "
                     + "Please contact System Admin.");
         }
 
@@ -217,7 +217,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             String passTypeName = passCategory == 1 ? "Entry Pass" : "Class Pass";
             throw new BusinessException(
                     "Cannot generate " + passTypeName + " key: System Admin has not configured "
-                    + "pricing for this center yet. Please contact your administrator.");
+                    + "pricing for this ecosystem yet. Please contact your administrator.");
         }
     }
 
