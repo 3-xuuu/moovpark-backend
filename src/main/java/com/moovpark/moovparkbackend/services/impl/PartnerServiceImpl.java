@@ -203,19 +203,71 @@ public class PartnerServiceImpl implements PartnerService {
                 );
             }
             
-            // Handle TenantSetting separately
+            // ==========================================
+            // Branding — upsert TenantSetting
+            // ==========================================
+            // WHY upsert pattern (findByPartnerId → orElse(new))?
+            //   → Partner mới chưa có row TenantSetting. PATCH profile nên là flow
+            //     "tự lazy-init setting" — tránh bắt Partner phải gọi 1 endpoint tạo
+            //     setting trước. Đơn giản UX, an toàn vì partner_id là unique.
+            //
+            // WHY check `!= null` cho từng field?
+            //   → PATCH semantics. null = FE không gửi → giữ nguyên.
+            //     empty string = FE muốn xoá giá trị (vd: gỡ link Facebook).
             TenantSetting setting = tenantSettingRepository.findByPartnerId(partnerId).orElse(new TenantSetting());
             setting.setPartnerId(partnerId);
+
+            // Brand identity
             if (req.slogan() != null) setting.setSlogan(req.slogan());
+
+            // Color palette
             if (req.primaryColor() != null) setting.setPrimaryColor(req.primaryColor());
+            if (req.secondaryColor() != null) setting.setSecondaryColor(req.secondaryColor());
+            if (req.accentColor() != null) setting.setAccentColor(req.accentColor());
+
+            // Header
+            if (req.headerColor() != null) setting.setHeaderColor(req.headerColor());
+            if (req.headerTextColor() != null) setting.setHeaderTextColor(req.headerTextColor());
+
+            // Footer
+            if (req.footerColor() != null) setting.setFooterColor(req.footerColor());
+            if (req.footerTextColor() != null) setting.setFooterTextColor(req.footerTextColor());
+
+            // Body / Sections
+            if (req.sectionColor() != null) setting.setSectionColor(req.sectionColor());
+            if (req.bodyTextColor() != null) setting.setBodyTextColor(req.bodyTextColor());
+            if (req.headingColor() != null) setting.setHeadingColor(req.headingColor());
+            if (req.linkColor() != null) setting.setLinkColor(req.linkColor());
+            if (req.mutedTextColor() != null) setting.setMutedTextColor(req.mutedTextColor());
+
+            // Buttons
+            if (req.buttonColor() != null) setting.setButtonColor(req.buttonColor());
+            if (req.buttonTextColor() != null) setting.setButtonTextColor(req.buttonTextColor());
+            if (req.ctaButtonColor() != null) setting.setCtaButtonColor(req.ctaButtonColor());
+            if (req.ctaButtonTextColor() != null) setting.setCtaButtonTextColor(req.ctaButtonTextColor());
+
+            // Typography & Shape
+            if (req.fontFamily() != null) setting.setFontFamily(req.fontFamily());
+            if (req.headingFontFamily() != null) setting.setHeadingFontFamily(req.headingFontFamily());
+            if (req.fontScale() != null) setting.setFontScale(req.fontScale());
+            if (req.borderRadius() != null) setting.setBorderRadius(req.borderRadius());
+            if (req.logoSize() != null) setting.setLogoSize(req.logoSize());
+
+            // Hero overlay
+            if (req.heroOverlayColor() != null) setting.setHeroOverlayColor(req.heroOverlayColor());
+            if (req.heroOverlayOpacity() != null) setting.setHeroOverlayOpacity(req.heroOverlayOpacity());
+
+            // Social
             if (req.facebookUrl() != null) setting.setFacebookUrl(req.facebookUrl());
             if (req.instagramUrl() != null) setting.setInstagramUrl(req.instagramUrl());
             if (req.youtubeUrl() != null) setting.setYoutubeUrl(req.youtubeUrl());
-            if (req.fontFamily() != null) setting.setFontFamily(req.fontFamily());
-            if (req.borderRadius() != null) setting.setBorderRadius(req.borderRadius());
-            if (req.headerColor() != null) setting.setHeaderColor(req.headerColor());
-            if (req.footerColor() != null) setting.setFooterColor(req.footerColor());
-            if (req.sectionColor() != null) setting.setSectionColor(req.sectionColor());
+            if (req.tiktokUrl() != null) setting.setTiktokUrl(req.tiktokUrl());
+            if (req.zaloUrl() != null) setting.setZaloUrl(req.zaloUrl());
+            if (req.linkedinUrl() != null) setting.setLinkedinUrl(req.linkedinUrl());
+
+            // Advanced
+            if (req.customCss() != null) setting.setCustomCss(req.customCss());
+
             tenantSettingRepository.save(setting);
         }
 

@@ -85,17 +85,7 @@ public class TenantServiceImpl implements TenantService {
                 .map(this::toTicketBrief)
                 .toList();
 
-        TenantSetting ts = partner.getTenantSetting();
-        String slogan = ts != null ? ts.getSlogan() : null;
-        String pColor = ts != null ? ts.getPrimaryColor() : null;
-        String fbUrl = ts != null ? ts.getFacebookUrl() : null;
-        String igUrl = ts != null ? ts.getInstagramUrl() : null;
-        String ytUrl = ts != null ? ts.getYoutubeUrl() : null;
-        String font = ts != null ? ts.getFontFamily() : null;
-        String bRadius = ts != null ? ts.getBorderRadius() : null;
-        String headerColor = ts != null ? ts.getHeaderColor() : null;
-        String footerColor = ts != null ? ts.getFooterColor() : null;
-        String sectionColor = ts != null ? ts.getSectionColor() : null;
+        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting());
 
         return new PublicTenantResponse(
                 partner.getId(),
@@ -108,21 +98,64 @@ public class TenantServiceImpl implements TenantService {
                 partner.getEmail(),
                 partner.getPhone(),
                 partner.getAddress(),
-                slogan,
-                pColor,
-                fbUrl,
-                igUrl,
-                ytUrl,
-                font,
-                bRadius,
-                headerColor,
-                footerColor,
-                sectionColor,
+                theme,
                 subPartners,
                 complexModel,
                 events,
                 signaturePrograms,
                 tickets
+        );
+    }
+
+    /**
+     * Map TenantSetting → BrandingTheme (record).
+     *
+     * WHY null-safe + 1 helper duy nhất?
+     *   → Cả PublicTenantResponse lẫn TenantAdminInfo đều cần theme. DRY — đổi
+     *     branding field ở 1 chỗ, cả 2 response cùng nhận. Nếu ts null (partner
+     *     chưa từng cấu hình) → trả về theme toàn null, FE fallback default.
+     */
+    private BrandingTheme toBrandingTheme(TenantSetting ts) {
+        if (ts == null) {
+            return new BrandingTheme(
+                    null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null
+            );
+        }
+        return new BrandingTheme(
+                ts.getSlogan(),
+                ts.getPrimaryColor(),
+                ts.getSecondaryColor(),
+                ts.getAccentColor(),
+                ts.getHeaderColor(),
+                ts.getHeaderTextColor(),
+                ts.getFooterColor(),
+                ts.getFooterTextColor(),
+                ts.getSectionColor(),
+                ts.getBodyTextColor(),
+                ts.getHeadingColor(),
+                ts.getLinkColor(),
+                ts.getMutedTextColor(),
+                ts.getButtonColor(),
+                ts.getButtonTextColor(),
+                ts.getCtaButtonColor(),
+                ts.getCtaButtonTextColor(),
+                ts.getFontFamily(),
+                ts.getHeadingFontFamily(),
+                ts.getFontScale(),
+                ts.getBorderRadius(),
+                ts.getLogoSize(),
+                ts.getHeroOverlayColor(),
+                ts.getHeroOverlayOpacity(),
+                ts.getFacebookUrl(),
+                ts.getInstagramUrl(),
+                ts.getYoutubeUrl(),
+                ts.getTiktokUrl(),
+                ts.getZaloUrl(),
+                ts.getLinkedinUrl(),
+                ts.getCustomCss()
         );
     }
 
@@ -167,7 +200,7 @@ public class TenantServiceImpl implements TenantService {
                 ? "https://" + partner.getSlug() + "." + baseDomain
                 : null;
 
-        TenantSetting ts = partner.getTenantSetting();
+        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting());
 
         return new TenantAdminInfo(
                 partner.getId(),
@@ -178,16 +211,7 @@ public class TenantServiceImpl implements TenantService {
                 partner.getIntroduction(),
                 partner.getAvatarUrl(),
                 partner.getCoverUrl(),
-                ts != null ? ts.getSlogan() : null,
-                ts != null ? ts.getPrimaryColor() : null,
-                ts != null ? ts.getFacebookUrl() : null,
-                ts != null ? ts.getInstagramUrl() : null,
-                ts != null ? ts.getYoutubeUrl() : null,
-                ts != null ? ts.getFontFamily() : null,
-                ts != null ? ts.getBorderRadius() : null,
-                ts != null ? ts.getHeaderColor() : null,
-                ts != null ? ts.getFooterColor() : null,
-                ts != null ? ts.getSectionColor() : null,
+                theme,
                 subPartnerCount,
                 isTenantRoot && partner.getSlug() != null && !isTrial
                         && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),

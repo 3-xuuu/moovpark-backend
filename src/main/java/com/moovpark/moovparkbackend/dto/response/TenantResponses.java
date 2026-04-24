@@ -7,24 +7,89 @@ import java.util.Map;
  * Response DTOs cho Public Tenant API (subdomain landing pages).
  *
  * WHY tách riêng khỏi PartnerResponses?
- * -> Public endpoint không được leak trạng thái nội bộ (status, trial, planName...).
- *    Chỉ expose các field phục vụ marketing/hiển thị cho visitor.
+ *   → Public endpoint không được leak trạng thái nội bộ (status, trial, planName...).
+ *     Chỉ expose các field phục vụ marketing/hiển thị cho visitor.
  *
- * WHY bỏ ComplexZone/SignaturePrograms/Events?
- * -> Zone giờ là Partner(type=PARTNER, parent=COMPLEX) — tận dụng toàn bộ module
- *    Program/Course/Class/Schedule có sẵn. Directory (CENTER hay COMPLEX) dùng
- *    chung một field {@code subPartners}.
+ * WHY gom toàn bộ branding vào record lồng {@link BrandingTheme}?
+ *   → Số field branding đang tăng (20+). Nếu flatten tiếp sẽ khiến
+ *     {@code PublicTenantResponse} + {@code TenantAdminInfo} phình to, rất khó đọc
+ *     và dễ lệch nhau khi thêm field mới. Gom theme thành 1 record:
+ *     1. Đổi BE 1 chỗ, cả 2 DTO cùng có field mới.
+ *     2. FE có type {@code BrandingTheme} dùng chung.
+ *     3. Template FE chỉ cần quan tâm {@code tenant.theme} → giảm prop-drilling.
  */
 public class TenantResponses {
+
+    /**
+     * Gói toàn bộ branding theme của tenant — 1 object duy nhất được nhúng vào
+     * cả {@link PublicTenantResponse} và {@link TenantAdminInfo}.
+     *
+     * <p>WHY mọi field đều nullable?
+     *   → Tenant mới chưa tuỳ biến thì null → FE fallback về default palette.
+     *     Tránh BE phải chọn default giúp — FE giữ quyền quyết định "what looks
+     *     good" cho mỗi template (Standard vs Resort có default khác nhau).
+     */
+    public record BrandingTheme(
+            // Identity
+            String slogan,
+
+            // Color palette
+            String primaryColor,
+            String secondaryColor,
+            String accentColor,
+
+            // Header
+            String headerColor,
+            String headerTextColor,
+
+            // Footer
+            String footerColor,
+            String footerTextColor,
+
+            // Body / Sections
+            String sectionColor,
+            String bodyTextColor,
+            String headingColor,
+            String linkColor,
+            String mutedTextColor,
+
+            // Buttons
+            String buttonColor,
+            String buttonTextColor,
+            String ctaButtonColor,
+            String ctaButtonTextColor,
+
+            // Typography & Shape
+            String fontFamily,
+            String headingFontFamily,
+            String fontScale,
+            String borderRadius,
+            String logoSize,
+
+            // Hero overlay
+            String heroOverlayColor,
+            Integer heroOverlayOpacity,
+
+            // Social
+            String facebookUrl,
+            String instagramUrl,
+            String youtubeUrl,
+            String tiktokUrl,
+            String zaloUrl,
+            String linkedinUrl,
+
+            // Advanced
+            String customCss
+    ) {}
 
     /**
      * Response cho /api/public/tenants/{slug}.
      *
      * WHY unify {@code subPartners} cho cả CENTER và COMPLEX?
-     * -> Cả 2 đều là "tenant root" có con trực thuộc:
-     *    - CENTER: subPartners = chuỗi trung tâm nhượng quyền
-     *    - COMPLEX: subPartners = các Zone
-     *    Dùng 1 schema giúp FE render chung layout directory, khác nhau chỉ ở label.
+     *   → Cả 2 đều là "tenant root" có con trực thuộc:
+     *     - CENTER: subPartners = chuỗi trung tâm nhượng quyền
+     *     - COMPLEX: subPartners = các Zone
+     *     Dùng 1 schema giúp FE render chung layout directory, khác nhau chỉ ở label.
      */
     public record PublicTenantResponse(
             Integer id,
@@ -37,17 +102,8 @@ public class TenantResponses {
             String email,
             String phone,
             String address,
-            // Branding
-            String slogan,
-            String primaryColor,
-            String facebookUrl,
-            String instagramUrl,
-            String youtubeUrl,
-            String fontFamily,
-            String borderRadius,
-            String headerColor,
-            String footerColor,
-            String sectionColor,
+            /** Toàn bộ branding gom vào 1 object — FE đọc qua {@code tenant.theme}. */
+            BrandingTheme theme,
             /** CENTER: danh sách partner con. COMPLEX: danh sách zone. */
             List<SubPartnerBrief> subPartners,
             /** Chỉ populate khi type = COMPLEX: "STANDARD" | "FLAGSHIP" | "RESORT". */
@@ -74,7 +130,7 @@ public class TenantResponses {
      * Sub-partner brief — dùng chung cho sub-partner của CENTER và zone của COMPLEX.
      *
      * WHY có courseCount + teacherCount?
-     * -> Directory card cần hiển thị quy mô. Không cần load detail — count là đủ.
+     *   → Directory card cần hiển thị quy mô. Không cần load detail — count là đủ.
      */
     public record SubPartnerBrief(
             Integer id,
@@ -116,17 +172,8 @@ public class TenantResponses {
             String introduction,
             String avatarUrl,
             String coverUrl,
-            // Branding
-            String slogan,
-            String primaryColor,
-            String facebookUrl,
-            String instagramUrl,
-            String youtubeUrl,
-            String fontFamily,
-            String borderRadius,
-            String headerColor,
-            String footerColor,
-            String sectionColor,
+            /** Toàn bộ branding — shared schema với PublicTenantResponse. */
+            BrandingTheme theme,
             int subPartnerCount,
             boolean tenantActive,   // slug != null && status = ACTIVATE
             boolean isTrial,

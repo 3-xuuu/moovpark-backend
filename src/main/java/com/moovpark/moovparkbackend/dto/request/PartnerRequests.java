@@ -58,8 +58,20 @@ public class PartnerRequests {
             @NotBlank String status
     ) {}
 
-    /** Cập nhật thông tin profile Partner. */
+    /**
+     * Cập nhật thông tin profile + branding của Partner.
+     *
+     * WHY record một tầng (flat) thay vì nested {@code branding: {...}}?
+     *   → FE đang gửi MultipartForm với 1 blob JSON duy nhất cho phần "data".
+     *     Nested record khiến FE phải xử lý thêm 1 tầng serialization → tăng phức tạp
+     *     mà không tạo value rõ rệt. Giữ flat, nhóm theo comment là đủ.
+     *
+     * WHY field nào cũng nullable?
+     *   → PATCH semantics: null = "không đụng tới", empty string = "xoá giá trị".
+     *     PartnerServiceImpl dùng `if (field != null)` để phân biệt 2 case.
+     */
     public record UpdateProfileRequest(
+            // --- Partner core ---
             String name,
             String address,
             String phone,
@@ -68,17 +80,58 @@ public class PartnerRequests {
             String coverUrl,
             String image,
             String country,
-            // Branding fields
+
+            // --- Brand identity ---
             String slogan,
+
+            // --- Color palette ---
             String primaryColor,
+            String secondaryColor,
+            String accentColor,
+
+            // --- Header ---
+            String headerColor,
+            String headerTextColor,
+
+            // --- Footer ---
+            String footerColor,
+            String footerTextColor,
+
+            // --- Body / Sections ---
+            String sectionColor,
+            String bodyTextColor,
+            String headingColor,
+            String linkColor,
+            String mutedTextColor,
+
+            // --- Buttons ---
+            String buttonColor,
+            String buttonTextColor,
+            String ctaButtonColor,
+            String ctaButtonTextColor,
+
+            // --- Typography & Shape ---
+            String fontFamily,
+            String headingFontFamily,
+            String fontScale,
+            String borderRadius,
+            String logoSize,
+
+            // --- Hero overlay ---
+            String heroOverlayColor,
+            Integer heroOverlayOpacity,
+
+            // --- Social ---
             String facebookUrl,
             String instagramUrl,
             String youtubeUrl,
-            String fontFamily,
-            String borderRadius,
-            String headerColor,
-            String footerColor,
-            String sectionColor,
+            String tiktokUrl,
+            String zaloUrl,
+            String linkedinUrl,
+
+            // --- Advanced ---
+            String customCss,
+
             /**
              * Mô hình Complex — chỉ áp dụng khi type=COMPLEX.
              * Giá trị: "STANDARD" | "FLAGSHIP" | "RESORT".
