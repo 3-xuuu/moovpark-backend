@@ -26,8 +26,9 @@ public class CloudinaryFileServiceImpl implements FileService {
 
     private final Cloudinary cloudinary;
 
-    private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of(
-            "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif"
+    private static final Set<String> ALLOWED_MEDIA_TYPES = Set.of(
+            "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif",
+            "video/mp4", "video/webm", "video/ogg", "video/quicktime"
     );
 
     @Override
@@ -59,8 +60,8 @@ public class CloudinaryFileServiceImpl implements FileService {
         if (file.getSize() > maxSizeBytes) {
             throw new BusinessException("File size exceeds limit of " + (maxSizeBytes / 1024 / 1024) + "MB");
         }
-        if (!ALLOWED_IMAGE_TYPES.contains(file.getContentType())) {
-            throw new BusinessException("Only JPG, PNG, GIF, WebP, and HEIC images are allowed");
+        if (!ALLOWED_MEDIA_TYPES.contains(file.getContentType())) {
+            throw new BusinessException("Only JPG, PNG, GIF, WebP, HEIC images and MP4, WebM videos are allowed");
         }
         return saveFile(file, folder);
     }

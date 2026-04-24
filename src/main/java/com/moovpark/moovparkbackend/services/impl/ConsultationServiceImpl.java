@@ -35,9 +35,11 @@ public class ConsultationServiceImpl implements ConsultationService {
                 .partnerId(partner.getId())
                 .name(request.name())
                 .phone(request.phone())
+                .email(request.email())
                 .checkInDate(request.checkInDate())
                 .interests(request.interests())
                 .notes(request.notes())
+                .source(request.source())
                 .status(ConsultationStatus.PENDING)
                 .build();
 
@@ -54,9 +56,11 @@ public class ConsultationServiceImpl implements ConsultationService {
                 .id(c.getId())
                 .name(c.getName())
                 .phone(c.getPhone())
+                .email(c.getEmail())
                 .checkInDate(c.getCheckInDate())
                 .interests(c.getInterests())
                 .notes(c.getNotes())
+                .source(c.getSource())
                 .status(c.getStatus().name())
                 .createdAt(c.getCreatedAt() != null ? c.getCreatedAt().toString() : null)
                 .build());

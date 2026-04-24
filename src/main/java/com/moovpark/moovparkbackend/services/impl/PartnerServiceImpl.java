@@ -182,7 +182,7 @@ public class PartnerServiceImpl implements PartnerService {
         throw new ResourceNotFoundException("Partner or Staff context not found for userId: " + userId);
     }
 
-    private static final long MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
+    private static final long MAX_IMAGE_SIZE = 50 * 1024 * 1024; // 50MB (Increased for video banners)
 
     @Override
     @Transactional

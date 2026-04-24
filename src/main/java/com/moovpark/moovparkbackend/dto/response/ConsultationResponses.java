@@ -9,9 +9,11 @@ public class ConsultationResponses {
             Integer id,
             String name,
             String phone,
+            String email,
             String interests,
             String checkInDate,
             String notes,
+            String source,
             String status,
             String createdAt
     ) {}

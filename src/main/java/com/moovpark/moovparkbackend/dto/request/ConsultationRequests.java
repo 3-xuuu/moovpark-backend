@@ -11,9 +11,11 @@ public class ConsultationRequests {
             String name,
             @NotBlank(message = "Phone is required")
             String phone,
+            String email,
             String checkInDate,
             String interests,
-            String notes
+            String notes,
+            String source
     ) {}
 
     public record UpdateConsultationStatusRequest(

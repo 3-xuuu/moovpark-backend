@@ -43,7 +43,8 @@ public class Endpoints {
             "/api/subscription/webhook/stripe",
             "/api/subscription/callback/vnpay",
             "/api/subscription/callback/stripe",
-            "/api/public/tenants/{slug}/consultations"
+            "/api/public/tenants/{slug}/consultations",
+            "/api/public/tenants/{slug}/orders"
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────
@@ -85,6 +86,7 @@ public class Endpoints {
             "/api/course-data/**",
             "/api/events/**",
             "/api/partners/{partnerId}/wallet/**",
-            "/api/partners/{partnerId}/dashboard/**"
+            "/api/partners/{partnerId}/dashboard/**",
+            "/api/admin/**"
     };
 }

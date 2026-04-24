@@ -30,6 +30,9 @@ public class Consultation {
     @Column(nullable = false, length = 50)
     private String phone;
 
+    @Column(length = 100)
+    private String email;
+
     @Column(name = "check_in_date")
     private String checkInDate;
 
@@ -40,6 +43,9 @@ public class Consultation {
     @Nationalized
     @Column(columnDefinition = "NVARCHAR(MAX)")
     private String notes;
+
+    @Column(length = 100)
+    private String source;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

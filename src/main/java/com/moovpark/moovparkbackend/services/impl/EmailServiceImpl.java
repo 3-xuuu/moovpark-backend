@@ -11,7 +11,10 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.io.UnsupportedEncodingException;
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import org.springframework.core.io.ByteArrayResource;
 
 @Service
 @Slf4j
@@ -66,6 +69,42 @@ public class EmailServiceImpl implements EmailService {
             return true;
         } catch (MessagingException | UnsupportedEncodingException ex) {
             log.error("Email with attachments failed to {}: {}", toEmail, ex.getMessage());
+            return false;
+        }
+    }
+
+    @Async
+    public boolean sendEmailWithInlineImages(String toEmail, String subject,
+                                             String htmlContent, Map<String, String> inlineImagesBase64) {
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_RELATED, "UTF-8");
+            helper.setFrom(smtpUsername, "MoovPark System");
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(htmlContent, true);
+
+            if (inlineImagesBase64 != null) {
+                for (Map.Entry<String, String> entry : inlineImagesBase64.entrySet()) {
+                    String base64Data = entry.getValue();
+                    String cid = entry.getKey();
+                    if (base64Data != null && !base64Data.isBlank()) {
+                        byte[] imageBytes = Base64.getDecoder().decode(base64Data);
+                        ByteArrayResource resource = new ByteArrayResource(imageBytes) {
+                            @Override
+                            public String getFilename() {
+                                return cid + ".png";
+                            }
+                        };
+                        helper.addInline(cid, resource, "image/png");
+                    }
+                }
+            }
+
+            mailSender.send(message);
+            return true;
+        } catch (MessagingException | UnsupportedEncodingException ex) {
+            log.error("Email with inline images failed to {}: {}", toEmail, ex.getMessage());
             return false;
         }
     }
