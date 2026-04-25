@@ -21,7 +21,7 @@ public class DataSeeder {
                 return args -> {
                         // Chỉ chạy seeder nếu DB đang trống hoàn toàn
                         if (userRepository.count() == 0) {
-                                System.out.println("🌱 Bắt đầu khởi tạo dữ liệu mẫu cho MoovPark...");
+                                System.out.println("Bắt đầu khởi tạo dữ liệu mẫu cho MoovPark...");
 
                                 String commonPass = passwordEncoder.encode("admin123");
 
