@@ -20,9 +20,10 @@ public class Lesson extends BaseEntity {
     @Column(name = "course_id", nullable = false)
     private int courseId;
 
+    @Column(name = "title", columnDefinition = "NVARCHAR(255)")
     private String title;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(name = "content", columnDefinition = "NVARCHAR(MAX)")
     private String content;
 
     // --- Relationship ---

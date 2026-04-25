@@ -101,10 +101,10 @@ public class CenterKeyConfig extends BaseEntity {
      * WHY: Marketing content for the ticket (list of features/benefits).
      * Format: JSON string or newline-separated text.
      */
-    @Column(name = "marketing_features", columnDefinition = "TEXT")
+    @Column(name = "marketing_features", columnDefinition = "NVARCHAR(MAX)")
     private String marketingFeatures;
 
-    @Column(name = "marketing_name", length = 150)
+    @Column(name = "marketing_name", columnDefinition = "NVARCHAR(255)")
     private String marketingName;
 
     // ──── Domain Behavior ────
