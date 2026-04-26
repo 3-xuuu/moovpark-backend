@@ -79,7 +79,20 @@ public class TenantServiceImpl implements TenantService {
                 ? partner.getComplexModel().name()
                 : null;
 
-        List<PublicEventBrief> events = eventRepository.findByPartnerIdAndIsActiveTrueOrderByStartDateDesc(partner.getId()).stream()
+        // Aggregate events: root + cac sub-partners (zones cho COMPLEX, branch cho CENTER).
+        // WHY gom?
+        //   → Sau khi move Events xuong cap PARTNER (sub-partner), root khong tu tao event
+        //     nua. De landing chuoi van hien thi event marketing → fetch theo
+        //     partnerIds = [root, ...children]. Pattern nay giong getPublicCourses/Teachers.
+        //   → Visitor vao landing COMPLEX thay ngay event hot tu cac zone, khong phai
+        //     click vao tung zone moi biet.
+        List<Integer> eventPartnerIds = new ArrayList<>();
+        eventPartnerIds.add(partner.getId());
+        eventPartnerIds.addAll(partnerRepository.findIdsByParentId(partner.getId()));
+
+        List<PublicEventBrief> events = eventRepository
+                .findByPartnerIdInAndIsActiveTrueOrderByStartDateDesc(eventPartnerIds)
+                .stream()
                 .map(this::toPublicEventBrief)
                 .toList();
 

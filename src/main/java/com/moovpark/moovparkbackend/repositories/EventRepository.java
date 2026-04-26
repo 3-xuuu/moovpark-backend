@@ -10,4 +10,10 @@ import java.util.List;
 public interface EventRepository extends JpaRepository<Event, Integer> {
     List<Event> findByPartnerIdAndIsActiveTrueOrderByStartDateDesc(Integer partnerId);
     List<Event> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);
+
+    /**
+     * Aggregate events across tenant root + all sub-partners (zones).
+     * Dung cho landing COMPLEX/CENTER: gom event tu cac zone con hien thi tren landing chuoi.
+     */
+    List<Event> findByPartnerIdInAndIsActiveTrueOrderByStartDateDesc(List<Integer> partnerIds);
 }
