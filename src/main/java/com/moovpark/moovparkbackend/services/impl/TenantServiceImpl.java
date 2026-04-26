@@ -57,8 +57,16 @@ public class TenantServiceImpl implements TenantService {
     @Override
     @Transactional(readOnly = true)
     public PublicTenantResponse getTenantBySlug(String slug) {
-        Partner partner = resolveTenantRoot(slug);
+        return buildPublicTenant(resolveTenantRoot(slug));
+    }
 
+    /**
+     * Builder thuan: nhan Partner da resolve, dung cho ca single endpoint lan aggregated.
+     * WHY tach builder?
+     *   → getPublicLanding goi 3 builder voi cung 1 Partner → tranh re-query findBySlug
+     *     3 lan, va dam bao 3 builder thay nhau dung cung Hibernate Session cache.
+     */
+    private PublicTenantResponse buildPublicTenant(Partner partner) {
         // CENTER → sub-partners = chi nhánh nhượng quyền
         // COMPLEX → sub-partners = zones (Partner type=PARTNER, parent=COMPLEX)
         // Dùng chung query findByParentId → unified directory schema.
@@ -269,8 +277,10 @@ public class TenantServiceImpl implements TenantService {
     @Override
     @Transactional(readOnly = true)
     public List<PublicProgramResponse> getPublicCourses(String slug) {
-        Partner partner = resolveTenantRoot(slug);
+        return buildPublicCourses(resolveTenantRoot(slug));
+    }
 
+    private List<PublicProgramResponse> buildPublicCourses(Partner partner) {
         List<Integer> partnerIds = new ArrayList<>();
         partnerIds.add(partner.getId());
 
@@ -320,8 +330,27 @@ public class TenantServiceImpl implements TenantService {
     @Override
     @Transactional(readOnly = true)
     public List<PublicTeacherResponse> getPublicTeachers(String slug) {
-        Partner partner = resolveTenantRoot(slug);
+        return buildPublicTeachers(resolveTenantRoot(slug));
+    }
 
+    /**
+     * Aggregated endpoint — gop tenant + programs + teachers vao 1 transaction read-only.
+     * WHY @Transactional(readOnly=true) bao trum?
+     *   → 1 connection acquisition, 1 Hibernate Session, share entity cache giua 3 builder.
+     *     resolveTenantRoot chi chay 1 lan thay vi 3 → tiet kiem 2 query findBySlug.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public PublicLandingResponse getPublicLanding(String slug) {
+        Partner partner = resolveTenantRoot(slug);
+        return new PublicLandingResponse(
+                buildPublicTenant(partner),
+                buildPublicCourses(partner),
+                buildPublicTeachers(partner)
+        );
+    }
+
+    private List<PublicTeacherResponse> buildPublicTeachers(Partner partner) {
         List<Integer> partnerIds = new java.util.ArrayList<>();
         partnerIds.add(partner.getId());
 

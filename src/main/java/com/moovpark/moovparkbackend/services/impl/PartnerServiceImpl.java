@@ -15,6 +15,7 @@ import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,6 +45,7 @@ public class PartnerServiceImpl implements PartnerService {
     private final MoovPassKeyRepository keyRepository;
     private final TenantSettingRepository tenantSettingRepository;
     private final StaffRepository staffRepository;
+    private final RevalidationService revalidationService;
 
     // ──────────────────── Registration ────────────────────
 
@@ -286,7 +288,17 @@ public class PartnerServiceImpl implements PartnerService {
             partner.setImage(fileService.saveImageFile(image, "partner/images", MAX_IMAGE_SIZE));
         }
 
-        return toDetail(partnerRepository.save(partner));
+        Partner saved = partnerRepository.save(partner);
+
+        // WHY publish event o day?
+        //   → updateProfile chinh la flow doi branding/info hien thi tren landing page.
+        //     Listener AFTER_COMMIT se goi webhook FE invalidate cache `tenant:{slug}`.
+        //     Neu transaction rollback (vd: file upload fail) → event khong fire → cache giu nguyen.
+        if (saved.getSlug() != null && !saved.getSlug().isBlank()) {
+            revalidationService.invalidate(saved.getSlug());
+        }
+
+        return toDetail(saved);
     }
 
     @Override

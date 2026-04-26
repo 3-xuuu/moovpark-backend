@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.services.EventService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,6 +17,7 @@ import java.util.List;
 public class EventServiceImpl implements EventService {
 
     private final EventRepository eventRepository;
+    private final RevalidationService revalidationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -39,7 +41,9 @@ public class EventServiceImpl implements EventService {
                 .ctaPhone(request.ctaPhone())
                 .isActive(request.isActive() != null ? request.isActive() : true)
                 .build();
-        return eventRepository.save(event);
+        Event saved = eventRepository.save(event);
+        revalidationService.invalidateByPartnerId(partnerId);
+        return saved;
     }
 
     @Override
@@ -57,15 +61,19 @@ public class EventServiceImpl implements EventService {
         if (request.ctaText() != null) event.setCtaText(request.ctaText());
         if (request.ctaPhone() != null) event.setCtaPhone(request.ctaPhone());
         if (request.isActive() != null) event.setActive(request.isActive());
-        
-        return eventRepository.save(event);
+
+        Event saved = eventRepository.save(event);
+        revalidationService.invalidateByPartnerId(saved.getPartnerId());
+        return saved;
     }
 
     @Override
     @Transactional
     public void deleteEvent(Integer eventId) {
         Event event = findEvent(eventId);
+        Integer partnerId = event.getPartnerId();
         eventRepository.delete(event);
+        revalidationService.invalidateByPartnerId(partnerId);
     }
 
     @Override
@@ -73,7 +81,8 @@ public class EventServiceImpl implements EventService {
     public void toggleActive(Integer eventId) {
         Event event = findEvent(eventId);
         event.setActive(!event.isActive());
-        eventRepository.save(event);
+        Event saved = eventRepository.save(event);
+        revalidationService.invalidateByPartnerId(saved.getPartnerId());
     }
 
     private Event findEvent(Integer id) {

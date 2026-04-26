@@ -212,6 +212,25 @@ public class TenantResponses {
             String yearsOfExperience
     ) {}
 
+    /**
+     * Aggregated payload cho landing page — gop tenant + programs + teachers vao 1 response.
+     *
+     * WHY?
+     *   → Truoc day FE phai goi 3 endpoint song song (tenant, courses, teachers) → 3 RTT
+     *     cross-region (Vercel sin1 ↔ EC2 ap-southeast-1) ≈ 300-600ms latency thua.
+     *     Voi BFF pattern, gom 1 endpoint → 1 RTT, BE tu chay 3 truy van trong cung 1
+     *     transaction read-only → giam connection pool churn, tan dung warm Hibernate cache.
+     *
+     * WHY khong embed trong PublicTenantResponse luon?
+     *   → Tach biet concern: PublicTenantResponse phuc vu nhieu use-case (vd: header
+     *     branding-only fetch). Aggregated response chi cho landing page top-level.
+     */
+    public record PublicLandingResponse(
+            PublicTenantResponse tenant,
+            List<PublicProgramResponse> programs,
+            List<PublicTeacherResponse> teachers
+    ) {}
+
     public record PublicEventBrief(
             Integer id,
             String title,

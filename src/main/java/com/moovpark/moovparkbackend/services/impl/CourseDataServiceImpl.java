@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.CourseData;
 import com.moovpark.moovparkbackend.repositories.CourseDataRepository;
 import com.moovpark.moovparkbackend.services.CourseDataService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ public class CourseDataServiceImpl implements CourseDataService {
 
     private final CourseDataRepository courseDataRepository;
     private final FileService fileService;
+    private final RevalidationService revalidationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -67,7 +69,9 @@ public class CourseDataServiceImpl implements CourseDataService {
             courseData.setGallery(request.gallery());
         }
 
-        return toResponse(courseDataRepository.save(courseData));
+        CourseDataResponse saved = toResponse(courseDataRepository.save(courseData));
+        revalidationService.invalidateByPartnerId(partnerId);
+        return saved;
     }
 
     @Override
@@ -102,7 +106,9 @@ public class CourseDataServiceImpl implements CourseDataService {
             courseData.setGallery(request.gallery());
         }
 
-        return toResponse(courseDataRepository.save(courseData));
+        CourseDataResponse saved = toResponse(courseDataRepository.save(courseData));
+        revalidationService.invalidateByPartnerId(partnerId);
+        return saved;
     }
 
     @Override
@@ -110,7 +116,9 @@ public class CourseDataServiceImpl implements CourseDataService {
     public CourseDataResponse toggleActive(Integer id, Integer partnerId) {
         CourseData courseData = findOrThrow(id, partnerId);
         courseData.setActive(!courseData.isActive());
-        return toResponse(courseDataRepository.save(courseData));
+        CourseDataResponse saved = toResponse(courseDataRepository.save(courseData));
+        revalidationService.invalidateByPartnerId(partnerId);
+        return saved;
     }
 
     @Override
@@ -124,6 +132,7 @@ public class CourseDataServiceImpl implements CourseDataService {
             courseData.getGallery().forEach(fileService::deleteFile);
         }
         courseDataRepository.delete(courseData);
+        revalidationService.invalidateByPartnerId(partnerId);
     }
 
     private CourseData findOrThrow(Integer id, Integer partnerId) {

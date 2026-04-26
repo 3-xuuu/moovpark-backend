@@ -15,6 +15,13 @@ public interface TenantService {
     /** Public API: lấy danh sách teachers active cho visitor xem landing page. */
     List<PublicTeacherResponse> getPublicTeachers(String slug);
 
+    /**
+     * Public API: aggregated landing payload — tenant + programs + teachers trong 1 call.
+     * WHY: Giảm 3 RTT FE↔BE xuống 1, đồng thời gom 3 query DB vào cùng 1 transaction
+     * read-only → tận dụng Hibernate first-level cache + giảm connection acquisition cost.
+     */
+    PublicLandingResponse getPublicLanding(String slug);
+
     /** Admin API: lấy thông tin subdomain của Partner hiện tại. */
     TenantAdminInfo getAdminInfo(Integer partnerId);
 

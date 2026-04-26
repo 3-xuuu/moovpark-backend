@@ -4,6 +4,9 @@ import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -22,6 +25,7 @@ import org.springframework.web.client.RestTemplate;
  *   Khai báo @Bean để Spring quản lý lifecycle và dễ mock trong test.
  */
 @Configuration
+@EnableAsync
 @RequiredArgsConstructor
 public class AppConfig {
 
@@ -30,6 +34,29 @@ public class AppConfig {
     @Bean
     public RestTemplate restTemplate() {
         return new RestTemplate();
+    }
+
+    /**
+     * Thread pool danh rieng cho revalidation webhook FE.
+     *
+     * WHY tach pool rieng?
+     *   → Pool default cua Spring (SimpleAsyncTaskExecutor) tao thread moi cho moi task,
+     *     khong reuse → leak resource. Pool nay nho (2-4 thread) vi webhook fire-and-forget,
+     *     latency Vercel ~50-200ms, du cho hang chuc admin update song song.
+     *
+     * WHY queue 50?
+     *   → Burst protection: neu Vercel tam thoi cham, queue giu task thay vi reject.
+     *     50 du cho moi peak admin → tac vu khac khong bi anh huong.
+     */
+    @Bean(name = "revalidateExecutor")
+    public TaskExecutor revalidateExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(50);
+        executor.setThreadNamePrefix("revalidate-");
+        executor.initialize();
+        return executor;
     }
 
     @Bean

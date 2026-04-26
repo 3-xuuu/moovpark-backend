@@ -50,6 +50,17 @@ public class PublicTenantController {
         return ResponseEntity.ok(tenantService.getPublicTeachers(slug));
     }
 
+    /**
+     * Aggregated endpoint — gop tenant + programs + teachers cho landing page.
+     * WHY: FE [slug]/page.tsx chi can 1 RTT thay vi 3 (giam ~300-600ms cross-region).
+     * BE chay 3 query trong cung 1 read-only transaction → tan dung connection + Hibernate cache.
+     */
+    @Operation(summary = "Aggregated landing payload (tenant + programs + teachers) — single RTT")
+    @GetMapping("/api/public/tenants/{slug}/landing")
+    public ResponseEntity<PublicLandingResponse> getPublicLanding(@PathVariable String slug) {
+        return ResponseEntity.ok(tenantService.getPublicLanding(slug));
+    }
+
     // ==========================================
     // ADMIN: Partner xem/quản lý subdomain của mình
     // ==========================================

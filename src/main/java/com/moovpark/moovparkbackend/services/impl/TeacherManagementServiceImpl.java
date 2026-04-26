@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.enums.RequestType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,6 +35,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final FileService fileService;
+    private final RevalidationService revalidationService;
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -73,6 +75,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         uploadCertificates(teacher.getId(), certificateFiles, certificateTitles);
 
         log.info("Teacher created: name={}, partnerId={}", request.fullName(), partnerId);
+        revalidationService.invalidateByPartnerId(partnerId);
     }
 
     /** WHY: Bi-directional sync — Teacher.isActive AND User.isActive must stay in sync. */
@@ -84,6 +87,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
         syncUserActiveStatus(teacher.getUserId(), active);
         log.info("Teacher status toggled: id={}, active={}", teacherId, active);
+        // WHY invalidate khi toggle? getPublicTeachers() filter isActive=true → teacher
+        // tat → bien mat khoi landing; bat → xuat hien lai. Cache phai duoc xoa.
+        revalidationService.invalidateByPartnerId(partnerId);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -169,6 +175,8 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         autoRejectOtherApplications(request.getTeacherId(), requestId);
 
         log.info("Application approved: request={}, teacher={} → partner={}", requestId, teacher.getId(), partnerId);
+        // Approve = teacher gan vao partner → xuat hien tren landing → invalidate cache.
+        revalidationService.invalidateByPartnerId(partnerId);
     }
 
     @Override
