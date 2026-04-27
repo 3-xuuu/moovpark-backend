@@ -36,6 +36,14 @@ public class TenantSetting extends BaseEntity {
     @Column(columnDefinition = "NVARCHAR(255)")
     private String slogan;
 
+    /**
+     * I18n cache cho slogan — JSON {"en":"...","zh":"...",...}. Source = field {@code slogan}.
+     * WHY: xem Partner.introductionI18n — cung pattern.
+     */
+    @Column(name = "slogan_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> sloganI18n;
+
     // ==========================================
     // COLOR PALETTE (3 màu chủ đạo cho toàn theme)
     // ==========================================

@@ -4,9 +4,11 @@ import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.TenantService;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -32,16 +34,27 @@ public class PublicTenantController {
     // PUBLIC: Visitor truy cập subdomain
     // ==========================================
 
-    @Operation(summary = "Resolve subdomain slug -> tenant info (public, no auth)")
+    @Operation(summary = "Resolve subdomain slug -> tenant info (public, no auth). " +
+            "Translatable fields (introduction, slogan) are localized theo Accept-Language hoac ?lang=.")
     @GetMapping("/api/public/tenants/{slug}")
-    public ResponseEntity<PublicTenantResponse> getTenantBySlug(@PathVariable String slug) {
-        return ResponseEntity.ok(tenantService.getTenantBySlug(slug));
+    public ResponseEntity<PublicTenantResponse> getTenantBySlug(
+            @PathVariable String slug,
+            @RequestParam(required = false) String lang,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
+        String resolved = (lang != null && !lang.isBlank())
+                ? lang : LocalizationHelper.resolveLang(acceptLanguage);
+        return ResponseEntity.ok(tenantService.getTenantBySlug(slug, resolved));
     }
 
-    @Operation(summary = "Get programs + courses for tenant landing page (public, no auth)")
+    @Operation(summary = "Get programs + courses for tenant landing page (public, no auth). Localized.")
     @GetMapping("/api/public/tenants/{slug}/courses")
-    public ResponseEntity<List<PublicProgramResponse>> getPublicCourses(@PathVariable String slug) {
-        return ResponseEntity.ok(tenantService.getPublicCourses(slug));
+    public ResponseEntity<List<PublicProgramResponse>> getPublicCourses(
+            @PathVariable String slug,
+            @RequestParam(required = false) String lang,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
+        String resolved = (lang != null && !lang.isBlank())
+                ? lang : LocalizationHelper.resolveLang(acceptLanguage);
+        return ResponseEntity.ok(tenantService.getPublicCourses(slug, resolved));
     }
 
     @Operation(summary = "Get active teachers for tenant landing page (public, no auth)")
@@ -55,10 +68,16 @@ public class PublicTenantController {
      * WHY: FE [slug]/page.tsx chi can 1 RTT thay vi 3 (giam ~300-600ms cross-region).
      * BE chay 3 query trong cung 1 read-only transaction → tan dung connection + Hibernate cache.
      */
-    @Operation(summary = "Aggregated landing payload (tenant + programs + teachers) — single RTT")
+    @Operation(summary = "Aggregated landing payload (tenant + programs + teachers) — single RTT. " +
+            "Translatable fields localized theo Accept-Language hoac ?lang=.")
     @GetMapping("/api/public/tenants/{slug}/landing")
-    public ResponseEntity<PublicLandingResponse> getPublicLanding(@PathVariable String slug) {
-        return ResponseEntity.ok(tenantService.getPublicLanding(slug));
+    public ResponseEntity<PublicLandingResponse> getPublicLanding(
+            @PathVariable String slug,
+            @RequestParam(required = false) String lang,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
+        String resolved = (lang != null && !lang.isBlank())
+                ? lang : LocalizationHelper.resolveLang(acceptLanguage);
+        return ResponseEntity.ok(tenantService.getPublicLanding(slug, resolved));
     }
 
     // ==========================================

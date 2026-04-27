@@ -20,8 +20,18 @@ public class Faq extends BaseEntity {
     @Column(nullable = false, columnDefinition = "NVARCHAR(500)")
     private String question;
 
+    /** I18n cache cho question. */
+    @Column(name = "question_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> questionI18n;
+
     @Column(nullable = false, columnDefinition = "NVARCHAR(MAX)")
     private String answer;
+
+    /** I18n cache cho answer. */
+    @Column(name = "answer_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> answerI18n;
 
     @Column(name = "display_order")
     @Builder.Default

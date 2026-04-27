@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.enums.PassConfigType;
 import com.moovpark.moovparkbackend.services.TenantService;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,8 +57,8 @@ public class TenantServiceImpl implements TenantService {
 
     @Override
     @Transactional(readOnly = true)
-    public PublicTenantResponse getTenantBySlug(String slug) {
-        return buildPublicTenant(resolveTenantRoot(slug));
+    public PublicTenantResponse getTenantBySlug(String slug, String lang) {
+        return buildPublicTenant(resolveTenantRoot(slug), lang);
     }
 
     /**
@@ -66,13 +67,19 @@ public class TenantServiceImpl implements TenantService {
      *   → getPublicLanding goi 3 builder voi cung 1 Partner → tranh re-query findBySlug
      *     3 lan, va dam bao 3 builder thay nhau dung cung Hibernate Session cache.
      */
-    private PublicTenantResponse buildPublicTenant(Partner partner) {
+    private PublicTenantResponse buildPublicTenant(Partner partner, String lang) {
+        // Resolve target lang ngay tu dau de toan bo translatable field cung dung 1 ref.
+        String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
+        String sourceLang = partner.getSourceLang();
         // CENTER → sub-partners = chi nhánh nhượng quyền
         // COMPLEX → sub-partners = zones (Partner type=PARTNER, parent=COMPLEX)
         // Dùng chung query findByParentId → unified directory schema.
+        // Sub-partners: localize introduction theo target lang. Source lang fallback ve
+        // cua chinh sub-partner (uu tien) hoac parent. WHY: chuoi co the operate da quoc
+        // gia → mỗi chi nhanh nhap content bang lang khac nhau.
         List<SubPartnerBrief> subPartners = partnerRepository.findByParentId(partner.getId()).stream()
                 .filter(child -> !isTrialPlan(child) && child.getStatus() != PartnerStatus.SUSPENDED)
-                .map(this::toSubPartnerBrief)
+                .map(child -> toSubPartnerBrief(child, targetLang))
                 .toList();
 
         String complexModel = partner.getType() == PartnerType.COMPLEX && partner.getComplexModel() != null
@@ -93,12 +100,12 @@ public class TenantServiceImpl implements TenantService {
         List<PublicEventBrief> events = eventRepository
                 .findByPartnerIdInAndIsActiveTrueOrderByStartDateDesc(eventPartnerIds)
                 .stream()
-                .map(this::toPublicEventBrief)
+                .map(e -> toPublicEventBrief(e, targetLang, sourceLang))
                 .toList();
 
-        // Lấy danh sách signature programs của tenant root (COMPLEX/CENTER)
+        // Signature programs cua tenant root — localize name/description theo target lang.
         List<SignatureProgramBrief> signaturePrograms = programRepository.findByPartnerId(partner.getId()).stream()
-                .map(this::toSignatureProgramBrief)
+                .map(p -> toSignatureProgramBrief(p, targetLang, sourceLang))
                 .toList();
 
         // Lấy danh sách vé (tickets)
@@ -106,14 +113,22 @@ public class TenantServiceImpl implements TenantService {
                 .map(this::toTicketBrief)
                 .toList();
 
-        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting());
+        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), targetLang, sourceLang);
+
+        // Localize introduction theo target lang. Fallback chain: i18n[lang] → i18n[source] → raw.
+        String localizedIntro = LocalizationHelper.pick(
+                partner.getIntroductionI18n(),
+                partner.getIntroduction(),
+                targetLang,
+                sourceLang
+        );
 
         return new PublicTenantResponse(
                 partner.getId(),
                 partner.getSlug(),
                 partner.getType().name(),
                 partner.getName(),
-                partner.getIntroduction(),
+                localizedIntro,
                 partner.getAvatarUrl(),
                 partner.getCoverUrl(),
                 partner.getEmail(),
@@ -136,7 +151,7 @@ public class TenantServiceImpl implements TenantService {
      *     branding field ở 1 chỗ, cả 2 response cùng nhận. Nếu ts null (partner
      *     chưa từng cấu hình) → trả về theme toàn null, FE fallback default.
      */
-    private BrandingTheme toBrandingTheme(TenantSetting ts) {
+    private BrandingTheme toBrandingTheme(TenantSetting ts, String targetLang, String sourceLang) {
         if (ts == null) {
             return new BrandingTheme(
                     null, null, null, null, null, null, null, null,
@@ -145,8 +160,11 @@ public class TenantServiceImpl implements TenantService {
                     null, null, null, null, null, null, null
             );
         }
+        // Slogan la translatable — pick theo target lang.
+        String localizedSlogan = LocalizationHelper.pick(
+                ts.getSloganI18n(), ts.getSlogan(), targetLang, sourceLang);
         return new BrandingTheme(
-                ts.getSlogan(),
+                localizedSlogan,
                 ts.getPrimaryColor(),
                 ts.getSecondaryColor(),
                 ts.getAccentColor(),
@@ -181,10 +199,15 @@ public class TenantServiceImpl implements TenantService {
     }
 
     private PublicEventBrief toPublicEventBrief(Event e) {
+        return toPublicEventBrief(e, LocalizationHelper.DEFAULT_LANG, null);
+    }
+
+    /** Localized variant — pick title/description theo target lang. */
+    private PublicEventBrief toPublicEventBrief(Event e, String targetLang, String sourceLang) {
         return new PublicEventBrief(
                 e.getId(),
-                e.getTitle(),
-                e.getDescription(),
+                LocalizationHelper.pick(e.getTitleI18n(), e.getTitle(), targetLang, sourceLang),
+                LocalizationHelper.pick(e.getDescriptionI18n(), e.getDescription(), targetLang, sourceLang),
                 e.getCoverImage(),
                 e.getTag(),
                 e.getStartDate() != null ? e.getStartDate().toString() : null,
@@ -221,7 +244,9 @@ public class TenantServiceImpl implements TenantService {
                 ? "https://" + partner.getSlug() + "." + baseDomain
                 : null;
 
-        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting());
+        // Admin xem source nguyen ban (khong dich) — sourceLang == targetLang ⇒ pick tra source.
+        String adminLang = partner.getSourceLang() != null ? partner.getSourceLang() : LocalizationHelper.DEFAULT_LANG;
+        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), adminLang, adminLang);
 
         return new TenantAdminInfo(
                 partner.getId(),
@@ -237,7 +262,8 @@ public class TenantServiceImpl implements TenantService {
                 isTenantRoot && partner.getSlug() != null && !isTrial
                         && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),
                 isTrial,
-                complexModel
+                complexModel,
+                partner.getSourceLang()
         );
     }
 
@@ -289,11 +315,22 @@ public class TenantServiceImpl implements TenantService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<PublicProgramResponse> getPublicCourses(String slug) {
-        return buildPublicCourses(resolveTenantRoot(slug));
+    public List<PublicProgramResponse> getPublicCourses(String slug, String lang) {
+        return buildPublicCourses(resolveTenantRoot(slug), lang);
     }
 
     private List<PublicProgramResponse> buildPublicCourses(Partner partner) {
+        return buildPublicCourses(partner, LocalizationHelper.DEFAULT_LANG);
+    }
+
+    /**
+     * Localized variant — apply LocalizationHelper.pick cho program.name/description
+     * va course.title theo target lang.
+     */
+    private List<PublicProgramResponse> buildPublicCourses(Partner partner, String lang) {
+        String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
+        String sourceLang = partner.getSourceLang();
+
         List<Integer> partnerIds = new ArrayList<>();
         partnerIds.add(partner.getId());
 
@@ -318,7 +355,7 @@ public class TenantServiceImpl implements TenantService {
                                 CourseData cd = courseDataMap.get(course.getId());
                                 return new PublicCourseResponse(
                                         course.getId(),
-                                        course.getTitle(),
+                                        LocalizationHelper.pick(course.getTitleI18n(), course.getTitle(), targetLang, sourceLang),
                                         course.getLevel(),
                                         course.getTotalLessons(),
                                         cd != null ? cd.getImageUrl() : null,
@@ -330,8 +367,8 @@ public class TenantServiceImpl implements TenantService {
                             .toList();
                     return new PublicProgramResponse(
                             program.getId(),
-                            program.getName(),
-                            program.getDescription(),
+                            LocalizationHelper.pick(program.getNameI18n(), program.getName(), targetLang, sourceLang),
+                            LocalizationHelper.pick(program.getDescriptionI18n(), program.getDescription(), targetLang, sourceLang),
                             program.getImageUrl(),
                             courses
                     );
@@ -354,11 +391,11 @@ public class TenantServiceImpl implements TenantService {
      */
     @Override
     @Transactional(readOnly = true)
-    public PublicLandingResponse getPublicLanding(String slug) {
+    public PublicLandingResponse getPublicLanding(String slug, String lang) {
         Partner partner = resolveTenantRoot(slug);
         return new PublicLandingResponse(
-                buildPublicTenant(partner),
-                buildPublicCourses(partner),
+                buildPublicTenant(partner, lang),
+                buildPublicCourses(partner, lang),
                 buildPublicTeachers(partner)
         );
     }
@@ -427,34 +464,56 @@ public class TenantServiceImpl implements TenantService {
         throw new IllegalStateException("Cannot generate unique slug for: " + baseSlug);
     }
 
+    /** Backward-compat overload — fallback default lang khi caller chua co context lang. */
     private SubPartnerBrief toSubPartnerBrief(Partner p) {
+        return toSubPartnerBrief(p, LocalizationHelper.DEFAULT_LANG);
+    }
+
+    /**
+     * Localized variant — pick introduction + program name/desc theo target lang.
+     *
+     * WHY mỗi sub-partner co sourceLang rieng?
+     *   → CENTER chuoi co the franchise da quoc gia. Branch o Sing nhap tieng Anh,
+     *     branch o VN nhap tieng Viet → sourceLang phai resolve theo Partner cua
+     *     chinh sub-partner, khong phai parent.
+     */
+    private SubPartnerBrief toSubPartnerBrief(Partner p, String targetLang) {
+        String childSourceLang = p.getSourceLang();
         int courses = courseRepository.findByPartnerId(p.getId()).size();
         int teachers = (int) teacherRepository.findByPartnerId(p.getId()).stream()
                 .filter(Teacher::isActive).count();
 
-        // Lấy programs trực thuộc Zone/Partner này
         List<SignatureProgramBrief> programs = programRepository.findByPartnerId(p.getId()).stream()
-                .map(this::toSignatureProgramBrief)
+                .map(prog -> toSignatureProgramBrief(prog, targetLang, childSourceLang))
                 .toList();
 
         return new SubPartnerBrief(
                 p.getId(), p.getSlug(), p.getName(),
-                p.getIntroduction(), p.getAvatarUrl(), p.getCoverUrl(),
+                LocalizationHelper.pick(p.getIntroductionI18n(), p.getIntroduction(), targetLang, childSourceLang),
+                p.getAvatarUrl(), p.getCoverUrl(),
                 p.getAddress(), p.getPhone(),
                 courses, teachers,
                 programs
         );
     }
 
+    /** Backward-compat overload — fallback default lang. */
     private SignatureProgramBrief toSignatureProgramBrief(AcademicProgram p) {
+        return toSignatureProgramBrief(p, LocalizationHelper.DEFAULT_LANG, null);
+    }
+
+    private SignatureProgramBrief toSignatureProgramBrief(AcademicProgram p, String targetLang, String sourceLang) {
         // NOTE: Hiện tại AcademicProgram entity chưa có full branding fields (icon, themeColor...).
         // Map tạm từ các dât có sẵn để FE không bị crash.
+        String localizedName = LocalizationHelper.pick(p.getNameI18n(), p.getName(), targetLang, sourceLang);
+        String localizedDesc = LocalizationHelper.pick(p.getDescriptionI18n(), p.getDescription(), targetLang, sourceLang);
+        String shortDesc = localizedDesc != null && localizedDesc.length() > 100
+                ? localizedDesc.substring(0, 97) + "..."
+                : localizedDesc;
         return new SignatureProgramBrief(
                 p.getId(),
-                p.getName(),
-                p.getDescription() != null && p.getDescription().length() > 100 
-                    ? p.getDescription().substring(0, 97) + "..." 
-                    : p.getDescription(),
+                localizedName,
+                shortDesc,
                 "Sparkles", // Default icon
                 p.getImageUrl(),
                 "blue",     // Default theme

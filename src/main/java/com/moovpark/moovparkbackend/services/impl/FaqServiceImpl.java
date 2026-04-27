@@ -2,8 +2,12 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.models.Faq;
 import com.moovpark.moovparkbackend.repositories.FaqRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.FaqService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,10 +18,32 @@ import java.util.List;
 public class FaqServiceImpl implements FaqService {
 
     private final FaqRepository faqRepository;
+    private final PartnerRepository partnerRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
-    public List<Faq> getPublicFaqs(Integer partnerId) {
-        return faqRepository.findByPartnerIdAndIsActiveOrderByDisplayOrderAsc(partnerId, true);
+    public List<Faq> getPublicFaqs(Integer partnerId, String lang) {
+        String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
+        String sourceLang = resolveSourceLang(partnerId);
+
+        // WHY clone vao Faq moi thay vi mutate?
+        //   → entity Hibernate-managed; mutate trong @Transactional se trigger UPDATE
+        //     dirty checking → ghi de DB voi gia tri da localize. Clone tach detached.
+        return faqRepository.findByPartnerIdAndIsActiveOrderByDisplayOrderAsc(partnerId, true).stream()
+                .map(f -> {
+                    // WHY new Faq() + setter thay vi SuperBuilder?
+                    //   → SuperBuilder generic <? extends Faq> ket hop voi stream toList()
+                    //     gay loi capture type. No-arg + setter ngan gon, type-safe.
+                    Faq dto = new Faq();
+                    dto.setId(f.getId());
+                    dto.setPartnerId(f.getPartnerId());
+                    dto.setQuestion(LocalizationHelper.pick(f.getQuestionI18n(), f.getQuestion(), targetLang, sourceLang));
+                    dto.setAnswer(LocalizationHelper.pick(f.getAnswerI18n(), f.getAnswer(), targetLang, sourceLang));
+                    dto.setDisplayOrder(f.getDisplayOrder());
+                    dto.setIsActive(f.getIsActive());
+                    return dto;
+                })
+                .toList();
     }
 
     @Override
@@ -28,7 +54,12 @@ public class FaqServiceImpl implements FaqService {
     @Override
     @Transactional
     public Faq createFaq(Faq faq) {
-        return faqRepository.save(faq);
+        Faq saved = faqRepository.save(faq);
+        // Tao moi → fanout dich question + answer.
+        String srcLang = resolveSourceLang(saved.getPartnerId());
+        publishTranslate(saved.getId(), "question", saved.getQuestion(), srcLang);
+        publishTranslate(saved.getId(), "answer", saved.getAnswer(), srcLang);
+        return saved;
     }
 
     @Override
@@ -36,18 +67,40 @@ public class FaqServiceImpl implements FaqService {
     public Faq updateFaq(Integer id, Faq faq) {
         Faq existing = faqRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("FAQ not found"));
-        
+
+        // Track changed → publish chi khi value thuc su doi.
+        boolean questionChanged = faq.getQuestion() != null
+                && !faq.getQuestion().equals(existing.getQuestion())
+                && !faq.getQuestion().isBlank();
+        boolean answerChanged = faq.getAnswer() != null
+                && !faq.getAnswer().equals(existing.getAnswer())
+                && !faq.getAnswer().isBlank();
+
         if (faq.getQuestion() != null) existing.setQuestion(faq.getQuestion());
         if (faq.getAnswer() != null) existing.setAnswer(faq.getAnswer());
         if (faq.getDisplayOrder() != null) existing.setDisplayOrder(faq.getDisplayOrder());
         if (faq.getIsActive() != null) existing.setIsActive(faq.getIsActive());
-        
-        return faqRepository.save(existing);
+
+        Faq saved = faqRepository.save(existing);
+        String srcLang = resolveSourceLang(saved.getPartnerId());
+        if (questionChanged) publishTranslate(saved.getId(), "question", saved.getQuestion(), srcLang);
+        if (answerChanged) publishTranslate(saved.getId(), "answer", saved.getAnswer(), srcLang);
+        return saved;
     }
 
     @Override
     @Transactional
     public void deleteFaq(Integer id) {
         faqRepository.deleteById(id);
+    }
+
+    private String resolveSourceLang(Integer partnerId) {
+        return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
+    }
+
+    private void publishTranslate(Integer faqId, String field, String text, String sourceLang) {
+        if (text == null || text.isBlank()) return;
+        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                "faq", faqId, field, text, sourceLang));
     }
 }

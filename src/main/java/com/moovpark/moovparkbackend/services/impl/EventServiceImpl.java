@@ -4,9 +4,12 @@ import com.moovpark.moovparkbackend.dto.request.EventRequests.*;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.EventService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +21,22 @@ public class EventServiceImpl implements EventService {
 
     private final EventRepository eventRepository;
     private final RevalidationService revalidationService;
+    private final PartnerRepository partnerRepository;
+    private final ApplicationEventPublisher eventPublisher;
+
+    /**
+     * Resolve sourceLang tu Partner cha → tuong duong cach Tenant resolve.
+     * WHY: Event khong co sourceLang rieng — quan ly tap trung o Partner.
+     */
+    private String resolveSourceLang(Integer partnerId) {
+        return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
+    }
+
+    private void publishTranslate(Integer eventId, String field, String text, String sourceLang) {
+        if (text == null || text.isBlank()) return;
+        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                "event", eventId, field, text, sourceLang));
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -43,6 +62,10 @@ public class EventServiceImpl implements EventService {
                 .build();
         Event saved = eventRepository.save(event);
         revalidationService.invalidateByPartnerId(partnerId);
+        // Tao moi → fanout dich title + description neu co.
+        String srcLang = resolveSourceLang(partnerId);
+        publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang);
+        publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang);
         return saved;
     }
 
@@ -50,9 +73,19 @@ public class EventServiceImpl implements EventService {
     @Transactional
     public Event updateEvent(Integer eventId, UpdateEventRequest request) {
         Event event = findEvent(eventId);
-        
-        if (request.title() != null) event.setTitle(request.title());
-        if (request.description() != null) event.setDescription(request.description());
+
+        // Track field translatable thay doi → publish sau commit (tranh dich khi user chi sua date).
+        boolean titleChanged = false;
+        boolean descChanged = false;
+
+        if (request.title() != null) {
+            titleChanged = !request.title().equals(event.getTitle()) && !request.title().isBlank();
+            event.setTitle(request.title());
+        }
+        if (request.description() != null) {
+            descChanged = !request.description().equals(event.getDescription()) && !request.description().isBlank();
+            event.setDescription(request.description());
+        }
         if (request.coverImage() != null) event.setCoverImage(request.coverImage());
         if (request.tag() != null) event.setTag(request.tag());
         if (request.startDate() != null) event.setStartDate(request.startDate());
@@ -64,6 +97,11 @@ public class EventServiceImpl implements EventService {
 
         Event saved = eventRepository.save(event);
         revalidationService.invalidateByPartnerId(saved.getPartnerId());
+
+        String srcLang = resolveSourceLang(saved.getPartnerId());
+        if (titleChanged) publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang);
+        if (descChanged) publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang);
+
         return saved;
     }
 

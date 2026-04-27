@@ -2,9 +2,11 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.models.Faq;
 import com.moovpark.moovparkbackend.services.FaqService;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,10 +20,15 @@ public class FaqController {
 
     // --- PUBLIC ENDPOINTS ---
 
-    @Operation(summary = "[PUBLIC] Lấy danh sách FAQ của Partner")
+    @Operation(summary = "[PUBLIC] Lấy danh sách FAQ của Partner (localized)")
     @GetMapping("/public/faqs/{partnerId}")
-    public ResponseEntity<?> getPublicFaqs(@PathVariable Integer partnerId) {
-        return ResponseEntity.ok(faqService.getPublicFaqs(partnerId));
+    public ResponseEntity<?> getPublicFaqs(
+            @PathVariable Integer partnerId,
+            @RequestParam(required = false) String lang,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
+        String resolved = (lang != null && !lang.isBlank())
+                ? lang : LocalizationHelper.resolveLang(acceptLanguage);
+        return ResponseEntity.ok(faqService.getPublicFaqs(partnerId, resolved));
     }
 
     // --- ADMIN ENDPOINTS ---

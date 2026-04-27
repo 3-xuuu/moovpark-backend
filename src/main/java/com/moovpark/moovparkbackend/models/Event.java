@@ -25,8 +25,18 @@ public class Event extends BaseEntity {
     @Column(nullable = false)
     private String title;
 
+    /** I18n cache cho title — JSON {"en":"...","zh":"...",...}. Source = field {@code title}. */
+    @Column(name = "title_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> titleI18n;
+
     @Nationalized
     private String description;
+
+    /** I18n cache cho description. */
+    @Column(name = "description_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> descriptionI18n;
 
     @Column(name = "cover_image")
     private String coverImage;

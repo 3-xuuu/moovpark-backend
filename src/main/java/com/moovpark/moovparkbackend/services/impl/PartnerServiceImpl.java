@@ -16,8 +16,10 @@ import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +48,7 @@ public class PartnerServiceImpl implements PartnerService {
     private final TenantSettingRepository tenantSettingRepository;
     private final StaffRepository staffRepository;
     private final RevalidationService revalidationService;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ──────────────────── Registration ────────────────────
 
@@ -192,13 +195,28 @@ public class PartnerServiceImpl implements PartnerService {
                                        MultipartFile avatar, MultipartFile cover, MultipartFile image) {
         Partner partner = getPartnerOrThrow(partnerId);
 
+        // Track translatable field thay doi → publish event SAU khi commit (tranh
+        // listener doc i18n chua duoc save). Field se duoc capture truoc khi setter ghi de.
+        boolean introChanged = false;
+        boolean sloganChanged = false;
+
         // JSON fields
         if (req != null) {
             if (req.name() != null) partner.setName(req.name());
             if (req.address() != null) partner.setAddress(req.address());
             if (req.phone() != null) partner.setPhone(req.phone());
-            if (req.introduction() != null) partner.setIntroduction(req.introduction());
+            if (req.introduction() != null) {
+                // Nullable null → khong sua. Empty → user xoa intro → khong can dich.
+                String prev = partner.getIntroduction();
+                introChanged = !req.introduction().equals(prev) && !req.introduction().isBlank();
+                partner.setIntroduction(req.introduction());
+            }
             if (req.country() != null) partner.setCountry(req.country());
+            // Source lang — admin chon trong dropdown. Quyet dinh huong dich Azure
+            // (from=sourceLang) cho tat ca translatable field cua tenant nay.
+            if (req.sourceLang() != null && !req.sourceLang().isBlank()) {
+                partner.setSourceLang(req.sourceLang());
+            }
             if (req.complexModel() != null && !req.complexModel().isBlank()) {
                 partner.setComplexModel(
                         com.moovpark.moovparkbackend.models.enums.ComplexModel.valueOf(req.complexModel())
@@ -220,7 +238,11 @@ public class PartnerServiceImpl implements PartnerService {
             setting.setPartnerId(partnerId);
 
             // Brand identity
-            if (req.slogan() != null) setting.setSlogan(req.slogan());
+            if (req.slogan() != null) {
+                String prev = setting.getSlogan();
+                sloganChanged = !req.slogan().equals(prev) && !req.slogan().isBlank();
+                setting.setSlogan(req.slogan());
+            }
 
             // Color palette
             if (req.primaryColor() != null) setting.setPrimaryColor(req.primaryColor());
@@ -296,6 +318,28 @@ public class PartnerServiceImpl implements PartnerService {
         //     Neu transaction rollback (vd: file upload fail) → event khong fire → cache giu nguyen.
         if (saved.getSlug() != null && !saved.getSlug().isBlank()) {
             revalidationService.invalidate(saved.getSlug());
+        }
+
+        // ==========================================
+        // Translation auto-fanout
+        // ==========================================
+        // WHY publish sau khi save?
+        //   → @TransactionalEventListener(AFTER_COMMIT) trong TranslationListener
+        //     dam bao Azure dich xong → update i18n column → khong race voi save.
+        // WHY chi publish khi field thay doi?
+        //   → Tiet kiem Azure quota. Save 1 lan ma sua mau (theme) khong dung intro
+        //     → khong dich lai intro.
+        if (introChanged) {
+            eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                    "partner", saved.getId(), "introduction",
+                    saved.getIntroduction(), saved.getSourceLang()));
+        }
+        if (sloganChanged) {
+            // setting da save phia tren → re-fetch theo partnerId de lay id moi (truong hop new entity)
+            tenantSettingRepository.findByPartnerId(partnerId).ifPresent(ts ->
+                eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                        "tenant_setting", ts.getId(), "slogan",
+                        ts.getSlogan(), saved.getSourceLang())));
         }
 
         return toDetail(saved);

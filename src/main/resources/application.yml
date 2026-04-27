@@ -76,8 +76,8 @@ app:
     cancel-url: "http://localhost:3000/admin/subscription?status=cancelled"
   azure-translator:
     key: ${APP_AZURE_TRANSLATOR_KEY}
-    endpoint: https://api.cognitive.microsofttranslator.com
-    region: northeurope
+    endpoint: https://api.cognitive.microsofttranslator.com/
+    region: southeastasia
 
   zoom:
     client-id: kIQpHnhiRDKlYoZOQWu_qA

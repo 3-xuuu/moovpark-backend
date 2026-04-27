@@ -9,10 +9,13 @@ import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
 import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.LessonRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AcademicService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -30,6 +33,18 @@ public class AcademicServiceImpl implements AcademicService {
     private final LessonRepository lessonRepository;
     private final AttachmentRepository attachmentRepository;
     private final FileService fileService;
+    private final PartnerRepository partnerRepository;
+    private final ApplicationEventPublisher eventPublisher;
+
+    private String resolveSourceLang(Integer partnerId) {
+        return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
+    }
+
+    private void publishTranslate(String entityType, Integer id, String field, String text, String sourceLang) {
+        if (text == null || text.isBlank()) return;
+        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                entityType, id, field, text, sourceLang));
+    }
 
     // ==================== PROGRAMS ====================
 
@@ -66,17 +81,31 @@ public class AcademicServiceImpl implements AcademicService {
         } else if (request.imageUrl() != null) {
             program.setImageUrl(request.imageUrl());
         }
-        
-        return toProgramSummary(programRepository.save(program));
+
+        AcademicProgram saved = programRepository.save(program);
+        // Tao moi → fanout dich name + description neu co.
+        String srcLang = resolveSourceLang(partnerId);
+        publishTranslate("academic_program", saved.getId(), "name", saved.getName(), srcLang);
+        publishTranslate("academic_program", saved.getId(), "description", saved.getDescription(), srcLang);
+        return toProgramSummary(saved);
     }
 
     @Override
     @Transactional
     public ProgramSummary updateProgram(Integer id, UpdateProgramRequest request, MultipartFile image, Integer partnerId) {
         AcademicProgram program = findProgramOrThrow(id, partnerId);
+
+        // Track changed → publish chi khi value thuc su doi.
+        boolean nameChanged = request.name() != null
+                && !request.name().equals(program.getName())
+                && !request.name().isBlank();
+        boolean descChanged = request.description() != null
+                && !request.description().equals(program.getDescription())
+                && !request.description().isBlank();
+
         program.setName(request.name());
         program.setDescription(request.description());
-        
+
         if (image != null && !image.isEmpty()) {
             if (program.getImageUrl() != null) {
                 fileService.deleteFile(program.getImageUrl());
@@ -85,8 +114,12 @@ public class AcademicServiceImpl implements AcademicService {
         } else if (request.imageUrl() != null) {
             program.setImageUrl(request.imageUrl());
         }
-        
-        return toProgramSummary(programRepository.save(program));
+
+        AcademicProgram saved = programRepository.save(program);
+        String srcLang = resolveSourceLang(partnerId);
+        if (nameChanged) publishTranslate("academic_program", saved.getId(), "name", saved.getName(), srcLang);
+        if (descChanged) publishTranslate("academic_program", saved.getId(), "description", saved.getDescription(), srcLang);
+        return toProgramSummary(saved);
     }
 
     @Override
@@ -137,13 +170,19 @@ public class AcademicServiceImpl implements AcademicService {
             course.setFileUrl(fileService.saveFile(file, "course/documents"));
         }
 
-        return toCourseSummary(courseRepository.save(course));
+        Course saved = courseRepository.save(course);
+        publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId));
+        return toCourseSummary(saved);
     }
 
     @Override
     @Transactional
     public CourseSummary updateCourse(Integer id, UpdateCourseRequest request, MultipartFile file, Integer partnerId) {
         Course course = findCourseOrThrow(id, partnerId);
+
+        boolean titleChanged = request.title() != null
+                && !request.title().equals(course.getTitle())
+                && !request.title().isBlank();
 
         course.setTitle(request.title());
         course.setLevel(request.level());
@@ -155,7 +194,9 @@ public class AcademicServiceImpl implements AcademicService {
             course.setFileUrl(fileService.saveFile(file, "course/documents"));
         }
 
-        return toCourseSummary(courseRepository.save(course));
+        Course saved = courseRepository.save(course);
+        if (titleChanged) publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId));
+        return toCourseSummary(saved);
     }
 
     @Override

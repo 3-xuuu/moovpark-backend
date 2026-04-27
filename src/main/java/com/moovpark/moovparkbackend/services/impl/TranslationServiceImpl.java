@@ -1,9 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.services.*;
-import com.moovpark.moovparkbackend.services.TranslationService;
-
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.moovpark.moovparkbackend.services.TranslationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -102,6 +100,91 @@ public class TranslationServiceImpl implements TranslationService {
             for (String t : texts) resultMap.put(t, t);
         }
         return resultMap;
+    }
+
+    /**
+     * Dich 1 doan text sang nhieu lang trong 1 API call.
+     *
+     * WHY 1 API call cho N lang?
+     *   → Azure Translator chap nhan multi `to` query param: ?to=en&to=zh&to=th...
+     *     Response.translations la array tuong ung tung lang theo thu tu request.
+     *     Tiet kiem N-1 round-trip latency (5 lang × ~300ms = 1.5s → 300ms).
+     *
+     * WHY skip text rong/null?
+     *   → Tranh ton API quota cho payload rong; Azure se reject/return empty.
+     *
+     * WHY graceful degradation (return empty thay vi throw)?
+     *   → Caller la @Async listener — exception khong giup gi nguoi dung. Log,
+     *     tra empty → tenant van hien noi dung source. Sau co the retry job rieng.
+     */
+    /**
+     * Map FE lang code → Azure-compatible code.
+     *
+     * WHY: Azure Translator dung BCP-47 language tags. Tieng Trung khong co code "zh"
+     *      thuan — phai chon "zh-Hans" (Simplified, mainland CN) hoac "zh-Hant"
+     *      (Traditional, HK/TW). Moovpark default Simplified vi target market chinh.
+     *      Cac lang khac (vi/en/th/id/ms) Azure code trung khop FE → identity.
+     */
+    private static String toAzureLang(String code) {
+        if (code == null) return null;
+        return "zh".equalsIgnoreCase(code) ? "zh-Hans" : code;
+    }
+
+    /**
+     * Normalize Azure response lang → FE internal code.
+     * "zh-Hans" / "zh-Hant" → "zh" (Moovpark FE chi co 1 cot Chinese).
+     */
+    private static String fromAzureLang(String azureCode) {
+        if (azureCode == null) return null;
+        if (azureCode.startsWith("zh")) return "zh";
+        return azureCode;
+    }
+
+    @Override
+    public Map<String, String> translateToMany(String text, String fromLang, List<String> toLangs) {
+        if (text == null || text.isBlank() || toLangs == null || toLangs.isEmpty()) {
+            return Map.of();
+        }
+
+        // Build URL voi multi `to` params: /translate?api-version=3.0&from=vi&to=en&to=zh-Hans...
+        StringBuilder urlBuilder = new StringBuilder(endpoint)
+                .append("/translate?api-version=3.0");
+        if (fromLang != null && !fromLang.isBlank()) {
+            urlBuilder.append("&from=").append(toAzureLang(fromLang));
+        }
+        for (String to : toLangs) {
+            urlBuilder.append("&to=").append(toAzureLang(to));
+        }
+        String url = urlBuilder.toString();
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Ocp-Apim-Subscription-Key", translatorKey);
+        headers.set("Ocp-Apim-Subscription-Region", region);
+
+        HttpEntity<List<Map<String, String>>> request =
+                new HttpEntity<>(List.of(Map.of("Text", text)), headers);
+
+        Map<String, String> result = new HashMap<>();
+        try {
+            ResponseEntity<TranslationResponse[]> resp = restTemplate.postForEntity(
+                    url, request, TranslationResponse[].class);
+            TranslationResponse[] body = resp.getBody();
+            if (body != null && body.length > 0 && body[0].translations != null) {
+                // Azure tra ve translations theo dung thu tu toLangs gui di.
+                // Normalize key ve FE internal code (vd "zh-Hans" → "zh") truoc khi store
+                // → pick() lookup theo FE code se hit chinh xac.
+                for (Translation t : body[0].translations) {
+                    if (t.to != null && t.text != null) {
+                        result.put(fromAzureLang(t.to), t.text);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.error("Azure Translator translateToMany failed (from={}, to={})",
+                    fromLang, toLangs, e);
+        }
+        return result;
     }
 
     // Response models map Azure JSON response

@@ -137,6 +137,22 @@ public class PartnerRequests {
              * Giá trị: "STANDARD" | "FLAGSHIP" | "RESORT".
              * Null → giữ nguyên (không ghi đè).
              */
-            String complexModel
+            String complexModel,
+
+            /**
+             * Lang code cua noi dung nguon ma admin nhap ("vi" | "en" | "zh" | "th" | "id" | "ms").
+             *
+             * WHY can field nay?
+             *   → Translation pipeline can biet from-lang de Azure dich dung huong.
+             *     Tenant Singapore nhap tieng Anh va tenant VN nhap tieng Viet phai duoc
+             *     phan biet → fanout dich sang 5 lang con lai khong tinh source.
+             *   → Default null → BE/listener fallback "vi" (Moovpark home market).
+             *
+             * WHY khai bao 1 lan o tenant level thay vi tung field?
+             *   → Tenant marketing copy thuong viet bang 1 ngon ngu nhat quan
+             *     (introduction + slogan + program desc + faq cung 1 lang). Khai bao
+             *     1 cho de admin khong phai chon lai mỗi field.
+             */
+            String sourceLang
     ) {}
 }

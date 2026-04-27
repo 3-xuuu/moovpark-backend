@@ -177,7 +177,9 @@ public class TenantResponses {
             int subPartnerCount,
             boolean tenantActive,   // slug != null && status = ACTIVATE
             boolean isTrial,
-            String complexModel
+            String complexModel,
+            /** Lang code cua noi dung nguon — admin form pre-fill dropdown. Null → "vi". */
+            String sourceLang
     ) {}
 
     // ==========================================

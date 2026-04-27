@@ -1,0 +1,73 @@
+package com.moovpark.moovparkbackend.utils;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Helper static — pick noi dung dich theo target lang voi fallback chain.
+ *
+ * WHY tach utility class?
+ *   → Logic pick lang dung o nhieu noi (TenantService, EventService, ...).
+ *     Tap trung 1 cho de doi rule fallback (vd: them 1 lang moi) khong sweep
+ *     toan repo.
+ *
+ * WHY khong dung Optional?
+ *   → Kha nang null + empty + map khong co key xay ra cung luc. If-chain
+ *     thang giup grep dieu kien fallback ro hon.
+ */
+public final class LocalizationHelper {
+
+    private LocalizationHelper() {}
+
+    /** Lang code chuan FE truyen vao qua Accept-Language hoac ?lang=. */
+    public static final List<String> SUPPORTED_LANGS = List.of("vi", "en", "zh", "th", "id", "ms");
+
+    /** Default khi caller khong khai bao → Moovpark default = vi. */
+    public static final String DEFAULT_LANG = "vi";
+
+    /**
+     * Pick translated text theo fallback chain:
+     *   1. i18n.get(targetLang)         → translated text
+     *   2. i18n.get(sourceLang)         → khi targetLang chua dich xong (Azure async)
+     *   3. sourceText (raw field)       → cuoi cung
+     *
+     * @param i18n         map cache dich (co the null/empty)
+     * @param sourceText   noi dung goc (raw field tren entity)
+     * @param targetLang   lang client mong muon
+     * @param sourceLang   lang code cua sourceText (default "vi" neu null)
+     */
+    public static String pick(Map<String, String> i18n, String sourceText,
+                              String targetLang, String sourceLang) {
+        String tl = (targetLang == null || targetLang.isBlank()) ? DEFAULT_LANG : targetLang.toLowerCase();
+        String sl = (sourceLang == null || sourceLang.isBlank()) ? DEFAULT_LANG : sourceLang.toLowerCase();
+
+        if (i18n != null && !i18n.isEmpty()) {
+            String hit = i18n.get(tl);
+            if (hit != null && !hit.isBlank()) return hit;
+
+            // sourceLang fallback chi co y nghia khi target != source
+            if (!tl.equals(sl)) {
+                String src = i18n.get(sl);
+                if (src != null && !src.isBlank()) return src;
+            }
+        }
+        return sourceText;
+    }
+
+    /**
+     * Resolve lang code tu Accept-Language header → 1 trong SUPPORTED_LANGS hoac DEFAULT.
+     *
+     * WHY khong dung Locale.LanguageRange?
+     *   → Quality value (q=0.9) khong can voi Moovpark — FE chu dong gan cookie
+     *     NEXT_LOCALE → header dang "vi" / "en" thuan. Parser don gian, tranh
+     *     Locale fallback toi en_US khong mong muon.
+     */
+    public static String resolveLang(String acceptLanguageHeader) {
+        if (acceptLanguageHeader == null || acceptLanguageHeader.isBlank()) return DEFAULT_LANG;
+        // Lay segment dau (vd: "vi-VN,vi;q=0.9,en-US;q=0.8" → "vi-VN")
+        String first = acceptLanguageHeader.split(",")[0].trim().toLowerCase();
+        // Cat region neu co (vi-VN → vi)
+        String base = first.split("-")[0];
+        return SUPPORTED_LANGS.contains(base) ? base : DEFAULT_LANG;
+    }
+}

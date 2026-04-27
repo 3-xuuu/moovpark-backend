@@ -74,6 +74,32 @@ public class Partner extends BaseEntity {
     @Column(columnDefinition = "NVARCHAR(MAX)")
     private String introduction;
 
+    /**
+     * I18n cache cho introduction — JSON {"en":"...","zh":"...","th":"...","id":"...","ms":"..."}.
+     *
+     * WHY tach field rieng thay vi gop vao introduction?
+     *   → introduction la SOURCE (admin nhap 1 lang). i18n la cache dich tu Azure,
+     *     refresh moi khi source thay doi. Tach giup:
+     *     1. Truy van legacy code (introduction == null check) khong bi pha.
+     *     2. Source vs translated phan biet ro: source canonical (admin sua duoc),
+     *        translated derived (auto, user khong sua truc tiep — Hướng B).
+     */
+    @Column(name = "introduction_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> introductionI18n;
+
+    /**
+     * Lang code cua noi dung nguon ("vi" | "en" | "zh" | "th" | "id" | "ms").
+     * Default null → service layer dung "vi" (Moovpark home market).
+     *
+     * WHY luu source lang?
+     *   → Azure can biet from-lang de dich chinh xac. Tenant Sing nhap "en" se
+     *     khac tenant VN nhap "vi". Khong store thi phai detect moi lan → ton
+     *     them Azure detect call.
+     */
+    @Column(name = "source_lang", length = 8)
+    private String sourceLang;
+
     @Enumerated(EnumType.STRING)
     private PartnerStatus status;
 

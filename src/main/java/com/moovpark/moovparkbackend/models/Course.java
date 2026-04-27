@@ -27,6 +27,12 @@ public class Course extends BaseEntity {
 
     @Nationalized
     private String title;
+
+    /** I18n cache cho title. */
+    @Column(name = "title_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> titleI18n;
+
     @Nationalized
     private String level;
 
