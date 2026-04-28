@@ -43,6 +43,9 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
 
     boolean existsByKeyCode(String keyCode);
 
+    /** WHY: Resend email cần lấy chính xác các key đã generate cho 1 GuestOrder. */
+    List<MoovPassKey> findAllByGuestOrderIdOrderByIdAsc(Integer guestOrderId);
+
     /**
      * WHY: Center-aware query — center sees all keys under its children too.
      * Used when Partner.type == CENTER.

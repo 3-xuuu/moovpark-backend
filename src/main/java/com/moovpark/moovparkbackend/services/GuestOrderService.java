@@ -31,4 +31,19 @@ public interface GuestOrderService {
      * Admin: Cập nhật status (cancel, etc.)
      */
     void updateOrderStatus(int orderId, int partnerId, UpdateGuestOrderStatusRequest request);
+
+    /**
+     * Admin: Gửi lại email Moov Pass cho đơn đã CONFIRMED.
+     * <p>WHY: Email gửi qua SMTP @Async — có thể fail âm thầm (rate limit, spam folder).
+     * Endpoint này load lại key cũ + render lại email, KHÔNG tạo key mới
+     * (tránh lãng phí key + giữ nguyên QR code khách đã có).</p>
+     */
+    void resendPassEmail(int orderId, int partnerId);
+
+    /**
+     * Public: Khách click link trong email → load pass + QR để hiển thị.
+     * <p>Chỉ trả khi order đã CONFIRMED — các trạng thái khác → ResourceNotFoundException
+     * (không leak rằng order tồn tại nhưng chưa confirm).</p>
+     */
+    GuestOrderPassView getPassesByOrderCode(String orderCode);
 }

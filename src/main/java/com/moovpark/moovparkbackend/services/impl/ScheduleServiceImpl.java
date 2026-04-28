@@ -43,7 +43,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     @Transactional
-    public ClassSchedule createSchedule(Integer teacherId, Integer classId,
+    public ClassSchedule createSchedule(Integer teacherId, Integer classId, Integer courseId,
                                         Integer partnerId, LocalDate date,
                                         LocalTime startTime, LocalTime endTime) {
 
@@ -54,6 +54,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         ClassSchedule schedule = ClassSchedule.builder()
                 .teacherId(teacherId)
                 .classId(classId)
+                .courseId(courseId)
                 .partnerId(partnerId)
                 .date(date)
                 .startTime(startTime)
@@ -62,6 +63,50 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .build();
 
         return scheduleRepository.save(schedule);
+    }
+
+    @Override
+    @Transactional
+    public ClassSchedule updateSchedule(Integer scheduleId, KidsmoovRequests.UpdateScheduleRequest request) {
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Schedule not found"));
+
+        Integer newTeacherId = request.teacherId() != null ? request.teacherId() : schedule.getTeacherId();
+        LocalTime newStartTime = request.startTime() != null ? request.startTime() : schedule.getStartTime();
+        LocalTime newEndTime = request.endTime() != null ? request.endTime() : schedule.getEndTime();
+
+        // Check conflicts excluding self
+        if (scheduleRepository.existsConflictExclude(
+                schedule.getId(), newTeacherId, schedule.getClassId(), schedule.getDate(), newStartTime, newEndTime, ScheduleStatus.SCHEDULED)) {
+            throw new IllegalStateException("Schedule conflict detected for the updated time/teacher!");
+        }
+
+        schedule.setTeacherId(newTeacherId);
+        schedule.setStartTime(newStartTime);
+        schedule.setEndTime(newEndTime);
+        if (request.status() != null) {
+            schedule.setStatus(ScheduleStatus.valueOf(request.status()));
+        }
+
+        return scheduleRepository.save(schedule);
+    }
+
+    @Override
+    @Transactional
+    public void deleteSchedule(Integer scheduleId) {
+        ClassSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Schedule not found"));
+        scheduleRepository.delete(schedule);
+    }
+
+    @Override
+    @Transactional
+    public void deleteSchedulesByWeek(LocalDate fromDate, LocalDate toDate, Integer classId) {
+        List<ClassSchedule> schedules = scheduleRepository.findByClassId(classId).stream()
+                .filter(s -> !s.getDate().isBefore(fromDate) && !s.getDate().isAfter(toDate))
+                .collect(Collectors.toList());
+
+        scheduleRepository.deleteAll(schedules);
     }
 
     @Override
@@ -103,6 +148,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 ClassSchedule schedule = ClassSchedule.builder()
                         .teacherId(request.teacherId())
                         .classId(item.classId())
+                        .courseId(item.courseId())
                         .partnerId(request.partnerId())
                         .date(currentDate)
                         .startTime(item.startTime())
@@ -199,6 +245,8 @@ public class ScheduleServiceImpl implements ScheduleService {
                 cs.getTeacher() != null ? cs.getTeacher().getFullName() : "N/A",
                 cs.getPartnerId(),
                 cs.getPartner() != null ? cs.getPartner().getName() : "N/A",
+                cs.getCourseId(),
+                cs.getCourse() != null ? cs.getCourse().getTitle() : null,
                 cs.getDate(), cs.getStartTime(), cs.getEndTime(),
                 cs.getStatus() != null ? cs.getStatus().name() : null,
                 cs.getScheduleLessons() != null ? cs.getScheduleLessons().stream()

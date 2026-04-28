@@ -1,0 +1,100 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.models.GalleryImage;
+import com.moovpark.moovparkbackend.repositories.GalleryImageRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.GalleryImageService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class GalleryImageServiceImpl implements GalleryImageService {
+
+    private final GalleryImageRepository galleryImageRepository;
+    private final PartnerRepository partnerRepository;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Override
+    public List<GalleryImage> getPublicImages(Integer partnerId, String lang) {
+        String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
+        String sourceLang = resolveSourceLang(partnerId);
+
+        return galleryImageRepository
+                .findByPartnerIdAndIsActiveOrderByDisplayOrderAsc(partnerId, true)
+                .stream()
+                .map(g -> {
+                    GalleryImage dto = new GalleryImage();
+                    dto.setId(g.getId());
+                    dto.setPartnerId(g.getPartnerId());
+                    dto.setUrl(g.getUrl());
+                    dto.setAlt(g.getAlt());
+                    dto.setCaption(LocalizationHelper.pick(
+                            g.getCaptionI18n(), g.getCaption(), targetLang, sourceLang));
+                    dto.setDisplayOrder(g.getDisplayOrder());
+                    dto.setIsActive(g.getIsActive());
+                    return dto;
+                })
+                .toList();
+    }
+
+    @Override
+    public List<GalleryImage> getAdminImages(Integer partnerId) {
+        return galleryImageRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
+    }
+
+    @Override
+    @Transactional
+    public GalleryImage createImage(GalleryImage image) {
+        GalleryImage saved = galleryImageRepository.save(image);
+        String srcLang = resolveSourceLang(saved.getPartnerId());
+        publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang);
+        return saved;
+    }
+
+    @Override
+    @Transactional
+    public GalleryImage updateImage(Integer id, GalleryImage image) {
+        GalleryImage existing = galleryImageRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Gallery image not found: " + id));
+
+        boolean captionChanged = image.getCaption() != null
+                && !image.getCaption().equals(existing.getCaption())
+                && !image.getCaption().isBlank();
+
+        if (image.getUrl() != null) existing.setUrl(image.getUrl());
+        if (image.getAlt() != null) existing.setAlt(image.getAlt());
+        if (image.getCaption() != null) existing.setCaption(image.getCaption());
+        if (image.getDisplayOrder() != null) existing.setDisplayOrder(image.getDisplayOrder());
+        if (image.getIsActive() != null) existing.setIsActive(image.getIsActive());
+
+        GalleryImage saved = galleryImageRepository.save(existing);
+        if (captionChanged) {
+            String srcLang = resolveSourceLang(saved.getPartnerId());
+            publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang);
+        }
+        return saved;
+    }
+
+    @Override
+    @Transactional
+    public void deleteImage(Integer id) {
+        galleryImageRepository.deleteById(id);
+    }
+
+    private String resolveSourceLang(Integer partnerId) {
+        return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
+    }
+
+    private void publishTranslate(Integer imageId, String field, String text, String sourceLang) {
+        if (text == null || text.isBlank()) return;
+        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                "galleryImage", imageId, field, text, sourceLang));
+    }
+}

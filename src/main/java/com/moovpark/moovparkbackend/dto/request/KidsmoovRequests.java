@@ -29,14 +29,17 @@ public class KidsmoovRequests {
     ) {}
 
     // ── Tạo lịch học cho 1 buổi ──
+    // WHY courseId NotNull: buổi học PHẢI gắn 1 course để biết đang dạy chương trình nào.
+    // WHY bỏ lessonIds: lesson được suy ra theo tiến độ course (sequential), không cần
+    // FE chọn thủ công — giảm complexity form và tránh inconsistent state.
     public record CreateScheduleRequest(
             @NotNull Integer teacherId,
             @NotNull Integer classId,
+            @NotNull Integer courseId,
             @NotNull Integer partnerId,
             @NotNull LocalDate date,
             @NotNull LocalTime startTime,
-            @NotNull LocalTime endTime,
-            List<Integer> lessonIds
+            @NotNull LocalTime endTime
     ) {}
 
     // ── Tạo lịch lặp theo tuần ──
@@ -49,12 +52,20 @@ public class KidsmoovRequests {
     ) {
         public record WeeklyItem(
                 @NotNull Integer classId,
+                @NotNull Integer courseId,
                 @NotNull DayOfWeek dayOfWeek,
                 @NotNull LocalTime startTime,
-                @NotNull LocalTime endTime,
-                List<Integer> lessonIds
+                @NotNull LocalTime endTime
         ) {}
     }
+
+    // ── Cập nhật lịch học (1 buổi) ──
+    public record UpdateScheduleRequest(
+            Integer teacherId,
+            LocalTime startTime,
+            LocalTime endTime,
+            String status
+    ) {}
 
     // ── Notification gửi OneSignal ──
     public record SendNotificationRequest(

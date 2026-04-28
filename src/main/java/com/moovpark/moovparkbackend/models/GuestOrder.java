@@ -72,6 +72,15 @@ public class GuestOrder extends BaseEntity {
     @Builder.Default
     private String currencyCode = "VND";
 
+    /**
+     * Ngày khách dự định đến trung tâm — dùng vé.
+     * <p>WHY nullable=true: dữ liệu cũ trước khi thêm field này sẽ null. Migration
+     * tự động (ddl-auto=update) không thể default cho rows hiện có, nên không thể NOT NULL.
+     * Validation @NotNull đã chặn ở DTO layer cho đơn mới.</p>
+     */
+    @Column(name = "visit_date")
+    private java.time.LocalDate visitDate;
+
     // ──── Bank info snapshot (freeze tại thời điểm đặt) ────
 
     @Column(name = "bank_name", length = 100)

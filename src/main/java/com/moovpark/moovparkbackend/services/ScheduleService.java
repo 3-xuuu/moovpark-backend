@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests;
 import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Lesson;
@@ -12,12 +13,16 @@ public interface ScheduleService {
     boolean hasConflict(Integer teacherId, Integer classId,
             LocalDate date, LocalTime startTime, LocalTime endTime);
 
-    ClassSchedule createSchedule(Integer teacherId, Integer classId,
+    ClassSchedule createSchedule(Integer teacherId, Integer classId, Integer courseId,
             Integer partnerId, LocalDate date,
             LocalTime startTime, LocalTime endTime);
 
     List<KidsmoovResponses.ScheduleDto> createWeeklySchedule(
-            com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest request);
+            KidsmoovRequests.CreateWeeklyScheduleRequest request);
+
+    ClassSchedule updateSchedule(Integer scheduleId, KidsmoovRequests.UpdateScheduleRequest request);
+    void deleteSchedule(Integer scheduleId);
+    void deleteSchedulesByWeek(LocalDate from, LocalDate to, Integer classId);
 
     List<Lesson> getLessonsByCourse(Integer courseId);
 

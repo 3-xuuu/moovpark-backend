@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
+import com.moovpark.moovparkbackend.dto.request.UpdateTeacherRequest;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -8,6 +9,7 @@ import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.RequestType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +39,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     private final PasswordEncoder passwordEncoder;
     private final FileService fileService;
     private final RevalidationService revalidationService;
+    private final EmailService emailService;
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -66,15 +70,31 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
      */
     @Override
     @Transactional
-    public void createTeacher(CreateTeacherRequest request, MultipartFile[] certificateFiles,
-                              String[] certificateTitles, Integer partnerId) {
+    public void createTeacher(CreateTeacherRequest request, MultipartFile avatarFile,
+                              MultipartFile[] certificateFiles, String[] certificateTitles,
+                              Integer partnerId) {
         guardUsernameAvailable(request.username());
 
-        var user = createUserAccount(request);
-        var teacher = createTeacherRecord(request, user.getId(), partnerId);
+        // WHY tạo password phía server: tránh FE hard-code thuật toán + đảm bảo entropy.
+        var tempPassword = generateTempPassword();
+
+        var user = createUserAccount(request, tempPassword);
+        var avatarUrl = uploadAvatar(avatarFile);
+        var teacher = createTeacherRecord(request, user.getId(), partnerId, avatarUrl);
         uploadCertificates(teacher.getId(), certificateFiles, certificateTitles);
 
-        log.info("Teacher created: name={}, partnerId={}", request.fullName(), partnerId);
+        // WHY gửi email SAU persist: đảm bảo teacher tồn tại trong DB trước khi gửi credential.
+        // Nếu persist fail → rollback → không gửi email rác chứa credential vô nghĩa.
+        // @Async trong EmailService: không block transaction, teacher vẫn được tạo ngay.
+        emailService.sendNewAccountEmail(
+                request.email(),
+                request.username(),
+                tempPassword,
+                "Teacher"
+        );
+
+        log.info("Teacher created: name={}, partnerId={}, credentialEmailSent=true",
+                request.fullName(), partnerId);
         revalidationService.invalidateByPartnerId(partnerId);
     }
 
@@ -89,6 +109,60 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         log.info("Teacher status toggled: id={}, active={}", teacherId, active);
         // WHY invalidate khi toggle? getPublicTeachers() filter isActive=true → teacher
         // tat → bien mat khoi landing; bat → xuat hien lai. Cache phai duoc xoa.
+        revalidationService.invalidateByPartnerId(partnerId);
+    }
+
+    @Override
+    @Transactional
+    public void updateTeacher(Integer teacherId, UpdateTeacherRequest request, MultipartFile avatarFile,
+                              MultipartFile[] certificateFiles, String[] certificateTitles, Integer partnerId) {
+        var teacher = findOwnedTeacher(teacherId, partnerId);
+        
+        teacher.setFullName(request.fullName());
+        teacher.setEmail(request.email());
+        teacher.setDegree(request.degree());
+        teacher.setDateOfBirth(request.dateOfBirth());
+        teacher.setGender(request.gender());
+        teacher.setPhoneNumber(request.phoneNumber());
+        teacher.setAddress(request.address());
+        teacher.setAreaOfExpertise(request.areaOfExpertise());
+        teacher.setYearsOfExperience(request.yearsOfExperience());
+        teacher.setPortfolioUrl(request.portfolioUrl());
+        teacher.setTellUs(request.tellUs());
+
+        if (avatarFile != null && !avatarFile.isEmpty()) {
+            teacher.setAvatar(uploadAvatar(avatarFile));
+        }
+
+        if (certificateFiles != null && certificateFiles.length > 0) {
+            uploadCertificates(teacherId, certificateFiles, certificateTitles);
+        }
+
+        var user = userRepository.findById(teacher.getUserId()).orElseThrow();
+        user.setEmail(request.email());
+        user.setFullName(request.fullName());
+        userRepository.save(user);
+        teacherRepository.save(teacher);
+
+        log.info("Teacher updated: id={}, partnerId={}", teacherId, partnerId);
+        revalidationService.invalidateByPartnerId(partnerId);
+    }
+
+    @Override
+    @Transactional
+    public void deleteCertificate(Integer teacherId, Integer certificateId, Integer partnerId) {
+        // Validate teacher ownership first
+        findOwnedTeacher(teacherId, partnerId);
+        
+        var cert = certificateRepository.findById(certificateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Certificate not found."));
+                
+        if (!cert.getTeacherId().equals(teacherId)) {
+            throw new BusinessException("Certificate does not belong to this teacher.");
+        }
+        
+        certificateRepository.delete(cert);
+        log.info("Certificate deleted: id={}, teacherId={}", certificateId, teacherId);
         revalidationService.invalidateByPartnerId(partnerId);
     }
 
@@ -242,10 +316,10 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         }
     }
 
-    private User createUserAccount(CreateTeacherRequest request) {
+    private User createUserAccount(CreateTeacherRequest request, String rawPassword) {
         var user = User.builder()
                 .username(request.username())
-                .password(passwordEncoder.encode(request.password()))
+                .password(passwordEncoder.encode(rawPassword))
                 .email(request.email())
                 .fullName(request.fullName())
                 .roles(Set.of(UserRole.TEACHER))
@@ -253,7 +327,8 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         return userRepository.save(user);
     }
 
-    private Teacher createTeacherRecord(CreateTeacherRequest request, Integer userId, Integer partnerId) {
+    private Teacher createTeacherRecord(CreateTeacherRequest request, Integer userId,
+                                        Integer partnerId, String avatarUrl) {
         var teacher = Teacher.builder()
                 .userId(userId)
                 .partnerId(partnerId)
@@ -264,6 +339,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 .gender(request.gender())
                 .phoneNumber(request.phoneNumber())
                 .address(request.address())
+                .avatar(avatarUrl)
                 .areaOfExpertise(request.areaOfExpertise())
                 .yearsOfExperience(request.yearsOfExperience())
                 .portfolioUrl(request.portfolioUrl())
@@ -271,6 +347,21 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 .isActive(true)
                 .build();
         return teacherRepository.save(teacher);
+    }
+
+    /** WHY 16 ký tự mixed-case + digits + symbols: đủ entropy chống brute-force tạm. */
+    private String generateTempPassword() {
+        var chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
+        var rng = new SecureRandom();
+        var sb = new StringBuilder(16);
+        for (int i = 0; i < 16; i++) sb.append(chars.charAt(rng.nextInt(chars.length())));
+        return sb.toString();
+    }
+
+    private String uploadAvatar(MultipartFile avatarFile) {
+        if (avatarFile == null || avatarFile.isEmpty()) return null;
+        // Reuse helper validate ảnh (5MB, jpg/png/gif) đồng bộ với chuẩn legacy .NET
+        return fileService.saveImageFile(avatarFile, "avatars/teachers", 5L * 1024 * 1024);
     }
 
     private void uploadCertificates(Integer teacherId, MultipartFile[] files, String[] titles) {
@@ -341,8 +432,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
             return teachers.stream().map(this::toSummary).toList();
         }
         
-        // Có thể tối ưu thành findAllWithPartner() để tránh N+1
-        return teacherRepository.findAll().stream().map(this::toSummary).toList();
+        // WHY: dùng JOIN FETCH partner + certificates để tránh N+1 khi toSummary()
+        // gọi t.getPartner().getName() và t.getCertificates().size().
+        return teacherRepository.findAllWithPartnerAndCertificates().stream().map(this::toSummary).toList();
     }
 
     @Override
@@ -362,6 +454,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 t.getEmail(),
                 t.getPhoneNumber(),
                 t.getDegree(),
+                t.getAvatar(),
                 t.isActive(),
                 t.getPartner() != null ? t.getPartner().getName() : null,
                 t.getCertificates() != null ? t.getCertificates().size() : 0

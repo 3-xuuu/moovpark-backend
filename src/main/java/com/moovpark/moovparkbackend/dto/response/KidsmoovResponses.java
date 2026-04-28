@@ -25,6 +25,7 @@ public class KidsmoovResponses {
     public record ScheduleDto(
             Integer id, Integer classId, String className,
             Integer teacherId, String teacherName, Integer partnerId, String partnerName,
+            Integer courseId, String courseTitle,
             LocalDate date, LocalTime startTime, LocalTime endTime,
             String status, List<ScheduleLessonDto> scheduleLessons,
             List<LessonDto> lessons, List<StudentDto> studentList

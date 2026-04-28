@@ -41,15 +41,39 @@ public class TeacherManagementController {
         return ResponseEntity.ok(teacherService.getTeacher(id, getPartnerId(user)));
     }
 
-    @Operation(summary = "Create teacher account (User + Teacher + Certificate files)")
+    @Operation(summary = "Create teacher account (User + Teacher + Avatar + Certificate files)")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Void> createTeacher(
             @Valid @RequestPart("teacher") CreateTeacherRequest request,
+            @RequestPart(value = "avatarFile", required = false) MultipartFile avatarFile,
             @RequestPart(value = "certificateFiles", required = false) MultipartFile[] certificateFiles,
             @RequestParam(value = "certificateTitles", required = false) String[] certificateTitles,
             @AuthenticationPrincipal User user) {
-        teacherService.createTeacher(request, certificateFiles, certificateTitles, getPartnerId(user));
+        teacherService.createTeacher(request, avatarFile, certificateFiles, certificateTitles, getPartnerId(user));
         return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @Operation(summary = "Update teacher profile (append certificates, replace avatar)")
+    @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> updateTeacher(
+            @PathVariable Integer id,
+            @Valid @RequestPart("teacher") com.moovpark.moovparkbackend.dto.request.UpdateTeacherRequest request,
+            @RequestPart(value = "avatarFile", required = false) MultipartFile avatarFile,
+            @RequestPart(value = "certificateFiles", required = false) MultipartFile[] certificateFiles,
+            @RequestParam(value = "certificateTitles", required = false) String[] certificateTitles,
+            @AuthenticationPrincipal User user) {
+        teacherService.updateTeacher(id, request, avatarFile, certificateFiles, certificateTitles, getPartnerId(user));
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "Delete an individual certificate from a teacher")
+    @DeleteMapping("/{id}/certificates/{certId}")
+    public ResponseEntity<Void> deleteCertificate(
+            @PathVariable Integer id,
+            @PathVariable Integer certId,
+            @AuthenticationPrincipal User user) {
+        teacherService.deleteCertificate(id, certId, getPartnerId(user));
+        return ResponseEntity.ok().build();
     }
 
     @Operation(summary = "Toggle teacher active/inactive (syncs User.isActive)")

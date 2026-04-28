@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateScheduleRequest;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest;
 import com.moovpark.moovparkbackend.services.ScheduleService;
@@ -55,7 +56,7 @@ public class ScheduleController {
     public ResponseEntity<?> createSchedule(@Valid @RequestBody CreateScheduleRequest request) {
         try {
             var schedule = scheduleService.createSchedule(
-                    request.teacherId(), request.classId(), request.partnerId(),
+                    request.teacherId(), request.classId(), request.courseId(), request.partnerId(),
                     request.date(), request.startTime(), request.endTime());
             return ResponseEntity.ok(Map.of("success", true, "data", schedule));
         } catch (IllegalStateException ex) {
@@ -82,6 +83,44 @@ public class ScheduleController {
         } catch (Exception ex) {
             return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
         }
+    }
+
+    @Operation(summary = "[WEB] Update schedule (time, teacher, status)")
+    @PatchMapping("/api/schedules/{id}")
+    public ResponseEntity<?> updateSchedule(
+            @PathVariable Integer id,
+            @Valid @RequestBody KidsmoovRequests.UpdateScheduleRequest request) {
+        try {
+            var updated = scheduleService.updateSchedule(id, request);
+            return ResponseEntity.ok(Map.of("success", true, "data", updated));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException ex) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Server error: " + ex.getMessage()));
+        }
+    }
+
+    @Operation(summary = "[WEB] Delete a single schedule")
+    @DeleteMapping("/api/schedules/{id}")
+    public ResponseEntity<?> deleteSchedule(@PathVariable Integer id) {
+        try {
+            scheduleService.deleteSchedule(id);
+            return ResponseEntity.ok(Map.of("success", true, "message", "Deleted successfully"));
+        } catch (com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException ex) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
+        }
+    }
+
+    @Operation(summary = "[WEB] Bulk delete schedules by week and class")
+    @DeleteMapping("/api/schedules/by-week")
+    public ResponseEntity<?> deleteSchedulesByWeek(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam Integer classId) {
+        scheduleService.deleteSchedulesByWeek(from, to, classId);
+        return ResponseEntity.ok(Map.of("success", true, "message", "Bulk delete successful"));
     }
 
     /**

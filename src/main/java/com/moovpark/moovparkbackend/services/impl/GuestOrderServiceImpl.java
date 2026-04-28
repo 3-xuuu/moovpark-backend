@@ -24,9 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -50,6 +48,18 @@ public class GuestOrderServiceImpl implements GuestOrderService {
     private final MoovPassKeyRepository keyRepository;
     private final QRCodeService qrCodeService;
     private final EmailService emailService;
+
+    /**
+     * Base domain để build link "View Moov Pass" trong email.
+     * <p>Production: {@code moovpark.com} → URL = {@code https://hcm1.moovpark.com/passes/MOOV-1-12345}.
+     * Local dev: set {@code APP_TENANT_BASE_DOMAIN=localhost:3000} → {@code http://hcm1.localhost:3000/...}
+     * (cần map subdomain qua hosts file hoặc Next.js middleware).</p>
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.tenant.base-domain}")
+    private String tenantBaseDomain;
+
+    @org.springframework.beans.factory.annotation.Value("${app.tenant.scheme:https}")
+    private String tenantScheme;
 
     // ==========================================
     // PUBLIC: Ticket info + create order
@@ -127,6 +137,7 @@ public class GuestOrderServiceImpl implements GuestOrderService {
                 .guestEmail(request.guestEmail())
                 .passType(request.passType())
                 .quantity(request.quantity())
+                .visitDate(request.visitDate())
                 .unitPrice(unitPrice)
                 .totalAmount(totalAmount)
                 .currencyCode(config.getCurrencyCode())
@@ -147,6 +158,7 @@ public class GuestOrderServiceImpl implements GuestOrderService {
                 .orderCode(orderCode)
                 .passTypeName(config.getPassTypeName())
                 .quantity(request.quantity())
+                .visitDate(request.visitDate())
                 .totalAmount(totalAmount)
                 .currencyCode(config.getCurrencyCode())
                 .bankName(order.getBankName())
@@ -177,33 +189,89 @@ public class GuestOrderServiceImpl implements GuestOrderService {
         return pageResult.map(this::toSummary);
     }
 
+    /**
+     * Admin xác nhận đã nhận chuyển khoản thủ công (không có payment gateway).
+     *
+     * <p><b>State machine (manual bank transfer flow):</b></p>
+     * <pre>
+     *   PENDING ──[admin click Confirm]──▶ CONFIRMED  (generate keys + send email)
+     *   PAID    ──[admin click Confirm]──▶ CONFIRMED  (legacy path, nếu sau này có gateway)
+     *   CONFIRMED ──▶ throw (idempotent guard, dùng resend-email thay vì confirm lại)
+     * </pre>
+     *
+     * <p><b>WHY skip PAID step?</b> — Hiện chưa tích payment gateway, không có sự kiện
+     * "đã thanh toán" tự động. Admin verify chuyển khoản qua app banking → click confirm
+     * = vừa "đã nhận tiền" vừa "duyệt phát pass". Một step thay vì hai.</p>
+     *
+     * <p><b>WHY @Transactional bao quanh save + generateKeys?</b> — Atomic: nếu generate
+     * key fail (DB conflict), order rollback về PENDING, admin có thể retry. Email gửi
+     * qua {@code @Async} trong EmailService → không tham gia transaction này, fail âm thầm
+     * sẽ được log + admin có thể click "Resend Email" thủ công.</p>
+     */
     @Override
     @Transactional
     public void confirmOrder(int orderId, int partnerId, ConfirmGuestOrderRequest request) {
         GuestOrder order = findOrderForPartner(orderId, partnerId);
 
-        // Only PENDING → CONFIRMED (skip PAID step for manual confirm)
-        if (order.getStatus() == GuestOrderStatus.PENDING) {
-            order.setStatus(GuestOrderStatus.CONFIRMED);
-        } else if (order.getStatus() == GuestOrderStatus.PAID) {
-            order.confirm();
-        } else {
-            throw new BusinessException("Cannot confirm order with status: " + order.getStatus());
+        switch (order.getStatus()) {
+            case PENDING, PAID -> order.setStatus(GuestOrderStatus.CONFIRMED);
+            case CONFIRMED -> throw new BusinessException(
+                    "Order " + order.getOrderCode() + " is already confirmed. " +
+                    "Use the Resend Email action if the guest didn't receive their pass.");
+            default -> throw new BusinessException(
+                    "Cannot confirm order with status: " + order.getStatus());
         }
 
         if (request.note() != null) {
             order.setNote(request.note());
         }
-
         orderRepository.save(order);
 
-        // Auto-generate MoovPass keys + send email to guest
+        // Generate keys (in-transaction → atomic với status change)
         List<MoovPassKey> generatedKeys = generateMoovPassForOrder(order);
+
+        // Email = side-effect, KHÔNG block transaction. Nếu fail → log warning,
+        // admin có thể resend qua endpoint /resend-email.
         if (order.getGuestEmail() != null && !order.getGuestEmail().isBlank()) {
             sendPassEmail(order, generatedKeys);
+        } else {
+            log.info("Order {} has no guest email — skip email step", order.getOrderCode());
         }
 
-        log.info("Confirmed guest order {} — generated {} MoovPass keys", order.getOrderCode(), generatedKeys.size());
+        log.info("Confirmed guest order {} — generated {} MoovPass keys",
+                order.getOrderCode(), generatedKeys.size());
+    }
+
+    /**
+     * Resend email cho đơn đã CONFIRMED.
+     *
+     * <p><b>WHY không tạo key mới?</b> — Key đã được lưu DB từ lần confirm đầu, đã có
+     * QR code và có thể đã được khách screenshot. Tạo key mới = invalidate key cũ
+     * (gây nhầm lẫn nếu khách show key cũ tại quầy). Resend = re-render HTML + re-send.</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public void resendPassEmail(int orderId, int partnerId) {
+        GuestOrder order = findOrderForPartner(orderId, partnerId);
+
+        if (order.getStatus() != GuestOrderStatus.CONFIRMED) {
+            throw new BusinessException(
+                    "Can only resend email for CONFIRMED orders. Current status: " + order.getStatus());
+        }
+        if (order.getGuestEmail() == null || order.getGuestEmail().isBlank()) {
+            throw new BusinessException("Order " + order.getOrderCode() + " has no guest email.");
+        }
+
+        List<MoovPassKey> keys = keyRepository.findAllByGuestOrderIdOrderByIdAsc(order.getId());
+        if (keys.isEmpty()) {
+            // Edge case: order CONFIRMED nhưng không có key (legacy data trước khi thêm guestOrderId).
+            throw new BusinessException(
+                    "No MoovPass keys found for order " + order.getOrderCode() +
+                    ". Please contact support to regenerate.");
+        }
+
+        sendPassEmail(order, keys);
+        log.info("Resent MoovPass email for order {} to {}", order.getOrderCode(), order.getGuestEmail());
     }
 
     @Override
@@ -244,6 +312,7 @@ public class GuestOrderServiceImpl implements GuestOrderService {
                 .passTypeName(o.getPassTypeName())
                 .passType(o.getPassType())
                 .quantity(o.getQuantity())
+                .visitDate(o.getVisitDate())
                 .unitPrice(o.getUnitPrice())
                 .totalAmount(o.getTotalAmount())
                 .currencyCode(o.getCurrencyCode())
@@ -283,6 +352,7 @@ public class GuestOrderServiceImpl implements GuestOrderService {
 
             var key = MoovPassKey.builder()
                     .partnerId(order.getPartnerId())
+                    .guestOrderId(order.getId()) // WHY: link để resend email lấy lại đúng key cũ
                     .passCategory(dbPassCategory)
                     .passType(order.getPassType())
                     .durationDays(duration)
@@ -310,84 +380,87 @@ public class GuestOrderServiceImpl implements GuestOrderService {
     }
 
     /**
-     * WHY: Email HTML contains pass codes + inline QR image (base64 data URI).
-     * Guest chỉ cần show email tại quầy → staff scan QR từ điện thoại.
+     * Email xác nhận — phiên bản LINK-BASED (không inline QR).
+     *
+     * <p><b>WHY bỏ inline image, dùng link?</b> — Gmail/Outlook scan inline images cho mục
+     * đích anti-virus → render thành "broken icon" + push xuống section attachment, làm
+     * email trông xấu và confused khách. Strategy chuẩn industry (Booking, Klook, Galaxy Cinema):
+     * email nhỏ gọn → 1 button "View Pass" → web page hiển thị QR responsive, in được.</p>
+     *
+     * <p><b>URL pattern:</b> {@code {scheme}://{slug}.{baseDomain}/passes/{orderCode}}.
+     * Public route, không auth — orderCode là entropy đủ (MOOV-{partnerId}-{5-digit ts}).
+     * Nếu sau này cần secure hơn, thêm {@code view_token} vào GuestOrder và include trong link.</p>
      */
     private void sendPassEmail(GuestOrder order, List<MoovPassKey> keys) {
-        String partnerName = partnerRepository.findById(order.getPartnerId())
-                .map(Partner::getName).orElse("MoovPark");
+        Partner partner = partnerRepository.findById(order.getPartnerId()).orElse(null);
+        String partnerName = partner != null ? partner.getName() : "KIDSmoov";
+        String partnerSlug = partner != null ? partner.getSlug() : "";
+        String partnerAddress = partner != null && partner.getAddress() != null ? partner.getAddress() : "—";
+        String partnerHotline = partner != null && partner.getPhone() != null ? partner.getPhone() : "—";
 
-        StringBuilder passRows = new StringBuilder();
-        for (int i = 0; i < keys.size(); i++) {
-            MoovPassKey k = keys.get(i);
-            passRows.append("""
-                <tr>
-                    <td style="padding:12px 16px; border-bottom:1px solid #eee; font-weight:bold; color:#074694;">
-                        Pass %d
-                    </td>
-                    <td style="padding:12px 16px; border-bottom:1px solid #eee;">
-                        <code style="font-size:16px; font-weight:bold; background:#f5faff; padding:4px 10px; border-radius:6px;">%s</code>
-                    </td>
-                    <td style="padding:12px 16px; border-bottom:1px solid #eee;">
-                        %s
-                    </td>
-                </tr>
-            """.formatted(
-                    i + 1,
-                    k.getKeyCode(),
-                    k.getPassType() == 1 ? "Entry Pass" : k.getPassType() == 2 ? "Day Pass" : "Session Pass"
-            ));
-        }
+        String visitDateStr = order.getVisitDate() != null
+                ? order.getVisitDate().toString()
+                : (order.getCreatedAt() != null ? order.getCreatedAt().toLocalDate().toString() : "—");
+        String passTypeName = order.getPassTypeName();
 
-        // Build QR images section and prepare inline attachments
-        StringBuilder qrSection = new StringBuilder();
-        Map<String, String> inlineImages = new HashMap<>();
-        
-        for (int i = 0; i < keys.size(); i++) {
-            MoovPassKey k = keys.get(i);
-            if (k.getQrCodeData() != null && !k.getQrCodeData().isBlank()) {
-                String cid = "qr_" + k.getKeyCode();
-                inlineImages.put(cid, k.getQrCodeData());
-                
-                qrSection.append("""
-                    <div style="display:inline-block; text-align:center; margin:10px 15px;">
-                        <img src="cid:%s" width="180" height="180" alt="QR Code" style="border:1px solid #eee; border-radius:12px;" />
-                        <p style="margin:6px 0 0; font-size:13px; font-weight:bold; color:#074694;">%s</p>
-                    </div>
-                """.formatted(cid, k.getKeyCode()));
-            }
-        }
+        // Build "View Pass" link. Local dev có thể gọi /passes/{orderCode} mà không cần subdomain
+        // bằng cách đặt APP_TENANT_BASE_DOMAIN=localhost:3000/{slug-pass-route} — nhưng prod
+        // chuẩn là subdomain.
+        String passViewUrl = "%s://%s.%s/passes/%s".formatted(
+                tenantScheme, partnerSlug, tenantBaseDomain, order.getOrderCode());
+
+        String subject = "[%s] - Xác nhận đặt vé thành công / Ticket Confirmation - %s"
+                .formatted(partnerName, order.getOrderCode());
 
         String html = """
-            <div style="max-width:600px; margin:0 auto; font-family:Arial,sans-serif; color:#333;">
+            <div style="max-width:620px; margin:0 auto; font-family:Arial,sans-serif; color:#333; line-height:1.55;">
                 <div style="background:#074694; color:white; padding:24px 32px; border-radius:16px 16px 0 0;">
-                    <h1 style="margin:0; font-size:24px;">🎟️ Your MoovPass is Ready!</h1>
-                    <p style="margin:8px 0 0; opacity:0.8; font-size:14px;">Order: %s</p>
+                    <h1 style="margin:0; font-size:22px;">🎟️ Xác nhận đặt vé thành công</h1>
+                    <p style="margin:6px 0 0; opacity:0.85; font-size:14px;">Mã đơn hàng: <strong>%s</strong></p>
                 </div>
+
                 <div style="padding:28px 32px; background:white; border:1px solid #eee; border-top:none;">
-                    <p style="font-size:15px;">Hi <strong>%s</strong>,</p>
-                    <p style="font-size:15px;">Thank you for your purchase at <strong>%s</strong>! Your MoovPass has been confirmed and is ready to use.</p>
-                    
-                    <table style="width:100%%; border-collapse:collapse; margin:20px 0;">
-                        <thead>
-                            <tr style="background:#f5faff;">
-                                <th style="padding:10px 16px; text-align:left; font-size:12px; color:#074694; text-transform:uppercase;">#</th>
-                                <th style="padding:10px 16px; text-align:left; font-size:12px; color:#074694; text-transform:uppercase;">Code</th>
-                                <th style="padding:10px 16px; text-align:left; font-size:12px; color:#074694; text-transform:uppercase;">Type</th>
-                            </tr>
-                        </thead>
-                        <tbody>%s</tbody>
+                    <p style="font-size:15px;">Chào bạn <strong>%s</strong>,</p>
+                    <p style="font-size:15px;">
+                        Cảm ơn bạn đã tin tưởng lựa chọn <strong>%s</strong> cho hành trình trải nghiệm của bé.
+                        Đơn hàng của bạn đã được xác nhận thành công.
+                    </p>
+
+                    <h3 style="margin:22px 0 10px; font-size:15px; color:#074694;">Thông tin chi tiết:</h3>
+                    <table style="width:100%%; border-collapse:collapse; font-size:14px;">
+                        <tr><td style="padding:8px 0; color:#666; width:160px;">Loại vé</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666;">Số lượng</td><td style="padding:8px 0; font-weight:bold;">%d vé</td></tr>
+                        <tr><td style="padding:8px 0; color:#666;">Ngày sử dụng</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666;">Tổng thanh toán</td><td style="padding:8px 0; font-weight:bold; color:#ff924e;">%s %s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666; vertical-align:top;">Địa điểm</td><td style="padding:8px 0;">%s</td></tr>
                     </table>
-                    
-                    <div style="text-align:center; margin:24px 0; padding:20px; background:#f5faff; border-radius:12px;">
-                        <p style="margin:0 0 12px; font-size:13px; color:#074694; font-weight:bold;">📱 Show these QR codes at the entrance</p>
-                        %s
+
+                    <h3 style="margin:24px 0 10px; font-size:15px; color:#074694;">Hướng dẫn sử dụng:</h3>
+                    <ol style="font-size:14px; padding-left:20px; margin:0;">
+                        <li style="margin-bottom:8px;">Vui lòng nhấn vào nút bên dưới để nhận <strong>Moov Pass (Mã QR)</strong>.</li>
+                        <li style="margin-bottom:8px;">Khi đến trung tâm, bạn chỉ cần xuất trình mã QR này tại quầy <strong>Lễ tân</strong>. Đội ngũ của chúng tôi sẽ hỗ trợ check-in và hướng dẫn bé vào khu vực trải nghiệm.</li>
+                        <li style="margin-bottom:8px;"><strong>Lưu ý:</strong> Bé và phụ huynh vui lòng mang theo <strong>tất (vớ) chống trượt</strong> để đảm bảo an toàn vận động.</li>
+                    </ol>
+
+                    <div style="text-align:center; margin:28px 0;">
+                        <a href="%s" style="display:inline-block; background:#ff924e; color:white; font-weight:bold; font-size:15px; padding:14px 36px; border-radius:12px; text-decoration:none; box-shadow:0 4px 12px rgba(255,146,78,0.3);">
+                            📱 Nhận Moov Pass (Mã QR)
+                        </a>
+                        <p style="margin:12px 0 0; font-size:12px; color:#999;">
+                            Hoặc copy đường dẫn:<br>
+                            <a href="%s" style="color:#074694; word-break:break-all;">%s</a>
+                        </p>
                     </div>
-                    
-                    <div style="background:#fff8f0; padding:16px 20px; border-radius:10px; border-left:4px solid #ff924e; margin:20px 0;">
-                        <p style="margin:0; font-size:13px; color:#666;">💡 <strong>Tip:</strong> Save this email or take a screenshot of the QR codes. Just show them at the entrance for quick access!</p>
+
+                    <div style="background:#fff8f0; padding:14px 18px; border-radius:10px; border-left:4px solid #ff924e; margin:20px 0;">
+                        <p style="margin:0; font-size:13px; color:#666;">
+                            Nếu cần hỗ trợ gấp, vui lòng liên hệ hotline: <strong style="color:#074694;">%s</strong>.
+                        </p>
                     </div>
+
+                    <p style="font-size:14px; margin-top:20px;">Hẹn gặp lại gia đình tại <strong>%s</strong>!</p>
                 </div>
+
                 <div style="padding:16px 32px; background:#f9f9f9; border-radius:0 0 16px 16px; text-align:center; font-size:12px; color:#999;">
                     <p style="margin:0;">Powered by MoovPark • %s</p>
                 </div>
@@ -396,18 +469,69 @@ public class GuestOrderServiceImpl implements GuestOrderService {
                 order.getOrderCode(),
                 order.getGuestName(),
                 partnerName,
-                passRows.toString(),
-                qrSection.toString(),
+                passTypeName,
+                order.getQuantity(),
+                visitDateStr,
+                order.getTotalAmount().toPlainString(),
+                order.getCurrencyCode(),
+                partnerAddress,
+                passViewUrl,
+                passViewUrl,
+                passViewUrl,
+                partnerHotline,
+                partnerName,
                 partnerName
         );
 
-        emailService.sendEmailWithInlineImages(
-                order.getGuestEmail(),
-                "🎟️ Your MoovPass is Ready — " + order.getOrderCode(),
-                html,
-                inlineImages
-        );
+        // Không còn inline images → dùng sendEmail thông thường, body nhẹ hơn nhiều.
+        emailService.sendEmail(order.getGuestEmail(), subject, html);
 
-        log.info("Sent MoovPass email to {} for order {}", order.getGuestEmail(), order.getOrderCode());
+        log.info("Sent MoovPass confirmation email to {} for order {} (link: {})",
+                order.getGuestEmail(), order.getOrderCode(), passViewUrl);
+    }
+
+    /**
+     * Public endpoint: load pass + QR cho khách xem trên web sau khi click link email.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public GuestOrderPassView getPassesByOrderCode(String orderCode) {
+        GuestOrder order = orderRepository.findByOrderCode(orderCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderCode));
+
+        // WHY: chỉ cho xem khi đã CONFIRMED — tránh khách xem trước lúc admin verify.
+        if (order.getStatus() != GuestOrderStatus.CONFIRMED) {
+            throw new ResourceNotFoundException(
+                    "Pass not yet available for order " + orderCode + ". Please wait for confirmation.");
+        }
+
+        List<MoovPassKey> keys = keyRepository.findAllByGuestOrderIdOrderByIdAsc(order.getId());
+        Partner partner = partnerRepository.findById(order.getPartnerId()).orElse(null);
+
+        List<PassQrItem> passes = keys.stream()
+                .map(k -> PassQrItem.builder()
+                        .keyCode(k.getKeyCode())
+                        .qrCodeData(k.getQrCodeData())
+                        .passType(k.getPassType())
+                        .passTypeName(switch (k.getPassType()) {
+                            case 1 -> "Entry Pass";
+                            case 2 -> "Day Pass";
+                            case 3 -> "Session Pass";
+                            default -> "Pass";
+                        })
+                        .build())
+                .toList();
+
+        return GuestOrderPassView.builder()
+                .orderCode(order.getOrderCode())
+                .guestName(order.getGuestName())
+                .passTypeName(order.getPassTypeName())
+                .quantity(order.getQuantity())
+                .visitDate(order.getVisitDate())
+                .partnerName(partner != null ? partner.getName() : "MoovPark")
+                .partnerAddress(partner != null ? partner.getAddress() : null)
+                .partnerHotline(partner != null ? partner.getPhone() : null)
+                .passes(passes)
+                .build();
     }
 }

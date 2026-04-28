@@ -1,0 +1,75 @@
+package com.moovpark.moovparkbackend.models;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import jakarta.persistence.*;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
+
+/**
+ * Testimonial — danh gia tu phu huynh / hoc vien hien thi tren landing page.
+ *
+ * WHY tach bang rieng (khong gop vao reviews / feedbacks)?
+ *   → Reviews thuc te (do customer submit qua app/portal) co status, moderation,
+ *     verified flag, link den booking thuc — schema phuc tap.
+ *     Testimonials la "marketing-grade snippet" do partner curate de show cong
+ *     khai → schema toi gian, focus vao display + i18n.
+ *
+ * WHY co i18n cho customerRole + content?
+ *   → Tenant chay multilingual (en/vi/zh/th/id/ms). Phai dich noi dung de phu
+ *     hop visitor — giong pattern Faq.questionI18n / Faq.answerI18n.
+ */
+@Entity
+@Table(name = "testimonials")
+@Getter
+@Setter
+@SuperBuilder
+@NoArgsConstructor
+@AllArgsConstructor
+public class Testimonial extends BaseEntity {
+
+    @Column(name = "partner_id", nullable = false)
+    private Integer partnerId;
+
+    /** Ten phu huynh / hoc vien — KHONG i18n (proper noun). */
+    @Column(name = "customer_name", nullable = false, columnDefinition = "NVARCHAR(255)")
+    private String customerName;
+
+    /** Vai tro: "Phu huynh be Linh, 7 tuoi" / "Hoc vien lop 9". CO i18n. */
+    @Column(name = "customer_role", columnDefinition = "NVARCHAR(255)")
+    private String customerRole;
+
+    @Column(name = "customer_role_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> customerRoleI18n;
+
+    /** URL avatar (relative path, dung getFileUrl o frontend de resolve). */
+    @Column(columnDefinition = "NVARCHAR(MAX)")
+    private String avatar;
+
+    /** 1-5 stars. */
+    @Column(nullable = false)
+    @Builder.Default
+    private Integer rating = 5;
+
+    /** Noi dung review. CO i18n. */
+    @Column(nullable = false, columnDefinition = "NVARCHAR(MAX)")
+    private String content;
+
+    @Column(name = "content_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> contentI18n;
+
+    /** Khoa hoc / chuong trinh lien quan (optional). KHONG i18n (thuong la ten brand). */
+    @Column(columnDefinition = "NVARCHAR(255)")
+    private String program;
+
+    @Column(name = "display_order")
+    @Builder.Default
+    private Integer displayOrder = 0;
+
+    @JsonProperty("isActive")
+    @Column(name = "is_active")
+    @Builder.Default
+    private Boolean isActive = true;
+}

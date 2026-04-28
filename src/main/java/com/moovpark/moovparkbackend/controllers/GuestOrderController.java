@@ -47,6 +47,12 @@ public class GuestOrderController {
         return ResponseEntity.ok(guestOrderService.createOrder(slug, request));
     }
 
+    @Operation(summary = "Get pass + QR for a confirmed order (public, no auth, lookup by orderCode)")
+    @GetMapping("/api/public/passes/{orderCode}")
+    public ResponseEntity<GuestOrderPassView> getPassView(@PathVariable String orderCode) {
+        return ResponseEntity.ok(guestOrderService.getPassesByOrderCode(orderCode));
+    }
+
     // ==========================================
     // ADMIN: Partner quản lý đơn hàng
     // ==========================================
@@ -81,6 +87,20 @@ public class GuestOrderController {
             @Valid @RequestBody UpdateGuestOrderStatusRequest request) {
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
         guestOrderService.updateOrderStatus(id, partnerId, request);
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * WHY POST (không phải PUT)? Resend = side-effect mỗi lần gọi (gửi 1 email mới),
+     * không idempotent theo nghĩa REST. POST đúng semantic hơn.
+     */
+    @Operation(summary = "Resend MoovPass email for a confirmed guest order")
+    @PostMapping("/api/admin/guest-orders/{id}/resend-email")
+    public ResponseEntity<Void> resendEmail(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        guestOrderService.resendPassEmail(id, partnerId);
         return ResponseEntity.ok().build();
     }
 }

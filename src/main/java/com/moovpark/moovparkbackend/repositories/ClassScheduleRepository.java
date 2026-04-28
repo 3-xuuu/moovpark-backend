@@ -38,6 +38,31 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
         return existsConflictCount(teacherId, classId, date, startTime, endTime, status.name()) > 0;
     }
 
+    @Query(value = """
+            SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END
+            FROM class_schedules
+            WHERE id != :excludeId
+              AND date = :date
+              AND status = :status
+              AND CAST(:startTime AS time) < end_time
+              AND CAST(:endTime AS time) > start_time
+              AND (teacher_id = :teacherId OR class_id = :classId)
+            """, nativeQuery = true)
+    int existsConflictCountExclude(
+            @Param("excludeId") Integer excludeId,
+            @Param("teacherId") Integer teacherId,
+            @Param("classId") Integer classId,
+            @Param("date") LocalDate date,
+            @Param("startTime") LocalTime startTime,
+            @Param("endTime") LocalTime endTime,
+            @Param("status") String status
+    );
+
+    default boolean existsConflictExclude(Integer excludeId, Integer teacherId, Integer classId, LocalDate date, 
+                                  LocalTime startTime, LocalTime endTime, ScheduleStatus status) {
+        return existsConflictCountExclude(excludeId, teacherId, classId, date, startTime, endTime, status.name()) > 0;
+    }
+
         List<ClassSchedule> findByPartnerIdOrderByDateAsc(Integer partnerId);
 
         List<ClassSchedule> findByTeacherIdAndDate(Integer teacherId, LocalDate date);

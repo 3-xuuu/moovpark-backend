@@ -31,7 +31,7 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Async
-    public boolean sendEmail(String toEmail, String subject, String htmlContent) {
+    public void sendEmail(String toEmail, String subject, String htmlContent) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -40,16 +40,14 @@ public class EmailServiceImpl implements EmailService {
             helper.setSubject(subject);
             helper.setText(htmlContent, true); // true = isHtml
             mailSender.send(message);
-            return true;
         } catch (MessagingException | UnsupportedEncodingException ex) {
             log.error("Email sending failed to {}: {}", toEmail, ex.getMessage());
-            return false;
         }
     }
 
     @Async
-    public boolean sendEmailWithAttachments(String toEmail, String subject,
-                                            String htmlContent, List<String> attachmentPaths) {
+    public void sendEmailWithAttachments(String toEmail, String subject,
+                                         String htmlContent, List<String> attachmentPaths) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -66,16 +64,14 @@ public class EmailServiceImpl implements EmailService {
             }
 
             mailSender.send(message);
-            return true;
         } catch (MessagingException | UnsupportedEncodingException ex) {
             log.error("Email with attachments failed to {}: {}", toEmail, ex.getMessage());
-            return false;
         }
     }
 
     @Async
-    public boolean sendEmailWithInlineImages(String toEmail, String subject,
-                                             String htmlContent, Map<String, String> inlineImagesBase64) {
+    public void sendEmailWithInlineImages(String toEmail, String subject,
+                                          String htmlContent, Map<String, String> inlineImagesBase64) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_RELATED, "UTF-8");
@@ -102,10 +98,8 @@ public class EmailServiceImpl implements EmailService {
             }
 
             mailSender.send(message);
-            return true;
         } catch (MessagingException | UnsupportedEncodingException ex) {
             log.error("Email with inline images failed to {}: {}", toEmail, ex.getMessage());
-            return false;
         }
     }
 

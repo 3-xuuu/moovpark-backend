@@ -35,6 +35,14 @@ public class ClassSchedule extends BaseEntity {
     @Column(name = "partner_id")
     private Integer partnerId;
 
+    /**
+     * Course mà buổi học này phục vụ. BẮT BUỘC ở create flow.
+     * WHY tách khỏi class: 1 class có thể học nhiều course xen kẽ trong tuần
+     * (vd: lớp Toán nâng cao học cả course "Số học" T2 và "Hình học" T4).
+     */
+    @Column(name = "course_id")
+    private Integer courseId;
+
     private LocalDate date;
 
     @Column(name = "start_time", columnDefinition = "time")
@@ -65,6 +73,11 @@ public class ClassSchedule extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
+
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "course_id", insertable = false, updatable = false)
+    private Course course;
 
     @JsonIgnore
     @OneToMany(mappedBy = "classSchedule", fetch = FetchType.LAZY)

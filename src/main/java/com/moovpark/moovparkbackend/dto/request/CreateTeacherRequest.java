@@ -6,13 +6,16 @@ import java.time.LocalDate;
 
 /**
  * Create Teacher account — User + Teacher + Certificates.
- * Certificate files handled separately as MultipartFile[].
+ * <p>
+ * WHY no password field: backend tự sinh secure temp password để tránh
+ * (1) FE hard-code prefix dễ đoán, (2) lộ thuật toán password ra client.
+ * Temp password sẽ được gửi qua email kèm yêu cầu đổi ở lần login đầu.
+ * Avatar + certificate files handled separately as MultipartFile/MultipartFile[].
  */
 public record CreateTeacherRequest(
         @NotBlank String fullName,
         @NotBlank String email,
         @NotBlank String username,
-        @NotBlank String password,
         String degree,
         LocalDate dateOfBirth,
         String gender,

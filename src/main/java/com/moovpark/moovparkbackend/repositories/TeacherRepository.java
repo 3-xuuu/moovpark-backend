@@ -40,6 +40,15 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
     /** Unassigned teachers — for invitation feature. */
     List<Teacher> findByPartnerIdIsNull();
 
+    /**
+     * WHY: System Admin xem toàn bộ teachers cross-partner.
+     * Eager fetch partner + certificates để tránh N+1 khi map sang TeacherSummary
+     * (toSummary access partner.name + certificates.size).
+     */
+    @EntityGraph(attributePaths = {"certificates", "partner"})
+    @Query("SELECT t FROM Teacher t")
+    List<Teacher> findAllWithPartnerAndCertificates();
+
     Optional<Teacher> findByIdAndPartnerId(Integer id, Integer partnerId);
 
     // ──── System Admin Aggregate ────

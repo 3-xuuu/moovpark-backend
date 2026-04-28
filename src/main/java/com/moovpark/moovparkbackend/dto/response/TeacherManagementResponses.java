@@ -14,6 +14,7 @@ public class TeacherManagementResponses {
             String email,
             String phoneNumber,
             String degree,
+            String avatar,
             boolean isActive,
             String partnerName,
             int certificateCount

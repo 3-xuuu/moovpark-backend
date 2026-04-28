@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.dto.response;
 import lombok.Builder;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 public class GuestOrderResponses {
@@ -17,6 +18,7 @@ public class GuestOrderResponses {
             String orderCode,
             String passTypeName,
             int quantity,
+            LocalDate visitDate,
             BigDecimal totalAmount,
             String currencyCode,
             String bankName,
@@ -39,6 +41,7 @@ public class GuestOrderResponses {
             String passTypeName,
             int passType,
             int quantity,
+            LocalDate visitDate,
             BigDecimal unitPrice,
             BigDecimal totalAmount,
             String currencyCode,
@@ -75,5 +78,31 @@ public class GuestOrderResponses {
             String accountHolder,
             String bankAccountNumber,
             String qrCodeUrl
+    ) {}
+
+    /**
+     * Response cho public pass-view page: hiển thị QR sau khi khách click link trong email.
+     * <p>WHY tách record riêng thay vì re-dùng MoovPassKey entity? — Không leak DB entity ra
+     * controller. Đồng thời lọc bớt các field nhạy cảm (studentId, parentId, scanLogs).</p>
+     */
+    @Builder
+    public record GuestOrderPassView(
+            String orderCode,
+            String guestName,
+            String passTypeName,
+            int quantity,
+            LocalDate visitDate,
+            String partnerName,
+            String partnerAddress,
+            String partnerHotline,
+            List<PassQrItem> passes
+    ) {}
+
+    @Builder
+    public record PassQrItem(
+            String keyCode,
+            String qrCodeData, // base64 PNG, frontend render trực tiếp <img src="data:image/png;base64,...">
+            int passType,
+            String passTypeName
     ) {}
 }

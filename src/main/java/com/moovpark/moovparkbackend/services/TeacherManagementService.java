@@ -18,8 +18,11 @@ public interface TeacherManagementService {
     // ──── CRUD ────
     List<TeacherSummary> listTeachers(Integer partnerId);
     TeacherDetail getTeacher(Integer teacherId, Integer partnerId);
-    void createTeacher(CreateTeacherRequest request, MultipartFile[] certificateFiles,
-                       String[] certificateTitles, Integer partnerId);
+    void createTeacher(CreateTeacherRequest request, MultipartFile avatarFile,
+                       MultipartFile[] certificateFiles, String[] certificateTitles, Integer partnerId);
+    void updateTeacher(Integer teacherId, com.moovpark.moovparkbackend.dto.request.UpdateTeacherRequest request, MultipartFile avatarFile,
+                       MultipartFile[] certificateFiles, String[] certificateTitles, Integer partnerId);
+    void deleteCertificate(Integer teacherId, Integer certificateId, Integer partnerId);
     void toggleStatus(Integer teacherId, boolean active, Integer partnerId);
 
     // ──── Invitations (Premium) ────

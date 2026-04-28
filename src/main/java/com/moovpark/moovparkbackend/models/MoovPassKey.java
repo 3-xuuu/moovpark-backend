@@ -35,6 +35,13 @@ public class MoovPassKey extends BaseEntity {
     @Column(name = "class_id")
     private Integer classId;
 
+    /**
+     * WHY: Liên kết key với GuestOrder gốc (nullable) để hỗ trợ resend email.
+     * Member pass (student/parent) không có guestOrderId → null là hợp lệ.
+     */
+    @Column(name = "guest_order_id")
+    private Integer guestOrderId;
+
     @Column(name = "key_code", nullable = false, length = 255)
     private String keyCode;
 
