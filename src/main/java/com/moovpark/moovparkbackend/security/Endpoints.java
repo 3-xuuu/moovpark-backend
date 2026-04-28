@@ -50,7 +50,8 @@ public class Endpoints {
             "/api/subscription/callback/stripe",
             "/api/public/tenants/{slug}/consultations",
             "/api/public/tenants/{slug}/orders",
-            "/api/public/testimonials/{partnerId}/submit"
+            "/api/public/testimonials/{partnerId}/submit",
+            "/api/public/events/{eventId}/register"
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────

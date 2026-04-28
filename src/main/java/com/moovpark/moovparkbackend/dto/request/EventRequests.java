@@ -16,7 +16,9 @@ public class EventRequests {
             String location,
             String ctaText,
             String ctaPhone,
-            @JsonProperty("isActive") Boolean isActive
+            @JsonProperty("isActive") Boolean isActive,
+            Integer capacity,
+            Integer currentBookings
     ) {}
 
     public record UpdateEventRequest(
@@ -29,6 +31,8 @@ public class EventRequests {
             String location,
             String ctaText,
             String ctaPhone,
-            @JsonProperty("isActive") Boolean isActive
+            @JsonProperty("isActive") Boolean isActive,
+            Integer capacity,
+            Integer currentBookings
     ) {}
 }

@@ -65,8 +65,42 @@ public class Event extends BaseEntity {
     @Builder.Default
     private boolean isActive = true;
 
+    /**
+     * So nguoi toi da co the dang ky event nay.
+     *
+     * WHY nullable?
+     *   → null = khong gioi han (vd open house, free event). Cung pattern voi
+     *     ClassEntity.capacity → consistency trong domain.
+     */
+    private Integer capacity;
+
+    /**
+     * So nguoi da dang ky hien tai. Admin update tay khi co customer goi
+     * dien dang ky (Phase 1). Phase 2 se auto-increment qua EventRegistration.
+     */
+    @Column(name = "current_bookings")
+    @Builder.Default
+    private Integer currentBookings = 0;
+
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
+
+    // ──────────────────── Domain Behavior ────────────────────
+
+    /**
+     * WHY: Capacity check la business rule — thuoc ve entity, khong phai service.
+     * Mirror pattern cua ClassEntity.hasCapacity().
+     */
+    public boolean hasCapacity() {
+        if (capacity == null) return true;
+        int current = currentBookings == null ? 0 : currentBookings;
+        return current < capacity;
+    }
+
+    /** True khi event da dat capacity → frontend disable CTA. */
+    public boolean isFull() {
+        return !hasCapacity();
+    }
 }

@@ -47,6 +47,9 @@ public class EventServiceImpl implements EventService {
     @Override
     @Transactional
     public Event createEvent(Integer partnerId, CreateEventRequest request) {
+        // Validation: capacity phai >= 0 va currentBookings <= capacity (neu co).
+        validateCapacity(request.capacity(), request.currentBookings());
+
         Event event = Event.builder()
                 .partnerId(partnerId)
                 .title(request.title())
@@ -59,6 +62,8 @@ public class EventServiceImpl implements EventService {
                 .ctaText(request.ctaText())
                 .ctaPhone(request.ctaPhone())
                 .isActive(request.isActive() != null ? request.isActive() : true)
+                .capacity(request.capacity())
+                .currentBookings(request.currentBookings() != null ? request.currentBookings() : 0)
                 .build();
         Event saved = eventRepository.save(event);
         revalidationService.invalidateByPartnerId(partnerId);
@@ -95,6 +100,14 @@ public class EventServiceImpl implements EventService {
         if (request.ctaPhone() != null) event.setCtaPhone(request.ctaPhone());
         if (request.isActive() != null) event.setActive(request.isActive());
 
+        // Capacity / currentBookings — validate consistency truoc khi apply.
+        // WHY validate sau khi merge field khac? Vi user co the chi update 1 trong 2.
+        Integer newCapacity = request.capacity() != null ? request.capacity() : event.getCapacity();
+        Integer newBookings = request.currentBookings() != null ? request.currentBookings() : event.getCurrentBookings();
+        validateCapacity(newCapacity, newBookings);
+        if (request.capacity() != null) event.setCapacity(request.capacity());
+        if (request.currentBookings() != null) event.setCurrentBookings(request.currentBookings());
+
         Event saved = eventRepository.save(event);
         revalidationService.invalidateByPartnerId(saved.getPartnerId());
 
@@ -126,5 +139,30 @@ public class EventServiceImpl implements EventService {
     private Event findEvent(Integer id) {
         return eventRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + id));
+    }
+
+    /**
+     * Validate capacity & currentBookings consistency.
+     *
+     * WHY tach method?
+     *   → Dung chung cho create + update. Tranh duplicate logic, dam bao DRY.
+     *
+     * Rules:
+     *   - capacity null = unlimited → khong validate
+     *   - capacity < 0 → loi (khong cho phep am)
+     *   - currentBookings < 0 → loi (DB CHECK constraint cung guard nhung fail-fast o app layer)
+     *   - currentBookings > capacity → loi (khong cho phep over-book qua admin panel)
+     */
+    private void validateCapacity(Integer capacity, Integer currentBookings) {
+        if (capacity != null && capacity < 0) {
+            throw new IllegalArgumentException("Capacity must be >= 0");
+        }
+        if (currentBookings != null && currentBookings < 0) {
+            throw new IllegalArgumentException("Current bookings must be >= 0");
+        }
+        if (capacity != null && currentBookings != null && currentBookings > capacity) {
+            throw new IllegalArgumentException(
+                    "Current bookings (" + currentBookings + ") cannot exceed capacity (" + capacity + ")");
+        }
     }
 }

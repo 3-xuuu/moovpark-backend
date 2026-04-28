@@ -1,0 +1,46 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.models.EventRegistration;
+import java.util.List;
+
+public interface EventRegistrationService {
+
+    /**
+     * Public — visitor submit registration tu landing page.
+     *
+     * WHY tach method rieng:
+     *   1) Force status=PENDING bat ke client gui gi → security.
+     *   2) Validate phone format, cap so nguoi ≤ 10 → chong abuse.
+     *   3) KHONG check capacity hard tai submit → admin co the override
+     *      (vd phu huynh la VIP). Capacity check soft: warn nhung van accept.
+     */
+    EventRegistration submitRegistration(EventRegistration registration);
+
+    /** Admin — list theo partner. Optional filter status. */
+    List<EventRegistration> getPartnerRegistrations(Integer partnerId, String status);
+
+    /** Admin — list cho 1 event cu the. */
+    List<EventRegistration> getEventRegistrations(Integer eventId);
+
+    /**
+     * Admin approve → status=CONFIRMED, tang Event.currentBookings += numberOfPeople.
+     *
+     * WHY @Transactional o impl?
+     *   → Atomic: update status + increment counter trong cung 1 transaction.
+     *     Tranh truong hop status update success nhung counter fail → drift.
+     */
+    EventRegistration approveRegistration(Integer registrationId);
+
+    /** Admin reject voi ly do. KHONG thay doi Event.currentBookings. */
+    EventRegistration rejectRegistration(Integer registrationId, String reason);
+
+    /**
+     * Admin cancel registration da CONFIRMED → giam counter.
+     *
+     * WHY tach khoi reject? → Reject = visitor khong xung dang. Cancel = visitor
+     *   da approved nhung huy (vd visitor goi xin khong tham gia).
+     */
+    EventRegistration cancelRegistration(Integer registrationId);
+
+    void deleteRegistration(Integer registrationId);
+}
