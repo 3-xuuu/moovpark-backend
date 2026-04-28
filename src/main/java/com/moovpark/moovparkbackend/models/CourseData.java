@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * CourseData — Dữ liệu catalog/marketing mở rộng của Course.
+ * CourseData — Dữ liệu catalog/marketing mở rộng của Course.c
  */
 @Entity
 @Table(name = "course_datas")

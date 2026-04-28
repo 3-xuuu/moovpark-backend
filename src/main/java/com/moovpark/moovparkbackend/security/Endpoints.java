@@ -27,7 +27,7 @@ public class Endpoints {
             "/swagger-ui/**",
             "swagger-ui.html/",
             "/actuator/health",
-            "/api/public/passes/{orderCode}",
+            "/api/public/passes/**",
     };
 
     // ──────────────────── PUBLIC POST ROUTES ────────────────────
