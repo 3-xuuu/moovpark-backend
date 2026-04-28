@@ -21,6 +21,10 @@ public class Endpoints {
             "/api/public/tenants/**",
             "/api/public/schedules/**",
             "/api/public/faqs/**",
+            "/api/public/testimonials/**",
+            "/api/public/stats/**",
+            "/api/public/gallery-images/**",
+            "/api/public/safety-pillars/**",
             "/api/subscription/ipn/vnpay",
             "/api/vnpay/ipn",         // VNPay IPN chính
             "/v3/api-docs/**",
@@ -45,7 +49,8 @@ public class Endpoints {
             "/api/subscription/callback/vnpay",
             "/api/subscription/callback/stripe",
             "/api/public/tenants/{slug}/consultations",
-            "/api/public/tenants/{slug}/orders"
+            "/api/public/tenants/{slug}/orders",
+            "/api/public/testimonials/{partnerId}/submit"
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────

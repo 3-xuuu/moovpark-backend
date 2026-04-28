@@ -18,4 +18,15 @@ public interface TestimonialService {
     Testimonial createTestimonial(Testimonial testimonial);
     Testimonial updateTestimonial(Integer id, Testimonial testimonial);
     void deleteTestimonial(Integer id);
+
+    /**
+     * Public endpoint: visitor submit review tu landing page.
+     *
+     * WHY tach method rieng (khong reuse createTestimonial)?
+     *   → 1) Force source=CUSTOMER va isActive=false bat ke client gui gi
+     *        — bao mat: tranh visitor cheat field nay de tu duyet.
+     *     2) Validate strict hon (email format, content min length, rate-limit
+     *        truong lai).
+     */
+    Testimonial submitCustomerReview(Integer partnerId, Testimonial review);
 }

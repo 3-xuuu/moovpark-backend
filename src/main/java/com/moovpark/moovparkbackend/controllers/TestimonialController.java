@@ -37,6 +37,17 @@ public class TestimonialController {
         return ResponseEntity.ok(testimonialService.getPublicTestimonials(partnerId, resolved));
     }
 
+    @Operation(summary = "[PUBLIC] Visitor submit review (pending admin approval)")
+    @PostMapping("/public/testimonials/{partnerId}/submit")
+    public ResponseEntity<?> submitCustomerReview(
+            @PathVariable Integer partnerId,
+            @RequestBody Testimonial review) {
+        Testimonial saved = testimonialService.submitCustomerReview(partnerId, review);
+        // Tra ve 201 + DTO toi thieu (khong leak email/customerName trong response
+        // de tranh mirror lai content cho visitor — tuy chon, hien tai tra full).
+        return ResponseEntity.status(201).body(saved);
+    }
+
     // --- ADMIN ENDPOINTS ---
 
     @Operation(summary = "[ADMIN] Lay tat ca testimonials cua Partner")

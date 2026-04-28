@@ -72,4 +72,24 @@ public class Testimonial extends BaseEntity {
     @Column(name = "is_active")
     @Builder.Default
     private Boolean isActive = true;
+
+    /**
+     * Nguon goc: "ADMIN" (admin tu curate) hoac "CUSTOMER" (visitor submit qua landing).
+     *
+     * WHY phan biet 2 source?
+     *   → Admin can biet review nao do khach gui de moderate (kiem tra noi dung,
+     *     verify identity neu can). Tach source de admin filter trong panel.
+     *   → Submit tu CUSTOMER mac dinh isActive=false → can admin approve moi
+     *     hien len landing → chong spam/abuse.
+     */
+    @Column(columnDefinition = "VARCHAR(20)")
+    @Builder.Default
+    private String source = "ADMIN";
+
+    /**
+     * Email cua khach (chi luu khi source=CUSTOMER) — dung de admin lien lac
+     * verify hoac thong bao khi review duoc duyet. KHONG hien public.
+     */
+    @Column(name = "customer_email", columnDefinition = "VARCHAR(255)")
+    private String customerEmail;
 }

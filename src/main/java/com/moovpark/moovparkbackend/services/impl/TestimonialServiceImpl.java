@@ -112,6 +112,53 @@ public class TestimonialServiceImpl implements TestimonialService {
         testimonialRepository.deleteById(id);
     }
 
+    @Override
+    @Transactional
+    public Testimonial submitCustomerReview(Integer partnerId, Testimonial review) {
+        // ===== Sanitize input — KHONG TRUST client =====
+        // WHY override field? Visitor co the gui isActive=true, source=ADMIN trong
+        // payload de cheat. Server force lai cac field nay.
+        Testimonial entity = new Testimonial();
+        entity.setPartnerId(partnerId);
+        entity.setSource("CUSTOMER");
+        entity.setIsActive(false); // → can admin approve
+        entity.setDisplayOrder(0);
+
+        // Validation cap toi thieu — RestControllerAdvice se bat IllegalArgumentException
+        // va tra ProblemDetail cho client.
+        if (review.getCustomerName() == null || review.getCustomerName().isBlank()) {
+            throw new IllegalArgumentException("Name is required");
+        }
+        if (review.getContent() == null || review.getContent().trim().length() < 10) {
+            throw new IllegalArgumentException("Review content must be at least 10 characters");
+        }
+        if (review.getRating() == null || review.getRating() < 1 || review.getRating() > 5) {
+            throw new IllegalArgumentException("Rating must be between 1 and 5");
+        }
+
+        // Trim + length cap de tranh DB overflow / payload abuse.
+        entity.setCustomerName(trimMax(review.getCustomerName(), 255));
+        entity.setCustomerRole(trimMax(review.getCustomerRole(), 255));
+        entity.setRating(review.getRating());
+        entity.setContent(trimMax(review.getContent(), 2000));
+        entity.setProgram(trimMax(review.getProgram(), 255));
+        entity.setCustomerEmail(trimMax(review.getCustomerEmail(), 255));
+        // KHONG cho phep customer upload avatar (bao mat: file upload tu chua auth).
+
+        Testimonial saved = testimonialRepository.save(entity);
+
+        // Tranh dich ngay khi submit — content dang pending. Khi admin approve,
+        // updateTestimonial se trigger publishTranslate.
+        return saved;
+    }
+
+    private String trimMax(String s, int max) {
+        if (s == null) return null;
+        String trimmed = s.trim();
+        if (trimmed.isEmpty()) return null;
+        return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
+    }
+
     // ===== Helpers =====
 
     /** Clamp rating ve [1,5] de tranh edge case admin nhap nham. */
