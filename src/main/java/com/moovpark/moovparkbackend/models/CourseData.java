@@ -22,7 +22,7 @@ import java.util.Map;
 @AllArgsConstructor
 public class CourseData extends BaseEntity {
 
-    @Column(columnDefinition = "TEXT")
+    @Column(columnDefinition = "NVARCHAR(MAX)")
     private String introduction;
 
     @Column(name = "partner_id", nullable = false)
