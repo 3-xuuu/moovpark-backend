@@ -243,6 +243,12 @@ public class TenantResponses {
             String endDate,
             String location,
             String ctaText,
-            String ctaPhone
+            String ctaPhone,
+            /** null = unlimited capacity (free event / open house). */
+            Integer capacity,
+            /** So nguoi da CONFIRMED — FE dung de tinh remaining + isFull. */
+            Integer currentBookings,
+            /** Derived tu Event.isFull() — FE disable CTA khi true. */
+            Boolean full
     ) {}
 }

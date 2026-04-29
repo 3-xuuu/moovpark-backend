@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.EventRegistration;
 import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
+import com.moovpark.moovparkbackend.services.PartnerScopeResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     private final EventRegistrationRepository registrationRepository;
     private final EventRepository eventRepository;
+    private final PartnerScopeResolver partnerScopeResolver;
 
     @Override
     @Transactional
@@ -63,10 +65,15 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     @Override
     public List<EventRegistration> getPartnerRegistrations(Integer partnerId, String status) {
+        // Resolve scope: COMPLEX/CENTER → self + children; PARTNER → self.
+        // WHY: Event sinh ra o sub-partner (zone), registration denormalize partnerId = zoneId.
+        //      Neu admin dang nhap COMPLEX query thang theo COMPLEX_ID se rong → bug.
+        List<Integer> scope = partnerScopeResolver.resolve(partnerId);
+
         if (status == null || status.isBlank()) {
-            return registrationRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId);
+            return registrationRepository.findByPartnerIdInOrderByCreatedAtDesc(scope);
         }
-        return registrationRepository.findByPartnerIdAndStatusOrderByCreatedAtDesc(partnerId, status);
+        return registrationRepository.findByPartnerIdInAndStatusOrderByCreatedAtDesc(scope, status);
     }
 
     @Override

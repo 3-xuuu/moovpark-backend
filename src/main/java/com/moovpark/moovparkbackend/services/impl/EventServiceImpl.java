@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.EventService;
+import com.moovpark.moovparkbackend.services.PartnerScopeResolver;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ public class EventServiceImpl implements EventService {
     private final EventRepository eventRepository;
     private final RevalidationService revalidationService;
     private final PartnerRepository partnerRepository;
+    private final PartnerScopeResolver partnerScopeResolver;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
@@ -41,7 +43,12 @@ public class EventServiceImpl implements EventService {
     @Override
     @Transactional(readOnly = true)
     public List<Event> getPartnerEvents(Integer partnerId) {
-        return eventRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId);
+        // Aggregate scope: COMPLEX/CENTER admin thay events cua chinh + sub-partners.
+        // WHY: cung quy luat voi getPartnerRegistrations va landing public — neu khong
+        //      dong bo, eventsMap o admin RegistrationsClient se thieu zone events,
+        //      row hien "Event #ID" thay vi title.
+        List<Integer> scope = partnerScopeResolver.resolve(partnerId);
+        return eventRepository.findByPartnerIdInOrderByCreatedAtDesc(scope);
     }
 
     @Override

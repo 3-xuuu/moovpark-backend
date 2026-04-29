@@ -214,7 +214,10 @@ public class TenantServiceImpl implements TenantService {
                 e.getEndDate() != null ? e.getEndDate().toString() : null,
                 e.getLocation(),
                 e.getCtaText(),
-                e.getCtaPhone()
+                e.getCtaPhone(),
+                e.getCapacity(),
+                e.getCurrentBookings() == null ? 0 : e.getCurrentBookings(),
+                e.isFull()
         );
     }
 

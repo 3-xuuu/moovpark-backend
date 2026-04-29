@@ -16,4 +16,10 @@ public interface EventRepository extends JpaRepository<Event, Integer> {
      * Dung cho landing COMPLEX/CENTER: gom event tu cac zone con hien thi tren landing chuoi.
      */
     List<Event> findByPartnerIdInAndIsActiveTrueOrderByStartDateDesc(List<Integer> partnerIds);
+
+    /**
+     * Admin COMPLEX/CENTER: gom toan bo events (active + inactive) cua self + children.
+     * Dung cho /api/events admin endpoint khi root quan ly events cua tat ca zone con.
+     */
+    List<Event> findByPartnerIdInOrderByCreatedAtDesc(List<Integer> partnerIds);
 }
