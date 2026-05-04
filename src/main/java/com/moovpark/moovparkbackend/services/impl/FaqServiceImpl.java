@@ -57,8 +57,8 @@ public class FaqServiceImpl implements FaqService {
         Faq saved = faqRepository.save(faq);
         // Tao moi → fanout dich question + answer.
         String srcLang = resolveSourceLang(saved.getPartnerId());
-        publishTranslate(saved.getId(), "question", saved.getQuestion(), srcLang);
-        publishTranslate(saved.getId(), "answer", saved.getAnswer(), srcLang);
+        publishTranslate(saved.getId(), "question", saved.getQuestion(), srcLang, saved.getPartnerId());
+        publishTranslate(saved.getId(), "answer", saved.getAnswer(), srcLang, saved.getPartnerId());
         return saved;
     }
 
@@ -83,8 +83,8 @@ public class FaqServiceImpl implements FaqService {
 
         Faq saved = faqRepository.save(existing);
         String srcLang = resolveSourceLang(saved.getPartnerId());
-        if (questionChanged) publishTranslate(saved.getId(), "question", saved.getQuestion(), srcLang);
-        if (answerChanged) publishTranslate(saved.getId(), "answer", saved.getAnswer(), srcLang);
+        if (questionChanged) publishTranslate(saved.getId(), "question", saved.getQuestion(), srcLang, saved.getPartnerId());
+        if (answerChanged) publishTranslate(saved.getId(), "answer", saved.getAnswer(), srcLang, saved.getPartnerId());
         return saved;
     }
 
@@ -98,9 +98,9 @@ public class FaqServiceImpl implements FaqService {
         return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
     }
 
-    private void publishTranslate(Integer faqId, String field, String text, String sourceLang) {
+    private void publishTranslate(Integer faqId, String field, String text, String sourceLang, Integer partnerId) {
         if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                "faq", faqId, field, text, sourceLang));
+                "faq", faqId, field, text, sourceLang, partnerId));
     }
 }

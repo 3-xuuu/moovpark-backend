@@ -98,7 +98,8 @@ public class Partner extends BaseEntity {
      *     them Azure detect call.
      */
     @Column(name = "source_lang", length = 8)
-    private String sourceLang;
+    @Builder.Default
+    private String sourceLang = "vi";
 
     @Enumerated(EnumType.STRING)
     private PartnerStatus status;

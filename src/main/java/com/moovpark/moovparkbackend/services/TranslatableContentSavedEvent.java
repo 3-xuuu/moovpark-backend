@@ -9,18 +9,24 @@ package com.moovpark.moovparkbackend.services;
  *   → @Async listener khong block save flow (Azure latency ~300ms × N field).
  *   → Khi Azure down, save van thanh cong; chi i18n tre — graceful degradation.
  *
- * @param entityType  ten entity ("partner" | "tenant_setting"). De listener route den repo dung.
+ * @param entityType  ten entity ("partner" | "tenant_setting" | "event" | "faq" | ...).
+ *                    De listener route den repo dung va luu vao TranslationReview.
  * @param entityId    primary key.
- * @param fieldName   ten field source ("introduction" | "slogan"). Listener biet column nao
- *                    update i18n tuong ung.
+ * @param fieldName   ten field source ("introduction" | "slogan" | "title" | ...).
+ *                    Listener biet column nao update i18n tuong ung.
  * @param sourceText  noi dung nguon vua duoc save.
- * @param sourceLang  lang code nguon. Null → listener default "vi".
+ * @param sourceLang  lang code nguon (vi/en/zh/th/id/ms). Null → listener resolve qua
+ *                    partnerId fallback chain → "vi".
+ * @param partnerId   tenant chu — denorm cho TranslationReview.partner_id de FE filter
+ *                    "review cua tenant X" qua 1 query. Cung lam fallback chain de resolve
+ *                    sourceLang khi null (Partner.sourceLang la canonical truth).
  */
 public record TranslatableContentSavedEvent(
         String entityType,
         Integer entityId,
         String fieldName,
         String sourceText,
-        String sourceLang
+        String sourceLang,
+        Integer partnerId
 ) {
 }

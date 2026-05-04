@@ -332,14 +332,14 @@ public class PartnerServiceImpl implements PartnerService {
         if (introChanged) {
             eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                     "partner", saved.getId(), "introduction",
-                    saved.getIntroduction(), saved.getSourceLang()));
+                    saved.getIntroduction(), saved.getSourceLang(), saved.getId()));
         }
         if (sloganChanged) {
             // setting da save phia tren → re-fetch theo partnerId de lay id moi (truong hop new entity)
             tenantSettingRepository.findByPartnerId(partnerId).ifPresent(ts ->
                 eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                         "tenant_setting", ts.getId(), "slogan",
-                        ts.getSlogan(), saved.getSourceLang())));
+                        ts.getSlogan(), saved.getSourceLang(), saved.getId())));
         }
 
         return toDetail(saved);

@@ -40,10 +40,10 @@ public class AcademicServiceImpl implements AcademicService {
         return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
     }
 
-    private void publishTranslate(String entityType, Integer id, String field, String text, String sourceLang) {
+    private void publishTranslate(String entityType, Integer id, String field, String text, String sourceLang, Integer partnerId) {
         if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                entityType, id, field, text, sourceLang));
+                entityType, id, field, text, sourceLang, partnerId));
     }
 
     // ==================== PROGRAMS ====================
@@ -85,8 +85,8 @@ public class AcademicServiceImpl implements AcademicService {
         AcademicProgram saved = programRepository.save(program);
         // Tao moi → fanout dich name + description neu co.
         String srcLang = resolveSourceLang(partnerId);
-        publishTranslate("academic_program", saved.getId(), "name", saved.getName(), srcLang);
-        publishTranslate("academic_program", saved.getId(), "description", saved.getDescription(), srcLang);
+        publishTranslate("academic_program", saved.getId(), "name", saved.getName(), srcLang, partnerId);
+        publishTranslate("academic_program", saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
         return toProgramSummary(saved);
     }
 
@@ -117,8 +117,8 @@ public class AcademicServiceImpl implements AcademicService {
 
         AcademicProgram saved = programRepository.save(program);
         String srcLang = resolveSourceLang(partnerId);
-        if (nameChanged) publishTranslate("academic_program", saved.getId(), "name", saved.getName(), srcLang);
-        if (descChanged) publishTranslate("academic_program", saved.getId(), "description", saved.getDescription(), srcLang);
+        if (nameChanged) publishTranslate("academic_program", saved.getId(), "name", saved.getName(), srcLang, partnerId);
+        if (descChanged) publishTranslate("academic_program", saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
         return toProgramSummary(saved);
     }
 
@@ -171,7 +171,7 @@ public class AcademicServiceImpl implements AcademicService {
         }
 
         Course saved = courseRepository.save(course);
-        publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId));
+        publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId), partnerId);
         return toCourseSummary(saved);
     }
 
@@ -195,7 +195,7 @@ public class AcademicServiceImpl implements AcademicService {
         }
 
         Course saved = courseRepository.save(course);
-        if (titleChanged) publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId));
+        if (titleChanged) publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId), partnerId);
         return toCourseSummary(saved);
     }
 

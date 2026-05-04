@@ -70,8 +70,8 @@ public class TestimonialServiceImpl implements TestimonialService {
 
         // Tao moi → fanout dich customerRole + content.
         String srcLang = resolveSourceLang(saved.getPartnerId());
-        publishTranslate(saved.getId(), "customerRole", saved.getCustomerRole(), srcLang);
-        publishTranslate(saved.getId(), "content", saved.getContent(), srcLang);
+        publishTranslate(saved.getId(), "customerRole", saved.getCustomerRole(), srcLang, saved.getPartnerId());
+        publishTranslate(saved.getId(), "content", saved.getContent(), srcLang, saved.getPartnerId());
         return saved;
     }
 
@@ -101,8 +101,8 @@ public class TestimonialServiceImpl implements TestimonialService {
 
         Testimonial saved = testimonialRepository.save(existing);
         String srcLang = resolveSourceLang(saved.getPartnerId());
-        if (roleChanged) publishTranslate(saved.getId(), "customerRole", saved.getCustomerRole(), srcLang);
-        if (contentChanged) publishTranslate(saved.getId(), "content", saved.getContent(), srcLang);
+        if (roleChanged) publishTranslate(saved.getId(), "customerRole", saved.getCustomerRole(), srcLang, saved.getPartnerId());
+        if (contentChanged) publishTranslate(saved.getId(), "content", saved.getContent(), srcLang, saved.getPartnerId());
         return saved;
     }
 
@@ -175,9 +175,9 @@ public class TestimonialServiceImpl implements TestimonialService {
         return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
     }
 
-    private void publishTranslate(Integer testimonialId, String field, String text, String sourceLang) {
+    private void publishTranslate(Integer testimonialId, String field, String text, String sourceLang, Integer partnerId) {
         if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                "testimonial", testimonialId, field, text, sourceLang));
+                "testimonial", testimonialId, field, text, sourceLang, partnerId));
     }
 }

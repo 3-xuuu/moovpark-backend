@@ -4,14 +4,25 @@ import com.moovpark.moovparkbackend.models.AcademicProgram;
 import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.Faq;
+import com.moovpark.moovparkbackend.models.GalleryImage;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.SafetyPillar;
+import com.moovpark.moovparkbackend.models.Stat;
 import com.moovpark.moovparkbackend.models.TenantSetting;
+import com.moovpark.moovparkbackend.models.Testimonial;
+import com.moovpark.moovparkbackend.models.TranslationReview;
+import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.repositories.FaqRepository;
+import com.moovpark.moovparkbackend.repositories.GalleryImageRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.SafetyPillarRepository;
+import com.moovpark.moovparkbackend.repositories.StatRepository;
 import com.moovpark.moovparkbackend.repositories.TenantSettingRepository;
+import com.moovpark.moovparkbackend.repositories.TestimonialRepository;
+import com.moovpark.moovparkbackend.repositories.TranslationReviewRepository;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.TranslationService;
 
@@ -30,20 +41,17 @@ import java.util.Map;
 
 /**
  * Listener bat su kien {@link TranslatableContentSavedEvent} → goi Azure dich
- * sang 5 lang con lai → cap nhat field i18n tuong ung.
+ * sang 5 lang con lai → cap nhat field i18n tuong ung → upsert TranslationReview
+ * row cho admin xem va sua.
  *
  * WHY @Async?
  *   → Translate ~300ms-1s. Save flow se cham + giu transaction lau. Xu ly o
- *     thread pool rieng giup save trar ve cho client ngay, i18n cache eventually
+ *     thread pool rieng giup save tra ve cho client ngay, i18n cache eventually
  *     consistent.
  *
  * WHY @Transactional rieng?
- *   → Async chay ngoai transaction goc. Update i18n can transaction moi de
- *     persist. readOnly=false vi co write.
- *
- * WHY skip neu source khong doi?
- *   → Listener co the bi trigger nhieu lan (vd save lai theme khong sua intro).
- *     Dich Azure cost tien — skip de tiet kiem.
+ *   → Async chay ngoai transaction goc. Update i18n + insert review row can
+ *     transaction moi de persist. readOnly=false vi co write.
  */
 @Component
 @RequiredArgsConstructor
@@ -53,16 +61,21 @@ public class TranslationListener {
     /** Tat ca lang Moovpark FE ho tro. Source lang se duoc loai khoi list dich. */
     private static final List<String> SUPPORTED_LANGS = List.of("vi", "en", "zh", "th", "id", "ms");
 
-    /** Default source lang khi event khong ke khai. Moovpark home market = VN. */
+    /** Default source lang khi resolve toan bo chain ra null. Moovpark home market = VN. */
     private static final String DEFAULT_SOURCE_LANG = "vi";
 
     private final TranslationService translationService;
+    private final TranslationReviewRepository reviewRepository;
     private final PartnerRepository partnerRepository;
     private final TenantSettingRepository tenantSettingRepository;
     private final EventRepository eventRepository;
     private final AcademicProgramRepository programRepository;
     private final CourseRepository courseRepository;
     private final FaqRepository faqRepository;
+    private final TestimonialRepository testimonialRepository;
+    private final SafetyPillarRepository safetyPillarRepository;
+    private final GalleryImageRepository galleryImageRepository;
+    private final StatRepository statRepository;
 
     /**
      * WHY @TransactionalEventListener(AFTER_COMMIT)?
@@ -86,9 +99,12 @@ public class TranslationListener {
             return;
         }
 
-        String fromLang = (event.sourceLang() != null && !event.sourceLang().isBlank())
-                ? event.sourceLang()
-                : DEFAULT_SOURCE_LANG;
+        // Fallback chain: explicit event.sourceLang → resolve qua Partner.sourceLang → "vi".
+        // WHY them step Partner lookup? Truoc kia caller co the truyen null → silent fallback "vi".
+        // Tenant nhap tieng Anh quen set sourceLang → Azure dich sai. Resolve qua partnerId
+        // dam bao Partner.sourceLang la canonical truth, fallback "vi" chi ap dung khi
+        // partner cung null (which mean DB chua migrate).
+        String fromLang = resolveSourceLang(event);
 
         // Build target list = SUPPORTED \ {fromLang}.
         // WHY loai source: dich text VN sang VN la no-op + ton API quota.
@@ -100,8 +116,10 @@ public class TranslationListener {
                 event.sourceText(), fromLang, toLangs);
 
         if (translations.isEmpty()) {
-            log.warn("Translate returned empty for {}#{} field={}",
+            log.warn("Translate returned empty for {}#{} field={} — marking review FAILED",
                     event.entityType(), event.entityId(), event.fieldName());
+            // Van upsert review row voi status FAILED de admin biet va retry.
+            upsertReview(event, fromLang, TranslationStatus.FAILED);
             return;
         }
 
@@ -111,14 +129,81 @@ public class TranslationListener {
         i18n.put(fromLang, event.sourceText());
 
         applyI18n(event, i18n);
+
+        // Sau khi i18n cache da save thanh cong, upsert review row → admin co the
+        // vao /admin/translation-review xem va sua.
+        // WHY upsert sau applyI18n? Neu applyI18n fail (entity da bi xoa) → khong tao
+        // review row "mo coi". Order matter.
+        upsertReview(event, fromLang, TranslationStatus.NEEDS_REVIEW);
+    }
+
+    /**
+     * Fallback chain de tim sourceLang:
+     *   1. event.sourceLang (caller truyen explicit)
+     *   2. Partner.sourceLang (canonical truth o tenant level)
+     *   3. DEFAULT_SOURCE_LANG = "vi"
+     *
+     * WHY tach method? Logging duoc cap chinh xac neu fallback xay ra → ops debug
+     * vi sao Azure dich sai huong.
+     */
+    private String resolveSourceLang(TranslatableContentSavedEvent event) {
+        if (event.sourceLang() != null && !event.sourceLang().isBlank()) {
+            return event.sourceLang();
+        }
+        if (event.partnerId() != null) {
+            String fromPartner = partnerRepository.findById(event.partnerId())
+                    .map(Partner::getSourceLang)
+                    .filter(s -> s != null && !s.isBlank())
+                    .orElse(null);
+            if (fromPartner != null) {
+                log.info("sourceLang resolved via Partner#{} = '{}' for {}#{}",
+                        event.partnerId(), fromPartner, event.entityType(), event.entityId());
+                return fromPartner;
+            }
+        }
+        log.warn("sourceLang FALLBACK to '{}' for {}#{} (event.sourceLang=null, partner.sourceLang=null). "
+                + "Verify Partner.sourceLang is set to avoid wrong-direction translation.",
+                DEFAULT_SOURCE_LANG, event.entityType(), event.entityId());
+        return DEFAULT_SOURCE_LANG;
+    }
+
+    /**
+     * Upsert TranslationReview row.
+     *
+     * WHY upsert thay vi chi insert?
+     *   → Listener co the chay nhieu lan cho cung 1 (entity, field) khi admin sua source
+     *     repeated. Insert moi lan → bloat queue. Upsert giu 1 row, reset status ve
+     *     NEEDS_REVIEW, clear reviewed_at/by → admin co the review lai bang dich moi.
+     */
+    private void upsertReview(TranslatableContentSavedEvent event, String resolvedLang, TranslationStatus status) {
+        TranslationReview row = reviewRepository
+                .findByEntityTypeAndEntityIdAndFieldName(
+                        event.entityType(), event.entityId(), event.fieldName())
+                .orElseGet(() -> TranslationReview.builder()
+                        .entityType(event.entityType())
+                        .entityId(event.entityId())
+                        .fieldName(event.fieldName())
+                        .build());
+
+        row.setPartnerId(event.partnerId());
+        row.setSourceLang(resolvedLang);
+        row.setSourceText(event.sourceText());
+        row.setStatus(status);
+        // Reset review state — dich moi → admin can review lai.
+        row.setReviewedAt(null);
+        row.setReviewedBy(null);
+
+        reviewRepository.save(row);
+        log.info("TranslationReview upsert {}#{} field={} status={}",
+                event.entityType(), event.entityId(), event.fieldName(), status);
     }
 
     /**
      * Route theo entityType + fieldName → repo dung → set field i18n tuong ung.
      *
      * WHY switch thay vi reflection?
-     *   → Chi co 2 entity x 2 field cho pilot. Switch ro rang, type-safe, JIT
-     *     inline tot. Reflection se kho debug + lo type-erasure cua Map.
+     *   → Switch ro rang, type-safe, JIT inline tot. Reflection se kho debug + lo
+     *     type-erasure cua Map.
      */
     private void applyI18n(TranslatableContentSavedEvent event, Map<String, String> i18n) {
         switch (event.entityType()) {
@@ -176,9 +261,110 @@ public class TranslationListener {
                     default -> log.warn("Unknown field '{}' on faq", event.fieldName());
                 }
             }
+            case "testimonial" -> {
+                Testimonial te = testimonialRepository.findById(event.entityId()).orElse(null);
+                if (te == null) { warnNotFound("Testimonial", event); return; }
+                switch (event.fieldName()) {
+                    case "customerRole" -> { te.setCustomerRoleI18n(i18n); testimonialRepository.save(te); logUpdated("customer_role_i18n", "testimonial", event.entityId(), i18n.size()); }
+                    case "content" -> { te.setContentI18n(i18n); testimonialRepository.save(te); logUpdated("content_i18n", "testimonial", event.entityId(), i18n.size()); }
+                    default -> log.warn("Unknown field '{}' on testimonial", event.fieldName());
+                }
+            }
+            case "safetyPillar" -> {
+                SafetyPillar sp = safetyPillarRepository.findById(event.entityId()).orElse(null);
+                if (sp == null) { warnNotFound("SafetyPillar", event); return; }
+                switch (event.fieldName()) {
+                    case "title" -> { sp.setTitleI18n(i18n); safetyPillarRepository.save(sp); logUpdated("title_i18n", "safetyPillar", event.entityId(), i18n.size()); }
+                    case "description" -> { sp.setDescriptionI18n(i18n); safetyPillarRepository.save(sp); logUpdated("description_i18n", "safetyPillar", event.entityId(), i18n.size()); }
+                    default -> log.warn("Unknown field '{}' on safetyPillar", event.fieldName());
+                }
+            }
+            case "galleryImage" -> {
+                GalleryImage gi = galleryImageRepository.findById(event.entityId()).orElse(null);
+                if (gi == null) { warnNotFound("GalleryImage", event); return; }
+                if ("caption".equals(event.fieldName())) {
+                    gi.setCaptionI18n(i18n);
+                    galleryImageRepository.save(gi);
+                    logUpdated("caption_i18n", "galleryImage", event.entityId(), i18n.size());
+                }
+            }
+            case "stat" -> {
+                Stat st = statRepository.findById(event.entityId()).orElse(null);
+                if (st == null) { warnNotFound("Stat", event); return; }
+                if ("label".equals(event.fieldName())) {
+                    st.setLabelI18n(i18n);
+                    statRepository.save(st);
+                    logUpdated("label_i18n", "stat", event.entityId(), i18n.size());
+                }
+            }
             default -> log.warn("Unknown entityType '{}' in TranslatableContentSavedEvent",
                     event.entityType());
         }
+    }
+
+    /**
+     * Lookup i18n map hien tai cua entity — dung cho TranslationReviewService khi
+     * admin GET review detail hoac PATCH approve (can biet i18n cu de merge edit).
+     *
+     * WHY method static-style trong listener? Dat o day vi switch route da co san;
+     * tach class moi se duplicate. Visibility package-private de service cung package
+     * (impl) goi duoc.
+     */
+    public Map<String, String> readCurrentI18n(String entityType, Integer entityId, String fieldName) {
+        return switch (entityType) {
+            case "partner" -> partnerRepository.findById(entityId)
+                    .filter(p -> "introduction".equals(fieldName))
+                    .map(Partner::getIntroductionI18n).orElse(Map.of());
+            case "tenant_setting" -> tenantSettingRepository.findById(entityId)
+                    .filter(ts -> "slogan".equals(fieldName))
+                    .map(TenantSetting::getSloganI18n).orElse(Map.of());
+            case "event" -> eventRepository.findById(entityId).map(e -> switch (fieldName) {
+                case "title" -> e.getTitleI18n();
+                case "description" -> e.getDescriptionI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "academic_program" -> programRepository.findById(entityId).map(ap -> switch (fieldName) {
+                case "name" -> ap.getNameI18n();
+                case "description" -> ap.getDescriptionI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "course" -> courseRepository.findById(entityId)
+                    .filter(c -> "title".equals(fieldName))
+                    .map(Course::getTitleI18n).orElse(Map.of());
+            case "faq" -> faqRepository.findById(entityId).map(f -> switch (fieldName) {
+                case "question" -> f.getQuestionI18n();
+                case "answer" -> f.getAnswerI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "testimonial" -> testimonialRepository.findById(entityId).map(te -> switch (fieldName) {
+                case "customerRole" -> te.getCustomerRoleI18n();
+                case "content" -> te.getContentI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "safetyPillar" -> safetyPillarRepository.findById(entityId).map(sp -> switch (fieldName) {
+                case "title" -> sp.getTitleI18n();
+                case "description" -> sp.getDescriptionI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "galleryImage" -> galleryImageRepository.findById(entityId)
+                    .filter(gi -> "caption".equals(fieldName))
+                    .map(GalleryImage::getCaptionI18n).orElse(Map.of());
+            case "stat" -> statRepository.findById(entityId)
+                    .filter(st -> "label".equals(fieldName))
+                    .map(Stat::getLabelI18n).orElse(Map.of());
+            default -> Map.of();
+        };
+    }
+
+    /**
+     * Ghi de i18n map cua entity — dung khi admin approve voi cac edit. Khong fire event
+     * lai (tranh loop dich). Khong update review row (caller TranslationReviewService quan ly).
+     */
+    public void writeI18n(String entityType, Integer entityId, String fieldName, Map<String, String> i18n) {
+        // Re-use applyI18n bang cach build event tam — i18n da co san, khong goi Azure.
+        TranslatableContentSavedEvent fakeEvent = new TranslatableContentSavedEvent(
+                entityType, entityId, fieldName, null, null, null);
+        applyI18n(fakeEvent, i18n);
     }
 
     private void warnNotFound(String entity, TranslatableContentSavedEvent ev) {

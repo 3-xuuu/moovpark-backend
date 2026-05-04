@@ -34,10 +34,10 @@ public class EventServiceImpl implements EventService {
         return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
     }
 
-    private void publishTranslate(Integer eventId, String field, String text, String sourceLang) {
+    private void publishTranslate(Integer eventId, String field, String text, String sourceLang, Integer partnerId) {
         if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                "event", eventId, field, text, sourceLang));
+                "event", eventId, field, text, sourceLang, partnerId));
     }
 
     @Override
@@ -76,8 +76,8 @@ public class EventServiceImpl implements EventService {
         revalidationService.invalidateByPartnerId(partnerId);
         // Tao moi → fanout dich title + description neu co.
         String srcLang = resolveSourceLang(partnerId);
-        publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang);
-        publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang);
+        publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, partnerId);
+        publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
         return saved;
     }
 
@@ -119,8 +119,8 @@ public class EventServiceImpl implements EventService {
         revalidationService.invalidateByPartnerId(saved.getPartnerId());
 
         String srcLang = resolveSourceLang(saved.getPartnerId());
-        if (titleChanged) publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang);
-        if (descChanged) publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang);
+        if (titleChanged) publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, saved.getPartnerId());
+        if (descChanged) publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang, saved.getPartnerId());
 
         return saved;
     }

@@ -54,7 +54,7 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     public GalleryImage createImage(GalleryImage image) {
         GalleryImage saved = galleryImageRepository.save(image);
         String srcLang = resolveSourceLang(saved.getPartnerId());
-        publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang);
+        publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang, saved.getPartnerId());
         return saved;
     }
 
@@ -77,7 +77,7 @@ public class GalleryImageServiceImpl implements GalleryImageService {
         GalleryImage saved = galleryImageRepository.save(existing);
         if (captionChanged) {
             String srcLang = resolveSourceLang(saved.getPartnerId());
-            publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang);
+            publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang, saved.getPartnerId());
         }
         return saved;
     }
@@ -92,9 +92,9 @@ public class GalleryImageServiceImpl implements GalleryImageService {
         return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
     }
 
-    private void publishTranslate(Integer imageId, String field, String text, String sourceLang) {
+    private void publishTranslate(Integer imageId, String field, String text, String sourceLang, Integer partnerId) {
         if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                "galleryImage", imageId, field, text, sourceLang));
+                "galleryImage", imageId, field, text, sourceLang, partnerId));
     }
 }

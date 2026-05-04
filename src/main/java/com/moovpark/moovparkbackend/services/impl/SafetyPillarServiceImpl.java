@@ -56,8 +56,8 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
     public SafetyPillar createPillar(SafetyPillar pillar) {
         SafetyPillar saved = safetyPillarRepository.save(pillar);
         String srcLang = resolveSourceLang(saved.getPartnerId());
-        publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang);
-        publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang);
+        publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, saved.getPartnerId());
+        publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang, saved.getPartnerId());
         return saved;
     }
 
@@ -83,8 +83,8 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
 
         SafetyPillar saved = safetyPillarRepository.save(existing);
         String srcLang = resolveSourceLang(saved.getPartnerId());
-        if (titleChanged) publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang);
-        if (descChanged) publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang);
+        if (titleChanged) publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, saved.getPartnerId());
+        if (descChanged) publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang, saved.getPartnerId());
         return saved;
     }
 
@@ -98,9 +98,9 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
         return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
     }
 
-    private void publishTranslate(Integer pillarId, String field, String text, String sourceLang) {
+    private void publishTranslate(Integer pillarId, String field, String text, String sourceLang, Integer partnerId) {
         if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                "safetyPillar", pillarId, field, text, sourceLang));
+                "safetyPillar", pillarId, field, text, sourceLang, partnerId));
     }
 }

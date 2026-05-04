@@ -99,7 +99,7 @@ public class TranslationController {
             if (!dryRun) {
                 eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                         "partner", p.getId(), "introduction",
-                        p.getIntroduction(), p.getSourceLang()));
+                        p.getIntroduction(), p.getSourceLang(), p.getId()));
             }
         });
 
@@ -114,7 +114,7 @@ public class TranslationController {
                         .map(p -> p.getSourceLang()).orElse(null);
                 eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                         "tenant_setting", ts.getId(), "slogan",
-                        ts.getSlogan(), srcLang));
+                        ts.getSlogan(), srcLang, ts.getPartnerId()));
             }
         });
 
@@ -125,13 +125,13 @@ public class TranslationController {
                     && (e.getTitleI18n() == null || e.getTitleI18n().isEmpty())) {
                 eventTitleCount.incrementAndGet();
                 if (!dryRun) eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                        "event", e.getId(), "title", e.getTitle(), srcLang));
+                        "event", e.getId(), "title", e.getTitle(), srcLang, e.getPartnerId()));
             }
             if (e.getDescription() != null && !e.getDescription().isBlank()
                     && (e.getDescriptionI18n() == null || e.getDescriptionI18n().isEmpty())) {
                 eventDescCount.incrementAndGet();
                 if (!dryRun) eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                        "event", e.getId(), "description", e.getDescription(), srcLang));
+                        "event", e.getId(), "description", e.getDescription(), srcLang, e.getPartnerId()));
             }
         });
 
@@ -142,13 +142,13 @@ public class TranslationController {
                     && (ap.getNameI18n() == null || ap.getNameI18n().isEmpty())) {
                 programNameCount.incrementAndGet();
                 if (!dryRun) eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                        "academic_program", ap.getId(), "name", ap.getName(), srcLang));
+                        "academic_program", ap.getId(), "name", ap.getName(), srcLang, ap.getPartnerId()));
             }
             if (ap.getDescription() != null && !ap.getDescription().isBlank()
                     && (ap.getDescriptionI18n() == null || ap.getDescriptionI18n().isEmpty())) {
                 programDescCount.incrementAndGet();
                 if (!dryRun) eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                        "academic_program", ap.getId(), "description", ap.getDescription(), srcLang));
+                        "academic_program", ap.getId(), "description", ap.getDescription(), srcLang, ap.getPartnerId()));
             }
         });
 
@@ -160,7 +160,7 @@ public class TranslationController {
             if (!dryRun) {
                 String srcLang = partnerRepository.findById(c.getPartnerId()).map(p -> p.getSourceLang()).orElse(null);
                 eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                        "course", c.getId(), "title", c.getTitle(), srcLang));
+                        "course", c.getId(), "title", c.getTitle(), srcLang, c.getPartnerId()));
             }
         });
 
@@ -171,13 +171,13 @@ public class TranslationController {
                     && (f.getQuestionI18n() == null || f.getQuestionI18n().isEmpty())) {
                 faqQuestionCount.incrementAndGet();
                 if (!dryRun) eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                        "faq", f.getId(), "question", f.getQuestion(), srcLang));
+                        "faq", f.getId(), "question", f.getQuestion(), srcLang, f.getPartnerId()));
             }
             if (f.getAnswer() != null && !f.getAnswer().isBlank()
                     && (f.getAnswerI18n() == null || f.getAnswerI18n().isEmpty())) {
                 faqAnswerCount.incrementAndGet();
                 if (!dryRun) eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                        "faq", f.getId(), "answer", f.getAnswer(), srcLang));
+                        "faq", f.getId(), "answer", f.getAnswer(), srcLang, f.getPartnerId()));
             }
         });
 
