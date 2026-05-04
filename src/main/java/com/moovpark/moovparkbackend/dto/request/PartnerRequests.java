@@ -36,7 +36,14 @@ public class PartnerRequests {
             String portfolioUrl,
             String tellUs,
 
-            String complexModel
+            String complexModel,
+
+            /**
+             * ISO 3166-1 alpha-2 country code (e.g. "VN", "SG", "MY").
+             * Determines the partner's operating currency via CurrencyResolver.
+             * Nullable — legacy flows may not set this.
+             */
+            String country
     ) {}
 
     /** Wrapper kèm file CV cho Teacher registration. */

@@ -73,6 +73,10 @@ public class PartnerServiceImpl implements PartnerService {
                 .complexModel(data.complexModel() != null && !data.complexModel().isBlank() 
                         ? com.moovpark.moovparkbackend.models.enums.ComplexModel.valueOf(data.complexModel().toUpperCase()) 
                         : null)
+                // WHY set country tại registration?
+                //   → Country quyết định currency (VN→VND, SG→SGD). Đặt sớm nhất
+                //     để mọi KeyConfig/GuestOrder tạo sau đều derive đúng currency.
+                .country(data.country())
                 .build();
 
         if (request.cvFile() != null && !request.cvFile().isEmpty()) {
@@ -603,7 +607,11 @@ public class PartnerServiceImpl implements PartnerService {
                 "COMPLEX",
                 "Professional Plus",
                 null, null, null, null, null,
-                request.complexModel()
+                request.complexModel(),
+                // WHY pass country từ request?
+                //   → System Admin chọn country khi tạo Complex → Partner.country
+                //     được set ngay → tất cả KeyConfig/Order derive đúng currency.
+                request.country()
         );
         return register(new RegisterWithFileRequest(data, null));
     }

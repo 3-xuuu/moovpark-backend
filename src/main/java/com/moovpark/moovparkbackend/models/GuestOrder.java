@@ -68,9 +68,15 @@ public class GuestOrder extends BaseEntity {
     @Column(name = "total_amount", precision = 18, scale = 2, nullable = false)
     private BigDecimal totalAmount;
 
+    /**
+     * WHY default SGD (không phải VND)?
+     *   → Đồng bộ với CurrencyResolver.fromCountry(null) fallback.
+     *     Thực tế field này luôn được set explicitly trong createOrder()
+     *     từ config.getCurrencyCode() — default chỉ là safety net.
+     */
     @Column(name = "currency_code", length = 3, nullable = false)
     @Builder.Default
-    private String currencyCode = "VND";
+    private String currencyCode = "SGD";
 
     /**
      * Ngày khách dự định đến trung tâm — dùng vé.

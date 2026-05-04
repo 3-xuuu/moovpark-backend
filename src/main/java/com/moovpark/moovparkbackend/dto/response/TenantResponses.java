@@ -179,7 +179,15 @@ public class TenantResponses {
             boolean isTrial,
             String complexModel,
             /** Lang code cua noi dung nguon — admin form pre-fill dropdown. Null → "vi". */
-            String sourceLang
+            String sourceLang,
+            /**
+             * ISO 3166-1 alpha-2 country code (e.g. "VN", "SG").
+             * FE dùng để:
+             *   1. Derive currency hiển thị (VN→VND, SG→SGD) qua country.utils
+             *   2. Xác định payment gateway (VN→VNPay, others→Stripe)
+             *   3. Lock currency input trong Pricing Editor (readonly)
+             */
+            String country
     ) {}
 
     // ==========================================

@@ -142,7 +142,9 @@ public class VnPayController {
                         "partner",
                         invoice.getPlanName(),
                         null,
-                        null, null, null, null, null);
+                        null, null, null, null, null,
+                        // WHY "VN"? — VnPay IPN = thanh toán qua VNPay → luôn là VN.
+                        "VN");
 
                 try {
                     var createResult = partnerService.createPartnerAccount(registerRequest);

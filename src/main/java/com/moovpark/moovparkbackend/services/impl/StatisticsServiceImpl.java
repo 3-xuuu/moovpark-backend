@@ -326,7 +326,7 @@ public class StatisticsServiceImpl implements StatisticsService {
 
                 return new StatisticsResponses.AdminDashboardResponse(
                                 summary, dailyTrend, categoryBreakdown, topCenters,
-                                (long)keysInRange.size(), revenueInRange);
+                                (long)keysInRange.size(), revenueInRange, "SGD");
         }
 
         @Override
@@ -412,7 +412,8 @@ public class StatisticsServiceImpl implements StatisticsService {
                 }
 
                 return new StatisticsResponses.CenterDashboardResponse(
-                                totalPartners, activePartners, totalTeachers, totalStudents, totalRevenue, topPartners);
+                                totalPartners, activePartners, totalTeachers, totalStudents, totalRevenue, topPartners,
+                                com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currentAdmin.getCountry()));
         }
 
         @Override
@@ -514,7 +515,8 @@ public class StatisticsServiceImpl implements StatisticsService {
                 }
 
                 return new StatisticsResponses.CenterRevenueReport(
-                                totalRevenue, totalKeys, dailyTrend, partnerBreakdown);
+                                totalRevenue, totalKeys, dailyTrend, partnerBreakdown,
+                                com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currentAdmin.getCountry()));
         }
 
         private BigDecimal calculateKeyRevenue(CenterKeyConfig config, MoovPassKey key) {

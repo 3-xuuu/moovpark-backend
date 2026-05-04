@@ -97,7 +97,8 @@ public class StatisticsResponses {
                         List<CategoryStats> categoryBreakdown,
                         List<TopCenterStats> topCenters,
                         long keysInRange,
-                        BigDecimal revenueInRange) {
+                        BigDecimal revenueInRange,
+                        String currencyCode) {
         }
 
         /** WHY: Mỗi điểm trên area chart = 1 ngày, count keys generated ngày đó. */
@@ -128,7 +129,8 @@ public class StatisticsResponses {
                         long totalTeachers,
                         long totalStudents,
                         BigDecimal totalRevenue,
-                        List<TopPartnerStats> topPartners) {
+                        List<TopPartnerStats> topPartners,
+                        String currencyCode) {
         }
 
         public record TopPartnerStats(
@@ -141,7 +143,8 @@ public class StatisticsResponses {
                         BigDecimal totalRevenue,
                         long totalKeys,
                         List<DailyKeyStats> dailyTrend,
-                        List<PartnerRevenueItem> partnerBreakdown) {
+                        List<PartnerRevenueItem> partnerBreakdown,
+                        String currencyCode) {
         }
 
         public record PartnerRevenueItem(

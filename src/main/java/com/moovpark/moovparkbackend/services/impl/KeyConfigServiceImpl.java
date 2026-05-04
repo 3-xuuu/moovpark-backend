@@ -5,9 +5,11 @@ import com.moovpark.moovparkbackend.dto.response.KeyConfigResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.KeyConfigService;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,9 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * KeyConfigServiceImpl — business logic cho Key Config CRUD + versioning.
@@ -33,8 +32,6 @@ public class KeyConfigServiceImpl implements KeyConfigService {
 
     private final CenterKeyConfigRepository configRepository;
     private final PartnerRepository partnerRepository;
-
-    private static final Set<String> SUPPORTED_CURRENCIES = Set.of("SGD", "VND", "MYR", "THB", "IDR", "PHP");
 
     // ──────────────────── List ────────────────────
 
@@ -62,12 +59,16 @@ public class KeyConfigServiceImpl implements KeyConfigService {
     @Transactional
     public KeyConfigSummary saveConfig(SaveKeyConfigRequest req) {
 
-        // Validate inputs
-        String currency = normalizeCurrency(req.currencyCode());
-
+        // WHY auto-derive currency từ Partner.country thay vì tin client?
+        //   → Client (FE pricing editor) trước đây cho nhập tự do → lộn xộn VND/SGD.
+        //     Country là source of truth duy nhất. FE không cần gửi currencyCode nữa.
+        //   → Nếu req.currencyCode() vẫn được gửi, ta IGNORE nó, chỉ dùng country.
         if (req.centerId() == null || req.centerId() <= 0) {
             throw new BusinessException("Please select a center");
         }
+        Partner partner = partnerRepository.findById(req.centerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: #" + req.centerId()));
+        String currency = CurrencyResolver.fromCountry(partner.getCountry());
         if (req.passType() < 1 || req.passType() > 3) {
             throw new BusinessException("Invalid pass type. Allowed: 1 (Entry), 2 (Day), 3 (Session)");
         }
@@ -268,10 +269,15 @@ public class KeyConfigServiceImpl implements KeyConfigService {
         );
     }
 
+    /**
+     * WHY giữ lại normalizeCurrency cho backward-compat?
+     *   → Một số flow cũ (system admin bulk import) có thể vẫn gửi currencyCode.
+     *     Validate qua CurrencyResolver.SUPPORTED_CURRENCIES.
+     */
     private String normalizeCurrency(String code) {
         String normalized = (code == null || code.isBlank()) ? "SGD" : code.trim().toUpperCase();
-        if (!SUPPORTED_CURRENCIES.contains(normalized)) {
-            throw new BusinessException("Unsupported currency: '" + normalized + "'. Supported: " + SUPPORTED_CURRENCIES);
+        if (!CurrencyResolver.SUPPORTED_CURRENCIES.contains(normalized)) {
+            throw new BusinessException("Unsupported currency: '" + normalized + "'. Supported: " + CurrencyResolver.SUPPORTED_CURRENCIES);
         }
         return normalized;
     }

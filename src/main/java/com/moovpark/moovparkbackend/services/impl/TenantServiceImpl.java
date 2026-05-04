@@ -266,7 +266,8 @@ public class TenantServiceImpl implements TenantService {
                         && "ACTIVATE".equalsIgnoreCase(String.valueOf(partner.getStatus())),
                 isTrial,
                 complexModel,
-                partner.getSourceLang()
+                partner.getSourceLang(),
+                partner.getCountry()
         );
     }
 
