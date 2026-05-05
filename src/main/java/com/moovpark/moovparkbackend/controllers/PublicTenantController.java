@@ -93,14 +93,65 @@ public class PublicTenantController {
 
     /**
      * WHY endpoint riêng để ensure slug?
-     * -> User muốn kích hoạt subdomain ngay khi upgrade xong, không chờ IPN.
-     *    Hoặc legacy Partner (tạo trước khi có field slug) tự trigger.
+     * -> Legacy: User upgrade xong gọi trực tiếp để auto-generate slug từ name.
+     *    Đã deprecated từ khi có {@code POST /assign-slug} — user pick slug.
+     *    Giữ lại cho fallback an toàn (vd admin tools).
      */
-    @Operation(summary = "Ensure partner has a slug (auto-generate if missing)")
+    @Deprecated
+    @Operation(summary = "[DEPRECATED] Auto-generate slug from name. Use POST /assign-slug instead.")
     @PostMapping("/api/partner/tenant-info/ensure-slug")
     public ResponseEntity<TenantAdminInfo> ensureSlug(@AuthenticationPrincipal User user) {
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
         tenantService.ensureSlug(partnerId);
         return ResponseEntity.ok(tenantService.getAdminInfo(partnerId));
     }
+
+    /**
+     * User-driven slug assignment. LOCK vinh vien sau khi assign thanh cong.
+     *
+     * WHY POST + body thay vi PUT?
+     *   -> Dung "assign" la create-once semantic: lan dau gan = create resource
+     *      (slug). PUT goi y idempotent + replace, nhung day la create-once
+     *      voi lock -> POST chinh xac hon.
+     */
+    @Operation(summary = "Assign user-chosen slug to partner. Slug becomes locked once assigned.")
+    @PostMapping("/api/partner/tenant-info/assign-slug")
+    public ResponseEntity<TenantAdminInfo> assignSlug(
+            @AuthenticationPrincipal User user,
+            @RequestBody AssignSlugRequest body) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        tenantService.assignSlug(partnerId, body.slug());
+        return ResponseEntity.ok(tenantService.getAdminInfo(partnerId));
+    }
+
+    /**
+     * Live availability check — UI debounce 300ms goi khi user go.
+     * KHONG mutate database.
+     */
+    @Operation(summary = "Check if a slug is available (format + uniqueness). Read-only.")
+    @GetMapping("/api/partner/tenant-info/check-slug")
+    public ResponseEntity<SlugCheckResponse> checkSlug(
+            @AuthenticationPrincipal User user,
+            @RequestParam("slug") String slug) {
+        // Auth required de chong abuse (brute-force probe taken slugs).
+        // partnerService.findByUserId throw 401 neu khong co user.
+        partnerService.findByUserId(user.getId());
+        return ResponseEntity.ok(tenantService.checkSlugAvailability(slug));
+    }
+
+    /**
+     * Goi y slug khoi tao tu ten partner — UI prefill input khi mo modal.
+     */
+    @Operation(summary = "Suggest an initial slug derived from partner name.")
+    @GetMapping("/api/partner/tenant-info/suggest-slug")
+    public ResponseEntity<SlugSuggestionResponse> suggestSlug(@AuthenticationPrincipal User user) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(new SlugSuggestionResponse(tenantService.suggestSlug(partnerId)));
+    }
+
+    /** Request body cho assign-slug. */
+    public record AssignSlugRequest(String slug) {}
+
+    /** Response wrapper cho suggest-slug. */
+    public record SlugSuggestionResponse(String slug) {}
 }

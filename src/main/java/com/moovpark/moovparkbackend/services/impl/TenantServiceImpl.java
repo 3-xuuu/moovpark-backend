@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.models.enums.PassConfigType;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
+import com.moovpark.moovparkbackend.utils.SlugValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -311,6 +312,100 @@ public class TenantServiceImpl implements TenantService {
 
         log.info("Auto-provisioned slug for partnerId={}: {}", partnerId, uniqueSlug);
         return uniqueSlug;
+    }
+
+    /**
+     * User-driven slug assignment. Lock vinh vien sau khi save.
+     *
+     * WHY tach khoi ensureSlug?
+     *   -> ensureSlug = idempotent auto-gen (legacy, payment IPN fallback).
+     *      assignSlug = strict, user-input, lock-on-save. Hai contract hoan
+     *      toan khac nhau -> tach method ro hon than 1 method co param flag.
+     *
+     * WHY validate lai o BE du FE da check?
+     *   -> Endpoint co the bi goi truc tiep (curl/Postman). Trust boundary
+     *      chinh la BE -> bat buoc re-validate.
+     */
+    @Override
+    @Transactional
+    public String assignSlug(Integer partnerId, String requestedSlug) {
+        Partner partner = findPartner(partnerId);
+
+        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
+            throw new BusinessException(
+                    "Only CENTER and COMPLEX can have a subdomain slug.");
+        }
+        if (isTrialPlan(partner)) {
+            throw new BusinessException(
+                    "Subdomain is a paid feature. Please upgrade your plan to activate your subdomain.");
+        }
+
+        // Lock check: 1 lan duy nhat. Khong cho doi.
+        if (partner.getSlug() != null && !partner.getSlug().isBlank()) {
+            throw new BusinessException(
+                    "Subdomain has already been activated and cannot be changed. "
+                    + "Contact support if you need to update it.");
+        }
+
+        String normalized = SlugValidator.normalize(requestedSlug);
+        String formatError = SlugValidator.validate(normalized);
+        if (formatError != null) {
+            throw new BusinessException(formatError);
+        }
+        if (partnerRepository.existsBySlug(normalized)) {
+            throw new BusinessException(
+                    "This subdomain is already taken. Please choose another.");
+        }
+
+        partner.setSlug(normalized);
+        partnerRepository.save(partner);
+
+        log.info("Slug assigned by user for partnerId={}: {}", partnerId, normalized);
+        return normalized;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SlugCheckResponse checkSlugAvailability(String requestedSlug) {
+        String normalized = SlugValidator.normalize(requestedSlug);
+
+        String formatError = SlugValidator.validate(normalized);
+        if (formatError != null) {
+            // Format/reserved violations: khong suggest, user phai sua.
+            return new SlugCheckResponse(false, formatError, null);
+        }
+        if (partnerRepository.existsBySlug(normalized)) {
+            // Unique conflict: BE goi y bien the (normalized + suffix) de UX nhanh.
+            String suggestion = resolveUniqueSlug(normalized);
+            return new SlugCheckResponse(
+                    false,
+                    "This subdomain is already taken.",
+                    suggestion.equals(normalized) ? null : suggestion);
+        }
+        return new SlugCheckResponse(true, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String suggestSlug(Integer partnerId) {
+        Partner partner = findPartner(partnerId);
+
+        String baseSlug = SlugGenerator.toSlug(partner.getName());
+        if (baseSlug.isBlank() || baseSlug.length() < SlugValidator.MIN_LENGTH) {
+            baseSlug = "center-" + partnerId;
+        }
+        if (baseSlug.length() > SlugValidator.MAX_LENGTH) {
+            baseSlug = baseSlug.substring(0, SlugValidator.MAX_LENGTH);
+            // Trim trailing hyphen sau khi cat (vi du "abc-def-" -> "abc-def").
+            while (baseSlug.endsWith("-")) {
+                baseSlug = baseSlug.substring(0, baseSlug.length() - 1);
+            }
+        }
+        // Reserved: them suffix de tranh.
+        if (SlugValidator.isReserved(baseSlug)) {
+            baseSlug = baseSlug + "-" + partnerId;
+        }
+        return resolveUniqueSlug(baseSlug);
     }
 
     // ==========================================

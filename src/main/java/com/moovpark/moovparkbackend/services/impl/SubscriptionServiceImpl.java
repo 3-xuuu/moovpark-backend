@@ -468,15 +468,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             partner.setSubscriptionExpiry(LocalDateTime.now().plusMonths(period.getMonths()));
             partnerRepository.save(partner);
 
-            // WHY auto-provision slug ở đây?
-            // -> User vừa trả tiền, expect subdomain hoạt động ngay. Idempotent
-            //    nên an toàn gọi nhiều lần (callback retry, upgrade tiếp,...).
-            try {
-                tenantService.ensureSlug(partner.getId());
-            } catch (Exception ex) {
-                // Không fail flow thanh toán nếu slug gen lỗi — log để admin fix sau
-                log.error("Failed to ensure slug for partnerId={}", partner.getId(), ex);
-            }
+            // WHY KHONG auto-provision slug nua?
+            // -> User-pick subdomain flow: sau khi paid, user phai chu dong vao
+            //    admin chon slug rieng (modal "Choose subdomain"). Slug khoa
+            //    vinh vien sau assign -> khong duoc auto-gen (trung voi tenten/khac).
+            // -> Subscription chi mo khoa quyen access feature; activation +
+            //    chon slug la step rieng o admin/tenant-page.
 
             // Cascade plan xuống sub-partners (hyper-licensing).
             // WHY gọi cho mọi Partner (không chỉ CENTER)?

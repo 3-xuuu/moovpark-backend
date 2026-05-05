@@ -190,6 +190,22 @@ public class TenantResponses {
             String country
     ) {}
 
+    /**
+     * Response cho check-slug endpoint — UI live feedback khi user go.
+     *
+     * WHY co field {@code suggestion}?
+     *   -> Khi {@code available=false} vi unique conflict, BE goi y 1 slug khac
+     *      (vd "kidsmoov" -> "kidsmoov-2") -> giam friction cho user.
+     *      Khi unavailable vi format/reserved, suggestion = null (FE phai sua).
+     */
+    public record SlugCheckResponse(
+            boolean available,
+            /** Lý do khong available (validation msg). Null khi available=true. */
+            String reason,
+            /** Slug duoc goi y khi conflict. Null neu khong co/khong ap dung. */
+            String suggestion
+    ) {}
+
     // ==========================================
     // PUBLIC CATALOG — courses + teachers cho visitor
     // ==========================================

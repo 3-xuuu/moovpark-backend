@@ -33,6 +33,41 @@ public interface TenantService {
      * Đảm bảo Partner có slug (idempotent).
      * WHY: Auto-provision khi upgrade gói — user không phải tự tạo slug.
      *      Nếu đã có slug, return nguyên, không đổi.
+     *
+     * @deprecated User flow giờ pick slug qua {@link #assignSlug(Integer, String)}.
+     *             Method này giữ lại để rollback an toàn nếu cần fallback auto-gen.
      */
+    @Deprecated
     String ensureSlug(Integer partnerId);
+
+    /**
+     * Gán slug do user chọn cho Partner. KHÓA VĨNH VIỄN sau khi gán thành công.
+     *
+     * Validation pipeline:
+     *   1. Type: phải là CENTER hoặc COMPLEX.
+     *   2. Plan: paid only (trial bị reject).
+     *   3. Lock: nếu slug đã tồn tại → throw (không cho đổi).
+     *   4. Format/length/reserved: qua {@code SlugValidator}.
+     *   5. Unique: reject (không auto-suffix như ensureSlug).
+     *
+     * @param requestedSlug slug user nhập, đã được FE normalize (lowercase, trim).
+     *                      BE vẫn re-normalize + validate phòng client bypass.
+     * @return slug đã lưu (giống requestedSlug sau normalize).
+     * @throws com.moovpark.moovparkbackend.exceptions.BusinessException nếu vi phạm rule.
+     */
+    String assignSlug(Integer partnerId, String requestedSlug);
+
+    /**
+     * Live availability check cho UI khi user gõ. KHÔNG mutate database.
+     *
+     * @param requestedSlug slug đang được kiểm tra (raw input từ client).
+     * @return SlugCheckResponse với {@code available}, {@code reason}, optional {@code suggestion}.
+     */
+    SlugCheckResponse checkSlugAvailability(String requestedSlug);
+
+    /**
+     * Suggest slug khởi tạo cho Partner (từ tên + uniqueness check).
+     * UI gọi 1 lần khi mở modal "Choose subdomain" để pre-fill input.
+     */
+    String suggestSlug(Integer partnerId);
 }
