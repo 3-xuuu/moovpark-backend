@@ -73,7 +73,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     public void createTeacher(CreateTeacherRequest request, MultipartFile avatarFile,
                               MultipartFile[] certificateFiles, String[] certificateTitles,
                               Integer partnerId) {
-        guardUsernameAvailable(request.username());
+        // WHY email AS username: simpler mental model — one identifier for everything.
+        // Admin no longer needs to remember/share a separate username.
+        guardUsernameAvailable(request.email());
 
         // WHY tạo password phía server: tránh FE hard-code thuật toán + đảm bảo entropy.
         var tempPassword = generateTempPassword();
@@ -88,7 +90,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         // @Async trong EmailService: không block transaction, teacher vẫn được tạo ngay.
         emailService.sendNewAccountEmail(
                 request.email(),
-                request.username(),
+                request.email(),  // username = email
                 tempPassword,
                 "Teacher"
         );
@@ -109,6 +111,16 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         log.info("Teacher status toggled: id={}, active={}", teacherId, active);
         // WHY invalidate khi toggle? getPublicTeachers() filter isActive=true → teacher
         // tat → bien mat khoi landing; bat → xuat hien lai. Cache phai duoc xoa.
+        revalidationService.invalidateByPartnerId(partnerId);
+    }
+
+    @Override
+    @Transactional
+    public void toggleShowOnWeb(Integer teacherId, boolean showOnWeb, Integer partnerId) {
+        var teacher = findOwnedTeacher(teacherId, partnerId);
+        teacher.setShowOnWeb(showOnWeb);
+        teacherRepository.save(teacher);
+        log.info("Teacher showOnWeb toggled: id={}, showOnWeb={}", teacherId, showOnWeb);
         revalidationService.invalidateByPartnerId(partnerId);
     }
 
@@ -318,7 +330,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
     private User createUserAccount(CreateTeacherRequest request, String rawPassword) {
         var user = User.builder()
-                .username(request.username())
+                .username(request.email())  // email IS the username
                 .password(passwordEncoder.encode(rawPassword))
                 .email(request.email())
                 .fullName(request.fullName())
@@ -456,6 +468,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 t.getDegree(),
                 t.getAvatar(),
                 t.isActive(),
+                t.isShowOnWeb(),
                 t.getPartner() != null ? t.getPartner().getName() : null,
                 t.getCertificates() != null ? t.getCertificates().size() : 0
         );
@@ -470,7 +483,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
         return new TeacherDetail(
                 t.getId(), t.getFullName(), t.getEmail(), t.getPhoneNumber(),
-                t.getDegree(), t.isActive(), t.getDateOfBirth(), t.getGender(),
+                t.getDegree(), t.isActive(), t.isShowOnWeb(), t.getDateOfBirth(), t.getGender(),
                 t.getAddress(), t.getAvatar(), t.getAreaOfExpertise(),
                 t.getYearsOfExperience(), t.getPortfolioUrl(), t.getTellUs(),
                 certs

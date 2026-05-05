@@ -110,7 +110,8 @@ public class TenantResponses {
             String complexModel,
             List<PublicEventBrief> events,
             List<SignatureProgramBrief> signaturePrograms,
-            List<TicketBrief> tickets
+            List<TicketBrief> tickets,
+            List<PublicTeacherResponse> teachers
     ) {}
 
     /**
@@ -235,7 +236,8 @@ public class TenantResponses {
             String avatar,
             String degree,
             String areaOfExpertise,
-            String yearsOfExperience
+            String yearsOfExperience,
+            boolean showOnWeb
     ) {}
 
     /**

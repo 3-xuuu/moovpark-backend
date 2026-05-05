@@ -114,6 +114,8 @@ public class TenantServiceImpl implements TenantService {
                 .map(c -> toTicketBrief(c, targetLang, sourceLang))
                 .toList();
 
+        List<PublicTeacherResponse> teachers = buildPublicTeachers(partner);
+
         BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), targetLang, sourceLang);
 
         // Localize introduction theo target lang. Fallback chain: i18n[lang] → i18n[source] → raw.
@@ -140,7 +142,8 @@ public class TenantServiceImpl implements TenantService {
                 complexModel,
                 events,
                 signaturePrograms,
-                tickets
+                tickets,
+                teachers
         );
     }
 
@@ -508,14 +511,15 @@ public class TenantServiceImpl implements TenantService {
         }
 
         return teacherRepository.findByPartnerIdIn(partnerIds).stream()
-                .filter(Teacher::isActive)
+                .filter(t -> t.isActive() && t.isShowOnWeb())
                 .map(t -> new PublicTeacherResponse(
                         t.getId(),
                         t.getFullName(),
                         t.getAvatar(),
                         t.getDegree(),
                         t.getAreaOfExpertise(),
-                        t.getYearsOfExperience()
+                        t.getYearsOfExperience(),
+                        t.isShowOnWeb()
                 ))
                 .toList();
     }

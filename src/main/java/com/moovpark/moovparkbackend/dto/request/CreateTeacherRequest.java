@@ -7,6 +7,9 @@ import java.time.LocalDate;
 /**
  * Create Teacher account — User + Teacher + Certificates.
  * <p>
+ * WHY no username field: email IS the username. Simpler mental model for admin
+ * and consistent with how most modern platforms handle accounts.
+ * <p>
  * WHY no password field: backend tự sinh secure temp password để tránh
  * (1) FE hard-code prefix dễ đoán, (2) lộ thuật toán password ra client.
  * Temp password sẽ được gửi qua email kèm yêu cầu đổi ở lần login đầu.
@@ -15,7 +18,6 @@ import java.time.LocalDate;
 public record CreateTeacherRequest(
         @NotBlank String fullName,
         @NotBlank String email,
-        @NotBlank String username,
         String degree,
         LocalDate dateOfBirth,
         String gender,

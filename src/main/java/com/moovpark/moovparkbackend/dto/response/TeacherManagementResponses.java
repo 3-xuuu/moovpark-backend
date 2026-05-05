@@ -16,6 +16,7 @@ public class TeacherManagementResponses {
             String degree,
             String avatar,
             boolean isActive,
+            boolean showOnWeb,
             String partnerName,
             int certificateCount
     ) {}
@@ -28,6 +29,7 @@ public class TeacherManagementResponses {
             String phoneNumber,
             String degree,
             boolean isActive,
+            boolean showOnWeb,
             LocalDate dateOfBirth,
             String gender,
             String address,

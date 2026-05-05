@@ -35,6 +35,10 @@ public class Teacher extends BaseEntity {
     @Builder.Default
     private boolean isActive = true;
 
+    @Column(name = "show_on_web")
+    @Builder.Default
+    private boolean showOnWeb = false;
+
     @Column(name = "full_name", columnDefinition = "NVARCHAR(255)")
     private String fullName;
 

@@ -40,8 +40,8 @@ public class EmailServiceImpl implements EmailService {
             helper.setSubject(subject);
             helper.setText(htmlContent, true); // true = isHtml
             mailSender.send(message);
-        } catch (MessagingException | UnsupportedEncodingException ex) {
-            log.error("Email sending failed to {}: {}", toEmail, ex.getMessage());
+        } catch (Exception ex) {
+            log.error("Email sending failed to {} ({}): {}", toEmail, subject, ex.getMessage());
         }
     }
 
@@ -64,7 +64,7 @@ public class EmailServiceImpl implements EmailService {
             }
 
             mailSender.send(message);
-        } catch (MessagingException | UnsupportedEncodingException ex) {
+        } catch (Exception ex) {
             log.error("Email with attachments failed to {}: {}", toEmail, ex.getMessage());
         }
     }
@@ -98,7 +98,7 @@ public class EmailServiceImpl implements EmailService {
             }
 
             mailSender.send(message);
-        } catch (MessagingException | UnsupportedEncodingException ex) {
+        } catch (Exception ex) {
             log.error("Email with inline images failed to {}: {}", toEmail, ex.getMessage());
         }
     }
@@ -111,6 +111,13 @@ public class EmailServiceImpl implements EmailService {
     @Async
     public void sendNewAccountEmail(String toEmail, String username,
                                     String password, String role) {
+        // Fallback log in case email sending fails due to sandbox limits or quota
+        log.info("============== CREATED ACCOUNT ==============");
+        log.info("Role: {}", role);
+        log.info("Email (Username): {}", username);
+        log.info("Password: {}", password);
+        log.info("===========================================");
+
         String html = """
                 <p>Dear %s,</p>
                 <p>You have been registered as a <strong>%s</strong> in the <strong>MoovPark</strong> system.</p>

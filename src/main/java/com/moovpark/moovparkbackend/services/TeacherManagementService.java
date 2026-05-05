@@ -24,6 +24,7 @@ public interface TeacherManagementService {
                        MultipartFile[] certificateFiles, String[] certificateTitles, Integer partnerId);
     void deleteCertificate(Integer teacherId, Integer certificateId, Integer partnerId);
     void toggleStatus(Integer teacherId, boolean active, Integer partnerId);
+    void toggleShowOnWeb(Integer teacherId, boolean showOnWeb, Integer partnerId);
 
     // ──── Invitations (Premium) ────
     List<InvitableTeacher> listInvitableTeachers(Integer partnerId);

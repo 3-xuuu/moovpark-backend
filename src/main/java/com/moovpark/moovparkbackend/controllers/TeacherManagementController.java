@@ -86,6 +86,16 @@ public class TeacherManagementController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(summary = "Toggle teacher visibility on public web (showOnWeb)")
+    @PatchMapping("/{id}/show-on-web")
+    public ResponseEntity<Void> toggleShowOnWeb(
+            @PathVariable Integer id,
+            @RequestParam boolean show,
+            @AuthenticationPrincipal User user) {
+        teacherService.toggleShowOnWeb(id, show, getPartnerId(user));
+        return ResponseEntity.ok().build();
+    }
+
     @Operation(summary = "List unassigned teachers available for invitation (Premium)")
     @GetMapping("/invitable")
     public ResponseEntity<List<InvitableTeacher>> listInvitableTeachers(
