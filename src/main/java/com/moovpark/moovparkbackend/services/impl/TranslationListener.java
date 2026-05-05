@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.models.AcademicProgram;
+import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.Course;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.Faq;
@@ -13,6 +14,7 @@ import com.moovpark.moovparkbackend.models.Testimonial;
 import com.moovpark.moovparkbackend.models.TranslationReview;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
+import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.repositories.FaqRepository;
@@ -76,6 +78,7 @@ public class TranslationListener {
     private final SafetyPillarRepository safetyPillarRepository;
     private final GalleryImageRepository galleryImageRepository;
     private final StatRepository statRepository;
+    private final CenterKeyConfigRepository centerKeyConfigRepository;
 
     /**
      * WHY @TransactionalEventListener(AFTER_COMMIT)?
@@ -226,24 +229,33 @@ public class TranslationListener {
                 }
             }
             case "event" -> {
-                Event e = eventRepository.findById(event.entityId()).orElse(null);
-                if (e == null) { warnNotFound("Event", event); return; }
-                switch (event.fieldName()) {
-                    case "title" -> { e.setTitleI18n(i18n); eventRepository.save(e); logUpdated("title_i18n", "event", event.entityId(), i18n.size()); }
-                    case "description" -> { e.setDescriptionI18n(i18n); eventRepository.save(e); logUpdated("description_i18n", "event", event.entityId(), i18n.size()); }
-                    default -> log.warn("Unknown field '{}' on event", event.fieldName());
-                }
+                // WHY partial UPDATE thay vi findById + setter + save?
+                //   → Listener fan-out 2 thread cho title + description song song. Pattern
+                //     load-modify-save-full-entity gay race: TX-A va TX-B cung load snapshot
+                //     {title_i18n=null, desc_i18n=null} → moi TX set 1 field → save WHOLE
+                //     entity → field con lai bi ghi de bang stale null.
+                //   → Targeted UPDATE chi cham 1 cot. DB row-lock serialize 2 UPDATE nhung
+                //     khong co data loss vi moi UPDATE chi touch column rieng.
+                int rows = switch (event.fieldName()) {
+                    case "title" -> eventRepository.updateTitleI18n(event.entityId(), i18n);
+                    case "description" -> eventRepository.updateDescriptionI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on event", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("Event", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "event", event.entityId(), i18n.size());
             }
             case "academic_program" -> {
-                AcademicProgram ap = programRepository.findById(event.entityId()).orElse(null);
-                if (ap == null) { warnNotFound("AcademicProgram", event); return; }
-                switch (event.fieldName()) {
-                    case "name" -> { ap.setNameI18n(i18n); programRepository.save(ap); logUpdated("name_i18n", "academic_program", event.entityId(), i18n.size()); }
-                    case "description" -> { ap.setDescriptionI18n(i18n); programRepository.save(ap); logUpdated("description_i18n", "academic_program", event.entityId(), i18n.size()); }
-                    default -> log.warn("Unknown field '{}' on academic_program", event.fieldName());
-                }
+                int rows = switch (event.fieldName()) {
+                    case "name" -> programRepository.updateNameI18n(event.entityId(), i18n);
+                    case "description" -> programRepository.updateDescriptionI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on academic_program", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("AcademicProgram", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "academic_program", event.entityId(), i18n.size());
             }
             case "course" -> {
+                // Course chi co 1 field translatable → khong race, giu nguyen pattern cu de
+                // tranh phai them @Modifying query khong can thiet.
                 Course c = courseRepository.findById(event.entityId()).orElse(null);
                 if (c == null) { warnNotFound("Course", event); return; }
                 if ("title".equals(event.fieldName())) {
@@ -253,31 +265,34 @@ public class TranslationListener {
                 }
             }
             case "faq" -> {
-                Faq f = faqRepository.findById(event.entityId()).orElse(null);
-                if (f == null) { warnNotFound("Faq", event); return; }
-                switch (event.fieldName()) {
-                    case "question" -> { f.setQuestionI18n(i18n); faqRepository.save(f); logUpdated("question_i18n", "faq", event.entityId(), i18n.size()); }
-                    case "answer" -> { f.setAnswerI18n(i18n); faqRepository.save(f); logUpdated("answer_i18n", "faq", event.entityId(), i18n.size()); }
-                    default -> log.warn("Unknown field '{}' on faq", event.fieldName());
-                }
+                int rows = switch (event.fieldName()) {
+                    case "question" -> faqRepository.updateQuestionI18n(event.entityId(), i18n);
+                    case "answer" -> faqRepository.updateAnswerI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on faq", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("Faq", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "faq", event.entityId(), i18n.size());
             }
             case "testimonial" -> {
-                Testimonial te = testimonialRepository.findById(event.entityId()).orElse(null);
-                if (te == null) { warnNotFound("Testimonial", event); return; }
-                switch (event.fieldName()) {
-                    case "customerRole" -> { te.setCustomerRoleI18n(i18n); testimonialRepository.save(te); logUpdated("customer_role_i18n", "testimonial", event.entityId(), i18n.size()); }
-                    case "content" -> { te.setContentI18n(i18n); testimonialRepository.save(te); logUpdated("content_i18n", "testimonial", event.entityId(), i18n.size()); }
-                    default -> log.warn("Unknown field '{}' on testimonial", event.fieldName());
+                int rows = switch (event.fieldName()) {
+                    case "customerRole" -> testimonialRepository.updateCustomerRoleI18n(event.entityId(), i18n);
+                    case "content" -> testimonialRepository.updateContentI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on testimonial", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("Testimonial", event);
+                else if (rows > 0) {
+                    String col = "customerRole".equals(event.fieldName()) ? "customer_role_i18n" : "content_i18n";
+                    logUpdated(col, "testimonial", event.entityId(), i18n.size());
                 }
             }
             case "safetyPillar" -> {
-                SafetyPillar sp = safetyPillarRepository.findById(event.entityId()).orElse(null);
-                if (sp == null) { warnNotFound("SafetyPillar", event); return; }
-                switch (event.fieldName()) {
-                    case "title" -> { sp.setTitleI18n(i18n); safetyPillarRepository.save(sp); logUpdated("title_i18n", "safetyPillar", event.entityId(), i18n.size()); }
-                    case "description" -> { sp.setDescriptionI18n(i18n); safetyPillarRepository.save(sp); logUpdated("description_i18n", "safetyPillar", event.entityId(), i18n.size()); }
-                    default -> log.warn("Unknown field '{}' on safetyPillar", event.fieldName());
-                }
+                int rows = switch (event.fieldName()) {
+                    case "title" -> safetyPillarRepository.updateTitleI18n(event.entityId(), i18n);
+                    case "description" -> safetyPillarRepository.updateDescriptionI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on safetyPillar", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("SafetyPillar", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "safetyPillar", event.entityId(), i18n.size());
             }
             case "galleryImage" -> {
                 GalleryImage gi = galleryImageRepository.findById(event.entityId()).orElse(null);
@@ -295,6 +310,18 @@ public class TranslationListener {
                     st.setLabelI18n(i18n);
                     statRepository.save(st);
                     logUpdated("label_i18n", "stat", event.entityId(), i18n.size());
+                }
+            }
+            case "center_key_config" -> {
+                int rows = switch (event.fieldName()) {
+                    case "marketingFeatures" -> centerKeyConfigRepository.updateMarketingFeaturesI18n(event.entityId(), i18n);
+                    case "marketingName" -> centerKeyConfigRepository.updateMarketingNameI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on center_key_config", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("CenterKeyConfig", event);
+                else if (rows > 0) {
+                    String col = "marketingFeatures".equals(event.fieldName()) ? "marketing_features_i18n" : "marketing_name_i18n";
+                    logUpdated(col, "center_key_config", event.entityId(), i18n.size());
                 }
             }
             default -> log.warn("Unknown entityType '{}' in TranslatableContentSavedEvent",
@@ -352,6 +379,11 @@ public class TranslationListener {
             case "stat" -> statRepository.findById(entityId)
                     .filter(st -> "label".equals(fieldName))
                     .map(Stat::getLabelI18n).orElse(Map.of());
+            case "center_key_config" -> centerKeyConfigRepository.findById(entityId).map(kc -> switch (fieldName) {
+                case "marketingFeatures" -> kc.getMarketingFeaturesI18n();
+                case "marketingName" -> kc.getMarketingNameI18n();
+                default -> null;
+            }).orElse(Map.of());
             default -> Map.of();
         };
     }

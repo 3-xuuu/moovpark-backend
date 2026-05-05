@@ -7,6 +7,7 @@ import lombok.experimental.SuperBuilder;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 /**
  * CenterKeyConfig — Cấu hình giá MoovPass key cho từng Center.
@@ -106,6 +107,20 @@ public class CenterKeyConfig extends BaseEntity {
 
     @Column(name = "marketing_name", columnDefinition = "NVARCHAR(255)")
     private String marketingName;
+
+    /**
+     * I18n cache cho marketingFeatures — JSON {"vi":"...","en":"...",...}.
+     * WHY: Marketing copy cua ticket can hien thi multilingual o landing tenant
+     *      (FlagshipTickets). Pattern y het Partner.introductionI18n / Faq.questionI18n.
+     */
+    @Column(name = "marketing_features_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private Map<String, String> marketingFeaturesI18n;
+
+    /** I18n cache cho marketingName. */
+    @Column(name = "marketing_name_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private Map<String, String> marketingNameI18n;
 
     // ──── Domain Behavior ────
 

@@ -109,9 +109,9 @@ public class TenantServiceImpl implements TenantService {
                 .map(p -> toSignatureProgramBrief(p, targetLang, sourceLang))
                 .toList();
 
-        // Lấy danh sách vé (tickets)
+        // Lấy danh sách vé (tickets) — localize marketingName/Features theo target lang.
         List<TicketBrief> tickets = keyConfigRepository.findByPartnerIdAndEffectiveToIsNull(partner.getId()).stream()
-                .map(this::toTicketBrief)
+                .map(c -> toTicketBrief(c, targetLang, sourceLang))
                 .toList();
 
         BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), targetLang, sourceLang);
@@ -621,19 +621,33 @@ public class TenantServiceImpl implements TenantService {
         );
     }
 
-    private TicketBrief toTicketBrief(CenterKeyConfig c) {
+    /**
+     * Build TicketBrief tu CenterKeyConfig + localize marketing copy.
+     *
+     * WHY pick TRUOC khi split('\n')?
+     *   → marketingFeatures luu 1 chuoi raw "feat1\nfeat2\nfeat3". Listener gui ca
+     *     chuoi sang Azure → cache i18n["en"] = "feat1_en\nfeat2_en\nfeat3_en".
+     *     Neu split TRUOC pick → mat newline trong key → khong match dich.
+     *     Pick LocalizationHelper voi raw string roi split sau moi giu duoc cau truc.
+     */
+    private TicketBrief toTicketBrief(CenterKeyConfig c, String targetLang, String sourceLang) {
+        String localizedFeatures = LocalizationHelper.pick(
+                c.getMarketingFeaturesI18n(), c.getMarketingFeatures(), targetLang, sourceLang);
         List<String> features = Collections.emptyList();
-        if (c.getMarketingFeatures() != null && !c.getMarketingFeatures().isBlank()) {
-            features = Arrays.asList(c.getMarketingFeatures().split("\n"));
+        if (localizedFeatures != null && !localizedFeatures.isBlank()) {
+            features = Arrays.asList(localizedFeatures.split("\n"));
         }
-        String name = c.getMarketingName();
-        if (name == null || name.isBlank()) {
-            name = c.getPassTypeName();
+
+        String localizedName = LocalizationHelper.pick(
+                c.getMarketingNameI18n(), c.getMarketingName(), targetLang, sourceLang);
+        if (localizedName == null || localizedName.isBlank()) {
+            // Fallback cuoi cung: ten generic theo passType (khong can dich, hard-coded EN).
+            localizedName = c.getPassTypeName();
         }
 
         return new TicketBrief(
                 c.getId(),
-                name,
+                localizedName,
                 c.getPassType(),
                 c.getPrice() != null ? c.getPrice().doubleValue() : 0.0,
                 c.getCurrencyCode(),

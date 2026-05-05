@@ -9,15 +9,18 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.KeyConfigService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * KeyConfigServiceImpl — business logic cho Key Config CRUD + versioning.
@@ -32,6 +35,7 @@ public class KeyConfigServiceImpl implements KeyConfigService {
 
     private final CenterKeyConfigRepository configRepository;
     private final PartnerRepository partnerRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ──────────────────── List ────────────────────
 
@@ -98,6 +102,15 @@ public class KeyConfigServiceImpl implements KeyConfigService {
 
         CenterKeyConfig saved;
 
+        // Track xem co can re-translate marketing content khong.
+        // WHY: Pattern "close old + create new" tao row moi moi lan update → neu marketing
+        //      copy KHONG doi (user chi sua price), copy i18n cu sang row moi de tiet kiem
+        //      Azure quota va dam bao FE khong bi flicker null trong khi cho fanout.
+        boolean featuresChanged;
+        boolean marketingNameChanged;
+        Map<String, String> reusedFeaturesI18n = null;
+        Map<String, String> reusedNameI18n = null;
+
         if (req.id() == null || req.id() == 0) {
             // ──── CREATE NEW ────
 
@@ -110,6 +123,11 @@ public class KeyConfigServiceImpl implements KeyConfigService {
 
             saved = buildConfig(req, calculatedPrice, currency, now);
             configRepository.save(saved);
+
+            // Tao moi → moi noi dung deu can dich (neu non-blank).
+            featuresChanged = isNotBlank(req.marketingFeatures());
+            marketingNameChanged = isNotBlank(req.marketingName());
+
             log.info("KeyConfig created: center#{}, passType={}, price={} {}",
                     req.centerId(), req.passType(), calculatedPrice, currency);
 
@@ -128,19 +146,71 @@ public class KeyConfigServiceImpl implements KeyConfigService {
                 }
             }
 
+            // Diff marketing content TRUOC khi close oldConfig — sau close oldConfig
+            // van con reference trong heap, nhung doc tu DB co the loi (managed entity).
+            featuresChanged = !equalsTrimmed(oldConfig.getMarketingFeatures(), req.marketingFeatures());
+            marketingNameChanged = !equalsTrimmed(oldConfig.getMarketingName(), req.marketingName());
+
+            // Neu khong doi → reuse i18n cu cho row moi (avoid re-translate).
+            if (!featuresChanged) reusedFeaturesI18n = oldConfig.getMarketingFeaturesI18n();
+            if (!marketingNameChanged) reusedNameI18n = oldConfig.getMarketingNameI18n();
+
             // Close old
             oldConfig.setEffectiveTo(now);
             configRepository.save(oldConfig);
 
-            // Create new version
+            // Create new version (may be set i18n reuse below truoc khi save)
             saved = buildConfig(req, calculatedPrice, currency, now);
+            if (reusedFeaturesI18n != null) saved.setMarketingFeaturesI18n(reusedFeaturesI18n);
+            if (reusedNameI18n != null) saved.setMarketingNameI18n(reusedNameI18n);
             configRepository.save(saved);
 
             log.info("KeyConfig updated: old#{} closed, new#{} created. center#{}, passType={}, price={} {}",
                     oldConfig.getId(), saved.getId(), req.centerId(), req.passType(), calculatedPrice, currency);
         }
 
+        // ──── Auto-translate fanout ────
+        // WHY publish SAU configRepository.save(saved)?
+        //   → Listener AFTER_COMMIT findById(saved.getId()) — id phai persisted truoc commit.
+        //   → Neu publish truoc save → listener load entity null → silent fail.
+        String srcLang = resolveSourceLang(saved.getCenterId());
+        if (featuresChanged) {
+            publishTranslate(saved.getId(), "marketingFeatures", saved.getMarketingFeatures(), srcLang, saved.getCenterId());
+        }
+        if (marketingNameChanged) {
+            publishTranslate(saved.getId(), "marketingName", saved.getMarketingName(), srcLang, saved.getCenterId());
+        }
+
         return toSummary(saved);
+    }
+
+    /**
+     * Resolve sourceLang tu Partner (center) → fallback null → listener tu xu ly DEFAULT="vi".
+     * WHY: KeyConfig khong co sourceLang rieng — quan ly tap trung o Partner level.
+     */
+    private String resolveSourceLang(Integer centerId) {
+        if (centerId == null) return null;
+        return partnerRepository.findById(centerId).map(Partner::getSourceLang).orElse(null);
+    }
+
+    /**
+     * Publish event de TranslationListener fanout dich + upsert review row.
+     * No-op khi text blank → listener cung skip, double-guard de log sach.
+     */
+    private void publishTranslate(Integer configId, String field, String text, String sourceLang, Integer centerId) {
+        if (text == null || text.isBlank()) return;
+        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                "center_key_config", configId, field, text, sourceLang, centerId));
+    }
+
+    private static boolean equalsTrimmed(String a, String b) {
+        String x = a == null ? "" : a.trim();
+        String y = b == null ? "" : b.trim();
+        return x.equals(y);
+    }
+
+    private static boolean isNotBlank(String s) {
+        return s != null && !s.isBlank();
     }
 
     // ──────────────────── Disable (Soft Delete) ────────────────────
