@@ -71,11 +71,26 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
 
         List<ClassSchedule> findByTeacherIdAndDateBetween(Integer teacherId, LocalDate fromDate, LocalDate toDate);
 
+        /**
+         * <b>WHY DISTINCT + chỉ 1 collection FETCH (scheduleLessons):</b>
+         * Hibernate cấm multi-bag fetch ({@code MultipleBagFetchException}).
+         * Trong các association cần dùng ở mapToDto, scheduleLessons có
+         * cardinality cao nhất (~3 lessons/schedule × N schedules) nên ưu
+         * tiên FETCH bag này. {@code studentClasses} của ClassEntity vẫn
+         * lazy — Hibernate batch_size sẽ giảm chi phí.
+         *
+         * <p><b>WHY {@code course}, {@code lesson} FETCH:</b> Cả 2 đều ToOne,
+         * không gây bag conflict; mapToDto luôn touch {@code lesson.getId()}
+         * và {@code course.getTitle()} → fetch sớm tránh N+1.</p>
+         */
         @Query("""
-                        SELECT s FROM ClassSchedule s
+                        SELECT DISTINCT s FROM ClassSchedule s
                         LEFT JOIN FETCH s.classEntity
                         LEFT JOIN FETCH s.teacher
                         LEFT JOIN FETCH s.partner
+                        LEFT JOIN FETCH s.course
+                        LEFT JOIN FETCH s.scheduleLessons sl
+                        LEFT JOIN FETCH sl.lesson
                         WHERE (s.partnerId = :partnerId OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
                           AND s.date BETWEEN :fromDate AND :toDate
                         ORDER BY s.date ASC, s.startTime ASC
@@ -86,10 +101,13 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                         @Param("toDate") LocalDate toDate);
 
         @Query("""
-                        SELECT s FROM ClassSchedule s
+                        SELECT DISTINCT s FROM ClassSchedule s
                         LEFT JOIN FETCH s.classEntity
                         LEFT JOIN FETCH s.teacher
                         LEFT JOIN FETCH s.partner
+                        LEFT JOIN FETCH s.course
+                        LEFT JOIN FETCH s.scheduleLessons sl
+                        LEFT JOIN FETCH sl.lesson
                         WHERE s.partnerId IN :partnerIds
                           AND s.date BETWEEN :fromDate AND :toDate
                         ORDER BY s.date ASC, s.startTime ASC

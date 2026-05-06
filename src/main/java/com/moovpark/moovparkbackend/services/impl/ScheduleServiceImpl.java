@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests;
 import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses;
+import com.moovpark.moovparkbackend.models.Attachment;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Lesson;
@@ -19,7 +20,12 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -161,7 +167,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         }
 
         List<ClassSchedule> saved = scheduleRepository.saveAll(batch);
-        return saved.stream().map(s -> mapToDto(s, null)).collect(Collectors.toList());
+        return mapBatch(saved, null);
     }
 
     @Override
@@ -173,7 +179,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     @Transactional(readOnly = true)
     public List<KidsmoovResponses.ScheduleDto> getSchedulesByPartner(Integer partnerId, LocalDate from, LocalDate to) {
         List<ClassSchedule> schedules = scheduleRepository.findByPartnerIdAndDateBetween(partnerId, from, to);
-        return schedules.stream().map(cs -> mapToDto(cs, null)).collect(Collectors.toList());
+        return mapBatch(schedules, null);
     }
 
     @Override
@@ -185,7 +191,27 @@ public class ScheduleServiceImpl implements ScheduleService {
         allIds.addAll(partnerRepository.findIdsByParentId(complexId));
 
         List<ClassSchedule> schedules = scheduleRepository.findByPartnerIdInAndDateBetween(allIds, from, to);
-        return schedules.stream().map(cs -> mapToDto(cs, null)).collect(Collectors.toList());
+        return mapBatch(schedules, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<KidsmoovResponses.PublicScheduleDto> getPublicSchedulesByPartner(
+            Integer partnerId, LocalDate from, LocalDate to) {
+        List<ClassSchedule> schedules = scheduleRepository.findByPartnerIdAndDateBetween(partnerId, from, to);
+        return mapPublicBatch(schedules);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<KidsmoovResponses.PublicScheduleDto> getPublicSchedulesByComplex(
+            Integer complexId, LocalDate from, LocalDate to) {
+        List<Integer> allIds = new ArrayList<>();
+        allIds.add(complexId);
+        allIds.addAll(partnerRepository.findIdsByParentId(complexId));
+
+        List<ClassSchedule> schedules = scheduleRepository.findByPartnerIdInAndDateBetween(allIds, from, to);
+        return mapPublicBatch(schedules);
     }
 
     @Override
@@ -205,24 +231,91 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<ClassSchedule> schedules = scheduleRepository.findByTeacherAndPartnerAndDateRange(
                 teacherId, partnerId, dates[0], dates[1]);
 
-        return schedules.stream().map(cs -> mapToDto(cs, null)).collect(Collectors.toList());
+        return mapBatch(schedules, null);
     }
 
-    private KidsmoovResponses.ScheduleDto mapToDto(ClassSchedule cs, Integer filterParentId) {
-        List<KidsmoovResponses.LessonDto> lessons = cs.getScheduleLessons() != null ? cs.getScheduleLessons().stream()
-                .filter(l -> l.getLesson() != null)
-                .map(l -> {
-                    var lesson = l.getLesson();
-                    var atts = attachmentRepository.findByAttachableTypeAndAttachableId(AttachableType.LESSON, lesson.getId())
-                            .stream()
-                            .map(a -> new KidsmoovResponses.AttachmentDto(a.getId(), a.getFileUrl(), a.getFileType(), a.getDescription()))
-                            .collect(Collectors.toList());
+    /**
+     * Batch-map schedules → DTOs, pre-fetch attachments 1 query duy nhất.
+     *
+     * <p><b>WHY tách helper riêng:</b> Trước đây mỗi caller dùng pattern
+     * {@code schedules.stream().map(cs -> mapToDto(cs, x))} — mapToDto gọi
+     * {@code attachmentRepository.findByAttachableTypeAndAttachableId(...)}
+     * cho TỪNG lesson. Với range mở rộng (Month view 42 ngày), N+1 explode
+     * thành hàng ngàn queries.
+     *
+     * <p><b>Cách hoạt động:</b>
+     * <ol>
+     *   <li>Collect tất cả lessonId từ schedules → 1 Set</li>
+     *   <li>1 query batch: {@code findByAttachableTypeAndAttachableIdIn(LESSON, lessonIds)}</li>
+     *   <li>GroupBy attachableId → Map&lt;lessonId, List&lt;Attachment&gt;&gt;</li>
+     *   <li>map từng schedule sang DTO, lookup O(1) trong map</li>
+     * </ol>
+     *
+     * <p><b>Hiệu năng (estimate):</b> Trước = 1 + N×lessons queries.
+     * Sau = 1 (schedules) + 1 (attachments) = 2 queries cho attachments domain.
+     * Với 300 schedules × 3 lessons → từ ~900 queries còn 1.</p>
+     */
+    private List<KidsmoovResponses.ScheduleDto> mapBatch(
+            List<ClassSchedule> schedules, Integer filterParentId) {
 
-                    return new KidsmoovResponses.LessonDto(
-                            lesson.getId(), cs.getId(), lesson.getCourseId(),
-                            lesson.getTitle(), lesson.getContent(), atts
-                    );
-                }).collect(Collectors.toList()) : List.of();
+        if (schedules == null || schedules.isEmpty()) {
+            return List.of();
+        }
+
+        // (1) Collect distinct lesson IDs từ tất cả scheduleLessons
+        // WHY HashSet: distinct + dedup, thứ tự không quan trọng vì sẽ map.
+        Set<Integer> lessonIds = schedules.stream()
+                .filter(cs -> cs.getScheduleLessons() != null)
+                .flatMap(cs -> cs.getScheduleLessons().stream())
+                .map(sl -> sl.getLesson() != null ? sl.getLesson().getId() : null)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(HashSet::new));
+
+        // (2) Batch fetch attachments — 1 query thay vì N queries
+        // WHY emptyMap khi ko có lessonId: tránh gọi DB với IN () gây error
+        // ở 1 số JDBC driver.
+        Map<Integer, List<Attachment>> attsByLessonId = lessonIds.isEmpty()
+                ? Collections.emptyMap()
+                : attachmentRepository
+                    .findByAttachableTypeAndAttachableIdIn(AttachableType.LESSON, lessonIds)
+                    .stream()
+                    .collect(Collectors.groupingBy(Attachment::getAttachableId));
+
+        // (3) Map từng schedule với attachments lookup O(1)
+        return schedules.stream()
+                .map(cs -> mapToDto(cs, filterParentId, attsByLessonId))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Map 1 ClassSchedule → ScheduleDto.
+     *
+     * <p><b>WHY signature mới có {@code attsByLessonId}:</b> Caller PHẢI batch-fetch
+     * attachments trước (xem {@link #mapBatch}). Method này không tự fetch nữa
+     * để loại bỏ N+1. Truyền {@code Map.of()} nếu thực sự không cần attachments.</p>
+     */
+    private KidsmoovResponses.ScheduleDto mapToDto(
+            ClassSchedule cs,
+            Integer filterParentId,
+            Map<Integer, List<Attachment>> attsByLessonId) {
+
+        List<KidsmoovResponses.LessonDto> lessons = cs.getScheduleLessons() != null
+                ? cs.getScheduleLessons().stream()
+                    .filter(l -> l.getLesson() != null)
+                    .map(l -> {
+                        var lesson = l.getLesson();
+                        // O(1) lookup thay vì DB query
+                        var atts = attsByLessonId.getOrDefault(lesson.getId(), List.of()).stream()
+                                .map(a -> new KidsmoovResponses.AttachmentDto(
+                                        a.getId(), a.getFileUrl(), a.getFileType(), a.getDescription()))
+                                .collect(Collectors.toList());
+
+                        return new KidsmoovResponses.LessonDto(
+                                lesson.getId(), cs.getId(), lesson.getCourseId(),
+                                lesson.getTitle(), lesson.getContent(), atts
+                        );
+                    }).collect(Collectors.toList())
+                : List.of();
 
         List<KidsmoovResponses.StudentDto> students = cs.getClassEntity() != null && cs.getClassEntity().getStudentClasses() != null
                 ? cs.getClassEntity().getStudentClasses().stream()
@@ -257,6 +350,86 @@ public class ScheduleServiceImpl implements ScheduleService {
         );
     }
 
+    /**
+     * Batch-map schedules → {@link KidsmoovResponses.PublicScheduleDto} cho public endpoints.
+     *
+     * <p><b>WHY tách khỏi {@link #mapBatch}:</b>
+     * <ol>
+     *   <li><b>Privacy:</b> Public DTO không có {@code studentList}. Compiler enforce
+     *       không thể accidentally trả {@link KidsmoovResponses.StudentDto} ra public.</li>
+     *   <li><b>Performance bonus:</b> Skip hoàn toàn việc đụng vào
+     *       {@code cs.getClassEntity().getStudentClasses()} — loại bỏ N+1 lazy load
+     *       còn sót lại sau khi đã fix attachments. Public endpoint giờ chạy với
+     *       số query thực sự minimal.</li>
+     * </ol>
+     */
+    private List<KidsmoovResponses.PublicScheduleDto> mapPublicBatch(List<ClassSchedule> schedules) {
+        if (schedules == null || schedules.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Integer> lessonIds = schedules.stream()
+                .filter(cs -> cs.getScheduleLessons() != null)
+                .flatMap(cs -> cs.getScheduleLessons().stream())
+                .map(sl -> sl.getLesson() != null ? sl.getLesson().getId() : null)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(HashSet::new));
+
+        Map<Integer, List<Attachment>> attsByLessonId = lessonIds.isEmpty()
+                ? Collections.emptyMap()
+                : attachmentRepository
+                    .findByAttachableTypeAndAttachableIdIn(AttachableType.LESSON, lessonIds)
+                    .stream()
+                    .collect(Collectors.groupingBy(Attachment::getAttachableId));
+
+        return schedules.stream()
+                .map(cs -> mapToPublicDto(cs, attsByLessonId))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Map 1 ClassSchedule → PublicScheduleDto. KHÔNG đụng đến {@code studentClasses}
+     * → không trigger lazy load → không leak PII và không tạo thêm query.
+     */
+    private KidsmoovResponses.PublicScheduleDto mapToPublicDto(
+            ClassSchedule cs,
+            Map<Integer, List<Attachment>> attsByLessonId) {
+
+        List<KidsmoovResponses.LessonDto> lessons = cs.getScheduleLessons() != null
+                ? cs.getScheduleLessons().stream()
+                    .filter(l -> l.getLesson() != null)
+                    .map(l -> {
+                        var lesson = l.getLesson();
+                        var atts = attsByLessonId.getOrDefault(lesson.getId(), List.of()).stream()
+                                .map(a -> new KidsmoovResponses.AttachmentDto(
+                                        a.getId(), a.getFileUrl(), a.getFileType(), a.getDescription()))
+                                .collect(Collectors.toList());
+
+                        return new KidsmoovResponses.LessonDto(
+                                lesson.getId(), cs.getId(), lesson.getCourseId(),
+                                lesson.getTitle(), lesson.getContent(), atts
+                        );
+                    }).collect(Collectors.toList())
+                : List.of();
+
+        return new KidsmoovResponses.PublicScheduleDto(
+                cs.getId(), cs.getClassId(),
+                cs.getClassEntity() != null ? cs.getClassEntity().getClassName() : "N/A",
+                cs.getTeacherId(),
+                cs.getTeacher() != null ? cs.getTeacher().getFullName() : "N/A",
+                cs.getPartnerId(),
+                cs.getPartner() != null ? cs.getPartner().getName() : "N/A",
+                cs.getCourseId(),
+                cs.getCourse() != null ? cs.getCourse().getTitle() : null,
+                cs.getDate(), cs.getStartTime(), cs.getEndTime(),
+                cs.getStatus() != null ? cs.getStatus().name() : null,
+                cs.getScheduleLessons() != null ? cs.getScheduleLessons().stream()
+                        .map(l -> new KidsmoovResponses.ScheduleLessonDto(l.getLessonId(), cs.getId()))
+                        .collect(Collectors.toList()) : List.of(),
+                lessons
+        );
+    }
+
     @Override
     @Transactional(readOnly = true)
     public List<KidsmoovResponses.ScheduleDto> getSchedulesByParentAndDateRange(
@@ -269,7 +442,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         List<ClassSchedule> schedules = scheduleRepository.findByParentAndPartnerAndDateRange(
                 parentId, partnerId, dates[0], dates[1]);
 
-        return schedules.stream().map(cs -> mapToDto(cs, parentId)).collect(Collectors.toList());
+        return mapBatch(schedules, parentId);
     }
 
     @Override

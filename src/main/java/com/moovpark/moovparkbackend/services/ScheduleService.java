@@ -32,6 +32,23 @@ public interface ScheduleService {
     List<KidsmoovResponses.ScheduleDto> getSchedulesByComplex(Integer complexId,
             LocalDate from, LocalDate to);
 
+    /**
+     * [PUBLIC] Lấy schedule của 1 partner cho landing page — KHÔNG kèm PII students.
+     *
+     * <p><b>WHY tách method riêng so với {@link #getSchedulesByPartner}:</b>
+     * Public endpoint không được leak {@code StudentDto} (chứa cccd, dateOfBirth).
+     * Return type {@link KidsmoovResponses.PublicScheduleDto} không có field
+     * {@code studentList} → compile-time guarantee.</p>
+     */
+    List<KidsmoovResponses.PublicScheduleDto> getPublicSchedulesByPartner(Integer partnerId,
+            LocalDate from, LocalDate to);
+
+    /**
+     * [PUBLIC] Lấy schedule gộp Complex + zones cho landing page — KHÔNG kèm PII.
+     */
+    List<KidsmoovResponses.PublicScheduleDto> getPublicSchedulesByComplex(Integer complexId,
+            LocalDate from, LocalDate to);
+
     List<ClassSchedule> getSchedulesByClass(Integer classId);
 
     List<ClassSchedule> getSchedulesByTeacher(Integer teacherId, LocalDate from, LocalDate to);

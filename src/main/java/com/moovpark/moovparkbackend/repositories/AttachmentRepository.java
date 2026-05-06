@@ -5,12 +5,28 @@ import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 
 @Repository
 public interface AttachmentRepository extends JpaRepository<Attachment, Integer> {
 
     List<Attachment> findByAttachableTypeAndAttachableId(AttachableType attachableType, Integer attachableId);
+
+    /**
+     * Batch fetch attachments cho nhiều attachable IDs cùng type.
+     *
+     * <p><b>WHY:</b> Tránh N+1 query khi map list domain (vd: nhiều Lesson)
+     * sang DTO có attachments. Caller collect IDs trước, gọi 1 lần duy nhất,
+     * rồi groupBy {@code attachableId} ở service layer cho lookup O(1).</p>
+     *
+     * <p><b>WHY {@code Collection} thay vì {@code List}:</b> Caller có thể đã
+     * gom IDs vào {@code Set} (distinct) — nhận Collection để không bắt
+     * caller .toList() vô ích.</p>
+     */
+    List<Attachment> findByAttachableTypeAndAttachableIdIn(
+            AttachableType attachableType,
+            Collection<Integer> attachableIds);
 
     void deleteByAttachableTypeAndAttachableId(AttachableType attachableType, Integer attachableId);
 }

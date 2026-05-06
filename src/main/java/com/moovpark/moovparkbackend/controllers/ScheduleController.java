@@ -14,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -43,6 +44,46 @@ import java.util.Map;
 public class ScheduleController {
 
     private final ScheduleService scheduleService;
+
+    /**
+     * Giới hạn tối đa cho range của các endpoint PUBLIC (không yêu cầu auth).
+     *
+     * <p><b>WHY 60 ngày:</b> Frontend Month view (calendar grid 6×7) cần fetch 42 ngày;
+     * 60 ngày cho phép buffer cho future use-case (vd: compare 2 months) mà vẫn
+     * chặn được attacker query range vô lý (10 năm) gây DB overload.</p>
+     *
+     * <p><b>WHY clamp thay vì throw 400:</b> Endpoint public ưu tiên availability —
+     * silent clamp giúp client legacy không bị break, FE không phải handle error
+     * state riêng. Strict validation thuộc về endpoint authenticated.</p>
+     */
+    private static final int MAX_PUBLIC_RANGE_DAYS = 60;
+
+    /**
+     * Helper: chuẩn hoá date range cho public endpoint — fallback default,
+     * swap nếu inverted, clamp nếu vượt {@link #MAX_PUBLIC_RANGE_DAYS}.
+     *
+     * <p><b>WHY tách helper:</b> 2 endpoint public ({@code by-partner}, {@code by-complex})
+     * dùng cùng pattern → DRY. Đặt private static để không leak ra class khác,
+     * tuân thủ encapsulation.</p>
+     */
+    private static LocalDate[] normalizePublicRange(LocalDate from, LocalDate to) {
+        LocalDate fromDate = from != null ? from : LocalDate.now().minusDays(7);
+        LocalDate toDate = to != null ? to : LocalDate.now().plusDays(7);
+
+        // Swap nếu inverted — tránh DB query rỗng vô nghĩa do client bug
+        if (fromDate.isAfter(toDate)) {
+            LocalDate tmp = fromDate;
+            fromDate = toDate;
+            toDate = tmp;
+        }
+
+        // Clamp upper bound — bảo vệ DB khỏi range vô lý từ unauth caller
+        if (ChronoUnit.DAYS.between(fromDate, toDate) > MAX_PUBLIC_RANGE_DAYS) {
+            toDate = fromDate.plusDays(MAX_PUBLIC_RANGE_DAYS);
+        }
+
+        return new LocalDate[] { fromDate, toDate };
+    }
 
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
@@ -150,10 +191,10 @@ public class ScheduleController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
 
-        LocalDate fromDate = from != null ? from : LocalDate.now().minusDays(7);
-        LocalDate toDate = to != null ? to : LocalDate.now().plusDays(7);
-
-        var schedules = scheduleService.getSchedulesByPartner(partnerId, fromDate, toDate);
+        LocalDate[] range = normalizePublicRange(from, to);
+        // WHY getPublicSchedulesByPartner thay vì getSchedulesByPartner:
+        // Return type PublicScheduleDto KHÔNG có studentList → không leak PII.
+        var schedules = scheduleService.getPublicSchedulesByPartner(partnerId, range[0], range[1]);
         return ResponseEntity.ok(schedules);
     }
 
@@ -167,10 +208,9 @@ public class ScheduleController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
 
-        LocalDate fromDate = from != null ? from : LocalDate.now().minusDays(7);
-        LocalDate toDate = to != null ? to : LocalDate.now().plusDays(7);
-
-        var schedules = scheduleService.getSchedulesByComplex(complexId, fromDate, toDate);
+        LocalDate[] range = normalizePublicRange(from, to);
+        // WHY getPublicSchedulesByComplex: type-safe enforcement không leak PII.
+        var schedules = scheduleService.getPublicSchedulesByComplex(complexId, range[0], range[1]);
         return ResponseEntity.ok(schedules);
     }
 

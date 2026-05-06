@@ -31,6 +31,34 @@ public class KidsmoovResponses {
             List<LessonDto> lessons, List<StudentDto> studentList
     ) {}
 
+    /**
+     * <b>Public-safe Schedule DTO</b> — dùng cho các endpoint
+     * {@code /api/public/schedules/...} không yêu cầu auth.
+     *
+     * <p><b>WHY tách record riêng:</b> {@link ScheduleDto} chứa
+     * {@code studentList} với PII (cccd, dateOfBirth, parentId).
+     * Trả ra public là vi phạm privacy. Tách type riêng giúp compiler
+     * <i>enforce</i> — không thể accidentally đưa {@code StudentDto} vào
+     * response public.</p>
+     *
+     * <p><b>Khác biệt so với {@link ScheduleDto}:</b>
+     * <ul>
+     *   <li>Bỏ {@code studentList} — không leak danh sách học sinh</li>
+     *   <li>Giữ {@code teacherId/partnerId/courseId} — public IDs, FE cần để
+     *       link/filter (đã expose trong tenant DTOs)</li>
+     *   <li>Giữ {@code lessons} — public marketing content (lesson title,
+     *       description, attachments để show preview)</li>
+     * </ul>
+     */
+    public record PublicScheduleDto(
+            Integer id, Integer classId, String className,
+            Integer teacherId, String teacherName, Integer partnerId, String partnerName,
+            Integer courseId, String courseTitle,
+            LocalDate date, LocalTime startTime, LocalTime endTime,
+            String status, List<ScheduleLessonDto> scheduleLessons,
+            List<LessonDto> lessons
+    ) {}
+
     public record LessonDto(
             Integer id, Integer classScheduleId, Integer courseId,
             String title, String content, List<AttachmentDto> attachments
