@@ -9,7 +9,8 @@ public interface FileService {
 
     /**
      * Saves an image file with validation (max size, allowed content types).
-     * WHY: .NET legacy validates 5MB + jpg/png/gif for avatar, cover, banner, certificate uploads.
+     * WHY: validates max size + jpg/png/gif for avatar, cover, banner, certificate uploads.
+     *      Caller passes maxSizeBytes (hiện hệ thống dùng 10MB cho ảnh thường, 50MB cho banner/video).
      */
     String saveImageFile(MultipartFile file, String folder, long maxSizeBytes);
 

@@ -5,11 +5,15 @@ import com.moovpark.moovparkbackend.dto.request.CourseDataRequests.UpdateCourseD
 import com.moovpark.moovparkbackend.dto.response.CourseDataResponses.CourseDataResponse;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CourseData;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.CourseDataRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.CourseDataService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -20,11 +24,28 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CourseDataServiceImpl implements CourseDataService {
 
-    private static final long MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
+    private static final long MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
 
     private final CourseDataRepository courseDataRepository;
     private final FileService fileService;
     private final RevalidationService revalidationService;
+    private final ApplicationEventPublisher eventPublisher;
+    private final PartnerRepository partnerRepository;
+
+    /**
+     * Resolve sourceLang tu Partner cha — mirror EventServiceImpl pattern.
+     * WHY: CourseData khong co sourceLang rieng → de listener tu fallback chain ve
+     *      Partner.sourceLang la canonical truth tai tenant level.
+     */
+    private String resolveSourceLang(Integer partnerId) {
+        return partnerRepository.findById(partnerId).map(Partner::getSourceLang).orElse(null);
+    }
+
+    private void publishTranslate(Integer courseDataId, String field, String text, String sourceLang, Integer partnerId) {
+        if (text == null || text.isBlank()) return;
+        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                "course_data", courseDataId, field, text, sourceLang, partnerId));
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -69,9 +90,12 @@ public class CourseDataServiceImpl implements CourseDataService {
             courseData.setGallery(request.gallery());
         }
 
-        CourseDataResponse saved = toResponse(courseDataRepository.save(courseData));
+        CourseData savedEntity = courseDataRepository.save(courseData);
         revalidationService.invalidateByPartnerId(partnerId);
-        return saved;
+        // Fanout dich introduction (neu co) — async sau commit, khong giu API request.
+        String srcLang = resolveSourceLang(partnerId);
+        publishTranslate(savedEntity.getId(), "introduction", savedEntity.getIntroduction(), srcLang, partnerId);
+        return toResponse(savedEntity);
     }
 
     @Override
@@ -79,7 +103,14 @@ public class CourseDataServiceImpl implements CourseDataService {
     public CourseDataResponse updateCourseData(Integer id, UpdateCourseDataRequest request, MultipartFile image, List<MultipartFile> gallery, Integer partnerId) {
         CourseData courseData = findOrThrow(id, partnerId);
 
-        if (request.introduction() != null) courseData.setIntroduction(request.introduction());
+        // Track field translatable thay doi → publish sau khi save de tranh dich khi user
+        // chi update image/category. Compare truoc khi setter de detect change.
+        boolean introChanged = false;
+        if (request.introduction() != null) {
+            introChanged = !request.introduction().equals(courseData.getIntroduction())
+                    && !request.introduction().isBlank();
+            courseData.setIntroduction(request.introduction());
+        }
         if (request.categoryId() != null) courseData.setCategoryId(request.categoryId());
         if (request.levelId() != null) courseData.setLevelId(request.levelId());
         if (request.extraFields() != null) courseData.setExtraFields(request.extraFields());
@@ -106,9 +137,13 @@ public class CourseDataServiceImpl implements CourseDataService {
             courseData.setGallery(request.gallery());
         }
 
-        CourseDataResponse saved = toResponse(courseDataRepository.save(courseData));
+        CourseData savedEntity = courseDataRepository.save(courseData);
         revalidationService.invalidateByPartnerId(partnerId);
-        return saved;
+        if (introChanged) {
+            String srcLang = resolveSourceLang(partnerId);
+            publishTranslate(savedEntity.getId(), "introduction", savedEntity.getIntroduction(), srcLang, partnerId);
+        }
+        return toResponse(savedEntity);
     }
 
     @Override

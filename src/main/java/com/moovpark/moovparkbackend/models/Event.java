@@ -57,6 +57,11 @@ public class Event extends BaseEntity {
     @Column(name = "cta_text")
     private String ctaText;
 
+    /** I18n cache cho ctaText — button label ngan, dich rieng de quality control. */
+    @Column(name = "cta_text_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> ctaTextI18n;
+
     @Column(name = "cta_phone")
     private String ctaPhone;
 

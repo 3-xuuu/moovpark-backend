@@ -18,7 +18,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class BannerServiceImpl implements BannerService {
 
-    private static final long MAX_BANNER_SIZE = 5 * 1024 * 1024; // 5MB
+    private static final long MAX_BANNER_SIZE = 10 * 1024 * 1024; // 10MB
     private static final int MAX_ACTIVE_BANNERS = 3;
 
     private final BannerRepository bannerRepository;

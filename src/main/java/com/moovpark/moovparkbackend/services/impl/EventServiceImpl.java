@@ -74,10 +74,11 @@ public class EventServiceImpl implements EventService {
                 .build();
         Event saved = eventRepository.save(event);
         revalidationService.invalidateByPartnerId(partnerId);
-        // Tao moi → fanout dich title + description neu co.
+        // Tao moi → fanout dich title + description + ctaText (button label) neu co.
         String srcLang = resolveSourceLang(partnerId);
         publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, partnerId);
         publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
+        publishTranslate(saved.getId(), "ctaText", saved.getCtaText(), srcLang, partnerId);
         return saved;
     }
 
@@ -89,6 +90,7 @@ public class EventServiceImpl implements EventService {
         // Track field translatable thay doi → publish sau commit (tranh dich khi user chi sua date).
         boolean titleChanged = false;
         boolean descChanged = false;
+        boolean ctaTextChanged = false;
 
         if (request.title() != null) {
             titleChanged = !request.title().equals(event.getTitle()) && !request.title().isBlank();
@@ -103,7 +105,10 @@ public class EventServiceImpl implements EventService {
         if (request.startDate() != null) event.setStartDate(request.startDate());
         if (request.endDate() != null) event.setEndDate(request.endDate());
         if (request.location() != null) event.setLocation(request.location());
-        if (request.ctaText() != null) event.setCtaText(request.ctaText());
+        if (request.ctaText() != null) {
+            ctaTextChanged = !request.ctaText().equals(event.getCtaText()) && !request.ctaText().isBlank();
+            event.setCtaText(request.ctaText());
+        }
         if (request.ctaPhone() != null) event.setCtaPhone(request.ctaPhone());
         if (request.isActive() != null) event.setActive(request.isActive());
 
@@ -121,6 +126,7 @@ public class EventServiceImpl implements EventService {
         String srcLang = resolveSourceLang(saved.getPartnerId());
         if (titleChanged) publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, saved.getPartnerId());
         if (descChanged) publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang, saved.getPartnerId());
+        if (ctaTextChanged) publishTranslate(saved.getId(), "ctaText", saved.getCtaText(), srcLang, saved.getPartnerId());
 
         return saved;
     }

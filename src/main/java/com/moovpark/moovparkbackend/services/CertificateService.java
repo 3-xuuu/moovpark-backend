@@ -19,7 +19,7 @@ public interface CertificateService {
     CertificateStudentDetail getCertificateDetail(Integer id);
 
     /**
-     * WHY: .NET CreateCertificate uploads image (5MB, jpg/png) and
+     * WHY: CreateCertificate uploads image (10MB, jpg/png) and
      * automatically updates student status to "Finish" upon certificate creation.
      */
     CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile);

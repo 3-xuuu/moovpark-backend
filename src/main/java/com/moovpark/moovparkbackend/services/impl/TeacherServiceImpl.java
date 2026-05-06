@@ -281,8 +281,8 @@ public class TeacherServiceImpl implements TeacherService {
 
         // 2) Avatar upload.
         if (avatar != null && !avatar.isEmpty()) {
-            // 5MB limit, khớp .NET legacy.
-            String url = fileService.saveImageFile(avatar, "avatars/teachers", 5L * 1024 * 1024);
+            // 10MB limit cho ảnh avatar (đã nâng từ 5MB legacy).
+            String url = fileService.saveImageFile(avatar, "avatars/teachers", 10L * 1024 * 1024);
             teacher.setAvatar(url);
         }
 
@@ -316,7 +316,7 @@ public class TeacherServiceImpl implements TeacherService {
                     if (newCertIndex >= filesList.size()) continue; // thiếu file → bỏ qua cert này
                     MultipartFile f = filesList.get(newCertIndex++);
                     if (f == null || f.isEmpty()) continue;
-                    String url = fileService.saveImageFile(f, "certificates", 5L * 1024 * 1024);
+                    String url = fileService.saveImageFile(f, "certificates", 10L * 1024 * 1024);
                     Certificate saved = certificateRepository.save(Certificate.builder()
                             .teacherId(teacherId)
                             .fileUrl(url)

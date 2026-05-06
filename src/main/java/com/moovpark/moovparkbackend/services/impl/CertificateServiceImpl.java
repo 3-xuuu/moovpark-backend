@@ -21,7 +21,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class CertificateServiceImpl implements CertificateService {
 
-    private static final long MAX_CERT_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
+    private static final long MAX_CERT_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB
 
     private final CertificateStudentRepository certificateRepository;
     private final StudentRepository studentRepository;

@@ -217,7 +217,7 @@ public class TenantServiceImpl implements TenantService {
                 e.getStartDate() != null ? e.getStartDate().toString() : null,
                 e.getEndDate() != null ? e.getEndDate().toString() : null,
                 e.getLocation(),
-                e.getCtaText(),
+                LocalizationHelper.pick(e.getCtaTextI18n(), e.getCtaText(), targetLang, sourceLang),
                 e.getCtaPhone(),
                 e.getCapacity(),
                 e.getCurrentBookings() == null ? 0 : e.getCurrentBookings(),
@@ -462,7 +462,8 @@ public class TenantServiceImpl implements TenantService {
                                         course.getTotalLessons(),
                                         cd != null ? cd.getImageUrl() : null,
                                         cd != null ? cd.getGallery() : null,
-                                        cd != null ? cd.getIntroduction() : null,
+                                        cd != null ? LocalizationHelper.pick(
+                                                cd.getIntroductionI18n(), cd.getIntroduction(), targetLang, sourceLang) : null,
                                         cd != null ? cd.getExtraFields() : null
                                 );
                             })

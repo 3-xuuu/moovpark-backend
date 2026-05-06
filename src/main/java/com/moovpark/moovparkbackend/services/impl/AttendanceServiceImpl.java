@@ -251,8 +251,8 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         String photoUrl = null;
         if (photo != null && !photo.isEmpty()) {
-            // 5MB limit để khớp .NET legacy + tránh abuse.
-            photoUrl = fileService.saveImageFile(photo, "check-ins", 5L * 1024 * 1024);
+            // 10MB limit (đã nâng từ 5MB) — tránh abuse nhưng đủ cho ảnh điện thoại hiện đại.
+            photoUrl = fileService.saveImageFile(photo, "check-ins", 10L * 1024 * 1024);
         }
 
         CheckIn checkIn = CheckIn.builder()

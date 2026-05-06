@@ -27,7 +27,7 @@ public class UploadController {
     @Operation(summary = "Upload general image")
     @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> uploadImage(@RequestPart("file") MultipartFile file) {
-        String url = fileService.saveImageFile(file, "uploads", 5 * 1024 * 1024); // 5MB limit
+        String url = fileService.saveImageFile(file, "uploads", 10 * 1024 * 1024); // 10MB limit
         return ResponseEntity.ok(Map.of("url", url));
     }
 }

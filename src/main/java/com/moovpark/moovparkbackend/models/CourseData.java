@@ -25,6 +25,11 @@ public class CourseData extends BaseEntity {
     @Column(columnDefinition = "NVARCHAR(MAX)")
     private String introduction;
 
+    /** I18n cache cho introduction — JSON {"vi":"...","en":"...",...}. Source = field {@code introduction}. */
+    @Column(name = "introduction_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private Map<String, String> introductionI18n;
+
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 

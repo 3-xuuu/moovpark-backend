@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.models.AcademicProgram;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.Course;
+import com.moovpark.moovparkbackend.models.CourseData;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.Faq;
 import com.moovpark.moovparkbackend.models.GalleryImage;
@@ -15,6 +16,7 @@ import com.moovpark.moovparkbackend.models.TranslationReview;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
+import com.moovpark.moovparkbackend.repositories.CourseDataRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.repositories.FaqRepository;
@@ -73,6 +75,7 @@ public class TranslationListener {
     private final EventRepository eventRepository;
     private final AcademicProgramRepository programRepository;
     private final CourseRepository courseRepository;
+    private final CourseDataRepository courseDataRepository;
     private final FaqRepository faqRepository;
     private final TestimonialRepository testimonialRepository;
     private final SafetyPillarRepository safetyPillarRepository;
@@ -239,6 +242,7 @@ public class TranslationListener {
                 int rows = switch (event.fieldName()) {
                     case "title" -> eventRepository.updateTitleI18n(event.entityId(), i18n);
                     case "description" -> eventRepository.updateDescriptionI18n(event.entityId(), i18n);
+                    case "ctaText" -> eventRepository.updateCtaTextI18n(event.entityId(), i18n);
                     default -> { log.warn("Unknown field '{}' on event", event.fieldName()); yield -1; }
                 };
                 if (rows == 0) warnNotFound("Event", event);
@@ -263,6 +267,14 @@ public class TranslationListener {
                     courseRepository.save(c);
                     logUpdated("title_i18n", "course", event.entityId(), i18n.size());
                 }
+            }
+            case "course_data" -> {
+                int rows = switch (event.fieldName()) {
+                    case "introduction" -> courseDataRepository.updateIntroductionI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on course_data", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("CourseData", event);
+                else if (rows > 0) logUpdated("introduction_i18n", "course_data", event.entityId(), i18n.size());
             }
             case "faq" -> {
                 int rows = switch (event.fieldName()) {
@@ -348,6 +360,7 @@ public class TranslationListener {
             case "event" -> eventRepository.findById(entityId).map(e -> switch (fieldName) {
                 case "title" -> e.getTitleI18n();
                 case "description" -> e.getDescriptionI18n();
+                case "ctaText" -> e.getCtaTextI18n();
                 default -> null;
             }).orElse(Map.of());
             case "academic_program" -> programRepository.findById(entityId).map(ap -> switch (fieldName) {
@@ -358,6 +371,9 @@ public class TranslationListener {
             case "course" -> courseRepository.findById(entityId)
                     .filter(c -> "title".equals(fieldName))
                     .map(Course::getTitleI18n).orElse(Map.of());
+            case "course_data" -> courseDataRepository.findById(entityId)
+                    .filter(cd -> "introduction".equals(fieldName))
+                    .map(CourseData::getIntroductionI18n).orElse(Map.of());
             case "faq" -> faqRepository.findById(entityId).map(f -> switch (fieldName) {
                 case "question" -> f.getQuestionI18n();
                 case "answer" -> f.getAnswerI18n();

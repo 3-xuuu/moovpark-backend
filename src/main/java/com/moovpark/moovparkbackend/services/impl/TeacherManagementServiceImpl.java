@@ -372,8 +372,8 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
     private String uploadAvatar(MultipartFile avatarFile) {
         if (avatarFile == null || avatarFile.isEmpty()) return null;
-        // Reuse helper validate ảnh (5MB, jpg/png/gif) đồng bộ với chuẩn legacy .NET
-        return fileService.saveImageFile(avatarFile, "avatars/teachers", 5L * 1024 * 1024);
+        // Reuse helper validate ảnh (10MB, jpg/png/gif) — đã nâng từ 5MB legacy.
+        return fileService.saveImageFile(avatarFile, "avatars/teachers", 10L * 1024 * 1024);
     }
 
     private void uploadCertificates(Integer teacherId, MultipartFile[] files, String[] titles) {
