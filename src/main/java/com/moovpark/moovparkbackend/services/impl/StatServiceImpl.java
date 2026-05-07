@@ -22,6 +22,7 @@ public class StatServiceImpl implements StatService {
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
+    @Transactional(readOnly = true)
     public List<Stat> getPublicStats(Integer partnerId, String lang) {
         String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
         String sourceLang = resolveSourceLang(partnerId);
@@ -45,6 +46,7 @@ public class StatServiceImpl implements StatService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Stat> getAdminStats(Integer partnerId) {
         return statRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }

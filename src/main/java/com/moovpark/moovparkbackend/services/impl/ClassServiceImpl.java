@@ -9,10 +9,16 @@ import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.ClassService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * ClassService — CRUD cho lớp học.
@@ -26,13 +32,59 @@ public class ClassServiceImpl implements ClassService {
     private final ClassRepository classRepository;
     private final StudentClassRepository studentClassRepository;
 
+    /**
+     * WHY batch resolve studentCount truoc khi map?
+     *   → toSummary() cu goi countActiveByClassId() per row → N+1 (50 class = 50 query).
+     *   → Gio: 1 query findByPartnerIdWithTeacher + 1 batch GROUP BY count = 2 query total.
+     */
     @Override
     @Transactional(readOnly = true)
     public List<ClassResponse.ClassSummary> listClasses(Integer partnerId) {
-        return classRepository.findByPartnerIdWithTeacher(partnerId)
-                .stream()
-                .map(this::toSummary)
+        var classes = classRepository.findByPartnerIdWithTeacher(partnerId);
+        if (classes.isEmpty()) return List.of();
+
+        List<Integer> classIds = classes.stream().map(ClassEntity::getId).toList();
+        Map<Integer, Long> countMap = studentClassRepository.countActiveGroupedByClassIdIn(classIds).stream()
+                .collect(Collectors.toMap(
+                        row -> (Integer) row[0],
+                        row -> (Long) row[1]));
+
+        return classes.stream()
+                .map(c -> toSummaryWithCount(c, countMap.getOrDefault(c.getId(), 0L).intValue()))
                 .toList();
+    }
+
+    /**
+     * Paginated class list — 2-query pattern + batch student count.
+     * WHY: Same problem as students — Pageable + JOIN FETCH gây multiplication.
+     *      Tach 2 query: page IDs (no fetch) → fetch detail + batch count.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<ClassResponse.ClassSummary> pageClasses(Integer partnerId, String search, Pageable pageable) {
+        String normalizedSearch = (search == null) ? "" : search.trim();
+        Page<Integer> idPage = classRepository.pageClassIds(partnerId, normalizedSearch, pageable);
+        if (idPage.isEmpty()) return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+
+        List<Integer> orderedIds = idPage.getContent();
+        List<ClassEntity> classes = classRepository.findByIdInWithTeacher(orderedIds);
+
+        // Batch count students cho cac class trong page (re-use query đã có từ đợt 1).
+        Map<Integer, Long> countMap = studentClassRepository.countActiveGroupedByClassIdIn(orderedIds).stream()
+                .collect(Collectors.toMap(
+                        row -> (Integer) row[0],
+                        row -> (Long) row[1]));
+
+        Map<Integer, ClassEntity> byId = classes.stream()
+                .collect(Collectors.toMap(ClassEntity::getId, c -> c, (a, b) -> a));
+
+        List<ClassResponse.ClassSummary> summaries = orderedIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .map(c -> toSummaryWithCount(c, countMap.getOrDefault(c.getId(), 0L).intValue()))
+                .toList();
+
+        return new PageImpl<>(summaries, pageable, idPage.getTotalElements());
     }
 
     @Override
@@ -116,8 +168,16 @@ public class ClassServiceImpl implements ClassService {
         }
     }
 
+    /**
+     * Per-row toSummary cho tao/update — single class, OK 1 query count.
+     * WHY giu method nay: createClass/updateClass tra ve summary cua 1 entity moi save,
+     *   khong nam trong list → batch overhead khong giup gi.
+     */
     private ClassResponse.ClassSummary toSummary(ClassEntity c) {
-        int studentCount = studentClassRepository.countActiveByClassId(c.getId());
+        return toSummaryWithCount(c, studentClassRepository.countActiveByClassId(c.getId()));
+    }
+
+    private ClassResponse.ClassSummary toSummaryWithCount(ClassEntity c, int studentCount) {
         return new ClassResponse.ClassSummary(
                 c.getId(),
                 c.getClassName(),

@@ -9,6 +9,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -46,12 +49,27 @@ public class NotificationController {
         return ResponseEntity.ok(notificationService.send(request, partnerId));
     }
 
-    @Operation(summary = "[WEB] List notifications for a partner (optional type filter)")
-    @GetMapping("/api/notifications")
-    public ResponseEntity<List<NotificationSummary>> list(
+    /** @deprecated Use paginated GET /api/notifications. */
+    @Deprecated
+    @Operation(summary = "[WEB-LEGACY] List notifications unpaginated")
+    @GetMapping("/api/notifications/all")
+    public ResponseEntity<List<NotificationSummary>> listLegacy(
             @RequestParam Integer partnerId,
             @RequestParam(required = false) String type) {
         return ResponseEntity.ok(notificationService.getNotifications(partnerId, type));
+    }
+
+    @Operation(summary = "[WEB] Page notifications + search")
+    @GetMapping("/api/notifications")
+    public ResponseEntity<Page<NotificationSummary>> page(
+            @RequestParam Integer partnerId,
+            @RequestParam(defaultValue = "") String type,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        return ResponseEntity.ok(notificationService.pageNotifications(partnerId, type, search, pageable));
     }
 
     /**

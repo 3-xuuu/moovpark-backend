@@ -8,6 +8,8 @@ import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +24,7 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
+    @Transactional(readOnly = true)
     public List<GalleryImage> getPublicImages(Integer partnerId, String lang) {
         String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
         String sourceLang = resolveSourceLang(partnerId);
@@ -45,8 +48,16 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<GalleryImage> getAdminImages(Integer partnerId) {
         return galleryImageRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<GalleryImage> pageAdminImages(Integer partnerId, String search, Pageable pageable) {
+        String normalizedSearch = (search == null) ? "" : search.trim();
+        return galleryImageRepository.pageByPartner(partnerId, normalizedSearch, pageable);
     }
 
     @Override

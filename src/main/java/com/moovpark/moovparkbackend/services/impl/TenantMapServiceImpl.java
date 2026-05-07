@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TenantMapRepository;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TenantMapService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +53,7 @@ public class TenantMapServiceImpl implements TenantMapService {
     private final TenantMapRepository mapRepository;
     private final PartnerRepository partnerRepository;
     private final FileService fileService;
+    private final RevalidationService revalidationService;
 
     // ==========================================
     // PUBLIC READ — embed vao landing
@@ -138,6 +140,8 @@ public class TenantMapServiceImpl implements TenantMapService {
             }
         }
 
+        // Map hien tren PublicTenantResponse.mapBrief (chi COMPLEX) → invalidate.
+        revalidationService.invalidateByPartnerId(partnerId);
         return toAdminResponse(saved);
     }
 
@@ -155,7 +159,9 @@ public class TenantMapServiceImpl implements TenantMapService {
         }
 
         map.setMode(mode);
-        return toAdminResponse(mapRepository.save(map));
+        TenantMap saved = mapRepository.save(map);
+        revalidationService.invalidateByPartnerId(partnerId);
+        return toAdminResponse(saved);
     }
 
     @Override
@@ -211,7 +217,9 @@ public class TenantMapServiceImpl implements TenantMapService {
             idx++;
         }
 
-        return toAdminResponse(mapRepository.save(map));
+        TenantMap saved = mapRepository.save(map);
+        revalidationService.invalidateByPartnerId(partnerId);
+        return toAdminResponse(saved);
     }
 
     @Override
@@ -231,6 +239,7 @@ public class TenantMapServiceImpl implements TenantMapService {
                 log.warn("Failed to delete map image {} for partnerId={}", oldUrl, partnerId, e);
             }
         }
+        revalidationService.invalidateByPartnerId(partnerId);
     }
 
     // ==========================================

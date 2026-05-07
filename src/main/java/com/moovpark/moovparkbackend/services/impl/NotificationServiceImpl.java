@@ -9,6 +9,8 @@ import com.moovpark.moovparkbackend.services.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
@@ -67,16 +69,27 @@ public class NotificationServiceImpl implements NotificationService {
                 ? notificationRepository.findByPartnerIdAndTypeOrderByCreatedAtDesc(partnerId, type)
                 : notificationRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId);
 
-        return notifications.stream()
-                .map(n -> new NotificationSummary(
-                        n.getId(), n.getTitle(), n.getMessage(),
-                        n.getUrl(), n.getType(),
-                        n.getCourseId(),
-                        n.getCourse() != null ? n.getCourse().getTitle() : null,
-                        n.getClassId(),
-                        n.getClassEntity() != null ? n.getClassEntity().getClassName() : null,
-                        n.getCreatedAt()))
-                .toList();
+        return notifications.stream().map(this::toSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<NotificationSummary> pageNotifications(Integer partnerId, String type, String search, Pageable pageable) {
+        String normalizedType = (type == null) ? "" : type.trim();
+        String normalizedSearch = (search == null) ? "" : search.trim();
+        return notificationRepository.pageByPartner(partnerId, normalizedType, normalizedSearch, pageable)
+                .map(this::toSummary);
+    }
+
+    private NotificationSummary toSummary(Notification n) {
+        return new NotificationSummary(
+                n.getId(), n.getTitle(), n.getMessage(),
+                n.getUrl(), n.getType(),
+                n.getCourseId(),
+                n.getCourse() != null ? n.getCourse().getTitle() : null,
+                n.getClassId(),
+                n.getClassEntity() != null ? n.getClassEntity().getClassName() : null,
+                n.getCreatedAt());
     }
 
     // ──────────────────── OneSignal Integration ────────────────────

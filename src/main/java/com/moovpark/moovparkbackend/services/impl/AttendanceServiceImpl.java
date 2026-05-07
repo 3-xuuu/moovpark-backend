@@ -217,6 +217,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     /**
      * Lấy điểm danh buổi học kèm thông tin student.
      */
+    @Transactional(readOnly = true)
     public List<Attendance> getBySchedule(Integer scheduleId) {
         return attendanceRepository.findWithDetailsByClassScheduleId(scheduleId);
     }

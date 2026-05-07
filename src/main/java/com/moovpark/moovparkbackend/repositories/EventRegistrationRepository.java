@@ -1,7 +1,11 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.EventRegistration;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -30,4 +34,27 @@ public interface EventRegistrationRepository extends JpaRepository<EventRegistra
 
     /** Count CONFIRMED registrations de double-check Event.currentBookings (data integrity). */
     long countByEventIdAndStatus(Integer eventId, String status);
+
+    /**
+     * Paginated query — search vao customerName/Phone/Email, optional status filter.
+     * WHY: ORDER BY createdAt DESC (moi nhat truoc) — admin xu ly registration moi truoc.
+     * WHY KHONG dung 2-query pattern nhu Student?
+     *   → EventRegistration KHONG co lazy collection JOIN FETCH → khong multiplication issue.
+     *     Single query Page<Entity> → simpler.
+     */
+    @Query("""
+            SELECT r FROM EventRegistration r
+            WHERE r.partnerId IN :partnerIds
+              AND (:status = '' OR r.status = :status)
+              AND (:search = '' OR
+                   LOWER(r.customerName)  LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(r.customerPhone) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(r.customerEmail) LIKE LOWER(CONCAT('%', :search, '%')))
+            ORDER BY r.createdAt DESC
+            """)
+    Page<EventRegistration> pageByPartnerScope(
+            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("status") String status,
+            @Param("search") String search,
+            Pageable pageable);
 }

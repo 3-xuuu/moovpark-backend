@@ -34,6 +34,7 @@ public class ReceptionServiceImpl implements ReceptionService {
     private final PasswordEncoder passwordEncoder;
 
     @Override
+    @Transactional(readOnly = true)
     public List<StudentListItem> searchStudents(Integer partnerId, String searchTerm) {
         List<Student> students = studentRepository.findByPartnerId(partnerId);
         
@@ -97,6 +98,7 @@ public class ReceptionServiceImpl implements ReceptionService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public GenerateFormData getGenerateFormData(Integer partnerId) {
         List<ClassEntity> classes = classRepository.findByPartnerId(partnerId);
         List<Student> students = studentRepository.findByPartnerId(partnerId);
@@ -139,12 +141,14 @@ public class ReceptionServiceImpl implements ReceptionService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<RegistrationRequestDetail> listRegistrationRequests(Integer partnerId) {
         return registrationRepository.findByPartnerId(partnerId)
                 .stream().map(this::mapToDetail).collect(Collectors.toList());
     }
 
     @Override
+    @Transactional(readOnly = true)
     public RegistrationRequestDetail getRequestDetail(Integer requestId, Integer partnerId) {
         return mapToDetail(findOwnedRequest(requestId, partnerId));
     }

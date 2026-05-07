@@ -19,6 +19,19 @@ public interface StudentClassRepository extends JpaRepository<StudentClass, Stud
     @Query("SELECT COUNT(sc) FROM StudentClass sc WHERE sc.classId = :classId AND sc.isWithdrawn = false")
     int countActiveByClassId(@Param("classId") int classId);
 
+    /**
+     * Batch count active students cho nhieu class trong 1 query (GROUP BY).
+     *
+     * WHY: Thay the loop N lan goi countActiveByClassId() trong ClassServiceImpl.toSummary.
+     *      Voi 50 classes: 50 query → 1 query.
+     *
+     * Return Object[]{classId, count}; service build Map<Integer, Long>.
+     */
+    @Query("SELECT sc.classId AS classId, COUNT(sc) AS cnt FROM StudentClass sc " +
+           "WHERE sc.classId IN :classIds AND sc.isWithdrawn = false " +
+           "GROUP BY sc.classId")
+    List<Object[]> countActiveGroupedByClassIdIn(@Param("classIds") List<Integer> classIds);
+
     boolean existsByStudentIdAndClassId(int studentId, int classId);
 
     Optional<StudentClass> findByStudentIdAndClassId(int studentId, int classId);

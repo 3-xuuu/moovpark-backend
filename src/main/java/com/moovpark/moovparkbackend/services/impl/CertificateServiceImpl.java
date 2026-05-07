@@ -11,11 +11,17 @@ import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.CertificateService;
 import com.moovpark.moovparkbackend.services.FileService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -41,6 +47,31 @@ public class CertificateServiceImpl implements CertificateService {
         return certificateRepository.searchByPartnerAndKeyword(partnerId, keyword).stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    /**
+     * Paginated certificate list — 2-query pattern (JOIN FETCH student+parent gây multiplication).
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<CertificateStudentResponse> pageCertificateStudents(Integer partnerId, String search, Pageable pageable) {
+        String normalizedSearch = (search == null) ? "" : search.trim();
+        Page<Integer> idPage = certificateRepository.pageCertificateIdsByPartner(partnerId, normalizedSearch, pageable);
+        if (idPage.isEmpty()) return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+
+        List<Integer> orderedIds = idPage.getContent();
+        List<CertificateStudent> certs = certificateRepository.findByIdInWithStudentDetails(orderedIds);
+
+        Map<Integer, CertificateStudent> byId = certs.stream()
+                .collect(Collectors.toMap(CertificateStudent::getId, c -> c, (a, b) -> a));
+
+        List<CertificateStudentResponse> content = orderedIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .map(this::toResponse)
+                .toList();
+
+        return new PageImpl<>(content, pageable, idPage.getTotalElements());
     }
 
     @Override

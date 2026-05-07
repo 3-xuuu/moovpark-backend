@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.ClassEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -44,4 +46,28 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
     Optional<ClassEntity> findByIdAndPartnerId(Integer id, Integer partnerId);
 
     boolean existsByClassNameAndPartnerId(String className, Integer partnerId);
+
+    // ===== Pagination 2-query pattern (cf. StudentRepository) =====
+
+    @Query("""
+            SELECT c.id FROM ClassEntity c
+            LEFT JOIN c.teacher t
+            WHERE (c.partnerId = :partnerId
+                OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND (:search = '' OR
+                   LOWER(c.className) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(t.fullName)  LIKE LOWER(CONCAT('%', :search, '%')))
+            """)
+    Page<Integer> pageClassIds(
+            @Param("partnerId") Integer partnerId,
+            @Param("search") String search,
+            Pageable pageable);
+
+    @Query("""
+            SELECT DISTINCT c FROM ClassEntity c
+            LEFT JOIN FETCH c.teacher
+            WHERE c.id IN :ids
+            ORDER BY c.className ASC
+            """)
+    List<ClassEntity> findByIdInWithTeacher(@Param("ids") List<Integer> ids);
 }

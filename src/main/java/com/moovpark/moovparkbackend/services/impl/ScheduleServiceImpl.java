@@ -171,6 +171,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Lesson> getLessonsByCourse(Integer courseId) {
         return lessonRepository.findByCourseId(courseId);
     }
@@ -215,16 +216,19 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ClassSchedule> getSchedulesByClass(Integer classId) {
         return scheduleRepository.findByClassId(classId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<ClassSchedule> getSchedulesByTeacher(Integer teacherId, LocalDate from, LocalDate to) {
         return scheduleRepository.findByTeacherIdAndDateBetween(teacherId, from, to);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<KidsmoovResponses.ScheduleDto> getSchedulesByTeacherAndWeek(Integer teacherId, Integer partnerId, LocalDate weekStart, LocalDate weekEnd) {
         LocalDate[] dates = ResolveDateRange.resolveDateRange(weekStart, weekEnd);
 
@@ -446,6 +450,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<KidsmoovResponses.ClassDetailDto> getClassesForTeacher(Integer teacherId, Integer partnerId, LocalDate weekStart, LocalDate weekEnd) {
         LocalDate[] dates = ResolveDateRange.resolveDateRange(weekStart, weekEnd);
 
@@ -466,6 +471,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<KidsmoovResponses.StudentDto> getStudentsByClassIds(List<Integer> classIds, Integer partnerId) {
         if (classIds == null || classIds.isEmpty()) return List.of();
 

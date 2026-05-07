@@ -1,9 +1,12 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Teacher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -53,5 +56,38 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
 
     // ──── System Admin Aggregate ────
     long countByPartnerId(Integer partnerId);
+
+    /**
+     * Batch count active teachers cho nhieu partner trong 1 query.
+     *
+     * WHY: Loop cu tai toSubPartnerBrief load TOAN BO Teacher entity (kem cert
+     *      qua @EntityGraph) chi de dem isActive — waste memory + query.
+     *      Query nay chi count, GROUP BY partnerId, filter active=true tai DB.
+     *
+     * Return Object[]{partnerId, count}.
+     */
+    @Query("SELECT t.partnerId AS partnerId, COUNT(t) AS cnt FROM Teacher t " +
+           "WHERE t.partnerId IN :partnerIds AND t.isActive = true " +
+           "GROUP BY t.partnerId")
+    List<Object[]> countActiveGroupedByPartnerIdIn(@Param("partnerIds") List<Integer> partnerIds);
+
+    // ===== Pagination 2-query pattern =====
+
+    @Query("""
+            SELECT t.id FROM Teacher t
+            WHERE t.partnerId IN :partnerIds
+              AND (:search = '' OR
+                   LOWER(t.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(t.email)    LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(t.degree)   LIKE LOWER(CONCAT('%', :search, '%')))
+            """)
+    Page<Integer> pageTeacherIds(
+            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("search") String search,
+            Pageable pageable);
+
+    @EntityGraph(attributePaths = {"certificates", "partner"})
+    @Query("SELECT t FROM Teacher t WHERE t.id IN :ids ORDER BY t.fullName ASC")
+    List<Teacher> findByIdInWithCertificates(@Param("ids") List<Integer> ids);
 }
 

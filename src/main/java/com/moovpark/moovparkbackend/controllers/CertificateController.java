@@ -6,6 +6,9 @@ import com.moovpark.moovparkbackend.services.CertificateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -35,11 +38,25 @@ public class CertificateController {
     //                      [WEB] Web endpoints
     // ══════════════════════════════════════════════════════════════
 
-    @Operation(summary = "[WEB] List all student certificates for a partner")
-    @GetMapping("/api/certificates")
-    public ResponseEntity<List<CertificateStudentResponse>> getCertificateStudents(
+    /** @deprecated Use paginated GET /api/certificates. */
+    @Deprecated
+    @Operation(summary = "[WEB-LEGACY] List unpaginated certificates")
+    @GetMapping("/api/certificates/all")
+    public ResponseEntity<List<CertificateStudentResponse>> getCertificateStudentsLegacy(
             @RequestParam Integer partnerId) {
         return ResponseEntity.ok(certificateService.getCertificateStudents(partnerId));
+    }
+
+    @Operation(summary = "[WEB] Page certificates + search (student name / certificate title)")
+    @GetMapping("/api/certificates")
+    public ResponseEntity<Page<CertificateStudentResponse>> pageCertificates(
+            @RequestParam Integer partnerId,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        return ResponseEntity.ok(certificateService.pageCertificateStudents(partnerId, search, pageable));
     }
 
     @Operation(summary = "[WEB] Search certificates by student name")

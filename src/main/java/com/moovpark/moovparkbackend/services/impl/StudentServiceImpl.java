@@ -17,9 +17,15 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.StudentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -65,6 +71,47 @@ public class StudentServiceImpl implements StudentService {
                 .stream()
                 .map(this::toSummary)
                 .toList();
+    }
+
+    /**
+     * Paginated student list — 2-query pattern.
+     *
+     * WHY 2 query thay vi 1 paginated JOIN FETCH?
+     *   → JPA Pageable + collection JOIN FETCH gay warning HHH000104:
+     *     "applying in memory!" — Hibernate load TOAN BO row roi paginate JS-side.
+     *     2-query: query 1 lay ID page (no fetch, fast index scan + count),
+     *     query 2 fetch detail cho ID set bounded → no multiplication.
+     *
+     * WHY merge order tu page 1 (orderedIds) thay vi tu query 2?
+     *   → Query 2 dung "WHERE id IN (...)" — JPA khong guarantee row order khop
+     *     thu tu IN. Phai map theo Map<Id, Student> roi reorder theo page 1's IDs.
+     *
+     * @param search empty/null → khong filter. Trim space + lowercase tai DB.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<StudentResponse.StudentSummary> pageStudents(Integer partnerId, String search, Pageable pageable) {
+        String normalizedSearch = (search == null) ? "" : search.trim();
+
+        Page<Integer> idPage = studentRepository.pageStudentIds(partnerId, normalizedSearch, pageable);
+        if (idPage.isEmpty()) {
+            return new PageImpl<>(java.util.List.of(), pageable, idPage.getTotalElements());
+        }
+
+        List<Integer> orderedIds = idPage.getContent();
+        List<Student> students = studentRepository.findWithDetailsByIdIn(orderedIds);
+
+        // Reorder per page 1's IDs (preserve sort + handle JOIN FETCH duplicates).
+        Map<Integer, Student> byId = students.stream()
+                .collect(Collectors.toMap(Student::getId, s -> s, (a, b) -> a));
+
+        List<StudentResponse.StudentSummary> summaries = orderedIds.stream()
+                .map(byId::get)
+                .filter(java.util.Objects::nonNull)
+                .map(this::toSummary)
+                .toList();
+
+        return new PageImpl<>(summaries, pageable, idPage.getTotalElements());
     }
 
     // ──────────────────── Detail ────────────────────

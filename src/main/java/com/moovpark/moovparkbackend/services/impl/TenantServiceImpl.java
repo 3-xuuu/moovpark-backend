@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.config.CacheConfig;
 import com.moovpark.moovparkbackend.dto.response.TenantMapResponses.TenantMapBrief;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -18,6 +19,7 @@ import com.moovpark.moovparkbackend.utils.SlugValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,8 +61,19 @@ public class TenantServiceImpl implements TenantService {
     // PUBLIC API — resolve slug
     // ==========================================
 
+    /**
+     * WHY @Cacheable key = slug + lang?
+     *   → 1 tenant có N bản dịch; mỗi cặp (slug, lang) là 1 response khác nhau.
+     *     Caffeine LRU sẽ evict cặp ít dùng nếu cache đầy.
+     * WHY unless = result == null:
+     *   → resolveTenantRoot throw ResourceNotFoundException (không trả null) →
+     *     branch unless thực ra không kích hoạt, nhưng để defensive nếu sau này
+     *     đổi contract sang trả Optional/null.
+     */
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = CacheConfig.PUBLIC_TENANT, key = "#slug + ':' + (#lang ?: 'default')",
+               unless = "#result == null")
     public PublicTenantResponse getTenantBySlug(String slug, String lang) {
         return buildPublicTenant(resolveTenantRoot(slug), lang);
     }
@@ -81,10 +94,14 @@ public class TenantServiceImpl implements TenantService {
         // Sub-partners: localize introduction theo target lang. Source lang fallback ve
         // cua chinh sub-partner (uu tien) hoac parent. WHY: chuoi co the operate da quoc
         // gia → mỗi chi nhanh nhap content bang lang khac nhau.
-        List<SubPartnerBrief> subPartners = partnerRepository.findByParentId(partner.getId()).stream()
+        // Filter children TRUOC khi batch resolve counts/programs.
+        // WHY filter sớm: tránh waste 1 row trong batch query cho child SUSPENDED/Trial
+        // mà sẽ bị loại khỏi response.
+        List<Partner> activeChildren = partnerRepository.findByParentId(partner.getId()).stream()
                 .filter(child -> !isTrialPlan(child) && child.getStatus() != PartnerStatus.SUSPENDED)
-                .map(child -> toSubPartnerBrief(child, targetLang))
                 .toList();
+
+        List<SubPartnerBrief> subPartners = buildSubPartnerBriefs(activeChildren, targetLang);
 
         String complexModel = partner.getType() == PartnerType.COMPLEX && partner.getComplexModel() != null
                 ? partner.getComplexModel().name()
@@ -429,6 +446,8 @@ public class TenantServiceImpl implements TenantService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = CacheConfig.PUBLIC_COURSES, key = "#slug + ':' + (#lang ?: 'default')",
+               unless = "#result == null")
     public List<PublicProgramResponse> getPublicCourses(String slug, String lang) {
         return buildPublicCourses(resolveTenantRoot(slug), lang);
     }
@@ -494,6 +513,8 @@ public class TenantServiceImpl implements TenantService {
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = CacheConfig.PUBLIC_TEACHERS, key = "#slug",
+               unless = "#result == null")
     public List<PublicTeacherResponse> getPublicTeachers(String slug) {
         return buildPublicTeachers(resolveTenantRoot(slug));
     }
@@ -504,8 +525,17 @@ public class TenantServiceImpl implements TenantService {
      *   → 1 connection acquisition, 1 Hibernate Session, share entity cache giua 3 builder.
      *     resolveTenantRoot chi chay 1 lan thay vi 3 → tiet kiem 2 query findBySlug.
      */
+    /**
+     * WHY cache cả landing aggregate (du đã cache 3 phần con)?
+     *   → Khi cache hit landing, skip luôn resolveTenantRoot + 3 lần serialize/merge.
+     *     Hot-path public homepage có thể ~10K req/min → mỗi µs đếm.
+     *     Trade-off: tốn thêm RAM (response landing ~30KB × 1000 entries = 30MB)
+     *     nhưng đáng vì giảm CPU cho LocalizationHelper.pick (chạy trên hầu hết field).
+     */
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = CacheConfig.PUBLIC_LANDING, key = "#slug + ':' + (#lang ?: 'default')",
+               unless = "#result == null")
     public PublicLandingResponse getPublicLanding(String slug, String lang) {
         Partner partner = resolveTenantRoot(slug);
         return new PublicLandingResponse(
@@ -580,37 +610,63 @@ public class TenantServiceImpl implements TenantService {
         throw new IllegalStateException("Cannot generate unique slug for: " + baseSlug);
     }
 
-    /** Backward-compat overload — fallback default lang khi caller chua co context lang. */
-    private SubPartnerBrief toSubPartnerBrief(Partner p) {
-        return toSubPartnerBrief(p, LocalizationHelper.DEFAULT_LANG);
-    }
-
     /**
-     * Localized variant — pick introduction + program name/desc theo target lang.
+     * Batch builder cho list sub-partners — replace cho loop N+1 cu.
      *
-     * WHY mỗi sub-partner co sourceLang rieng?
-     *   → CENTER chuoi co the franchise da quoc gia. Branch o Sing nhap tieng Anh,
-     *     branch o VN nhap tieng Viet → sourceLang phai resolve theo Partner cua
-     *     chinh sub-partner, khong phai parent.
+     * WHY batch?
+     *   → Truoc: moi child goi 3 query (courses, teachers, programs) → 10 zones = 30 query.
+     *   → Sau:  3 batch query duy nhat — 30 → 3, regardless of children count.
+     *
+     * WHY in-memory join (groupingBy) thay vi 1 SQL JOIN to?
+     *   → Ban kinh data nho (count + program rows) → fetch flat roi groupingBy o JVM
+     *     don gian hon, khong yeu cau custom DTO projection. JPQL GROUP BY chay 1 lan,
+     *     in-memory groupingBy chay sub-millisecond.
+     *
+     * WHY giu sourceLang per-child?
+     *   → Chuoi franchise da quoc gia: branch o SG nhap EN, branch o VN nhap VI.
+     *     Pick localized field phai dung sourceLang cua chinh child, khong phai parent.
      */
-    private SubPartnerBrief toSubPartnerBrief(Partner p, String targetLang) {
-        String childSourceLang = p.getSourceLang();
-        int courses = courseRepository.findByPartnerId(p.getId()).size();
-        int teachers = (int) teacherRepository.findByPartnerId(p.getId()).stream()
-                .filter(Teacher::isActive).count();
+    private List<SubPartnerBrief> buildSubPartnerBriefs(List<Partner> children, String targetLang) {
+        if (children.isEmpty()) return List.of();
 
-        List<SignatureProgramBrief> programs = programRepository.findByPartnerId(p.getId()).stream()
-                .map(prog -> toSignatureProgramBrief(prog, targetLang, childSourceLang))
+        List<Integer> childIds = children.stream().map(Partner::getId).toList();
+
+        // Batch 1: course count per partnerId.
+        Map<Integer, Long> courseCounts = courseRepository.countGroupedByPartnerIdIn(childIds).stream()
+                .collect(Collectors.toMap(
+                        row -> (Integer) row[0],
+                        row -> (Long) row[1]));
+
+        // Batch 2: active teacher count per partnerId.
+        Map<Integer, Long> teacherCounts = teacherRepository.countActiveGroupedByPartnerIdIn(childIds).stream()
+                .collect(Collectors.toMap(
+                        row -> (Integer) row[0],
+                        row -> (Long) row[1]));
+
+        // Batch 3: programs per partnerId — load flat, group in-memory.
+        Map<Integer, List<AcademicProgram>> programsByPartner =
+                programRepository.findByPartnerIdIn(childIds).stream()
+                        .collect(Collectors.groupingBy(AcademicProgram::getPartnerId));
+
+        return children.stream()
+                .map(child -> {
+                    String childSourceLang = child.getSourceLang();
+                    List<SignatureProgramBrief> programBriefs =
+                            programsByPartner.getOrDefault(child.getId(), List.of()).stream()
+                                    .map(p -> toSignatureProgramBrief(p, targetLang, childSourceLang))
+                                    .toList();
+                    return new SubPartnerBrief(
+                            child.getId(), child.getSlug(), child.getName(),
+                            LocalizationHelper.pick(child.getIntroductionI18n(), child.getIntroduction(),
+                                    targetLang, childSourceLang),
+                            child.getAvatarUrl(), child.getCoverUrl(),
+                            child.getAddress(), child.getPhone(),
+                            courseCounts.getOrDefault(child.getId(), 0L).intValue(),
+                            teacherCounts.getOrDefault(child.getId(), 0L).intValue(),
+                            programBriefs
+                    );
+                })
                 .toList();
-
-        return new SubPartnerBrief(
-                p.getId(), p.getSlug(), p.getName(),
-                LocalizationHelper.pick(p.getIntroductionI18n(), p.getIntroduction(), targetLang, childSourceLang),
-                p.getAvatarUrl(), p.getCoverUrl(),
-                p.getAddress(), p.getPhone(),
-                courses, teachers,
-                programs
-        );
     }
 
     /** Backward-compat overload — fallback default lang. */

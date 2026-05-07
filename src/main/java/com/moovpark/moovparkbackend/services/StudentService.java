@@ -5,6 +5,8 @@ import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentUpdateRequest;
 import com.moovpark.moovparkbackend.dto.request.WithdrawRequest;
 import com.moovpark.moovparkbackend.dto.response.StudentResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
@@ -12,7 +14,15 @@ public interface StudentService {
 
     List<StudentResponse.ParentSummary> listParents(Integer partnerId);
 
+    /** @deprecated Replaced by {@link #pageStudents(Integer, String, Pageable)}. */
+    @Deprecated
     List<StudentResponse.StudentSummary> listStudents(Integer partnerId);
+
+    /**
+     * Paginated + searchable student list.
+     * @param search optional substring match on fullName/parentName/parentPhone (case-insensitive). Empty = all.
+     */
+    Page<StudentResponse.StudentSummary> pageStudents(Integer partnerId, String search, Pageable pageable);
 
     StudentResponse.StudentDetail getStudent(Integer studentId, Integer partnerId);
 

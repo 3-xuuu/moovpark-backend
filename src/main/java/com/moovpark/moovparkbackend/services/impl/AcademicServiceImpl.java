@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.repositories.LessonRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AcademicService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +36,7 @@ public class AcademicServiceImpl implements AcademicService {
     private final FileService fileService;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final RevalidationService revalidationService;
 
     private String resolveSourceLang(Integer partnerId) {
         return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
@@ -49,6 +51,7 @@ public class AcademicServiceImpl implements AcademicService {
     // ==================== PROGRAMS ====================
 
     @Override
+    @Transactional(readOnly = true)
     public List<ProgramSummary> getPrograms(Integer partnerId) {
         return programRepository.findByPartnerId(partnerId).stream()
                 .map(this::toProgramSummary)
@@ -56,6 +59,7 @@ public class AcademicServiceImpl implements AcademicService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ProgramDetail getProgram(Integer id, Integer partnerId) {
         AcademicProgram program = findProgramOrThrow(id, partnerId);
         List<CourseSummary> courses = courseRepository.findByProgramIdAndPartnerId(id, partnerId).stream()
@@ -87,6 +91,8 @@ public class AcademicServiceImpl implements AcademicService {
         String srcLang = resolveSourceLang(partnerId);
         publishTranslate("academic_program", saved.getId(), "name", saved.getName(), srcLang, partnerId);
         publishTranslate("academic_program", saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
+        // Program hien tren landing (signaturePrograms + getPublicCourses) → invalidate cache.
+        revalidationService.invalidateByPartnerId(partnerId);
         return toProgramSummary(saved);
     }
 
@@ -119,6 +125,7 @@ public class AcademicServiceImpl implements AcademicService {
         String srcLang = resolveSourceLang(partnerId);
         if (nameChanged) publishTranslate("academic_program", saved.getId(), "name", saved.getName(), srcLang, partnerId);
         if (descChanged) publishTranslate("academic_program", saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
+        revalidationService.invalidateByPartnerId(partnerId);
         return toProgramSummary(saved);
     }
 
@@ -130,11 +137,13 @@ public class AcademicServiceImpl implements AcademicService {
             fileService.deleteFile(program.getImageUrl());
         }
         programRepository.delete(program);
+        revalidationService.invalidateByPartnerId(partnerId);
     }
 
     // ==================== COURSES ====================
 
     @Override
+    @Transactional(readOnly = true)
     public List<CourseSummary> getCourses(Integer programId, Integer partnerId) {
         return courseRepository.findByProgramIdAndPartnerId(programId, partnerId).stream()
                 .map(this::toCourseSummary)
@@ -142,6 +151,7 @@ public class AcademicServiceImpl implements AcademicService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public CourseDetail getCourse(Integer id, Integer partnerId) {
         Course course = findCourseOrThrow(id, partnerId);
         List<LessonSummary> lessons = lessonRepository.findByCourseId(id).stream()
@@ -172,6 +182,7 @@ public class AcademicServiceImpl implements AcademicService {
 
         Course saved = courseRepository.save(course);
         publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId), partnerId);
+        revalidationService.invalidateByPartnerId(partnerId);
         return toCourseSummary(saved);
     }
 
@@ -196,6 +207,7 @@ public class AcademicServiceImpl implements AcademicService {
 
         Course saved = courseRepository.save(course);
         if (titleChanged) publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId), partnerId);
+        revalidationService.invalidateByPartnerId(partnerId);
         return toCourseSummary(saved);
     }
 
@@ -205,11 +217,13 @@ public class AcademicServiceImpl implements AcademicService {
         Course course = findCourseOrThrow(id, partnerId);
         fileService.deleteFile(course.getFileUrl());
         courseRepository.delete(course);
+        revalidationService.invalidateByPartnerId(partnerId);
     }
 
     // ==================== LESSONS ====================
 
     @Override
+    @Transactional(readOnly = true)
     public List<LessonSummary> getLessons(Integer courseId) {
         return lessonRepository.findByCourseId(courseId).stream()
                 .map(this::toLessonSummary)
@@ -217,6 +231,7 @@ public class AcademicServiceImpl implements AcademicService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public LessonDetail getLesson(Integer id) {
         Lesson lesson = findLessonOrThrow(id);
         List<AttachmentResponse> attachments = attachmentRepository
@@ -264,6 +279,7 @@ public class AcademicServiceImpl implements AcademicService {
     // ==================== LESSON ATTACHMENTS ====================
 
     @Override
+    @Transactional(readOnly = true)
     public List<AttachmentResponse> getLessonAttachments(Integer lessonId) {
         return attachmentRepository
                 .findByAttachableTypeAndAttachableId(AttachableType.LESSON, lessonId).stream()

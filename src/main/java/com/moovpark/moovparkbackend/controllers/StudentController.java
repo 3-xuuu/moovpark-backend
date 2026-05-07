@@ -12,6 +12,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -35,11 +38,37 @@ public class StudentController {
         return ResponseEntity.ok(studentService.listParents(getPartnerId(user)));
     }
 
-    @Operation(summary = "List all students for current partner")
-    @GetMapping
-    public ResponseEntity<List<StudentResponse.StudentSummary>> listStudents(
+    /**
+     * @deprecated Replaced by {@link #pageStudents}. Old FE without page param van work
+     *             (default page=0, size=20) nhung khuyen khich migrate.
+     */
+    @Deprecated
+    @Operation(summary = "List all students (legacy unpaginated)")
+    @GetMapping("/all")
+    public ResponseEntity<List<StudentResponse.StudentSummary>> listStudentsLegacy(
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(studentService.listStudents(getPartnerId(user)));
+    }
+
+    /**
+     * Paginated students list — main endpoint.
+     *
+     * WHY default size = 25?
+     *   → Sweet spot: 1 viewport ~10 row, scroll xuong ~25 → 1 page du xem,
+     *     khong qua to cho mobile.
+     * WHY size cap 200?
+     *   → Defense vs accident/abuse — neu FE bug gui size=10000, BE giu lai bound.
+     */
+    @Operation(summary = "Page students for current partner with optional search")
+    @GetMapping
+    public ResponseEntity<Page<StudentResponse.StudentSummary>> pageStudents(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(defaultValue = "") String search) {
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        return ResponseEntity.ok(studentService.pageStudents(getPartnerId(user), search, pageable));
     }
 
     @Operation(summary = "Get student detail")

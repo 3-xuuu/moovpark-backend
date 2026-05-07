@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.models.EventRegistration;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
 import java.util.List;
 
 public interface EventRegistrationService {
@@ -16,8 +19,12 @@ public interface EventRegistrationService {
      */
     EventRegistration submitRegistration(EventRegistration registration);
 
-    /** Admin — list theo partner. Optional filter status. */
+    /** @deprecated Use {@link #pagePartnerRegistrations}. */
+    @Deprecated
     List<EventRegistration> getPartnerRegistrations(Integer partnerId, String status);
+
+    /** Paginated + searchable. status="" = all, search="" = no filter. */
+    Page<EventRegistration> pagePartnerRegistrations(Integer partnerId, String status, String search, Pageable pageable);
 
     /** Admin — list cho 1 event cu the. */
     List<EventRegistration> getEventRegistrations(Integer eventId);

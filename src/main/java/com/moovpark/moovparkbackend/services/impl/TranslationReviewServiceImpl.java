@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.services.TranslationReviewService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -54,6 +56,22 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
             rows = reviewRepository.findAll();
         }
         return rows.stream().map(r -> toResponse(r, null)).toList();
+    }
+
+    /**
+     * Paginated review list — single JPQL với conditional filter.
+     *
+     * WHY KHONG load i18n trong list view?
+     *   → i18n map co the to (10 lang × 200-2000 chars) — payload bloat. Detail view
+     *     moi load i18n. Trade-off: list nhanh, click vao row → fetch detail.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<TranslationReviewResponse> pageReviews(
+            Integer partnerId, TranslationStatus status, String search, Pageable pageable) {
+        String normalizedSearch = (search == null) ? "" : search.trim();
+        return reviewRepository.pageReviews(partnerId, status, normalizedSearch, pageable)
+                .map(r -> toResponse(r, null));
     }
 
     @Override

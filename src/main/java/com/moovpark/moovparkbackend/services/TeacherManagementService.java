@@ -5,6 +5,8 @@ import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.Invi
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.RequestSummary;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherDetail;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherSummary;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -16,7 +18,11 @@ import java.util.List;
 public interface TeacherManagementService {
 
     // ──── CRUD ────
+    /** @deprecated Use {@link #pageTeachers}. */
+    @Deprecated
     List<TeacherSummary> listTeachers(Integer partnerId);
+
+    Page<TeacherSummary> pageTeachers(Integer partnerId, String search, Pageable pageable);
     TeacherDetail getTeacher(Integer teacherId, Integer partnerId);
     void createTeacher(CreateTeacherRequest request, MultipartFile avatarFile,
                        MultipartFile[] certificateFiles, String[] certificateTitles, Integer partnerId);

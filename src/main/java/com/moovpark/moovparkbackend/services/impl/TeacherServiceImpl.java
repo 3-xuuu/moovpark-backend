@@ -154,11 +154,13 @@ public class TeacherServiceImpl implements TeacherService {
     /**
      * Lấy danh sách invitation của Teacher — KidsmoovController.GetTeacherInvitations().
      */
+    @Transactional(readOnly = true)
     public List<TeacherRequest> getInvitations(Integer teacherId) {
         return requestRepository.findByTeacherIdOrderBySentAtDesc(teacherId);
     }
 
     // WHY: Đồng bộ hóa kiểu dữ liệu Integer cho userId.
+    @Transactional(readOnly = true)
     public Optional<Teacher> findWithCertificatesByUserId(Integer userId) {
         return teacherRepository.findWithCertificatesByUserId(userId);
     }

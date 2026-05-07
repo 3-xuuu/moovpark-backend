@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.CertificateStudent;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -46,4 +48,29 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
             ORDER BY cs.createdAt DESC
             """)
     List<CertificateStudent> findWithStudentDetailsByStudentIdIn(@Param("studentIds") List<Integer> studentIds);
+
+    // ===== Pagination 2-query (no JOIN FETCH multiplication) =====
+
+    @Query("""
+            SELECT cs.id FROM CertificateStudent cs
+            JOIN cs.student s
+            WHERE s.partnerId = :partnerId
+              AND (:search = '' OR
+                   LOWER(s.fullName)  LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(cs.title)    LIKE LOWER(CONCAT('%', :search, '%')))
+            ORDER BY cs.createdAt DESC
+            """)
+    Page<Integer> pageCertificateIdsByPartner(
+            @Param("partnerId") Integer partnerId,
+            @Param("search") String search,
+            Pageable pageable);
+
+    @Query("""
+            SELECT DISTINCT cs FROM CertificateStudent cs
+            JOIN FETCH cs.student s
+            LEFT JOIN FETCH s.parent
+            WHERE cs.id IN :ids
+            ORDER BY cs.createdAt DESC
+            """)
+    List<CertificateStudent> findByIdInWithStudentDetails(@Param("ids") List<Integer> ids);
 }

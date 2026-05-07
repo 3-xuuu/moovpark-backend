@@ -15,6 +15,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Slf4j
@@ -88,6 +89,7 @@ public class EmailServiceImpl implements EmailService {
                         byte[] imageBytes = Base64.getDecoder().decode(base64Data);
                         ByteArrayResource resource = new ByteArrayResource(imageBytes) {
                             @Override
+                            @Transactional(readOnly = true)
                             public String getFilename() {
                                 return cid + ".png";
                             }

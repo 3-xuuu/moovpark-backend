@@ -22,6 +22,7 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
+    @Transactional(readOnly = true)
     public List<SafetyPillar> getPublicPillars(Integer partnerId, String lang) {
         String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
         String sourceLang = resolveSourceLang(partnerId);
@@ -47,6 +48,7 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<SafetyPillar> getAdminPillars(Integer partnerId) {
         return safetyPillarRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }

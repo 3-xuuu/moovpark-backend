@@ -22,6 +22,7 @@ public class FaqServiceImpl implements FaqService {
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
+    @Transactional(readOnly = true)
     public List<Faq> getPublicFaqs(Integer partnerId, String lang) {
         String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
         String sourceLang = resolveSourceLang(partnerId);
@@ -47,6 +48,7 @@ public class FaqServiceImpl implements FaqService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Faq> getAdminFaqs(Integer partnerId) {
         return faqRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }

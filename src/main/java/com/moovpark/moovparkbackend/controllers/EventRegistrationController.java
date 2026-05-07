@@ -5,6 +5,8 @@ import com.moovpark.moovparkbackend.services.EventRegistrationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -37,12 +39,28 @@ public class EventRegistrationController {
 
     // --- ADMIN ---
 
-    @Operation(summary = "[ADMIN] List tat ca registrations cua Partner (optional filter status)")
-    @GetMapping("/event-registrations/by-partner/{partnerId}")
-    public ResponseEntity<?> getPartnerRegistrations(
+    /** @deprecated Use {@link #pagePartnerRegistrations}. */
+    @Deprecated
+    @Operation(summary = "[ADMIN-LEGACY] List unpaginated registrations")
+    @GetMapping("/event-registrations/by-partner/{partnerId}/all")
+    public ResponseEntity<?> getPartnerRegistrationsLegacy(
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String status) {
         return ResponseEntity.ok(registrationService.getPartnerRegistrations(partnerId, status));
+    }
+
+    @Operation(summary = "[ADMIN] Page partner registrations + search")
+    @GetMapping("/event-registrations/by-partner/{partnerId}")
+    public ResponseEntity<?> pagePartnerRegistrations(
+            @PathVariable Integer partnerId,
+            @RequestParam(defaultValue = "") String status,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        return ResponseEntity.ok(
+                registrationService.pagePartnerRegistrations(partnerId, status, search, pageable));
     }
 
     @Operation(summary = "[ADMIN] List registrations cua 1 event")

@@ -9,6 +9,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,10 +28,24 @@ public class ClassController {
     private final ClassService classService;
     private final PartnerService partnerService;
 
-    @Operation(summary = "List all classes for current partner")
-    @GetMapping
-    public ResponseEntity<List<ClassResponse.ClassSummary>> listClasses(@AuthenticationPrincipal User user) {
+    /** @deprecated Use {@link #pageClasses}. */
+    @Deprecated
+    @Operation(summary = "List all classes (legacy unpaginated)")
+    @GetMapping("/all")
+    public ResponseEntity<List<ClassResponse.ClassSummary>> listClassesLegacy(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(classService.listClasses(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Page classes for current partner")
+    @GetMapping
+    public ResponseEntity<Page<ClassResponse.ClassSummary>> pageClasses(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(defaultValue = "") String search) {
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        return ResponseEntity.ok(classService.pageClasses(getPartnerId(user), search, pageable));
     }
 
     @Operation(summary = "Get class detail with students")

@@ -10,6 +10,9 @@ import com.moovpark.moovparkbackend.services.TranslationReviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -38,13 +41,29 @@ public class TranslationReviewController {
     private final TranslationReviewService reviewService;
     private final PartnerService partnerService;
 
-    @Operation(summary = "List review rows (default filter status=NEEDS_REVIEW)")
-    @GetMapping
-    public ResponseEntity<List<TranslationReviewResponse>> list(
+    /** @deprecated Use paginated GET /api/translation-reviews. */
+    @Deprecated
+    @Operation(summary = "List unpaginated (legacy)")
+    @GetMapping("/all")
+    public ResponseEntity<List<TranslationReviewResponse>> listLegacy(
             @AuthenticationPrincipal User user,
             @RequestParam(required = false) TranslationStatus status) {
         Integer scopedPartnerId = scopePartnerId(user);
         return ResponseEntity.ok(reviewService.list(scopedPartnerId, status));
+    }
+
+    @Operation(summary = "Page reviews + search (sourceText/entityType/fieldName/entityId)")
+    @GetMapping
+    public ResponseEntity<Page<TranslationReviewResponse>> pageReviews(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) TranslationStatus status,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        Integer scopedPartnerId = scopePartnerId(user);
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        return ResponseEntity.ok(reviewService.pageReviews(scopedPartnerId, status, search, pageable));
     }
 
     @Operation(summary = "Detail 1 review row + i18n map hien tai")

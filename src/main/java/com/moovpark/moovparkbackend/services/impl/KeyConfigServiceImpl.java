@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.KeyConfigService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +37,7 @@ public class KeyConfigServiceImpl implements KeyConfigService {
     private final CenterKeyConfigRepository configRepository;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final RevalidationService revalidationService;
 
     // ──────────────────── List ────────────────────
 
@@ -181,6 +183,8 @@ public class KeyConfigServiceImpl implements KeyConfigService {
             publishTranslate(saved.getId(), "marketingName", saved.getMarketingName(), srcLang, saved.getCenterId());
         }
 
+        // Tickets hien tren PublicTenantResponse.tickets → invalidate cache cua tenant root.
+        revalidationService.invalidateByPartnerId(saved.getCenterId());
         return toSummary(saved);
     }
 
@@ -226,6 +230,7 @@ public class KeyConfigServiceImpl implements KeyConfigService {
 
         log.info("KeyConfig #{} disabled (center#{}, passType={})",
                 id, config.getCenterId(), config.getPassType());
+        revalidationService.invalidateByPartnerId(config.getCenterId());
     }
 
     // ──────────────────── Price History ────────────────────

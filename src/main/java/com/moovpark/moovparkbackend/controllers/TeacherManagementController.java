@@ -9,6 +9,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -27,10 +30,24 @@ public class TeacherManagementController {
     private final TeacherManagementService teacherService;
     private final PartnerService partnerService;
 
-    @Operation(summary = "List teachers (center-aware)")
-    @GetMapping
-    public ResponseEntity<List<TeacherSummary>> listTeachers(@AuthenticationPrincipal User user) {
+    /** @deprecated Use {@link #pageTeachers}. */
+    @Deprecated
+    @Operation(summary = "List teachers (legacy unpaginated)")
+    @GetMapping("/all")
+    public ResponseEntity<List<TeacherSummary>> listTeachersLegacy(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(teacherService.listTeachers(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Page teachers (center-aware + search)")
+    @GetMapping
+    public ResponseEntity<Page<TeacherSummary>> pageTeachers(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(defaultValue = "") String search) {
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        return ResponseEntity.ok(teacherService.pageTeachers(getPartnerId(user), search, pageable));
     }
 
     @Operation(summary = "Get teacher detail with certificates")

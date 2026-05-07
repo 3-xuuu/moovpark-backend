@@ -2,12 +2,18 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.ClassCreateRequest;
 import com.moovpark.moovparkbackend.dto.response.ClassResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
 public interface ClassService {
 
+    /** @deprecated Replaced by {@link #pageClasses}. */
+    @Deprecated
     List<ClassResponse.ClassSummary> listClasses(Integer partnerId);
+
+    Page<ClassResponse.ClassSummary> pageClasses(Integer partnerId, String search, Pageable pageable);
 
     ClassResponse.ClassDetail getClass(Integer classId, Integer partnerId);
 

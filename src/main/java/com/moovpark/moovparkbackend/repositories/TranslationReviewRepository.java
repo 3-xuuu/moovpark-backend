@@ -2,8 +2,11 @@ package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.TranslationReview;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -33,4 +36,34 @@ public interface TranslationReviewRepository extends JpaRepository<TranslationRe
 
     @Query("SELECT COUNT(r) FROM TranslationReview r WHERE r.status = :status")
     long countByStatus(TranslationStatus status);
+
+    /**
+     * Paginated review list — flexible filter (partnerId nullable cho SYSTEM_ADMIN, status nullable).
+     *
+     * WHY 1 query duy nhat thay vi 4 method ifs cu?
+     *   → Cleaner: 1 contract, 1 plan cache. JPQL conditional :param IS NULL cho phep
+     *     compose filter linh hoat.
+     * WHY KHONG 2-query pattern (giong Student)?
+     *   → TranslationReview entity flat — khong co JOIN FETCH lazy collection. Single
+     *     query Page<Entity> chay dung, khong multiplication.
+     * WHY search vao sourceText + entityType?
+     *   → Admin thuong tim "review nao chua duyet cho event #5" → search "event 5"
+     *     match entityType + entityId.
+     */
+    @Query("""
+            SELECT r FROM TranslationReview r
+            WHERE (:partnerId IS NULL OR r.partnerId = :partnerId)
+              AND (:status    IS NULL OR r.status    = :status)
+              AND (:search = '' OR
+                   LOWER(r.sourceText) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(r.entityType) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(r.fieldName)  LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   CAST(r.entityId AS string) LIKE CONCAT('%', :search, '%'))
+            ORDER BY r.createdAt DESC
+            """)
+    Page<TranslationReview> pageReviews(
+            @Param("partnerId") Integer partnerId,
+            @Param("status") TranslationStatus status,
+            @Param("search") String search,
+            Pageable pageable);
 }

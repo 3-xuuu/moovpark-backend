@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -29,10 +31,24 @@ public class GalleryImageController {
         return ResponseEntity.ok(galleryImageService.getPublicImages(partnerId, resolved));
     }
 
-    @Operation(summary = "[ADMIN] Lay tat ca gallery images cua Partner")
-    @GetMapping("/gallery-images/by-partner/{partnerId}")
-    public ResponseEntity<?> getAdminImages(@PathVariable Integer partnerId) {
+    /** @deprecated Use {@link #pageAdminImages}. */
+    @Deprecated
+    @Operation(summary = "[ADMIN-LEGACY] Lay tat ca gallery images")
+    @GetMapping("/gallery-images/by-partner/{partnerId}/all")
+    public ResponseEntity<?> getAdminImagesLegacy(@PathVariable Integer partnerId) {
         return ResponseEntity.ok(galleryImageService.getAdminImages(partnerId));
+    }
+
+    @Operation(summary = "[ADMIN] Page gallery images + search caption")
+    @GetMapping("/gallery-images/by-partner/{partnerId}")
+    public ResponseEntity<?> pageAdminImages(
+            @PathVariable Integer partnerId,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
+        return ResponseEntity.ok(galleryImageService.pageAdminImages(partnerId, search, pageable));
     }
 
     @Operation(summary = "[ADMIN] Tao gallery image moi")

@@ -8,6 +8,8 @@ import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
 import com.moovpark.moovparkbackend.services.PartnerScopeResolver;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,10 +66,9 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<EventRegistration> getPartnerRegistrations(Integer partnerId, String status) {
         // Resolve scope: COMPLEX/CENTER → self + children; PARTNER → self.
-        // WHY: Event sinh ra o sub-partner (zone), registration denormalize partnerId = zoneId.
-        //      Neu admin dang nhap COMPLEX query thang theo COMPLEX_ID se rong → bug.
         List<Integer> scope = partnerScopeResolver.resolve(partnerId);
 
         if (status == null || status.isBlank()) {
@@ -77,6 +78,17 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Page<EventRegistration> pagePartnerRegistrations(
+            Integer partnerId, String status, String search, Pageable pageable) {
+        List<Integer> scope = partnerScopeResolver.resolve(partnerId);
+        String normalizedStatus = (status == null) ? "" : status.trim();
+        String normalizedSearch = (search == null) ? "" : search.trim();
+        return registrationRepository.pageByPartnerScope(scope, normalizedStatus, normalizedSearch, pageable);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<EventRegistration> getEventRegistrations(Integer eventId) {
         return registrationRepository.findByEventIdOrderByCreatedAtDesc(eventId);
     }

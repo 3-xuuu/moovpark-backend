@@ -26,6 +26,7 @@ public class TestimonialServiceImpl implements TestimonialService {
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
+    @Transactional(readOnly = true)
     public List<Testimonial> getPublicTestimonials(Integer partnerId, String lang) {
         String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
         String sourceLang = resolveSourceLang(partnerId);
@@ -56,6 +57,7 @@ public class TestimonialServiceImpl implements TestimonialService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<Testimonial> getAdminTestimonials(Integer partnerId) {
         return testimonialRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }

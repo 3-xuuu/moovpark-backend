@@ -3,18 +3,27 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.dto.request.UpdateTranslationReviewRequest;
 import com.moovpark.moovparkbackend.dto.response.TranslationReviewResponse;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
 public interface TranslationReviewService {
 
     /**
-     * List review rows.
-     *
+     * @deprecated Use {@link #pageReviews}.
      * @param partnerId  null → SYSTEM_ADMIN view all; non-null → tenant scope.
-     * @param status     null → all statuses; non-null → filter cu the (NEEDS_REVIEW thuong dung).
+     * @param status     null → all statuses; non-null → filter cu the.
      */
+    @Deprecated
     List<TranslationReviewResponse> list(Integer partnerId, TranslationStatus status);
+
+    /**
+     * Paginated + searchable.
+     * @param search empty → no filter; match sourceText/entityType/fieldName/entityId.
+     */
+    Page<TranslationReviewResponse> pageReviews(
+            Integer partnerId, TranslationStatus status, String search, Pageable pageable);
 
     /**
      * Detail 1 review row + i18n map hien tai cua entity (de admin sua).

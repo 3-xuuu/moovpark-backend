@@ -15,6 +15,9 @@ import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,7 +27,10 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -52,6 +58,43 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         var partner = findPartner(partnerId);
         var teachers = loadTeachersByCenterAwareness(partner);
         return teachers.stream().map(this::toSummary).toList();
+    }
+
+    /**
+     * Paginated teachers — center-aware + search.
+     * WHY resolve effective partnerIds o service layer?
+     *   → CENTER xem teachers cua minh + sub-partners. PARTNER chi xem teachers cua minh.
+     *     Logic resolve nay khong nen leak vao repository — repo chi nhan IN clause.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<TeacherSummary> pageTeachers(Integer partnerId, String search, Pageable pageable) {
+        var partner = findPartner(partnerId);
+        List<Integer> effectiveIds;
+        if (partner.isCenter()) {
+            effectiveIds = new ArrayList<>(partnerRepository.findIdsByParentId(partner.getId()));
+            effectiveIds.add(partner.getId());
+        } else {
+            effectiveIds = List.of(partner.getId());
+        }
+
+        String normalizedSearch = (search == null) ? "" : search.trim();
+        Page<Integer> idPage = teacherRepository.pageTeacherIds(effectiveIds, normalizedSearch, pageable);
+        if (idPage.isEmpty()) return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+
+        List<Integer> orderedIds = idPage.getContent();
+        List<Teacher> teachers = teacherRepository.findByIdInWithCertificates(orderedIds);
+
+        Map<Integer, Teacher> byId = teachers.stream()
+                .collect(Collectors.toMap(Teacher::getId, t -> t, (a, b) -> a));
+
+        List<TeacherSummary> summaries = orderedIds.stream()
+                .map(byId::get)
+                .filter(Objects::nonNull)
+                .map(this::toSummary)
+                .toList();
+
+        return new PageImpl<>(summaries, pageable, idPage.getTotalElements());
     }
 
     @Override

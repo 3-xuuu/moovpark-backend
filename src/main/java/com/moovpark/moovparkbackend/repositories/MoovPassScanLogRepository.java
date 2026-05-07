@@ -73,4 +73,46 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
     long countByStaffIdAndCreatedAtBetween(Integer staffId, LocalDateTime startOfDay, LocalDateTime startOfTomorrow);
 
     long countByStaffId(Integer staffId);
+
+    /**
+     * Aggregate distinct keys scan PER DAY trong khoang thoi gian.
+     *
+     * WHY: DashboardServiceImpl truoc do load 10K+ scan logs vao memory roi loop
+     *      30 ngay × stream filter+distinct → O(n × days), CPU + GC pressure cao.
+     *      Query nay GROUP BY DATE(createdAt) tai DB - tan dung index, tra ve flat
+     *      [date, count] cho moi ngay co activity. Service merge voi day list de
+     *      fill 0 cho ngay khong co scan.
+     *
+     * Return Object[]{LocalDate, Long}.
+     *
+     * NOTE: CAST(... AS LocalDate) la JPQL extension cua Hibernate 6 — work voi MSSQL
+     *       qua function CAST hoac CONVERT. Neu loi compatibility, fallback sang
+     *       native query bang @Query(nativeQuery=true).
+     */
+    @Query("SELECT CAST(s.createdAt AS LocalDate) AS day, " +
+           "COUNT(DISTINCT s.moovPassKeyId) AS cnt " +
+           "FROM MoovPassScanLog s " +
+           "WHERE (s.partnerId = :partnerId " +
+           "       OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)) " +
+           "  AND s.createdAt BETWEEN :from AND :to " +
+           "GROUP BY CAST(s.createdAt AS LocalDate)")
+    List<Object[]> countDistinctKeysGroupedByDay(
+            @Param("partnerId") Integer partnerId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    /** Variant filter theo staffId — dung khi dashboard pick 1 staff. */
+    @Query("SELECT CAST(s.createdAt AS LocalDate) AS day, " +
+           "COUNT(DISTINCT s.moovPassKeyId) AS cnt " +
+           "FROM MoovPassScanLog s " +
+           "WHERE s.partnerId IN :partnerIds AND s.staffId = :staffId " +
+           "  AND s.createdAt BETWEEN :from AND :to " +
+           "GROUP BY CAST(s.createdAt AS LocalDate)")
+    List<Object[]> countDistinctKeysGroupedByDayForStaff(
+            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("staffId") Integer staffId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
 }

@@ -10,12 +10,14 @@ import com.moovpark.moovparkbackend.services.DashboardService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -30,6 +32,7 @@ public class DashboardServiceImpl implements DashboardService {
     private final StaffRepository staffRepository;
 
     @Override
+    @Transactional(readOnly = true)
     public AdminResponses.PartnerDashboardData getDashboardData(Integer partnerId,
                                            LocalDateTime fromDate, LocalDateTime toDate,
                                            Integer staffId) {
@@ -65,22 +68,7 @@ public class DashboardServiceImpl implements DashboardService {
                 ))
                 .toList();
 
-        List<Map<String, Object>> dailyData = new ArrayList<>();
-        LocalDate cursor = fromDate.toLocalDate();
-        LocalDate endLocalDate = toDate.toLocalDate();
-        while (!cursor.isAfter(endLocalDate)) {
-            final LocalDate day = cursor;
-            long count = scanLogs.stream()
-                    .filter(sl -> sl.getCreatedAt().toLocalDate().equals(day))
-                    .map(MoovPassScanLog::getMoovPassKeyId)
-                    .distinct()
-                    .count();
-            dailyData.add(Map.of(
-                    "date",  day.format(DateTimeFormatter.ofPattern("dd/MM")),
-                    "count", count
-            ));
-            cursor = cursor.plusDays(1);
-        }
+        List<Map<String, Object>> dailyData = buildDailyAggregate(partnerId, staffId, fromDate, toDate);
 
         double usageRate = totalKeys > 0
                 ? Math.round((double) totalScannedUnique / totalKeys * 100.0 * 10) / 10.0
@@ -95,5 +83,55 @@ public class DashboardServiceImpl implements DashboardService {
                 dailyData,
                 staffList
         );
+    }
+
+    /**
+     * Build daily aggregate qua DB GROUP BY thay vi loop in-memory.
+     *
+     * WHY: Truoc do loop 30 ngay × stream filter+distinct tren 10K+ logs ⇒ O(n × days).
+     *      Gio: 1 query GROUP BY DATE(createdAt) tra ve [day, count] → O(distinct_days),
+     *      sau do merge voi day list de fill 0 cho ngay khong co activity.
+     *
+     * WHY van fill 0 cho ngay trong rong?
+     *   → Chart FE expect day axis lien tuc tu fromDate → toDate. Day vang =
+     *      flat line khong gap → user thay duoc ngay nao traffic giam ve 0.
+     */
+    private List<Map<String, Object>> buildDailyAggregate(
+            Integer partnerId, Integer staffId,
+            LocalDateTime fromDate, LocalDateTime toDate) {
+        // WHY HashMap (mutable) thay vi toMap?
+        //   → Fill 0 sau, can put-if-absent. toMap throw IllegalStateException khi duplicate key.
+        Map<LocalDate, Long> countByDay = new HashMap<>();
+        List<Object[]> rows = staffId != null
+                ? scanLogRepository.countDistinctKeysGroupedByDayForStaff(
+                        List.of(partnerId), staffId, fromDate, toDate)
+                : scanLogRepository.countDistinctKeysGroupedByDay(partnerId, fromDate, toDate);
+
+        for (Object[] row : rows) {
+            // CAST(... AS LocalDate) Hibernate tra ve java.sql.Date hoac java.time.LocalDate
+            // tuy provider. Defensive convert ve LocalDate.
+            LocalDate day = toLocalDate(row[0]);
+            countByDay.put(day, (Long) row[1]);
+        }
+
+        List<Map<String, Object>> dailyData = new ArrayList<>();
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM");
+        LocalDate cursor = fromDate.toLocalDate();
+        LocalDate end = toDate.toLocalDate();
+        while (!cursor.isAfter(end)) {
+            dailyData.add(Map.of(
+                    "date", cursor.format(fmt),
+                    "count", countByDay.getOrDefault(cursor, 0L)
+            ));
+            cursor = cursor.plusDays(1);
+        }
+        return dailyData;
+    }
+
+    private LocalDate toLocalDate(Object raw) {
+        if (raw instanceof LocalDate ld) return ld;
+        if (raw instanceof java.sql.Date sd) return sd.toLocalDate();
+        if (raw instanceof java.sql.Timestamp ts) return ts.toLocalDateTime().toLocalDate();
+        throw new IllegalStateException("Unexpected date type from query: " + raw.getClass());
     }
 }

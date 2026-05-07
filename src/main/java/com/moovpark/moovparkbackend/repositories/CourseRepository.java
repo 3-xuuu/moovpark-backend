@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Course;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -20,4 +22,19 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
     List<Course> findByProgramIdAndPartnerId(Integer programId, Integer partnerId);
 
     Optional<Course> findByIdAndPartnerId(Integer id, Integer partnerId);
+
+    /**
+     * Batch count courses cho nhieu partner trong 1 query (GROUP BY).
+     *
+     * WHY: Thay the loop N lan goi findByPartnerId(...).size() trong toSubPartnerBrief.
+     *      Voi COMPLEX 10 zones: 10 query → 1 query.
+     *
+     * Return Object[]{partnerId, count}; service layer build Map<Integer, Long>.
+     * Khong dung interface projection vi:
+     *   - Project nho, native types (Integer, Long) du dung.
+     *   - Tranh extra interface boilerplate cho mot use case.
+     */
+    @Query("SELECT c.partnerId AS partnerId, COUNT(c) AS cnt FROM Course c " +
+           "WHERE c.partnerId IN :partnerIds GROUP BY c.partnerId")
+    List<Object[]> countGroupedByPartnerIdIn(@Param("partnerIds") List<Integer> partnerIds);
 }
