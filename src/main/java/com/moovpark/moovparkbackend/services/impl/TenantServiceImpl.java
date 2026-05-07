@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.response.TenantMapResponses.TenantMapBrief;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -9,6 +10,7 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.enums.PassConfigType;
+import com.moovpark.moovparkbackend.services.TenantMapService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
@@ -48,6 +50,7 @@ public class TenantServiceImpl implements TenantService {
     private final TeacherRepository teacherRepository;
     private final EventRepository eventRepository;
     private final CenterKeyConfigRepository keyConfigRepository;
+    private final TenantMapService tenantMapService;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -118,6 +121,13 @@ public class TenantServiceImpl implements TenantService {
 
         BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), targetLang, sourceLang);
 
+        // Map config — chi populate cho COMPLEX. Null khi:
+        //   - Partner khong phai COMPLEX (CENTER khong co section map trong template).
+        //   - Partner COMPLEX chua upload, hoac mode=NONE (service tu tra null).
+        TenantMapBrief mapBrief = partner.getType() == PartnerType.COMPLEX
+                ? tenantMapService.getBriefByPartnerId(partner.getId())
+                : null;
+
         // Localize introduction theo target lang. Fallback chain: i18n[lang] → i18n[source] → raw.
         String localizedIntro = LocalizationHelper.pick(
                 partner.getIntroductionI18n(),
@@ -143,7 +153,8 @@ public class TenantServiceImpl implements TenantService {
                 events,
                 signaturePrograms,
                 tickets,
-                teachers
+                teachers,
+                mapBrief
         );
     }
 

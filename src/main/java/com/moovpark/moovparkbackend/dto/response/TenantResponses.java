@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.dto.response.TenantMapResponses.TenantMapBrief;
+
 import java.util.List;
 import java.util.Map;
 
@@ -112,7 +114,13 @@ public class TenantResponses {
             List<PublicEventBrief> events,
             List<SignatureProgramBrief> signaturePrograms,
             List<TicketBrief> tickets,
-            List<PublicTeacherResponse> teachers
+            List<PublicTeacherResponse> teachers,
+            /**
+             * Map config cho COMPLEX tenant (Flagship template render section #map).
+             * Null khi: partner chua upload, mode=NONE, hoac type != COMPLEX.
+             * FE fallback ve scene 3D auto-generated khi null.
+             */
+            TenantMapBrief map
     ) {}
 
     /**
