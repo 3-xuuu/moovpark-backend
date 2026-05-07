@@ -70,6 +70,14 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "header_text_color", length = 20)
     private String headerTextColor;
 
+    /**
+     * Header overlay behavior trên hero.
+     * true: transparent header (overlay hero).
+     * false: solid header.
+     */
+    @Column(name = "header_transparent_on_hero")
+    private Boolean headerTransparentOnHero;
+
     // ==========================================
     // FOOTER
     // ==========================================

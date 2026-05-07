@@ -99,6 +99,7 @@ public class PartnerRequests {
             // --- Header ---
             String headerColor,
             String headerTextColor,
+            Boolean headerTransparentOnHero,
 
             // --- Footer ---
             String footerColor,
