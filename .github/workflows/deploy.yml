@@ -34,6 +34,19 @@ jobs:
     needs: build-and-push
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Copy docker-compose.yml to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: 22
+          source: "docker-compose.yml"
+          target: "/home/ubuntu/moovpark-backend/"
+
       - name: Deploy to VPS via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -42,21 +55,14 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: 22
           script: |
+            cd /home/ubuntu/moovpark-backend/
+            
             # 1. Pull image mới nhất về
-            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME }}/moovpark-backend:latest
+            sudo docker compose pull
             
-            # 2. Stop và xóa container cũ (nếu đang chạy)
-            sudo docker stop moovpark-backend || true
-            sudo docker rm moovpark-backend || true
+            # 2. Restart services
+            # Dùng --remove-orphans để dọn dẹp các container cũ không còn trong compose
+            sudo docker compose up -d --remove-orphans
             
-            # 3. Chạy container mới
-            sudo docker run -d \
-            --name moovpark-backend \
-            -p 8080:8080 \
-            --restart unless-stopped \
-            --env-file /home/ubuntu/moovpark-backend/.env \
-            -v /home/ubuntu/moovpark-backend/.env:/app/.env \
-            ${{ secrets.DOCKERHUB_USERNAME }}/moovpark-backend:latest
-            
-            # 4. Dọn dẹp các image cũ không dùng đến để tiết kiệm ổ cứng
+            # 3. Dọn dẹp các image cũ không dùng đến
             sudo docker image prune -f

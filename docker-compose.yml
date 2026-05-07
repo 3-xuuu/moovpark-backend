@@ -1,0 +1,35 @@
+version: '3.8'
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: moovpark-db
+    restart: unless-stopped
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      - MSSQL_PID=Express
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+
+  backend-app:
+    image: ${DOCKERHUB_USERNAME}/moovpark-backend:latest
+    container_name: moovpark-backend
+    restart: unless-stopped
+    depends_on:
+      - mssql-db
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlserver://mssql-db:1433;databaseName=moo90019_kidmoov_2025;encrypt=true;trustServerCertificate=true;
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      - SPRING_DATASOURCE_PASSWORD=sa
+    volumes:
+      - .env:/app/.env
+
+volumes:
+  mssql_data:
