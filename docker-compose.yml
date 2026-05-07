@@ -1,7 +1,7 @@
 version: '3.8'
 
 services:
-  db:
+  mssql-db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: moovpark-db
     restart: unless-stopped
@@ -26,8 +26,8 @@ services:
       - .env
     environment:
       - SPRING_DATASOURCE_URL=jdbc:sqlserver://mssql-db:1433;databaseName=moo90019_kidmoov_2025;encrypt=true;trustServerCertificate=true;
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
       - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
-      - SPRING_DATASOURCE_PASSWORD=sa
     volumes:
       - .env:/app/.env
 
