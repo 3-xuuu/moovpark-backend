@@ -247,7 +247,8 @@ public class AppTeacherController {
         dto.put("id", teacher.getId());
         dto.put("userId", teacher.getUserId());
         dto.put("fullName", teacher.getFullName() != null ? teacher.getFullName() : "");
-        dto.put("partnerId", teacher.getPartnerId() != null ? teacher.getPartnerId() : 0);
+        // dto.put("partnerId", teacher.getPartnerId() != null ? teacher.getPartnerId() : 0);
+        dto.put("partnerId", teacher.getPartnerId());
         dto.put("degree",   teacher.getDegree() != null ? teacher.getDegree() : "");
         dto.put("isActive", teacher.isActive());
         dto.put("gender",   teacher.getGender() != null ? teacher.getGender() : "");
