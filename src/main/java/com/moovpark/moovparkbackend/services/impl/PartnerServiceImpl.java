@@ -689,6 +689,7 @@ public class PartnerServiceImpl implements PartnerService {
     private PartnerSummary toSummary(Partner p) {
         return new PartnerSummary(
                 p.getId(), p.getName(), p.getEmail(), p.getPhone(), p.getAddress(),
+                p.getCountry(),
                 p.getType(), p.getStatus(), p.getAvatarUrl(), p.getIntroduction(),
                 p.getPlanName(), p.getCreatedAt()
         );

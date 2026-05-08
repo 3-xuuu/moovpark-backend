@@ -21,6 +21,7 @@ public class PartnerResponses {
             String email,
             String phone,
             String address,
+            String country,
             PartnerType type,
             PartnerStatus status,
             String avatarUrl,
