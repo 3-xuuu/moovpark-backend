@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
+import com.moovpark.moovparkbackend.dto.request.PublicTeacherApplyRequest;
 import com.moovpark.moovparkbackend.dto.request.UpdateTeacherRequest;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -317,6 +318,58 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         request.reject();
 
         log.info("Application rejected: request={}", requestId);
+    }
+
+    @Override
+    @Transactional
+    public void applyAsTeacher(PublicTeacherApplyRequest request, MultipartFile cvFile) {
+        guardUsernameAvailable(request.email());
+
+        var tempPassword = generateTempPassword();
+
+        // 1. Create User
+        var user = User.builder()
+                .username(request.email())
+                .password(passwordEncoder.encode(tempPassword))
+                .email(request.email())
+                .fullName(request.fullName())
+                .roles(Set.of(UserRole.TEACHER))
+                .build();
+        userRepository.save(user);
+
+        // 2. Create Teacher (no partner assigned yet)
+        var teacher = Teacher.builder()
+                .userId(user.getId())
+                .partnerId(null) // Available for network
+                .fullName(request.fullName())
+                .email(request.email())
+                .phoneNumber(request.phone())
+                .areaOfExpertise(request.areaOfExpertise())
+                .yearsOfExperience(request.yearsOfExperience())
+                .tellUs(request.tellUs())
+                .isActive(true) // Allow them to be seen by system admins
+                .build();
+        teacherRepository.save(teacher);
+
+        // 3. Upload CV
+        if (cvFile != null && !cvFile.isEmpty()) {
+            String fileUrl = fileService.saveFile(cvFile, "certificates");
+            certificateRepository.save(Certificate.builder()
+                    .teacherId(teacher.getId())
+                    .fileUrl(fileUrl)
+                    .title("CV - " + request.fullName())
+                    .build());
+        }
+
+        // 4. Send Email
+        emailService.sendNewAccountEmail(
+                request.email(),
+                request.email(),
+                tempPassword,
+                "Teacher"
+        );
+
+        log.info("Public teacher application received: email={}, name={}", request.email(), request.fullName());
     }
 
     // ══════════════════════════════════════════════════════════

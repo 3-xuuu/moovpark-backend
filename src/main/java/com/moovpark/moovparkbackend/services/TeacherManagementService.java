@@ -41,6 +41,9 @@ public interface TeacherManagementService {
     void approveApplication(Integer requestId, Integer partnerId);
     void rejectApplication(Integer requestId, Integer partnerId);
 
+    // ──── Public / Network Applications ────
+    void applyAsTeacher(PublicTeacherApplyRequest request, MultipartFile cvFile);
+
     // ──── System Admin ────
     List<TeacherSummary> listSystemTeachers(Integer partnerId);
     TeacherDetail getSystemTeacherDetail(Integer teacherId);

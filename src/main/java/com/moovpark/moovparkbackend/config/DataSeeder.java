@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.config;
 
+import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
@@ -16,6 +18,7 @@ public class DataSeeder {
         @Bean
         public CommandLineRunner initDatabase(
                         UserRepository userRepository,
+                        TeacherRepository teacherRepository,
                         PasswordEncoder passwordEncoder) {
 
                 return args -> {
@@ -29,6 +32,21 @@ public class DataSeeder {
                                 createBaseUser(userRepository, "admin@moovpark.com",
                                                 "admin@moovpark.com", "MoovPark System Admin", commonPass,
                                                 UserRole.SYSTEM_ADMIN);
+
+                                // 2. UNASSIGNED TEACHER (Đăng ký vào mạng lưới, chưa thuộc Partner nào)
+                                User teacherUser = createBaseUser(userRepository, "teacher@moovpark.com",
+                                                "teacher@moovpark.com", "John Coach", commonPass,
+                                                UserRole.TEACHER);
+
+                                teacherRepository.save(Teacher.builder()
+                                                .userId(teacherUser.getId())
+                                                .fullName(teacherUser.getFullName())
+                                                .email(teacherUser.getEmail())
+                                                .areaOfExpertise("STEAM & Robotics")
+                                                .yearsOfExperience("5+ years")
+                                                .isActive(true)
+                                                .partnerId(null)
+                                                .build());
 
                         }
                 };
