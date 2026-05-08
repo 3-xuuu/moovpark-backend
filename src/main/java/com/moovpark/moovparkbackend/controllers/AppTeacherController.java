@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import java.util.HashMap;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.*;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TeacherRequest;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.ParentService;
@@ -291,7 +292,7 @@ public class AppTeacherController {
         if (req.getPartner() != null) {
             Partner p = req.getPartner();
             m.put("partnerName", p.getName() != null ? p.getName() : "");
-            m.put("partnerAvatar", p.getLogo() != null ? p.getLogo() : "");
+            m.put("partnerAvatar", p.getAvatarUrl() != null ? p.getAvatarUrl() : "");
             m.put("location", p.getAddress() != null ? p.getAddress() : "");
 
             // WHY: Nếu là Zone của COMPLEX hoặc con của CENTER -> centerName là tên cha.
