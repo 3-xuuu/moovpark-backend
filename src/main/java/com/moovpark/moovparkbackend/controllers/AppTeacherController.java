@@ -286,14 +286,14 @@ public class AppTeacherController {
         m.put("requestType", req.getRequestType().name());
         m.put("status", req.getStatus());
         m.put("message", req.getMessage() != null ? req.getMessage() : "");
-        m.put("sentAt", req.getSentAt() != null ? req.getSentAt().toString() : "");
-        m.put("respondedAt", req.getRespondedAt() != null ? req.getRespondedAt().toString() : "");
+        m.put("appliedAt", req.getSentAt() != null ? req.getSentAt().toString() : "");
+        m.put("reviewAt", req.getRespondedAt() != null ? req.getRespondedAt().toString() : "");
 
         if (req.getPartner() != null) {
             Partner p = req.getPartner();
             m.put("partnerName", p.getName() != null ? p.getName() : "");
             m.put("partnerAvatar", p.getAvatarUrl() != null ? p.getAvatarUrl() : "");
-            m.put("location", p.getAddress() != null ? p.getAddress() : "");
+            m.put("address", p.getAddress() != null ? p.getAddress() : "");
 
             // WHY: Nếu là Zone của COMPLEX hoặc con của CENTER -> centerName là tên cha.
             if (p.getParent() != null) {
