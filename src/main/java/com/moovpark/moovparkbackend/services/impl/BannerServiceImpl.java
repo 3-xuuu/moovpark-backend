@@ -85,6 +85,6 @@ public class BannerServiceImpl implements BannerService {
     }
 
     private BannerResponse toResponse(Banner b) {
-        return new BannerResponse(b.getId(), b.getImage(), b.getLink(), b.isActive(), b.getCreatedAt());
+        return new BannerResponse(b.getId(), b.getPartnerId(), b.getImage(), b.getLink(), b.isActive(), b.getCreatedAt());
     }
 }

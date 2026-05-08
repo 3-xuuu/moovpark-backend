@@ -9,6 +9,7 @@ public class BannerResponses {
 
     public record BannerResponse(
             Integer id,
+            Integer partnerId,
             String image,
             String link,
             boolean active,
