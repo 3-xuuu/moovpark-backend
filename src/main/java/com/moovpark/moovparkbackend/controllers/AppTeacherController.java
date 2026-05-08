@@ -191,7 +191,9 @@ public class AppTeacherController {
         if (teacherId == null || teacherId <= 0) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid TeacherId."));
         }
-        var apps = teacherService.getInvitations(teacherId);
+        var apps = teacherService.getApplications(teacherId).stream()
+                .map(this::toRequestDto)
+                .toList();
         return ResponseEntity.ok(Map.of("success", true, "data", apps));
     }
 
@@ -201,7 +203,9 @@ public class AppTeacherController {
         if (teacherId == null || teacherId <= 0) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid TeacherId."));
         }
-        var invitations = teacherService.getInvitations(teacherId);
+        var invitations = teacherService.getInvitations(teacherId).stream()
+                .map(this::toRequestDto)
+                .toList();
         return ResponseEntity.ok(Map.of("success", true, "data", invitations));
     }
 
@@ -271,6 +275,39 @@ public class AppTeacherController {
 
         dto.put("certificates", certsList);
         return dto;
+    }
+
+    private Map<String, Object> toRequestDto(TeacherRequest req) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", req.getId());
+        m.put("teacherId", req.getTeacherId());
+        m.put("partnerId", req.getPartnerId());
+        m.put("requestType", req.getRequestType().name());
+        m.put("status", req.getStatus());
+        m.put("message", req.getMessage() != null ? req.getMessage() : "");
+        m.put("sentAt", req.getSentAt() != null ? req.getSentAt().toString() : "");
+        m.put("respondedAt", req.getRespondedAt() != null ? req.getRespondedAt().toString() : "");
+
+        if (req.getPartner() != null) {
+            Partner p = req.getPartner();
+            m.put("partnerName", p.getName() != null ? p.getName() : "");
+            m.put("partnerAvatar", p.getLogo() != null ? p.getLogo() : "");
+            m.put("location", p.getAddress() != null ? p.getAddress() : "");
+
+            // WHY: Nếu là Zone của COMPLEX hoặc con của CENTER -> centerName là tên cha.
+            if (p.getParent() != null) {
+                m.put("centerName", p.getParent().getName());
+            } else {
+                m.put("centerName", p.getName());
+            }
+        } else {
+            m.put("partnerName", "Unknown Partner");
+            m.put("partnerAvatar", "");
+            m.put("centerName", "Unknown Center");
+            m.put("location", "");
+        }
+
+        return m;
     }
 
     public record ParentsOfStudentsRequest(List<Integer> studentIds, Integer partnerId) {}

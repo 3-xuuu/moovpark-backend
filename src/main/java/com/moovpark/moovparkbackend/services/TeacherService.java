@@ -17,6 +17,7 @@ public interface TeacherService {
     void rejectInvitation(Integer invitationId, Integer teacherId, Integer partnerId);
 
     List<TeacherRequest> getInvitations(Integer teacherId);
+    List<TeacherRequest> getApplications(Integer teacherId);
 
     // WHY: Đồng bộ hóa kiểu dữ liệu Integer cho userId.
     Optional<Teacher> findWithCertificatesByUserId(Integer userId);

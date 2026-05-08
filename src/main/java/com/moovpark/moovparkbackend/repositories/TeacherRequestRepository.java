@@ -14,7 +14,7 @@ import java.util.Optional;
 @Repository
 public interface TeacherRequestRepository extends JpaRepository<TeacherRequest, Integer> {
 
-    @EntityGraph(attributePaths = {"partner"})
+    @EntityGraph(attributePaths = {"partner", "partner.parent"})
     List<TeacherRequest> findByTeacherIdOrderBySentAtDesc(Integer teacherId);
 
     Optional<TeacherRequest> findByIdAndTeacherIdAndPartnerId(
@@ -25,6 +25,7 @@ public interface TeacherRequestRepository extends JpaRepository<TeacherRequest, 
 
     Optional<TeacherRequest> findByTeacherIdAndPartnerId(Integer teacherId, Integer partnerId);
 
+    @EntityGraph(attributePaths = {"partner", "partner.parent"})
     List<TeacherRequest> findByTeacherIdAndRequestTypeOrderBySentAtDesc(
             Integer teacherId, RequestType requestType);
 

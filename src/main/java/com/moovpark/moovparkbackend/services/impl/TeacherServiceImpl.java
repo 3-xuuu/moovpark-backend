@@ -156,7 +156,15 @@ public class TeacherServiceImpl implements TeacherService {
      */
     @Transactional(readOnly = true)
     public List<TeacherRequest> getInvitations(Integer teacherId) {
-        return requestRepository.findByTeacherIdOrderBySentAtDesc(teacherId);
+        return requestRepository.findByTeacherIdAndRequestTypeOrderBySentAtDesc(teacherId, RequestType.INVITATION);
+    }
+
+    /**
+     * Lấy danh sách application của Teacher.
+     */
+    @Transactional(readOnly = true)
+    public List<TeacherRequest> getApplications(Integer teacherId) {
+        return requestRepository.findByTeacherIdAndRequestTypeOrderBySentAtDesc(teacherId, RequestType.APPLICATION);
     }
 
     // WHY: Đồng bộ hóa kiểu dữ liệu Integer cho userId.
