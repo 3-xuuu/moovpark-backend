@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
+import com.moovpark.moovparkbackend.dto.request.PublicTeacherApplyRequest;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.InvitableTeacher;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.RequestSummary;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherDetail;
