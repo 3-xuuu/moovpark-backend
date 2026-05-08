@@ -32,6 +32,7 @@ public class Endpoints {
             "swagger-ui.html/",
             "/actuator/health",
             "/api/public/passes/**",
+            "/ws/chat/**",
     };
 
     // ──────────────────── PUBLIC POST ROUTES ────────────────────
