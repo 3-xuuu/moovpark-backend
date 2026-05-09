@@ -81,11 +81,11 @@ public class SecurityConfig {
 
         // Origins được phép — production & development
         config.setAllowedOriginPatterns(List.of(
-                "https://system.moovpark.com",
-                "https://*.moovpark.com",         // allow all subdomains
+                "https://moovpark.com",
+                "https://*.moovpark.com", // allow all subdomains
                 "https://app.moovpark.com",
-                "http://localhost:*",             // local development
-                "http://*.localhost:*",           // local development with subdomains
+                "http://localhost:*", // local development
+                "http://*.localhost:*", // local development with subdomains
                 "http://127.0.0.1:*"));
 
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
