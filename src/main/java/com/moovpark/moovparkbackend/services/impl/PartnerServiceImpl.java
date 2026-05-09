@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TenantSetting;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.ComplexModel;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
@@ -25,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -62,16 +64,25 @@ public class PartnerServiceImpl implements PartnerService {
         UserRole role = resolveUserRole(data.userType());
 
         User user = createUser(data.fullName(), data.email(), data.phone(), role);
+        String planName = data.planName() != null ? data.planName() : "";
+        boolean isTrial = "Trial".equalsIgnoreCase(planName);
+        LocalDateTime now = java.time.LocalDateTime.now();
+        LocalDateTime expiryDate = isTrial ? now.plusYears(1) : null;
+
         Partner partner = Partner.builder()
                 .userId(user.getId())
                 .name(data.fullName())
                 .email(data.email())
                 .phone(data.phone())
                 .type(type)
-                .status(PartnerStatus.PENDING)
-                .planName(data.planName() != null ? data.planName() : "")
+                .status(PartnerStatus.ACTIVATE)
+                .planName(planName)
+                .isTrial(isTrial)
+                .trialStartDate(isTrial ? now : null)
+                .trialEndDate(expiryDate)
+                .subscriptionExpiry(expiryDate)
                 .complexModel(data.complexModel() != null && !data.complexModel().isBlank() 
-                        ? com.moovpark.moovparkbackend.models.enums.ComplexModel.valueOf(data.complexModel().toUpperCase()) 
+                        ? ComplexModel.valueOf(data.complexModel().toUpperCase())
                         : null)
                 // WHY set country tại registration?
                 //   → Country quyết định currency (VN→VND, SG→SGD). Đặt sớm nhất
@@ -223,7 +234,7 @@ public class PartnerServiceImpl implements PartnerService {
             }
             if (req.complexModel() != null && !req.complexModel().isBlank()) {
                 partner.setComplexModel(
-                        com.moovpark.moovparkbackend.models.enums.ComplexModel.valueOf(req.complexModel())
+                        ComplexModel.valueOf(req.complexModel())
                 );
             }
             
@@ -654,7 +665,7 @@ public class PartnerServiceImpl implements PartnerService {
                 .build();
         userRepository.save(user);
 
-        emailService.sendNewAccountEmail(email, email, rawPassword, "Partner");
+        emailService.sendNewAccountEmail(email, email, rawPassword, role.name());
         return user;
     }
 

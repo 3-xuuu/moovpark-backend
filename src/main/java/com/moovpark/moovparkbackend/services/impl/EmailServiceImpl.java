@@ -120,6 +120,13 @@ public class EmailServiceImpl implements EmailService {
         log.info("Password: {}", password);
         log.info("===========================================");
 
+        // Only show admin login link for management/staff roles
+        String loginLinkHtml = "";
+        java.util.List<String> excludedRoles = java.util.List.of("TEACHER", "PARENT", "GATE_SCANNER");
+        if (role != null && !excludedRoles.contains(role.toUpperCase())) {
+            loginLinkHtml = "<p>You can log in to your dashboard here: <a href=\"https://admin.moovpark.com/\">https://admin.moovpark.com/</a></p>";
+        }
+
         String html = """
                 <p>Dear %s,</p>
                 <p>You have been registered as a <strong>%s</strong> in the <strong>MoovPark</strong> system.</p>
@@ -128,10 +135,11 @@ public class EmailServiceImpl implements EmailService {
                   <li><strong>Email (Username):</strong> %s</li>
                   <li><strong>Password:</strong> %s</li>
                 </ul>
+                %s
                 <p>Please log in and change your password immediately to ensure account security.</p>
                 <p>If you were not expecting this email, you can safely ignore it.</p>
                 <p>Best regards,<br><strong>The MoovPark Team</strong></p>
-                """.formatted(username, role, username, password);
+                """.formatted(username, role, username, password, loginLinkHtml);
 
         sendEmail(toEmail, "Your MoovPark Account Has Been Created", html);
     }

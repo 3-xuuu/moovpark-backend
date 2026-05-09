@@ -52,7 +52,8 @@ public class Endpoints {
             "/api/public/tenants/{slug}/consultations",
             "/api/public/tenants/{slug}/orders",
             "/api/public/testimonials/{partnerId}/submit",
-            "/api/public/events/{eventId}/register"
+            "/api/public/events/{eventId}/register",
+            "/api/public/teachers/apply"
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────
