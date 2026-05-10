@@ -44,6 +44,7 @@ public class InvestmentJourney {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "investment_id", insertable = false, updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private Investment investment;
 
     @OneToMany(mappedBy = "investmentJourney", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

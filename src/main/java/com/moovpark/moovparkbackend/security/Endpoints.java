@@ -98,4 +98,14 @@ public class Endpoints {
             "/api/partners/{partnerId}/dashboard/**",
             "/api/admin/**"
     };
+
+    // ──────────────────── PORTAL ROUTES ────────────────────
+    public static final String[] PORTAL_PUBLIC_ENDPOINTS = {
+            "/api/portal/auth/login",
+            "/api/portal/registration"
+    };
+
+    public static final String[] PORTAL_SECURE_ENDPOINTS = {
+            "/api/portal/**"
+    };
 }

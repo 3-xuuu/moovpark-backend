@@ -66,6 +66,13 @@ public class JwtService {
         return generateAccessToken(user, new HashMap<>());
     }
 
+    /** Tạo token bằng subject (cho các entity không phải User, như Investor) */
+    public String generateTokenForSubject(String subject, Map<String, Object> extraClaims) {
+        Map<String, Object> claims = new HashMap<>(extraClaims);
+        claims.put("type", "access");
+        return buildToken(claims, subject, accessTokenExpiration);
+    }
+
     /**
      * Tạo Refresh Token — chỉ chứa subject và type, KHÔNG chứa role.
      * Khi client gửi refresh token → server verify → tạo access token mới.

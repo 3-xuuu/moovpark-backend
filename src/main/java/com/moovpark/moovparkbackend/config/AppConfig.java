@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.config;
 
+import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -87,15 +88,27 @@ public class AppConfig {
     }
 
     @Bean
-    public UserDetailsService userDetailsService() {
-        return username -> userRepository.findByUsername(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
+    public UserDetailsService userDetailsService(InvestmentRepository investmentRepository) {
+        return username -> {
+            var user = userRepository.findByUsername(username);
+            if (user.isPresent()) return user.get();
+            
+            var investor = investmentRepository.findByEmail(username);
+            if (investor.isPresent()) {
+                return org.springframework.security.core.userdetails.User.builder()
+                        .username(investor.get().getEmail())
+                        .password(investor.get().getPassword())
+                        .roles("INVESTOR")
+                        .build();
+            }
+            throw new UsernameNotFoundException("User not found: " + username);
+        };
     }
 
     @Bean
-    public AuthenticationProvider authenticationProvider() {
+    public AuthenticationProvider authenticationProvider(UserDetailsService userDetailsService) {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
-        provider.setUserDetailsService(userDetailsService());
+        provider.setUserDetailsService(userDetailsService);
         provider.setPasswordEncoder(passwordEncoder());
         return provider;
     }

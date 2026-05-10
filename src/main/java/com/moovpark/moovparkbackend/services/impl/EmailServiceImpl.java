@@ -120,10 +120,14 @@ public class EmailServiceImpl implements EmailService {
         log.info("Password: {}", password);
         log.info("===========================================");
 
-        // Only show admin login link for management/staff roles
+        // Determine login link based on role
         String loginLinkHtml = "";
+        String roleUpper = role != null ? role.toUpperCase() : "";
         java.util.List<String> excludedRoles = java.util.List.of("TEACHER", "PARENT", "GATE_SCANNER");
-        if (role != null && !excludedRoles.contains(role.toUpperCase())) {
+        
+        if ("INVESTOR".equals(roleUpper)) {
+            loginLinkHtml = "<p>You can log in to your investor portal here: <a href=\"https://portal.moovpark.com/\">https://portal.moovpark.com/</a></p>";
+        } else if (!excludedRoles.contains(roleUpper)) {
             loginLinkHtml = "<p>You can log in to your dashboard here: <a href=\"https://admin.moovpark.com/\">https://admin.moovpark.com/</a></p>";
         }
 

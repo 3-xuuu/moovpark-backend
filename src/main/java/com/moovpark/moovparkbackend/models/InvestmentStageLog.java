@@ -45,5 +45,6 @@ public class InvestmentStageLog {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "investment_journey_id", insertable = false, updatable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private InvestmentJourney investmentJourney;
 }

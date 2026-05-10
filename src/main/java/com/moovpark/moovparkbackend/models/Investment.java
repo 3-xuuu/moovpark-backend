@@ -26,7 +26,7 @@ public class Investment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "NVARCHAR(100)")
     private String fullName;
 
     @Column(nullable = false)
@@ -41,44 +41,44 @@ public class Investment {
     @Column(name = "has_password", nullable = false)
     private String hasPassword;
 
-    @Column(name = "proposed_location", nullable = false)
+    @Column(name = "proposed_location", nullable = false, columnDefinition = "NVARCHAR(500)")
     private String proposedLocation;
 
     /* ====== LEGAL ENTITY ====== */
-    @Column(name = "legal_entity_name", length = 255)
+    @Column(name = "legal_entity_name", length = 255, columnDefinition = "NVARCHAR(500)")
     private String legalEntityName;
 
     @Column(name = "tax_code", length = 50)
     private String taxCode;
 
-    @Column(name = "legal_representative", length = 150)
+    @Column(name = "legal_representative", length = 150, columnDefinition = "NVARCHAR(500)")
     private String legalRepresentative;
 
     /* ====== FINANCIAL ====== */
-    @Column(name = "available_capital", nullable = false)
+    @Column(name = "available_capital", nullable = false, columnDefinition = "NVARCHAR(500)")
     private String availableCapital;
 
-    @Column(name = "capital_source", length = 50)
+    @Column(name = "capital_source", length = 50, columnDefinition = "NVARCHAR(500)")
     private String capitalSource; // self | loan | mixed | investor
 
     @Column(name = "bank_confirmation_files", columnDefinition = "TEXT")
     private String bankConfirmationFiles; // JSON list file URLs
 
     /* ====== LOCATION ====== */
-    @Column(name = "floor_area", length = 50)
+    @Column(name = "floor_area", length = 50, columnDefinition = "NVARCHAR(500)")
     private String floorArea;
 
-    @Column(length = 500)
+    @Column(length = 500, columnDefinition = "NVARCHAR(500)")
     private String address;
 
     @Column(name = "premises_images", columnDefinition = "TEXT")
     private String premisesImages; // JSON list image URLs
 
     /* ====== DESIRED AREA ====== */
-    @Column(name = "desired_areas", columnDefinition = "TEXT")
+    @Column(name = "desired_areas", columnDefinition = "NVARCHAR(500)")
     private String desiredAreas; // JSON list
 
-    @Column(name = "special_requirements", columnDefinition = "TEXT")
+    @Column(name = "special_requirements", columnDefinition = "NVARCHAR(500)")
     private String specialRequirements;
 
     /* ====== WORKFLOW ====== */
