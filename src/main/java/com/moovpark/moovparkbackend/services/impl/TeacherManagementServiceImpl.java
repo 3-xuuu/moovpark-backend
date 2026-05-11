@@ -411,8 +411,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
     private void guardPremiumPlan(Integer partnerId) {
         var partner = findPartner(partnerId);
-        if (!"Premium".equalsIgnoreCase(partner.getPlanName())) {
-            throw new BusinessException("This feature requires a Premium plan.");
+        String plan = partner.getPlanName();
+        if (plan == null || (!plan.equalsIgnoreCase("Professional Plus") && !plan.equalsIgnoreCase("Enterprise"))) {
+            throw new BusinessException("This feature requires a Professional Plus or Enterprise plan.");
         }
     }
 
