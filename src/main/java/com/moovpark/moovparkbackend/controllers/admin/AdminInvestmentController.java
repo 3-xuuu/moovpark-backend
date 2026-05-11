@@ -29,6 +29,7 @@ public class AdminInvestmentController {
     private final InvestmentJourneyRepository journeyRepository;
     private final InvestmentStageLogRepository stageLogRepository;
     private final com.moovpark.moovparkbackend.repositories.ContractNegotiationRequestRepository negotiationRepository;
+    private final com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository physicalUploadRepository;
 
     @GetMapping
     public ResponseEntity<?> listInvestments() {
@@ -42,9 +43,12 @@ public class AdminInvestmentController {
             return ResponseEntity.notFound().build();
         }
         var negotiations = negotiationRepository.findByInvestmentId(id);
+        var physicalUpload = physicalUploadRepository.findByInvestmentId(id).orElse(null);
+        
         return ResponseEntity.ok(Map.of(
             "investment", investment,
-            "negotiations", negotiations
+            "negotiations", negotiations,
+            "physicalUpload", physicalUpload != null ? physicalUpload : Map.of()
         ));
     }
 

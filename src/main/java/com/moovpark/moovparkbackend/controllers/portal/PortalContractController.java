@@ -153,7 +153,7 @@ public class PortalContractController {
         // For this demo, let's assume the template is in /docs/Franchise_Agreement_Template.pdf
         return ResponseEntity.ok(Map.of(
             "success", true, 
-            "url", "/docs/Franchise_Agreement_Template.pdf",
+            "url", "/documents/Master_Licensing_Agreement.pdf",
             "fileName", "MoovPark_Franchise_Agreement.pdf"
         ));
     }

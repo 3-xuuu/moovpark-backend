@@ -38,11 +38,13 @@ public class CloudinaryFileServiceImpl implements FileService {
         }
 
         try {
-            // WHY: Cloudinary tự động xử lý naming và optimization.
+            // WHY: Đảm bảo file công khai (public) để tránh lỗi 401 khi truy cập.
             Map<?, ?> uploadResult = cloudinary.uploader().upload(file.getBytes(),
                     ObjectUtils.asMap(
                             "folder", "moovpark/" + folder,
-                            "resource_type", "auto"
+                            "resource_type", "auto",
+                            "access_mode", "public",
+                            "type", "upload"
                     ));
             
             return uploadResult.get("secure_url").toString();
