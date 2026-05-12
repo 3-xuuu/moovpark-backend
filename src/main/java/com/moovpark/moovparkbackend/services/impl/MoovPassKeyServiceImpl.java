@@ -251,12 +251,25 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         int technicalPassType = request.passCategory();
         int dbPassCategory = (technicalPassType == 1) ? 1 : 2;
 
-        // WHY: Gán thời hạn mặc định theo nghiệp vụ (Shelf-life 30 ngày cho Entry/Day, 180 cho Session).
-        int duration = (technicalPassType == 3) ? 180 : 30;
+        // WHY: Get config to use its default usage/duration values instead of hardcoding.
+        Integer centerId = partner.resolveCenterId();
+        var configOpt = keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, technicalPassType);
+
+        // WHY: Gán thời hạn mặc định từ config hoặc fallback nghiệp vụ nếu config lỗi.
+        int duration = configOpt.map(c -> {
+            if (technicalPassType == 2) return c.getDurationDays();
+            return 30; // Default shelf-life for Entry/Day
+        }).orElse(technicalPassType == 3 ? 180 : 30);
 
         // WHY: Entry Pass thì ép 1 lượt duy nhất. Day Pass không dùng sessions (dùng time 24h). 
-        // Session Pass thì dùng số lượng từ request.
-        int sessions = (technicalPassType == 1) ? 1 : request.quantity();
+        // Session Pass thì dùng số lượng từ request hoặc default của config.
+        int sessions = 1;
+        if (technicalPassType == 3) {
+            sessions = request.quantity() > 0 ? request.quantity() 
+                     : configOpt.map(c -> c.getDefaultSessions()).orElse(10);
+        } else if (technicalPassType == 1) {
+            sessions = configOpt.map(c -> c.getDefaultUsageCount()).orElse(1);
+        }
 
         var key = MoovPassKey.builder()
                 .partnerId(partner.getId())

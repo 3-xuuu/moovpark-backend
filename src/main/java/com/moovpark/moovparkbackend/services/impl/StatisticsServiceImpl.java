@@ -522,7 +522,18 @@ public class StatisticsServiceImpl implements StatisticsService {
         private BigDecimal calculateKeyRevenue(CenterKeyConfig config, MoovPassKey key) {
                 if (config == null)
                         return BigDecimal.ZERO;
-                switch (key.getPassType()) {
+                
+                int type = key.getPassType();
+                
+                // WHY: Entry Pass và Day Pass thường là giá cố định theo gói (template).
+                // Ưu tiên dùng config.getPrice() đã tính toán sẵn để tránh lỗi nhân sai duration/usage.
+                if (type == 1 || type == 2) {
+                    if (config.getPrice() != null && config.getPrice().compareTo(BigDecimal.ZERO) > 0) {
+                        return config.getPrice();
+                    }
+                }
+
+                switch (type) {
                         case 1: // Entry Pass
                                 return config.getPricePerEntry() != null && key.getTotalSessions() > 0
                                                 ? config.getPricePerEntry()
@@ -534,6 +545,8 @@ public class StatisticsServiceImpl implements StatisticsService {
                                                                 .multiply(BigDecimal.valueOf(key.getDurationDays()))
                                                 : (config.getPrice() != null ? config.getPrice() : BigDecimal.ZERO);
                         case 3: // Session Pass
+                                // WHY: Session Pass cho phép bán số lượng linh hoạt (e.g. gói 10 buổi, 20 buổi).
+                                // Nên tính theo pricePerSession * actualSessions.
                                 return config.getPricePerSession() != null && key.getTotalSessions() > 0
                                                 ? config.getPricePerSession()
                                                                 .multiply(BigDecimal.valueOf(key.getTotalSessions()))

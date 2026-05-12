@@ -103,12 +103,12 @@ public class MoovPassKey extends BaseEntity {
     public LocalDateTime getExpirationAtByTime() {
         if (firstScanAt == null) return null;
 
-        // WHY: Business requirements: Entry = 4h, Day = 24h, Session = 180 days (usage duration).
+        // WHY: Business requirements: Entry = 4h (fixed) or custom, Day/Session = based on configured durationDays.
         return switch (passType) {
-            case 1 -> firstScanAt.plusHours(4);
-            case 2 -> firstScanAt.plusDays(1);
-            case 3 -> firstScanAt.plusDays(180);
-            default -> firstScanAt.plusDays(30);
+            case 1 -> firstScanAt.plusHours(4); 
+            case 2 -> firstScanAt.plusDays(durationDays > 0 ? durationDays : 1);
+            case 3 -> firstScanAt.plusDays(durationDays > 0 ? durationDays : 180);
+            default -> firstScanAt.plusDays(durationDays > 0 ? durationDays : 30);
         };
     }
 
