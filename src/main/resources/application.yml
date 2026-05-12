@@ -13,12 +13,43 @@ spring:
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
   jpa:
     hibernate:
+      # ──────────────────────────────────────────────────────────────────────
+      # DDL strategy — TAM THOI giu "update" trong giai doan migrate sang Flyway:
+      #   Phase 1 (NOW):  ddl-auto: update + flyway enabled
+      #     → Flyway quan ly migration moi. Hibernate van auto-fix neu schema
+      #       prod hoi lech (do truoc do ddl-auto: update tu sinh khong qua SQL).
+      #       Risk: Hibernate co the tao column ma chua co migration → tech debt.
+      #   Phase 2 (sau ~1 tuan stable):  ddl-auto: validate
+      #     → Khoa Hibernate khong duoc ALTER. Bat fail-fast neu entity vs DB lech.
+      #       Bao ve: bat buoc viet migration cho moi thay doi entity.
+      # ──────────────────────────────────────────────────────────────────────
       ddl-auto: update
     show-sql: false
 
     properties:
       hibernate:
         dialect: org.hibernate.dialect.SQLServerDialect
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # WHY baseline-on-migrate=true?
+    #   - DB hien tai da co schema (tao tu ddl-auto: update truoc khi co Flyway).
+    #     Lan dau Flyway chay → tao bang flyway_schema_history va mark schema hien tai
+    #     la "baseline", KHONG cog re-run cac migration cu (vi DB da co table roi).
+    baseline-on-migrate: true
+    # WHY baseline-version >= version file SQL cuoi cung da apply manually?
+    #   - DB hien tai = ket qua cua tat ca file V*.sql tu V20260418_01 → V20260507_02.
+    #   - Set baseline-version = "20260507.02" → Flyway COI nhu da chay xong toi file do,
+    #     chi run cac migration > 20260507.02 (vd V20260512_01 cua event ticket).
+    #   - Sau khi baseline xong, moi migration moi (V20260513+...) deu run binh thuong.
+    baseline-version: "20260507.02"
+    baseline-description: "Baseline before Flyway adoption"
+    # WHY validate-on-migrate=false ban dau?
+    #   - Cac file cu chua chac da chay 100% giong nhau giua dev/staging/prod
+    #     (vi truoc do Hibernate ddl-auto tu sinh). Bat validate gat se fail.
+    #   - Sau khi production on dinh ~1 tuan voi Flyway → bat lai = true de strict.
+    validate-on-migrate: false
   mail:
     host: pro207.emailserver.vn
     port: 465
