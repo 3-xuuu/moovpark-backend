@@ -395,9 +395,23 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     private void sendTicketEmail(EventRegistration reg, Event event) {
         Partner partner = partnerRepository.findById(reg.getPartnerId()).orElse(null);
         String partnerName = partner != null ? partner.getName() : "MoovPark";
-        String partnerSlug = partner != null ? partner.getSlug() : "";
         String partnerAddress = partner != null && partner.getAddress() != null ? partner.getAddress() : "—";
         String partnerHotline = partner != null && partner.getPhone() != null ? partner.getPhone() : "—";
+
+        // WHY resolve slug tu ROOT partner (COMPLEX/CENTER), khong dung partner.slug truc tiep?
+        //   Event co the duoc tao o zone con (vd "Khu Van Dong" thuoc complex "standard").
+        //   Zone con KHONG co slug — chi root partner (COMPLEX/CENTER) co. Neu dung
+        //   partner.getSlug() truc tiep tren zone con → null → URL thanh "null.moovpark.com".
+        //   resolveCenterId() tra ve root partner id → fetch root → lay slug.
+        String partnerSlug = "";
+        if (partner != null) {
+            Partner rootPartner = (partner.isComplex() || partner.isCenter())
+                    ? partner
+                    : partnerRepository.findById(partner.resolveCenterId()).orElse(null);
+            if (rootPartner != null && rootPartner.getSlug() != null) {
+                partnerSlug = rootPartner.getSlug();
+            }
+        }
 
         // URL: {scheme}://{slug}.{baseDomain}/events/{eventId}/ticket/{ticketCode}
         String ticketUrl = "%s://%s.%s/events/%d/ticket/%s".formatted(
