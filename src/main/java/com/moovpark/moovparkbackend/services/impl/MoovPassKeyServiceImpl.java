@@ -251,24 +251,33 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         int technicalPassType = request.passCategory();
         int dbPassCategory = (technicalPassType == 1) ? 1 : 2;
 
-        // WHY: Get config to use its default usage/duration values instead of hardcoding.
         Integer centerId = partner.resolveCenterId();
         var configOpt = keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, technicalPassType);
 
-        // WHY: Gán thời hạn mặc định từ config hoặc fallback nghiệp vụ nếu config lỗi.
-        int duration = configOpt.map(c -> {
-            if (technicalPassType == 2) return c.getDurationDays();
-            return 30; // Default shelf-life for Entry/Day
-        }).orElse(technicalPassType == 3 ? 180 : 30);
-
-        // WHY: Entry Pass thì ép 1 lượt duy nhất. Day Pass không dùng sessions (dùng time 24h). 
-        // Session Pass thì dùng số lượng từ request hoặc default của config.
-        int sessions = 1;
-        if (technicalPassType == 3) {
-            sessions = request.quantity() > 0 ? request.quantity() 
-                     : configOpt.map(c -> c.getDefaultSessions()).orElse(10);
-        } else if (technicalPassType == 1) {
-            sessions = configOpt.map(c -> c.getDefaultUsageCount()).orElse(1);
+        // WHY: Business rule:
+        //  • Entry (1)   → 1 lượt quét duy nhất, shelf-life 30 ngày (handle ở MoovPassKey.isTimeExpired).
+        //                   Không cần usage window → duration = 0.
+        //  • Day (2)     → quét không giới hạn trong 24h kể từ firstScan, shelf-life 30 ngày.
+        //                   sessions giữ = 1 để DTO hiển thị, không decrement khi check-in.
+        //  • Session (3) → admin nhập đúng số buổi khóa học, không shelf-life, không window.
+        int duration;
+        int sessions;
+        switch (technicalPassType) {
+            case 1 -> {
+                duration = 0;
+                sessions = 1;
+            }
+            case 2 -> {
+                duration = configOpt.map(c -> c.getDurationDays() != null ? c.getDurationDays() : 1).orElse(1);
+                sessions = 1;
+            }
+            case 3 -> {
+                duration = 0;
+                sessions = request.quantity() > 0
+                        ? request.quantity()
+                        : configOpt.map(c -> c.getDefaultSessions() != null ? c.getDefaultSessions() : 10).orElse(10);
+            }
+            default -> throw new BusinessException("Unsupported pass type: " + technicalPassType);
         }
 
         var key = MoovPassKey.builder()

@@ -6,6 +6,8 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.Nationalized;
 
+import java.time.LocalDateTime;
+
 /**
  * EventRegistration — Lan dang ky tham gia event tu visitor.
  *
@@ -80,6 +82,41 @@ public class EventRegistration extends BaseEntity {
     @Column(name = "rejection_reason", columnDefinition = "NVARCHAR(500)")
     private String rejectionReason;
 
+    // ──────────────────── Ticket QR (phat sinh khi approve) ────────────────────
+
+    /**
+     * Ma ve duy nhat — vd "EVT-12-04823". Sinh khi admin approve, dung lam
+     * payload trong QR + path param trong public ticket URL.
+     *
+     * WHY tach voi MoovPass keyCode (10 ky tu)?
+     *   → Event ticket khac MoovPass key — prefix "EVT-" giup reception scanner
+     *     phan biet nhanh, route sang endpoint dung. Code chua eventId de admin
+     *     debug nhanh (vd thay "EVT-12-..." biet ngay thuoc event #12).
+     */
+    @Column(name = "ticket_code", length = 20, unique = true)
+    private String ticketCode;
+
+    /**
+     * QR code base64 (PNG) — generate qua QRCodeService.
+     * WHY @JsonIgnore? Payload base64 dai (~2KB) — admin list khong can preview,
+     *   chi load khi click view ticket. Avoid bloated JSON response.
+     */
+    @JsonIgnore
+    @Column(name = "qr_code_data", columnDefinition = "NVARCHAR(MAX)")
+    private String qrCodeData;
+
+    /** Lan dau staff quet QR — null = chua check-in. */
+    @Column(name = "checked_in_at")
+    private LocalDateTime checkedInAt;
+
+    /**
+     * So nguoi da check-in. Khi nhom 4 nguoi dang ky → staff co the quet 1 lan
+     * cho ca nhom hoac quet 4 lan rai rac → count tang dan. <= numberOfPeople.
+     */
+    @Column(name = "checked_in_count", nullable = false)
+    @Builder.Default
+    private Integer checkedInCount = 0;
+
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "event_id", insertable = false, updatable = false)
@@ -91,4 +128,19 @@ public class EventRegistration extends BaseEntity {
     public boolean isConfirmed() { return "CONFIRMED".equals(status); }
     public boolean isRejected() { return "REJECTED".equals(status); }
     public boolean isCancelled() { return "CANCELLED".equals(status); }
+
+    /** True khi tat ca thanh vien trong nhom da check-in. */
+    @Transient
+    public boolean isFullyCheckedIn() {
+        return checkedInCount != null && numberOfPeople != null
+                && checkedInCount >= numberOfPeople;
+    }
+
+    /** So nguoi con lai chua check-in. >= 0. */
+    @Transient
+    public int getRemainingCheckIns() {
+        int total = numberOfPeople == null ? 0 : numberOfPeople;
+        int done = checkedInCount == null ? 0 : checkedInCount;
+        return Math.max(0, total - done);
+    }
 }

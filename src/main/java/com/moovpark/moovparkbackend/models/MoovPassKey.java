@@ -103,12 +103,13 @@ public class MoovPassKey extends BaseEntity {
     public LocalDateTime getExpirationAtByTime() {
         if (firstScanAt == null) return null;
 
-        // WHY: Business requirements: Entry = 4h (fixed) or custom, Day/Session = based on configured durationDays.
+        // WHY: Business rule mới —
+        //  • Entry Pass (1): chỉ 1 lượt quét → không có time window sau khi quét (usage-based).
+        //  • Day Pass (2): window 24h kể từ firstScanAt (durationDays mặc định 1).
+        //  • Session Pass (3): không có time window — hết khi xài hết số buổi.
         return switch (passType) {
-            case 1 -> firstScanAt.plusHours(4); 
             case 2 -> firstScanAt.plusDays(durationDays > 0 ? durationDays : 1);
-            case 3 -> firstScanAt.plusDays(durationDays > 0 ? durationDays : 180);
-            default -> firstScanAt.plusDays(durationDays > 0 ? durationDays : 30);
+            default -> null;
         };
     }
 
@@ -117,14 +118,16 @@ public class MoovPassKey extends BaseEntity {
         // WHY: Sử dụng UTC+7 sync với logic check-in.
         LocalDateTime now = LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7);
 
-        // 1. Kiểm tra Hard Expiry (Shelf-life) kể từ ngày tạo (GeneratedAt).
-        // Entry & Day Pass: 30 ngày. Session Pass: 180 ngày.
-        long shelfLifeDays = (passType == 3) ? 180 : 30;
-        if (java.time.temporal.ChronoUnit.DAYS.between(generatedAt, now) > shelfLifeDays) {
-            return true;
+        // 1. Shelf-life (chưa quét lần nào) — chỉ áp dụng cho Entry & Day Pass: 30 ngày.
+        //    Session Pass không có shelf-life (chỉ hết khi xài hết số buổi).
+        if ((passType == 1 || passType == 2) && firstScanAt == null) {
+            long shelfLifeDays = 30;
+            if (java.time.temporal.ChronoUnit.DAYS.between(generatedAt, now) > shelfLifeDays) {
+                return true;
+            }
         }
 
-        // 2. Kiểm tra Expiry kể từ lúc quét lần đầu (Usage duration).
+        // 2. Usage window sau firstScanAt — chỉ Day Pass có window (24h).
         LocalDateTime usageExpiry = getExpirationAtByTime();
         return usageExpiry != null && now.isAfter(usageExpiry);
     }

@@ -96,4 +96,17 @@ public class EventRegistrationController {
         registrationService.deleteRegistration(id);
         return ResponseEntity.ok().build();
     }
+
+    @Operation(summary = "[ADMIN] Gui lai email ve cho khach (CONFIRMED only)")
+    @PostMapping("/event-registrations/{id}/resend-email")
+    public ResponseEntity<Void> resendEmail(@PathVariable Integer id) {
+        registrationService.resendTicketEmail(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "[PUBLIC] Lay thong tin ve + QR theo ticketCode")
+    @GetMapping("/public/event-tickets/{ticketCode}")
+    public ResponseEntity<?> getPublicTicket(@PathVariable String ticketCode) {
+        return ResponseEntity.ok(registrationService.getPublicTicket(ticketCode));
+    }
 }

@@ -108,4 +108,41 @@ public class Event extends BaseEntity {
     public boolean isFull() {
         return !hasCapacity();
     }
+
+    /**
+     * True khi event da qua ngay {@code endDate} (tinh theo timezone Asia/Ho_Chi_Minh).
+     *
+     * <p><b>WHY computed (khong luu cot status)?</b><br>
+     * Trang thai "expired" phu thuoc thoi gian → khong can persist. Neu luu DB
+     * thi can cron job update moi dem → them moving parts, drift bug khi cron fail.
+     * Compute on-the-fly + filter o repo level qua {@code endDate >= today} la
+     * pattern chuan, index theo {@code end_date} la du nhanh.</p>
+     *
+     * <p><b>WHY so sanh theo LocalDate, khong phai LocalDateTime?</b><br>
+     * Workshop 9-11h ngay 20/05 → khach den muon 14h (qua endDate datetime nhung
+     * van trong ngay) van duoc check-in. Sang 0h ngay 21/05 moi expired.
+     * UX-friendly cho late arrival.</p>
+     *
+     * <p>Event khong co {@code endDate} (vd open house ongoing) → never expired.</p>
+     */
+    @Transient
+    public boolean isExpired() {
+        if (endDate == null) return false;
+        java.time.LocalDate today = java.time.LocalDateTime
+                .now(java.time.ZoneOffset.UTC).plusHours(7).toLocalDate();
+        return today.isAfter(endDate.toLocalDate());
+    }
+
+    /**
+     * True khi event van duoc public web hien thi & cho khach dang ky.
+     * = {@code isActive} (admin chua tat) AND {@code !isExpired} (chua qua ngay).
+     *
+     * WHY method derived rieng (khong inline)?
+     *   → Bao boc 2 condition vao 1 ngu nghia "co nen hien thi cho visitor". Tuong lai
+     *     neu them dieu kien (vd da het ve, status DRAFT) → sua 1 cho.
+     */
+    @Transient
+    public boolean isVisible() {
+        return isActive && !isExpired();
+    }
 }

@@ -9,9 +9,20 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface EventRegistrationRepository extends JpaRepository<EventRegistration, Integer> {
+
+    /**
+     * Tra cuu nhanh khi scan QR / mo public ticket page.
+     * WHY: ticketCode co unique index (filtered IS NOT NULL) → query O(1).
+     */
+    Optional<EventRegistration> findByTicketCode(String ticketCode);
+
+    /** Admin check-in dashboard: load tat ca CONFIRMED registration cua 1 event. */
+    List<EventRegistration> findByEventIdAndStatusOrderByCheckedInAtDesc(Integer eventId, String status);
+
 
     /** Admin: tat ca registrations cua partner, sap xep moi nhat truoc. */
     List<EventRegistration> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);

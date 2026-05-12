@@ -130,11 +130,11 @@ public class MoovPassServiceImpl implements MoovPassService {
         }
 
         if (key.isTimeExpired()) {
-            return failure("This pass has expired (4-hour limit reached).");
+            return failure("This entry pass has expired (30-day shelf-life reached).");
         }
 
         if (key.isUsageExpired()) {
-            return failure("This pass has reached the maximum number of usage.");
+            return failure("This entry pass has already been used.");
         }
 
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
@@ -173,7 +173,11 @@ public class MoovPassServiceImpl implements MoovPassService {
         }
 
         if (key.isTimeExpired()) {
-            String msg = key.getPassType() == 2 ? "This day pass has expired (1-day limit)." : "This session pass has expired (6-month limit).";
+            // WHY: Session Pass (type 3) không có time-expiry theo rule mới → chỉ Day Pass (type 2)
+            //      mới có thể rơi vào nhánh này (24h window sau firstScan, hoặc shelf-life 30 ngày trước scan).
+            String msg = key.getPassType() == 2
+                    ? "This day pass has expired (24-hour usage window ended or 30-day shelf-life reached)."
+                    : "This pass has expired.";
             return failure(msg);
         }
 
@@ -217,8 +221,8 @@ public class MoovPassServiceImpl implements MoovPassService {
 
     private MoovPassResponses.CheckInResult success(String message, MoovPassKey key) {
         String passTypeName = switch (key.getPassType()) {
-            case 1 -> "Entry Pass (4h)";
-            case 2 -> "Day Pass (1d)";
+            case 1 -> "Entry Pass (single-use)";
+            case 2 -> "Day Pass (24h unlimited)";
             case 3 -> "Session Pass";
             default -> "N/A";
         };

@@ -118,8 +118,14 @@ public class TenantServiceImpl implements TenantService {
         eventPartnerIds.add(partner.getId());
         eventPartnerIds.addAll(partnerRepository.findIdsByParentId(partner.getId()));
 
+        // WHY findVisibleByPartnerIds (thay vi findByPartnerIdInAndIsActiveTrue...)?
+        //   → Loc luon event da qua endDate khoi public landing. Khach khong thay
+        //     "su kien tuan truoc" gay nham lan. Admin khong can toggle isActive thu cong.
+        java.time.LocalDateTime todayStart = java.time.LocalDateTime
+                .now(java.time.ZoneOffset.UTC).plusHours(7)
+                .toLocalDate().atStartOfDay();
         List<PublicEventBrief> events = eventRepository
-                .findByPartnerIdInAndIsActiveTrueOrderByStartDateDesc(eventPartnerIds)
+                .findVisibleByPartnerIds(eventPartnerIds, todayStart)
                 .stream()
                 .map(e -> toPublicEventBrief(e, targetLang, sourceLang))
                 .toList();
