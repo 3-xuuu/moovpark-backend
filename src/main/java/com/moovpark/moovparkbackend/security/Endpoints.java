@@ -32,6 +32,7 @@ public class Endpoints {
             "swagger-ui.html/",
             "/actuator/health",
             "/api/public/passes/**",
+            "/api/public/event-tickets/**",  // Khach mo link tu email → xem QR ve su kien
             "/ws/chat/**",
     };
 
