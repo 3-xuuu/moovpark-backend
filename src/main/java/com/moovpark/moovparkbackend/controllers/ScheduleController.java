@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -40,6 +41,7 @@ import java.util.Map;
 @RestController
 @RequiredArgsConstructor
 @Slf4j
+@PreAuthorize("hasAnyRole('CENTER', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
 @Tag(name = "Schedules", description = "Class schedule management — [APP] mobile, [WEB] web portal, [BOTH] shared")
 public class ScheduleController {
 
@@ -186,6 +188,7 @@ public class ScheduleController {
      */
     @Operation(summary = "[PUBLIC] Get schedules by partner for public view")
     @GetMapping("/api/public/schedules/by-partner/{partnerId}")
+    @PreAuthorize("permitAll()")
     public ResponseEntity<?> getPublicByPartner(
             @PathVariable Integer partnerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -203,6 +206,7 @@ public class ScheduleController {
      */
     @Operation(summary = "[PUBLIC] Get aggregated schedules for a Complex and its sub-zones")
     @GetMapping("/api/public/schedules/by-complex/{complexId}")
+    @PreAuthorize("permitAll()")
     public ResponseEntity<?> getPublicByComplex(
             @PathVariable Integer complexId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

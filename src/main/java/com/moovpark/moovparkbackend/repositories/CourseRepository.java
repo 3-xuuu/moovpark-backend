@@ -12,7 +12,8 @@ import java.util.Optional;
 @Repository
 public interface CourseRepository extends JpaRepository<Course, Integer> {
 
-    List<Course> findByPartnerId(Integer partnerId);
+    @Query("SELECT c FROM Course c WHERE c.partnerId = :partnerId OR c.partner.parentId = :partnerId")
+    List<Course> findByPartnerId(@Param("partnerId") Integer partnerId);
     List<Course> findByPartnerIdIn(List<Integer> partnerIds);
 
     List<Course> findByProgramId(Integer programId);

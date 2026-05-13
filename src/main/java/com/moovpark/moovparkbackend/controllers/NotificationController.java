@@ -13,6 +13,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -30,6 +31,7 @@ import java.util.Map;
  */
 @RestController
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('CENTER', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
 @Tag(name = "Notifications", description = "Push notification via OneSignal — [WEB] send/manage, [APP] list for parent")
 public class NotificationController {
 

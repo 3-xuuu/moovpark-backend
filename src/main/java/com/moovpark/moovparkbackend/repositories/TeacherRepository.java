@@ -27,7 +27,8 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
     @EntityGraph(attributePaths = {"certificates"})
     Optional<Teacher> findWithCertificatesById(Integer id);
 
-    List<Teacher> findByPartnerId(Integer partnerId);
+    @Query("SELECT t FROM Teacher t WHERE t.partnerId = :partnerId OR t.partner.parentId = :partnerId")
+    List<Teacher> findByPartnerId(@Param("partnerId") Integer partnerId);
 
     Optional<Teacher> findByEmail(String email);
 
@@ -52,7 +53,8 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
     @Query("SELECT t FROM Teacher t")
     List<Teacher> findAllWithPartnerAndCertificates();
 
-    Optional<Teacher> findByIdAndPartnerId(Integer id, Integer partnerId);
+    @Query("SELECT t FROM Teacher t WHERE t.id = :id AND (t.partnerId = :partnerId OR t.partner.parentId = :partnerId)")
+    Optional<Teacher> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
     // ──── System Admin Aggregate ────
     long countByPartnerId(Integer partnerId);

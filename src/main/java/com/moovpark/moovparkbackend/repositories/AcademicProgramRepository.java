@@ -13,7 +13,8 @@ import java.util.Optional;
 
 @Repository
 public interface AcademicProgramRepository extends JpaRepository<AcademicProgram, Integer> {
-    List<AcademicProgram> findByPartnerId(Integer partnerId);
+    @Query("SELECT p FROM AcademicProgram p WHERE p.partnerId = :partnerId OR p.partner.parentId = :partnerId")
+    List<AcademicProgram> findByPartnerId(@Param("partnerId") Integer partnerId);
     List<AcademicProgram> findByPartnerIdIn(List<Integer> partnerIds);
     @Query("SELECT p FROM AcademicProgram p WHERE p.id = :id AND (p.partnerId = :partnerId OR p.partner.parentId = :partnerId)")
     Optional<AcademicProgram> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
