@@ -2,6 +2,11 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.CheckInDashboard;
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.CheckInResult;
+import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.EventScanHistoryRow;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
+import java.time.LocalDate;
 
 /**
  * EventCheckInService — Quan ly luong check-in tai cua su kien.
@@ -29,4 +34,15 @@ public interface EventCheckInService {
      * Filter o repository level → khong load PENDING/REJECTED ra de nhe payload.
      */
     CheckInDashboard getEventDashboard(Integer eventId);
+
+    /**
+     * [WEB ADMIN] Paginated history các registration đã check-in của partner
+     * (+ con 1 tầng) trong khoảng thời gian.
+     *
+     * @param partnerId scope (cha sees tự + con trực tiếp)
+     * @param fromDate  optional, default = today - 7d
+     * @param toDate    optional, default = today
+     */
+    Page<EventScanHistoryRow> getCheckInHistory(
+            Integer partnerId, LocalDate fromDate, LocalDate toDate, Pageable pageable);
 }

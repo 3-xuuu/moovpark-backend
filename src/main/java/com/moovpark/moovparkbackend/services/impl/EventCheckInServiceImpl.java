@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.CheckInDashboard;
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.CheckInResult;
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.CheckInRow;
+import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.EventScanHistoryRow;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.EventRegistration;
@@ -11,12 +12,15 @@ import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.services.EventCheckInService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.List;
 
@@ -158,6 +162,33 @@ public class EventCheckInServiceImpl implements EventCheckInService {
                 .totalArrived(totalArrived)
                 .rows(rows)
                 .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<EventScanHistoryRow> getCheckInHistory(
+            Integer partnerId, LocalDate fromDate, LocalDate toDate, Pageable pageable) {
+
+        // WHY default 7 ngày — đồng nhất với MoovPass scan history.
+        if (toDate == null) toDate = LocalDate.now();
+        if (fromDate == null) fromDate = toDate.minusDays(7);
+
+        LocalDateTime from = fromDate.atStartOfDay();
+        LocalDateTime to = toDate.atTime(LocalTime.MAX);
+
+        return registrationRepository
+                .findCheckInHistory(partnerId, from, to, pageable)
+                .map(r -> new EventScanHistoryRow(
+                        r.getId(),
+                        r.getTicketCode(),
+                        r.getCustomerName(),
+                        r.getCustomerPhone(),
+                        r.getNumberOfPeople(),
+                        r.getCheckedInCount(),
+                        r.getCheckedInAt(),
+                        r.getEventId(),
+                        r.getEvent() != null ? r.getEvent().getTitle() : null,
+                        r.getPartnerId()));
     }
 
     // ──────────────────── Helpers ────────────────────

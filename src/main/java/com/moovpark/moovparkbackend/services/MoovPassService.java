@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses.CheckInResult;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -24,4 +26,17 @@ public interface MoovPassService {
      */
     MoovPassResponses.ScanDashboardResponse getScanDashboard(
             Integer partnerId, LocalDate fromDate, LocalDate toDate, Integer staffId);
+
+    /**
+     * [WEB ADMIN] Paginated scan history cho trang /admin/scan/history.
+     *
+     * @param partnerId hierarchy 1 tầng — partner + con trực tiếp
+     * @param fromDate  optional, default today - 7 days
+     * @param toDate    optional, default today
+     * @param staffId   optional filter
+     * @param passType  optional filter (1=Entry, 2=Day, 3=Session)
+     */
+    Page<MoovPassResponses.ScanHistoryRow> getScanHistory(
+            Integer partnerId, LocalDate fromDate, LocalDate toDate,
+            Integer staffId, Integer passType, Pageable pageable);
 }

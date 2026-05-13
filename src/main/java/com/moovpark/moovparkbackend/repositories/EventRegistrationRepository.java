@@ -68,4 +68,37 @@ public interface EventRegistrationRepository extends JpaRepository<EventRegistra
             @Param("status") String status,
             @Param("search") String search,
             Pageable pageable);
+
+    /**
+     * [WEB ADMIN] Event check-in history paginated — chỉ load registration ĐÃ
+     * có check-in (`checkedInAt IS NOT NULL`), phục vụ trang scan-history tab 2.
+     *
+     * <p>WHY filter checkedInAt thay vì status: 1 registration có thể CONFIRMED
+     * nhưng chưa check-in (khách chưa đến). Trang history chỉ quan tâm
+     * "đã quét QR thực sự" → check theo timestamp.</p>
+     *
+     * <p>WHY hierarchy 1 tầng (cha → con trực tiếp): theo design Staff/Gate
+     * Scanner gắn vào leaf Partner. COMPLEX/CENTER chỉ aggregate view.</p>
+     */
+    @Query(value = """
+            SELECT r FROM EventRegistration r
+            LEFT JOIN FETCH r.event
+            WHERE (r.partnerId = :partnerId
+                   OR r.partnerId IN (SELECT p.id FROM com.moovpark.moovparkbackend.models.Partner p WHERE p.parentId = :partnerId))
+              AND r.checkedInAt IS NOT NULL
+              AND r.checkedInAt BETWEEN :from AND :to
+            ORDER BY r.checkedInAt DESC
+            """,
+            countQuery = """
+            SELECT COUNT(r) FROM EventRegistration r
+            WHERE (r.partnerId = :partnerId
+                   OR r.partnerId IN (SELECT p.id FROM com.moovpark.moovparkbackend.models.Partner p WHERE p.parentId = :partnerId))
+              AND r.checkedInAt IS NOT NULL
+              AND r.checkedInAt BETWEEN :from AND :to
+            """)
+    Page<EventRegistration> findCheckInHistory(
+            @Param("partnerId") Integer partnerId,
+            @Param("from") java.time.LocalDateTime from,
+            @Param("to") java.time.LocalDateTime to,
+            Pageable pageable);
 }

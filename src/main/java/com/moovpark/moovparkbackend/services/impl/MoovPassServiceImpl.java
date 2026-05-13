@@ -10,6 +10,8 @@ import com.moovpark.moovparkbackend.services.MoovPassService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -188,6 +190,42 @@ public class MoovPassServiceImpl implements MoovPassService {
 
         return new MoovPassResponses.ScanDashboardResponse(
                 ticketDtos, totalScanned, totalTickets, usageRate, dailyData, staffList);
+    }
+
+    // ──────────────── [WEB ADMIN] Scan History ────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<MoovPassResponses.ScanHistoryRow> getScanHistory(
+            Integer partnerId, LocalDate fromDate, LocalDate toDate,
+            Integer staffId, Integer passType, Pageable pageable) {
+
+        // WHY default 7 ngày: scan log nhiều, mặc định ngắn để response gọn;
+        // admin có thể widen filter chủ động.
+        if (toDate == null) toDate = LocalDate.now();
+        if (fromDate == null) fromDate = toDate.minusDays(7);
+
+        LocalDateTime from = fromDate.atStartOfDay();
+        LocalDateTime to = toDate.atTime(LocalTime.MAX);
+
+        return scanLogRepository
+                .findScanHistory(partnerId, from, to, staffId, passType, pageable)
+                .map(log -> new MoovPassResponses.ScanHistoryRow(
+                        log.getId(),
+                        log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : null,
+                        log.getMoovPassKey() != null ? log.getMoovPassKey().getPassType() : null,
+                        log.getMoovPassKey() != null ? log.getMoovPassKey().getPassCategory() : null,
+                        log.getMoovPassKey() != null && log.getMoovPassKey().getStudent() != null
+                                ? log.getMoovPassKey().getStudent().getFullName()
+                                : "Common Pass",
+                        log.getMoovPassKey() != null && log.getMoovPassKey().getClassEntity() != null
+                                ? log.getMoovPassKey().getClassEntity().getClassName()
+                                : null,
+                        log.getStaffId(),
+                        log.getStaff() != null ? log.getStaff().getFullName() : "Unknown",
+                        log.getPartnerId(),
+                        log.getPartner() != null ? log.getPartner().getName() : null,
+                        log.getCreatedAt()));
     }
 
     private boolean isAuthorized(Integer cardPartnerId, Integer staffPartnerId) {

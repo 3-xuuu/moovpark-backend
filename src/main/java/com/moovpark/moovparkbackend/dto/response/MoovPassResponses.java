@@ -74,4 +74,24 @@ public class MoovPassResponses {
             String fullName,
             Integer partnerId
     ) {}
+
+    // ──────────────── [WEB ADMIN] Scan history rows ────────────────
+
+    /**
+     * 1 row của bảng MoovPass Scan History (admin) — enrich từ scan log + joined
+     * relations (key, student, staff, partner) để FE không phải N+1 fetch.
+     */
+    public record ScanHistoryRow(
+            Integer id,
+            String keyCode,
+            Integer passType,        // 1=Entry, 2=Day, 3=Session
+            Integer passCategory,    // 1=MoovPass, 2=ClassPass
+            String studentName,
+            String className,
+            Integer staffId,
+            String staffName,
+            Integer partnerId,
+            String partnerName,
+            LocalDateTime scannedAt
+    ) {}
 }

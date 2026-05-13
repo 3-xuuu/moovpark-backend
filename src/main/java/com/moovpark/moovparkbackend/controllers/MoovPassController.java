@@ -7,6 +7,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -113,5 +116,25 @@ public class MoovPassController {
 
         return ResponseEntity.ok(
                 moovPassService.getScanDashboard(partnerId, fromDate, toDate, staffId));
+    }
+
+    /**
+     * [WEB ADMIN] Scan history (MoovPass tab) — paginated.
+     *
+     * <p>WHY tách khỏi /scan-dashboard: dashboard fix 30 ngày cho mobile UX;
+     * history page cần pagination + filter staff/passType cho admin audit.</p>
+     */
+    @Operation(summary = "[WEB] Paginated scan history for admin")
+    @GetMapping("/api/moovpass/scan-history")
+    public ResponseEntity<Page<MoovPassResponses.ScanHistoryRow>> getScanHistory(
+            @RequestParam Integer partnerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) Integer staffId,
+            @RequestParam(required = false) Integer passType,
+            @PageableDefault(size = 20) Pageable pageable) {
+
+        return ResponseEntity.ok(moovPassService.getScanHistory(
+                partnerId, fromDate, toDate, staffId, passType, pageable));
     }
 }

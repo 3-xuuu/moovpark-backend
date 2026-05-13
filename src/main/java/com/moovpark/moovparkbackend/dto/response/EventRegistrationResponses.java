@@ -74,6 +74,23 @@ public final class EventRegistrationResponses {
     ) {}
 
     /**
+     * [WEB ADMIN] 1 row scan-history tab event — flatten registration + event
+     * info để FE render bảng trực tiếp.
+     */
+    public record EventScanHistoryRow(
+            Integer registrationId,
+            String ticketCode,
+            String customerName,
+            String customerPhone,
+            Integer numberOfPeople,
+            Integer checkedInCount,
+            LocalDateTime checkedInAt,
+            Integer eventId,
+            String eventTitle,
+            Integer partnerId
+    ) {}
+
+    /**
      * Tom tat live cho admin: stats event hom nay.
      */
     @Builder

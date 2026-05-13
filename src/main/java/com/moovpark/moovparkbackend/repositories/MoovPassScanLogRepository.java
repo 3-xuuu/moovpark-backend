@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.MoovPassScanLog;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -89,6 +91,52 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
      *       qua function CAST hoac CONVERT. Neu loi compatibility, fallback sang
      *       native query bang @Query(nativeQuery=true).
      */
+    // ──────────────── [WEB ADMIN] Scan history paginated ────────────────
+
+    /**
+     * Paginated scan history với filter linh hoạt (admin scan-history page).
+     *
+     * <p>WHY native count + JOIN FETCH conflict: Spring Data tự sinh count query
+     * cho Page<T> sẽ KHÔNG dùng JOIN FETCH (count query không quan tâm relations),
+     * nên đây dùng `countQuery` annotation rời để Hibernate khỏi warning.</p>
+     *
+     * <p>WHY param nullable kiểu `(:foo IS NULL OR ...)`: cho phép FE truyền
+     * staffId=null hoặc passType=null để bỏ filter — tránh phải sinh nhiều
+     * variant query khác nhau theo combination.</p>
+     *
+     * @param partnerId  partner đang xem (tự thấy + 1 tầng con)
+     * @param from       lower bound (inclusive)
+     * @param to         upper bound (inclusive)
+     * @param staffId    optional — filter theo staff thực hiện scan
+     * @param passType   optional — 1=Entry, 2=Day, 3=Session
+     */
+    @EntityGraph(attributePaths = {"moovPassKey", "moovPassKey.student",
+            "moovPassKey.classEntity", "staff", "staff.user", "partner"})
+    @Query(value = """
+            SELECT s FROM MoovPassScanLog s
+            WHERE (s.partnerId = :partnerId
+                   OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND s.createdAt BETWEEN :from AND :to
+              AND (:staffId IS NULL OR s.staffId = :staffId)
+              AND (:passType IS NULL OR s.moovPassKey.passType = :passType)
+            ORDER BY s.createdAt DESC
+            """,
+            countQuery = """
+            SELECT COUNT(s) FROM MoovPassScanLog s
+            WHERE (s.partnerId = :partnerId
+                   OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND s.createdAt BETWEEN :from AND :to
+              AND (:staffId IS NULL OR s.staffId = :staffId)
+              AND (:passType IS NULL OR s.moovPassKey.passType = :passType)
+            """)
+    Page<MoovPassScanLog> findScanHistory(
+            @Param("partnerId") Integer partnerId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to,
+            @Param("staffId") Integer staffId,
+            @Param("passType") Integer passType,
+            Pageable pageable);
+
     // ──────────────── [APP] Scan dashboard aggregates ────────────────
 
     /**
