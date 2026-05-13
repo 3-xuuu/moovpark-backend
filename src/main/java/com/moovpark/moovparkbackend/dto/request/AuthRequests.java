@@ -21,8 +21,8 @@ public class AuthRequests {
             @NotBlank(message = "Password is required")
             String password,
 
-            @NotBlank(message = "ClientType is required (Teacher or Parent)")
-            String clientType      // "Teacher" | "Parent"
+            @NotBlank(message = "ClientType is required (Teacher, Parent, or Staff)")
+            String clientType      // "Teacher" | "Parent" | "Staff" (MoovPass mobile)
     ) {}
 
     // ── Login cho Staff/MoovPass web (AuthController.Login) ──

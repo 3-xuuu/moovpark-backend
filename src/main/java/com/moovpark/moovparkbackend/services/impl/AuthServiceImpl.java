@@ -40,7 +40,7 @@ public class AuthServiceImpl implements AuthService {
     private static final String STATUS_CURRENTLY_STUDYING = "Currently studying";
 
     @Override
-    public LoginResult loginForApp(String username, String rawPassword, String deviceToken) {
+    public LoginResult loginForApp(String username, String rawPassword, String clientType) {
         User user = userRepository.findByUsername(username).orElse(null);
         if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
             return LoginResult.fail("Incorrect username or your account is inactive.", "INACTIVE_USER");
@@ -50,7 +50,32 @@ public class AuthServiceImpl implements AuthService {
             return LoginResult.fail("Incorrect username or password.", "INVALID_CREDENTIALS");
         }
 
-        // WHY: Sử dụng Integer userId cho các repository lookups.
+        // WHY route theo clientType: 3 mobile audience (Teacher Kidsmoov,
+        // Parent Kidsmoov, Staff MoovPass) đi qua chung endpoint nhưng có lookup
+        // domain khác nhau (Teacher/Parent/Staff entity). Switch ở đây thay vì
+        // try từng repository — tránh lookup thừa (user là Parent mà query
+        // Teacher trước → wasted DB hit) + tránh nhầm vai trò khi 1 user có
+        // nhiều profile.
+        String ct = clientType == null ? "" : clientType.trim();
+
+        if ("Staff".equalsIgnoreCase(ct)) {
+            return processStaffAppLogin(user);
+        }
+
+        if ("Teacher".equalsIgnoreCase(ct)) {
+            return teacherRepository.findWithPartnerByUserId(user.getId())
+                    .map(t -> processTeacherLogin(user, t))
+                    .orElseGet(() -> LoginResult.fail("User profile not found.", "PROFILE_NOT_FOUND"));
+        }
+
+        if ("Parent".equalsIgnoreCase(ct)) {
+            return parentRepository.findWithPartnerByUserId(user.getId())
+                    .map(p -> processParentLogin(user, p))
+                    .orElseGet(() -> LoginResult.fail("User profile not found.", "PROFILE_NOT_FOUND"));
+        }
+
+        // WHY fallback: BE cũ không validate clientType ở service → mobile có
+        // thể truyền rỗng/sai. Giữ behavior cũ: thử Teacher → Parent → fail.
         Optional<Teacher> teacherOpt = teacherRepository.findWithPartnerByUserId(user.getId());
         if (teacherOpt.isPresent())
             return processTeacherLogin(user, teacherOpt.get());
@@ -60,6 +85,33 @@ public class AuthServiceImpl implements AuthService {
             return processParentLogin(user, parentOpt.get());
 
         return LoginResult.fail("User profile not found.", "PROFILE_NOT_FOUND");
+    }
+
+    /**
+     * [APP] Staff/Gate Scanner login flow — chỉ accessible qua /api/auth/app/login.
+     *
+     * WHY tách method: Staff login khác Teacher/Parent ở chỗ KHÔNG check active
+     * student (Parent) hoặc partner active (Teacher) — Staff thuộc Partner trực
+     * tiếp, chỉ cần `staff.isActive`. Cùng response shape với processStaffLogin
+     * trong loginForWeb nhưng KHÔNG block GATE_SCANNER (mobile là kênh hợp lệ).
+     */
+    private LoginResult processStaffAppLogin(User user) {
+        Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
+        if (staffOpt.isEmpty()) {
+            return LoginResult.fail("Staff profile not found.", "PROFILE_NOT_FOUND");
+        }
+        Staff staff = staffOpt.get();
+        if (!staff.isActive()) {
+            return LoginResult.fail("Staff account inactive.", "ACCOUNT_DEACTIVATED");
+        }
+
+        Map<String, Object> claims = claimsBuilder.buildClaims(user);
+        String token = jwtService.generateAccessToken(user, claims);
+        String refreshToken = jwtService.generateRefreshToken(user);
+        AuthProfile profile = new AuthProfile(
+                staff.getId(), user.getUsername(), user.getEmail(), user.getFullName(),
+                staff.getPartnerId(), staff.getRole().name());
+        return LoginResult.ok(token, refreshToken, "Staff", profile);
     }
 
     @Override
