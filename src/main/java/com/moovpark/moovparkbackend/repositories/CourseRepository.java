@@ -18,9 +18,11 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
 
     List<Course> findByProgramId(Integer programId);
 
-    List<Course> findByPartnerIdAndProgramId(Integer partnerId, Integer programId);
+    @Query("SELECT c FROM Course c WHERE c.programId = :programId AND (c.partnerId = :partnerId OR c.partner.parentId = :partnerId)")
+    List<Course> findByPartnerIdAndProgramId(@Param("partnerId") Integer partnerId, @Param("programId") Integer programId);
 
-    List<Course> findByProgramIdAndPartnerId(Integer programId, Integer partnerId);
+    @Query("SELECT c FROM Course c WHERE c.programId = :programId AND (c.partnerId = :partnerId OR c.partner.parentId = :partnerId)")
+    List<Course> findByProgramIdAndPartnerId(@Param("programId") Integer programId, @Param("partnerId") Integer partnerId);
 
     @Query("SELECT c FROM Course c WHERE c.id = :id AND (c.partnerId = :partnerId OR c.partner.parentId = :partnerId)")
     Optional<Course> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
