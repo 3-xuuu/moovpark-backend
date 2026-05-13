@@ -43,7 +43,8 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
             """)
     List<ClassEntity> findByPartnerIdWithTeacher(@Param("partnerId") Integer partnerId);
 
-    Optional<ClassEntity> findByIdAndPartnerId(Integer id, Integer partnerId);
+    @Query("SELECT c FROM ClassEntity c WHERE c.id = :id AND (c.partnerId = :partnerId OR c.partner.parentId = :partnerId)")
+    Optional<ClassEntity> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
     boolean existsByClassNameAndPartnerId(String className, Integer partnerId);
 

@@ -39,7 +39,8 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     List<Student> findByParentIdAndStatus(Integer parentId, String status);
 
-    Optional<Student> findByIdAndPartnerId(Integer id, Integer partnerId);
+    @Query("SELECT s FROM Student s WHERE s.id = :id AND (s.partnerId = :partnerId OR s.partner.parentId = :partnerId)")
+    Optional<Student> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
     /** WHY: Student list needs parent + class info — single query prevents N+1. */
     @Query("""

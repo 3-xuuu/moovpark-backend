@@ -21,7 +21,8 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
 
     List<Course> findByProgramIdAndPartnerId(Integer programId, Integer partnerId);
 
-    Optional<Course> findByIdAndPartnerId(Integer id, Integer partnerId);
+    @Query("SELECT c FROM Course c WHERE c.id = :id AND (c.partnerId = :partnerId OR c.partner.parentId = :partnerId)")
+    Optional<Course> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
     /**
      * Batch count courses cho nhieu partner trong 1 query (GROUP BY).

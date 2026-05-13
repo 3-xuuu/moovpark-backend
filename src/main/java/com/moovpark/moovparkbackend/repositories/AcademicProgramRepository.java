@@ -15,7 +15,8 @@ import java.util.Optional;
 public interface AcademicProgramRepository extends JpaRepository<AcademicProgram, Integer> {
     List<AcademicProgram> findByPartnerId(Integer partnerId);
     List<AcademicProgram> findByPartnerIdIn(List<Integer> partnerIds);
-    Optional<AcademicProgram> findByIdAndPartnerId(Integer id, Integer partnerId);
+    @Query("SELECT p FROM AcademicProgram p WHERE p.id = :id AND (p.partnerId = :partnerId OR p.partner.parentId = :partnerId)")
+    Optional<AcademicProgram> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
     /** Partial UPDATE i18n — xem chi tiet lyly do trong FaqRepository.updateQuestionI18n. */
     @Modifying(clearAutomatically = true)
