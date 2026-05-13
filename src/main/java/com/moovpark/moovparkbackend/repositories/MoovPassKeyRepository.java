@@ -124,4 +124,20 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
             @Param("to") LocalDateTime to);
 
     long countByGeneratedAtBetween(LocalDateTime from, LocalDateTime to);
+
+    /**
+     * WHY: Mobile dashboard cần "totalTickets" = số key phát hành cho partner trong range.
+     * Center-aware: gộp cả keys của partner con (parent_id = partnerId).
+     */
+    @Query("""
+            SELECT COUNT(k) FROM MoovPassKey k
+            WHERE (k.partnerId = :partnerId
+                   OR k.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND k.generatedAt BETWEEN :from AND :to
+            """)
+    long countByPartnerAndDateRange(
+            @Param("partnerId") Integer partnerId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
 }

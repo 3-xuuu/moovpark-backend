@@ -39,4 +39,39 @@ public class MoovPassResponses {
             long totalCount,
             List<ScanLogDetailDto> logs
     ) {}
+
+    // ──────────────── [APP MoovPass] Scan Dashboard ────────────────
+
+    /**
+     * WHY: App MoovPass (Flutter, role = Staff / Gate Scanner) hiển thị 1 màn dashboard
+     * gồm: list ticket gần nhất, tổng quét, tổng phát hành, tỉ lệ sử dụng, biểu đồ
+     * theo ngày và danh sách staff. Tách record riêng để KHÔNG dùng chung với
+     * PartnerDashboardData (admin web KPI) — tránh phá Single Responsibility.
+     */
+    public record ScanDashboardResponse(
+            List<ScannedTicketDto> scannedTickets,
+            long totalScanned,
+            long totalTickets,
+            double usageRate,
+            List<DailyCountDto> dailyData,
+            List<StaffSummaryDto> staffList
+    ) {}
+
+    public record ScannedTicketDto(
+            String code,
+            String userName,
+            String staffName,
+            String usedAt  // ISO-8601 string — mobile sẽ parse riêng
+    ) {}
+
+    public record DailyCountDto(
+            String date,   // yyyy-MM-dd
+            long count
+    ) {}
+
+    public record StaffSummaryDto(
+            Integer id,
+            String fullName,
+            Integer partnerId
+    ) {}
 }

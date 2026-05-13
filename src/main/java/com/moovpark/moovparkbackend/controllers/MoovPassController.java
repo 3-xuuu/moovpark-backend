@@ -1,13 +1,17 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.services.MoovPassService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.Map;
 
 /**
@@ -27,6 +31,7 @@ import java.util.Map;
 public class MoovPassController {
 
     private final MoovPassKeyRepository moovPassKeyRepository;
+    private final MoovPassService moovPassService;
 
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
@@ -86,5 +91,27 @@ public class MoovPassController {
         }).toList();
 
         return ResponseEntity.ok(dto);
+    }
+
+    /**
+     * [APP - Staff/Gate Scanner] Dashboard tổng hợp cho mobile MoovPass:
+     * scanned tickets gần nhất, tổng quét, tổng vé phát hành, usage rate,
+     * biểu đồ daily và danh sách staff. Thay thế endpoint .NET cũ
+     * {@code GET /api/auth/dashboard}.
+     *
+     * <p>WHY tách khỏi /api/statistics/partner/dashboard-kpi: endpoint kia phục vụ
+     * Partner Admin (Web) — số liệu KPI quản trị (totalKeysGenerated, activeStudents...);
+     * endpoint này phục vụ Staff (App) — operational data (ticket vừa quét, staff đang trực).</p>
+     */
+    @Operation(summary = "[APP] Scan dashboard for MoovPass mobile (Staff/Gate Scanner)")
+    @GetMapping("/api/moovpass/scan-dashboard")
+    public ResponseEntity<MoovPassResponses.ScanDashboardResponse> getScanDashboard(
+            @RequestParam Integer partnerId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) Integer staffId) {
+
+        return ResponseEntity.ok(
+                moovPassService.getScanDashboard(partnerId, fromDate, toDate, staffId));
     }
 }

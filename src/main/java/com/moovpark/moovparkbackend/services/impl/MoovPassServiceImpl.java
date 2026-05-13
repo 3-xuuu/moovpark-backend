@@ -14,10 +14,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -112,6 +118,76 @@ public class MoovPassServiceImpl implements MoovPassService {
         ).collect(Collectors.toList());
 
         return new MoovPassResponses.TodayHistoryResponse(todayCount, totalCount, logDtos);
+    }
+
+    // ──────────────── [APP] Scan Dashboard ────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public MoovPassResponses.ScanDashboardResponse getScanDashboard(
+            Integer partnerId, LocalDate fromDate, LocalDate toDate, Integer staffId) {
+
+        // WHY: Default range = 30 ngày gần nhất (đồng nhất với /api/statistics/admin/dashboard).
+        if (toDate == null) toDate = LocalDate.now();
+        if (fromDate == null) fromDate = toDate.minusDays(30);
+
+        LocalDateTime from = fromDate.atStartOfDay();
+        LocalDateTime to = toDate.atTime(LocalTime.MAX);
+
+        // ─── 1. Scanned tickets list (limit 50 mới nhất) ───
+        List<MoovPassScanLog> rawLogs = (staffId != null)
+                ? scanLogRepository.findByPartnerAndStaffAndDateRange(partnerId, staffId, from, to)
+                : scanLogRepository.findByPartnerIdAndDateRange(partnerId, from, to);
+
+        List<MoovPassResponses.ScannedTicketDto> ticketDtos = rawLogs.stream()
+                .limit(50)
+                .map(log -> new MoovPassResponses.ScannedTicketDto(
+                        log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : "",
+                        log.getMoovPassKey() != null && log.getMoovPassKey().getStudent() != null
+                                ? log.getMoovPassKey().getStudent().getFullName() : "Common Pass",
+                        log.getStaff() != null ? log.getStaff().getFullName() : "Unknown",
+                        log.getCreatedAt() != null ? log.getCreatedAt().toString() : ""))
+                .collect(Collectors.toList());
+
+        // ─── 2. Aggregate counts ───
+        long totalScanned = (staffId != null)
+                ? scanLogRepository.countByPartnerAndStaffAndDateRange(partnerId, staffId, from, to)
+                : scanLogRepository.countByPartnerAndDateRange(partnerId, from, to);
+
+        long totalTickets = moovPassKeyRepository.countByPartnerAndDateRange(partnerId, from, to);
+
+        // WHY: usageRate = scans / tickets — guard divide-by-zero.
+        double usageRate = totalTickets > 0
+                ? (double) totalScanned / (double) totalTickets * 100.0
+                : 0.0;
+
+        // ─── 3. Daily series (fill 0 cho ngày trống để biểu đồ liên tục) ───
+        List<Object[]> grouped = (staffId != null)
+                ? scanLogRepository.countDistinctKeysGroupedByDayForStaff(
+                        List.of(partnerId), staffId, from, to)
+                : scanLogRepository.countDistinctKeysGroupedByDay(partnerId, from, to);
+
+        Map<LocalDate, Long> countByDay = new HashMap<>();
+        for (Object[] row : grouped) {
+            countByDay.put((LocalDate) row[0], ((Number) row[1]).longValue());
+        }
+
+        DateTimeFormatter ymd = DateTimeFormatter.ISO_LOCAL_DATE;
+        List<MoovPassResponses.DailyCountDto> dailyData = new ArrayList<>();
+        for (LocalDate d = fromDate; !d.isAfter(toDate); d = d.plusDays(1)) {
+            dailyData.add(new MoovPassResponses.DailyCountDto(
+                    d.format(ymd), countByDay.getOrDefault(d, 0L)));
+        }
+
+        // ─── 4. Staff list của partner (active) ───
+        List<MoovPassResponses.StaffSummaryDto> staffList = staffRepository
+                .findActiveWithUserByPartnerId(partnerId).stream()
+                .map(s -> new MoovPassResponses.StaffSummaryDto(
+                        s.getId(), s.getFullName(), s.getPartnerId()))
+                .collect(Collectors.toList());
+
+        return new MoovPassResponses.ScanDashboardResponse(
+                ticketDtos, totalScanned, totalTickets, usageRate, dailyData, staffList);
     }
 
     private boolean isAuthorized(Integer cardPartnerId, Integer staffPartnerId) {

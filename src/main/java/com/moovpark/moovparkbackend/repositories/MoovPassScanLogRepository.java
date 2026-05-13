@@ -89,6 +89,55 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
      *       qua function CAST hoac CONVERT. Neu loi compatibility, fallback sang
      *       native query bang @Query(nativeQuery=true).
      */
+    // ──────────────── [APP] Scan dashboard aggregates ────────────────
+
+    /**
+     * WHY: Filter scan-list theo partner + (optional) staff. Dùng cho mobile dashboard
+     * khi staff chọn "View my scans" — bộ dữ liệu nhỏ (limit ở service layer).
+     */
+    @EntityGraph(attributePaths = {"moovPassKey", "staff", "staff.user"})
+    @Query("""
+            SELECT s FROM MoovPassScanLog s
+            WHERE (s.partnerId = :partnerId
+                   OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND s.staffId = :staffId
+              AND s.createdAt BETWEEN :from AND :to
+            ORDER BY s.createdAt DESC
+            """)
+    List<MoovPassScanLog> findByPartnerAndStaffAndDateRange(
+            @Param("partnerId") Integer partnerId,
+            @Param("staffId") Integer staffId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    /** WHY: Cần con số tổng quét (totalScanned) → COUNT ở DB, không load entity. */
+    @Query("""
+            SELECT COUNT(s) FROM MoovPassScanLog s
+            WHERE (s.partnerId = :partnerId
+                   OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND s.createdAt BETWEEN :from AND :to
+            """)
+    long countByPartnerAndDateRange(
+            @Param("partnerId") Integer partnerId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    @Query("""
+            SELECT COUNT(s) FROM MoovPassScanLog s
+            WHERE (s.partnerId = :partnerId
+                   OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND s.staffId = :staffId
+              AND s.createdAt BETWEEN :from AND :to
+            """)
+    long countByPartnerAndStaffAndDateRange(
+            @Param("partnerId") Integer partnerId,
+            @Param("staffId") Integer staffId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
     @Query("SELECT CAST(s.createdAt AS LocalDate) AS day, " +
            "COUNT(DISTINCT s.moovPassKeyId) AS cnt " +
            "FROM MoovPassScanLog s " +
