@@ -62,7 +62,7 @@ public class SubscriptionController {
         return ResponseEntity.ok(
                 subscriptionService.createVnPayCheckout(
                         request.planName(), request.effectiveBillingPeriod(),
-                        getPartnerId(user), httpRequest));
+                        request.centerCount(), getPartnerId(user), httpRequest));
     }
 
     @Operation(summary = "Create Stripe Checkout Session for plan upgrade (International)")
@@ -72,7 +72,8 @@ public class SubscriptionController {
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(
                 subscriptionService.createStripeCheckout(
-                        request.planName(), request.effectiveBillingPeriod(), getPartnerId(user)));
+                        request.planName(), request.effectiveBillingPeriod(),
+                        request.centerCount(), getPartnerId(user)));
     }
 
     // ===================================================

@@ -24,6 +24,11 @@ public class SubscriptionResponses {
             long yearlyPriceVnd,
             long yearlyPriceSgdCents,
             int yearlySavingsPercent,
+            /** Phí cộng thêm cho mỗi trung tâm vượt minCenters (0 cho plan không multi-center). */
+            long extraCenterPriceVnd,
+            long extraCenterPriceSgdCents,
+            /** Số trung tâm tối thiểu đã bao gồm trong base price. */
+            int minCenters,
             List<String> features,
             boolean current,
             boolean canUpgrade

@@ -11,11 +11,11 @@ public interface SubscriptionService {
     /** Lấy overview: gói hiện tại + danh sách tất cả gói với pricing (cả monthly + yearly). */
     SubscriptionOverview getOverview(Integer partnerId);
 
-    /** Tạo VNPay checkout URL để upgrade gói (cho user Việt Nam). */
-    CheckoutResult createVnPayCheckout(String planName, BillingPeriod billingPeriod, Integer partnerId, HttpServletRequest httpRequest);
+    /** Tạo VNPay checkout URL để upgrade gói (cho user Việt Nam). centerCount nullable, chỉ áp dụng cho multi-center plan. */
+    CheckoutResult createVnPayCheckout(String planName, BillingPeriod billingPeriod, Integer centerCount, Integer partnerId, HttpServletRequest httpRequest);
 
     /** Tạo Stripe Checkout Session (cho user quốc tế). */
-    CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod, Integer partnerId);
+    CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod, Integer centerCount, Integer partnerId);
 
     /**
      * Xử lý callback VNPay — full validation flow.

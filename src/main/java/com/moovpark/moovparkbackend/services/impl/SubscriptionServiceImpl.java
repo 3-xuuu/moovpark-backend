@@ -65,35 +65,40 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     // ── Features per plan (hiển thị trên pricing page) ──
 
-    private static final List<String> PROFESSIONAL_FEATURES = List.of(
-            "1 Center Location",
-            "Class & schedule management",
-            "Teacher & student management (basic limits)",
+    // Features đồng bộ với try-platform pricing page (single source of truth cho marketing copy)
+    private static final List<String> TRIAL_FEATURES = List.of(
+            "1 unique operating center",
+            "Manage up to 100 students",
+            "Max 5 teachers & 4 staff",
+            "App for Teachers & Students",
+            "Basic curriculum management",
+            "Smart Attendance & Scheduling",
             "Student progress tracking",
             "Basic reports",
-            "Email support",
-            "Custom-branded center dashboard"
+            "Support via Email system"
+    );
+
+    private static final List<String> PROFESSIONAL_FEATURES = List.of(
+            "All features from Trial plan",
+            "Scale up to 500 students",
+            "Expand up to 35 teachers & staff",
+            "Custom subdomain",
+            "Website information management",
+            "Unlimited MoovPass & Membership",
+            "Unlimited job recruitment",
+            "Automatic App notifications",
+            "Connected bank accounts",
+            "Student certificates",
+            "In-depth reports",
+            "24/7 Chat Support"
     );
 
     private static final List<String> PROFESSIONAL_PLUS_FEATURES = List.of(
-            "Up to 3 Locations",
-            "Full class, teacher & student management",
-            "Publish courses on the public website",
-            "Accept student registrations from the website",
-            "Teacher applications",
-            "Invite teachers",
-            "Advanced analytics & reports"
-    );
-
-    private static final List<String> ENTERPRISE_FEATURES = List.of(
-            "Unlimited Locations (>3)",
-            "Unlimited students & teachers",
-            "Full Platform Access",
-            "Course publishing & online registrations",
-            "White-label branding options",
-            "Custom reports & advanced analytics",
-            "Custom integrations (CRM, ERP, Payment systems, etc.)",
-            "Dedicated account manager"
+            "All features from Professional plan",
+            "Multi-branch centralized management",
+            "Consolidated chain reports",
+            "On-site operational training",
+            "Extra centers: +S$50/month each"
     );
 
     // ===================================================
@@ -173,12 +178,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Override
     @Transactional
     public CheckoutResult createVnPayCheckout(String planName, BillingPeriod billingPeriod,
-                                               Integer partnerId, HttpServletRequest httpRequest) {
+                                               Integer centerCount, Integer partnerId, HttpServletRequest httpRequest) {
         Partner partner = findPartner(partnerId);
         PlanType targetPlan = validateUpgrade(partner, planName);
+        int effectiveCenters = resolveCenterCount(targetPlan, centerCount);
 
-        // Tính giá theo billing period: YEARLY = trả 10 tháng cho 12 tháng
-        long totalVnd = billingPeriod.calculateTotal(targetPlan.getPriceVnd());
+        // Tính giá: base + extra centers, sau đó áp billing period (YEARLY = trả 10/12 tháng)
+        long totalVnd = calculateTotal(targetPlan.getPriceVnd(), targetPlan.getExtraCenterPriceVnd(),
+                effectiveCenters, targetPlan.getMinCenters(), billingPeriod);
 
         // Tạo orderId unique cho idempotency
         String orderId = "SUB-" + partnerId + "-" + System.currentTimeMillis();
@@ -201,8 +208,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Tạo VNPay URL (reuse VnPayService hiện tại)
         String paymentUrl = vnPayService.createPaymentUrl(httpRequest, orderId, totalVnd);
 
-        log.info("VNPay checkout created: orderId={}, plan={}, period={}, amount={}",
-                orderId, targetPlan, billingPeriod, totalVnd);
+        log.info("VNPay checkout created: orderId={}, plan={}, period={}, centers={}, amount={}",
+                orderId, targetPlan, billingPeriod, effectiveCenters, totalVnd);
         return new CheckoutResult(paymentUrl, orderId, "vnpay");
     }
 
@@ -212,12 +219,15 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     @Override
     @Transactional
-    public CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod, Integer partnerId) {
+    public CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod,
+                                                Integer centerCount, Integer partnerId) {
         Partner partner = findPartner(partnerId);
         PlanType targetPlan = validateUpgrade(partner, planName);
+        int effectiveCenters = resolveCenterCount(targetPlan, centerCount);
 
-        // Tính giá theo billing period (đơn vị cents)
-        long totalSgdCents = billingPeriod.calculateTotal(targetPlan.getPriceSgdCents());
+        // Tính giá: base + extra centers, sau đó áp billing period (đơn vị cents)
+        long totalSgdCents = calculateTotal(targetPlan.getPriceSgdCents(), targetPlan.getExtraCenterPriceSgdCents(),
+                effectiveCenters, targetPlan.getMinCenters(), billingPeriod);
 
         String orderId = "SUB-" + partnerId + "-" + UUID.randomUUID().toString().substring(0, 8);
 
@@ -264,8 +274,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
             Session session = Session.create(params);
 
-            log.info("Stripe checkout created: orderId={}, sessionId={}, plan={}, period={}",
-                    orderId, session.getId(), targetPlan, billingPeriod);
+            log.info("Stripe checkout created: orderId={}, sessionId={}, plan={}, period={}, centers={}",
+                    orderId, session.getId(), targetPlan, billingPeriod, effectiveCenters);
             return new CheckoutResult(session.getUrl(), orderId, "stripe");
 
         } catch (Exception ex) {
@@ -571,18 +581,52 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 BillingPeriod.YEARLY.calculateTotal(p.getPriceVnd()),
                 BillingPeriod.YEARLY.calculateTotal(p.getPriceSgdCents()),
                 BillingPeriod.YEARLY.getSavingsPercent(),
+                p.getExtraCenterPriceVnd(),
+                p.getExtraCenterPriceSgdCents(),
+                p.getMinCenters(),
                 getFeaturesForPlan(p),
                 isCurrent,
                 canUpgrade
         );
     }
 
+    /**
+     * Resolve centerCount thực tế dùng để tính price.
+     *
+     * WHY tách hàm riêng?
+     * -> Logic dùng chung cho cả VNPay + Stripe checkout. Validation tập trung,
+     *    enforce business rule "centerCount >= minCenters" và clamp về minCenters
+     *    cho các plan không multi-center.
+     */
+    private int resolveCenterCount(PlanType plan, Integer requested) {
+        // Plan không có extra center pricing → luôn dùng minCenters (1)
+        if (plan.getExtraCenterPriceVnd() == 0 && plan.getExtraCenterPriceSgdCents() == 0) {
+            return plan.getMinCenters();
+        }
+        int effective = requested != null ? requested : plan.getMinCenters();
+        if (effective < plan.getMinCenters()) {
+            throw new BusinessException(
+                    "Số trung tâm tối thiểu cho gói " + plan.getDisplayName()
+                    + " là " + plan.getMinCenters());
+        }
+        return effective;
+    }
+
+    /**
+     * Tính tổng giá đã áp billing period + số center.
+     * Formula: (basePrice + extraCenterPrice * (centerCount - minCenters)) * periodMultiplier * months
+     */
+    private long calculateTotal(long basePrice, long extraPrice, int centerCount,
+                                 int minCenters, BillingPeriod period) {
+        long monthlyTotal = basePrice + extraPrice * Math.max(0, centerCount - minCenters);
+        return period.calculateTotal(monthlyTotal);
+    }
+
     private List<String> getFeaturesForPlan(PlanType plan) {
         return switch (plan) {
-            case TRIAL -> null;
+            case TRIAL -> TRIAL_FEATURES;
             case PROFESSIONAL -> PROFESSIONAL_FEATURES;
             case PROFESSIONAL_PLUS -> PROFESSIONAL_PLUS_FEATURES;
-            case ENTERPRISE -> ENTERPRISE_FEATURES;
         };
     }
 }
