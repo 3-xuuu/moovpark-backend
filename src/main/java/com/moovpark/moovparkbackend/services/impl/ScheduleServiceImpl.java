@@ -39,7 +39,6 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final AttachmentRepository attachmentRepository;
     private final StudentClassRepository studentClassRepository;
     private final PartnerRepository partnerRepository;
-    private final TeacherZoneAssignmentRepository teacherZoneAssignmentRepository;
 
     @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
@@ -243,31 +242,36 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
     /**
-     * Resolve "teacher đang dạy ở những zone nào trong complex này".
+     * Resolve danh sách zone IDs trong scope tenant của teacher (để truyền vào
+     * query schedule/class).
      *
      * <p><b>WHY tách helper:</b> Sau refactor V20260514, {@code partnerId} mà
      * client (mobile app teacher / AttendanceController) truyền vào thực chất
-     * là {@code rootTenantId} (id Complex/Center). Schedule lại lưu ở
+     * là {@code rootTenantId} (id Complex/Center). Schedule/Class lưu ở
      * {@code cs.partnerId = zone leaf}. Phải expand root → list zone trước khi
-     * query. Helper này được dùng chung bởi {@link #getSchedulesByTeacherAndWeek}
-     * và {@link #getClassesForTeacher} (DRY).</p>
+     * query. Helper dùng chung bởi {@link #getSchedulesByTeacherAndWeek} và
+     * {@link #getClassesForTeacher} (DRY).</p>
      *
-     * <p><b>Logic:</b>
-     * <ol>
-     *   <li>Lấy list zone con của complex (qua {@code partner.parent_id}).</li>
-     *   <li>Lấy list zone teacher được assign ACTIVE (qua junction
-     *       {@code teacher_zone_assignments}).</li>
-     *   <li>Trả về intersection — đảm bảo teacher chỉ thấy lịch ở zone mình
-     *       được admin gán, không leak schedule của zone khác trong complex.</li>
-     * </ol>
+     * <p><b>Logic hiện tại:</b> trả về {@code [rootTenantId] ∪ (zones con của
+     * complex)}. KHÔNG filter qua {@code teacher_zone_assignments} junction:
+     * <ul>
+     *   <li>Quyền "teacher có được dạy zone này hay không" đã được enforce ở
+     *       tầng admin khi gán {@code class.teacherId}. Schedule fetch chỉ
+     *       cần match {@code cs.teacherId = teacherId} (đã có ở query SQL).</li>
+     *   <li>Junction hiện tại được admin tạo thủ công qua trang
+     *       {@code /admin/teacher-assignments}; nếu admin chỉ gán class mà
+     *       chưa toggle assignment, junction sẽ rỗng → filter làm teacher
+     *       không thấy lịch dù class đã gán.</li>
+     *   <li>{@code partnerId IN :zones} chỉ là tenant-boundary guard (chống
+     *       leak cross-complex), không phải permission gate.</li>
+     * </ul>
      *
      * <p><b>Fallback:</b> Nếu {@code rootTenantId} không có zone con (data
-     * legacy: teacher trỏ thẳng vào leaf partner), dùng chính
-     * {@code rootTenantId} làm zone duy nhất — giữ backward-compat với data
-     * cũ trước migration V20260514.</p>
+     * legacy: teacher trỏ thẳng vào leaf partner trước migration V20260514),
+     * trả {@code [rootTenantId]} — giữ backward-compat.</p>
      */
     private List<Integer> resolveTeacherEffectiveZoneIds(Integer teacherId, Integer rootTenantId) {
-        if (teacherId == null || rootTenantId == null) return List.of();
+        if (rootTenantId == null) return List.of();
 
         List<Integer> childZoneIds = partnerRepository.findIdsByParentId(rootTenantId);
 
@@ -276,16 +280,13 @@ public class ScheduleServiceImpl implements ScheduleService {
             return List.of(rootTenantId);
         }
 
-        // Filter theo assignments ACTIVE — chỉ trả zone mà admin đã gán teacher.
-        Set<Integer> activeAssignedZoneIds = teacherZoneAssignmentRepository
-                .findByTeacherId(teacherId).stream()
-                .filter(a -> a.getStatus() == com.moovpark.moovparkbackend.models.enums.AssignmentStatus.ACTIVE)
-                .map(a -> a.getZoneId())
-                .collect(Collectors.toSet());
-
-        return childZoneIds.stream()
-                .filter(activeAssignedZoneIds::contains)
-                .toList();
+        // WHY include rootTenantId trong IN list: phòng schedule legacy lưu
+        // partnerId = complexId (chưa migrate xuống zone). Loại trừ chỉ là tốt
+        // nhất + đảm bảo zero-empty regression.
+        List<Integer> result = new ArrayList<>(childZoneIds.size() + 1);
+        result.addAll(childZoneIds);
+        result.add(rootTenantId);
+        return result;
     }
 
     /**
