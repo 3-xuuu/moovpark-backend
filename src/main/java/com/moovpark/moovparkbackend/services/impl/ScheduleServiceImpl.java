@@ -39,6 +39,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final AttachmentRepository attachmentRepository;
     private final StudentClassRepository studentClassRepository;
     private final PartnerRepository partnerRepository;
+    private final TeacherZoneAssignmentRepository teacherZoneAssignmentRepository;
 
     @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
@@ -229,13 +230,62 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<KidsmoovResponses.ScheduleDto> getSchedulesByTeacherAndWeek(Integer teacherId, Integer partnerId, LocalDate weekStart, LocalDate weekEnd) {
+    public List<KidsmoovResponses.ScheduleDto> getSchedulesByTeacherAndWeek(Integer teacherId, Integer rootTenantId, LocalDate weekStart, LocalDate weekEnd) {
         LocalDate[] dates = ResolveDateRange.resolveDateRange(weekStart, weekEnd);
 
-        List<ClassSchedule> schedules = scheduleRepository.findByTeacherAndPartnerAndDateRange(
-                teacherId, partnerId, dates[0], dates[1]);
+        List<Integer> zoneIds = resolveTeacherEffectiveZoneIds(teacherId, rootTenantId);
+        if (zoneIds.isEmpty()) return List.of();
+
+        List<ClassSchedule> schedules = scheduleRepository.findByTeacherIdAndPartnerIdInAndDateRange(
+                teacherId, zoneIds, dates[0], dates[1]);
 
         return mapBatch(schedules, null);
+    }
+
+    /**
+     * Resolve "teacher đang dạy ở những zone nào trong complex này".
+     *
+     * <p><b>WHY tách helper:</b> Sau refactor V20260514, {@code partnerId} mà
+     * client (mobile app teacher / AttendanceController) truyền vào thực chất
+     * là {@code rootTenantId} (id Complex/Center). Schedule lại lưu ở
+     * {@code cs.partnerId = zone leaf}. Phải expand root → list zone trước khi
+     * query. Helper này được dùng chung bởi {@link #getSchedulesByTeacherAndWeek}
+     * và {@link #getClassesForTeacher} (DRY).</p>
+     *
+     * <p><b>Logic:</b>
+     * <ol>
+     *   <li>Lấy list zone con của complex (qua {@code partner.parent_id}).</li>
+     *   <li>Lấy list zone teacher được assign ACTIVE (qua junction
+     *       {@code teacher_zone_assignments}).</li>
+     *   <li>Trả về intersection — đảm bảo teacher chỉ thấy lịch ở zone mình
+     *       được admin gán, không leak schedule của zone khác trong complex.</li>
+     * </ol>
+     *
+     * <p><b>Fallback:</b> Nếu {@code rootTenantId} không có zone con (data
+     * legacy: teacher trỏ thẳng vào leaf partner), dùng chính
+     * {@code rootTenantId} làm zone duy nhất — giữ backward-compat với data
+     * cũ trước migration V20260514.</p>
+     */
+    private List<Integer> resolveTeacherEffectiveZoneIds(Integer teacherId, Integer rootTenantId) {
+        if (teacherId == null || rootTenantId == null) return List.of();
+
+        List<Integer> childZoneIds = partnerRepository.findIdsByParentId(rootTenantId);
+
+        // Legacy fallback: rootTenantId trỏ thẳng vào leaf zone (data cũ trước refactor).
+        if (childZoneIds.isEmpty()) {
+            return List.of(rootTenantId);
+        }
+
+        // Filter theo assignments ACTIVE — chỉ trả zone mà admin đã gán teacher.
+        Set<Integer> activeAssignedZoneIds = teacherZoneAssignmentRepository
+                .findByTeacherId(teacherId).stream()
+                .filter(a -> a.getStatus() == com.moovpark.moovparkbackend.models.enums.AssignmentStatus.ACTIVE)
+                .map(a -> a.getZoneId())
+                .collect(Collectors.toSet());
+
+        return childZoneIds.stream()
+                .filter(activeAssignedZoneIds::contains)
+                .toList();
     }
 
     /**
@@ -451,11 +501,14 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<KidsmoovResponses.ClassDetailDto> getClassesForTeacher(Integer teacherId, Integer partnerId, LocalDate weekStart, LocalDate weekEnd) {
+    public List<KidsmoovResponses.ClassDetailDto> getClassesForTeacher(Integer teacherId, Integer rootTenantId, LocalDate weekStart, LocalDate weekEnd) {
         LocalDate[] dates = ResolveDateRange.resolveDateRange(weekStart, weekEnd);
 
-        List<Integer> classIds = scheduleRepository.findByTeacherAndPartnerAndDateRange(
-                        teacherId, partnerId, dates[0], dates[1])
+        List<Integer> zoneIds = resolveTeacherEffectiveZoneIds(teacherId, rootTenantId);
+        if (zoneIds.isEmpty()) return List.of();
+
+        List<Integer> classIds = scheduleRepository.findByTeacherIdAndPartnerIdInAndDateRange(
+                        teacherId, zoneIds, dates[0], dates[1])
                 .stream().map(ClassSchedule::getClassId).distinct().toList();
 
         if (classIds.isEmpty()) return List.of();

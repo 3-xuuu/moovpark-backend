@@ -132,6 +132,35 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                         @Param("startOfWeek") LocalDate startOfWeek, @Param("endOfWeek") LocalDate endOfWeek);
 
         /**
+         * [APP-Teacher] Lấy schedule của 1 teacher trong nhiều zone cùng lúc.
+         *
+         * <p>WHY tách method mới khác với {@link #findByTeacherAndPartnerAndDateRange}:
+         * Sau refactor V20260514, teacher.rootTenantId = Complex (root), schedule
+         * vẫn lưu ở cs.partnerId = zone leaf. Service caller phải resolve
+         * rootTenantId → list zone ids (qua teacher_zone_assignments ACTIVE) rồi
+         * mới truyền vào đây. Không gộp 2 method để giữ rõ ý nghĩa từng query
+         * (Single Responsibility).</p>
+         *
+         * <p>WHY {@code DISTINCT}: phòng trùng khi LEFT JOIN FETCH với collection
+         * scheduleLessons (1 schedule × N lessons → cartesian product).</p>
+         */
+        @Query("""
+                        SELECT DISTINCT cs FROM ClassSchedule cs
+                        JOIN FETCH cs.classEntity
+                        JOIN FETCH cs.teacher
+                        LEFT JOIN FETCH cs.partner
+                        LEFT JOIN FETCH cs.scheduleLessons
+                        WHERE cs.teacherId = :teacherId
+                          AND cs.partnerId IN :partnerIds
+                          AND cs.date BETWEEN :fromDate AND :toDate
+                        """)
+        List<ClassSchedule> findByTeacherIdAndPartnerIdInAndDateRange(
+                        @Param("teacherId") Integer teacherId,
+                        @Param("partnerIds") List<Integer> partnerIds,
+                        @Param("fromDate") LocalDate fromDate,
+                        @Param("toDate") LocalDate toDate);
+
+        /**
          * [APP] Lấy schedule của tất cả các class mà Parent (qua bảng trung gian
          * parent_classes) đang theo học, trong khoảng date range.
          *
