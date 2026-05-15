@@ -97,8 +97,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             "All features from Professional plan",
             "Multi-branch centralized management",
             "Consolidated chain reports",
-            "On-site operational training",
-            "Extra centers: +S$50/month each"
+            "Remote training"
     );
 
     // ===================================================
