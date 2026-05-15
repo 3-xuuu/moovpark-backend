@@ -29,12 +29,14 @@ public class AcademicController {
 
     @Operation(summary = "Get all programs for a partner")
     @GetMapping("/programs")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<List<ProgramSummary>> getPrograms(@RequestParam Integer partnerId) {
         return ResponseEntity.ok(academicService.getPrograms(partnerId));
     }
 
     @Operation(summary = "Get program details with courses")
     @GetMapping("/programs/{id}")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<ProgramDetail> getProgram(
             @PathVariable Integer id, @RequestParam Integer partnerId) {
         return ResponseEntity.ok(academicService.getProgram(id, partnerId));
@@ -71,6 +73,7 @@ public class AcademicController {
 
     @Operation(summary = "Get courses for a program")
     @GetMapping("/programs/{programId}/courses")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<List<CourseSummary>> getCourses(
             @PathVariable Integer programId, @RequestParam Integer partnerId) {
         return ResponseEntity.ok(academicService.getCourses(programId, partnerId));
@@ -78,6 +81,7 @@ public class AcademicController {
 
     @Operation(summary = "Get course details with lessons")
     @GetMapping("/courses/{id}")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<CourseDetail> getCourse(
             @PathVariable Integer id, @RequestParam Integer partnerId) {
         return ResponseEntity.ok(academicService.getCourse(id, partnerId));
@@ -114,12 +118,14 @@ public class AcademicController {
 
     @Operation(summary = "Get lessons for a course")
     @GetMapping("/courses/{courseId}/lessons")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<List<LessonSummary>> getLessons(@PathVariable Integer courseId) {
         return ResponseEntity.ok(academicService.getLessons(courseId));
     }
 
     @Operation(summary = "Get lesson details with attachments")
     @GetMapping("/lessons/{id}")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<LessonDetail> getLesson(@PathVariable Integer id) {
         return ResponseEntity.ok(academicService.getLesson(id));
     }
@@ -150,6 +156,7 @@ public class AcademicController {
 
     @Operation(summary = "Get all attachments for a lesson")
     @GetMapping("/lessons/{lessonId}/attachments")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<List<AttachmentResponse>> getLessonAttachments(@PathVariable Integer lessonId) {
         return ResponseEntity.ok(academicService.getLessonAttachments(lessonId));
     }

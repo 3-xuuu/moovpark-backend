@@ -145,14 +145,17 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
          * scheduleLessons (1 schedule × N lessons → cartesian product).</p>
          */
         @Query("""
-                        SELECT DISTINCT cs FROM ClassSchedule cs
-                        JOIN FETCH cs.classEntity
-                        JOIN FETCH cs.teacher
-                        LEFT JOIN FETCH cs.partner
-                        LEFT JOIN FETCH cs.scheduleLessons
-                        WHERE cs.teacherId = :teacherId
-                          AND cs.partnerId IN :partnerIds
-                          AND cs.date BETWEEN :fromDate AND :toDate
+                        SELECT DISTINCT s FROM ClassSchedule s
+                        LEFT JOIN FETCH s.classEntity
+                        LEFT JOIN FETCH s.teacher
+                        LEFT JOIN FETCH s.partner
+                        LEFT JOIN FETCH s.course
+                        LEFT JOIN FETCH s.scheduleLessons sl
+                        LEFT JOIN FETCH sl.lesson
+                        WHERE s.teacherId = :teacherId
+                          AND s.partnerId IN :partnerIds
+                          AND s.date BETWEEN :fromDate AND :toDate
+                        ORDER BY s.date ASC, s.startTime ASC
                         """)
         List<ClassSchedule> findByTeacherIdAndPartnerIdInAndDateRange(
                         @Param("teacherId") Integer teacherId,

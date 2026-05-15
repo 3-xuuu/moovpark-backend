@@ -63,6 +63,7 @@ public class NotificationController {
 
     @Operation(summary = "[WEB] Page notifications + search")
     @GetMapping("/api/notifications")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<Page<NotificationSummary>> page(
             @RequestParam Integer partnerId,
             @RequestParam(defaultValue = "") String type,

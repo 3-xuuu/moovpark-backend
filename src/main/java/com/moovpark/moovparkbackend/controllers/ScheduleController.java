@@ -260,6 +260,7 @@ public class ScheduleController {
      */
     @Operation(summary = "[APP] Get schedules for teacher (current-week default; optional date range)")
     @GetMapping("/api/app/schedules")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<?> getAppSchedulesForTeacher(
             @RequestParam Integer teacherId,
             @RequestParam Integer partnerId,
@@ -285,6 +286,7 @@ public class ScheduleController {
      */
     @Operation(summary = "[APP] Get classes for teacher (current-week default; optional date range)")
     @GetMapping("/api/app/schedules/classes")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<?> getAppClassesForTeacher(
             @RequestParam Integer teacherId,
             @RequestParam Integer partnerId,
@@ -308,6 +310,7 @@ public class ScheduleController {
      */
     @Operation(summary = "[APP] Get students in specified classes")
     @GetMapping("/api/app/schedules/students")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<?> getAppStudentsInClasses(@RequestParam List<Integer> classIds,
                                                      @RequestParam Integer partnerId) {
         var students = scheduleService.getStudentsByClassIds(classIds, partnerId);

@@ -233,12 +233,21 @@ public class ScheduleServiceImpl implements ScheduleService {
         LocalDate[] dates = ResolveDateRange.resolveDateRange(weekStart, weekEnd);
 
         List<Integer> zoneIds = resolveTeacherEffectiveZoneIds(teacherId, rootTenantId);
+        log.info("[APP-Teacher Schedule] teacherId={} rootTenantId={} → resolved zoneIds={} dateRange=[{}..{}]",
+                teacherId, rootTenantId, zoneIds, dates[0], dates[1]);
         if (zoneIds.isEmpty()) return List.of();
 
-        List<ClassSchedule> schedules = scheduleRepository.findByTeacherIdAndPartnerIdInAndDateRange(
-                teacherId, zoneIds, dates[0], dates[1]);
+        try {
+            List<ClassSchedule> schedules = scheduleRepository.findByTeacherIdAndPartnerIdInAndDateRange(
+                    teacherId, zoneIds, dates[0], dates[1]);
+            log.info("[APP-Teacher Schedule] query returned {} schedules", schedules.size());
 
-        return mapBatch(schedules, null);
+            return mapBatch(schedules, null);
+        } catch (Exception ex) {
+            log.error("[APP-Teacher Schedule] FAILED for teacherId={} rootTenantId={} zoneIds={}: {}",
+                    teacherId, rootTenantId, zoneIds, ex.getMessage(), ex);
+            throw ex;
+        }
     }
 
     /**
