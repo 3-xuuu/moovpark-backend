@@ -235,8 +235,15 @@ public class Partner extends BaseEntity {
     @JoinColumn(name = "user_id", referencedColumnName = "id", insertable = false, updatable = false)
     private User user;
 
+    /**
+     * Teachers pool — chi co nghia khi this la ROOT (Complex/Center).
+     * WHY mappedBy = "rootTenant"?
+     *   -> Sau refactor V20260514: teacher.rootTenantId thay teacher.partnerId.
+     *      Zone (PartnerType=PARTNER co parent) khong own teacher; access teacher
+     *      qua teacher_zone_assignments (junction).
+     */
     @JsonIgnore
-    @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "rootTenant", fetch = FetchType.LAZY)
     @Builder.Default
     private List<Teacher> teachers = new ArrayList<>();
 

@@ -19,7 +19,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/academic")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('CENTER', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
 @Tag(name = "Academic", description = "Academic Program, Course, and Lesson Management")
 public class AcademicController {
 

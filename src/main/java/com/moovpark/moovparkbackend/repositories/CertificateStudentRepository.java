@@ -19,7 +19,7 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
             SELECT cs FROM CertificateStudent cs
             JOIN FETCH cs.student s
             LEFT JOIN FETCH s.parent
-            WHERE s.partnerId = :partnerId
+            WHERE s.rootTenantId = :partnerId
             ORDER BY cs.createdAt DESC
             """)
     List<CertificateStudent> findWithStudentDetailsByPartnerId(@Param("partnerId") Integer partnerId);
@@ -28,7 +28,7 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
             SELECT cs FROM CertificateStudent cs
             JOIN FETCH cs.student s
             LEFT JOIN FETCH s.parent
-            WHERE s.partnerId = :partnerId
+            WHERE s.rootTenantId = :partnerId
             AND (LOWER(s.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
                  OR :keyword IS NULL)
             ORDER BY cs.createdAt DESC
@@ -54,7 +54,7 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
     @Query("""
             SELECT cs.id FROM CertificateStudent cs
             JOIN cs.student s
-            WHERE s.partnerId = :partnerId
+            WHERE s.rootTenantId = :partnerId
               AND (:search = '' OR
                    LOWER(s.fullName)  LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(cs.title)    LIKE LOWER(CONCAT('%', :search, '%')))

@@ -77,7 +77,7 @@ public class AppTeacherController {
                         tm.put("id", t.getId() != null ? t.getId() : 0);
                         tm.put("userId", t.getUserId() != null ? t.getUserId() : 0);
                         tm.put("fullName", t.getFullName() != null ? t.getFullName() : "");
-                        tm.put("partnerId", t.getPartnerId() != null ? t.getPartnerId() : 0);
+                        tm.put("partnerId", t.getRootTenantId() != null ? t.getRootTenantId() : 0);
                         tm.put("degree", t.getDegree() != null ? t.getDegree() : "");
                         tm.put("isActive", t.isActive());
                         tm.put("gender", t.getGender() != null ? t.getGender() : "");
@@ -252,8 +252,11 @@ public class AppTeacherController {
         dto.put("id", teacher.getId());
         dto.put("userId", teacher.getUserId());
         dto.put("fullName", teacher.getFullName() != null ? teacher.getFullName() : "");
-        // dto.put("partnerId", teacher.getPartnerId() != null ? teacher.getPartnerId() : 0);
-        dto.put("partnerId", teacher.getPartnerId());
+        // WHY giu key "partnerId" cho mobile app (BREAKING-CHANGE-MOBILE neu doi)?
+        //   -> Mobile contract da deploy. Sau V20260514, value chinh la rootTenantId
+        //      (id Complex/Center cha) — mobile chi can biet "tenant" cua teacher,
+        //      khong phan biet root vs leaf. Doi tu khoa o BE-side mobile release sau.
+        dto.put("partnerId", teacher.getRootTenantId());
         dto.put("degree",   teacher.getDegree() != null ? teacher.getDegree() : "");
         dto.put("isActive", teacher.isActive());
         dto.put("gender",   teacher.getGender() != null ? teacher.getGender() : "");

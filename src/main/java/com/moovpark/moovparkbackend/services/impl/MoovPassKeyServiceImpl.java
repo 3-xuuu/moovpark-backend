@@ -57,7 +57,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         var partner = findPartner(partnerId);
         Integer centerId = partner.resolveCenterId();
 
-        var students = studentRepository.findByPartnerId(partnerId);
+        // partnerId = rootTenantId sau V20260514. Pool student cua root.
+        var students = studentRepository.findByRootTenantId(partnerId);
         var parents = parentRepository.findByPartnerId(partnerId);
         var classes = classRepository.findByPartnerId(partnerId);
 

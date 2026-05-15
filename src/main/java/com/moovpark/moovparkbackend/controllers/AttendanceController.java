@@ -203,7 +203,9 @@ public class AttendanceController {
             var today = java.time.LocalDate.now();
             var start = today.minusDays(today.getDayOfWeek().getValue() % 7);
             var end = start.plusDays(6);
-            schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, teacher.getPartnerId(), start, end);
+            // WHY rootTenantId: sau V20260514, teacher thuoc root (Complex/Center).
+            // Schedule scope theo root tenant nay de cover lich o tat ca zone con.
+            schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, teacher.getRootTenantId(), start, end);
         }
 
         return Map.of(

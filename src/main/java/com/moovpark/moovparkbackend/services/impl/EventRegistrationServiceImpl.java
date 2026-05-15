@@ -171,11 +171,26 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         String ticketCode = generateUniqueTicketCode(reg.getEventId());
         String qrData = qrCodeService.generateQrCode(ticketCode);
 
-        // ===== Atomic: update status + sinh ma + tang counter =====
+        // ===== Atomic: update status + sinh ma + tang counter + snapshot revenue =====
         reg.setStatus("CONFIRMED");
         reg.setRejectionReason(null);
         reg.setTicketCode(ticketCode);
         reg.setQrCodeData(qrData);
+
+        // WHY snapshot amount + confirmed_at o day:
+        //   1. Revenue accounting yeu cau historical price (admin doi gia event sau
+        //      khong duoc anh huong revenue da confirmed).
+        //   2. confirmed_at = revenue recognition timestamp, dung de filter window
+        //      o /statistics/center/revenue (consistent voi Invoice flow).
+        //   3. Event chua dat price (event.price == null) → amount = null, BE
+        //      Statistics treat as 0 → khong inflate doanh thu.
+        java.math.BigDecimal unitPrice = event.getPrice();
+        if (unitPrice != null && unitPrice.compareTo(java.math.BigDecimal.ZERO) > 0) {
+            int people = reg.getNumberOfPeople() != null ? reg.getNumberOfPeople() : 1;
+            reg.setAmount(unitPrice.multiply(java.math.BigDecimal.valueOf(people)));
+        }
+        reg.setConfirmedAt(java.time.LocalDateTime.now());
+
         EventRegistration saved = registrationRepository.save(reg);
 
         event.setCurrentBookings(

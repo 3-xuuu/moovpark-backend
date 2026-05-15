@@ -55,9 +55,22 @@ public class RegistrationServiceImpl implements RegistrationService {
         var requests = new java.util.LinkedHashSet<>(rawRequests)
                 .stream().map(this::toSummary).toList();
 
-        var students = studentRepository.findByPartnerId(partnerId)
+        // WHY resolve scope?
+        //   -> Caller co the la PARTNER (zone) hoac CENTER/COMPLEX (root).
+        //      Student pool LUON o root: zone admin van phai pick HS tu pool
+        //      root vi 1 HS co the dang ky nhieu zone. Resolve partnerId ->
+        //      rootTenantId truoc khi list student dropdown.
+        var partner = partnerRepository.findById(partnerId).orElse(null);
+        Integer rootTenantId = (partner != null && partner.getParentId() != null)
+                ? partner.getParentId()
+                : partnerId;
+
+        var students = studentRepository.findByRootTenantId(rootTenantId)
                 .stream().map(s -> new RegistrationResponse.StudentDropdown(s.getId(), s.getFullName())).toList();
 
+        // Class scope giu nguyen theo partnerId (= zoneId neu PARTNER caller,
+        // = root if root caller). ClassRepository.findByPartnerId co built-in
+        // logic (partner.parentId chain) nen ca 2 truong hop chay dung.
         var classes = classRepository.findByPartnerId(partnerId)
                 .stream().map(c -> new RegistrationResponse.ClassDropdown(c.getId(), c.getClassName())).toList();
 

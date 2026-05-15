@@ -25,8 +25,25 @@ public class Teacher extends BaseEntity {
     @Column(name = "user_id")
     private Integer userId;
 
-    @Column(name = "partner_id")
-    private Integer partnerId;
+    /**
+     * Root tenant cua teacher = id cua Complex/Center cha.
+     *
+     * WHY denormalize thay vi join partner.parent_id moi lan?
+     * -> Query "list teacher pool cua complex" la hot path (admin xem
+     *    /admin/teachers, zone xem /admin/teacher-assignments). Denormalize
+     *    cho O(1) scan + index, khong can join partner table.
+     *
+     * INVARIANT: 1 teacher = 1 rootTenantId (user da xac nhan: "1 teacher
+     * chi day duoc o 1 complex"). Doi root tuong duong tao teacher moi.
+     *
+     * Zone(s) teacher dang day -> xem qua teacher_zone_assignments (junction).
+     */
+    /**
+     * NULL = pending public application (chua duoc admin nao duyet).
+     * Service list pool phai filter "rootTenantId IS NOT NULL".
+     */
+    @Column(name = "root_tenant_id")
+    private Integer rootTenantId;
 
     @Nationalized
     private String degree;
@@ -83,13 +100,25 @@ public class Teacher extends BaseEntity {
 
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "partner_id", insertable = false, updatable = false)
-    private Partner partner;
+    @JoinColumn(name = "root_tenant_id", insertable = false, updatable = false)
+    private Partner rootTenant;
 
     @JsonIgnore
     @OneToMany(mappedBy = "teacher", fetch = FetchType.LAZY)
     @Builder.Default
     private List<Certificate> certificates = new ArrayList<>();
+
+    /**
+     * Zones ma teacher dang duoc phan cong day.
+     *
+     * WHY ManyToMany qua junction entity (khong dung @ManyToMany thuan)?
+     * -> Can metadata: status (ACTIVE/INACTIVE), assignedAt, assignedBy.
+     * -> @ManyToMany thuan chi cho phep junction "thin" (2 FK), khong them field.
+     */
+    @JsonIgnore
+    @OneToMany(mappedBy = "teacher", fetch = FetchType.LAZY, cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
+    private List<TeacherZoneAssignment> zoneAssignments = new ArrayList<>();
 
     @JsonIgnore
     @OneToMany(mappedBy = "teacher", fetch = FetchType.LAZY)

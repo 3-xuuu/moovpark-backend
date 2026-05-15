@@ -101,4 +101,29 @@ public interface EventRegistrationRepository extends JpaRepository<EventRegistra
             @Param("from") java.time.LocalDateTime from,
             @Param("to") java.time.LocalDateTime to,
             Pageable pageable);
+
+    /**
+     * Revenue aggregation — CONFIRMED registrations co amount > 0 trong window.
+     *
+     * WHY filter amount IS NOT NULL:
+     *   → Event mien phi (price NULL hoac 0) van co registration CONFIRMED nhung
+     *     KHONG dong gop revenue. Filter NULL tai DB cheaper hon load roi filter
+     *     o memory (assume mass free events o thi truong VN).
+     *
+     * WHY confirmed_at thay vi created_at:
+     *   → Revenue recognition timeline. Reg PENDING tu thang truoc confirm thang
+     *     nay → revenue thuoc thang confirm.
+     */
+    @Query("""
+            SELECT r FROM EventRegistration r
+            WHERE r.partnerId IN :partnerIds
+              AND r.status = 'CONFIRMED'
+              AND r.amount IS NOT NULL
+              AND r.confirmedAt IS NOT NULL
+              AND r.confirmedAt BETWEEN :from AND :to
+            """)
+    List<EventRegistration> findConfirmedRevenueInRange(
+            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("from") java.time.LocalDateTime from,
+            @Param("to") java.time.LocalDateTime to);
 }

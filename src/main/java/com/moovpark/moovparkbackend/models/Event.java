@@ -7,6 +7,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.Nationalized;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -69,6 +70,19 @@ public class Event extends BaseEntity {
     @Column(name = "is_active")
     @Builder.Default
     private boolean isActive = true;
+
+    /**
+     * Gia ve event (per person). NULL = chua cau hinh gia (admin upsert sau);
+     * 0 = mien phi co chu y. Distinguish bang null check thay vi default 0
+     * de tranh nham "free" voi "chua dat gia".
+     *
+     * WHY per-person:
+     *   → Simple, khop voi most edutainment use case (workshop, mini-event).
+     *     Phuc tap hon (tier adult/child) co the them sau qua bang
+     *     event_price_tiers neu can.
+     */
+    @Column(precision = 18, scale = 2)
+    private BigDecimal price;
 
     /**
      * So nguoi toi da co the dang ky event nay.

@@ -28,10 +28,12 @@ public class ParentResponses {
             String status
     ) {
         public static StudentOfParentDto from(Student s) {
+            // WHY: mobile contract giu key "partnerId"; value = rootTenantId
+            // (Complex/Center) sau V20260514. Mobile chi can biet "tenant cua HS".
             return new StudentOfParentDto(
                     s.getId(),
                     s.getParentId(),
-                    s.getPartnerId(),
+                    s.getRootTenantId(),
                     s.getFullName(),
                     s.getGender() != null ? s.getGender().name() : null,
                     s.getDateOfBirth(),

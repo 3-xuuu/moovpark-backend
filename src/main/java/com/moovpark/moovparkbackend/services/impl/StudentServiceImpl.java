@@ -42,8 +42,35 @@ public class StudentServiceImpl implements StudentService {
     private final ClassRepository classRepository;
     private final StudentClassRepository studentClassRepository;
     private final UserRepository userRepository;
+    private final PartnerRepository partnerRepository;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
+
+    /**
+     * Resolve scope cua partner caller:
+     * - Zone (PartnerType=PARTNER + co parent) → tra ve parent.id (= rootTenantId)
+     *   va flag isZone = true.
+     * - Root (Complex/Center) → tra ve chinh id, flag isZone = false.
+     *
+     * WHY tap trung 1 cho?
+     *   -> Cac method pageStudents/listStudents/createStudent deu can biet:
+     *      a) Caller la zone hay root? (chon query scope)
+     *      b) Neu zone -> zoneId nguyen ban (cho findEnrolledInZone)
+     *      c) rootTenantId thuc su (cho create + count pool)
+     *   -> Goi 1 helper tranh duplicate logic + sync bug.
+     */
+    private record ScopeInfo(Integer rootTenantId, Integer zoneId, boolean isZone) {}
+
+    private ScopeInfo resolveScope(Integer partnerIdFromJwt) {
+        var partner = partnerRepository.findById(partnerIdFromJwt)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerIdFromJwt));
+        if (partner.getParentId() != null) {
+            // PARTNER role caller = zone leaf. RootTenant = parent (Complex/Center).
+            return new ScopeInfo(partner.getParentId(), partner.getId(), true);
+        }
+        // CENTER/COMPLEX caller = root tenant. zoneId KHONG co nghia o cap nay.
+        return new ScopeInfo(partner.getId(), null, false);
+    }
 
     // ──────────────────── List ────────────────────
 
@@ -64,9 +91,14 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional(readOnly = true)
     public List<StudentResponse.StudentSummary> listStudents(Integer partnerId) {
-        var students = studentRepository.findWithDetailsByPartnerId(partnerId);
-        // WHY: SQL Server không cho phép DISTINCT trên cột TEXT/NVARCHAR(MAX).
-        // Chúng ta sử dụng Set trong Java để lọc trùng thực thể sau khi Join Fetch.
+        var scope = resolveScope(partnerId);
+        // Zone view: list HS enrolled vao class cua zone (qua StudentClass).
+        // Root view: list toan pool theo rootTenantId.
+        var students = scope.isZone()
+                ? studentRepository.findEnrolledInZone(scope.zoneId())
+                : studentRepository.findWithDetailsByRootTenantId(scope.rootTenantId());
+        // WHY LinkedHashSet: SQL Server khong cho DISTINCT tren cot NVARCHAR(MAX);
+        // dedupe o app layer sau JOIN FETCH.
         return new java.util.LinkedHashSet<>(students)
                 .stream()
                 .map(this::toSummary)
@@ -93,7 +125,12 @@ public class StudentServiceImpl implements StudentService {
     public Page<StudentResponse.StudentSummary> pageStudents(Integer partnerId, String search, Pageable pageable) {
         String normalizedSearch = (search == null) ? "" : search.trim();
 
-        Page<Integer> idPage = studentRepository.pageStudentIds(partnerId, normalizedSearch, pageable);
+        // Dual-mode: zone caller (PARTNER) -> scope theo enrollment;
+        //            root caller (CENTER/COMPLEX) -> scope theo rootTenantId.
+        var scope = resolveScope(partnerId);
+        Page<Integer> idPage = scope.isZone()
+                ? studentRepository.pageStudentIdsInZone(scope.zoneId(), normalizedSearch, pageable)
+                : studentRepository.pageStudentIds(scope.rootTenantId(), normalizedSearch, pageable);
         if (idPage.isEmpty()) {
             return new PageImpl<>(java.util.List.of(), pageable, idPage.getTotalElements());
         }
@@ -148,10 +185,15 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void createStudent(StudentCreateRequest request, Integer partnerId) {
-        int parentId = resolveParent(request, partnerId);
-        var student = buildStudent(request, partnerId, parentId);
+        // WHY resolveScope khi tao moi?
+        //   -> PARTNER (zone) tao HS thi rootTenantId phai la PARENT cua zone
+        //      (= Complex/Center), KHONG phai zone id. Su dung scope.rootTenantId
+        //      dam bao student luon vao pool cua root.
+        var scope = resolveScope(partnerId);
+        int parentId = resolveParent(request, scope.rootTenantId());
+        var student = buildStudent(request, scope.rootTenantId(), parentId);
         studentRepository.save(student);
-        log.info("Student created: name={}, partnerId={}", request.fullName(), partnerId);
+        log.info("Student created: name={}, rootTenantId={}", request.fullName(), scope.rootTenantId());
     }
 
     // ──────────────────── Update ────────────────────
@@ -224,7 +266,9 @@ public class StudentServiceImpl implements StudentService {
     // ══════════════════════════════════════════════════════════
 
     private Student findOwnedStudent(Integer studentId, Integer partnerId) {
-        return studentRepository.findByIdAndPartnerId(studentId, partnerId)
+        // Resolve scope vi partnerId co the la zone OR root tuy role caller.
+        var scope = resolveScope(partnerId);
+        return studentRepository.findByIdAndRootTenantId(studentId, scope.rootTenantId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
     }
 
@@ -289,13 +333,16 @@ public class StudentServiceImpl implements StudentService {
         }
     }
 
-    private Student buildStudent(StudentCreateRequest req, int partnerId, int parentId) {
+    private Student buildStudent(StudentCreateRequest req, int rootTenantId, int parentId) {
+        // WHY rootTenantId thay vi partnerId?
+        //   -> Sau V20260514, Student thuoc Complex/Center root pool. Caller phai
+        //      resolve partnerId(JWT) -> rootTenantId truoc khi goi.
         return Student.builder()
                 .fullName(req.fullName())
                 .gender(parseGender(req.gender()))
                 .dateOfBirth(req.dateOfBirth())
                 .status(req.status() != null ? req.status() : StudentStatus.CURRENTLY_STUDYING)
-                .partnerId(partnerId)
+                .rootTenantId(rootTenantId)
                 .parentId(parentId)
                 .descriptionJson(serializeDescriptions(req.descriptions()))
                 .build();
@@ -320,8 +367,8 @@ public class StudentServiceImpl implements StudentService {
     }
 
     private void assignStudentToClass(Integer studentId, Integer classId, Integer partnerId) {
-        // Guard: student must belong to this partner
-        if (studentRepository.findByIdAndPartnerId(studentId, partnerId).isEmpty()) {
+        // Guard: student must belong to this root tenant
+        if (studentRepository.findByIdAndRootTenantId(studentId, partnerId).isEmpty()) {
             return; // Skip silently like legacy .NET behavior
         }
 

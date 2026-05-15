@@ -27,6 +27,46 @@ public class PartnerController {
     private final StaffService staffService;
     private final RegistrationService registrationService;
     private final KeyConfigService keyConfigService;
+    private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
+
+    /**
+     * Lightweight list zones thuoc root tenant cua caller — cho FE ZoneSelector.
+     *
+     * WHY tach endpoint rieng (vs reuse /api/partners full list)?
+     *   -> ZoneSelector chi can {id, name} cho dropdown. Payload nho hon ~20x,
+     *      cache duoc client-side cho cac form open lien tiep.
+     *
+     * Scope rules:
+     *   - PARTNER (zone) caller: tra ve [{ id: this zone, name: this zone }]
+     *     -> FE auto-pick, picker hidden.
+     *   - Root caller (CENTER/COMPLEX/RECEPTION/SALES/ACADEMIC): list all zones
+     *     where parent_id = caller's root tenant id.
+     */
+    @Operation(summary = "List zones thuoc root tenant cua caller (cho ZoneSelector)")
+    @GetMapping("/zones")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+    public ResponseEntity<List<ZoneOption>> listZones(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal
+            com.moovpark.moovparkbackend.models.User user) {
+        var partner = partnerService.findByUserId(user.getId());
+        var self = partnerRepository.findById(partner.id()).orElseThrow();
+
+        Integer rootTenantId;
+        boolean isZoneCaller = self.getParentId() != null;
+        if (isZoneCaller) {
+            // Zone caller -> root = parent. Tra ve mot mot zone cua chinh ho.
+            return ResponseEntity.ok(List.of(new ZoneOption(self.getId(), self.getName())));
+        }
+        rootTenantId = self.getId();
+
+        var zones = partnerRepository.findByParentId(rootTenantId).stream()
+                .map(p -> new ZoneOption(p.getId(), p.getName()))
+                .toList();
+        return ResponseEntity.ok(zones);
+    }
+
+    public record ZoneOption(Integer id, String name) {}
 
     @Operation(summary = "Self-register as Partner or Teacher")
     @PostMapping(value = "/register", consumes = "multipart/form-data")

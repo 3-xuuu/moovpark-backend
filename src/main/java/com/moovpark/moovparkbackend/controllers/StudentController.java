@@ -26,7 +26,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/partner/students")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('CENTER', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
 @Tag(name = "Partner - Students", description = "Student management for Partner")
 public class StudentController {
 

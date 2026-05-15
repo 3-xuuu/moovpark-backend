@@ -70,17 +70,18 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     @Override
     @Transactional(readOnly = true)
     public Page<TeacherSummary> pageTeachers(Integer partnerId, String search, Pageable pageable) {
+        // Dual-mode resolve: zone -> via assignment; root -> via rootTenantId.
         var partner = findPartner(partnerId);
-        List<Integer> effectiveIds;
-        if (partner.isCenter()) {
-            effectiveIds = new ArrayList<>(partnerRepository.findIdsByParentId(partner.getId()));
-            effectiveIds.add(partner.getId());
-        } else {
-            effectiveIds = List.of(partner.getId());
-        }
+        Integer effectiveRoot = partner.getParentId() != null ? partner.getParentId() : partner.getId();
 
         String normalizedSearch = (search == null) ? "" : search.trim();
-        Page<Integer> idPage = teacherRepository.pageTeacherIds(effectiveIds, normalizedSearch, pageable);
+        Page<Integer> idPage;
+        if (partner.getParentId() != null) {
+            // Zone caller — scope theo assignment (page bang query rieng).
+            idPage = teacherRepository.pageAssignedToZoneIds(partner.getId(), normalizedSearch, pageable);
+        } else {
+            idPage = teacherRepository.pageTeacherIds(effectiveRoot, normalizedSearch, pageable);
+        }
         if (idPage.isEmpty()) return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
 
         List<Integer> orderedIds = idPage.getContent();
@@ -230,7 +231,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     @Transactional(readOnly = true)
     public List<InvitableTeacher> listInvitableTeachers(Integer partnerId) {
         guardPremiumPlan(partnerId);
-        return teacherRepository.findByPartnerIdIsNull()
+        return teacherRepository.findByRootTenantIdIsNull()
                 .stream()
                 .map(t -> new InvitableTeacher(t.getId(), t.getFullName(), t.getEmail(), t.getAreaOfExpertise()))
                 .toList();
@@ -298,8 +299,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         // Rich Domain: entity enforces state transition
         request.approve();
 
-        // Assign teacher to partner
-        teacher.setPartnerId(partnerId);
+        // WHY: approveApplication chay khi root admin (CENTER/COMPLEX) duyet don ung
+        // tuyen — partnerId truyen vao chinh la id cua root tenant tu JWT.
+        teacher.setRootTenantId(partnerId);
 
         // Auto-reject all other pending applications for this teacher
         autoRejectOtherApplications(request.getTeacherId(), requestId);
@@ -337,10 +339,11 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 .build();
         userRepository.save(user);
 
-        // 2. Create Teacher (no partner assigned yet)
+        // 2. Create Teacher — pending application, rootTenantId = NULL
+        //    cho den khi admin (Complex/Center) duyet va gan vao tenant cua ho.
         var teacher = Teacher.builder()
                 .userId(user.getId())
-                .partnerId(null) // Available for network
+                .rootTenantId(null) // pending — admin approve se set
                 .fullName(request.fullName())
                 .email(request.email())
                 .phoneNumber(request.phone())
@@ -381,8 +384,10 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found."));
     }
 
-    private Teacher findOwnedTeacher(Integer teacherId, Integer partnerId) {
-        return teacherRepository.findByIdAndPartnerId(teacherId, partnerId)
+    private Teacher findOwnedTeacher(Integer teacherId, Integer rootTenantId) {
+        // WHY rootTenantId scope (khong dung partner.parent chain nua)?
+        // -> Sau V20260514, teacher denormalize rootTenantId -> O(1) scope check.
+        return teacherRepository.findByIdAndRootTenantId(teacherId, rootTenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
     }
 
@@ -397,14 +402,27 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
     // ──── Center-awareness ────
 
+    /**
+     * Smart loader: caller la zone -> tra ve teacher ACTIVE assigned vao zone;
+     *               caller la root -> tra ve full pool cua root.
+     *
+     * WHY dual-mode trong cung 1 method?
+     *   -> /api/partner/teachers/all duoc nhieu role goi (CENTER, COMPLEX,
+     *      RECEPTION, SALES, ACADEMIC, PARTNER). Tat ca thay "teacher list"
+     *      nhung scope khac nhau:
+     *      - Root admin (CENTER/COMPLEX) + root staff (RECEPTION/ACADEMIC/SALES):
+     *        thay full pool de quan ly / lap lich xuyen zone.
+     *      - Zone admin (PARTNER): chi thay teacher da assigned vao zone -> dam
+     *        bao khong tao class voi teacher zone khac.
+     *   -> Smart-route o service tranh duplicate 2 endpoint + giu FE caller
+     *      khong can phan biet role.
+     */
     private List<Teacher> loadTeachersByCenterAwareness(Partner partner) {
-        if (partner.isCenter()) {
-            var childIds = partnerRepository.findIdsByParentId(partner.getId());
-            var allIds = new ArrayList<>(childIds);
-            allIds.add(partner.getId());
-            return teacherRepository.findByPartnerIdIn(allIds);
+        if (partner.getParentId() != null) {
+            // Zone leaf -> scope theo assignment.
+            return teacherRepository.findAssignedToZone(partner.getId());
         }
-        return teacherRepository.findWithCertificatesByPartnerId(partner.getId());
+        return teacherRepository.findByRootTenantId(partner.getId());
     }
 
     // ──── Premium gate ────
@@ -437,10 +455,14 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     }
 
     private Teacher createTeacherRecord(CreateTeacherRequest request, Integer userId,
-                                        Integer partnerId, String avatarUrl) {
+                                        Integer rootTenantId, String avatarUrl) {
+        // WHY rootTenantId param thay vi partnerId?
+        // -> Endpoint /api/partner/teachers chi cho phep CENTER/COMPLEX role goi
+        //    (xem TeacherManagementController @PreAuthorize). Khi do, partner record
+        //    cua user CHINH LA root tenant. Rename de semantic ro rang.
         var teacher = Teacher.builder()
                 .userId(userId)
-                .partnerId(partnerId)
+                .rootTenantId(rootTenantId)
                 .fullName(request.fullName())
                 .email(request.email())
                 .degree(request.degree())
@@ -495,9 +517,10 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
     // ──── Invitation guards ────
 
-    private void guardTeacherNotAssigned(Teacher teacher, Integer partnerId) {
-        if (teacher.getPartnerId() != null && !teacher.getPartnerId().equals(partnerId)) {
-            throw new BusinessException("This teacher is already associated with another partner.");
+    private void guardTeacherNotAssigned(Teacher teacher, Integer rootTenantId) {
+        // WHY rename: rootTenantId la canonical "partner cha" sau V20260514.
+        if (teacher.getRootTenantId() != null && !teacher.getRootTenantId().equals(rootTenantId)) {
+            throw new BusinessException("This teacher is already associated with another tenant.");
         }
     }
 
@@ -543,7 +566,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         
         // WHY: dùng JOIN FETCH partner + certificates để tránh N+1 khi toSummary()
         // gọi t.getPartner().getName() và t.getCertificates().size().
-        return teacherRepository.findAllWithPartnerAndCertificates().stream().map(this::toSummary).toList();
+        return teacherRepository.findAllWithRootTenantAndCertificates().stream().map(this::toSummary).toList();
     }
 
     @Override
@@ -566,7 +589,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 t.getAvatar(),
                 t.isActive(),
                 t.isShowOnWeb(),
-                t.getPartner() != null ? t.getPartner().getName() : null,
+                t.getRootTenant() != null ? t.getRootTenant().getName() : null,
                 t.getCertificates() != null ? t.getCertificates().size() : 0
         );
     }

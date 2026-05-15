@@ -63,7 +63,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         if ("Teacher".equalsIgnoreCase(ct)) {
-            return teacherRepository.findWithPartnerByUserId(user.getId())
+            return teacherRepository.findWithRootTenantByUserId(user.getId())
                     .map(t -> processTeacherLogin(user, t))
                     .orElseGet(() -> LoginResult.fail("User profile not found.", "PROFILE_NOT_FOUND"));
         }
@@ -76,7 +76,7 @@ public class AuthServiceImpl implements AuthService {
 
         // WHY fallback: BE cũ không validate clientType ở service → mobile có
         // thể truyền rỗng/sai. Giữ behavior cũ: thử Teacher → Parent → fail.
-        Optional<Teacher> teacherOpt = teacherRepository.findWithPartnerByUserId(user.getId());
+        Optional<Teacher> teacherOpt = teacherRepository.findWithRootTenantByUserId(user.getId());
         if (teacherOpt.isPresent())
             return processTeacherLogin(user, teacherOpt.get());
 
@@ -307,13 +307,16 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private LoginResult processTeacherLogin(User user, Teacher teacher) {
-        if (teacher.getPartner() != null && teacher.getPartner().getStatus() == PartnerStatus.INACTIVE) {
+        // WHY rootTenant (sau V20260514): teacher.partner cu = leaf zone; gio
+        // rootTenant LUON la Complex/Center -> check INACTIVE o cap root la dung.
+        if (teacher.getRootTenant() != null && teacher.getRootTenant().getStatus() == PartnerStatus.INACTIVE) {
             return LoginResult.fail("Your organization has been deactivated.", "PARTNER_INACTIVE");
         }
         Map<String, Object> claims = claimsBuilder.buildClaims(user);
         String token = jwtService.generateAccessToken(user, claims);
         String refreshToken = jwtService.generateRefreshToken(user);
-        AuthProfile profile = new AuthProfile(teacher.getId(), user.getUsername(), user.getEmail(), teacher.getFullName(), teacher.getPartnerId(), null);
+        // Profile.partnerId = root tenant id (xem AppTeacherController toTeacherDto comment).
+        AuthProfile profile = new AuthProfile(teacher.getId(), user.getUsername(), user.getEmail(), teacher.getFullName(), teacher.getRootTenantId(), null);
         return LoginResult.ok(token, refreshToken, "Teacher", profile);
     }
 

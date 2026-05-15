@@ -328,7 +328,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .map(sc -> {
                     var s = sc.getStudent();
                     return new KidsmoovResponses.StudentDto(
-                            s.getId(), s.getParentId(), s.getPartnerId(),
+                            s.getId(), s.getParentId(), s.getRootTenantId(),
                             s.getFullName(), s.getGender() != null ? s.getGender().name() : null, s.getCccd(),
                             s.getDateOfBirth(), s.getStatus(), s.getDescriptionJson(),
                             List.of() // Skip nested mapping to avoid recursion
@@ -484,9 +484,9 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .filter(sc -> sc.getStudent() != null)
                 .map(sc -> sc.getStudent())
                 .distinct() // Tránh trùng học sinh học nhiều class (nếu có)
-                .filter(s -> partnerId == null || partnerId.equals(s.getPartnerId()))
+                .filter(s -> partnerId == null || partnerId.equals(s.getRootTenantId()))
                 .map(s -> new KidsmoovResponses.StudentDto(
-                        s.getId(), s.getParentId(), s.getPartnerId(),
+                        s.getId(), s.getParentId(), s.getRootTenantId(),
                         s.getFullName(),
                         s.getGender() != null ? s.getGender().name() : null,
                         s.getCccd(),

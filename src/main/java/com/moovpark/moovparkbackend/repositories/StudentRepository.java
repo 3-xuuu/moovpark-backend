@@ -11,36 +11,76 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * StudentRepository — scope theo root_tenant_id + enrollment qua StudentClass.
+ *
+ * MENTAL MODEL:
+ *   - Pool view (root admin):  findByRootTenantId(rootId)
+ *   - Zone view  (zone admin): findEnrolledInZone(zoneId) — via class enrollment
+ *
+ * KHONG con query theo partnerId — column da bi drop o V20260514_01.
+ */
 @Repository
 public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     List<Student> findByParentId(Integer parentId);
 
-    @Query("SELECT s FROM Student s WHERE s.partnerId = :partnerId OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
-    List<Student> findByPartnerId(@Param("partnerId") Integer partnerId);
-
-    List<Student> findByPartnerIdIn(List<Integer> partnerIds);
-
-    // WHY: Thay thế 'studentClasses' bằng 'classes' (Many-to-Many trực tiếp).
-    @Query("SELECT s FROM Student s " +
-            "LEFT JOIN FETCH s.studentClasses c " +
-            "WHERE s.status != 'No longer studying' " +
-            "AND s.partnerId = :partnerId " +
-            "AND c.classEntity IN :classIds")
-    List<Student> findActiveStudentsByPartnerAndClassIds(
-            @Param("partnerId") Integer partnerId, @Param("classIds") List<Integer> classIds);
-
-    @Query("SELECT DISTINCT s.parentId FROM Student s " +
-            "WHERE s.id IN :studentIds AND s.partnerId = :partnerId AND s.parentId IS NOT NULL")
-    List<Integer> findParentIdsByStudentIdsAndPartnerId(
-            @Param("studentIds") List<Integer> studentIds, @Param("partnerId") Integer partnerId);
-            
     boolean existsByParentIdAndStatus(Integer parentId, String status);
 
     List<Student> findByParentIdAndStatus(Integer parentId, String status);
 
-    @Query("SELECT s FROM Student s WHERE s.id = :id AND (s.partnerId = :partnerId OR s.partner.parentId = :partnerId)")
-    Optional<Student> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
+    // =========================================================================
+    // ROOT-TENANT POOL QUERIES — primary scope
+    // =========================================================================
+
+    /** Pool student cua 1 root tenant — dung cho /admin/students (root view). */
+    List<Student> findByRootTenantId(Integer rootTenantId);
+
+    /** Ownership check trong service guard. */
+    Optional<Student> findByIdAndRootTenantId(Integer id, Integer rootTenantId);
+
+    long countByRootTenantId(Integer rootTenantId);
+
+    List<Student> findByRootTenantIdIn(List<Integer> rootTenantIds);
+
+    /**
+     * Student dang enroll vao bat ky class nao thuoc zone — /admin/students (zone view).
+     * WHY khong join via root_tenant_id? Zone admin chi quan tam HS dang HOC o zone
+     * minh (enrolled), khong phai toan bo pool root.
+     */
+    @Query("""
+            SELECT DISTINCT s FROM Student s
+            JOIN s.studentClasses sc
+            JOIN sc.classEntity c
+            WHERE c.partnerId = :zoneId
+            """)
+    List<Student> findEnrolledInZone(@Param("zoneId") Integer zoneId);
+
+    /**
+     * Active students enrolled vao set class — dung cho roll-call / attendance.
+     * WHY giu API nay? Class-level operations can biet HS active trong class set,
+     * khong lien quan scope tenant.
+     */
+    @Query("""
+            SELECT s FROM Student s
+            LEFT JOIN FETCH s.studentClasses sc
+            WHERE s.status != 'No longer studying'
+              AND s.rootTenantId = :rootTenantId
+              AND sc.classEntity.id IN :classIds
+            """)
+    List<Student> findActiveByRootTenantAndClassIds(
+            @Param("rootTenantId") Integer rootTenantId,
+            @Param("classIds") List<Integer> classIds);
+
+    @Query("""
+            SELECT DISTINCT s.parentId FROM Student s
+            WHERE s.id IN :studentIds
+              AND s.rootTenantId = :rootTenantId
+              AND s.parentId IS NOT NULL
+            """)
+    List<Integer> findParentIdsByStudentIdsAndRootTenantId(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("rootTenantId") Integer rootTenantId);
 
     /** WHY: Student list needs parent + class info — single query prevents N+1. */
     @Query("""
@@ -48,54 +88,57 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             LEFT JOIN FETCH s.parent
             LEFT JOIN FETCH s.studentClasses sc
             LEFT JOIN FETCH sc.classEntity
-            WHERE s.partnerId = :partnerId
-               OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
+            WHERE s.rootTenantId = :rootTenantId
             ORDER BY s.fullName ASC
             """)
-    List<Student> findWithDetailsByPartnerId(@Param("partnerId") Integer partnerId);
+    List<Student> findWithDetailsByRootTenantId(@Param("rootTenantId") Integer rootTenantId);
 
     // ==========================================================
-    // PAGINATED LISTING — 2-query pattern de tranh JOIN FETCH multiplication
+    // PAGINATED LISTING — 2-query pattern (root scope)
     // ==========================================================
 
     /**
-     * STEP 1: Page student IDs (no JOIN FETCH = no row multiplication).
+     * STEP 1: Page student IDs trong scope root tenant + search.
      *
      * WHY tach 2 query?
-     *   → Spring Data Pageable + JOIN FETCH → Hibernate warning
-     *     "firstResult/maxResults specified with collection fetch; applying in memory!"
-     *     Tuc la load TAT CA roi paginate JS-side → useless. Tach query 1 chi lay ID
-     *     thoa pagination → query 2 fetch detail cho ID set co bound → khong multiplication.
-     *
-     * WHY support search trong query nay?
-     *   → Search phai chay tren DB (server-side) de page metadata (totalElements) chinh xac.
-     *     Search client-side chi filter trong page hien tai → UX te.
-     *
-     * WHY LOWER() khong dung index? Pragmatic: tenant 500 students max, full table scan
-     *   ~ms. Khi >10K, them function-based index hoac elasticsearch.
+     *   -> Pageable + JOIN FETCH se trigger Hibernate in-memory pagination
+     *      (load all + slice). Step 1 chi lay id voi pagination DB-side; step 2
+     *      JOIN FETCH cho id set bounded.
      */
     @Query("""
             SELECT s.id FROM Student s
             LEFT JOIN s.parent p
-            WHERE (s.partnerId = :partnerId
-                OR s.partnerId IN (SELECT pp.id FROM Partner pp WHERE pp.parentId = :partnerId))
+            WHERE s.rootTenantId = :rootTenantId
               AND (:search = '' OR
                    LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(p.phone)    LIKE LOWER(CONCAT('%', :search, '%')))
             """)
     Page<Integer> pageStudentIds(
-            @Param("partnerId") Integer partnerId,
+            @Param("rootTenantId") Integer rootTenantId,
             @Param("search") String search,
             Pageable pageable);
 
     /**
-     * STEP 2: Fetch full details cho ID set da paginated.
-     * WHY return List khong phai Page: caller giu page metadata tu step 1.
-     * WHY ORDER BY trong query 2 (du da sort o step 1)?
-     *   → JPA khong guarantee thu tu khi WHERE id IN (...). Phai re-order de match
-     *     thu tu cua step 1.
+     * STEP 1b: Page student IDs filter theo zone (enrollment-based).
+     * WHY tach query rieng? Zone view dung JOIN qua enrollment, KHAC pattern root view.
      */
+    @Query("""
+            SELECT DISTINCT s.id FROM Student s
+            LEFT JOIN s.parent p
+            JOIN s.studentClasses sc
+            JOIN sc.classEntity c
+            WHERE c.partnerId = :zoneId
+              AND (:search = '' OR
+                   LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(p.phone)    LIKE LOWER(CONCAT('%', :search, '%')))
+            """)
+    Page<Integer> pageStudentIdsInZone(
+            @Param("zoneId") Integer zoneId,
+            @Param("search") String search,
+            Pageable pageable);
+
     @Query("""
             SELECT DISTINCT s FROM Student s
             LEFT JOIN FETCH s.parent
@@ -105,7 +148,4 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             ORDER BY s.fullName ASC
             """)
     List<Student> findWithDetailsByIdIn(@Param("ids") List<Integer> ids);
-
-    // ──── System Admin Aggregate ────
-    long countByPartnerId(Integer partnerId);
 }

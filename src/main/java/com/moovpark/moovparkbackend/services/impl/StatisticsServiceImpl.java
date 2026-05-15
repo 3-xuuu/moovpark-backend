@@ -7,11 +7,13 @@ import com.moovpark.moovparkbackend.dto.response.StatisticsResponses.TeacherMont
 import com.moovpark.moovparkbackend.dto.response.StatisticsResponses.TeacherStatsResult;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -45,11 +47,13 @@ public class StatisticsServiceImpl implements StatisticsService {
         private final StaffRepository staffRepository;
         private final MoovPassKeyRepository keyRepository;
         private final CenterKeyConfigRepository keyConfigRepository;
+        private final TeacherZoneAssignmentRepository teacherZoneAssignmentRepository;
+        private final EventRegistrationRepository eventRegistrationRepository;
 
         @Override
         @Transactional(readOnly = true)
         public StudentStatsResult getStudentRegistrationStats(Integer partnerId) {
-                List<Student> students = studentRepository.findWithDetailsByPartnerId(partnerId);
+                List<Student> students = studentRepository.findWithDetailsByRootTenantId(partnerId);
 
                 List<StudentRegistrationStats> stats = students.stream().map(student -> {
                         Integer sid = student.getId();
@@ -98,7 +102,7 @@ public class StatisticsServiceImpl implements StatisticsService {
         @Override
         @Transactional(readOnly = true)
         public TeacherStatsResult getTeacherMonthlyStats(Integer partnerId, LocalDate fromDate, LocalDate toDate) {
-                List<Teacher> teachers = teacherRepository.findByPartnerId(partnerId);
+                List<Teacher> teachers = teacherRepository.findByRootTenantId(partnerId);
 
                 List<TeacherMonthlyStats> stats = teachers.stream().map(teacher -> {
                         Integer tid = teacher.getId();
@@ -131,45 +135,98 @@ public class StatisticsServiceImpl implements StatisticsService {
         @Override
         @Transactional(readOnly = true)
         public StatisticsResponses.PartnerDashboardData getPartnerDashboardKpi(Integer partnerId) {
-                long totalKeysGenerated = keyRepository.countByPartnerId(partnerId);
-
                 long pendingRegistrations = registrationRepository.findAll().stream()
                                 .filter(r -> r.getPartner() != null && r.getPartner().getId().equals(partnerId))
                                 .filter(r -> r.getStatus() != null
                                                 && r.getStatus().toString().equalsIgnoreCase("PENDING"))
                                 .count();
 
-                long activeStudents = studentRepository.findWithDetailsByPartnerId(partnerId).stream()
-                                .filter(s -> s.getStatus() != null
-                                                && (s.getStatus().equalsIgnoreCase("Currently studying") ||
-                                                                s.getStatus().equalsIgnoreCase("CURRENTLY_STUDYING") ||
-                                                                s.getStatus().equalsIgnoreCase("STUDYING") ||
-                                                                s.getStatus().equalsIgnoreCase("active")))
-                                .count();
+                // WHY scope-aware queries: Sau migration V20260514, teacher/student
+                //   thuoc ROOT (Complex/Center) qua root_tenant_id. Zone access pool
+                //   qua junction (TeacherZoneAssignment) hoac enrollment (StudentClass).
+                //
+                //   - Caller la ROOT (CENTER/COMPLEX) -> dung pool API (findByRootTenantId)
+                //   - Caller la PARTNER (zone/sub-partner)  -> dung scope API:
+                //       * students: findEnrolledInZone (via class.partner_id = zone)
+                //       * teachers: TeacherZoneAssignment count theo zone_id + ACTIVE
+                //
+                //   Khong tu tien fan-in "neu zone tra ve 0 thi load tu root" — dung
+                //   data accuracy hon UX defensive fallback.
+                Partner partner = partnerRepository.findById(partnerId).orElse(null);
+                boolean isRoot = partner != null
+                                && (partner.getType() == PartnerType.CENTER
+                                                || partner.getType() == PartnerType.COMPLEX);
 
-                long activeTeachers = teacherRepository.findByPartnerId(partnerId).stream()
-                                .filter(com.moovpark.moovparkbackend.models.Teacher::isActive)
-                                .count();
+                long activeStudents;
+                long activeTeachers;
+                if (isRoot) {
+                        activeStudents = studentRepository.findByRootTenantId(partnerId).stream()
+                                        .filter(this::isActiveStudent)
+                                        .count();
+                        activeTeachers = teacherRepository.findByRootTenantId(partnerId).stream()
+                                        .filter(com.moovpark.moovparkbackend.models.Teacher::isActive)
+                                        .count();
+                } else {
+                        // Zone/partner-of-center: scope qua enrollment + junction.
+                        activeStudents = studentRepository.findEnrolledInZone(partnerId).stream()
+                                        .filter(this::isActiveStudent)
+                                        .count();
+                        activeTeachers = teacherZoneAssignmentRepository
+                                        .countByZoneIdAndStatus(partnerId,
+                                                        com.moovpark.moovparkbackend.models.enums.AssignmentStatus.ACTIVE);
+                }
 
-                // Mocking scan logs metrics for now as they focus on general partner stats
+                // WHY thay MoovPass metrics bang monthly revenue (Invoice CONFIRMED):
+                //   Partner khong tao MoovPass → cac so MoovPass-related luon 0 → misleading.
+                //   Revenue thuc su cua partner den tu Invoice xac nhan (hoc phi).
+                LocalDateTime monthStart = LocalDate.now().withDayOfMonth(1).atStartOfDay();
+                LocalDateTime monthEnd = LocalDateTime.now();
+                List<Invoice> monthlyInvoices = invoiceRepository.findConfirmedInRange(
+                                List.of(partnerId), InvoiceStatus.CONFIRMED, monthStart, monthEnd);
+                List<com.moovpark.moovparkbackend.models.EventRegistration> monthlyEvents =
+                                eventRegistrationRepository.findConfirmedRevenueInRange(
+                                                List.of(partnerId), monthStart, monthEnd);
+
+                // WHY gop ca invoice + event: doanh thu thang phan anh tong tien zone thu duoc,
+                //   khong tach source o KPI overview (FE muon tach co the dung /revenue page).
+                BigDecimal invoiceRevenue = monthlyInvoices.stream()
+                                .map(i -> i.getAmount() != null ? i.getAmount() : BigDecimal.ZERO)
+                                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal eventRevenue = monthlyEvents.stream()
+                                .map(com.moovpark.moovparkbackend.models.EventRegistration::getAmount)
+                                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                BigDecimal monthlyRevenue = invoiceRevenue.add(eventRevenue);
+                long confirmedInvoicesThisMonth = monthlyInvoices.size() + monthlyEvents.size();
+
+                // WHY currency tu root: partner duoi Complex/Center khong tu set currency,
+                //   lay tu root de hien thi nhat quan voi revenue page.
+                Partner currencyRoot = resolveCurrencyRoot(partner);
+                String currencyCode = currencyRoot != null
+                                ? com.moovpark.moovparkbackend.utils.CurrencyResolver
+                                                .fromCountry(currencyRoot.getCountry())
+                                : "SGD";
+
                 return new StatisticsResponses.PartnerDashboardData(
-                                partnerId, totalKeysGenerated, 0L,
-                                100.0, pendingRegistrations, activeStudents, activeTeachers);
+                                partnerId, pendingRegistrations, activeStudents, activeTeachers,
+                                monthlyRevenue, confirmedInvoicesThisMonth, currencyCode);
         }
 
         @Override
         @Transactional(readOnly = true)
         public StatisticsResponses.StudentDistributionStats getStudentDistribution(Integer partnerId) {
-                List<Student> students = studentRepository.findByPartnerId(partnerId);
+                // WHY scope-aware: cung lyna voi getPartnerDashboardKpi — zone/partner-of-center
+                //   khong own student pool, phai lay qua enrollment (class.partner_id = zone).
+                Partner partner = partnerRepository.findById(partnerId).orElse(null);
+                boolean isRoot = partner != null
+                                && (partner.getType() == PartnerType.CENTER
+                                                || partner.getType() == PartnerType.COMPLEX);
+
+                List<Student> students = isRoot
+                                ? studentRepository.findByRootTenantId(partnerId)
+                                : studentRepository.findEnrolledInZone(partnerId);
 
                 long totalStudents = students.size();
-                long studying = students.stream()
-                                .filter(s -> s.getStatus() != null
-                                                && (s.getStatus().equalsIgnoreCase("Currently studying") ||
-                                                                s.getStatus().equalsIgnoreCase("CURRENTLY_STUDYING") ||
-                                                                s.getStatus().equalsIgnoreCase("STUDYING") ||
-                                                                s.getStatus().equalsIgnoreCase("active")))
-                                .count();
+                long studying = students.stream().filter(this::isActiveStudent).count();
 
                 long reserved = students.stream()
                                 .filter(s -> s.getStatus() != null
@@ -189,8 +246,17 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 .filter(s -> s.getStatus() != null && s.getStatus().equalsIgnoreCase("Finish")
                                                 || (s.getStatus() != null && s.getStatus().equalsIgnoreCase("FINISH")))
                                 .count();
+                // WHY filter qua set student ID da resolve o tren:
+                //   Voi root → students = pool toan bo (root_tenant_id).
+                //   Voi zone → students = enrolled trong zone.
+                //   Filter leave request theo set HS day = scope dung cho ca 2 case,
+                //   khong can re-check rootTenantId (vi se sai cho zone).
+                java.util.Set<Integer> studentIds = students.stream()
+                                .map(Student::getId)
+                                .collect(java.util.stream.Collectors.toSet());
                 long totalLeaveRequests = leaveRequestRepository.findAll().stream()
-                                .filter(l -> l.getStudent() != null && l.getStudent().getPartnerId().equals(partnerId))
+                                .filter(l -> l.getStudent() != null
+                                                && studentIds.contains(l.getStudent().getId()))
                                 .count();
 
                 return new StatisticsResponses.StudentDistributionStats(
@@ -340,10 +406,16 @@ public class StatisticsServiceImpl implements StatisticsService {
                 Partner currentAdmin = partnerRepository.findById(centerId)
                                 .orElseThrow(() -> new RuntimeException("Partner not found"));
 
+                // WHY: see getCenterRevenueReport — currency luôn lấy từ root (Complex/Center).
+                Partner currencyRoot = resolveCurrencyRoot(currentAdmin);
+
+                boolean isRoot = currentAdmin.getType() == PartnerType.CENTER
+                                || currentAdmin.getType() == PartnerType.COMPLEX;
+
                 List<Partner> relevantPartners;
-                if (currentAdmin.getType() == PartnerType.CENTER) {
+                if (isRoot) {
                         relevantPartners = new ArrayList<>(partnerRepository.findByParentId(centerId));
-                        // Include center itself to track its own key generation revenue
+                        // Include root itself to track its own key generation revenue
                         relevantPartners.add(currentAdmin);
                 } else {
                         relevantPartners = List.of(currentAdmin);
@@ -351,16 +423,20 @@ public class StatisticsServiceImpl implements StatisticsService {
 
                 List<Integer> partnerIds = relevantPartners.stream().map(Partner::getId).toList();
 
-                long totalPartners = currentAdmin.getType() == PartnerType.CENTER ? relevantPartners.size() - 1 : 0;
-                long activePartners = currentAdmin.getType() == PartnerType.CENTER
+                long totalPartners = isRoot ? relevantPartners.size() - 1 : 0;
+                long activePartners = isRoot
                                 ? relevantPartners.stream()
                                                 .filter(p -> p.getStatus() == PartnerStatus.ACTIVATE
-                                                                && p.getType() != PartnerType.CENTER)
+                                                                && p.getType() != PartnerType.CENTER
+                                                                && p.getType() != PartnerType.COMPLEX)
                                                 .count()
                                 : 0;
 
-                long totalTeachers = partnerIds.isEmpty() ? 0 : teacherRepository.findByPartnerIdIn(partnerIds).size();
-                long totalStudents = partnerIds.isEmpty() ? 0 : studentRepository.findByPartnerIdIn(partnerIds).size();
+                // WHY findByRootTenantIdIn: teacher/student denormalize rootTenantId,
+                // partnerIds o day la root IDs (CENTER + sub-partner roots) — chi root
+                // co teacher/student pool nen IN clause ham y "tat ca pool cua group".
+                long totalTeachers = partnerIds.isEmpty() ? 0 : teacherRepository.findByRootTenantIdIn(partnerIds).size();
+                long totalStudents = partnerIds.isEmpty() ? 0 : studentRepository.findByRootTenantIdIn(partnerIds).size();
 
                 List<StatisticsResponses.TopPartnerStats> topPartners = new java.util.ArrayList<>();
                 BigDecimal totalRevenue = BigDecimal.ZERO;
@@ -413,7 +489,7 @@ public class StatisticsServiceImpl implements StatisticsService {
 
                 return new StatisticsResponses.CenterDashboardResponse(
                                 totalPartners, activePartners, totalTeachers, totalStudents, totalRevenue, topPartners,
-                                com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currentAdmin.getCountry()));
+                                com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currencyRoot.getCountry()));
         }
 
         @Override
@@ -427,8 +503,17 @@ public class StatisticsServiceImpl implements StatisticsService {
                 Partner currentAdmin = partnerRepository.findById(centerId)
                                 .orElseThrow(() -> new RuntimeException("Partner not found"));
 
+                // WHY: Currency MUST resolve từ root tenant (COMPLEX/CENTER) chứ không phải
+                // currentAdmin trực tiếp. Zone (PARTNER có parent=COMPLEX) thường để country=null,
+                // nên dùng currency của Complex parent — tránh tình trạng Complex hiển thị VND
+                // nhưng zone con hiển thị $ (do fallback SGD khi country null).
+                Partner currencyRoot = resolveCurrencyRoot(currentAdmin);
+
+                // WHY: COMPLEX cũng phải include children (zones) giống CENTER — khác biệt duy nhất
+                // giữa CENTER và COMPLEX là model vận hành, còn revenue aggregation logic giống nhau.
                 List<Partner> relevantPartners;
-                if (currentAdmin.getType() == PartnerType.CENTER) {
+                if (currentAdmin.getType() == PartnerType.CENTER
+                                || currentAdmin.getType() == PartnerType.COMPLEX) {
                         relevantPartners = new ArrayList<>(partnerRepository.findByParentId(centerId));
                         relevantPartners.add(currentAdmin);
                 } else {
@@ -436,6 +521,7 @@ public class StatisticsServiceImpl implements StatisticsService {
                 }
 
                 List<Integer> partnerIds = relevantPartners.stream().map(Partner::getId).toList();
+                Integer rootId = currencyRoot.getId();
 
                 long totalKeys = 0;
                 BigDecimal totalRevenue = BigDecimal.ZERO;
@@ -444,6 +530,21 @@ public class StatisticsServiceImpl implements StatisticsService {
 
                 if (!partnerIds.isEmpty()) {
 
+                        // Aggregation maps — gop revenue tu nhieu source (MoovPass + Invoice) vao
+                        // cung dailyTrend/partnerBreakdown de UI render thong nhat.
+                        Map<String, BigDecimal> dailyRevenueMap = new java.util.HashMap<>();
+                        Map<String, Long> dailyKeysMap = new java.util.HashMap<>();
+                        Map<Integer, BigDecimal> partnerRevenueMap = new java.util.HashMap<>();
+                        Map<Integer, Long> partnerKeysMap = new java.util.HashMap<>();
+
+                        Map<Integer, String> partnerNames = relevantPartners.stream()
+                                        .collect(Collectors.toMap(Partner::getId, Partner::getName));
+
+                        // ─────────────────── SOURCE 1: MoovPass keys (chi ROOT) ───────────────────
+                        // WHY chi count keys cua root: Zone khong duoc cap quyen tao MoovPass —
+                        //   chi Complex/Center moi sinh key. Neu loop het partnerIds se nham
+                        //   keys cua root duoc gan vao zone (boi partnerId trong MoovPassKey
+                        //   tro ve owner sinh key, ma owner luon la root).
                         Map<String, CenterKeyConfig> activeConfigMap = keyConfigRepository.findByEffectiveToIsNull()
                                         .stream()
                                         .collect(Collectors.toMap(
@@ -451,52 +552,88 @@ public class StatisticsServiceImpl implements StatisticsService {
                                                         c -> c,
                                                         (existing, replacement) -> existing));
 
-                        List<MoovPassKey> keys = keyRepository.findWithDetailsByPartnerIds(partnerIds).stream()
+                        List<MoovPassKey> keys = keyRepository.findWithDetailsByPartnerIds(List.of(rootId)).stream()
                                         .filter(k -> !k.getGeneratedAt().isBefore(from)
                                                         && !k.getGeneratedAt().isAfter(to))
                                         .toList();
 
                         totalKeys = keys.size();
 
-                        // Create lookup maps
-                        Map<Integer, String> partnerNames = relevantPartners.stream()
-                                        .collect(Collectors.toMap(Partner::getId, Partner::getName));
-
-                        // Compute revenue for each key to populate trend and breakdown accurate
-                        Map<String, BigDecimal> dailyRevenueMap = new java.util.HashMap<>();
-                        Map<String, Long> dailyKeysMap = new java.util.HashMap<>();
-                        Map<Integer, BigDecimal> partnerRevenueMap = new java.util.HashMap<>();
-                        Map<Integer, Long> partnerKeysMap = new java.util.HashMap<>();
-
                         for (MoovPassKey k : keys) {
-                                Partner p = relevantPartners.stream().filter(sp -> sp.getId().equals(k.getPartnerId()))
-                                                .findFirst().orElse(currentAdmin);
-                                Integer cId = p.getType() == PartnerType.CENTER ? p.getId()
-                                                : (p.getParentId() != null ? p.getParentId() : p.getId());
-                                CenterKeyConfig config = activeConfigMap.get(cId + "_" + k.getPassType());
+                                CenterKeyConfig config = activeConfigMap.get(rootId + "_" + k.getPassType());
                                 BigDecimal price = calculateKeyRevenue(config, k);
-
                                 totalRevenue = totalRevenue.add(price);
 
                                 String dateStr = k.getGeneratedAt().toLocalDate().toString();
-                                dailyKeysMap.put(dateStr, dailyKeysMap.getOrDefault(dateStr, 0L) + 1);
-                                dailyRevenueMap.put(dateStr,
-                                                dailyRevenueMap.getOrDefault(dateStr, BigDecimal.ZERO).add(price));
+                                dailyKeysMap.merge(dateStr, 1L, Long::sum);
+                                dailyRevenueMap.merge(dateStr, price, BigDecimal::add);
 
-                                partnerKeysMap.put(k.getPartnerId(),
-                                                partnerKeysMap.getOrDefault(k.getPartnerId(), 0L) + 1);
-                                partnerRevenueMap.put(k.getPartnerId(), partnerRevenueMap
-                                                .getOrDefault(k.getPartnerId(), BigDecimal.ZERO).add(price));
+                                partnerKeysMap.merge(rootId, 1L, Long::sum);
+                                partnerRevenueMap.merge(rootId, price, BigDecimal::add);
                         }
 
-                        // Daily Trend
+                        // ─────────────────── SOURCE 2: Invoice CONFIRMED (zones) ───────────────────
+                        // WHY: Zone khong tao MoovPass nhung tao lop/registration. Revenue cua zone
+                        //   = sum Invoice.amount status=CONFIRMED, theo confirmedAt window. Filter
+                        //   ra rootId de tranh double-count neu root tinh co invoice rieng (kich ban
+                        //   hiem, nhung defensive).
+                        List<Integer> zoneIds = partnerIds.stream()
+                                        .filter(pid -> !pid.equals(rootId))
+                                        .toList();
+
+                        if (!zoneIds.isEmpty()) {
+                                List<Invoice> invoices = invoiceRepository.findConfirmedInRange(
+                                                zoneIds, InvoiceStatus.CONFIRMED, from, to);
+
+                                for (Invoice inv : invoices) {
+                                        BigDecimal amount = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
+                                        Integer pid = inv.getPartnerId();
+                                        totalRevenue = totalRevenue.add(amount);
+
+                                        // WHY confirmedAt cho bucket date: phai khop voi window query.
+                                        //   Neu dung createdAt thi keo theo invoice pending tu thang truoc
+                                        //   moi confirm trong range → date bucket lech.
+                                        String dateStr = inv.getConfirmedAt().toLocalDate().toString();
+                                        dailyKeysMap.merge(dateStr, 1L, Long::sum); // count invoice nhu 1 "transaction"
+                                        dailyRevenueMap.merge(dateStr, amount, BigDecimal::add);
+
+                                        partnerKeysMap.merge(pid, 1L, Long::sum);
+                                        partnerRevenueMap.merge(pid, amount, BigDecimal::add);
+                                }
+                        }
+
+                        // ─────────────────── SOURCE 3: EventRegistration CONFIRMED ───────────────────
+                        // WHY: Event paid (price > 0) tao revenue khi admin approve registration.
+                        //   Scope = partnerIds (root co the to chuc event truc tiep + zones).
+                        //   Aggregate cung partnerKeysMap/partnerRevenueMap → 1 zone gop ca invoice
+                        //   + event vao 1 row breakdown (don gian UI, sourceType="INVOICE" generic
+                        //   nghia "zone earnings" — chua tach rieng vi UX over-engineering).
+                        if (!partnerIds.isEmpty()) {
+                                List<com.moovpark.moovparkbackend.models.EventRegistration> eventRegs =
+                                                eventRegistrationRepository.findConfirmedRevenueInRange(
+                                                                partnerIds, from, to);
+
+                                for (var reg : eventRegs) {
+                                        BigDecimal amount = reg.getAmount();
+                                        Integer pid = reg.getPartnerId();
+                                        totalRevenue = totalRevenue.add(amount);
+
+                                        String dateStr = reg.getConfirmedAt().toLocalDate().toString();
+                                        dailyKeysMap.merge(dateStr, 1L, Long::sum);
+                                        dailyRevenueMap.merge(dateStr, amount, BigDecimal::add);
+
+                                        partnerKeysMap.merge(pid, 1L, Long::sum);
+                                        partnerRevenueMap.merge(pid, amount, BigDecimal::add);
+                                }
+                        }
+
+                        // ─────────────────── Build response ───────────────────
                         for (String dateStr : dailyKeysMap.keySet()) {
                                 dailyTrend.add(new StatisticsResponses.DailyKeyStats(
                                                 dateStr, dailyKeysMap.get(dateStr), dailyRevenueMap.get(dateStr)));
                         }
                         dailyTrend.sort((a, b) -> a.date().compareTo(b.date()));
 
-                        // Partner Breakdown
                         for (Integer pId : partnerKeysMap.keySet()) {
                                 long count = partnerKeysMap.get(pId);
                                 BigDecimal rev = partnerRevenueMap.get(pId);
@@ -506,9 +643,10 @@ public class StatisticsServiceImpl implements StatisticsService {
                                         pct = rev.doubleValue() / totalRevenue.doubleValue() * 100.0;
                                 }
 
+                                String sourceType = pId.equals(rootId) ? "MOOVPASS" : "INVOICE";
                                 partnerBreakdown.add(new StatisticsResponses.PartnerRevenueItem(
                                                 pId, partnerNames.getOrDefault(pId, "Unknown"), count, rev,
-                                                Math.round(pct * 100.0) / 100.0));
+                                                Math.round(pct * 100.0) / 100.0, sourceType));
                         }
 
                         partnerBreakdown.sort((a, b) -> b.revenue().compareTo(a.revenue()));
@@ -516,7 +654,49 @@ public class StatisticsServiceImpl implements StatisticsService {
 
                 return new StatisticsResponses.CenterRevenueReport(
                                 totalRevenue, totalKeys, dailyTrend, partnerBreakdown,
-                                com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currentAdmin.getCountry()));
+                                com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currencyRoot.getCountry()));
+        }
+
+        /**
+         * Check student status la "active/studying" (case-insensitive, ho tro nhieu format).
+         *
+         * WHY tach helper?
+         *   → Student.status hien luu string thay vi enum, va he thong co legacy data
+         *     voi nhieu pattern khac nhau ("Currently studying", "CURRENTLY_STUDYING",
+         *     "STUDYING", "active"). Tap trung filter o 1 cho de:
+         *     1. Tranh duplicate logic giua getPartnerDashboardKpi vs getStudentDistribution.
+         *     2. Khi migrate status sang enum, chi sua 1 cho.
+         */
+        private boolean isActiveStudent(Student s) {
+                String status = s.getStatus();
+                if (status == null) return false;
+                return status.equalsIgnoreCase("Currently studying")
+                                || status.equalsIgnoreCase("CURRENTLY_STUDYING")
+                                || status.equalsIgnoreCase("STUDYING")
+                                || status.equalsIgnoreCase("active");
+        }
+
+        /**
+         * Climb hierarchy lên root (COMPLEX/CENTER) để xác định owner thực sự của currency.
+         *
+         * WHY tách helper?
+         *   → Zone (PARTNER có parent=COMPLEX) không tự sở hữu currency — currency là thuộc tính
+         *     của brand/operation, tức là Complex/Center cha. Logic này dùng nhiều chỗ
+         *     (getCenterDashboard, getCenterRevenueReport) nên extract để DRY.
+         *
+         * WHY không loop vô hạn?
+         *   → Phân cấp Partner chỉ 2 level: Root (CENTER/COMPLEX) → Child (PARTNER/MOOVPASS).
+         *     Chỉ cần 1 bước climb tối đa; guard bằng null check vẫn an toàn nếu DB orphan.
+         */
+        private Partner resolveCurrencyRoot(Partner who) {
+                if (who == null) return null;
+                if (who.getType() == PartnerType.CENTER || who.getType() == PartnerType.COMPLEX) {
+                        return who;
+                }
+                if (who.getParentId() != null) {
+                        return partnerRepository.findById(who.getParentId()).orElse(who);
+                }
+                return who;
         }
 
         private BigDecimal calculateKeyRevenue(CenterKeyConfig config, MoovPassKey key) {

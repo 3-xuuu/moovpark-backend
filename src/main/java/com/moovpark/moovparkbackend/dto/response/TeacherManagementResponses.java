@@ -7,6 +7,15 @@ import java.util.List;
 /** Response DTOs cho Partner-side Teacher management. */
 public class TeacherManagementResponses {
 
+    /**
+     * Lightweight DTO cho dropdown (Class form, Schedule, etc.).
+     * WHY tach record: payload minimal (~50 bytes/row), cache duoc client-side.
+     */
+    public record TeacherDropdown(
+            Integer id,
+            String fullName
+    ) {}
+
     /** Danh sách giáo viên — kèm partner name (center-aware). */
     public record TeacherSummary(
             Integer id,

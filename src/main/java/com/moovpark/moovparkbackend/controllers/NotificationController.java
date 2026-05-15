@@ -31,7 +31,7 @@ import java.util.Map;
  */
 @RestController
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('CENTER', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
 @Tag(name = "Notifications", description = "Push notification via OneSignal — [WEB] send/manage, [APP] list for parent")
 public class NotificationController {
 

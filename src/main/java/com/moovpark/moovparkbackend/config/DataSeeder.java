@@ -45,7 +45,7 @@ public class DataSeeder {
                                                 .areaOfExpertise("STEAM & Robotics")
                                                 .yearsOfExperience("5+ years")
                                                 .isActive(true)
-                                                .partnerId(null)
+                                                .rootTenantId(null) // pending public application
                                                 .build());
 
                         }

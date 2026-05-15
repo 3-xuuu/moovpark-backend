@@ -82,7 +82,7 @@ public class ParentServiceImpl implements ParentService {
 
         // Bước 1: lấy distinct parentIds từ students (scope theo partner để tránh leak).
         List<Integer> parentIds = studentRepository
-                .findParentIdsByStudentIdsAndPartnerId(studentIds, partnerId);
+                .findParentIdsByStudentIdsAndRootTenantId(studentIds, partnerId);
 
         if (parentIds.isEmpty()) return List.of();
 

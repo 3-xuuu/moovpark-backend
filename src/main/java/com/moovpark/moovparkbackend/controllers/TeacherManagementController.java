@@ -22,11 +22,23 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
+/**
+ * Teacher CRUD pool — chi mo cho ROOT roles (CENTER, COMPLEX) sau V20260514.
+ *
+ * WHY khong cho PARTNER (zone) vao /api/partner/teachers nua?
+ *   -> Pool teacher thuoc root (Complex/Center). Zone chi assign/unassign qua
+ *      /api/partner/teacher-assignments, KHONG CRUD pool.
+ *
+ * WHY van mo cho RECEPTION/SALES/ACADEMIC?
+ *   -> Staff cap root (user da confirm "1 reception o complex") can xem
+ *      teacher info de scan MoovPass, lap lich, etc. Method-level guard se
+ *      filter mutation endpoints sau neu can.
+ */
 @RestController
 @RequestMapping("/api/partner/teachers")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('CENTER', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
-@Tag(name = "Partner - Teachers", description = "Teacher CRUD, Invitations, Applications")
+@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+@Tag(name = "Partner - Teachers", description = "Teacher CRUD pool (root tenant only)")
 public class TeacherManagementController {
 
     private final TeacherManagementService teacherService;

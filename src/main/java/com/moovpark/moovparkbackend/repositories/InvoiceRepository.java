@@ -21,4 +21,23 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
     @EntityGraph(attributePaths = {"registrationRequest"})
     @Query("SELECT i FROM Invoice i WHERE i.partnerId = :partnerId OR i.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
     List<Invoice> findWithDetailsByPartnerId(Integer partnerId);
+
+    /**
+     * Truy van invoices theo nhieu partner_id + status + confirmed window.
+     *
+     * WHY confirmed_at thay vi created_at?
+     *   → Revenue chi count khi tien thuc su vao tay zone (status=CONFIRMED, confirmed_at != null).
+     *     Invoice PENDING/UPLOADED chua phai revenue thuc → khong tinh vao bao cao.
+     *
+     * WHY IN clause thay vi JOIN Partner?
+     *   → Caller da resolve sn partnerIds (zones can to report) — pass vao truc tiep
+     *     tranh subquery cost. Index tren (partner_id, status, confirmed_at) la du.
+     */
+    @Query("SELECT i FROM Invoice i WHERE i.partnerId IN :partnerIds AND i.status = :status "
+            + "AND i.confirmedAt IS NOT NULL AND i.confirmedAt BETWEEN :from AND :to")
+    List<Invoice> findConfirmedInRange(
+            @org.springframework.data.repository.query.Param("partnerIds") List<Integer> partnerIds,
+            @org.springframework.data.repository.query.Param("status") InvoiceStatus status,
+            @org.springframework.data.repository.query.Param("from") java.time.LocalDateTime from,
+            @org.springframework.data.repository.query.Param("to") java.time.LocalDateTime to);
 }

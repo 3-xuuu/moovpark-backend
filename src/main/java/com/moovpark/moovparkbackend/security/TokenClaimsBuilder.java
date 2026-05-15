@@ -78,7 +78,9 @@ public class TokenClaimsBuilder {
             Teacher teacher = teacherOpt.get();
             claims.put("role", "Teacher");
             claims.put("profileId", teacher.getId());
-            claims.put("partnerId", teacher.getPartnerId());
+            // WHY: JWT giu key "partnerId" cho mobile contract (compat). Value = rootTenantId
+            // (Complex/Center) sau V20260514 — co nghia "tenant cua teacher".
+            claims.put("partnerId", teacher.getRootTenantId());
             return claims;
         }
 

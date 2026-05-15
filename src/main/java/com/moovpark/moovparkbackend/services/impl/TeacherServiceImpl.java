@@ -56,9 +56,11 @@ public class TeacherServiceImpl implements TeacherService {
         Teacher teacher = teacherRepository.findById(teacherId)
                 .orElseThrow(() -> new IllegalArgumentException("Teacher not found."));
 
-        // Teacher đã gắn với partner khác → không cho apply
-        if (teacher.getPartnerId() != null && !teacher.getPartnerId().equals(partnerId)) {
-            throw new IllegalStateException("You are already associated with another partner.");
+        // Teacher đã gắn với root tenant khác → không cho apply
+        // WHY rootTenantId (sau V20260514): 1 teacher = 1 Complex/Center root, koan đụng
+        //   được nữa nếu đã gán. partnerId param đây = id của root tenant target.
+        if (teacher.getRootTenantId() != null && !teacher.getRootTenantId().equals(partnerId)) {
+            throw new IllegalStateException("You are already associated with another tenant.");
         }
 
         Optional<TeacherRequest> existing = requestRepository
@@ -114,13 +116,14 @@ public class TeacherServiceImpl implements TeacherService {
         Teacher teacher = teacherRepository.findById(teacherId)
                 .orElseThrow(() -> new IllegalArgumentException("Teacher not found."));
 
-        if (teacher.getPartnerId() != null) {
-            throw new IllegalStateException("You already belong to another partner.");
+        if (teacher.getRootTenantId() != null) {
+            throw new IllegalStateException("You already belong to another tenant.");
         }
 
         req.setStatus("ACCEPTED");
         req.setRespondedAt(java.time.LocalDateTime.now());
-        teacher.setPartnerId(req.getPartnerId());
+        // WHY: req.partnerId la id Complex/Center invited → setRootTenantId, NOT partnerId.
+        teacher.setRootTenantId(req.getPartnerId());
 
         requestRepository.save(req);
         teacherRepository.save(teacher);

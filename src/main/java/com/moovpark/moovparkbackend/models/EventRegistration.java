@@ -6,6 +6,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.Nationalized;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -104,6 +105,29 @@ public class EventRegistration extends BaseEntity {
     @JsonIgnore
     @Column(name = "qr_code_data", columnDefinition = "NVARCHAR(MAX)")
     private String qrCodeData;
+
+    /**
+     * Snapshot doanh thu tai approve-time = event.price * numberOfPeople.
+     *
+     * WHY snapshot khong query lai event.price:
+     *   → Admin co the doi gia event sau khi co registration confirmed (vd
+     *     promotion thay doi). Revenue historical phai immutable → snapshot
+     *     gia thuc te khach tra tai thoi diem confirm.
+     *   → NULL = registration tu trao Event mien phi (price chua dat hoac = 0).
+     */
+    @Column(precision = 18, scale = 2)
+    private BigDecimal amount;
+
+    /**
+     * Thoi diem chuyen PENDING -> CONFIRMED (revenue recognition).
+     *
+     * WHY tach voi checked_in_at:
+     *   → confirmed_at = revenue accounting (financial timeline).
+     *     checked_in_at = ops metric (gate scan timeline). 2 khai niem khac han.
+     *   → Revenue page filter theo confirmed_at giong Invoice → consistent.
+     */
+    @Column(name = "confirmed_at")
+    private LocalDateTime confirmedAt;
 
     /** Lan dau staff quet QR — null = chua check-in. */
     @Column(name = "checked_in_at")

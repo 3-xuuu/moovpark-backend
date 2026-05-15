@@ -71,6 +71,7 @@ public class EventServiceImpl implements EventService {
                 .isActive(request.isActive() != null ? request.isActive() : true)
                 .capacity(request.capacity())
                 .currentBookings(request.currentBookings() != null ? request.currentBookings() : 0)
+                .price(request.price())
                 .build();
         Event saved = eventRepository.save(event);
         revalidationService.invalidateByPartnerId(partnerId);
@@ -119,6 +120,14 @@ public class EventServiceImpl implements EventService {
         validateCapacity(newCapacity, newBookings);
         if (request.capacity() != null) event.setCapacity(request.capacity());
         if (request.currentBookings() != null) event.setCurrentBookings(request.currentBookings());
+
+        // WHY check explicit (request.price() != null) thay vi field-spread:
+        //   PATCH semantic — neu client KHONG gui field price thi giu nguyen, neu gui null
+        //   thi rest API se khong xuat hien (jackson skip null). Khong gop voi other field
+        //   vi cu gui null = "reset to null" la moi lan PATCH se overwrite mat.
+        //   Tradeoff: hien tai client khong reset duoc ve null qua API — phai goi delete
+        //   roi recreate. Edge case it dung -> acceptable.
+        if (request.price() != null) event.setPrice(request.price());
 
         Event saved = eventRepository.save(event);
         revalidationService.invalidateByPartnerId(saved.getPartnerId());

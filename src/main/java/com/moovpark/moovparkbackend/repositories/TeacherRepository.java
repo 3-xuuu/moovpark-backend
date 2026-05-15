@@ -12,84 +12,135 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * TeacherRepository — scope theo root_tenant_id (Complex/Center) + assignment.
+ *
+ * MENTAL MODEL:
+ *   - Pool view (root admin):  findByRootTenantId(rootId)
+ *   - Zone view  (zone admin): findAssignedToZone(zoneId) [via teacher_zone_assignments]
+ *
+ * KHONG con query theo partnerId — column da bi drop o V20260514_01.
+ */
 @Repository
 public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
 
-    // WHY: Đồng bộ hóa kiểu dữ liệu Integer cho userId.
     Optional<Teacher> findByUserId(Integer userId);
 
     @EntityGraph(attributePaths = {"certificates"})
     Optional<Teacher> findWithCertificatesByUserId(Integer userId);
 
-    @EntityGraph(attributePaths = {"partner"})
-    Optional<Teacher> findWithPartnerByUserId(Integer userId);
+    @EntityGraph(attributePaths = {"rootTenant"})
+    Optional<Teacher> findWithRootTenantByUserId(Integer userId);
 
     @EntityGraph(attributePaths = {"certificates"})
     Optional<Teacher> findWithCertificatesById(Integer id);
 
-    @Query("SELECT t FROM Teacher t WHERE t.partnerId = :partnerId OR t.partner.parentId = :partnerId")
-    List<Teacher> findByPartnerId(@Param("partnerId") Integer partnerId);
-
     Optional<Teacher> findByEmail(String email);
 
-    /** WHY: Center-aware listing — center sees all teachers under its children. */
-    @EntityGraph(attributePaths = {"certificates", "partner"})
-    List<Teacher> findByPartnerIdIn(List<Integer> partnerIds);
-
-    /** WHY: Single partner with certs — avoid N+1. */
-    @EntityGraph(attributePaths = {"certificates"})
-    @Query("SELECT t FROM Teacher t WHERE t.partnerId = :partnerId OR t.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
-    List<Teacher> findWithCertificatesByPartnerId(Integer partnerId);
-
-    /** Unassigned teachers — for invitation feature. */
-    List<Teacher> findByPartnerIdIsNull();
-
     /**
-     * WHY: System Admin xem toàn bộ teachers cross-partner.
-     * Eager fetch partner + certificates để tránh N+1 khi map sang TeacherSummary
-     * (toSummary access partner.name + certificates.size).
+     * WHY: System Admin xem toan bo teachers cross-tenant.
+     * Eager fetch rootTenant + certificates de tranh N+1 khi map sang summary.
      */
-    @EntityGraph(attributePaths = {"certificates", "partner"})
+    @EntityGraph(attributePaths = {"certificates", "rootTenant"})
     @Query("SELECT t FROM Teacher t")
-    List<Teacher> findAllWithPartnerAndCertificates();
+    List<Teacher> findAllWithRootTenantAndCertificates();
 
-    @Query("SELECT t FROM Teacher t WHERE t.id = :id AND (t.partnerId = :partnerId OR t.partner.parentId = :partnerId)")
-    Optional<Teacher> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
+    // =========================================================================
+    // ROOT-TENANT POOL QUERIES — primary scope sau refactor V20260514
+    // =========================================================================
 
-    // ──── System Admin Aggregate ────
-    long countByPartnerId(Integer partnerId);
+    /** Pool teacher cua 1 root tenant — dung cho /admin/teachers (Complex/Center view). */
+    @EntityGraph(attributePaths = {"certificates"})
+    List<Teacher> findByRootTenantId(Integer rootTenantId);
 
     /**
-     * Batch count active teachers cho nhieu partner trong 1 query.
-     *
-     * WHY: Loop cu tai toSubPartnerBrief load TOAN BO Teacher entity (kem cert
-     *      qua @EntityGraph) chi de dem isActive — waste memory + query.
-     *      Query nay chi count, GROUP BY partnerId, filter active=true tai DB.
-     *
-     * Return Object[]{partnerId, count}.
+     * Teacher chua duoc duyet vao tenant nao (public application pending).
+     * WHY: Root admin xem o /admin/teachers/applications de invite/approve.
      */
-    @Query("SELECT t.partnerId AS partnerId, COUNT(t) AS cnt FROM Teacher t " +
-           "WHERE t.partnerId IN :partnerIds AND t.isActive = true " +
-           "GROUP BY t.partnerId")
-    List<Object[]> countActiveGroupedByPartnerIdIn(@Param("partnerIds") List<Integer> partnerIds);
+    List<Teacher> findByRootTenantIdIsNull();
 
-    // ===== Pagination 2-query pattern =====
+    /** Ownership check: teacher co thuoc root tenant nay khong (cho service guard). */
+    Optional<Teacher> findByIdAndRootTenantId(Integer id, Integer rootTenantId);
 
+    /**
+     * Teacher dang ACTIVE assigned vao 1 zone — dropdown khi tao Class.
+     * WHY filter status='ACTIVE'? INACTIVE giu cho audit, khong duoc chon moi.
+     */
+    @EntityGraph(attributePaths = {"certificates"})
+    @Query("""
+            SELECT t FROM Teacher t
+            WHERE t.id IN (
+                SELECT tza.teacherId FROM TeacherZoneAssignment tza
+                WHERE tza.zoneId = :zoneId AND tza.status = 'ACTIVE'
+            )
+            ORDER BY t.fullName ASC
+            """)
+    List<Teacher> findAssignedToZone(@Param("zoneId") Integer zoneId);
+
+    long countByRootTenantId(Integer rootTenantId);
+
+    /**
+     * Pool teacher cua nhieu root tenant — dung cho System Admin tong hop.
+     * WHY khong dung partnerIds (chua root+children)?
+     *   -> Teacher chi link 1 root tenant. Truyen IDs cua root quan tam la du.
+     */
+    @EntityGraph(attributePaths = {"certificates"})
+    List<Teacher> findByRootTenantIdIn(List<Integer> rootTenantIds);
+
+    /**
+     * Batch count active teachers cho nhieu root tenant — dung o System Admin
+     * dashboard (count "teachers" cho moi complex/center brief).
+     */
+    @Query("""
+            SELECT t.rootTenantId AS rootTenantId, COUNT(t) AS cnt FROM Teacher t
+            WHERE t.rootTenantId IN :rootTenantIds AND t.isActive = true
+            GROUP BY t.rootTenantId
+            """)
+    List<Object[]> countActiveGroupedByRootTenantIdIn(@Param("rootTenantIds") List<Integer> rootTenantIds);
+
+    // ===== Pagination 2-query pattern (cho /admin/teachers) =====
+
+    /**
+     * WHY 2-query pattern (ids -> entities)?
+     *   -> EntityGraph + Pageable bi loi "firstResult/maxResults specified with
+     *      collection fetch" o Hibernate. Tach: query 1 lay page<id> (no graph),
+     *      query 2 fetch entity + graph theo ids.
+     */
     @Query("""
             SELECT t.id FROM Teacher t
-            WHERE t.partnerId IN :partnerIds
+            WHERE t.rootTenantId = :rootTenantId
               AND (:search = '' OR
                    LOWER(t.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(t.email)    LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(t.degree)   LIKE LOWER(CONCAT('%', :search, '%')))
             """)
     Page<Integer> pageTeacherIds(
-            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("rootTenantId") Integer rootTenantId,
             @Param("search") String search,
             Pageable pageable);
 
-    @EntityGraph(attributePaths = {"certificates", "partner"})
+    @EntityGraph(attributePaths = {"certificates", "rootTenant"})
     @Query("SELECT t FROM Teacher t WHERE t.id IN :ids ORDER BY t.fullName ASC")
     List<Teacher> findByIdInWithCertificates(@Param("ids") List<Integer> ids);
-}
 
+    /**
+     * Page IDs cua teacher ACTIVE-assigned vao zone, kem search.
+     * WHY tach query rieng (vs pageTeacherIds)?
+     *   -> Khac scope: zone view dung junction; root view dung rootTenantId.
+     */
+    @Query("""
+            SELECT t.id FROM Teacher t
+            WHERE t.id IN (
+                SELECT tza.teacherId FROM TeacherZoneAssignment tza
+                WHERE tza.zoneId = :zoneId AND tza.status = 'ACTIVE'
+            )
+              AND (:search = '' OR
+                   LOWER(t.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(t.email)    LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(t.degree)   LIKE LOWER(CONCAT('%', :search, '%')))
+            """)
+    Page<Integer> pageAssignedToZoneIds(
+            @Param("zoneId") Integer zoneId,
+            @Param("search") String search,
+            Pageable pageable);
+}

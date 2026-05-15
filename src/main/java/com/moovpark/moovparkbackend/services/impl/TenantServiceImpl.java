@@ -552,14 +552,11 @@ public class TenantServiceImpl implements TenantService {
     }
 
     private List<PublicTeacherResponse> buildPublicTeachers(Partner partner) {
-        List<Integer> partnerIds = new java.util.ArrayList<>();
-        partnerIds.add(partner.getId());
-
-        if (partner.getType() == PartnerType.COMPLEX) {
-            partnerIds.addAll(partnerRepository.findIdsByParentId(partner.getId()));
-        }
-
-        return teacherRepository.findByPartnerIdIn(partnerIds).stream()
+        // WHY don gian sau V20260514?
+        //   -> Cu phai aggregate teacher tu CENTER + tat ca PARTNER con vi teacher.partnerId
+        //      tro vao leaf. Gio teacher.rootTenantId LUON la root -> 1 query la xong.
+        //   -> COMPLEX root + CENTER root behavior dong nhat — teacher pool nam o root.
+        return teacherRepository.findByRootTenantId(partner.getId()).stream()
                 .filter(t -> t.isActive() && t.isShowOnWeb())
                 .map(t -> new PublicTeacherResponse(
                         t.getId(),
@@ -644,7 +641,7 @@ public class TenantServiceImpl implements TenantService {
                         row -> (Long) row[1]));
 
         // Batch 2: active teacher count per partnerId.
-        Map<Integer, Long> teacherCounts = teacherRepository.countActiveGroupedByPartnerIdIn(childIds).stream()
+        Map<Integer, Long> teacherCounts = teacherRepository.countActiveGroupedByRootTenantIdIn(childIds).stream()
                 .collect(Collectors.toMap(
                         row -> (Integer) row[0],
                         row -> (Long) row[1]));

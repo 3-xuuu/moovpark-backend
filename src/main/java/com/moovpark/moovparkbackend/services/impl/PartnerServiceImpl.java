@@ -168,8 +168,8 @@ public class PartnerServiceImpl implements PartnerService {
                 p.getStatus() != null ? p.getStatus().name() : "",
                 orEmpty(p.getAvatarUrl()),
                 orEmpty(p.getPlanName()),
-                studentRepository.countByPartnerId(p.getId()),
-                teacherRepository.countByPartnerId(p.getId()),
+                studentRepository.countByRootTenantId(p.getId()),
+                teacherRepository.countByRootTenantId(p.getId()),
                 keyRepository.countByPartnerId(p.getId()),
                 p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
         )).toList();
@@ -503,8 +503,8 @@ public class PartnerServiceImpl implements PartnerService {
                 orEmpty(p.getAvatarUrl()),
                 orEmpty(p.getPlanName()),
                 p.getParentId() != null ? centerNameMap.getOrDefault(p.getParentId(), "—") : "Independent",
-                studentRepository.countByPartnerId(p.getId()),
-                teacherRepository.countByPartnerId(p.getId()),
+                studentRepository.countByRootTenantId(p.getId()),
+                teacherRepository.countByRootTenantId(p.getId()),
                 keyRepository.countByPartnerId(p.getId()),
                 p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
         )).toList();
@@ -544,8 +544,8 @@ public class PartnerServiceImpl implements PartnerService {
                 p.getTrialStartDate() != null ? p.getTrialStartDate().toString() : null,
                 p.getTrialEndDate() != null ? p.getTrialEndDate().toString() : null,
                 p.getSubscriptionExpiry() != null ? p.getSubscriptionExpiry().toString() : null,
-                studentRepository.countByPartnerId(p.getId()),
-                teacherRepository.countByPartnerId(p.getId()),
+                studentRepository.countByRootTenantId(p.getId()),
+                teacherRepository.countByRootTenantId(p.getId()),
                 keyRepository.countByPartnerId(p.getId()),
                 p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
         );

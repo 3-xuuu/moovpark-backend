@@ -11,14 +11,24 @@ import java.util.Map;
  */
 public class StatisticsResponses {
 
+        /**
+         * KPI dashboard cho Partner (zone cua Complex hoac partner cua Center).
+         *
+         * WHY bo MoovPass-related fields (totalKeysGenerated, totalScanLogsThisMonth,
+         * activeMoovPassRate)?
+         *   → Partner KHONG tao MoovPass — chi Root (CENTER/COMPLEX) moi co quyen
+         *     generate keys. Cac chi so MoovPass tai partner-level luon = 0 → vo nghia,
+         *     misleading user. Thay bang metric thuc su cua partner: monthlyRevenue,
+         *     confirmedInvoicesThisMonth.
+         */
         public record PartnerDashboardData(
                         Integer partnerId,
-                        long totalKeysGenerated,
-                        long totalScanLogsThisMonth,
-                        double activeMoovPassRate,
                         long pendingRegistrations,
                         long activeStudents,
-                        long activeTeachers) {
+                        long activeTeachers,
+                        BigDecimal monthlyRevenue,
+                        long confirmedInvoicesThisMonth,
+                        String currencyCode) {
         }
 
         public record StudentDistributionStats(
@@ -147,11 +157,19 @@ public class StatisticsResponses {
                         String currencyCode) {
         }
 
+        /**
+         * WHY sourceType: Sau khi tach revenue source theo cap (Root = MoovPass, Zone =
+         * Invoice), 1 row trong breakdown co the den tu 2 source khac nhau. FE can biet
+         * de label dung ("12 keys" vs "12 invoices") va render icon khac.
+         *
+         * Giá trị: "MOOVPASS" (root) | "INVOICE" (zone). Default "INVOICE" cho zone safety.
+         */
         public record PartnerRevenueItem(
                         Integer partnerId,
                         String partnerName,
                         long keysGenerated,
                         BigDecimal revenue,
-                        double contributionPercentage) {
+                        double contributionPercentage,
+                        String sourceType) {
         }
 }

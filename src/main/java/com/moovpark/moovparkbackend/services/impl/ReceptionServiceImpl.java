@@ -36,7 +36,7 @@ public class ReceptionServiceImpl implements ReceptionService {
     @Override
     @Transactional(readOnly = true)
     public List<StudentListItem> searchStudents(Integer partnerId, String searchTerm) {
-        List<Student> students = studentRepository.findByPartnerId(partnerId);
+        List<Student> students = studentRepository.findByRootTenantId(partnerId);
         
         return students.stream()
                 .filter(s -> searchTerm == null || s.getFullName().toLowerCase().contains(searchTerm.toLowerCase()))
@@ -85,11 +85,14 @@ public class ReceptionServiceImpl implements ReceptionService {
             actualParentId = parent.getId();
         }
 
+        // TODO[v2]: Sau V20260514, Staff = thuoc root (nguoi dung confirm
+        // "1 reception o complex"). partnerId truyen vao day phai LA rootTenantId.
+        // Verify: ReceptionController.getPartnerIdFromAuth() resolve to root, not zone.
         Student student = Student.builder()
                 .fullName(request.fullName())
                 .dateOfBirth(request.dateOfBirth())
                 .status(request.status())
-                .partnerId(partnerId)
+                .rootTenantId(partnerId)
                 .parentId(actualParentId)
                 .descriptionJson(request.descriptions() != null ? request.descriptions().toString() : "[]")
                 .build();
@@ -101,7 +104,7 @@ public class ReceptionServiceImpl implements ReceptionService {
     @Transactional(readOnly = true)
     public GenerateFormData getGenerateFormData(Integer partnerId) {
         List<ClassEntity> classes = classRepository.findByPartnerId(partnerId);
-        List<Student> students = studentRepository.findByPartnerId(partnerId);
+        List<Student> students = studentRepository.findByRootTenantId(partnerId);
         List<Parent> parents = parentRepository.findByPartnerId(partnerId);
 
         List<UserSelection> userSelections = new ArrayList<>();

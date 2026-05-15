@@ -18,7 +18,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/course-data")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('CENTER', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
 @Tag(name = "Course Data", description = "Premium: CoursesWithMoovPark catalog management")
 public class CourseDataController {
 
