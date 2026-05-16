@@ -135,35 +135,53 @@ public class StatisticsServiceImpl implements StatisticsService {
         @Override
         @Transactional(readOnly = true)
         public StatisticsResponses.PartnerDashboardData getPartnerDashboardKpi(Integer partnerId) {
-                long pendingRegistrations = registrationRepository.findAll().stream()
-                                .filter(r -> r.getPartner() != null && r.getPartner().getId().equals(partnerId))
-                                .filter(r -> r.getStatus() != null
-                                                && r.getStatus().toString().equalsIgnoreCase("PENDING"))
-                                .count();
-
                 // WHY scope-aware queries: Sau migration V20260514, teacher/student
                 //   thuoc ROOT (Complex/Center) qua root_tenant_id. Zone access pool
                 //   qua junction (TeacherZoneAssignment) hoac enrollment (StudentClass).
                 //
-                //   - Caller la ROOT (CENTER/COMPLEX) -> dung pool API (findByRootTenantId)
+                //   - Caller la ROOT (CENTER/COMPLEX) -> pool view qua findByRootTenantIdIn
+                //       voi poolIds = [root, ...zones con]. WHY IN thay vi single-id:
+                //       Student/Teacher.rootTenantId co the bi denormalize ve zone.id qua
+                //       cac path tao khac nhau (Reception staff create qua zone, legacy
+                //       data pre-V20260514, ...). IN clause "[root + children]" la safety
+                //       net — chap nhan moi value valid trong group, khong mat data.
+                //       Cung pattern voi getCenterDashboard.
                 //   - Caller la PARTNER (zone/sub-partner)  -> dung scope API:
                 //       * students: findEnrolledInZone (via class.partner_id = zone)
                 //       * teachers: TeacherZoneAssignment count theo zone_id + ACTIVE
-                //
-                //   Khong tu tien fan-in "neu zone tra ve 0 thi load tu root" — dung
-                //   data accuracy hon UX defensive fallback.
                 Partner partner = partnerRepository.findById(partnerId).orElse(null);
                 boolean isRoot = partner != null
                                 && (partner.getType() == PartnerType.CENTER
                                                 || partner.getType() == PartnerType.COMPLEX);
 
+                // WHY tinh poolIds som: dung chung cho 4 metric (students, teachers,
+                //   pendingRegistrations, monthlyRevenue). Tranh duplicate findByParentId.
+                List<Integer> poolIds;
+                if (isRoot) {
+                        poolIds = new ArrayList<>();
+                        poolIds.add(partnerId);
+                        partnerRepository.findByParentId(partnerId).forEach(c -> poolIds.add(c.getId()));
+                } else {
+                        poolIds = List.of(partnerId);
+                }
+
+                // WHY pendingRegistrations dung poolIds: ACADEMIC/RECEPTION staff o root
+                //   can thay PENDING tu CA root + zones con (zone admin tao registration
+                //   gan partnerId=zone.id). Filter single complex.id se miss het pending
+                //   cua zone.
+                long pendingRegistrations = registrationRepository.findAll().stream()
+                                .filter(r -> r.getPartner() != null && poolIds.contains(r.getPartner().getId()))
+                                .filter(r -> r.getStatus() != null
+                                                && r.getStatus().toString().equalsIgnoreCase("PENDING"))
+                                .count();
+
                 long activeStudents;
                 long activeTeachers;
                 if (isRoot) {
-                        activeStudents = studentRepository.findByRootTenantId(partnerId).stream()
+                        activeStudents = studentRepository.findByRootTenantIdIn(poolIds).stream()
                                         .filter(this::isActiveStudent)
                                         .count();
-                        activeTeachers = teacherRepository.findByRootTenantId(partnerId).stream()
+                        activeTeachers = teacherRepository.findByRootTenantIdIn(poolIds).stream()
                                         .filter(com.moovpark.moovparkbackend.models.Teacher::isActive)
                                         .count();
                 } else {
@@ -179,13 +197,17 @@ public class StatisticsServiceImpl implements StatisticsService {
                 // WHY thay MoovPass metrics bang monthly revenue (Invoice CONFIRMED):
                 //   Partner khong tao MoovPass → cac so MoovPass-related luon 0 → misleading.
                 //   Revenue thuc su cua partner den tu Invoice xac nhan (hoc phi).
+                //
+                // WHY monthly* dung poolIds: invoice/event tao boi zone luu partnerId=zone.id.
+                //   Root staff (academic) can thay tong doanh thu thang cua toan complex
+                //   (root + zones), khong chi rieng phan root truc tiep.
                 LocalDateTime monthStart = LocalDate.now().withDayOfMonth(1).atStartOfDay();
                 LocalDateTime monthEnd = LocalDateTime.now();
                 List<Invoice> monthlyInvoices = invoiceRepository.findConfirmedInRange(
-                                List.of(partnerId), InvoiceStatus.CONFIRMED, monthStart, monthEnd);
+                                poolIds, InvoiceStatus.CONFIRMED, monthStart, monthEnd);
                 List<com.moovpark.moovparkbackend.models.EventRegistration> monthlyEvents =
                                 eventRegistrationRepository.findConfirmedRevenueInRange(
-                                                List.of(partnerId), monthStart, monthEnd);
+                                                poolIds, monthStart, monthEnd);
 
                 // WHY gop ca invoice + event: doanh thu thang phan anh tong tien zone thu duoc,
                 //   khong tach source o KPI overview (FE muon tach co the dung /revenue page).

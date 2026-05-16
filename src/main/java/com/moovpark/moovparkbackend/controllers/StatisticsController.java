@@ -48,7 +48,9 @@ public class StatisticsController {
      */
     private Integer resolveRootTenantId(User user, Integer fallback) {
         if (user == null) return fallback;
-        // 1. Staff path: staff.partnerId -> partner.parentId (root) hoac partner.id (neu da la root).
+        // 1. Staff path: staff thuoc root (Complex/Center), khong gan zone cu the.
+        //   staff.partnerId = root tenant id → tra ve thang. Guard parentId chi de
+        //   defensive cho legacy data neu co staff bi gan zone nham.
         var staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {
             return partnerRepository.findById(staffOpt.get().getPartnerId())
