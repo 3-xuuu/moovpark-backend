@@ -55,10 +55,21 @@ public class StatisticsController {
                     .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
                     .orElse(fallback);
         }
-        // 2. Partner/Center/Complex path: tu Partner record cua user.
-        return partnerRepository.findByUserId(user.getId())
-                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
-                .orElse(fallback);
+        // 2. Partner/Center/Complex path: KHONG promote.
+        //
+        // WHY (V20260516-fix): Zone admin (PARTNER co parent=Complex) login → JWT
+        //   .partnerId = zone.id. Truoc day promote zone -> complex khien moi metric
+        //   cua zone bi keo ve pool complex:
+        //     - pendingRegistrations filter r.partner.id == complex.id → 0 (registration
+        //       tao tai zone luu zone.id).
+        //     - monthlyInvoices findConfirmedInRange([complex.id]) → 0 (invoice.partnerId
+        //       = zone.id).
+        //     - activeStudents/Teachers tra ve pool toan complex → sai scope cho zone.
+        //
+        //   Tin JWT.partnerId tu Partner record la dung scope; service tu detect isRoot
+        //   tu partner.type (CENTER/COMPLEX vs PARTNER) de chon pool query (root) hoac
+        //   scope query (zone qua enrollment/junction).
+        return fallback;
     }
 
     @Operation(summary = "Student registration statistics (attendance, leave, invoices)")

@@ -545,31 +545,40 @@ public class StatisticsServiceImpl implements StatisticsService {
                         //   chi Complex/Center moi sinh key. Neu loop het partnerIds se nham
                         //   keys cua root duoc gan vao zone (boi partnerId trong MoovPassKey
                         //   tro ve owner sinh key, ma owner luon la root).
-                        Map<String, CenterKeyConfig> activeConfigMap = keyConfigRepository.findByEffectiveToIsNull()
-                                        .stream()
-                                        .collect(Collectors.toMap(
-                                                        c -> c.getCenterId() + "_" + c.getPassType(),
-                                                        c -> c,
-                                                        (existing, replacement) -> existing));
+                        //
+                        // WHY thêm guard `isCallerRoot`: truoc day query luon dung rootId nen
+                        //   khi Zone admin (PARTNER) goi API → van keo MoovPass cua Complex cha
+                        //   vao bao cao cua zone → zone "thay het doanh thu". Zone phai chi nhin
+                        //   thay invoice/event cua chinh no, KHONG dinh moovpass cua root.
+                        boolean isCallerRoot = currentAdmin.getId().equals(rootId);
 
-                        List<MoovPassKey> keys = keyRepository.findWithDetailsByPartnerIds(List.of(rootId)).stream()
-                                        .filter(k -> !k.getGeneratedAt().isBefore(from)
-                                                        && !k.getGeneratedAt().isAfter(to))
-                                        .toList();
+                        if (isCallerRoot) {
+                                Map<String, CenterKeyConfig> activeConfigMap = keyConfigRepository.findByEffectiveToIsNull()
+                                                .stream()
+                                                .collect(Collectors.toMap(
+                                                                c -> c.getCenterId() + "_" + c.getPassType(),
+                                                                c -> c,
+                                                                (existing, replacement) -> existing));
 
-                        totalKeys = keys.size();
+                                List<MoovPassKey> keys = keyRepository.findWithDetailsByPartnerIds(List.of(rootId)).stream()
+                                                .filter(k -> !k.getGeneratedAt().isBefore(from)
+                                                                && !k.getGeneratedAt().isAfter(to))
+                                                .toList();
 
-                        for (MoovPassKey k : keys) {
-                                CenterKeyConfig config = activeConfigMap.get(rootId + "_" + k.getPassType());
-                                BigDecimal price = calculateKeyRevenue(config, k);
-                                totalRevenue = totalRevenue.add(price);
+                                totalKeys = keys.size();
 
-                                String dateStr = k.getGeneratedAt().toLocalDate().toString();
-                                dailyKeysMap.merge(dateStr, 1L, Long::sum);
-                                dailyRevenueMap.merge(dateStr, price, BigDecimal::add);
+                                for (MoovPassKey k : keys) {
+                                        CenterKeyConfig config = activeConfigMap.get(rootId + "_" + k.getPassType());
+                                        BigDecimal price = calculateKeyRevenue(config, k);
+                                        totalRevenue = totalRevenue.add(price);
 
-                                partnerKeysMap.merge(rootId, 1L, Long::sum);
-                                partnerRevenueMap.merge(rootId, price, BigDecimal::add);
+                                        String dateStr = k.getGeneratedAt().toLocalDate().toString();
+                                        dailyKeysMap.merge(dateStr, 1L, Long::sum);
+                                        dailyRevenueMap.merge(dateStr, price, BigDecimal::add);
+
+                                        partnerKeysMap.merge(rootId, 1L, Long::sum);
+                                        partnerRevenueMap.merge(rootId, price, BigDecimal::add);
+                                }
                         }
 
                         // ─────────────────── SOURCE 2: Invoice CONFIRMED (zones) ───────────────────
