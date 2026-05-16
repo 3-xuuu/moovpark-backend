@@ -284,9 +284,32 @@ public class StudentServiceImpl implements StudentService {
         return createNewParent(req, partnerId);
     }
 
-    private int resolveExistingParent(Integer parentId, int partnerId) {
+    /**
+     * Resolve & validate parent thuoc cung tenant cua caller.
+     *
+     * <p>WHY relax 2-tier check (V20260516 — root tenant model):
+     *   Sau migration, parent SHOULD anchor o root (parent.partnerId =
+     *   rootTenantId). Tuy nhien legacy data van con parent.partnerId =
+     *   zone.id (created truoc migration boi PARTNER zone admin).
+     *
+     *   Caller pass partnerId = rootTenantId (da promote o resolveScope).
+     *   Cho phep parent thuoc 1 trong 2:
+     *     1. parent.partnerId == rootTenantId  (post-migration, anchored o root).
+     *     2. parent.partner.parentId == rootTenantId  (legacy, anchored o zone leaf
+     *        thuoc cung Complex). Du sao parent VAN o trong tenant cua caller.
+     *
+     *   Cung pattern voi CourseRepository.findByPartnerId va
+     *   ClassScheduleRepository.findByParentAndPartnerAndDateRange.</p>
+     */
+    private int resolveExistingParent(Integer parentId, int rootTenantId) {
         boolean exists = parentRepository.findById(parentId)
-                .map(p -> p.getPartnerId() == partnerId)
+                .map(p -> {
+                    if (p.getPartnerId() == rootTenantId) return true;
+                    // Legacy: parent anchored o zone leaf -> check parent zone's parent = rootTenant.
+                    return p.getPartner() != null
+                            && p.getPartner().getParentId() != null
+                            && p.getPartner().getParentId().equals(rootTenantId);
+                })
                 .orElse(false);
         if (!exists) {
             throw new BusinessException("Selected parent does not exist.");
