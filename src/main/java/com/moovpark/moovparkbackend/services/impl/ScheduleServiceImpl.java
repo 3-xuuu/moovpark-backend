@@ -515,22 +515,34 @@ public class ScheduleServiceImpl implements ScheduleService {
         LocalDate[] dates = ResolveDateRange.resolveDateRange(weekStart, weekEnd);
 
         List<Integer> zoneIds = resolveTeacherEffectiveZoneIds(teacherId, rootTenantId);
+        log.info("[APP-Teacher Classes] teacherId={} rootTenantId={} → zoneIds={} dateRange=[{}..{}]",
+                teacherId, rootTenantId, zoneIds, dates[0], dates[1]);
         if (zoneIds.isEmpty()) return List.of();
 
         List<Integer> classIds = scheduleRepository.findByTeacherIdAndPartnerIdInAndDateRange(
                         teacherId, zoneIds, dates[0], dates[1])
                 .stream().map(ClassSchedule::getClassId).distinct().toList();
+        log.info("[APP-Teacher Classes] distinct classIds from schedules: {}", classIds);
 
         if (classIds.isEmpty()) return List.of();
 
+        // WHY .distinct() ở map: findByIdInWithStudents dùng LEFT JOIN FETCH
+        //   collection studentClasses KHÔNG có SELECT DISTINCT → trả về 1 row
+        //   per (class × student). Tại Java, List<ClassEntity> chứa entity
+        //   duplicate. Mobile nhận về list lặp → hiển thị sai số class.
         List<ClassEntity> classes = classRepository.findByIdInWithStudents(classIds);
+        log.info("[APP-Teacher Classes] findByIdInWithStudents returned {} rows (may contain duplicates)",
+                classes.size());
 
-        return classes.stream().map(c -> new KidsmoovResponses.ClassDetailDto(
-                c.getId(), c.getTeacherId(), c.getClassName(), c.getPartnerId(), c.getNote(), c.getCapacity(),
-                c.getStudentClasses().stream()
-                        .map(s -> new KidsmoovResponses.StudentClassBasicDto(s.getStudentId(), c.getId(), s.getRegistrationDate()))
-                        .collect(Collectors.toList())
-        )).collect(Collectors.toList());
+        return classes.stream()
+                .distinct()
+                .map(c -> new KidsmoovResponses.ClassDetailDto(
+                        c.getId(), c.getTeacherId(), c.getClassName(), c.getPartnerId(), c.getNote(), c.getCapacity(),
+                        c.getStudentClasses().stream()
+                                .map(s -> new KidsmoovResponses.StudentClassBasicDto(s.getStudentId(), c.getId(), s.getRegistrationDate()))
+                                .collect(Collectors.toList())
+                ))
+                .collect(Collectors.toList());
     }
 
     @Override

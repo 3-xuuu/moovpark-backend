@@ -2,8 +2,10 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.*;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.CourseRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +16,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -38,27 +41,60 @@ public class NotificationController {
     private final NotificationService notificationService;
     private final CourseRepository courseRepository;
     private final ClassRepository classRepository;
+    private final PartnerRepository partnerRepository;
+
+    // ──────────────────── Helper: resolve effective rootTenantId ────────────────────
+
+    /**
+     * Resolve rootTenantId tu JWT user, KHONG trust query param tu client.
+     *
+     * <p>WHY (V20260516 — root tenant model): Notification = thong bao chung
+     * toan khu (Complex/Center), khong chia theo zone. Vi du admin login la
+     * PARTNER (zone admin) → JWT.partnerId = zone.id, NHUNG notification phai
+     * save voi root_tenant_id = zone.parentId de moi teacher trong cung
+     * Complex deu nhan duoc. Teacher mobile cung tag OneSignal `partnerId =
+     * teacher.rootTenantId` → can match cung 1 value moi push duoc.</p>
+     *
+     * <p>WHY ignore client param: server-authoritative resolve = 1 place;
+     * de cho client sua = N place de drift.</p>
+     */
+    private Integer resolveRootTenantId(User user, Integer fallback) {
+        if (user == null) return fallback;
+        return partnerRepository.findByUserId(user.getId())
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElse(fallback);
+    }
 
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
     // ══════════════════════════════════════════════════════════════
 
     @Operation(summary = "[WEB] Send push notification to Teacher or Parent group")
+    // WHY chi cho CENTER/COMPLEX/ACADEMIC (V20260516): Notification UI moved
+    // to root. Zone admin (PARTNER) khong duoc send. ACADEMIC (hoc vu) duoc
+    // uy quyen vi la nguoi truc tiep thong bao lich hoc/ket qua/su kien cho
+    // teacher + parent. RECEPTION/SALES khong can quyen nay.
+    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'ACADEMIC')")
     @PostMapping("/api/notifications/send")
     public ResponseEntity<SendResult> send(
             @Valid @RequestBody SendNotificationRequest request,
-            @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(notificationService.send(request, partnerId));
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(notificationService.send(request, rootTenantId));
     }
 
     /** @deprecated Use paginated GET /api/notifications. */
     @Deprecated
-    @Operation(summary = "[WEB-LEGACY] List notifications unpaginated")
+    @Operation(summary = "[WEB-LEGACY/APP] List notifications unpaginated")
     @GetMapping("/api/notifications/all")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<List<NotificationSummary>> listLegacy(
             @RequestParam Integer partnerId,
-            @RequestParam(required = false) String type) {
-        return ResponseEntity.ok(notificationService.getNotifications(partnerId, type));
+            @RequestParam(required = false) String type,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, type));
     }
 
     @Operation(summary = "[WEB] Page notifications + search")
@@ -69,20 +105,32 @@ public class NotificationController {
             @RequestParam(defaultValue = "") String type,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size) {
+            @RequestParam(defaultValue = "25") int size,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
-        return ResponseEntity.ok(notificationService.pageNotifications(partnerId, type, search, pageable));
+        return ResponseEntity.ok(notificationService.pageNotifications(rootTenantId, type, search, pageable));
     }
 
     /**
      * WHY tách dropdown endpoint: trả về payload gọn (id + name) cho UI select2/dropdown.
      * Course/Class controller full trả nhiều relationship không cần thiết.
+     *
+     * <p>WHY promote rootTenantId (V20260516): Notification UI gio o root
+     * tenant (CENTER/COMPLEX admin) → cau hinh target = "course/class nao
+     * trong toan Complex". CourseRepository.findByPartnerId + ClassRepository
+     * .findByPartnerId da auto-expand `partnerId OR partner.parentId` →
+     * pass rootTenantId se tra ve TAT CA course/class cua moi zone con +
+     * root-direct. Dung ngu nghia "broadcast trong toan tenant".</p>
      */
     @Operation(summary = "[WEB] List courses for dropdown (id + title)")
     @GetMapping("/api/notifications/courses")
-    public ResponseEntity<List<Map<String, Object>>> listCourses(@RequestParam Integer partnerId) {
-        List<Map<String, Object>> result = courseRepository.findByPartnerId(partnerId)
+    public ResponseEntity<List<Map<String, Object>>> listCourses(
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        List<Map<String, Object>> result = courseRepository.findByPartnerId(rootTenantId)
                 .stream()
                 .map(c -> Map.<String, Object>of("id", c.getId(), "title", c.getTitle()))
                 .toList();
@@ -91,8 +139,11 @@ public class NotificationController {
 
     @Operation(summary = "[WEB] List classes for dropdown (id + className)")
     @GetMapping("/api/notifications/classes")
-    public ResponseEntity<List<Map<String, Object>>> listClasses(@RequestParam Integer partnerId) {
-        List<Map<String, Object>> result = classRepository.findByPartnerId(partnerId)
+    public ResponseEntity<List<Map<String, Object>>> listClasses(
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        List<Map<String, Object>> result = classRepository.findByPartnerId(rootTenantId)
                 .stream()
                 .map(c -> Map.<String, Object>of("id", c.getId(), "className", c.getClassName()))
                 .toList();
@@ -113,10 +164,17 @@ public class NotificationController {
      * security và swagger docs nhận biết ngay endpoint nào thuộc mobile để áp
      * rate-limit/CORS/policy khác nhau.</p>
      */
+    // WHY override @PreAuthorize: class-level annotation chi cho staff/admin
+    // role. Mobile app_family login voi role PARENT → endpoint /api/app/* phai
+    // explicitly grant PARENT, neu khong se 403 (GlobalExceptionHandler unwrap
+    // ra 500). Cung pattern voi /api/notifications/all override line 91.
+    @PreAuthorize("hasRole('PARENT')")
     @Operation(summary = "[APP] Get notifications for parents")
     @GetMapping("/api/app/notifications/for-parent")
     public ResponseEntity<List<NotificationSummary>> getAppNotificationsForParent(
-            @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(notificationService.getNotifications(partnerId, "parent"));
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, "parent"));
     }
 }

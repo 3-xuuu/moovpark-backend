@@ -23,10 +23,15 @@ public class ReportServiceImpl implements ReportService {
     private final ReportRepository reportRepository;
     private final FileService fileService;
 
+    // WHY giu ten bien `partnerId` trong signature:
+    //   Controller (web + mobile) van gui param "partnerId" — value sau V20260514
+    //   chinh la rootTenantId (JWT da chua dung gia tri). Doi ten o service =
+    //   breaking change wire-compat. Doi y nghia ben repository la du.
+
     @Override
     @Transactional(readOnly = true)
     public List<ReportSummary> getReports(Integer partnerId) {
-        return reportRepository.findWithDetailsByPartnerId(partnerId).stream()
+        return reportRepository.findWithDetailsByRootTenantId(partnerId).stream()
                 .map(this::toSummary)
                 .toList();
     }
@@ -37,7 +42,7 @@ public class ReportServiceImpl implements ReportService {
         if (studentIds == null || studentIds.isEmpty()) {
             return List.of();
         }
-        return reportRepository.findWithDetailsByStudentIdInAndPartnerId(studentIds, partnerId).stream()
+        return reportRepository.findWithDetailsByStudentIdInAndRootTenantId(studentIds, partnerId).stream()
                 .map(this::toSummary)
                 .toList();
     }
@@ -45,7 +50,7 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public List<ReportSummary> getReportsByTeacher(Integer teacherId, Integer partnerId) {
-        return reportRepository.findWithDetailsByTeacherIdAndPartnerId(teacherId, partnerId).stream()
+        return reportRepository.findWithDetailsByTeacherIdAndRootTenantId(teacherId, partnerId).stream()
                 .map(this::toSummary)
                 .toList();
     }
@@ -62,7 +67,7 @@ public class ReportServiceImpl implements ReportService {
     @Transactional
     public ReportDetail createReport(CreateReportRequest request, MultipartFile file, Integer partnerId) {
         Report report = Report.builder()
-                .partnerId(partnerId)
+                .rootTenantId(partnerId)
                 .studentId(request.studentId())
                 .classId(request.classId())
                 .programId(request.programId())

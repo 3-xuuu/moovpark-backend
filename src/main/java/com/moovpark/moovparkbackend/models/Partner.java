@@ -267,8 +267,11 @@ public class Partner extends BaseEntity {
     @Builder.Default
     private List<Staff> staffs = new ArrayList<>();
 
+    // WHY mappedBy "rootTenant" (V20260516):
+    //   ReportTemplate anchor o root tenant. Truoc kia mapping "partner" tro
+    //   ve column partner_id (zone leaf) -> refactor doi sang root_tenant_id.
     @JsonIgnore
-    @OneToMany(mappedBy = "partner", fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "rootTenant", fetch = FetchType.LAZY)
     @Builder.Default
     private List<ReportTemplate> reportTemplates = new ArrayList<>();
 }

@@ -66,31 +66,51 @@ public class TeacherServiceImpl implements TeacherService {
         Optional<TeacherRequest> existing = requestRepository
                 .findByTeacherIdAndPartnerId(teacherId, partnerId);
 
-        // "Pending/Approved/Rejected" status logic
+        // WHY check status bằng hằng số TeacherRequest.STATUS_*:
+        //   TeacherRequest dùng PascalCase ("Pending", "Approved"...). Trước đây
+        //   switch case bằng UPPERCASE string literal ("PENDING"...) → không
+        //   match → fall vào default → "Unknown application status".
         if (existing.isPresent()) {
             TeacherRequest req = existing.get();
-            return switch (req.getStatus()) {
-                case "PENDING"   -> throw new IllegalStateException(
+
+            // WHY tách INVITATION ra trước APPLICATION:
+            //   Admin có thể đã gửi invitation (type=INVITATION, status=Pending).
+            //   Nếu coi như application bình thường → throw nhầm message + chặn
+            //   teacher accept. Đúng UX: bảo teacher accept invitation thay vì
+            //   apply mới.
+            if (req.getRequestType() == RequestType.INVITATION
+                    && TeacherRequest.STATUS_PENDING.equals(req.getStatus())) {
+                throw new IllegalStateException(
+                        "This partner has invited you. Please accept the invitation instead of applying.");
+            }
+
+            String status = req.getStatus();
+            if (TeacherRequest.STATUS_PENDING.equals(status)) {
+                throw new IllegalStateException(
                         "You have already applied and your application is pending.");
-                case "ACCEPTED", "APPROVED"  -> throw new IllegalStateException(
+            }
+            if (TeacherRequest.STATUS_ACCEPTED.equals(status)
+                    || TeacherRequest.STATUS_APPROVED.equals(status)) {
+                throw new IllegalStateException(
                         "You have already been approved by this partner.");
-                case "REJECTED" -> {
-                    // Cho phép apply lại sau khi bị reject
-                    req.setStatus("PENDING");
-                    req.setSentAt(java.time.LocalDateTime.now());
-                    req.setRespondedAt(null);
-                    yield requestRepository.save(req);
-                }
-                default -> throw new IllegalStateException("Unknown application status.");
-            };
+            }
+            if (TeacherRequest.STATUS_REJECTED.equals(status)) {
+                // Cho phép apply lại sau khi bị reject — convert record sang APPLICATION
+                // (phòng record gốc là INVITATION đã bị reject) + reset Pending.
+                req.setRequestType(RequestType.APPLICATION);
+                req.setStatus(TeacherRequest.STATUS_PENDING);
+                req.setSentAt(java.time.LocalDateTime.now());
+                req.setRespondedAt(null);
+                return requestRepository.save(req);
+            }
+            throw new IllegalStateException("Unknown application status: " + status);
         }
 
-        // Tạo mới
         TeacherRequest newApplication = TeacherRequest.builder()
                 .requestType(RequestType.APPLICATION)
                 .teacherId(teacherId)
                 .partnerId(partnerId)
-                .status("PENDING")
+                .status(TeacherRequest.STATUS_PENDING)
                 .sentAt(java.time.LocalDateTime.now())
                 .build();
 

@@ -9,6 +9,13 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * ReportRepository — sau V20260516 query theo rootTenantId thay vi partnerId.
+ *
+ * <p>WHY rename: report giờ anchor ở root tenant (Complex/Center). Caller
+ * (controller) van truyen tham so ten "partnerId" cho wire-compat — value
+ * thuc te = rootTenantId (theo JWT).</p>
+ */
 @Repository
 public interface ReportRepository extends JpaRepository<Report, Integer> {
 
@@ -18,9 +25,9 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
 
     List<Report> findByClassId(Integer classId);
 
-    List<Report> findByPartnerId(Integer partnerId);
+    List<Report> findByRootTenantId(Integer rootTenantId);
 
-    List<Report> findByStudentIdAndPartnerId(Integer studentId, Integer partnerId);
+    List<Report> findByStudentIdAndRootTenantId(Integer studentId, Integer rootTenantId);
 
     /**
      * WHY: Report list needs Student, Teacher, Class, Program names — single query prevents N+1.
@@ -31,10 +38,10 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
             LEFT JOIN FETCH r.teacher
             LEFT JOIN FETCH r.classEntity
             LEFT JOIN FETCH r.program
-            WHERE r.partnerId = :partnerId
+            WHERE r.rootTenantId = :rootTenantId
             ORDER BY r.createdAt DESC
             """)
-    List<Report> findWithDetailsByPartnerId(@Param("partnerId") Integer partnerId);
+    List<Report> findWithDetailsByRootTenantId(@Param("rootTenantId") Integer rootTenantId);
 
     @Query("""
             SELECT r FROM Report r
@@ -48,7 +55,7 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
 
     /**
      * [APP] Lấy report của nhiều student (cho Parent xem tất cả report của các con).
-     * <p>WHY lọc thêm partnerId: tránh leak report của học sinh cùng tên ở tenant khác.</p>
+     * <p>WHY lọc thêm rootTenantId: tránh leak report cùng tên ở tenant khác.</p>
      */
     @Query("""
             SELECT r FROM Report r
@@ -57,15 +64,15 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
             LEFT JOIN FETCH r.classEntity
             LEFT JOIN FETCH r.program
             WHERE r.studentId IN :studentIds
-              AND r.partnerId = :partnerId
+              AND r.rootTenantId = :rootTenantId
             ORDER BY r.createdAt DESC
             """)
-    List<Report> findWithDetailsByStudentIdInAndPartnerId(
+    List<Report> findWithDetailsByStudentIdInAndRootTenantId(
             @Param("studentIds") List<Integer> studentIds,
-            @Param("partnerId") Integer partnerId);
+            @Param("rootTenantId") Integer rootTenantId);
 
     /**
-     * [APP - Teacher] Lấy report do 1 teacher tạo + partner scope để tránh leak.
+     * [APP - Teacher] Lấy report do 1 teacher tạo + root tenant scope để tránh leak.
      */
     @Query("""
             SELECT r FROM Report r
@@ -74,10 +81,10 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
             LEFT JOIN FETCH r.classEntity
             LEFT JOIN FETCH r.program
             WHERE r.teacherId = :teacherId
-              AND r.partnerId = :partnerId
+              AND r.rootTenantId = :rootTenantId
             ORDER BY r.createdAt DESC
             """)
-    List<Report> findWithDetailsByTeacherIdAndPartnerId(
+    List<Report> findWithDetailsByTeacherIdAndRootTenantId(
             @Param("teacherId") Integer teacherId,
-            @Param("partnerId") Integer partnerId);
+            @Param("rootTenantId") Integer rootTenantId);
 }

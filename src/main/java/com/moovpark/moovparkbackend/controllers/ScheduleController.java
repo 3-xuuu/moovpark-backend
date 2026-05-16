@@ -322,6 +322,10 @@ public class ScheduleController {
      * <p>Thay thế endpoint .NET cũ {@code /api/Kidsmoov/schedules/weekly-schedule}
      * mà mobile đang gọi sai. Client truyền parentId + partnerId + date range.</p>
      */
+    // WHY override @PreAuthorize: class-level chi cho staff/admin role. Mobile
+    // app_family login voi role PARENT — phai explicitly grant. Khong thi 403
+    // → GlobalExceptionHandler unwrap thanh 500 → mobile crash splash.
+    @PreAuthorize("hasRole('PARENT')")
     @Operation(summary = "[APP] Get schedules for a parent (all enrolled children's classes)")
     @GetMapping("/api/app/schedules/for-parent")
     public ResponseEntity<?> getAppSchedulesForParent(

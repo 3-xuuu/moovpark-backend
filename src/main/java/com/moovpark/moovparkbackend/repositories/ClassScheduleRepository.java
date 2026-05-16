@@ -176,13 +176,26 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
          * <p>WHY {@code JOIN FETCH}: Tránh N+1 query khi serialize ra DTO
          * (class name, teacher name, schedule lessons đều được touch).</p>
          */
+        /**
+         * WHY {@code cs.partnerId = :partnerId OR cs.partner.parentId = :partnerId}
+         * (V20260516 — root tenant model):
+         *   Mobile app_family gio gui partnerId = parent.rootTenantId
+         *   (Complex/Center). Schedule entity van anchor o zone leaf
+         *   (cs.partnerId = zone.id). Filter strict cs.partnerId = rootTenantId
+         *   se khong match bat ki schedule nao. Relax OR partner.parentId =
+         *   rootTenantId de cover ca 2 cap:
+         *     - schedule cua zone leaf (partner.parentId = rootTenantId).
+         *     - schedule cua root truc tiep (partnerId = rootTenantId), neu co.
+         *   Cung pattern voi CourseRepository.findByPartnerId va
+         *   ClassRepository.findByPartnerId.
+         */
         @Query("""
                         SELECT cs FROM ClassSchedule cs
                         JOIN FETCH cs.classEntity
                         JOIN FETCH cs.teacher
                         LEFT JOIN FETCH cs.partner
                         LEFT JOIN FETCH cs.scheduleLessons
-                        WHERE cs.partnerId = :partnerId
+                        WHERE (cs.partnerId = :partnerId OR cs.partner.parentId = :partnerId)
                           AND cs.date BETWEEN :fromDate AND :toDate
                           AND cs.classId IN (
                               SELECT sc.classId FROM StudentClass sc

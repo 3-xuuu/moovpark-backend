@@ -55,11 +55,26 @@ public class ParentResponses {
             String email,
             String address
     ) {
+        /**
+         * WHY expose rootTenantId qua key "partnerId" (V20260516):
+         *   Mobile app_family contract giu key "partnerId" — value sau migration
+         *   la rootTenantId (Complex/Center) thay vi zone.id. Cung pattern voi
+         *   {@link StudentOfParentDto} va AppTeacherController (xem
+         *   {@link com.moovpark.moovparkbackend.controllers.AppTeacherController}
+         *   ket xuat teacher.rootTenantId qua key "partnerId").
+         *
+         * <p>Resolve rule: parent.partner.parentId neu co (parent o zone leaf,
+         * promote len chain root); else parent.partnerId (parent o root truc tiep
+         * hoac legacy data). Tuong ung resolveRootTenantId trong cac controller.</p>
+         */
         public static ParentDto from(Parent p) {
+            Integer effectiveRootTenantId = (p.getPartner() != null && p.getPartner().getParentId() != null)
+                    ? p.getPartner().getParentId()
+                    : p.getPartnerId();
             return new ParentDto(
                     p.getId(),
                     p.getUserId(),
-                    p.getPartnerId(),
+                    effectiveRootTenantId,
                     p.getFullName(),
                     p.getPhone(),
                     p.getEmail(),

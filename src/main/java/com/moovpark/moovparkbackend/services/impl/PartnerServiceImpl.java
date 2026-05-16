@@ -399,8 +399,15 @@ public class PartnerServiceImpl implements PartnerService {
     @Override
     @Transactional(readOnly = true)
     public List<PartnerSummary> findActiveNonTrialPartners() {
+        // WHY filter parentId == null: endpoint dùng cho teacher app chọn target
+        //   để apply. Sau refactor V20260514, teacher.rootTenantId chỉ trỏ về
+        //   Complex/Center (root tenant) — KHÔNG vào zone (leaf). Trả zone ở đây
+        //   sẽ làm teacher apply nhầm vào leaf → vi phạm invariant.
         return partnerRepository.findByStatusAndIsTrialFalse(PartnerStatus.ACTIVATE)
-                .stream().map(this::toSummary).toList();
+                .stream()
+                .filter(p -> p.getParentId() == null)
+                .map(this::toSummary)
+                .toList();
     }
 
     // ──────────────────── System Admin ────────────────────

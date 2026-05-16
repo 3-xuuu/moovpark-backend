@@ -18,8 +18,15 @@ import lombok.experimental.SuperBuilder;
 @AllArgsConstructor
 public class ReportTemplate extends BaseEntity {
 
-    @Column(name = "partner_id", nullable = false)
-    private Integer partnerId;
+    /**
+     * Root tenant (Complex/Center) so huu template (V20260516).
+     *
+     * <p>WHY chuyen tu partner (zone) -> root: template chuan hoa cho ca Complex
+     * de teacher cross-zone dung 1 bo nhat quan. Truoc day zone admin tao
+     * template -> teacher mobile khong thay (filter sai partnerId).</p>
+     */
+    @Column(name = "root_tenant_id", nullable = false)
+    private Integer rootTenantId;
 
     @Column(name = "course_id")
     private Integer courseId;
@@ -32,8 +39,8 @@ public class ReportTemplate extends BaseEntity {
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "partner_id", insertable = false, updatable = false)
-    private Partner partner;
+    @JoinColumn(name = "root_tenant_id", insertable = false, updatable = false)
+    private Partner rootTenant;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "course_id", insertable = false, updatable = false)

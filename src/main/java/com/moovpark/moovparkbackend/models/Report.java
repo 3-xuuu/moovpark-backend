@@ -24,8 +24,21 @@ public class Report extends BaseEntity {
     @Column(name = "class_id")
     private Integer classId;
 
-    @Column(name = "partner_id")
-    private Integer partnerId;
+    /**
+     * Root tenant (Complex/Center) cua report.
+     *
+     * <p>WHY rootTenantId thay vi partnerId (V20260516):
+     * Report la quan sat Teacher (root pool) ve Student (root pool).
+     * Anchor o root cho phep:
+     *   - Admin CENTER/COMPLEX thay toan bo report cua pool ho.
+     *   - Teacher dao tao cross-zone van thay record o cung 1 cho.
+     *   - Template chuan hoa 1 bo cho ca Complex (consistency).</p>
+     *
+     * <p>Zone scope van suy duoc qua {@code classEntity.partnerId} (class
+     * gan voi zone) khi can filter theo zone metadata.</p>
+     */
+    @Column(name = "root_tenant_id")
+    private Integer rootTenantId;
 
     @Column(name = "program_id")
     private Integer programId;
@@ -69,8 +82,8 @@ public class Report extends BaseEntity {
     private AcademicProgram program;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "partner_id", insertable = false, updatable = false)
-    private Partner partner;
+    @JoinColumn(name = "root_tenant_id", insertable = false, updatable = false)
+    private Partner rootTenant;
 
     /**
      * DTO cho JSON mapping.

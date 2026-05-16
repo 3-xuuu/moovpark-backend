@@ -19,10 +19,14 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     private final ReportTemplateRepository templateRepository;
 
+    // WHY giu ten `partnerId` trong signature: wire-compat caller controller.
+    //   Value = rootTenantId sau V20260516. Doi ten service interface =
+    //   breaking change cho moi caller (web + mobile).
+
     @Override
     @Transactional(readOnly = true)
     public List<ReportTemplateResponse> getTemplates(Integer partnerId) {
-        return templateRepository.findByPartnerId(partnerId).stream()
+        return templateRepository.findByRootTenantId(partnerId).stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -30,7 +34,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     @Override
     @Transactional(readOnly = true)
     public List<ReportTemplateResponse> getTemplatesByCourse(Integer partnerId, Integer courseId) {
-        return templateRepository.findByPartnerIdAndCourseId(partnerId, courseId).stream()
+        return templateRepository.findByRootTenantIdAndCourseId(partnerId, courseId).stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -39,7 +43,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     @Transactional
     public ReportTemplateResponse createTemplate(CreateReportTemplateRequest request, Integer partnerId) {
         ReportTemplate template = ReportTemplate.builder()
-                .partnerId(partnerId)
+                .rootTenantId(partnerId)
                 .courseId(request.courseId())
                 .title(request.title())
                 .description(request.description())
@@ -64,7 +68,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     }
 
     private ReportTemplate findOrThrow(Integer id, Integer partnerId) {
-        return templateRepository.findByIdAndPartnerId(id, partnerId)
+        return templateRepository.findByIdAndRootTenantId(id, partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Report template not found for ID: " + id));
     }
 

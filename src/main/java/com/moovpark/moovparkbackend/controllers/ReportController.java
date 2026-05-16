@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.ReportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -10,13 +12,19 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
 /**
- * ReportController — Student report management (web CRUD + mobile read-only).
+ * ReportController — Student report management.
+ *
+ * <p><b>V20260516 refactor:</b> Report anchor o root tenant (Complex/Center).
+ * Controller resolve rootTenantId tu JWT user (xem {@link #resolveRootTenantId})
+ * de tat ca caller (Center/Complex/Partner zone admin/Teacher mobile) deu
+ * thay cung scope, khong phu thuoc client gui param dung hay sai.</p>
  *
  * <h3>Audience tag convention:</h3>
  * <ul>
@@ -24,25 +32,39 @@ import java.util.List;
  *   <li><b>[WEB]</b>  — chỉ web portal (Next.js) gọi</li>
  *   <li><b>[BOTH]</b> — cả app và web đều gọi</li>
  * </ul>
- *
- * <p>WHY endpoint {@code /api/app/reports/by-parent} dùng POST:
- * Mobile gửi list {@code studentIds} có thể dài → body JSON an toàn hơn query param.</p>
  */
 @RestController
 @RequiredArgsConstructor
-@Tag(name = "Reports", description = "Student Report Management — [APP] mobile, [WEB] web portal")
+@Tag(name = "Reports", description = "Student Report Management — root tenant scoped (V20260516)")
 public class ReportController {
 
     private final ReportService reportService;
+    private final PartnerRepository partnerRepository;
+
+    // ──────────────────── Helper ────────────────────
+
+    /**
+     * Resolve effective rootTenantId tu authenticated user. Xem giai thich
+     * dong nhu trong {@link ReportTemplateController#resolveRootTenantId}.
+     */
+    private Integer resolveRootTenantId(User user, Integer fallback) {
+        if (user == null) return fallback;
+        return partnerRepository.findByUserId(user.getId())
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElse(fallback);
+    }
 
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
     // ══════════════════════════════════════════════════════════════
 
-    @Operation(summary = "[WEB] Get all reports for a partner")
+    @Operation(summary = "[WEB] Get all reports for the caller's root tenant")
     @GetMapping("/api/reports")
-    public ResponseEntity<List<ReportSummary>> getReports(@RequestParam Integer partnerId) {
-        return ResponseEntity.ok(reportService.getReports(partnerId));
+    public ResponseEntity<List<ReportSummary>> getReports(
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(reportService.getReports(rootTenantId));
     }
 
     @Operation(summary = "[WEB] Get report details with results")
@@ -56,9 +78,11 @@ public class ReportController {
     public ResponseEntity<ReportDetail> createReport(
             @Valid @RequestPart("data") CreateReportRequest request,
             @RequestPart(value = "file", required = false) MultipartFile file,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(reportService.createReport(request, file, partnerId));
+                .body(reportService.createReport(request, file, rootTenantId));
     }
 
     @Operation(summary = "[WEB] Update a report")
@@ -67,8 +91,10 @@ public class ReportController {
             @PathVariable Integer id,
             @Valid @RequestPart("data") UpdateReportRequest request,
             @RequestPart(value = "file", required = false) MultipartFile file,
-            @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(reportService.updateReport(id, request, file, partnerId));
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(reportService.updateReport(id, request, file, rootTenantId));
     }
 
     @Operation(summary = "[WEB] Delete a report and its file")
@@ -89,20 +115,24 @@ public class ReportController {
     @Operation(summary = "[APP] Get reports by student IDs (for Parent)")
     @PostMapping("/api/app/reports/by-parent")
     public ResponseEntity<List<ReportSummary>> getAppReportsByParent(
-            @RequestBody ReportsByParentRequest request) {
+            @RequestBody ReportsByParentRequest request,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, request.partnerId());
         return ResponseEntity.ok(reportService.getReportsByStudents(
-                request.studentIds(), request.partnerId()));
+                request.studentIds(), rootTenantId));
     }
 
     /**
-     * [APP - Teacher] Lấy report do giáo viên tạo trong 1 partner.
+     * [APP - Teacher] Lấy report do giáo viên tạo trong root tenant của ho.
      */
-    @Operation(summary = "[APP] Get reports by teacher within a partner")
+    @Operation(summary = "[APP] Get reports by teacher within root tenant")
     @GetMapping("/api/app/reports/by-teacher")
     public ResponseEntity<List<ReportSummary>> getAppReportsByTeacher(
             @RequestParam Integer teacherId,
-            @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(reportService.getReportsByTeacher(teacherId, partnerId));
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(reportService.getReportsByTeacher(teacherId, rootTenantId));
     }
 
     /** Inline DTO — simple enough to keep co-located. */
