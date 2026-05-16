@@ -83,7 +83,15 @@ public class SecurityConfig {
                         // Role-based endpoints
                         .requestMatchers(Endpoints.SYSTEM_ADMIN_ROUTES).hasRole("SYSTEM_ADMIN")
                         .requestMatchers(Endpoints.CHAIN_MANAGEMENT_ROUTES).hasAnyRole("COMPLEX","CENTER", "PARTNER")
-                        .requestMatchers(Endpoints.PARTNER_MGMT_ROUTES).hasRole("PARTNER")
+                        // WHY mo cho ca staff roles: /api/statistics/partner/** la dashboard KPI
+                        //   chung — Partner zone admin, root admin (CENTER/COMPLEX), va staff
+                        //   (ACADEMIC/RECEPTION/SALES) deu can xem stat cua tenant. Chi PARTNER
+                        //   khien staff 403 silent → FE hien 0 ma khong log gi o BE.
+                        //   Authorization fine-grained (caller co quyen xem tenant nao) da xu ly
+                        //   o service layer qua resolveRootTenantId, khong can siet o filter.
+                        .requestMatchers(Endpoints.PARTNER_MGMT_ROUTES)
+                        .hasAnyRole("PARTNER", "CENTER", "COMPLEX",
+                                        "ACADEMIC", "RECEPTION", "SALES")
 
                         // Everything else requires authentication
                         .anyRequest().authenticated())
