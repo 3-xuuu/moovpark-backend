@@ -1,12 +1,16 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.StatisticsResponses.*;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.services.StatisticsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -18,6 +22,44 @@ import java.time.LocalDate;
 public class StatisticsController {
 
     private final StatisticsService statisticsService;
+    private final PartnerRepository partnerRepository;
+    private final StaffRepository staffRepository;
+
+    // ──────────────────── Helper: resolve effective rootTenantId ────────────────────
+
+    /**
+     * Resolve rootTenantId tu authenticated user, KHONG trust query param.
+     *
+     * <p>WHY (V20260516 — root tenant model): caller co the la:
+     * <ul>
+     *   <li>CENTER/COMPLEX login: JWT.partnerId = self.id = rootTenantId → OK.</li>
+     *   <li>PARTNER (zone admin) login: JWT.partnerId = zone.id ≠ rootTenantId.
+     *       Promote len zone.parentId de service detect isRoot=true → query
+     *       qua pool (findByRootTenantId) thay vi zone scope.</li>
+     *   <li>Staff (ACADEMIC/RECEPTION/SALES): staff.partnerId co the la zone.id
+     *       (legacy data pre-migration) hoac rootTenantId (post-migration).
+     *       Resolve qua Staff → Partner → parentId de safe ca 2 case.</li>
+     * </ul></p>
+     *
+     * <p>WHY ignore client query param: server-authoritative resolve = 1 place;
+     * fix BE = N client (web/mobile) khong can sua. Cung pattern voi
+     * {@link NotificationController#resolveRootTenantId} va
+     * {@link ReportController#resolveRootTenantId}.</p>
+     */
+    private Integer resolveRootTenantId(User user, Integer fallback) {
+        if (user == null) return fallback;
+        // 1. Staff path: staff.partnerId -> partner.parentId (root) hoac partner.id (neu da la root).
+        var staffOpt = staffRepository.findByUserId(user.getId());
+        if (staffOpt.isPresent()) {
+            return partnerRepository.findById(staffOpt.get().getPartnerId())
+                    .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                    .orElse(fallback);
+        }
+        // 2. Partner/Center/Complex path: tu Partner record cua user.
+        return partnerRepository.findByUserId(user.getId())
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElse(fallback);
+    }
 
     @Operation(summary = "Student registration statistics (attendance, leave, invoices)")
     @GetMapping("/students")
@@ -38,14 +80,25 @@ public class StatisticsController {
 
     @Operation(summary = "Partner Admin: Get dashboard KPI metrics")
     @GetMapping("/partner/dashboard-kpi")
-    public ResponseEntity<PartnerDashboardData> getPartnerDashboardKpi(@RequestParam Integer partnerId) {
-        return ResponseEntity.ok(statisticsService.getPartnerDashboardKpi(partnerId));
+    public ResponseEntity<PartnerDashboardData> getPartnerDashboardKpi(
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        // WHY resolve (V20260516): Staff (ACADEMIC/RECEPTION/SALES) login → JWT
+        //   .partnerId co the la zone.id, khong phai rootTenantId. Khong promote
+        //   se khien service detect isRoot=false → query zone scope → tra 0
+        //   ngay ca khi pool root co teacher/student. Xem getPartnerDashboardKpi
+        //   trong StatisticsServiceImpl.
+        Integer effectiveId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(statisticsService.getPartnerDashboardKpi(effectiveId));
     }
 
     @Operation(summary = "Partner Admin: Get student distribution statistics")
     @GetMapping("/partner/student-distribution")
-    public ResponseEntity<StudentDistributionStats> getStudentDistribution(@RequestParam Integer partnerId) {
-        return ResponseEntity.ok(statisticsService.getStudentDistribution(partnerId));
+    public ResponseEntity<StudentDistributionStats> getStudentDistribution(
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer effectiveId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(statisticsService.getStudentDistribution(effectiveId));
     }
 
     // ──────────────────── System Admin Endpoints ────────────────────
