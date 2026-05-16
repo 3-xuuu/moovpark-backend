@@ -465,6 +465,25 @@ public class StatisticsServiceImpl implements StatisticsService {
 
                 if (!partnerIds.isEmpty()) {
 
+                        // WHY aggregate qua map thay vi build TopPartnerStats inline:
+                        //   Dashboard revenue = MoovPass (root) + Invoice CONFIRMED (zones) +
+                        //   EventRegistration CONFIRMED (root + zones). Cung 1 partner co the
+                        //   nhan revenue tu nhieu source → phai cong don vao map roi build
+                        //   topPartners sau cung, neu khong se tao nhieu row trung partner.
+                        //   Pattern dong nhat voi getCenterRevenueReport de tranh drift logic.
+                        Map<Integer, BigDecimal> partnerRevenueMap = new java.util.HashMap<>();
+
+                        Map<Integer, String> partnerNames = relevantPartners.stream()
+                                        .collect(Collectors.toMap(Partner::getId, Partner::getName));
+
+                        Integer rootId = currencyRoot.getId();
+
+                        // ─────────────────── SOURCE 1: MoovPass keys ───────────────────
+                        // WHY giu nguyen loop het partnerIds (khong gioi han rootId nhu
+                        //   getCenterRevenueReport): getCenterDashboard chi goi boi role
+                        //   isChainAdmin (Center/Complex) → currentAdmin luon la root, nen
+                        //   keo het keys cua chuoi van an toan. Defensive cho legacy data
+                        //   neu zone tinh co keys (vd: migration cu).
                         Map<String, CenterKeyConfig> activeConfigMap = keyConfigRepository.findByEffectiveToIsNull()
                                         .stream()
                                         .collect(Collectors.toMap(
@@ -477,31 +496,70 @@ public class StatisticsServiceImpl implements StatisticsService {
                                                         && !k.getGeneratedAt().isAfter(to))
                                         .toList();
 
-                        Map<Integer, List<MoovPassKey>> keysByPartner = keys.stream()
-                                        .collect(Collectors.groupingBy(MoovPassKey::getPartnerId));
-
-                        Map<Integer, String> partnerNames = relevantPartners.stream()
-                                        .collect(Collectors.toMap(Partner::getId, Partner::getName));
-
-                        for (Map.Entry<Integer, List<MoovPassKey>> entry : keysByPartner.entrySet()) {
-                                Integer pId = entry.getKey();
-                                List<MoovPassKey> partnerKeys = entry.getValue();
-
+                        for (MoovPassKey k : keys) {
+                                Integer pId = k.getPartnerId();
                                 Partner p = relevantPartners.stream().filter(sp -> sp.getId().equals(pId)).findFirst()
                                                 .orElse(currentAdmin);
                                 Integer cId = p.getType() == PartnerType.CENTER ? p.getId()
                                                 : (p.getParentId() != null ? p.getParentId() : p.getId());
 
-                                BigDecimal partnerRevenue = BigDecimal.ZERO;
-                                for (MoovPassKey k : partnerKeys) {
-                                        CenterKeyConfig config = activeConfigMap.get(cId + "_" + k.getPassType());
-                                        BigDecimal price = calculateKeyRevenue(config, k);
-                                        partnerRevenue = partnerRevenue.add(price);
-                                }
+                                CenterKeyConfig config = activeConfigMap.get(cId + "_" + k.getPassType());
+                                BigDecimal price = calculateKeyRevenue(config, k);
 
-                                totalRevenue = totalRevenue.add(partnerRevenue);
+                                totalRevenue = totalRevenue.add(price);
+                                partnerRevenueMap.merge(pId, price, BigDecimal::add);
+                        }
+
+                        // ─────────────────── SOURCE 2: Invoice CONFIRMED (zone tuition) ───────────────────
+                        // WHY: Zone khong tao MoovPass nhung tao lop/registration → revenue chinh
+                        //   cua zone den tu Invoice.amount status=CONFIRMED. Truoc day Dashboard
+                        //   bo qua source nay → Complex thay so 0 cho tat ca zones (chi co MoovPass
+                        //   cua root) → mau thuan voi subtitle UI "MoovPass + Zone tuition".
+                        //   Filter rootId de defensive double-count (root hiem khi co invoice).
+                        List<Integer> zoneIds = partnerIds.stream()
+                                        .filter(pid -> !pid.equals(rootId))
+                                        .toList();
+
+                        if (!zoneIds.isEmpty()) {
+                                List<Invoice> invoices = invoiceRepository.findConfirmedInRange(
+                                                zoneIds, InvoiceStatus.CONFIRMED, from, to);
+
+                                for (Invoice inv : invoices) {
+                                        BigDecimal amount = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
+                                        Integer pid = inv.getPartnerId();
+                                        totalRevenue = totalRevenue.add(amount);
+                                        partnerRevenueMap.merge(pid, amount, BigDecimal::add);
+                                }
+                        }
+
+                        // ─────────────────── SOURCE 3: EventRegistration CONFIRMED ───────────────────
+                        // WHY: Event paid (price > 0) cung phat sinh revenue khi admin approve.
+                        //   Scope partnerIds (root + zones) vi root co the to chuc event truc tiep
+                        //   o cap Complex (vd: festival toan he thong). Khop scope voi
+                        //   getCenterRevenueReport SOURCE 3 de Dashboard va Report breakdown khop nhau.
+                        List<com.moovpark.moovparkbackend.models.EventRegistration> eventRegs =
+                                        eventRegistrationRepository.findConfirmedRevenueInRange(
+                                                        partnerIds, from, to);
+
+                        for (var reg : eventRegs) {
+                                BigDecimal amount = reg.getAmount();
+                                Integer pid = reg.getPartnerId();
+                                totalRevenue = totalRevenue.add(amount);
+                                partnerRevenueMap.merge(pid, amount, BigDecimal::add);
+                        }
+
+                        // ─────────────────── Build topPartners tu map gop ───────────────────
+                        // WHY skip rootId: UI label la "Top Zones by Revenue" — chi xep hang
+                        //   cac zone con, KHONG phai root. Truoc day root co MoovPass revenue
+                        //   se xuat hien trong list (vd: "1. Moov Park Flagship $900") khien
+                        //   user confuse vi Complex root tu lot vao bang xep hang chinh no.
+                        //   Total revenue van cong full (root MoovPass + zones) cho card KPI.
+                        for (Map.Entry<Integer, BigDecimal> entry : partnerRevenueMap.entrySet()) {
+                                Integer pId = entry.getKey();
+                                if (pId.equals(rootId)) continue;
+                                BigDecimal rev = entry.getValue();
                                 String name = partnerNames.getOrDefault(pId, "Unknown Partner");
-                                topPartners.add(new StatisticsResponses.TopPartnerStats(pId, name, partnerRevenue));
+                                topPartners.add(new StatisticsResponses.TopPartnerStats(pId, name, rev));
                         }
 
                         topPartners.sort((a, b) -> b.revenue().compareTo(a.revenue()));
