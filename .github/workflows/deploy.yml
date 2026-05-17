@@ -105,19 +105,30 @@ jobs:
             '
 
             echo "═══ 4. Smoke test backend /actuator/health ═══"
-            # WHY thu 5 lan: backend khoi dong + Flyway migrate co the mat 30-60s
-            # ngay ca khi DB ready.
-            for i in 1 2 3 4 5 6; do
+            # WHY warm-up sleep 30s truoc khi bat dau probe:
+            #   - Backend tren EC2 1.9GB can ~55-65s de start (Flyway + Hibernate
+            #     + Spring Security + Tomcat). Probe som chi ton CPU/IO khong giup ich.
+            #   - 30s warm-up = thoi gian Flyway xong + Hibernate bat dau load entity.
+            #   - Sau warm-up, probe moi 10s, max 15 lan = 150s -> tong cap 180s.
+            echo "[$(date +%H:%M:%S)] Cho 30s warm-up truoc khi probe..."
+            sleep 30
+
+            # WHY 15 lan thay 6: total wait = 30s warm-up + 15*10s = 180s.
+            # Du an toan ke ca khi EC2 dang load nang (vd backup running).
+            for i in $(seq 1 15); do
               if curl -fsS --max-time 5 http://localhost:8080/actuator/health > /dev/null 2>&1; then
-                echo "Backend OK (lan thu $i)."
+                echo "[$(date +%H:%M:%S)] Backend OK (lan thu $i)."
+                # WHY in ra response de verify Flyway migrate xong + DB connectivity:
+                curl -s http://localhost:8080/actuator/health
+                echo
                 break
               fi
-              if [ $i -eq 6 ]; then
-                echo "Backend KHONG response sau 6 lan thu. Lay log..."
-                sudo docker compose logs --tail 100 backend-app
+              if [ $i -eq 15 ]; then
+                echo "[$(date +%H:%M:%S)] Backend KHONG response sau 15 lan thu (180s). Lay log..."
+                sudo docker compose logs --tail 150 backend-app
                 exit 1
               fi
-              echo "[$(date +%H:%M:%S)] Backend chua ready, doi 10s..."
+              echo "[$(date +%H:%M:%S)] Backend chua ready (lan $i/15), doi 10s..."
               sleep 10
             done
 
