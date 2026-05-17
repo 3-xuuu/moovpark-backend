@@ -29,9 +29,9 @@ dependencies {
     // WHY actuator: expose /actuator/health cho Docker HEALTHCHECK + CI smoke test.
     // Khong dung de monitor metric (chua co Prometheus) -> chi can health endpoint.
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    // Flyway — DB migration. Spring Boot 3.4.x dung Flyway 10/11 (tach SQL Server vao module rieng).
+    // Flyway — DB migration. Spring Boot 3.4.x dung Flyway 10/11 (tach PostgreSQL vao module rieng).
     implementation 'org.flywaydb:flyway-core'
-    implementation 'org.flywaydb:flyway-sqlserver'
+    implementation 'org.flywaydb:flyway-database-postgresql'
     implementation 'org.springframework.boot:spring-boot-starter-cache'
     implementation 'com.github.ben-manes.caffeine:caffeine'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
@@ -56,8 +56,7 @@ dependencies {
     // Dotenv — Read .env files for local development
     implementation 'io.github.cdimascio:dotenv-java:3.1.0'
     compileOnly 'org.projectlombok:lombok'
-    runtimeOnly 'com.microsoft.sqlserver:mssql-jdbc'
-//    runtimeOnly 'org.postgresql:postgresql'
+    runtimeOnly 'org.postgresql:postgresql'
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'

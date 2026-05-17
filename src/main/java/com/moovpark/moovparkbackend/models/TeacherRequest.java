@@ -8,7 +8,7 @@ import lombok.experimental.SuperBuilder;
 import java.time.LocalDateTime;
 
 /**
- * TeacherRequest — Gộp TeacherInvitation + TeacherApplication.
+ * TeacherRequest â€” Gá»™p TeacherInvitation + TeacherApplication.
  */
 @Entity
 @Table(name = "teacher_requests")
@@ -29,7 +29,7 @@ public class TeacherRequest extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private int partnerId;
 
-    // WHY: .NET dùng magic strings — Java dùng constants cho type-safe.
+    // WHY: .NET dÃ¹ng magic strings â€” Java dÃ¹ng constants cho type-safe.
     public static final String STATUS_PENDING = "Pending";
     public static final String STATUS_ACCEPTED = "Accepted";
     public static final String STATUS_REJECTED = "Rejected";
@@ -39,7 +39,7 @@ public class TeacherRequest extends BaseEntity {
     @Builder.Default
     private String status = STATUS_PENDING;
 
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String message;
 
     @Column(name = "sent_at")
@@ -48,9 +48,9 @@ public class TeacherRequest extends BaseEntity {
     @Column(name = "responded_at")
     private LocalDateTime respondedAt;
 
-    // ──────────────────── Domain Behavior ────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-    /** WHY: Partner approves application → assign teacher. State guard tại entity. */
+    /** WHY: Partner approves application â†’ assign teacher. State guard táº¡i entity. */
     public void approve() {
         guardNotTerminal("approve");
         this.status = STATUS_APPROVED;

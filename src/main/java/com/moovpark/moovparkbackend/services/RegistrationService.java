@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -11,7 +13,19 @@ import java.util.List;
 public interface RegistrationService {
 
     // ──── CRUD ────
+    /**
+     * @deprecated Tra ve TOAN BO requests cung 3 dropdown — FE migrate sang
+     *             {@link #pageRequests(Integer, String, Pageable)} + endpoint
+     *             rieng cho dropdown data de tan dung pagination.
+     */
+    @Deprecated
     RegistrationResponse.RegisterFormPage listRegisterForm(Integer partnerId);
+
+    /**
+     * Paginated registration requests. 2-query pattern.
+     */
+    Page<RegistrationResponse.RegistrationSummary> pageRequests(
+            Integer partnerId, String search, Pageable pageable);
 
     RegistrationResponse.RegistrationSummary getRequest(Integer requestId, Integer partnerId);
 

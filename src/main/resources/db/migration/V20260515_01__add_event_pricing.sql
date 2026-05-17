@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MoovPark — Migration: Event pricing -> doanh thu tu Event Registrations
--- Target DB: SQL Server
+-- Target DB: PostgreSQL
 --
 -- BUSINESS CONTEXT
 -- ----------------
@@ -17,8 +17,6 @@
 --   → Revenue filter theo confirm-window (giong Invoice). Khong dung created_at
 --     vi reg co the PENDING tu thang truoc, confirm thang nay → revenue thuoc
 --     thang confirm.
---
--- IDEMPOTENT: IF NOT EXISTS guard cho moi ALTER.
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
@@ -27,16 +25,14 @@
 -- WHY NULL khong default 0?
 --   → Distinguish "khong cau hinh gia" (NULL → admin chua dat) vs "free event"
 --     (0). FE render khac: NULL hien "Lien he", 0 hien "Mien phi".
-IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('events') AND name = 'price')
-    ALTER TABLE events ADD price DECIMAL(18,2) NULL;
-GO
+ALTER TABLE events
+    ADD COLUMN IF NOT EXISTS price DECIMAL(18,2) NULL;
 
 -- ---------------------------------------------------------------------------
 -- 2. event_registrations.amount (snapshot tai approve-time)
 -- ---------------------------------------------------------------------------
-IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('event_registrations') AND name = 'amount')
-    ALTER TABLE event_registrations ADD amount DECIMAL(18,2) NULL;
-GO
+ALTER TABLE event_registrations
+    ADD COLUMN IF NOT EXISTS amount DECIMAL(18,2) NULL;
 
 -- ---------------------------------------------------------------------------
 -- 3. event_registrations.confirmed_at
@@ -45,9 +41,8 @@ GO
 --   → confirmed_at = thoi diem chuyen PENDING→CONFIRMED (revenue recognition).
 --     checked_in_at = thoi diem staff scan QR tai cua (operations metric).
 --     2 khai niem khac han nhau, khong reuse field.
-IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('event_registrations') AND name = 'confirmed_at')
-    ALTER TABLE event_registrations ADD confirmed_at DATETIME2 NULL;
-GO
+ALTER TABLE event_registrations
+    ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMP NULL;
 
 -- ---------------------------------------------------------------------------
 -- 4. Index (partner_id, status, confirmed_at) cho revenue aggregation query
@@ -57,12 +52,8 @@ GO
 --     AND confirmed_at BETWEEN :from AND :to. Leftmost = partner_id (high
 --     cardinality), tiep theo status (low card, fix value), cuoi cung
 --     confirmed_at (range). Khop leftmost-prefix rule.
-IF NOT EXISTS (SELECT 1 FROM sys.indexes
-               WHERE name = 'IX_event_reg_partner_status_confirmed'
-                 AND object_id = OBJECT_ID('event_registrations'))
-    CREATE INDEX IX_event_reg_partner_status_confirmed
-        ON event_registrations(partner_id, status, confirmed_at);
-GO
+CREATE INDEX IF NOT EXISTS ix_event_reg_partner_status_confirmed
+    ON event_registrations(partner_id, status, confirmed_at);
 
 -- ---------------------------------------------------------------------------
 -- 5. Backfill confirmed_at cho registrations CONFIRMED legacy (best-effort)
@@ -75,12 +66,11 @@ UPDATE event_registrations
    SET confirmed_at = COALESCE(updated_at, created_at)
  WHERE status = 'CONFIRMED'
    AND confirmed_at IS NULL;
-GO
 
 -- ---------------------------------------------------------------------------
 -- ROLLBACK (manual)
 -- ---------------------------------------------------------------------------
--- DROP INDEX IX_event_reg_partner_status_confirmed ON event_registrations;
+-- DROP INDEX IF EXISTS ix_event_reg_partner_status_confirmed;
 -- ALTER TABLE event_registrations DROP COLUMN confirmed_at;
 -- ALTER TABLE event_registrations DROP COLUMN amount;
 -- ALTER TABLE events DROP COLUMN price;

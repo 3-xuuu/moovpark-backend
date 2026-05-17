@@ -10,16 +10,16 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
- * CenterKeyConfig — Cấu hình giá MoovPass key cho từng Center.
+ * CenterKeyConfig â€” Cáº¥u hÃ¬nh giÃ¡ MoovPass key cho tá»«ng Center.
  *
- * WHY tách bảng riêng thay vì JSONB trong Partner.passConfigs:
- * → Cần version history (effectiveFrom/effectiveTo) để audit trail.
- * → System Admin cần query cross-center (JOIN, WHERE, ORDER BY).
- * → JSONB không hỗ trợ indexing/unique constraint trên sub-fields.
+ * WHY tÃ¡ch báº£ng riÃªng thay vÃ¬ JSONB trong Partner.passConfigs:
+ * â†’ Cáº§n version history (effectiveFrom/effectiveTo) Ä‘á»ƒ audit trail.
+ * â†’ System Admin cáº§n query cross-center (JOIN, WHERE, ORDER BY).
+ * â†’ JSONB khÃ´ng há»— trá»£ indexing/unique constraint trÃªn sub-fields.
  *
  * Design: "close old + create new" pattern (immutable pricing records).
  * Active config = effectiveTo IS NULL.
- * Constraint: Chỉ 1 active config per (centerId, passType).
+ * Constraint: Chá»‰ 1 active config per (centerId, passType).
  */
 @Entity
 @Table(name = "center_key_configs")
@@ -37,8 +37,8 @@ public class CenterKeyConfig extends BaseEntity {
     private Integer partnerId;
 
     /**
-     * WHY: Lưu int (1=Entry, 2=Day, 3=Session) — backward-compatible với .NET.
-     * Java enum PassConfigType chỉ dùng trong business logic, không persist trực tiếp.
+     * WHY: LÆ°u int (1=Entry, 2=Day, 3=Session) â€” backward-compatible vá»›i .NET.
+     * Java enum PassConfigType chá»‰ dÃ¹ng trong business logic, khÃ´ng persist trá»±c tiáº¿p.
      */
     @Column(name = "pass_type", nullable = false)
     private int passType;
@@ -47,35 +47,35 @@ public class CenterKeyConfig extends BaseEntity {
     private BigDecimal price;
 
     /**
-     * WHY: Multi-currency support — project hướng tới 6 nước.
-     * Default SGD (Singapore), VND (Vietnam). Mở rộng: MYR, THB, IDR, PHP...
+     * WHY: Multi-currency support â€” project hÆ°á»›ng tá»›i 6 nÆ°á»›c.
+     * Default SGD (Singapore), VND (Vietnam). Má»Ÿ rá»™ng: MYR, THB, IDR, PHP...
      */
     @Column(name = "currency_code", length = 3, nullable = false)
     @Builder.Default
     private String currencyCode = "SGD";
 
-    // ──── Entry Pass fields ────
+    // â”€â”€â”€â”€ Entry Pass fields â”€â”€â”€â”€
     @Column(name = "default_usage_count")
     private Integer defaultUsageCount;
 
     @Column(name = "price_per_entry", precision = 18, scale = 2)
     private BigDecimal pricePerEntry;
 
-    // ──── Day Pass fields ────
+    // â”€â”€â”€â”€ Day Pass fields â”€â”€â”€â”€
     @Column(name = "duration_days")
     private Integer durationDays;
 
     @Column(name = "price_per_day", precision = 18, scale = 2)
     private BigDecimal pricePerDay;
 
-    // ──── Session Pass fields ────
+    // â”€â”€â”€â”€ Session Pass fields â”€â”€â”€â”€
     @Column(name = "default_sessions")
     private Integer defaultSessions;
 
     @Column(name = "price_per_session", precision = 18, scale = 2)
     private BigDecimal pricePerSession;
 
-    // ──── Versioning ────
+    // â”€â”€â”€â”€ Versioning â”€â”€â”€â”€
 
     /**
      * WHY: effectiveFrom/To implement "close old + create new" pattern.
@@ -88,7 +88,7 @@ public class CenterKeyConfig extends BaseEntity {
     @Column(name = "effective_to")
     private LocalDateTime effectiveTo;
 
-    // ──── Relationships ────
+    // â”€â”€â”€â”€ Relationships â”€â”€â”€â”€
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "center_id", insertable = false, updatable = false)
@@ -102,27 +102,27 @@ public class CenterKeyConfig extends BaseEntity {
      * WHY: Marketing content for the ticket (list of features/benefits).
      * Format: JSON string or newline-separated text.
      */
-    @Column(name = "marketing_features", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "marketing_features", columnDefinition = "TEXT")
     private String marketingFeatures;
 
-    @Column(name = "marketing_name", columnDefinition = "NVARCHAR(255)")
+    @Column(name = "marketing_name", columnDefinition = "VARCHAR(255)")
     private String marketingName;
 
     /**
-     * I18n cache cho marketingFeatures — JSON {"vi":"...","en":"...",...}.
+     * I18n cache cho marketingFeatures â€” JSON {"vi":"...","en":"...",...}.
      * WHY: Marketing copy cua ticket can hien thi multilingual o landing tenant
      *      (FlagshipTickets). Pattern y het Partner.introductionI18n / Faq.questionI18n.
      */
-    @Column(name = "marketing_features_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "marketing_features_i18n", columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private Map<String, String> marketingFeaturesI18n;
 
     /** I18n cache cho marketingName. */
-    @Column(name = "marketing_name_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "marketing_name_i18n", columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private Map<String, String> marketingNameI18n;
 
-    // ──── Domain Behavior ────
+    // â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€
 
     @Transient
     public boolean isActive() {

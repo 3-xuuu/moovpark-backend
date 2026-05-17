@@ -10,11 +10,17 @@ import com.moovpark.moovparkbackend.repositories.ReportRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.ReportService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +40,30 @@ public class ReportServiceImpl implements ReportService {
         return reportRepository.findWithDetailsByRootTenantId(partnerId).stream()
                 .map(this::toSummary)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<ReportSummary> pageReports(Integer partnerId, String search, Pageable pageable) {
+        // 2-query pattern: tranh "HHH000104: firstResult/maxResults specified with collection
+        // fetch; applying in memory" — page id truoc, fetch full detail sau.
+        String searchTerm = search == null ? "" : search.trim();
+        Page<Integer> idPage = reportRepository.pageReportIds(partnerId, searchTerm, pageable);
+        if (idPage.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+        }
+        // WHY giu order theo idPage (khong reuse order tu findWithDetailsByIdIn)?
+        //   → findWithDetailsByIdIn ORDER BY createdAt DESC nhung pageReportIds
+        //     co the dung Sort param tu controller. Index map giu thu tu Page step 1.
+        List<Report> reports = reportRepository.findWithDetailsByIdIn(idPage.getContent());
+        Map<Integer, Report> byId = reports.stream()
+                .collect(Collectors.toMap(Report::getId, Function.identity()));
+        List<ReportSummary> ordered = idPage.getContent().stream()
+                .map(byId::get)
+                .filter(java.util.Objects::nonNull)
+                .map(this::toSummary)
+                .toList();
+        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override

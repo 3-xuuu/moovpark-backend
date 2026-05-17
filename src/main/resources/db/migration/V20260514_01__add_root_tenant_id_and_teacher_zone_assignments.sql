@@ -1,6 +1,6 @@
 -- =============================================================================
 -- MoovPark — Migration: Pool teachers & students at root tenant + zone assignments
--- Target DB: SQL Server
+-- Target DB: PostgreSQL
 --
 -- BUSINESS CONTEXT
 -- ----------------
@@ -8,102 +8,102 @@
 -- leaf". Teacher va Student tu nay thuoc ROOT (Complex/Center), Zone REFERENCE
 -- teacher qua teacher_zone_assignments va student qua StudentClass enrollment.
 --
--- IDEMPOTENT: Migration nay co the chay lai an toan (sau khi flyway repair).
--- Moi ALTER deu wrap bang IF [NOT] EXISTS de re-run khong throw.
+-- IDEMPOTENT: Migration nay co the chay lai an toan.
 -- =============================================================================
 
 -- ---------------------------------------------------------------------------
 -- 1. teachers: drop partner_id, add root_tenant_id (NULL)
 -- ---------------------------------------------------------------------------
 
--- 1a. Drop FK constraint cu (neu co)
-DECLARE @fkName NVARCHAR(128);
-SELECT @fkName = name FROM sys.foreign_keys
- WHERE parent_object_id = OBJECT_ID('teachers')
-   AND OBJECT_NAME(referenced_object_id) = 'partners'
-   AND EXISTS (
-       SELECT 1 FROM sys.foreign_key_columns fkc
-        JOIN sys.columns c
-          ON c.object_id = fkc.parent_object_id
-         AND c.column_id = fkc.parent_column_id
-        WHERE fkc.constraint_object_id = sys.foreign_keys.object_id
-          AND c.name = 'partner_id'
-   );
-IF @fkName IS NOT NULL EXEC('ALTER TABLE teachers DROP CONSTRAINT ' + @fkName);
-GO
+-- 1a. Drop FK constraint cu (neu co) — tim theo information_schema.
+DO $$
+DECLARE
+    fk_name TEXT;
+BEGIN
+    SELECT tc.constraint_name INTO fk_name
+    FROM information_schema.table_constraints tc
+    JOIN information_schema.key_column_usage kcu
+      ON tc.constraint_name = kcu.constraint_name
+     AND tc.table_name = kcu.table_name
+    WHERE tc.table_name = 'teachers'
+      AND tc.constraint_type = 'FOREIGN KEY'
+      AND kcu.column_name = 'partner_id'
+    LIMIT 1;
+    IF fk_name IS NOT NULL THEN
+        EXECUTE 'ALTER TABLE teachers DROP CONSTRAINT ' || quote_ident(fk_name);
+    END IF;
+END$$;
 
 -- 1b. Drop index cu
-IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_teachers_partner_id' AND object_id = OBJECT_ID('teachers'))
-    DROP INDEX IX_teachers_partner_id ON teachers;
-GO
+DROP INDEX IF EXISTS ix_teachers_partner_id;
 
 -- 1c. Drop column partner_id
-IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('teachers') AND name = 'partner_id')
-    ALTER TABLE teachers DROP COLUMN partner_id;
-GO
+ALTER TABLE teachers DROP COLUMN IF EXISTS partner_id;
 
 -- 1d. Add root_tenant_id NULL
 -- WHY NULL: Public apply flow — applicant chua biet Complex nao -> NULL = pending.
--- WHY IF NOT EXISTS: re-run sau fail mid-state.
-IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('teachers') AND name = 'root_tenant_id')
-    ALTER TABLE teachers ADD root_tenant_id INT NULL;
-GO
+ALTER TABLE teachers ADD COLUMN IF NOT EXISTS root_tenant_id INT NULL;
 
 -- 1e. Index + FK
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_teachers_root_tenant_id' AND object_id = OBJECT_ID('teachers'))
-    CREATE INDEX IX_teachers_root_tenant_id ON teachers(root_tenant_id);
-GO
+CREATE INDEX IF NOT EXISTS ix_teachers_root_tenant_id ON teachers(root_tenant_id);
 
-IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_teachers_root_tenant')
-    ALTER TABLE teachers
-        ADD CONSTRAINT FK_teachers_root_tenant
-        FOREIGN KEY (root_tenant_id) REFERENCES partners(id);
-GO
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE constraint_name = 'fk_teachers_root_tenant'
+          AND table_name = 'teachers'
+    ) THEN
+        ALTER TABLE teachers
+            ADD CONSTRAINT fk_teachers_root_tenant
+            FOREIGN KEY (root_tenant_id) REFERENCES partners(id);
+    END IF;
+END$$;
 
 -- ---------------------------------------------------------------------------
 -- 2. students: drop partner_id, add root_tenant_id (NULL)
 -- ---------------------------------------------------------------------------
 
-DECLARE @fkName2 NVARCHAR(128);
-SELECT @fkName2 = name FROM sys.foreign_keys
- WHERE parent_object_id = OBJECT_ID('students')
-   AND OBJECT_NAME(referenced_object_id) = 'partners'
-   AND EXISTS (
-       SELECT 1 FROM sys.foreign_key_columns fkc
-        JOIN sys.columns c
-          ON c.object_id = fkc.parent_object_id
-         AND c.column_id = fkc.parent_column_id
-        WHERE fkc.constraint_object_id = sys.foreign_keys.object_id
-          AND c.name = 'partner_id'
-   );
-IF @fkName2 IS NOT NULL EXEC('ALTER TABLE students DROP CONSTRAINT ' + @fkName2);
-GO
+DO $$
+DECLARE
+    fk_name TEXT;
+BEGIN
+    SELECT tc.constraint_name INTO fk_name
+    FROM information_schema.table_constraints tc
+    JOIN information_schema.key_column_usage kcu
+      ON tc.constraint_name = kcu.constraint_name
+     AND tc.table_name = kcu.table_name
+    WHERE tc.table_name = 'students'
+      AND tc.constraint_type = 'FOREIGN KEY'
+      AND kcu.column_name = 'partner_id'
+    LIMIT 1;
+    IF fk_name IS NOT NULL THEN
+        EXECUTE 'ALTER TABLE students DROP CONSTRAINT ' || quote_ident(fk_name);
+    END IF;
+END$$;
 
-IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_students_partner_id' AND object_id = OBJECT_ID('students'))
-    DROP INDEX IX_students_partner_id ON students;
-GO
+DROP INDEX IF EXISTS ix_students_partner_id;
 
-IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('students') AND name = 'partner_id')
-    ALTER TABLE students DROP COLUMN partner_id;
-GO
+ALTER TABLE students DROP COLUMN IF EXISTS partner_id;
 
 -- WHY NULL:
---   -> SQL Server cam ADD NOT NULL column khong default vao table khong empty.
---      De NULL cho phase migration. Sau khi backfill + service guard insert moi,
---      them ALTER COLUMN NOT NULL o migration sau (V20260515+).
-IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('students') AND name = 'root_tenant_id')
-    ALTER TABLE students ADD root_tenant_id INT NULL;
-GO
+--   -> Cho phase migration, tranh constraint violation tren row cu chua co data.
+ALTER TABLE students ADD COLUMN IF NOT EXISTS root_tenant_id INT NULL;
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_students_root_tenant_id' AND object_id = OBJECT_ID('students'))
-    CREATE INDEX IX_students_root_tenant_id ON students(root_tenant_id);
-GO
+CREATE INDEX IF NOT EXISTS ix_students_root_tenant_id ON students(root_tenant_id);
 
-IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_students_root_tenant')
-    ALTER TABLE students
-        ADD CONSTRAINT FK_students_root_tenant
-        FOREIGN KEY (root_tenant_id) REFERENCES partners(id);
-GO
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE constraint_name = 'fk_students_root_tenant'
+          AND table_name = 'students'
+    ) THEN
+        ALTER TABLE students
+            ADD CONSTRAINT fk_students_root_tenant
+            FOREIGN KEY (root_tenant_id) REFERENCES partners(id);
+    END IF;
+END$$;
 
 -- ---------------------------------------------------------------------------
 -- 3. teacher_zone_assignments — junction Teacher <-> Zone
@@ -111,34 +111,30 @@ GO
 -- WHY junction co metadata (status, assigned_at, assigned_by):
 --   -> @ManyToMany thuan chi cho phep 2 FK. Can audit + soft-remove ->
 --      promote thanh entity rieng.
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'teacher_zone_assignments')
-BEGIN
-    CREATE TABLE teacher_zone_assignments (
-        id           INT IDENTITY(1,1) PRIMARY KEY,
-        teacher_id   INT NOT NULL,
-        zone_id      INT NOT NULL,
-        status       VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
-        assigned_at  DATETIME2    NOT NULL DEFAULT SYSUTCDATETIME(),
-        assigned_by  INT NULL,
-        created_at   DATETIME2    NULL,
-        updated_at   DATETIME2    NULL,
-        CONSTRAINT FK_tza_teacher FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
-        CONSTRAINT FK_tza_zone    FOREIGN KEY (zone_id)    REFERENCES partners(id),
-        CONSTRAINT UQ_tza_teacher_zone UNIQUE (teacher_id, zone_id)
-    );
+CREATE TABLE IF NOT EXISTS teacher_zone_assignments (
+    id           SERIAL PRIMARY KEY,
+    teacher_id   INT NOT NULL,
+    zone_id      INT NOT NULL,
+    status       VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+    assigned_at  TIMESTAMP    NOT NULL DEFAULT (NOW() AT TIME ZONE 'UTC'),
+    assigned_by  INT NULL,
+    created_at   TIMESTAMP    NULL,
+    updated_at   TIMESTAMP    NULL,
+    CONSTRAINT fk_tza_teacher FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+    CONSTRAINT fk_tza_zone    FOREIGN KEY (zone_id)    REFERENCES partners(id),
+    CONSTRAINT uq_tza_teacher_zone UNIQUE (teacher_id, zone_id)
+);
 
-    CREATE INDEX IX_tza_zone    ON teacher_zone_assignments(zone_id);
-    CREATE INDEX IX_tza_teacher ON teacher_zone_assignments(teacher_id);
-END;
-GO
+CREATE INDEX IF NOT EXISTS ix_tza_zone    ON teacher_zone_assignments(zone_id);
+CREATE INDEX IF NOT EXISTS ix_tza_teacher ON teacher_zone_assignments(teacher_id);
 
 -- ---------------------------------------------------------------------------
 -- ROLLBACK (manual)
 -- ---------------------------------------------------------------------------
 -- DROP TABLE teacher_zone_assignments;
--- ALTER TABLE teachers  DROP CONSTRAINT FK_teachers_root_tenant;
+-- ALTER TABLE teachers  DROP CONSTRAINT fk_teachers_root_tenant;
 -- ALTER TABLE teachers  DROP COLUMN root_tenant_id;
--- ALTER TABLE students  DROP CONSTRAINT FK_students_root_tenant;
+-- ALTER TABLE students  DROP CONSTRAINT fk_students_root_tenant;
 -- ALTER TABLE students  DROP COLUMN root_tenant_id;
--- ALTER TABLE teachers  ADD partner_id INT NULL;
--- ALTER TABLE students  ADD partner_id INT NULL;
+-- ALTER TABLE teachers  ADD COLUMN partner_id INT NULL;
+-- ALTER TABLE students  ADD COLUMN partner_id INT NULL;

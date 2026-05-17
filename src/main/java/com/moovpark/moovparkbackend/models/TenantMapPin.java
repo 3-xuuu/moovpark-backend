@@ -8,7 +8,7 @@ import lombok.experimental.SuperBuilder;
 import java.math.BigDecimal;
 
 /**
- * TenantMapPin — 1 marker tren map, link toi 1 Zone (Partner type=PARTNER, parent=COMPLEX).
+ * TenantMapPin â€” 1 marker tren map, link toi 1 Zone (Partner type=PARTNER, parent=COMPLEX).
  *
  * WHY pin link toi Zone thay vi standalone label?
  *   -> Zone da co name/description/programs/imageUrl. Pin chi can luu vi tri
@@ -61,7 +61,7 @@ public class TenantMapPin extends BaseEntity {
      *      ten zone day du ("Innovation Laboratory Zone"). Override
      *      tai pin level cho linh hoat ma khong dung den ten zone.
      */
-    @Column(name = "custom_label", length = 120, columnDefinition = "NVARCHAR(120)")
+    @Column(name = "custom_label", length = 120, columnDefinition = "VARCHAR(120)")
     private String customLabel;
 
     /**

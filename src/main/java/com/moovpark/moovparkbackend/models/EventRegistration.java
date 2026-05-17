@@ -10,22 +10,22 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * EventRegistration — Lan dang ky tham gia event tu visitor.
+ * EventRegistration â€” Lan dang ky tham gia event tu visitor.
  *
  * WHY tach bang rieng (khong reuse Consultation hoac Order)?
- *   → Consultation = tu van chung chung (chua biet vao event nao). Order = mua
+ *   â†’ Consultation = tu van chung chung (chua biet vao event nao). Order = mua
  *     ticket co gia. EventRegistration = dang ky 1 event cu the (free hoac paid),
- *     can track capacity → schema khac han, tach bang clean nhat.
+ *     can track capacity â†’ schema khac han, tach bang clean nhat.
  *
  * WHY luu partner_id du da co event_id?
- *   → Denormalize cho query admin scope theo partner nhanh:
- *     "Tat ca registrations cua partner toi" → 1 cot WHERE thay vi JOIN events.
+ *   â†’ Denormalize cho query admin scope theo partner nhanh:
+ *     "Tat ca registrations cua partner toi" â†’ 1 cot WHERE thay vi JOIN events.
  *     Cost: extra column NULL safety = gan zero. Benefit: index hieu qua hon.
  *
  * Status flow:
- *   PENDING (visitor submit) → CONFIRMED (admin approve) → tang Event.currentBookings
- *                            → REJECTED (admin tu choi) → khong thay doi counter
- *   CONFIRMED → CANCELLED (huy sau khi da approve) → giam Event.currentBookings
+ *   PENDING (visitor submit) â†’ CONFIRMED (admin approve) â†’ tang Event.currentBookings
+ *                            â†’ REJECTED (admin tu choi) â†’ khong thay doi counter
+ *   CONFIRMED â†’ CANCELLED (huy sau khi da approve) â†’ giam Event.currentBookings
  */
 @Entity
 @Table(name = "event_registrations")
@@ -39,7 +39,7 @@ public class EventRegistration extends BaseEntity {
     @Column(name = "event_id", nullable = false)
     private Integer eventId;
 
-    /** Denormalized — admin filter by partner nhanh. */
+    /** Denormalized â€” admin filter by partner nhanh. */
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
@@ -64,33 +64,33 @@ public class EventRegistration extends BaseEntity {
 
     /** Ghi chu cua visitor: "be co di ung lac", "muon dang ky kem ban"... */
     @Nationalized
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     /**
      * Status: PENDING | CONFIRMED | REJECTED | CANCELLED.
      *
      * WHY String enum thay vi @Enumerated?
-     *   → Cung pattern voi cac feature khac (Testimonial.source). De doc trong DB,
+     *   â†’ Cung pattern voi cac feature khac (Testimonial.source). De doc trong DB,
      *     khong bi loi khi Java enum doi sau nay.
      */
     @Column(nullable = false, length = 20)
     @Builder.Default
     private String status = "PENDING";
 
-    /** Ly do reject — chi co value khi status=REJECTED. */
+    /** Ly do reject â€” chi co value khi status=REJECTED. */
     @Nationalized
-    @Column(name = "rejection_reason", columnDefinition = "NVARCHAR(500)")
+    @Column(name = "rejection_reason", columnDefinition = "VARCHAR(500)")
     private String rejectionReason;
 
-    // ──────────────────── Ticket QR (phat sinh khi approve) ────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Ticket QR (phat sinh khi approve) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /**
-     * Ma ve duy nhat — vd "EVT-12-04823". Sinh khi admin approve, dung lam
+     * Ma ve duy nhat â€” vd "EVT-12-04823". Sinh khi admin approve, dung lam
      * payload trong QR + path param trong public ticket URL.
      *
      * WHY tach voi MoovPass keyCode (10 ky tu)?
-     *   → Event ticket khac MoovPass key — prefix "EVT-" giup reception scanner
+     *   â†’ Event ticket khac MoovPass key â€” prefix "EVT-" giup reception scanner
      *     phan biet nhanh, route sang endpoint dung. Code chua eventId de admin
      *     debug nhanh (vd thay "EVT-12-..." biet ngay thuoc event #12).
      */
@@ -98,22 +98,22 @@ public class EventRegistration extends BaseEntity {
     private String ticketCode;
 
     /**
-     * QR code base64 (PNG) — generate qua QRCodeService.
-     * WHY @JsonIgnore? Payload base64 dai (~2KB) — admin list khong can preview,
+     * QR code base64 (PNG) â€” generate qua QRCodeService.
+     * WHY @JsonIgnore? Payload base64 dai (~2KB) â€” admin list khong can preview,
      *   chi load khi click view ticket. Avoid bloated JSON response.
      */
     @JsonIgnore
-    @Column(name = "qr_code_data", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "qr_code_data", columnDefinition = "TEXT")
     private String qrCodeData;
 
     /**
      * Snapshot doanh thu tai approve-time = event.price * numberOfPeople.
      *
      * WHY snapshot khong query lai event.price:
-     *   → Admin co the doi gia event sau khi co registration confirmed (vd
-     *     promotion thay doi). Revenue historical phai immutable → snapshot
+     *   â†’ Admin co the doi gia event sau khi co registration confirmed (vd
+     *     promotion thay doi). Revenue historical phai immutable â†’ snapshot
      *     gia thuc te khach tra tai thoi diem confirm.
-     *   → NULL = registration tu trao Event mien phi (price chua dat hoac = 0).
+     *   â†’ NULL = registration tu trao Event mien phi (price chua dat hoac = 0).
      */
     @Column(precision = 18, scale = 2)
     private BigDecimal amount;
@@ -122,20 +122,20 @@ public class EventRegistration extends BaseEntity {
      * Thoi diem chuyen PENDING -> CONFIRMED (revenue recognition).
      *
      * WHY tach voi checked_in_at:
-     *   → confirmed_at = revenue accounting (financial timeline).
+     *   â†’ confirmed_at = revenue accounting (financial timeline).
      *     checked_in_at = ops metric (gate scan timeline). 2 khai niem khac han.
-     *   → Revenue page filter theo confirmed_at giong Invoice → consistent.
+     *   â†’ Revenue page filter theo confirmed_at giong Invoice â†’ consistent.
      */
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
 
-    /** Lan dau staff quet QR — null = chua check-in. */
+    /** Lan dau staff quet QR â€” null = chua check-in. */
     @Column(name = "checked_in_at")
     private LocalDateTime checkedInAt;
 
     /**
-     * So nguoi da check-in. Khi nhom 4 nguoi dang ky → staff co the quet 1 lan
-     * cho ca nhom hoac quet 4 lan rai rac → count tang dan. <= numberOfPeople.
+     * So nguoi da check-in. Khi nhom 4 nguoi dang ky â†’ staff co the quet 1 lan
+     * cho ca nhom hoac quet 4 lan rai rac â†’ count tang dan. <= numberOfPeople.
      */
     @Column(name = "checked_in_count", nullable = false)
     @Builder.Default
@@ -146,7 +146,7 @@ public class EventRegistration extends BaseEntity {
     @JoinColumn(name = "event_id", insertable = false, updatable = false)
     private Event event;
 
-    // ──────────────────── Domain Behavior ────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     public boolean isPending() { return "PENDING".equals(status); }
     public boolean isConfirmed() { return "CONFIRMED".equals(status); }

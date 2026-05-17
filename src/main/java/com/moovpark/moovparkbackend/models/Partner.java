@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Partner — Aggregate Root cho Center, Partner, PartnerMoovPass.
+ * Partner â€” Aggregate Root cho Center, Partner, PartnerMoovPass.
  */
 
 @Entity
@@ -37,30 +37,30 @@ public class Partner extends BaseEntity {
     private PartnerType type = PartnerType.PARTNER;
 
     /**
-     * Mô hình Complex — chỉ áp dụng khi type=COMPLEX.
-     * WHY nullable + default STANDARD qua logic thay vì DB?
-     * -> Partner non-COMPLEX không quan tâm field này, giữ null để tiết kiệm index.
-     *    FE resolve null → 'STANDARD' khi render template.
+     * MÃ´ hÃ¬nh Complex â€” chá»‰ Ã¡p dá»¥ng khi type=COMPLEX.
+     * WHY nullable + default STANDARD qua logic thay vÃ¬ DB?
+     * -> Partner non-COMPLEX khÃ´ng quan tÃ¢m field nÃ y, giá»¯ null Ä‘á»ƒ tiáº¿t kiá»‡m index.
+     *    FE resolve null â†’ 'STANDARD' khi render template.
      */
     @Enumerated(EnumType.STRING)
     @Column(name = "complex_model", length = 20)
     private ComplexModel complexModel;
 
-    @Column(nullable = false, columnDefinition = "NVARCHAR(255)")
+    @Column(nullable = false, columnDefinition = "VARCHAR(255)")
     private String name;
 
     /**
-     * Slug dùng cho subdomain routing: [slug].moovpark.com.
+     * Slug dÃ¹ng cho subdomain routing: [slug].moovpark.com.
      *
      * WHY unique + nullable=true?
-     * -> Unique để đảm bảo 1 subdomain = 1 Partner (tránh xung đột).
-     *    Nullable để Partner legacy chưa có slug vẫn hoạt động; auto-provision
-     *    khi upgrade lên gói trả phí thông qua {@code TenantService.ensureSlug()}.
+     * -> Unique Ä‘á»ƒ Ä‘áº£m báº£o 1 subdomain = 1 Partner (trÃ¡nh xung Ä‘á»™t).
+     *    Nullable Ä‘á»ƒ Partner legacy chÆ°a cÃ³ slug váº«n hoáº¡t Ä‘á»™ng; auto-provision
+     *    khi upgrade lÃªn gÃ³i tráº£ phÃ­ thÃ´ng qua {@code TenantService.ensureSlug()}.
      */
     @Column(unique = true, length = 100, columnDefinition = "VARCHAR(100)")
     private String slug;
 
-    @Column(columnDefinition = "NVARCHAR(255)")
+    @Column(columnDefinition = "VARCHAR(255)")
     private String address;
     private String phone;
     private String email;
@@ -71,30 +71,30 @@ public class Partner extends BaseEntity {
     @Column(name = "cover_url")
     private String coverUrl;
 
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String introduction;
 
     /**
-     * I18n cache cho introduction — JSON {"en":"...","zh":"...","th":"...","id":"...","ms":"..."}.
+     * I18n cache cho introduction â€” JSON {"en":"...","zh":"...","th":"...","id":"...","ms":"..."}.
      *
      * WHY tach field rieng thay vi gop vao introduction?
-     *   → introduction la SOURCE (admin nhap 1 lang). i18n la cache dich tu Azure,
+     *   â†’ introduction la SOURCE (admin nhap 1 lang). i18n la cache dich tu Azure,
      *     refresh moi khi source thay doi. Tach giup:
      *     1. Truy van legacy code (introduction == null check) khong bi pha.
      *     2. Source vs translated phan biet ro: source canonical (admin sua duoc),
-     *        translated derived (auto, user khong sua truc tiep — Hướng B).
+     *        translated derived (auto, user khong sua truc tiep â€” HÆ°á»›ng B).
      */
-    @Column(name = "introduction_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "introduction_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> introductionI18n;
 
     /**
      * Lang code cua noi dung nguon ("vi" | "en" | "zh" | "th" | "id" | "ms").
-     * Default null → service layer dung "vi" (Moovpark home market).
+     * Default null â†’ service layer dung "vi" (Moovpark home market).
      *
      * WHY luu source lang?
-     *   → Azure can biet from-lang de dich chinh xac. Tenant Sing nhap "en" se
-     *     khac tenant VN nhap "vi". Khong store thi phai detect moi lan → ton
+     *   â†’ Azure can biet from-lang de dich chinh xac. Tenant Sing nhap "en" se
+     *     khac tenant VN nhap "vi". Khong store thi phai detect moi lan â†’ ton
      *     them Azure detect call.
      */
     @Column(name = "source_lang", length = 8)
@@ -138,15 +138,15 @@ public class Partner extends BaseEntity {
     @Builder.Default
     private String planName = "";
 
-    /** WHY: Thiếu trong lần migrate trước — .NET Partner.SubscriptionExpiry. */
+    /** WHY: Thiáº¿u trong láº§n migrate trÆ°á»›c â€” .NET Partner.SubscriptionExpiry. */
     @Column(name = "subscription_expiry")
     private LocalDateTime subscriptionExpiry;
 
     // --- Self-referencing hierarchy ---
 
     /**
-     * WHY: parentId thay thế centerId từ .NET —
-     * Partner/MoovPass trỏ về Center cha thông qua self-referencing FK.
+     * WHY: parentId thay tháº¿ centerId tá»« .NET â€”
+     * Partner/MoovPass trá» vá» Center cha thÃ´ng qua self-referencing FK.
      */
     @Column(name = "parent_id")
     private Integer parentId;
@@ -164,27 +164,27 @@ public class Partner extends BaseEntity {
     // --- JSONB: Consolidated from partner_bank_infos ---
 
     /**
-     * WHY: PartnerBankInfo chia sẻ cùng lifecycle với Partner, mỗi partner chỉ có 1-2 bank accounts.
-     * Không cần bảng riêng — JSONB column loại bỏ JOIN không cần thiết.
+     * WHY: PartnerBankInfo chia sáº» cÃ¹ng lifecycle vá»›i Partner, má»—i partner chá»‰ cÃ³ 1-2 bank accounts.
+     * KhÃ´ng cáº§n báº£ng riÃªng â€” JSONB column loáº¡i bá» JOIN khÃ´ng cáº§n thiáº¿t.
      */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "bank_accounts", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "bank_accounts", columnDefinition = "TEXT")
     @Builder.Default
     private List<BankAccount> bankAccounts = new ArrayList<>();
 
 
     /**
-     * WHY: CenterKeyConfig là pricing config, mỗi partner tối đa 3 records (Entry/Day/Session).
-     * Không ai query config độc lập — luôn load cùng Partner.
+     * WHY: CenterKeyConfig lÃ  pricing config, má»—i partner tá»‘i Ä‘a 3 records (Entry/Day/Session).
+     * KhÃ´ng ai query config Ä‘á»™c láº­p â€” luÃ´n load cÃ¹ng Partner.
      */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "pass_configs", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "pass_configs", columnDefinition = "TEXT")
     @Builder.Default
     private List<PassConfig> passConfigs = new ArrayList<>();
 
-    // ──────────────────── Domain Behavior ────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-    /** WHY: .NET IsCenter flag → Java derives from PartnerType. */
+    /** WHY: .NET IsCenter flag â†’ Java derives from PartnerType. */
     @Transient
     public boolean isCenter() {
         return type == PartnerType.CENTER;
@@ -196,10 +196,10 @@ public class Partner extends BaseEntity {
     }
 
     /**
-     * WHY: Zone = Partner(type=PARTNER) trực thuộc COMPLEX.
-     * Phân biệt với Partner con của CENTER để layout/subdomain logic rẽ đúng.
-     * NOTE: phụ thuộc {@code parent} association — caller phải load kèm parent
-     * (findWithUserById hoặc EntityGraph) nếu muốn dùng trong ngữ cảnh detached.
+     * WHY: Zone = Partner(type=PARTNER) trá»±c thuá»™c COMPLEX.
+     * PhÃ¢n biá»‡t vá»›i Partner con cá»§a CENTER Ä‘á»ƒ layout/subdomain logic ráº½ Ä‘Ãºng.
+     * NOTE: phá»¥ thuá»™c {@code parent} association â€” caller pháº£i load kÃ¨m parent
+     * (findWithUserById hoáº·c EntityGraph) náº¿u muá»‘n dÃ¹ng trong ngá»¯ cáº£nh detached.
      */
     @Transient
     public boolean isZone() {
@@ -209,10 +209,10 @@ public class Partner extends BaseEntity {
     }
 
     /**
-     * WHY: Center-awareness — resolve "root" center ID cho MoovPass pricing.
-     * CENTER → own id. PARTNER/MOOVPASS → parentId.
-     * LƯU Ý: với Zone (parent=COMPLEX), parentId trỏ về COMPLEX chứ không phải CENTER.
-     * MoovPass pricing hiện chỉ áp dụng cho nhánh CENTER → caller cần guard trước khi dùng.
+     * WHY: Center-awareness â€” resolve "root" center ID cho MoovPass pricing.
+     * CENTER â†’ own id. PARTNER/MOOVPASS â†’ parentId.
+     * LÆ¯U Ã: vá»›i Zone (parent=COMPLEX), parentId trá» vá» COMPLEX chá»© khÃ´ng pháº£i CENTER.
+     * MoovPass pricing hiá»‡n chá»‰ Ã¡p dá»¥ng cho nhÃ¡nh CENTER â†’ caller cáº§n guard trÆ°á»›c khi dÃ¹ng.
      */
     @Transient
     public Integer resolveCenterId() {
@@ -220,8 +220,8 @@ public class Partner extends BaseEntity {
     }
 
     /**
-     * WHY: Subdomain routing — chỉ CENTER và COMPLEX có subdomain riêng.
-     * CENTER/COMPLEX → own id. PARTNER/MOOVPASS → parentId (truy cập qua path của parent).
+     * WHY: Subdomain routing â€” chá»‰ CENTER vÃ  COMPLEX cÃ³ subdomain riÃªng.
+     * CENTER/COMPLEX â†’ own id. PARTNER/MOOVPASS â†’ parentId (truy cáº­p qua path cá»§a parent).
      */
     @Transient
     public Integer resolveTenantRootId() {
@@ -236,7 +236,7 @@ public class Partner extends BaseEntity {
     private User user;
 
     /**
-     * Teachers pool — chi co nghia khi this la ROOT (Complex/Center).
+     * Teachers pool â€” chi co nghia khi this la ROOT (Complex/Center).
      * WHY mappedBy = "rootTenant"?
      *   -> Sau refactor V20260514: teacher.rootTenantId thay teacher.partnerId.
      *      Zone (PartnerType=PARTNER co parent) khong own teacher; access teacher

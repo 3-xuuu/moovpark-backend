@@ -26,8 +26,8 @@ public class Event extends BaseEntity {
     @Column(nullable = false)
     private String title;
 
-    /** I18n cache cho title — JSON {"en":"...","zh":"...",...}. Source = field {@code title}. */
-    @Column(name = "title_i18n", columnDefinition = "NVARCHAR(MAX)")
+    /** I18n cache cho title â€” JSON {"en":"...","zh":"...",...}. Source = field {@code title}. */
+    @Column(name = "title_i18n", columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> titleI18n;
 
@@ -35,7 +35,7 @@ public class Event extends BaseEntity {
     private String description;
 
     /** I18n cache cho description. */
-    @Column(name = "description_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "description_i18n", columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> descriptionI18n;
 
@@ -58,8 +58,8 @@ public class Event extends BaseEntity {
     @Column(name = "cta_text")
     private String ctaText;
 
-    /** I18n cache cho ctaText — button label ngan, dich rieng de quality control. */
-    @Column(name = "cta_text_i18n", columnDefinition = "NVARCHAR(MAX)")
+    /** I18n cache cho ctaText â€” button label ngan, dich rieng de quality control. */
+    @Column(name = "cta_text_i18n", columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> ctaTextI18n;
 
@@ -77,7 +77,7 @@ public class Event extends BaseEntity {
      * de tranh nham "free" voi "chua dat gia".
      *
      * WHY per-person:
-     *   → Simple, khop voi most edutainment use case (workshop, mini-event).
+     *   â†’ Simple, khop voi most edutainment use case (workshop, mini-event).
      *     Phuc tap hon (tier adult/child) co the them sau qua bang
      *     event_price_tiers neu can.
      */
@@ -88,8 +88,8 @@ public class Event extends BaseEntity {
      * So nguoi toi da co the dang ky event nay.
      *
      * WHY nullable?
-     *   → null = khong gioi han (vd open house, free event). Cung pattern voi
-     *     ClassEntity.capacity → consistency trong domain.
+     *   â†’ null = khong gioi han (vd open house, free event). Cung pattern voi
+     *     ClassEntity.capacity â†’ consistency trong domain.
      */
     private Integer capacity;
 
@@ -106,10 +106,10 @@ public class Event extends BaseEntity {
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
 
-    // ──────────────────── Domain Behavior ────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /**
-     * WHY: Capacity check la business rule — thuoc ve entity, khong phai service.
+     * WHY: Capacity check la business rule â€” thuoc ve entity, khong phai service.
      * Mirror pattern cua ClassEntity.hasCapacity().
      */
     public boolean hasCapacity() {
@@ -118,7 +118,7 @@ public class Event extends BaseEntity {
         return current < capacity;
     }
 
-    /** True khi event da dat capacity → frontend disable CTA. */
+    /** True khi event da dat capacity â†’ frontend disable CTA. */
     public boolean isFull() {
         return !hasCapacity();
     }
@@ -127,17 +127,17 @@ public class Event extends BaseEntity {
      * True khi event da qua ngay {@code endDate} (tinh theo timezone Asia/Ho_Chi_Minh).
      *
      * <p><b>WHY computed (khong luu cot status)?</b><br>
-     * Trang thai "expired" phu thuoc thoi gian → khong can persist. Neu luu DB
-     * thi can cron job update moi dem → them moving parts, drift bug khi cron fail.
+     * Trang thai "expired" phu thuoc thoi gian â†’ khong can persist. Neu luu DB
+     * thi can cron job update moi dem â†’ them moving parts, drift bug khi cron fail.
      * Compute on-the-fly + filter o repo level qua {@code endDate >= today} la
      * pattern chuan, index theo {@code end_date} la du nhanh.</p>
      *
      * <p><b>WHY so sanh theo LocalDate, khong phai LocalDateTime?</b><br>
-     * Workshop 9-11h ngay 20/05 → khach den muon 14h (qua endDate datetime nhung
+     * Workshop 9-11h ngay 20/05 â†’ khach den muon 14h (qua endDate datetime nhung
      * van trong ngay) van duoc check-in. Sang 0h ngay 21/05 moi expired.
      * UX-friendly cho late arrival.</p>
      *
-     * <p>Event khong co {@code endDate} (vd open house ongoing) → never expired.</p>
+     * <p>Event khong co {@code endDate} (vd open house ongoing) â†’ never expired.</p>
      */
     @Transient
     public boolean isExpired() {
@@ -152,8 +152,8 @@ public class Event extends BaseEntity {
      * = {@code isActive} (admin chua tat) AND {@code !isExpired} (chua qua ngay).
      *
      * WHY method derived rieng (khong inline)?
-     *   → Bao boc 2 condition vao 1 ngu nghia "co nen hien thi cho visitor". Tuong lai
-     *     neu them dieu kien (vd da het ve, status DRAFT) → sua 1 cho.
+     *   â†’ Bao boc 2 condition vao 1 ngu nghia "co nen hien thi cho visitor". Tuong lai
+     *     neu them dieu kien (vd da het ve, status DRAFT) â†’ sua 1 cho.
      */
     @Transient
     public boolean isVisible() {

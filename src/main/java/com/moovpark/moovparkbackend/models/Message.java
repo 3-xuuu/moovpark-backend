@@ -8,9 +8,9 @@ import org.hibernate.annotations.Nationalized;
 import java.time.LocalDateTime;
 
 /**
- * Tin nhắn nội bộ giữa các user trong hệ thống.
- * WHY: SenderId và ReceiverId trỏ đến User.id (Integer).
- * sentAt là business field (thời điểm gửi), khác với createdAt audit từ BaseEntity.
+ * Tin nháº¯n ná»™i bá»™ giá»¯a cÃ¡c user trong há»‡ thá»‘ng.
+ * WHY: SenderId vÃ  ReceiverId trá» Ä‘áº¿n User.id (Integer).
+ * sentAt lÃ  business field (thá»i Ä‘iá»ƒm gá»­i), khÃ¡c vá»›i createdAt audit tá»« BaseEntity.
  */
 @Entity
 @Table(name = "messages")
@@ -27,7 +27,7 @@ public class Message extends BaseEntity {
     @Column(name = "receiver_id")
     private Integer receiverId;
 
-    @Column(name = "message_text", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "message_text", columnDefinition = "TEXT")
     private String messageText;
 
     @Column(name = "sent_at")

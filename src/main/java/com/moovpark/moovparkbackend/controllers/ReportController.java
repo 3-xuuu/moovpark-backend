@@ -9,6 +9,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -58,13 +61,30 @@ public class ReportController {
     //                      [WEB] Web endpoints
     // ══════════════════════════════════════════════════════════════
 
-    @Operation(summary = "[WEB] Get all reports for the caller's root tenant")
+    /**
+     * @deprecated FE migrate sang {@link #pageReports} de tan dung pagination.
+     *             Endpoint nay van work nhung trung tam co > 200 report se cham
+     *             + ton RAM. Giu lai cho backward-compat trong sprint migration.
+     */
+    @Deprecated
+    @Operation(summary = "[WEB][DEPRECATED] Get all reports — use /page instead")
     @GetMapping("/api/reports")
     public ResponseEntity<List<ReportSummary>> getReports(
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
         return ResponseEntity.ok(reportService.getReports(rootTenantId));
+    }
+
+    @Operation(summary = "[WEB] Paginated reports for caller's root tenant + optional search")
+    @GetMapping("/api/reports/page")
+    public ResponseEntity<Page<ReportSummary>> pageReports(
+            @RequestParam Integer partnerId,
+            @RequestParam(required = false, defaultValue = "") String search,
+            @PageableDefault(size = 20, sort = "createdAt") Pageable pageable,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(reportService.pageReports(rootTenantId, search, pageable));
     }
 
     @Operation(summary = "[WEB] Get report details with results")

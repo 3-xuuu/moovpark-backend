@@ -9,16 +9,16 @@ import org.hibernate.annotations.Nationalized;
 import java.math.BigDecimal;
 
 /**
- * GuestOrder — Đơn đặt vé của khách vãng lai (không cần account).
+ * GuestOrder â€” ÄÆ¡n Ä‘áº·t vÃ© cá»§a khÃ¡ch vÃ£ng lai (khÃ´ng cáº§n account).
  *
- * WHY bảng riêng thay vì mở rộng RegistrationRequest?
- * → RegistrationRequest gắn chặt Student + Class (foreign key not null).
- *   Guest order không có studentId/classId, cần guestName/guestEmail/guestPhone.
- *   Trộn vào 1 bảng → nullable FK everywhere → vi phạm data integrity.
+ * WHY báº£ng riÃªng thay vÃ¬ má»Ÿ rá»™ng RegistrationRequest?
+ * â†’ RegistrationRequest gáº¯n cháº·t Student + Class (foreign key not null).
+ *   Guest order khÃ´ng cÃ³ studentId/classId, cáº§n guestName/guestEmail/guestPhone.
+ *   Trá»™n vÃ o 1 báº£ng â†’ nullable FK everywhere â†’ vi pháº¡m data integrity.
  *
- * WHY lưu orderCode?
- * → Cho khách ghi vào nội dung chuyển khoản (MOOV-XXXXX) để Admin đối soát nhanh.
- *   Unique + human-readable, không dùng UUID vì khách phải gõ tay.
+ * WHY lÆ°u orderCode?
+ * â†’ Cho khÃ¡ch ghi vÃ o ná»™i dung chuyá»ƒn khoáº£n (MOOV-XXXXX) Ä‘á»ƒ Admin Ä‘á»‘i soÃ¡t nhanh.
+ *   Unique + human-readable, khÃ´ng dÃ¹ng UUID vÃ¬ khÃ¡ch pháº£i gÃµ tay.
  */
 @Entity
 @Table(name = "guest_orders")
@@ -30,7 +30,7 @@ import java.math.BigDecimal;
 public class GuestOrder extends BaseEntity {
 
     /**
-     * Mã đơn hàng — unique, human-readable, dùng làm nội dung chuyển khoản.
+     * MÃ£ Ä‘Æ¡n hÃ ng â€” unique, human-readable, dÃ¹ng lÃ m ná»™i dung chuyá»ƒn khoáº£n.
      * Format: MOOV-{partnerId}-{timestamp5digit}
      */
     @Column(name = "order_code", nullable = false, unique = true, length = 50)
@@ -39,7 +39,7 @@ public class GuestOrder extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
-    // ──── Guest info (no account needed) ────
+    // â”€â”€â”€â”€ Guest info (no account needed) â”€â”€â”€â”€
 
     @Nationalized
     @Column(name = "guest_name", nullable = false)
@@ -51,10 +51,10 @@ public class GuestOrder extends BaseEntity {
     @Column(name = "guest_email", length = 100)
     private String guestEmail;
 
-    // ──── Order details ────
+    // â”€â”€â”€â”€ Order details â”€â”€â”€â”€
 
     /**
-     * passType: 1=Entry, 2=Day, 3=Session — khớp với CenterKeyConfig.passType
+     * passType: 1=Entry, 2=Day, 3=Session â€” khá»›p vá»›i CenterKeyConfig.passType
      */
     @Column(name = "pass_type", nullable = false)
     private int passType;
@@ -69,25 +69,25 @@ public class GuestOrder extends BaseEntity {
     private BigDecimal totalAmount;
 
     /**
-     * WHY default SGD (không phải VND)?
-     *   → Đồng bộ với CurrencyResolver.fromCountry(null) fallback.
-     *     Thực tế field này luôn được set explicitly trong createOrder()
-     *     từ config.getCurrencyCode() — default chỉ là safety net.
+     * WHY default SGD (khÃ´ng pháº£i VND)?
+     *   â†’ Äá»“ng bá»™ vá»›i CurrencyResolver.fromCountry(null) fallback.
+     *     Thá»±c táº¿ field nÃ y luÃ´n Ä‘Æ°á»£c set explicitly trong createOrder()
+     *     tá»« config.getCurrencyCode() â€” default chá»‰ lÃ  safety net.
      */
     @Column(name = "currency_code", length = 3, nullable = false)
     @Builder.Default
     private String currencyCode = "SGD";
 
     /**
-     * Ngày khách dự định đến trung tâm — dùng vé.
-     * <p>WHY nullable=true: dữ liệu cũ trước khi thêm field này sẽ null. Migration
-     * tự động (ddl-auto=update) không thể default cho rows hiện có, nên không thể NOT NULL.
-     * Validation @NotNull đã chặn ở DTO layer cho đơn mới.</p>
+     * NgÃ y khÃ¡ch dá»± Ä‘á»‹nh Ä‘áº¿n trung tÃ¢m â€” dÃ¹ng vÃ©.
+     * <p>WHY nullable=true: dá»¯ liá»‡u cÅ© trÆ°á»›c khi thÃªm field nÃ y sáº½ null. Migration
+     * tá»± Ä‘á»™ng (ddl-auto=update) khÃ´ng thá»ƒ default cho rows hiá»‡n cÃ³, nÃªn khÃ´ng thá»ƒ NOT NULL.
+     * Validation @NotNull Ä‘Ã£ cháº·n á»Ÿ DTO layer cho Ä‘Æ¡n má»›i.</p>
      */
     @Column(name = "visit_date")
     private java.time.LocalDate visitDate;
 
-    // ──── Bank info snapshot (freeze tại thời điểm đặt) ────
+    // â”€â”€â”€â”€ Bank info snapshot (freeze táº¡i thá»i Ä‘iá»ƒm Ä‘áº·t) â”€â”€â”€â”€
 
     @Column(name = "bank_name", length = 100)
     private String bankName;
@@ -101,7 +101,7 @@ public class GuestOrder extends BaseEntity {
     @Column(name = "bank_qr_url")
     private String bankQrUrl;
 
-    // ──── Status & notes ────
+    // â”€â”€â”€â”€ Status & notes â”€â”€â”€â”€
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -109,22 +109,22 @@ public class GuestOrder extends BaseEntity {
     private GuestOrderStatus status = GuestOrderStatus.PENDING;
 
     @Nationalized
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String note;
 
     /**
-     * Source: ghi nhận khách đến từ đâu (landing page, ticket page, etc.)
+     * Source: ghi nháº­n khÃ¡ch Ä‘áº¿n tá»« Ä‘Ã¢u (landing page, ticket page, etc.)
      */
     @Column(length = 100)
     private String source;
 
-    // ──── Relationships ────
+    // â”€â”€â”€â”€ Relationships â”€â”€â”€â”€
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
 
-    // ──── Domain Behavior ────
+    // â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€
 
     @Transient
     public String getPassTypeName() {

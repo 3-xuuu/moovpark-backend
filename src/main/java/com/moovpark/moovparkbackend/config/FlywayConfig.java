@@ -8,8 +8,8 @@ import org.springframework.context.annotation.Configuration;
  * FlywayConfig — auto repair truoc migrate.
  *
  * VAN DE GIAI QUYET:
- *   Khi 1 migration FAIL giua chung (vd SQL Server reject "ADD NOT NULL" vao
- *   table khong empty), Flyway insert row vao `flyway_schema_history` voi
+ *   Khi 1 migration FAIL giua chung (vd Postgres reject "ADD NOT NULL" vao
+ *   table khong empty khi khong co default), Flyway insert row vao `flyway_schema_history` voi
  *   `success = 0`. Lan run sau, Flyway throw "Detected failed migration to
  *   version X" va tu choi tiep tuc cho den khi developer chay `flyway repair`
  *   thu cong.

@@ -13,8 +13,8 @@ import java.util.Map;
  * JPA AttributeConverter — Map<String,String> ↔ JSON string.
  *
  * WHY can converter rieng?
- *   → SQL Server khong co JSONB native. Cach chuan luu cau truc lang→text la
- *     NVARCHAR(MAX) chua JSON. JPA mac dinh khong biet (de)serialize Map vao
+ *   → Project luu i18n duoi dang TEXT chua JSON (PostgreSQL ho tro JSONB native
+ *     nhung giu schema text-only de don gian + cross-DB). JPA mac dinh khong biet (de)serialize Map vao
  *     1 column. Converter nay dung Jackson lam cau noi.
  *
  * WHY autoApply = false?

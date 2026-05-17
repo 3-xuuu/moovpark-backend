@@ -25,15 +25,15 @@ public class AcademicProgram extends BaseEntity {
     private String name;
 
     /** I18n cache cho name. */
-    @Column(name = "name_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "name_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> nameI18n;
 
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String description;
 
     /** I18n cache cho description. */
-    @Column(name = "description_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "description_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> descriptionI18n;
 

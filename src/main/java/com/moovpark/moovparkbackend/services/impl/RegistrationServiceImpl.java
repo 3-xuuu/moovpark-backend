@@ -14,12 +14,18 @@ import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * RegistrationService — nghiệp vụ đăng ký học + ConfirmInvoice workflow.
@@ -87,6 +93,28 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional(readOnly = true)
     public RegistrationResponse.RegistrationSummary getRequest(Integer requestId, Integer partnerId) {
         return toSummary(findOwnedRequest(requestId, partnerId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<RegistrationResponse.RegistrationSummary> pageRequests(
+            Integer partnerId, String search, Pageable pageable) {
+        // 2-query pattern — tranh in-memory pagination khi co JOIN FETCH.
+        String searchTerm = search == null ? "" : search.trim();
+        Page<Integer> idPage = registrationRepository.pageRequestIds(partnerId, searchTerm, pageable);
+        if (idPage.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
+        }
+        List<RegistrationRequest> requests =
+                registrationRepository.findWithDetailsByIdIn(idPage.getContent());
+        Map<Integer, RegistrationRequest> byId = requests.stream()
+                .collect(Collectors.toMap(RegistrationRequest::getId, Function.identity()));
+        List<RegistrationResponse.RegistrationSummary> ordered = idPage.getContent().stream()
+                .map(byId::get)
+                .filter(java.util.Objects::nonNull)
+                .map(this::toSummary)
+                .toList();
+        return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
 
     @Override

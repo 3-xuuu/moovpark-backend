@@ -47,12 +47,26 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
      * Student dang enroll vao bat ky class nao thuoc zone — /admin/students (zone view).
      * WHY khong join via root_tenant_id? Zone admin chi quan tam HS dang HOC o zone
      * minh (enrolled), khong phai toan bo pool root.
+     *
+     * WHY IN-subquery thay vi JOIN FETCH thang voi WHERE c.partnerId = :zoneId?
+     *   → JOIN FETCH + filter cung clause se chi load nhung studentClass thoa filter
+     *     (HS co the enroll class o zone khac → mat data). Tach 2-tang:
+     *     (1) subquery tim s.id thoa zone filter,
+     *     (2) outer query JOIN FETCH FULL collection theo IN.
+     *     Behavior y het ban cu (load FULL associations), giam N+1 khi caller
+     *     map sang summary chua parent/class info.
      */
     @Query("""
             SELECT DISTINCT s FROM Student s
-            JOIN s.studentClasses sc
-            JOIN sc.classEntity c
-            WHERE c.partnerId = :zoneId
+            LEFT JOIN FETCH s.parent
+            LEFT JOIN FETCH s.studentClasses sc
+            LEFT JOIN FETCH sc.classEntity
+            WHERE s.id IN (
+                SELECT DISTINCT s2.id FROM Student s2
+                JOIN s2.studentClasses sc2
+                JOIN sc2.classEntity c2
+                WHERE c2.partnerId = :zoneId
+            )
             """)
     List<Student> findEnrolledInZone(@Param("zoneId") Integer zoneId);
 

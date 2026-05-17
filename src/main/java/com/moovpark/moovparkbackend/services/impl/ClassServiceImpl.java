@@ -91,7 +91,8 @@ public class ClassServiceImpl implements ClassService {
     @Transactional(readOnly = true)
     public ClassResponse.ClassDetail getClass(Integer classId, Integer partnerId) {
         var clazz = findOwnedClass(classId, partnerId);
-        var students = studentClassRepository.findByClassId(classId)
+        // JOIN FETCH variant → tranh N+1 khi map sc.getStudent().getFullName() trong loop.
+        var students = studentClassRepository.findByClassIdWithStudent(classId)
                 .stream()
                 .map(sc -> new ClassResponse.StudentInClass(
                         sc.getStudentId(),

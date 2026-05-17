@@ -96,9 +96,8 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
      *
      * Return Object[]{LocalDate, Long}.
      *
-     * NOTE: CAST(... AS LocalDate) la JPQL extension cua Hibernate 6 — work voi MSSQL
-     *       qua function CAST hoac CONVERT. Neu loi compatibility, fallback sang
-     *       native query bang @Query(nativeQuery=true).
+     * NOTE: CAST(... AS LocalDate) la JPQL extension cua Hibernate 6 — voi PostgreSQL
+     *       Hibernate dich sang CAST(col AS date) ANSI-standard, hoat dong native.
      */
     // ──────────────── [WEB ADMIN] Scan history paginated ────────────────
 

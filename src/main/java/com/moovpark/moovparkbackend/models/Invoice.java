@@ -10,8 +10,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Hóa đơn (Invoice) — gắn với RegistrationRequest, lưu thông tin thanh toán học phí.
- * PaymentProofUrl: phụ huynh upload ảnh biên lai để partner xác nhận.
+ * HÃ³a Ä‘Æ¡n (Invoice) â€” gáº¯n vá»›i RegistrationRequest, lÆ°u thÃ´ng tin thanh toÃ¡n há»c phÃ­.
+ * PaymentProofUrl: phá»¥ huynh upload áº£nh biÃªn lai Ä‘á»ƒ partner xÃ¡c nháº­n.
  */
 @Entity
 @Table(name = "invoices")
@@ -55,11 +55,11 @@ public class Invoice {
     private LocalDateTime confirmedAt;
 
     /**
-     * WHY: Snapshot thông tin bank tại thời điểm tạo invoice — đảm bảo audit trail
-     * ngay cả khi partner thay đổi bank info sau đó. Thay thế FK bank_info_id.
+     * WHY: Snapshot thÃ´ng tin bank táº¡i thá»i Ä‘iá»ƒm táº¡o invoice â€” Ä‘áº£m báº£o audit trail
+     * ngay cáº£ khi partner thay Ä‘á»•i bank info sau Ä‘Ã³. Thay tháº¿ FK bank_info_id.
      */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "bank_info_snapshot", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "bank_info_snapshot", columnDefinition = "TEXT")
     private BankAccount bankInfoSnapshot;
 
     // --- Relationships ---

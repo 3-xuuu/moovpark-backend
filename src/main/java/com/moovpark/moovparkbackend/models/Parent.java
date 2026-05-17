@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Parent — Phụ huynh thuộc 1 Partner.
+ * Parent â€” Phá»¥ huynh thuá»™c 1 Partner.
  */
 @Entity
 @Table(name = "parents")
@@ -26,7 +26,7 @@ public class Parent extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private int partnerId;
 
-    @Column(name = "full_name", columnDefinition = "NVARCHAR(255)")
+    @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;
 
     private String phone;

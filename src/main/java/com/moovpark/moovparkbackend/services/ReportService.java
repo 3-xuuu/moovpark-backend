@@ -4,13 +4,23 @@ import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportReque
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportRequest;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportSummary;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
 public interface ReportService {
 
+    /** @deprecated Use {@link #pageReports(Integer, String, Pageable)}. */
+    @Deprecated
     List<ReportSummary> getReports(Integer partnerId);
+
+    /**
+     * Paginated reports trong scope rootTenantId. 2-query pattern tranh
+     * Hibernate in-memory pagination khi co JOIN FETCH.
+     */
+    Page<ReportSummary> pageReports(Integer partnerId, String search, Pageable pageable);
 
     /**
      * [APP] Lấy report của nhiều student — dùng cho Parent xem report các con mình.

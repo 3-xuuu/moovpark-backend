@@ -7,15 +7,15 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 /**
- * GalleryImage — anh co so vat chat / hoat dong hien thi tren landing.
+ * GalleryImage â€” anh co so vat chat / hoat dong hien thi tren landing.
  *
  * WHY tach bang rieng (khong gop vao Banner / Event.gallery)?
- *   → Gallery la "facility showcase" thuong xuyen → can CRUD doc lap, sort,
+ *   â†’ Gallery la "facility showcase" thuong xuyen â†’ can CRUD doc lap, sort,
  *     toggle visibility. Banner la promo time-limited, Event.gallery scope theo
  *     1 event cu the. 3 use case khac nhau.
  *
  * WHY caption co i18n nhung alt khong?
- *   → Caption la noi dung visitor doc → can dich. Alt la a11y/SEO meta — nen
+ *   â†’ Caption la noi dung visitor doc â†’ can dich. Alt la a11y/SEO meta â€” nen
  *     viet o ngon ngu source, screen reader xu ly OK voi alt source-language.
  */
 @Entity
@@ -30,18 +30,18 @@ public class GalleryImage extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
-    @Column(nullable = false, columnDefinition = "NVARCHAR(MAX)")
+    @Column(nullable = false, columnDefinition = "TEXT")
     private String url;
 
     /** Alt text cho a11y/SEO (KHONG i18n). */
-    @Column(columnDefinition = "NVARCHAR(255)")
+    @Column(columnDefinition = "VARCHAR(255)")
     private String alt;
 
     /** Caption hover/lightbox. CO i18n. */
-    @Column(columnDefinition = "NVARCHAR(255)")
+    @Column(columnDefinition = "VARCHAR(255)")
     private String caption;
 
-    @Column(name = "caption_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "caption_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> captionI18n;
 

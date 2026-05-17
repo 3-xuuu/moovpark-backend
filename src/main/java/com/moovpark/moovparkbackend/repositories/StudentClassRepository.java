@@ -16,6 +16,22 @@ public interface StudentClassRepository extends JpaRepository<StudentClass, Stud
 
     List<StudentClass> findByClassId(int classId);
 
+    /**
+     * Variant JOIN FETCH cho ClassServiceImpl.getClass detail view.
+     *
+     * WHY: ClassDetail map(sc -> sc.getStudent().getFullName()) tren list StudentClass.
+     *      Khong fetch → moi sc trigger 1 query LAZY load Student → N+1.
+     *      Lop 30 HS = 31 query/request, fetch JOIN giam con 1.
+     *
+     * Khong dung DISTINCT vi (studentId, classId) unique → 1 student xuat hien dung 1 lan.
+     */
+    @Query("""
+            SELECT sc FROM StudentClass sc
+            LEFT JOIN FETCH sc.student
+            WHERE sc.classId = :classId
+            """)
+    List<StudentClass> findByClassIdWithStudent(@Param("classId") int classId);
+
     @Query("SELECT COUNT(sc) FROM StudentClass sc WHERE sc.classId = :classId AND sc.isWithdrawn = false")
     int countActiveByClassId(@Param("classId") int classId);
 

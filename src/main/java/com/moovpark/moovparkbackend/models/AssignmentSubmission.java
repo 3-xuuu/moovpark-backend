@@ -27,7 +27,7 @@ public class AssignmentSubmission extends BaseEntity {
     @Column(name = "submitted_at")
     private LocalDateTime submittedAt;
 
-    @Column(name = "text_answer", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "text_answer", columnDefinition = "TEXT")
     private String textAnswer;
 
     // --- Relationships ---
