@@ -128,6 +128,26 @@ public class MoovPassController {
      * Partner Admin (Web) — số liệu KPI quản trị (totalKeysGenerated, activeStudents...);
      * endpoint này phục vụ Staff (App) — operational data (ticket vừa quét, staff đang trực).</p>
      */
+    /**
+     * [APP] Lookup info cua be/phu huynh tu QR pass — KHONG consume pass.
+     *
+     * <p>Use case: be vao cong da quet, sau do lac. Staff quet QR cua be -> hien thi
+     * thong tin lien lac phu huynh + class de doi don. Endpoint nay tach hoan toan
+     * khoi /checkin (POST, write) — lookup la read-only, khong sua state, khong
+     * ghi scanLog.</p>
+     *
+     * <p><b>Authorization:</b> Tat ca staff role (Reception/Academic/Sales/GateScanner)
+     * cua tenant deu duoc lookup. Re-use isAuthorized() logic — pass phai thuoc
+     * tenant cua staff (hoac thuoc Complex cha cua Zone staff).</p>
+     */
+    @Operation(summary = "[APP] Lookup pass info (read-only, no consume)")
+    @GetMapping("/api/moovpass/lookup")
+    public ResponseEntity<MoovPassResponses.MoovPassLookupResponse> lookupKey(
+            @org.springframework.web.bind.annotation.RequestParam String keyCode,
+            @org.springframework.web.bind.annotation.RequestParam Integer staffId) {
+        return ResponseEntity.ok(moovPassService.lookupByKeyCode(keyCode, staffId));
+    }
+
     @Operation(summary = "[APP] Scan dashboard for MoovPass mobile (Staff/Gate Scanner)")
     @GetMapping("/api/moovpass/scan-dashboard")
     public ResponseEntity<MoovPassResponses.ScanDashboardResponse> getScanDashboard(

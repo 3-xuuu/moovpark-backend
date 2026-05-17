@@ -64,10 +64,118 @@ public class MoovPassServiceImpl implements MoovPassService {
 
         return switch (key.getPassCategory()) {
             case PASS_TYPE_ENTRY -> handleEntryPassCheckIn(key, effectivePartnerId, staffId);
-            case PASS_TYPE_CLASS -> handleClassPassCheckIn(key, effectivePartnerId,
-                    classId != null ? classId : 0, staffId);
+            // WHY truyen classId truc tiep (khong convert null -> 0):
+            //   classId == null co nghia "All Classes" — staff khong restrict class.
+            //   Truoc day convert null -> 0 lam check `pass.classId.equals(0)` reject
+            //   tat ca pass thuc -> Session Pass khong scan duoc voi "All Classes".
+            //   Giu null va xu ly ben trong handleClassPassCheckIn (null = skip check).
+            case PASS_TYPE_CLASS -> handleClassPassCheckIn(key, effectivePartnerId, classId, staffId);
             default -> failure("Unsupported pass category.");
         };
+    }
+
+    /**
+     * Lookup pass info — read-only, KHONG side effect.
+     * <p>
+     * <b>WHY readOnly transaction:</b> Hint Hibernate skip dirty-check/flush
+     * -> dam bao tuyet doi khong sua state du co bug do gan setter ngam.
+     * <p>
+     * <b>WHY tach hoan toan khoi checkIn():</b>
+     *   - checkIn la write operation (giam session, set firstScanAt, ghi scanLog)
+     *     -> @Transactional khong readOnly.
+     *   - lookup la read-only — neu nhap chung thi staff goi nham lookup ma sua
+     *     state (vd vo tinh decrement session) -> data corruption.
+     *   - Tach 2 method 2 transaction = invariant ro rang.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public MoovPassResponses.MoovPassLookupResponse lookupByKeyCode(String keyCode, Integer staffId) {
+        if (keyCode == null || keyCode.isBlank()) {
+            return lookupFailure("Key code is required.");
+        }
+
+        Staff staff = staffRepository.findById(staffId)
+                .filter(Staff::isActive)
+                .orElse(null);
+        if (staff == null || staff.getPartnerId() == null) {
+            return lookupFailure("Staff not authorized.");
+        }
+
+        MoovPassKey key = moovPassKeyRepository.findByKeyCode(keyCode.trim()).orElse(null);
+        if (key == null) {
+            return lookupFailure("Pass not found.");
+        }
+
+        // Tenant scope check — re-use authorization logic cua check-in.
+        if (!isAuthorized(key.getPartnerId(), staff.getPartnerId())) {
+            return lookupFailure("This pass does not belong to your tenant.");
+        }
+
+        // Lan scan gan nhat — co the null neu pass chua tung quet.
+        var lastScan = scanLogRepository
+                .findFirstByMoovPassKeyIdOrderByCreatedAtDesc(key.getId())
+                .map(MoovPassScanLog::getCreatedAt)
+                .orElse(null);
+
+        // ─── Student info ──────────────────────────────────────────
+        // WHY null-safe map: pass co the thuoc Guest (walk-in), khong gan student.
+        var student = key.getStudent();
+        Integer studentId = student != null ? student.getId() : null;
+        String studentName = student != null ? student.getFullName() : null;
+        String studentGender = student != null && student.getGender() != null
+                ? student.getGender().name() : null;
+        String studentDob = student != null && student.getDateOfBirth() != null
+                ? student.getDateOfBirth().toString() : null;
+
+        // ─── Parent info ──────────────────────────────────────────
+        // WHY uu tien parent qua relationship student.parent (eager-load qua getter):
+        //   Pass standalone co the chi co studentId ma khong co parentId truc tiep.
+        //   Theo chuoi student -> parent dam bao lay duoc info ke ca khi pass.parentId null.
+        var parent = key.getParent() != null
+                ? key.getParent()
+                : (student != null ? student.getParent() : null);
+        Integer parentId = parent != null ? parent.getId() : null;
+        String parentName = parent != null ? parent.getFullName() : null;
+        String parentPhone = parent != null ? parent.getPhone() : null;
+        String parentEmail = parent != null ? parent.getEmail() : null;
+
+        // ─── Class info ──────────────────────────────────────────
+        var clazz = key.getClassEntity();
+        Integer classId = clazz != null ? clazz.getId() : null;
+        String className = clazz != null ? clazz.getClassName() : null;
+
+        // WHY: passType la primitive int (khong nullable) — switch truc tiep.
+        String passTypeName = switch (key.getPassType()) {
+            case 1 -> "Entry Pass";
+            case 2 -> "Day Pass";
+            case 3 -> "Session Pass";
+            default -> "Unknown";
+        };
+
+        return new MoovPassResponses.MoovPassLookupResponse(
+                true,
+                "OK",
+                key.getKeyCode(),
+                key.computeStatus(),
+                passTypeName,
+                key.getTotalSessions(),
+                key.getRemainingSessions(),
+                key.getFirstScanAt(),
+                lastScan,
+                studentId, studentName, studentGender, studentDob,
+                parentId, parentName, parentPhone, parentEmail,
+                classId, className
+        );
+    }
+
+    private MoovPassResponses.MoovPassLookupResponse lookupFailure(String message) {
+        return new MoovPassResponses.MoovPassLookupResponse(
+                false, message,
+                null, null, null, null, null, null, null,
+                null, null, null, null,
+                null, null, null, null,
+                null, null
+        );
     }
 
     @Override
@@ -252,6 +360,15 @@ public class MoovPassServiceImpl implements MoovPassService {
         }
 
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
+        LocalDate today = now.toLocalDate();
+
+        // WHY defensive check trước save (cùng pattern voi handleClassPassCheckIn):
+        //   tranh DataIntegrityViolationException -> transaction rollback-only ->
+        //   mobile nhan generic "Network or server error" thay vi message dung.
+        if (scanLogRepository.existsByMoovPassKeyIdAndPartnerIdAndScannedDate(
+                key.getId(), effectivePartnerId, today)) {
+            return failure("This pass has already been scanned today.");
+        }
 
         if (key.getFirstScanAt() == null) {
             key.setFirstScanAt(now);
@@ -262,27 +379,50 @@ public class MoovPassServiceImpl implements MoovPassService {
                 .moovPassKeyId(key.getId())
                 .partnerId(effectivePartnerId)
                 .staffId(staffId)
-                .scannedDate(now.toLocalDate())
+                .scannedDate(today)
                 .build();
 
-        try {
-            moovPassKeyRepository.save(key);
-            scanLogRepository.save(scanLog);
-        } catch (DataIntegrityViolationException ex) {
-            return failure("This pass has already been scanned today.");
-        }
+        moovPassKeyRepository.save(key);
+        scanLogRepository.save(scanLog);
 
         return success("Check-in successful.", key);
     }
 
+    /**
+     * Class Pass check-in — Day Pass (type 2) + Session Pass (type 3).
+     *
+     * <p><b>classId nullable:</b>
+     *   null = staff scan voi "All Classes" mode -> bo qua class restriction.
+     *   non-null = staff chi dinh class cu the -> pass phai khop classId moi pass.
+     *
+     * <p><b>WHY check existsByMoovPassKeyId... TRUOC khi save (defensive check)
+     *   thay vi catch DataIntegrityViolationException:</b>
+     *   Spring @Transactional co quirk: khi ANY RuntimeException nem ra trong
+     *   transaction, TransactionManager danh dau transaction la rollback-only.
+     *   Du catch lai va return success/failure binh thuong, khi method return
+     *   Spring commit thay flag rollback-only -> nem UnexpectedRollbackException
+     *   -> controller catch -> response 500 -> mobile show "Network or server
+     *   error" thay vi message dung.
+     *
+     *   Day la nguyen nhan goc cua bug "Day Pass quet lan 2 bao network error"
+     *   va "Session Pass cung ngay quet lai khong show message dung". Fix bang
+     *   cach check truoc khi save -> KHONG bao gio cham toi DB constraint
+     *   violation -> transaction sach se -> commit OK -> mobile nhan dung message.
+     *
+     * <p><b>Alternative khong dung:</b> @Transactional(noRollbackFor=...) — ban
+     *   bo qua marker rollback-only nhung lam ngu nghia transaction kho hieu
+     *   (success voi dirty state). Defensive check rõ rang hon.
+     */
     private MoovPassResponses.CheckInResult handleClassPassCheckIn(MoovPassKey key, int effectivePartnerId,
-                                                    int classId, int staffId) {
+                                                    Integer classId, int staffId) {
 
         if (!isAuthorized(key.getPartnerId(), effectivePartnerId)) {
             return failure("This pass does not belong to this partner or its parent.");
         }
 
-        if (key.getClassId() != null && !key.getClassId().equals(classId)) {
+        // WHY classId == null -> skip check: staff chon "All Classes" thi khong
+        // restrict pass theo class. Truoc day so sanh voi 0 lam bug Issue #1+#4.
+        if (classId != null && key.getClassId() != null && !key.getClassId().equals(classId)) {
             return failure("This pass is not valid for this class.");
         }
 
@@ -300,13 +440,36 @@ public class MoovPassServiceImpl implements MoovPassService {
         }
 
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
+        LocalDate today = now.toLocalDate();
 
+        // ─── Defensive check: pass da quet hom nay chua? ──────────────────
+        // Thay vi catch DataIntegrityViolationException (gay rollback-only),
+        // check truoc khi save -> transaction clean, mobile nhan dung message.
+        boolean scannedToday = scanLogRepository
+                .existsByMoovPassKeyIdAndPartnerIdAndScannedDate(
+                        key.getId(), effectivePartnerId, today);
+
+        if (scannedToday) {
+            // WHY: Day Pass (Type 2) cho phep re-entry trong cung ngay (vi
+            // logic la "khong gioi han so lan quet trong 24h"). Session Pass
+            // (Type 3) chan — 1 buoi = 1 quet/ngay.
+            if (key.getPassType() == 2) {
+                // WHY return success: Day Pass re-entry hop le, KHONG save
+                // scanLog nua (tranh duplicate), chi tra "successful" de gate
+                // mo cua. firstScanAt va remainingSessions giu nguyen.
+                return success("Day Pass re-entry successful (already scanned today).", key);
+            }
+            return failure("This pass has already been used today.");
+        }
+
+        // ─── First scan in this day -> persist ────────────────────────────
         if (key.getFirstScanAt() == null) {
             key.setFirstScanAt(now);
         }
 
-        // WHY: Day Pass (Type 2) quét không giới hạn số lần trong 1 ngày (đến khi isTimeExpired).
-        // Session Pass (Type 3) quét trừ lùi số buổi (mỗi ngày 1 lần nhờ DB Constraint).
+        // WHY chi Session Pass (Type 3) tru lui session:
+        //   Day Pass (Type 2) — usage unlimited trong 24h, totalSessions giu lam display.
+        //   Session Pass (Type 3) — moi buoi hoc tru 1, vai tro chinh cua remaining.
         if (key.getPassType() == 3) {
             key.setRemainingSessions(key.getRemainingSessions() - 1);
         }
@@ -315,20 +478,11 @@ public class MoovPassServiceImpl implements MoovPassService {
                 .moovPassKeyId(key.getId())
                 .partnerId(effectivePartnerId)
                 .staffId(staffId)
-                .scannedDate(now.toLocalDate())
+                .scannedDate(today)
                 .build();
 
-        try {
-            moovPassKeyRepository.save(key);
-            scanLogRepository.save(scanLog);
-        } catch (DataIntegrityViolationException ex) {
-            // WHY: Nếu quét lại trong cùng 1 ngày, Day Pass (Type 2) cho phép pass qua,
-            // Session Pass (Type 3) thì bị chặn.
-            if (key.getPassType() == 2) {
-                return success("Day Pass re-entry successful.", key);
-            }
-            return failure("This pass has already been used today.");
-        }
+        moovPassKeyRepository.save(key);
+        scanLogRepository.save(scanLog);
 
         return success("Check-in successful.", key);
     }

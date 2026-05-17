@@ -20,6 +20,15 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
     boolean existsByMoovPassKeyIdAndPartnerIdAndScannedDate(
             Integer moovPassKeyId, Integer partnerId, LocalDate scannedDate);
 
+    /**
+     * Lan scan gan nhat cua 1 pass — dung de hien thi "lastScanAt" trong
+     * Lookup info screen (app_moovpass khi staff tra cuu pass de tim be lac).
+     *
+     * <p>WHY findFirst voi OrderByCreatedAtDesc: chi can 1 row, lay theo
+     * timestamp moi nhat. JPA tu generate query "SELECT TOP 1 ... ORDER BY desc".</p>
+     */
+    java.util.Optional<MoovPassScanLog> findFirstByMoovPassKeyIdOrderByCreatedAtDesc(Integer moovPassKeyId);
+
     @EntityGraph(attributePaths = {"moovPassKey", "staff", "staff.user"})
     @Query("""
             SELECT s FROM MoovPassScanLog s

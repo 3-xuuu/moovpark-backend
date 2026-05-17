@@ -11,6 +11,19 @@ import java.util.List;
 public interface MoovPassService {
     CheckInResult checkIn(String keyCode, Integer staffId, Integer classId);
 
+    /**
+     * [APP] Lookup thong tin be/phu huynh tu QR pass — read-only.
+     * <p>
+     * Khong consume pass (giu nguyen firstScanAt + remainingSessions), khong ghi
+     * scanLog. Dung khi staff can lien lac voi phu huynh (be lac, doi PH den don,
+     * verify pass khong scan).
+     *
+     * @param keyCode QR payload (= MoovPassKey.keyCode)
+     * @param staffId staff goi de check authorization (tenant scope)
+     * @return profile day du; success=false khi key khong ton tai hoac khong thuoc
+     *         tenant cua staff
+     */
+    MoovPassResponses.MoovPassLookupResponse lookupByKeyCode(String keyCode, Integer staffId);
 
     List<MoovPassResponses.ClassDto> getClassesForStaff(Integer staffId);
 

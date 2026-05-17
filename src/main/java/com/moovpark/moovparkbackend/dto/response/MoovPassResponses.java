@@ -8,6 +8,48 @@ import java.util.List;
  */
 public class MoovPassResponses {
 
+    /**
+     * Lookup info de tra cuu thong tin be khi quet QR pass (KHONG consume).
+     * <p>
+     * <b>Use case nghiep vu:</b> Be vao cong da check-in roi nhung bi lac, staff
+     * khong biet con ai -> quet QR pass cua be -> hien thi thong tin de lien lac
+     * voi phu huynh. Endpoint nay TUYET DOI khong sua state cua pass
+     * (firstScanAt, remainingSessions) va khong ghi scan log.
+     * <p>
+     * <b>Why tach khoi CheckInResult:</b>
+     *   - CheckInResult la sucess/failure cua hanh dong consume, chua summary
+     *     toi thieu cho gate workflow.
+     *   - LookupResponse la profile day du cho viec lien lac (parentPhone) va
+     *     trang thai pass de staff biet pass con valid khong.
+     */
+    public record MoovPassLookupResponse(
+            boolean success,
+            String message,
+            // ── Pass info ──
+            String keyCode,
+            /** "active" | "used" | "expired" | "revoked" | "unused" — tinh tu MoovPassKey.computeStatus() */
+            String passStatus,
+            /** "Entry Pass" | "Day Pass" | "Session Pass" */
+            String passTypeName,
+            Integer totalSessions,
+            Integer remainingSessions,
+            LocalDateTime firstScanAt,
+            LocalDateTime lastScanAt,
+            // ── Student info ──
+            Integer studentId,
+            String studentName,
+            String studentGender,
+            String studentDateOfBirth,
+            // ── Parent info ──
+            Integer parentId,
+            String parentName,
+            String parentPhone,
+            String parentEmail,
+            // ── Class info (neu Session Pass) ──
+            Integer classId,
+            String className
+    ) {}
+
     public record CheckInResult(
             boolean success,
             String message,
