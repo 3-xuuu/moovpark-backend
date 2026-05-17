@@ -39,6 +39,18 @@ BEGIN
 END
 GO
 
+-- ────────────────────────────────────────────────────────────────────────────
+-- WHY dung EXEC sp_executesql cho CREATE INDEX:
+--
+-- SQL Server T-SQL parser co rang buoc: CREATE INDEX co INCLUDE / WHERE
+-- (filtered index) phai la cau lenh DAU TIEN trong batch — khong duoc nam
+-- ben trong IF...BEGIN...END. Neu nam trong -> loi "Incorrect syntax near '('".
+--
+-- Workaround chuan: wrap CREATE INDEX trong sp_executesql -> SQL Server
+-- compile cau lenh do nhu mot batch rieng biet, qua duoc rang buoc parser.
+-- Idempotent guard (IF NOT EXISTS) van giu o ngoai de skip khi index da co.
+-- ────────────────────────────────────────────────────────────────────────────
+
 -- Index chinh: roll-up theo Complex theo time range (dashboard Complex).
 IF NOT EXISTS (
     SELECT 1 FROM sys.indexes
@@ -46,23 +58,28 @@ IF NOT EXISTS (
       AND object_id = OBJECT_ID(N'dbo.revenue_ledger')
 )
 BEGIN
-    CREATE NONCLUSTERED INDEX IX_revenue_ledger_complex_time
-        ON dbo.revenue_ledger(complex_id, occurred_at)
-        INCLUDE (source_type, gross_amount, zone_net, complex_net);
+    EXEC sp_executesql N'
+        CREATE NONCLUSTERED INDEX IX_revenue_ledger_complex_time
+            ON dbo.revenue_ledger(complex_id, occurred_at)
+            INCLUDE (source_type, gross_amount, zone_net, complex_net);
+    ';
 END
 GO
 
--- Index theo Zone (dashboard Partner dashboard view).
+-- Index theo Zone — FILTERED INDEX (chi index row co zone_id NOT NULL).
+-- Bat buoc dung sp_executesql vi co WHERE clause.
 IF NOT EXISTS (
     SELECT 1 FROM sys.indexes
     WHERE name = N'IX_revenue_ledger_zone_time'
       AND object_id = OBJECT_ID(N'dbo.revenue_ledger')
 )
 BEGIN
-    CREATE NONCLUSTERED INDEX IX_revenue_ledger_zone_time
-        ON dbo.revenue_ledger(zone_id, occurred_at)
-        WHERE zone_id IS NOT NULL
-        INCLUDE (source_type, gross_amount, zone_net);
+    EXEC sp_executesql N'
+        CREATE NONCLUSTERED INDEX IX_revenue_ledger_zone_time
+            ON dbo.revenue_ledger(zone_id, occurred_at)
+            INCLUDE (source_type, gross_amount, zone_net)
+            WHERE zone_id IS NOT NULL;
+    ';
 END
 GO
 
@@ -74,7 +91,9 @@ IF NOT EXISTS (
       AND object_id = OBJECT_ID(N'dbo.revenue_ledger')
 )
 BEGIN
-    CREATE NONCLUSTERED INDEX IX_revenue_ledger_source_ref
-        ON dbo.revenue_ledger(source_type, source_ref_id);
+    EXEC sp_executesql N'
+        CREATE NONCLUSTERED INDEX IX_revenue_ledger_source_ref
+            ON dbo.revenue_ledger(source_type, source_ref_id);
+    ';
 END
 GO
