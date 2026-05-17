@@ -1,0 +1,31 @@
+package com.moovpark.moovparkbackend.models.enums;
+
+/**
+ * Loại nguồn doanh thu — phân loại entry trên revenue_ledger.
+ * <p>
+ * <b>WHY enum string thay vì int code:</b> Ledger là bảng audit dài hạn, query
+ * tay (kế toán, BI tool) thường xuyên. String tự explain trong SQL editor,
+ * không cần dictionary lookup.
+ */
+public enum RevenueSourceType {
+    /**
+     * Học phí từ RegistrationRequest CONFIRMED. {@code zone_id} là Partner
+     * con (nơi tổ chức lớp), {@code complex_id} là Partner cha. Số dương.
+     */
+    REGISTRATION_FEE,
+
+    /**
+     * MoovPass bán rời (Entry / Day / Session) — KHÔNG gắn registration.
+     * Doanh thu thuần Complex (cổng/cơ sở vật chất là của Complex).
+     * {@code zone_id} thường NULL nếu Partner phát hành pass là Complex root;
+     * nếu là Zone con phát hành thì set zone_id. Số dương.
+     */
+    MOOVPASS_STANDALONE,
+
+    /**
+     * Reversal entry khi RegistrationRequest CONFIRMED bị cancel (student
+     * nghỉ học). Đảo dấu của REGISTRATION_FEE gốc. {@code source_ref_id}
+     * trỏ về cùng registration_id gốc. Số ÂM.
+     */
+    REGISTRATION_REVERSAL
+}

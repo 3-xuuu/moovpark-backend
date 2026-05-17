@@ -83,13 +83,23 @@ public class MoovPassController {
             m.put("id", k.getId());
             m.put("keyCode", k.getKeyCode());
             m.put("passCategory", k.getPassCategory());
+            m.put("passType", k.getPassType());
             m.put("durationDays", k.getDurationDays());
+            // FIX: mobile dung remainingSessions/totalSessions de hien Active vs Locked
+            // va hien thi "X/Y buoi con lai". Thieu 2 field nay → UI hien sai Locked.
+            m.put("totalSessions", k.getTotalSessions());
+            m.put("remainingSessions", k.getRemainingSessions());
             m.put("generatedAt", k.getGeneratedAt());
             m.put("firstScanAt", k.getFirstScanAt());
             m.put("studentName", k.getStudent() != null ? k.getStudent().getFullName() : null);
+            m.put("parentName", k.getParent() != null ? k.getParent().getFullName() : null);
             m.put("className", k.getClassEntity() != null ? k.getClassEntity().getClassName() : null);
-            m.put("status", k.isUsageExpired() ? "expired"
-                    : (k.getFirstScanAt() != null ? "used" : "unused"));
+            // FIX: trả qrCodeData (đã pre-generate khi issue) thay vì để mobile
+            // fallback render từ keyCode. Giữ chuẩn QR thống nhất giữa các thiết bị.
+            m.put("qrCodeData", k.getQrCodeData());
+            // WHY dung computeStatus() centralized: gom logic revoked > expired > used > unused
+            // o entity, controller khong duplicate. Mobile da co status field nay.
+            m.put("status", k.computeStatus());
             return m;
         }).toList();
 

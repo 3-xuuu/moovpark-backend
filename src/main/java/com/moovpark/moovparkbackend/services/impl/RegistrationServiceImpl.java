@@ -9,7 +9,9 @@ import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
+import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -43,6 +45,8 @@ public class RegistrationServiceImpl implements RegistrationService {
     private final NotificationRepository notificationRepository;
     private final AttendanceRepository attendanceRepository;
     private final FileService fileService;
+    private final MoovPassKeyService moovPassKeyService;
+    private final RevenueLedgerService revenueLedgerService;
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -177,6 +181,38 @@ public class RegistrationServiceImpl implements RegistrationService {
     }
 
     /**
+     * Huỷ registration đã CONFIRMED (student nghỉ học giữa chừng).
+     * <p>
+     * Story:
+     *  1. Transition CONFIRMED → CANCELLED (Rich Domain guard).
+     *  2. Revoke bundled pass chưa scan (pass đã scan giữ làm audit).
+     *  3. Mark StudentClass withdrawn (soft-delete, không hard-remove vì cần
+     *     audit "đã từng học lớp này, nghỉ ngày X").
+     * <p>
+     * <b>WHY KHÔNG ghi reversal vào Invoice ở đây?</b> Hoàn tiền là quyết định
+     * riêng của Partner (full refund / partial / không refund). Sẽ là endpoint
+     * kế toán riêng, chạm Invoice + Wallet — tách bạch concern.
+     */
+    @Override
+    @Transactional
+    public void cancelConfirmed(Integer requestId, Integer partnerId, String reason) {
+        var request = findOwnedRequest(requestId, partnerId);
+        request.cancelAfterConfirmed(reason); // Rich Domain: guard CONFIRMED
+        registrationRepository.save(request);
+
+        int revokedCount = moovPassKeyService.revokeBundledForRegistration(requestId, reason);
+        markStudentWithdrawn(request.getStudentId(), request.getClassId());
+
+        // Reversal vao ledger — ghi entry doi dau cua REGISTRATION_FEE goc.
+        // Theo quyet dinh nghiep vu: cancel = ghi reversal ngay, khong cho
+        // den khi accounting approve refund (giu doanh thu net = 0 ngay).
+        revenueLedgerService.recordRegistrationReversal(request, reason);
+
+        log.info("Registration cancelled after confirmation: id={}, revokedPasses={}",
+                requestId, revokedCount);
+    }
+
+    /**
      * THE CRITICAL WORKFLOW — ConfirmInvoice.
      * <p>
      * Story:
@@ -203,7 +239,23 @@ public class RegistrationServiceImpl implements RegistrationService {
 
         enrollStudentInClass(registration.getStudentId(), registration.getClassId());
 
-        log.info("Invoice confirmed: registration={}, invoice={}", registration.getId(), invoice.getId());
+        // Ghi REGISTRATION_FEE vao ledger — cung transaction voi confirmInvoice.
+        // Neu fail (vd: Partner khong ton tai) -> rollback toan bo, tranh state
+        // "da confirm + da enroll + da issue pass nhung khong co dong tien".
+        revenueLedgerService.recordRegistrationRevenue(registration, invoice);
+
+        // WHY: Auto-issue session pass NGAY trong cùng transaction.
+        //   - Atomic: nếu issue fail → rollback toàn bộ (invoice + confirm).
+        //     Tránh state "đã confirm nhưng student không có pass vào cổng".
+        //   - Idempotent: service tự guard existsByRegistrationRequestId,
+        //     gọi nhiều lần (retry, replay) không sinh pass thừa.
+        //   - Bundled pass có issuePrice=0 → KHÔNG ghi revenue ledger ở đây
+        //     (revenue đã ghi qua Invoice học phí phía trên). Tách bạch
+        //     dòng tiền: Invoice = học phí (Zone), MoovPass standalone = entry fee (Complex).
+        var issuedPassIds = moovPassKeyService.issueBundledForRegistration(registration);
+
+        log.info("Invoice confirmed: registration={}, invoice={}, bundledPassesIssued={}",
+                registration.getId(), invoice.getId(), issuedPassIds.size());
     }
 
     // ══════════════════════════════════════════════════════════
@@ -296,6 +348,20 @@ public class RegistrationServiceImpl implements RegistrationService {
                 .classId(classId)
                 .registrationDate(LocalDateTime.now())
                 .build());
+    }
+
+    /**
+     * WHY soft-delete (isWithdrawn=true) thay vì delete row:
+     * StudentClass là composite key (studentId, classId) — nếu student
+     * đăng ký lại cùng lớp sau khi nghỉ, hard-delete sẽ làm mất audit
+     * "đã từng học và rút lui". Soft-flag giữ lịch sử + cho phép tái đăng ký
+     * (chỉ cần flip isWithdrawn=false thay vì insert mới).
+     */
+    private void markStudentWithdrawn(Integer studentId, Integer classId) {
+        studentClassRepository.findByStudentIdAndClassId(studentId, classId).ifPresent(sc -> {
+            sc.setWithdrawn(true);
+            studentClassRepository.save(sc);
+        });
     }
 
     private void sendNotificationToPartner(Integer partnerId, Integer studentId, Integer classId) {

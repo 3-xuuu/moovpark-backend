@@ -78,6 +78,21 @@ public class PartnerRegistrationController {
         return ResponseEntity.ok().build();
     }
 
+    @Operation(
+            summary = "Cancel a CONFIRMED registration (student dropout)",
+            description = "Transitions CONFIRMED → CANCELLED, revokes bundled MoovPass keys " +
+                    "that have not been scanned, and marks the student as withdrawn from the class. " +
+                    "Refund is NOT handled here — partner accounting decides separately."
+    )
+    @PatchMapping("/{id}/cancel")
+    public ResponseEntity<Void> cancelConfirmed(
+            @PathVariable Integer id,
+            @RequestParam String reason,
+            @AuthenticationPrincipal User user) {
+        registrationService.cancelConfirmed(id, getPartnerId(user), reason);
+        return ResponseEntity.ok().build();
+    }
+
     @Operation(summary = "Confirm invoice: upload proof of payment and mark as PAID")
     @PostMapping(value = "/confirm-invoice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Void> confirmInvoice(

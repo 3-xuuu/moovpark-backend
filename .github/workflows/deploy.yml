@@ -5,7 +5,9 @@ on:
     branches: [ "main" ]
 
 jobs:
-  # JOB 1: Build Docker Image và Push lên Docker Hub
+  # ════════════════════════════════════════════════════════════
+  # JOB 1: Build & push image
+  # ════════════════════════════════════════════════════════════
   build-and-push:
     runs-on: ubuntu-latest
     steps:
@@ -21,15 +23,29 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # WHY tag voi ca :latest va :${{ github.sha }}:
+      #   - :latest cho compose pull tien dung.
+      #   - :<sha> cho rollback: khi deploy hong, SSH vao server va doi tag ve sha cu
+      #     ma khong can revert commit + build lai.
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
         with:
           context: .
           file: ./Dockerfile
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/moovpark-backend:latest
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/moovpark-backend:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/moovpark-backend:${{ github.sha }}
+          # WHY cache:
+          #   - cache-from/cache-to dung GitHub Actions cache (type=gha) -> layer
+          #     gradle dependencies (90% build time) duoc re-use giua cac lan build.
+          #   - Build time giam tu ~5p -> ~1-2p neu khong thay doi build.gradle.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-  # JOB 2: SSH vào Server và Deploy
+  # ════════════════════════════════════════════════════════════
+  # JOB 2: Deploy to VPS
+  # ════════════════════════════════════════════════════════════
   deploy:
     needs: build-and-push
     runs-on: ubuntu-latest
@@ -54,15 +70,59 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: 22
+          # WHY set -e: bash mac dinh tiep tuc chay du command fail. -e cho
+          # workflow fail ngay khi co buoc loi -> CI mau do dung luc, khong "thanh
+          # cong gia" khi pull image hong.
           script: |
+            set -e
             cd /home/ubuntu/moovpark-backend/
-            
-            # 1. Pull image mới nhất về
+
+            echo "═══ 1. Pull image moi nhat ═══"
             sudo docker compose pull
-            
-            # 2. Restart services
-            # Dùng --remove-orphans để dọn dẹp các container cũ không còn trong compose
-            sudo docker compose up -d --remove-orphans
-            
-            # 3. Dọn dẹp các image cũ không dùng đến
+
+            # WHY --force-recreate:
+            #   - Mac dinh, docker compose up CHI tao lai container neu image digest
+            #     thay doi. Voi tag :latest, Docker dai khi cache local digest cu
+            #     -> container van chay image cu du da pull moi. Force-recreate
+            #     ep tao container moi.
+            # WHY --remove-orphans:
+            #   - Khi doi compose (vd: doi ten service), container cu lac long se
+            #     bi don sach.
+            echo "═══ 2. Restart services (force recreate) ═══"
+            sudo docker compose up -d --force-recreate --remove-orphans
+
+            echo "═══ 3. Cho healthcheck PASS ═══"
+            # Doi MSSQL healthy + backend healthy. Max 3 phut.
+            # WHY loop thay vi docker compose up --wait:
+            #   - --wait can compose v2.20+, EC2 cu the chua co.
+            #   - Loop explicit log timestamp -> dev SSH vao debug dung trang thai.
+            timeout 180 bash -c '
+              until [ "$(sudo docker inspect -f {{.State.Health.Status}} moovpark-db 2>/dev/null)" = "healthy" ]; do
+                echo "[$(date +%H:%M:%S)] Cho MSSQL healthy..."
+                sleep 5
+              done
+              echo "MSSQL healthy."
+            '
+
+            echo "═══ 4. Smoke test backend /actuator/health ═══"
+            # WHY thu 5 lan: backend khoi dong + Flyway migrate co the mat 30-60s
+            # ngay ca khi DB ready.
+            for i in 1 2 3 4 5 6; do
+              if curl -fsS --max-time 5 http://localhost:8080/actuator/health > /dev/null 2>&1; then
+                echo "Backend OK (lan thu $i)."
+                break
+              fi
+              if [ $i -eq 6 ]; then
+                echo "Backend KHONG response sau 6 lan thu. Lay log..."
+                sudo docker compose logs --tail 100 backend-app
+                exit 1
+              fi
+              echo "[$(date +%H:%M:%S)] Backend chua ready, doi 10s..."
+              sleep 10
+            done
+
+            echo "═══ 5. Don dep image cu ═══"
             sudo docker image prune -f
+
+            echo "═══ Deploy OK ═══"
+            sudo docker compose ps

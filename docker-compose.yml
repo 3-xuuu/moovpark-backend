@@ -1,4 +1,6 @@
-version: '3.8'
+# WHY khong dat 'version:' field:
+#   Docker Compose v2+ (CLI moi) coi 'version' la obsolete va in warning moi khi
+#   chay. Bo de log sach.
 
 services:
   mssql-db:
@@ -9,17 +11,56 @@ services:
       - ACCEPT_EULA=Y
       - MSSQL_SA_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
       - MSSQL_PID=Express
+      # WHY MSSQL_MEMORY_LIMIT_MB:
+      #   - SQL Server Express co built-in cap 1410MB nhung qua cao voi EC2 1.9GB
+      #     (con Java backend + OS).
+      #   - Set 900MB de SQL Server tu throttle buffer pool xuong, tranh tinh trang
+      #     'insufficient memory in resource pool internal' nhu log dang gap.
+      #   - Day la giai phap o tang APP (engine biet de plan query nho hon), khac
+      #     voi mem_limit (Linux cgroup) — neu chi dung mem_limit, engine van plan
+      #     truy van 'tham' va bi cgroup kill OOM.
+      - MSSQL_MEMORY_LIMIT_MB=900
     ports:
       - "1433:1433"
     volumes:
       - mssql_data:/var/opt/mssql
+    # WHY mem_limit / mem_reservation:
+    #   - mem_limit = hard cap cua cgroup. Container vuot -> kernel OOM-kill process
+    #     trong container, KHONG anh huong container khac (cach ly RAM o tang OS).
+    #   - mem_reservation = soft floor. Khi RAM khan hiem, Docker uu tien giu cho
+    #     container nay it nhat 800MB truoc khi reclaim.
+    #   - Phai LON HON MSSQL_MEMORY_LIMIT_MB de chua engine + connection threads +
+    #     buffer overhead. Cong thuc: engine_limit + 100MB safety = ~1000MB.
+    mem_limit: 1100m
+    mem_reservation: 800m
+    # WHY healthcheck:
+    #   - 'depends_on: condition: service_healthy' o backend chi nhan tin hieu khi
+    #     SQL Server CHAP NHAN duoc connection — khong phai khi container start.
+    #   - Tranh duoc race condition: backend khoi dong nhanh, MSSQL chua mount xong
+    #     master.mdf -> backend retry pool dien cuong nhu log hien tai.
+    healthcheck:
+      # /opt/mssql-tools18/bin/sqlcmd la duong dan moi cua SQL Server 2022 image.
+      # -C de trust server cert (self-signed mac dinh trong container).
+      # -t 3 = timeout 3s, du nhanh de healthcheck khong lam nghen.
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -t 3 -Q 'SELECT 1' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      # WHY start_period 90s: MSSQL 2022 image can ~30-60s de boot lan dau
+      # (tao master.mdf, model.mdf...). Trong khoang start_period, healthcheck
+      # fail KHONG dem vao retries -> tranh khoi dong lai vong vong.
+      start_period: 90s
 
   backend-app:
     image: ${DOCKERHUB_USERNAME}/moovpark-backend:latest
     container_name: moovpark-backend
     restart: unless-stopped
+    # WHY condition: service_healthy:
+    #   Chi cho phep backend start sau khi MSSQL healthcheck PASS.
+    #   Loai bo hoan toan voi connection storm prelogin trong vai phut dau.
     depends_on:
-      - mssql-db
+      mssql-db:
+        condition: service_healthy
     ports:
       - "8080:8080"
     env_file:
@@ -28,6 +69,19 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:sqlserver://mssql-db:1433;databaseName=moo90019_kidmoov_2025;encrypt=true;trustServerCertificate=true;
       - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
       - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      # WHY JAVA_TOOL_OPTIONS:
+      #   - JVM tu dong nhan biet container memory limit (UseContainerSupport mac
+      #     dinh on tu JDK 10+), nhung mac dinh dung 25% RAM container cho heap.
+      #     Set MaxRAMPercentage=70 de tan dung 70% (vd: mem_limit=500m -> heap 350m).
+      #   - Kem -XX:+ExitOnOutOfMemoryError: khi OOM, JVM thoat ngay thay vi treo.
+      #     Docker se restart container -> heal tu dong, khong de orphan trong RAM.
+      - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC
+    # WHY mem_limit 500m:
+    #   - Spring Boot startup peak ~350MB, steady-state ~250MB.
+    #   - 500m cho phep heap toi 350m + metaspace + thread stacks ma khong vuot.
+    #   - Tong RAM container: 1100m (db) + 500m (be) = 1600m -> con 300m cho OS.
+    mem_limit: 500m
+    mem_reservation: 300m
     volumes:
       - .env:/app/.env
 

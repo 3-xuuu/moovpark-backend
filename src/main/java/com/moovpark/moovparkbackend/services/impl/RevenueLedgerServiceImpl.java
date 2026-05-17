@@ -1,0 +1,328 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses;
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.DailyPoint;
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueSummary;
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.SourceBreakdown;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.RevenueLedger;
+import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
+import com.moovpark.moovparkbackend.services.RevenueLedgerService;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * RevenueLedgerServiceImpl — Implementation cua so cai doanh thu.
+ * <p>
+ * <b>Commission model hien tai = 0%</b> (theo quyet dinh nghiep vu).
+ * Khi nao bat commission: thay {@link #COMMISSION_RATE} bang lookup
+ * Partner.commissionRate (hoac config table) — moi entry tu thoi diem do
+ * tu dong dung rate moi, entry cu khong bi anh huong (snapshot).
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class RevenueLedgerServiceImpl implements RevenueLedgerService {
+
+    /**
+     * WHY hardcode 0 thay vi enable ngay: nghiep vu chua chot ty le commission.
+     * Khi bat: chuyen sang resolve tu Partner.commissionRate hoac config.
+     * Snapshot value vao tung entry — bao cao lich su luon dung rate cu.
+     */
+    private static final BigDecimal COMMISSION_RATE = BigDecimal.ZERO;
+
+    private final RevenueLedgerRepository ledgerRepository;
+    private final PartnerRepository partnerRepository;
+
+    // ──────────────────── REGISTRATION FEE ────────────────────
+
+    @Override
+    @Transactional
+    public void recordRegistrationRevenue(RegistrationRequest registration, Invoice invoice) {
+        // Idempotent guard — neu da co entry REGISTRATION_FEE cho registration nay thi skip.
+        // Tranh double-ghi khi confirmInvoice bi replay (retry, replay queue, manual rerun).
+        if (ledgerRepository.existsBySourceTypeAndSourceRefId(
+                RevenueSourceType.REGISTRATION_FEE, registration.getId())) {
+            log.info("Ledger entry already exists for REGISTRATION_FEE, registration={}, skip.",
+                    registration.getId());
+            return;
+        }
+
+        BigDecimal gross = invoice.getAmount();
+        if (gross == null || gross.signum() < 0) {
+            throw new BusinessException(
+                    "Invoice amount must be non-negative for ledger entry, got: " + gross);
+        }
+
+        var partner = findPartnerForRegistration(registration);
+        Integer complexId = partner.resolveCenterId();
+        Integer zoneId = partner.getParentId() != null ? partner.getId() : null;
+
+        var entry = buildEntry(
+                LocalDateTime.now(),
+                complexId,
+                zoneId,
+                RevenueSourceType.REGISTRATION_FEE,
+                registration.getId(),
+                gross,
+                null
+        );
+        ledgerRepository.save(entry);
+
+        log.info("Ledger recorded REGISTRATION_FEE: registration={}, gross={}, complex={}, zone={}",
+                registration.getId(), gross, complexId, zoneId);
+    }
+
+    // ──────────────────── MOOVPASS STANDALONE ────────────────────
+
+    @Override
+    @Transactional
+    public void recordMoovPassStandaloneRevenue(MoovPassKey pass) {
+        // Idempotent
+        if (ledgerRepository.existsBySourceTypeAndSourceRefId(
+                RevenueSourceType.MOOVPASS_STANDALONE, pass.getId())) {
+            return;
+        }
+
+        BigDecimal gross = pass.getIssuePrice();
+        if (gross == null || gross.signum() <= 0) {
+            // Bundled pass (gross=0) hoac legacy (null) khong duoc record vao ledger
+            // — day la guard mem cho phong khi caller goi nham, khong throw.
+            log.debug("Skip ledger for non-revenue pass: id={}, source={}, price={}",
+                    pass.getId(), pass.getSource(), gross);
+            return;
+        }
+
+        var partner = partnerRepository.findById(pass.getPartnerId())
+                .orElseThrow(() -> new BusinessException(
+                        "Partner not found for pass: " + pass.getId()));
+
+        Integer complexId = partner.resolveCenterId();
+        // WHY zone_id NULL khi partner = Complex root: doanh thu thuan Complex,
+        // khong gan voi Zone nao. Neu Zone phat hanh pass standalone -> set zoneId = partner.id.
+        Integer zoneId = partner.getParentId() != null ? partner.getId() : null;
+
+        var entry = buildEntry(
+                LocalDateTime.now(),
+                complexId,
+                zoneId,
+                RevenueSourceType.MOOVPASS_STANDALONE,
+                pass.getId(),
+                gross,
+                null
+        );
+        ledgerRepository.save(entry);
+
+        log.info("Ledger recorded MOOVPASS_STANDALONE: pass={}, gross={}, complex={}",
+                pass.getId(), gross, complexId);
+    }
+
+    // ──────────────────── REVERSAL ────────────────────
+
+    @Override
+    @Transactional
+    public void recordRegistrationReversal(RegistrationRequest registration, String reason) {
+        // Tim entry goc de doi dau chinh xac (so tien co the khac voi invoice neu
+        // co commission, vi entry goc da snapshot zoneNet/complexNet theo rate cu).
+        var originals = ledgerRepository.findBySourceTypeAndSourceRefIdOrderByOccurredAtAsc(
+                RevenueSourceType.REGISTRATION_FEE, registration.getId());
+        if (originals.isEmpty()) {
+            log.warn("No REGISTRATION_FEE entry found for registration={}, skip reversal.",
+                    registration.getId());
+            return;
+        }
+
+        // Idempotent: neu da co reversal cho registration nay thi thoi.
+        if (ledgerRepository.existsBySourceTypeAndSourceRefId(
+                RevenueSourceType.REGISTRATION_REVERSAL, registration.getId())) {
+            log.info("Reversal already exists for registration={}, skip.", registration.getId());
+            return;
+        }
+
+        // WHY chi reverse entry goc dau tien: theo invariant, 1 registration chi co
+        // dung 1 REGISTRATION_FEE entry (idempotent ben tren da chan duplicate).
+        // Neu nhieu hon, day la data corruption — log warn.
+        var original = originals.get(0);
+        if (originals.size() > 1) {
+            log.warn("Found {} REGISTRATION_FEE entries for registration={}, expected 1. " +
+                    "Reversing first one only.", originals.size(), registration.getId());
+        }
+
+        var reversal = RevenueLedger.builder()
+                .occurredAt(LocalDateTime.now())
+                .complexId(original.getComplexId())
+                .zoneId(original.getZoneId())
+                .sourceType(RevenueSourceType.REGISTRATION_REVERSAL)
+                .sourceRefId(registration.getId())
+                .grossAmount(original.getGrossAmount().negate())
+                .commissionRate(original.getCommissionRate())
+                .zoneNet(original.getZoneNet().negate())
+                .complexNet(original.getComplexNet().negate())
+                .note("Reversal of ledger #%d. Reason: %s".formatted(original.getId(), reason))
+                .build();
+        ledgerRepository.save(reversal);
+
+        log.info("Ledger reversal recorded: registration={}, reversed={} from ledger #{}",
+                registration.getId(), original.getGrossAmount(), original.getId());
+    }
+
+    // ──────────────────── ROLL-UP SUMMARY ────────────────────
+
+    /**
+     * Implementation note: dung readOnly transaction de hint cho JPA bo write
+     * flush/dirty check — query thuan tuy, khong dong vao state.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public PartnerRevenueSummary getSummaryForPartner(Integer partnerId, LocalDate from, LocalDate to) {
+        if (partnerId == null) {
+            throw new BusinessException("partnerId is required");
+        }
+        if (from == null || to == null || from.isAfter(to)) {
+            throw new BusinessException("Invalid date range: from=" + from + ", to=" + to);
+        }
+
+        var partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new BusinessException("Partner not found: " + partnerId));
+
+        // WHY end-of-day (23:59:59.999...): user pass "to" la 1 ngay (vd 2026-05-17),
+        // expectation la INCLUSIVE entire day. Neu chi atStartOfDay() thi loi mat
+        // het entry sau 00:00:00.
+        LocalDateTime fromDt = from.atStartOfDay();
+        LocalDateTime toDt = to.atTime(LocalTime.MAX);
+
+        boolean isZone = partner.getParentId() != null;
+        Integer scopeId = isZone ? partner.getId() : partner.getId();
+        String scope = isZone ? "ZONE" : "COMPLEX";
+
+        // WHY 2 nhanh repository: Zone va Complex query 2 cot khac nhau (zone_id vs
+        // complex_id), su dung index khac nhau. Tach method o repository -> JPQL
+        // tach va planner toi uu rieng cho moi case.
+        var breakdownRows = isZone
+                ? ledgerRepository.breakdownZone(scopeId, fromDt, toDt)
+                : ledgerRepository.breakdownComplex(scopeId, fromDt, toDt);
+
+        var trendRows = isZone
+                ? ledgerRepository.dailyTrendZone(scopeId, fromDt, toDt)
+                : ledgerRepository.dailyTrendComplex(scopeId, fromDt, toDt);
+
+        List<SourceBreakdown> breakdown = new ArrayList<>();
+        BigDecimal grossTotal = BigDecimal.ZERO;
+        BigDecimal netTotal = BigDecimal.ZERO;
+        for (Object[] row : breakdownRows) {
+            RevenueSourceType type = (RevenueSourceType) row[0];
+            BigDecimal gross = (BigDecimal) row[1];
+            BigDecimal net = (BigDecimal) row[2];
+            long count = ((Number) row[3]).longValue();
+
+            breakdown.add(new SourceBreakdown(type.name(), gross, net, count));
+            grossTotal = grossTotal.add(gross);
+            netTotal = netTotal.add(net);
+        }
+        // WHY sort theo enum.name() o app layer (khong phai DB): bao dam thu tu
+        // hien thi UI on dinh khi reversal entry chen vao giua dataset, khong phu
+        // thuoc collation cua SQL Server.
+        breakdown.sort(Comparator.comparing(SourceBreakdown::sourceType));
+
+        // Daily trend: convert tu java.sql.Date (native query) -> LocalDate
+        List<DailyPoint> trend = new ArrayList<>(trendRows.size());
+        for (Object[] row : trendRows) {
+            LocalDate day = ((Date) row[0]).toLocalDate();
+            BigDecimal net = (BigDecimal) row[1];
+            trend.add(new DailyPoint(day, net));
+        }
+
+        String currency = CurrencyResolver.fromCountry(partner.getCountry());
+
+        return new RevenueResponses.PartnerRevenueSummary(
+                from,
+                to,
+                scope,
+                scopeId,
+                partner.getName(),
+                grossTotal,
+                netTotal,
+                breakdown,
+                trend,
+                currency
+        );
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                    PRIVATE HELPERS
+    // ══════════════════════════════════════════════════════════
+
+    private Partner findPartnerForRegistration(RegistrationRequest registration) {
+        if (registration.getPartnerId() == null) {
+            throw new BusinessException(
+                    "Registration must have partnerId for ledger entry: " + registration.getId());
+        }
+        return partnerRepository.findById(registration.getPartnerId())
+                .orElseThrow(() -> new BusinessException(
+                        "Partner not found for registration: " + registration.getId()));
+    }
+
+    /**
+     * WHY tach helper: 3 method record deu build cau truc giong nhau,
+     * khac biet chi o sourceType/sourceRefId/note. Tap trung logic split
+     * gross -> zone_net + complex_net o 1 cho de bao trì khi enable commission.
+     */
+    private RevenueLedger buildEntry(
+            LocalDateTime occurredAt,
+            Integer complexId,
+            Integer zoneId,
+            RevenueSourceType sourceType,
+            Integer sourceRefId,
+            BigDecimal gross,
+            String note
+    ) {
+        BigDecimal rate = COMMISSION_RATE;
+        BigDecimal complexCut;
+        BigDecimal zoneCut;
+
+        switch (sourceType) {
+            case MOOVPASS_STANDALONE -> {
+                // MoovPass standalone -> 100% ve Complex, Zone khong an phan tram.
+                complexCut = gross;
+                zoneCut = BigDecimal.ZERO;
+            }
+            case REGISTRATION_FEE, REGISTRATION_REVERSAL -> {
+                // Hoc phi: split theo commission rate. Reversal dao dau o tang goi method.
+                complexCut = gross.multiply(rate).setScale(2, java.math.RoundingMode.HALF_UP);
+                zoneCut = gross.subtract(complexCut);
+            }
+            default -> throw new BusinessException("Unsupported source type: " + sourceType);
+        }
+
+        return RevenueLedger.builder()
+                .occurredAt(occurredAt)
+                .complexId(complexId)
+                .zoneId(zoneId)
+                .sourceType(sourceType)
+                .sourceRefId(sourceRefId)
+                .grossAmount(gross)
+                .commissionRate(rate)
+                .zoneNet(zoneCut)
+                .complexNet(complexCut)
+                .note(note)
+                .build();
+    }
+}

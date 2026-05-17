@@ -75,6 +75,14 @@ public class SecurityConfig {
 
                 // 5. Authorization rules
                 .authorizeHttpRequests(auth -> auth
+                        // WHY mo /actuator/health public:
+                        //   - Docker HEALTHCHECK + CI smoke test goi endpoint nay khong co JWT.
+                        //   - Spring Boot Actuator mac dinh chi expose 'health' (xem
+                        //     application.yml management.endpoints.web.exposure.include).
+                        //   - Health endpoint chi tra ve {"status":"UP"} khi nhom 'never',
+                        //     KHONG leak DB version / disk / mem -> an toan public.
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+
                         // Public POST endpoints
                         .requestMatchers(HttpMethod.POST, Endpoints.PUBLIC_POST_ENDPOINTS).permitAll()
                         // Public GET endpoints

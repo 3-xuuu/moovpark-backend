@@ -26,6 +26,20 @@ public interface RegistrationService {
 
     void reject(Integer requestId, Integer partnerId, String reason);
 
+    /**
+     * Huỷ registration đã CONFIRMED (student nghỉ học giữa chừng).
+     * <p>
+     * Side-effects:
+     *  - Transition CONFIRMED → CANCELLED.
+     *  - Revoke toàn bộ bundled pass chưa scan.
+     *  - Mark StudentClass withdrawn (caller giữ học sinh trong roster để
+     *    audit, không xoá hard).
+     * <p>
+     * Hoàn tiền KHÔNG xử lý ở đây — chính sách refund khác nhau theo Partner,
+     * sẽ là 1 endpoint kế toán riêng tham chiếu Invoice + Wallet.
+     */
+    void cancelConfirmed(Integer requestId, Integer partnerId, String reason);
+
     /** THE critical workflow: upload proof → create invoice → confirm registration → create StudentClass. */
     void confirmInvoice(ConfirmInvoiceRequest request, MultipartFile proof, Integer partnerId);
 

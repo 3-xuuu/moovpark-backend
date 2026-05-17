@@ -6,9 +6,11 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
+import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -38,6 +40,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final ParentRepository parentRepository;
     private final QRCodeService qrCodeService;
     private final CenterKeyConfigRepository keyConfigRepository;
+    private final ClassScheduleRepository classScheduleRepository;
+    private final RevenueLedgerService revenueLedgerService;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -129,6 +133,163 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
 
         log.info("Generated {} MoovPass keys for partner={}", count, partnerId);
         return new GenerateResult(count, createdKeys);
+    }
+
+    // ──────────────────── Bundled Issue (Auto from Registration) ────────────────────
+
+    /**
+     * <b>Auto-issue session pass khi RegistrationRequest CONFIRMED.</b>
+     * <p>
+     * Story:
+     *  1. Idempotent guard — đã issue rồi thì return rỗng (tránh double).
+     *  2. Resolve số buổi từ {@code class_schedules.findByClassId} — đây là
+     *     nguồn truth duy nhất về "lớp có bao nhiêu buổi".
+     *     Fallback nếu chưa có schedule: dùng {@code defaultSessions} từ
+     *     active CenterKeyConfig (session pass), cuối cùng fallback hằng số
+     *     CONST_FALLBACK_SESSIONS để không bao giờ throw — bundled flow
+     *     được gọi từ confirmInvoice là critical path, không được block.
+     *  3. Với mỗi buổi: generate unique key + QR → save pass.
+     *  4. Trả về list ID đã tạo.
+     * <p>
+     * <b>WHY KHÔNG gọi {@code MoovPassService.generateQrCode} cho 1 QR duy nhất?</b>
+     * Mỗi buổi 1 pass riêng → mỗi pass cần QR riêng để gate scanner consume
+     * đúng 1 row (xem rationale trong design doc của user). Cost tạo QR
+     * rẻ (in-memory ZXing) so với độ phức tạp counter + concurrency.
+     */
+    @Override
+    @Transactional
+    public List<Integer> issueBundledForRegistration(RegistrationRequest registration) {
+        if (registration == null || registration.getId() == null) {
+            throw new BusinessException("Registration must be persisted before issuing pass.");
+        }
+
+        // 1. Idempotent guard — không re-issue cho registration đã có bundled pass.
+        if (keyRepository.existsByRegistrationRequestId(registration.getId())) {
+            log.info("Bundled pass already issued for registration={}, skip.", registration.getId());
+            return List.of();
+        }
+
+        // 2. Resolve session count với multi-level fallback.
+        int totalSessions = resolveBundledSessionCount(registration);
+
+        // 3. Resolve parentId — fix: khi admin tao registration tu form web,
+        // co the bo trong parentId (chi chon student). App parent query theo
+        // parentId, neu pass khong co parentId thi parent KHONG nhin thay the.
+        // Lookup tu Student.parentId de bao dam co value.
+        Integer resolvedParentId = registration.getParentId();
+        if (resolvedParentId == null && registration.getStudentId() != null) {
+            resolvedParentId = studentRepository.findById(registration.getStudentId())
+                    .map(s -> s.getParentId())
+                    .orElse(null);
+            if (resolvedParentId != null) {
+                log.info("Resolved parentId={} from student={} (registration had null parentId)",
+                        resolvedParentId, registration.getStudentId());
+            }
+        }
+
+        // 4. Issue N pass — truyen registration co parentId da resolve.
+        // Tao copy nhe de khong sua state cua registration goc (Hibernate dirty check).
+        var registrationForPass = registration;
+        if (!java.util.Objects.equals(registrationForPass.getParentId(), resolvedParentId)) {
+            registrationForPass = cloneWithParentId(registration, resolvedParentId);
+        }
+
+        var createdIds = new ArrayList<Integer>(totalSessions);
+        for (int i = 0; i < totalSessions; i++) {
+            String keyCode = generateUniqueKeyCode();
+            String qrData = qrCodeService.generateQrCode(keyCode);
+            var pass = MoovPassKey.bundledForRegistration(registrationForPass, keyCode, qrData, totalSessions);
+            createdIds.add(keyRepository.save(pass).getId());
+        }
+
+        log.info("Issued {} bundled session passes for registration={}, student={}, class={}",
+                totalSessions, registration.getId(), registration.getStudentId(), registration.getClassId());
+        return createdIds;
+    }
+
+    /**
+     * <b>WHY chiến lược 3-tầng:</b>
+     *  - Ưu tiên 1: count {@code class_schedules} — chính xác nhất, phản ánh
+     *    đúng số buổi lớp đã được phân lịch.
+     *  - Ưu tiên 2: {@code CenterKeyConfig.defaultSessions} — center policy
+     *    khi lớp chưa kịp set lịch.
+     *  - Ưu tiên 3: hằng số an toàn (10) — last-resort, log warn để ops biết.
+     */
+    private int resolveBundledSessionCount(RegistrationRequest registration) {
+        int scheduleCount = classScheduleRepository.findByClassId(registration.getClassId()).size();
+        if (scheduleCount > 0) return scheduleCount;
+
+        var partner = partnerRepository.findById(registration.getPartnerId()).orElse(null);
+        Integer centerId = partner != null ? partner.resolveCenterId() : null;
+        if (centerId != null) {
+            var cfg = keyConfigRepository
+                    .findByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3) // 3 = Session Pass
+                    .orElse(null);
+            if (cfg != null && cfg.getDefaultSessions() != null && cfg.getDefaultSessions() > 0) {
+                log.warn("Class={} has no schedules; using CenterKeyConfig.defaultSessions={}",
+                        registration.getClassId(), cfg.getDefaultSessions());
+                return cfg.getDefaultSessions();
+            }
+        }
+
+        log.warn("Class={} has no schedules and no active CenterKeyConfig; fallback to default {} sessions.",
+                registration.getClassId(), CONST_FALLBACK_SESSIONS);
+        return CONST_FALLBACK_SESSIONS;
+    }
+
+    private static final int CONST_FALLBACK_SESSIONS = 10;
+
+    /**
+     * WHY clone thay vi setter tren registration goc: tranh Hibernate dirty
+     * check + flush ngoai y muon (registration vua duoc confirmPayment().save()
+     * o RegistrationServiceImpl). Day chi la "carrier" cho factory, khong
+     * persist registration object nay.
+     */
+    private RegistrationRequest cloneWithParentId(RegistrationRequest src, Integer parentId) {
+        return RegistrationRequest.builder()
+                .id(src.getId())
+                .studentId(src.getStudentId())
+                .classId(src.getClassId())
+                .parentId(parentId)
+                .partnerId(src.getPartnerId())
+                .requestedAt(src.getRequestedAt())
+                .status(src.getStatus())
+                .build();
+    }
+
+    /**
+     * Bulk revoke bundled pass của 1 registration.
+     * <p>
+     * Story:
+     *  1. Load all bundled pass theo registrationRequestId.
+     *  2. Filter pass chưa scan ({@code firstScanAt == null}) — pass đã scan
+     *     giữ nguyên vì là check-in thực tế.
+     *  3. Gọi {@code revoke()} trên từng pass (Rich Domain enforce guard).
+     *  4. Save batch.
+     */
+    @Override
+    @Transactional
+    public int revokeBundledForRegistration(Integer registrationRequestId, String reason) {
+        var allBundled = keyRepository.findByRegistrationRequestId(registrationRequestId);
+        if (allBundled.isEmpty()) {
+            log.info("No bundled pass found for registration={}, skip revoke.", registrationRequestId);
+            return 0;
+        }
+
+        // WHY filter ở Java thay vì JPQL: list size nhỏ (số buổi 1 lớp,
+        // tối đa vài chục), filter in-memory đơn giản, không đáng tách query.
+        var toRevoke = allBundled.stream()
+                .filter(p -> p.getFirstScanAt() == null && !p.isRevoked())
+                .toList();
+
+        for (var pass : toRevoke) {
+            pass.revoke(reason); // Rich Domain: entity guards "chưa scan"
+        }
+        keyRepository.saveAll(toRevoke);
+
+        log.info("Revoked {}/{} bundled passes for registration={} (reason={})",
+                toRevoke.size(), allBundled.size(), registrationRequestId, reason);
+        return toRevoke.size();
     }
 
     // ──────────────────── Print ────────────────────
@@ -281,11 +442,35 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             default -> throw new BusinessException("Unsupported pass type: " + technicalPassType);
         }
 
+        // WHY snapshot issuePrice tu CenterKeyConfig vao moi pass:
+        // Bao cao doanh thu sau nay query thang tu moov_pass_keys.issue_price
+        // — khong join CenterKeyConfig (config co the da dong version, ko reliable).
+        // Cong thuc tinh tuy pass type, vd Entry Pass: total = price * usageCount.
+        // Hien tai simplify = config.price * sessions (xap xi dung cho ca 3 loai).
+        java.math.BigDecimal unitPrice = configOpt
+                .map(c -> c.getPrice() != null ? c.getPrice() : java.math.BigDecimal.ZERO)
+                .orElse(java.math.BigDecimal.ZERO);
+        java.math.BigDecimal issuePrice = unitPrice.multiply(java.math.BigDecimal.valueOf(Math.max(1, sessions)));
+
+        // FIX: Resolve parentId tu Student khi admin chon "student" trong form generate.
+        // App parent query theo parentId, neu pass khong co parentId → parent app
+        // KHONG nhin thay the. Cung logic voi bundled flow.
+        Integer resolvedParentId = parsed.parentId();
+        if (resolvedParentId == null && parsed.studentId() != null) {
+            resolvedParentId = studentRepository.findById(parsed.studentId())
+                    .map(s -> s.getParentId())
+                    .orElse(null);
+            if (resolvedParentId != null) {
+                log.info("Resolved parentId={} from student={} for standalone pass generation",
+                        resolvedParentId, parsed.studentId());
+            }
+        }
+
         var key = MoovPassKey.builder()
                 .partnerId(partner.getId())
                 .classId(dbPassCategory == 2 ? request.classId() : null)
                 .studentId(parsed.studentId())
-                .parentId(parsed.parentId())
+                .parentId(resolvedParentId)
                 .passCategory(dbPassCategory)
                 .passType(technicalPassType)
                 .durationDays(duration)
@@ -294,9 +479,16 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .keyCode(keyCode)
                 .qrCodeData(qrData)
                 .generatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7))
+                .issuePrice(issuePrice) // source mac dinh = STANDALONE_PURCHASE
                 .build();
 
-        return keyRepository.save(key);
+        var saved = keyRepository.save(key);
+
+        // Ghi ledger ngay trong cung transaction — atomic voi key creation.
+        // Service tu chan recordnay neu pass khong co revenue (issuePrice <= 0).
+        revenueLedgerService.recordMoovPassStandaloneRevenue(saved);
+
+        return saved;
     }
 
     /**

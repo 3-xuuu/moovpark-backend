@@ -96,9 +96,29 @@ public class RegistrationRequest {
         this.confirmedAt = LocalDateTime.now();
     }
 
+    /**
+     * Huỷ registration đã CONFIRMED — dùng khi student nghỉ học giữa chừng.
+     * <p>
+     * <b>WHY tách thành method riêng khỏi {@link #reject(String)}:</b>
+     * Hai transition khác hẳn về ý nghĩa nghiệp vụ:
+     *  - {@code reject}: PENDING → CANCELLED, từ chối đơn lúc chưa duyệt
+     *    (chưa có invoice, chưa enroll, chưa issue pass).
+     *  - {@code cancelAfterConfirmed}: CONFIRMED → CANCELLED, huỷ giữa chừng
+     *    (đã có invoice, đã enroll, đã issue pass). Caller phải xử lý
+     *    side-effect: revoke pass + (tuỳ chính sách) hoàn tiền.
+     * Gom 2 cái vào 1 method sẽ làm guard logic phức tạp, dễ chui sai nhánh.
+     */
+    public void cancelAfterConfirmed(String reason) {
+        guardStatus(RegistrationStatus.CONFIRMED, "cancel after confirmation");
+        this.status = RegistrationStatus.CANCELLED;
+        this.rejectedReason = reason;
+        this.processedAt = LocalDateTime.now();
+    }
+
     public boolean isPending() { return this.status == RegistrationStatus.PENDING; }
     public boolean isPaid() { return this.status == RegistrationStatus.PAID; }
     public boolean isConfirmed() { return this.status == RegistrationStatus.CONFIRMED; }
+    public boolean isCancelled() { return this.status == RegistrationStatus.CANCELLED; }
 
     private void guardStatus(RegistrationStatus expected, String action) {
         if (this.status != expected) {

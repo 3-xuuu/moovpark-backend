@@ -43,6 +43,15 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
 
     boolean existsByKeyCode(String keyCode);
 
+    /**
+     * WHY: Truy pass bundled của 1 registration — dùng cho:
+     *   - Guard idempotent (đã issue rồi thì skip, tránh double-issue).
+     *   - Flow revoke khi registration CANCEL.
+     */
+    List<MoovPassKey> findByRegistrationRequestId(Integer registrationRequestId);
+
+    boolean existsByRegistrationRequestId(Integer registrationRequestId);
+
     /** WHY: Resend email cần lấy chính xác các key đã generate cho 1 GuestOrder. */
     List<MoovPassKey> findAllByGuestOrderIdOrderByIdAsc(Integer guestOrderId);
 

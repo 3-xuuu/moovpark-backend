@@ -1,30 +1,66 @@
-# --- BƯỚC 1: BUILD STAGE ---
+# ════════════════════════════════════════════════════════════
+# BUILD STAGE
+# ════════════════════════════════════════════════════════════
 FROM gradle:jdk21-corretto AS build
 WORKDIR /app
 
-# Copy cấu hình Gradle và wrapper để tận dụng cache của Docker
+# WHY split COPY thanh 2 buoc:
+#   - Copy build.gradle + settings.gradle truoc, chay 'dependencies' task ->
+#     Docker cache layer Gradle dependencies. Lan build sau, neu KHONG doi
+#     build.gradle, Docker reuse layer nay -> tiet kiem ~60-80% build time.
+#   - Neu copy ca src/ ngay tu dau, moi thay doi code se invalidate cache
+#     dependencies -> moi build phai re-download.
 COPY build.gradle settings.gradle gradlew ./
 COPY gradle ./gradle
-
-# Cấp quyền thực thi cho gradlew
 RUN chmod +x gradlew
+RUN ./gradlew dependencies --no-daemon || true
 
-# Copy toàn bộ mã nguồn
+# Bay gio moi copy source code (layer thay doi nhanh nhat).
 COPY src ./src
 
-# Dùng gradlew thay vì gradle để đảm bảo đúng version của dự án (bỏ qua test)
 RUN ./gradlew build --no-daemon -x test
 
-# --- BƯỚC 2: RUN STAGE ---
-# Đổi sang dùng JRE 21 (Môi trường chạy) thay vì JDK (Môi trường build) để image nhẹ và bảo mật hơn
+# ════════════════════════════════════════════════════════════
+# RUN STAGE
+# ════════════════════════════════════════════════════════════
+# WHY 21-jre-jammy (khong phai 21-jdk):
+#   - JRE ~150MB vs JDK ~500MB. Image nho hon -> pull deploy nhanh hon.
+#   - Production khong can javac/jshell/jdeps.
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
 
-# Copy file .jar từ build stage sang
-COPY --from=build /app/build/libs/*SNAPSHOT.jar app.jar
+# WHY curl: dung cho healthcheck dinh nghia ben duoi (vs alpine "wget").
+# Cleanup apt cache ngay sau khi install -> giam image size.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
 
-# Mở port cho Nginx gọi vào
+# WHY tao user non-root:
+#   - Mac dinh container chay nhu root -> rui ro bao mat khi co lo hong RCE.
+#   - 'appuser' UID 1000 = chu so huu file app.jar, khong co quyen sudo trong container.
+RUN useradd -r -u 1000 -g root appuser
+
+COPY --from=build --chown=appuser:root /app/build/libs/*SNAPSHOT.jar app.jar
+
+USER appuser
+
 EXPOSE 8080
 
-# Lệnh khởi chạy ứng dụng
-ENTRYPOINT ["java", "-jar", "app.jar"]
+# WHY healthcheck o tang Dockerfile:
+#   - 'docker ps' hien thi healthy/unhealthy column -> debug nhanh bang mat.
+#   - Compose dung cho 'depends_on: condition: service_healthy' (neu service khac
+#     phu thuoc backend trong tuong lai).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD curl -fsS http://localhost:8080/actuator/health || exit 1
+
+# WHY JVM flags trong ENTRYPOINT:
+#   - Day la fallback. JAVA_TOOL_OPTIONS trong compose se override khi co set.
+#   - UseContainerSupport: JVM doc mem_limit cgroup -> tinh heap dung muc.
+#   - MaxRAMPercentage=70: dung 70% RAM container cho heap (mac dinh 25% qua it
+#     voi container nho 500m -> heap chi 125m, OOM ngay khi peak).
+ENTRYPOINT ["java", \
+    "-XX:+UseContainerSupport", \
+    "-XX:MaxRAMPercentage=70", \
+    "-XX:+ExitOnOutOfMemoryError", \
+    "-XX:+UseG1GC", \
+    "-jar", "app.jar"]

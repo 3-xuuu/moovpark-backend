@@ -2,11 +2,43 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
 
 import java.util.List;
 
 /** Partner-side MoovPass key management — separate from staff-side MoovPassService. */
 public interface MoovPassKeyService {
+
+    /**
+     * Auto-issue N session pass khi RegistrationRequest CONFIRMED.
+     * <p>
+     * <b>WHY tách thành method riêng thay vì gọi {@link #generateKeys}:</b>
+     *  - {@code generateKeys} có guard {@code guardKeyConfigExists} — bundled
+     *    pass KHÔNG phụ thuộc giá CenterKeyConfig (đã miễn phí), không nên
+     *    bị chặn nếu center chưa cấu hình giá session pass.
+     *  - Bundled pass có invariant riêng (source, issuePrice=0, FK registration)
+     *    được enforce ở factory {@code MoovPassKey.bundledForRegistration}.
+     *  - Logic resolve số buổi (từ class_schedules) chỉ áp dụng cho bundled.
+     * <p>
+     * Idempotent: nếu registration đã có bundled pass thì trả về list rỗng,
+     * không re-issue.
+     *
+     * @param registration registration ở trạng thái CONFIRMED (caller assert)
+     * @return số pass đã issue (rỗng nếu đã issue trước đó)
+     */
+    List<Integer> issueBundledForRegistration(RegistrationRequest registration);
+
+    /**
+     * Revoke toàn bộ bundled pass CHƯA SCAN của 1 registration.
+     * <p>
+     * <b>WHY chỉ revoke pass chưa scan?</b> Pass đã quét = student đã sử dụng
+     * dịch vụ thực tế (đã vào lớp). Ghi đè lịch sử = sai về mặt audit + sai
+     * cho báo cáo "đã sử dụng X buổi". Pass đã scan giữ nguyên, chỉ ngăn
+     * các pass tương lai còn lại.
+     *
+     * @return số pass bị revoke (0 nếu không có pass chưa scan)
+     */
+    int revokeBundledForRegistration(Integer registrationRequestId, String reason);
 
     /** Center-aware: CENTER sees all keys under hierarchy, PARTNER sees own. */
     List<MoovPassKeyResponses.KeySummary> listKeys(Integer partnerId);

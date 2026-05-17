@@ -1,3 +1,24 @@
+# ──────────────────────────────────────────────────────────────────────
+# Spring Boot Actuator — chi mo health endpoint cho Docker / CI smoke test.
+# WHY:
+#   - exposure.include=health: KHONG mo cac endpoint nhay cam khac (env, beans,
+#     metrics, heapdump...) -> tranh leak config + jdbc password qua /actuator/env.
+#   - show-details=never: response chi {"status":"UP"}, khong tra ve db version
+#     hay disk path -> attacker khong reconnaissance duoc stack.
+#   - probes.enabled=true: kich hoat /actuator/health/liveness va readiness
+#     cho Kubernetes/Docker compose probe tinh vi hon (neu can sau).
+# ──────────────────────────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
 spring:
   servlet:
     multipart:

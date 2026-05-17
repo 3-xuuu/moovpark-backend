@@ -1,0 +1,64 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueSummary;
+import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
+
+import java.time.LocalDate;
+
+/**
+ * RevenueLedgerService — Ghi nhan dong tien vao so cai (append-only).
+ * <p>
+ * <b>Nguyen tac:</b>
+ * <ul>
+ *   <li>Moi method la idempotent — goi 2 lan voi cung input khong sinh
+ *       duplicate entry (check existsBySourceTypeAndSourceRefId).</li>
+ *   <li>Khong expose update/delete — chi insert.</li>
+ *   <li>De sua: goi recordReversal de ghi entry doi dau.</li>
+ * </ul>
+ */
+public interface RevenueLedgerService {
+
+    /**
+     * Ghi nhan hoc phi tu RegistrationRequest CONFIRMED.
+     *
+     * @param registration registration vua CONFIRMED
+     * @param invoice      invoice da tao (amount lay tu day)
+     */
+    void recordRegistrationRevenue(RegistrationRequest registration, Invoice invoice);
+
+    /**
+     * Ghi nhan doanh thu MoovPass standalone (Entry / Day / Session pass roi).
+     * Goi 1 lan cho moi pass duoc generate qua flow standalone.
+     *
+     * @param pass pass vua tao voi issuePrice > 0
+     */
+    void recordMoovPassStandaloneRevenue(MoovPassKey pass);
+
+    /**
+     * Ghi reversal entry am khi registration bi cancel sau CONFIRMED.
+     * Khong sua entry goc — chi insert dong moi voi grossAmount/zoneNet/complexNet AM.
+     *
+     * @param registration registration vua cancel
+     * @param reason       ly do — luu vao note
+     */
+    void recordRegistrationReversal(RegistrationRequest registration, String reason);
+
+    /**
+     * Roll-up doanh thu cho 1 partner trong time range.
+     * <p>
+     * <b>Scope resolution:</b>
+     * <ul>
+     *   <li>Partner co parentId != null (Zone) -> scope=ZONE, query zone_id.</li>
+     *   <li>Partner la Complex/Center root      -> scope=COMPLEX, query complex_id
+     *       (gop ca doanh thu Complex root + tat ca Zone con).</li>
+     * </ul>
+     *
+     * @param partnerId partner cua caller (lay tu User authenticated)
+     * @param from      ngay bat dau (inclusive)
+     * @param to        ngay ket thuc (inclusive, end-of-day)
+     * @return summary voi breakdown + daily trend
+     */
+    PartnerRevenueSummary getSummaryForPartner(Integer partnerId, LocalDate from, LocalDate to);
+}

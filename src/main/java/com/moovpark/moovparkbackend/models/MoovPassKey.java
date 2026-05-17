@@ -1,9 +1,11 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.MoovPassSource;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +43,47 @@ public class MoovPassKey extends BaseEntity {
      */
     @Column(name = "guest_order_id")
     private Integer guestOrderId;
+
+    /**
+     * WHY: Truy ngược pass về RegistrationRequest gốc (chỉ có nghĩa khi
+     * {@link #source} = BUNDLED_REGISTRATION). Cho phép:
+     *  - Khi student cancel registration → revoke tất cả pass chưa dùng.
+     *  - Báo cáo: pass nào thuộc registration nào, đã quét bao nhiêu.
+     * Standalone pass → null.
+     */
+    @Column(name = "registration_request_id")
+    private Integer registrationRequestId;
+
+    /**
+     * WHY: Nguồn phát sinh — phân tách revenue (xem {@link MoovPassSource}).
+     * Mặc định STANDALONE_PURCHASE để backward-compat với data cũ (toàn bộ
+     * pass trước đây đều là standalone qua màn generate).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", nullable = false, length = 32)
+    @Builder.Default
+    private MoovPassSource source = MoovPassSource.STANDALONE_PURCHASE;
+
+    /**
+     * WHY: Snapshot giá tại thời điểm issue — KHÔNG join CenterKeyConfig
+     * mỗi lần xem revenue (config có thể đã đóng version). Bundled pass = 0.
+     * Nullable để phân biệt "chưa biết" (legacy) với 0 (miễn phí có chủ đích).
+     */
+    @Column(name = "issue_price", precision = 18, scale = 2)
+    private BigDecimal issuePrice;
+
+    /**
+     * WHY: Thẻ bị huỷ chủ động — KHÔNG dùng để tính status "expired"
+     * (expired là logic time/usage). Revoke là tác vụ admin: khi student
+     * nghỉ học giữa chừng → bundled pass chưa dùng phải bị vô hiệu hoá.
+     * Giữ làm timestamp (thay vì boolean) để audit "ai/khi nào revoke".
+     * Lý do revoke lưu ở {@link #revokedReason}.
+     */
+    @Column(name = "revoked_at")
+    private LocalDateTime revokedAt;
+
+    @Column(name = "revoked_reason", length = 500)
+    private String revokedReason;
 
     @Column(name = "key_code", nullable = false, length = 255)
     private String keyCode;
@@ -99,6 +142,79 @@ public class MoovPassKey extends BaseEntity {
 
     // ──────────────────── Domain Behavior ────────────────────
 
+    /**
+     * Factory method: tạo Session Pass bundled với 1 registration.
+     * <p>
+     * <b>WHY tách thành factory static thay vì để service tự build:</b>
+     * Đảm bảo invariant của bundled pass được enforce tại tầng domain —
+     * không có cách nào tạo bundled pass mà thiếu {@code registrationRequestId}
+     * hoặc set sai {@code issuePrice}. Bảo vệ revenue ledger khỏi data lệch.
+     *
+     * @param registration registration đã CONFIRMED (caller phải đảm bảo)
+     * @param keyCode      key code unique đã generate sẵn (vì collision-check
+     *                     thuộc service layer, không phải domain)
+     * @param qrCodeData   QR data đã generate sẵn
+     * @param totalSessions số buổi của lớp — bằng số class_schedules
+     */
+    public static MoovPassKey bundledForRegistration(
+            RegistrationRequest registration,
+            String keyCode,
+            String qrCodeData,
+            int totalSessions
+    ) {
+        if (totalSessions <= 0) {
+            throw new IllegalArgumentException(
+                    "Bundled pass must have at least 1 session, got: " + totalSessions);
+        }
+        return MoovPassKey.builder()
+                .partnerId(registration.getPartnerId())
+                .classId(registration.getClassId())
+                .studentId(registration.getStudentId())
+                .parentId(registration.getParentId())
+                .registrationRequestId(registration.getId())
+                .source(MoovPassSource.BUNDLED_REGISTRATION)
+                .issuePrice(BigDecimal.ZERO)              // miễn phí có chủ đích — đã gộp trong học phí
+                .passCategory(2)                          // class pass (Day/Session category)
+                .passType(3)                              // Session Pass technical type
+                .durationDays(0)                          // Session pass không có time window
+                .totalSessions(totalSessions)
+                .remainingSessions(totalSessions)
+                .keyCode(keyCode)
+                .qrCodeData(qrCodeData)
+                .generatedAt(LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7))
+                .build();
+    }
+
+    @Transient
+    public boolean isBundled() {
+        return source == MoovPassSource.BUNDLED_REGISTRATION;
+    }
+
+    @Transient
+    public boolean isRevoked() {
+        return revokedAt != null;
+    }
+
+    /**
+     * Revoke pass — chỉ áp dụng cho pass chưa quét lần nào ({@code firstScanAt == null}).
+     * <p>
+     * <b>WHY guard "chưa scan":</b> Pass đã sử dụng tạo ra check-in log thực tế
+     * (student đã vào lớp). Revoke nó = ghi đè lịch sử thực, sai về mặt audit.
+     * Used pass giữ nguyên — chỉ ngăn các pass chưa dùng còn lại.
+     * <p>
+     * <b>WHY không xoá row?</b> Audit trail bất biến — kế toán/legal cần
+     * truy được "pass này đã từng tồn tại, bị revoke vào ngày X bởi lý do Y".
+     */
+    public void revoke(String reason) {
+        if (firstScanAt != null) {
+            throw new IllegalStateException(
+                    "Cannot revoke a pass that was already scanned (firstScanAt=%s).".formatted(firstScanAt));
+        }
+        if (revokedAt != null) return; // idempotent — đã revoke rồi thì thôi
+        this.revokedAt = LocalDateTime.now(java.time.ZoneOffset.UTC).plusHours(7);
+        this.revokedReason = reason;
+    }
+
     @Transient
     public LocalDateTime getExpirationAtByTime() {
         if (firstScanAt == null) return null;
@@ -143,6 +259,11 @@ public class MoovPassKey extends BaseEntity {
      */
     @Transient
     public String computeStatus() {
+        // WHY thứ tự ưu tiên revoked > expired > used > unused:
+        // Revoked là trạng thái terminal do admin chủ động — phải hiển thị trước
+        // bất kỳ trạng thái nào suy ra từ thời gian/usage để staff biết đây là
+        // pass đã bị vô hiệu hoá có chủ ý, không phải pass quên dùng.
+        if (isRevoked()) return "revoked";
         if (isTimeExpired()) return "expired";
         if (isUsageExpired()) return "expired";
         if (scanLogs != null && !scanLogs.isEmpty()) return "used";
