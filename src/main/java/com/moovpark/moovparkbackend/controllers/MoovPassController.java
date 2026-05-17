@@ -94,9 +94,21 @@ public class MoovPassController {
             m.put("studentName", k.getStudent() != null ? k.getStudent().getFullName() : null);
             m.put("parentName", k.getParent() != null ? k.getParent().getFullName() : null);
             m.put("className", k.getClassEntity() != null ? k.getClassEntity().getClassName() : null);
-            // FIX: trả qrCodeData (đã pre-generate khi issue) thay vì để mobile
-            // fallback render từ keyCode. Giữ chuẩn QR thống nhất giữa các thiết bị.
-            m.put("qrCodeData", k.getQrCodeData());
+            // FIX (2026-05-17): tra keyCode lam QR payload — KHONG tra base64 PNG.
+            //
+            // WHY tach data vs presentation:
+            //   - Cot `qr_code_data` trong DB hien chua base64 PNG (output cua
+            //     QRCodeServiceImpl.generateQrCode) — la HINH ANH QR, khong phai
+            //     payload van ban. Neu day xuong mobile, qr_flutter encode lai
+            //     thanh QR moi chua chuoi base64 dai 6KB -> gate scanner quet
+            //     se nhan ra chuoi base64, KHONG lookup duoc keyCode trong DB.
+            //   - Tach data (keyCode 10 ky tu) khoi UI (QR image render
+            //     client-side): tiet kiem bandwidth, gate scan ra keyCode ngay,
+            //     consistency giua admin print PNG va mobile QR.
+            //
+            // WHY van giu key 'qrCodeData' trong response thay vi doi thanh
+            //   'qrPayload': tranh breaking change cho mobile model dang doc field nay.
+            m.put("qrCodeData", k.getKeyCode());
             // WHY dung computeStatus() centralized: gom logic revoked > expired > used > unused
             // o entity, controller khong duplicate. Mobile da co status field nay.
             m.put("status", k.computeStatus());
