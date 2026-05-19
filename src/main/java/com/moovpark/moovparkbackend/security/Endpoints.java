@@ -34,6 +34,10 @@ public class Endpoints {
             "/api/public/passes/**",
             "/api/public/event-tickets/**",  // Khach mo link tu email → xem QR ve su kien
             "/ws/chat/**",
+            // WHY public: User click link reset password tu email → chua login →
+            //   neu require auth se 401. Token trong query param da co chu ky JWT
+            //   (verify chu ky + expiry) nen khong can session auth.
+            "/api/auth/confirm-reset-password",
     };
 
     // ──────────────────── PUBLIC POST ROUTES ────────────────────

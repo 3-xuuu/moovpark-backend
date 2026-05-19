@@ -84,7 +84,21 @@ public class StatisticsResponses {
 
         // --- System Admin DTOs ---
 
+        /**
+         * WHY them totalComplexes/activeComplexes:
+         *   - Domain 3-tier: SYSTEM_ADMIN -> COMPLEX -> CENTER -> PARTNER.
+         *   - Truoc V20260519: DTO chi co totalCenters/totalPartners -> tier Complex
+         *     bi an khoi system dashboard => admin khong nhin thay so luong Complex
+         *     dang van hanh tren platform.
+         *
+         * WHY doi systemRevenue: BigDecimal -> List&lt;RevenueBucket&gt;:
+         *   - Platform da chay multi-currency (VND, SGD, ...). Gop 200,000 VND + 3 SGD
+         *     = 200,003 la sai ca ke toan lan UX.
+         *   - Bucket theo currency = 1 hang trong list, FE render 2 con so song song.
+         */
         public record SystemOverviewStats(
+                        long totalComplexes,
+                        long activeComplexes,
                         long totalCenters,
                         long activeCenters,
                         long totalPartners,
@@ -92,7 +106,18 @@ public class StatisticsResponses {
                         long totalStudents,
                         long totalStaff,
                         long totalKeysGenerated,
-                        BigDecimal systemRevenue) {
+                        List<RevenueBucket> systemRevenue) {
+        }
+
+        /**
+         * Doanh thu phan theo currency.
+         * WHY tach keyCount: cho phep FE render breakdown "X key ~ Y VND" / "Z key ~ W SGD"
+         * khong can goi them endpoint.
+         */
+        public record RevenueBucket(
+                        String currencyCode,
+                        BigDecimal amount,
+                        long keyCount) {
         }
 
         // ──── Enhanced Dashboard (v2) ────
@@ -101,21 +126,30 @@ public class StatisticsResponses {
          * WHY: Dashboard v2 trả về structured data cho biểu đồ client-side.
          * Tất cả metrics đều filtered theo date range (fromDate-toDate).
          */
+        /**
+         * WHY revenueInRange: List&lt;RevenueBucket&gt; thay cho BigDecimal + currencyCode hardcode:
+         *   - Service truoc day return "SGD" cho moi response → sai khi he thong co VND Complex.
+         *   - Multi-bucket cho phep FE hien thi VND vs SGD song song khong can quy doi.
+         */
         public record AdminDashboardResponse(
                         SystemOverviewStats summary,
                         List<DailyKeyStats> dailyTrend,
                         List<CategoryStats> categoryBreakdown,
                         List<TopCenterStats> topCenters,
                         long keysInRange,
-                        BigDecimal revenueInRange,
-                        String currencyCode) {
+                        List<RevenueBucket> revenueInRange) {
         }
 
-        /** WHY: Mỗi điểm trên area chart = 1 ngày, count keys generated ngày đó. */
+        /**
+         * Moi diem area chart = (1 ngay, 1 currency).
+         * WHY them currencyCode: trend revenue gom VND+SGD vao cung 1 serie la sai.
+         *   FE group by currencyCode -> 1 area chart / currency hoac toggle filter.
+         */
         public record DailyKeyStats(
                         String date,
                         long keysGenerated,
-                        BigDecimal revenue) {
+                        BigDecimal revenue,
+                        String currencyCode) {
         }
 
         /** WHY: Donut chart segments — split theo passCategory (Entry/Class). */
@@ -124,12 +158,18 @@ public class StatisticsResponses {
                         long count) {
         }
 
-        /** WHY: Horizontal bar chart — top N centers xếp hạng theo keys generated. */
+        /**
+         * WHY them currencyCode: revenue cua moi Center thuoc 1 currency (theo Complex
+         *   parent). Truoc day FE rank theo "revenue" so sanh 200000 (VND) voi 300 (SGD)
+         *   -> VND center luon "thang" → ranking misleading. Co currencyCode, FE co the
+         *   tach 2 leaderboard hoac hien thi co cur prefix.
+         */
         public record TopCenterStats(
                         Integer centerId,
                         String centerName,
                         long keysGenerated,
-                        BigDecimal revenue) {
+                        BigDecimal revenue,
+                        String currencyCode) {
         }
 
         // ──── Center Admin DTOs ────
