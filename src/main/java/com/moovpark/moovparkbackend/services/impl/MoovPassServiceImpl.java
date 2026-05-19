@@ -340,9 +340,11 @@ public class MoovPassServiceImpl implements MoovPassService {
         if (cardPartnerId == null || cardPartnerId.equals(staffPartnerId)) {
             return true;
         }
-        // WHY: Cho phép Zone (con) quét thẻ được tạo bởi Complex (cha).
-        return partnerRepository.findById(staffPartnerId)
-                .map(p -> cardPartnerId.equals(p.getParentId()))
+        // WHY: Staff chỉ tồn tại ở Complex (tenant root). Thẻ có thể thuộc Complex (entry/standalone)
+        //   hoặc Zone con (bundled pass từ registration học phí — Zone giữ revenue học phí).
+        //   → Complex được phép quét thẻ của các Zone con trực thuộc: card.parentId == staff.partnerId.
+        return partnerRepository.findById(cardPartnerId)
+                .map(c -> staffPartnerId.equals(c.getParentId()))
                 .orElse(false);
     }
 
