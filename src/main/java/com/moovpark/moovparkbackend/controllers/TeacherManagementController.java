@@ -37,7 +37,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/partner/teachers")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC', 'SYSTEM_ADMIN')")
 @Tag(name = "Partner - Teachers", description = "Teacher CRUD pool (root tenant only)")
 public class TeacherManagementController {
 
