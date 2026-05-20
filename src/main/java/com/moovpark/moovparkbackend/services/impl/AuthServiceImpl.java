@@ -40,6 +40,7 @@ public class AuthServiceImpl implements AuthService {
     private static final String STATUS_CURRENTLY_STUDYING = "Currently studying";
 
     @Override
+    @Transactional(readOnly = true)
     public LoginResult loginForApp(String username, String rawPassword, String clientType) {
         User user = userRepository.findByUsername(username).orElse(null);
         if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
@@ -115,6 +116,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public LoginResult loginForWeb(String username, String rawPassword) {
         User user = userRepository.findByUsername(username).orElse(null);
         if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
