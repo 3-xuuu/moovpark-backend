@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Teacher — Giáo viên thuộc 1 Partner.
+ * Teacher â€” GiÃ¡o viÃªn thuá»™c 1 Partner.
  */
 @Entity
 @Table(name = "teachers")
@@ -56,7 +56,7 @@ public class Teacher extends BaseEntity {
     @Builder.Default
     private boolean showOnWeb = false;
 
-    @Column(name = "full_name", columnDefinition = "NVARCHAR(255)")
+    @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;
 
     private String email;
@@ -88,7 +88,7 @@ public class Teacher extends BaseEntity {
     @Column(name = "portfolio_url")
     private String portfolioUrl;
 
-    @Column(name = "tell_us", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "tell_us", columnDefinition = "TEXT")
     private String tellUs;
 
     // --- Relationships ---

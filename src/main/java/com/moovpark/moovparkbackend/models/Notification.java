@@ -6,7 +6,7 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.Nationalized;
 
 /**
- * Notification — Thông báo hệ thống gửi đến Teacher hoặc Parent qua OneSignal.
+ * Notification â€” ThÃ´ng bÃ¡o há»‡ thá»‘ng gá»­i Ä‘áº¿n Teacher hoáº·c Parent qua OneSignal.
  */
 @Entity
 @Table(name = "notifications")
@@ -23,7 +23,7 @@ public class Notification extends BaseEntity {
     @Nationalized
     private String title;
 
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String message;
 
     private String url;

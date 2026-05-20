@@ -9,19 +9,19 @@ import lombok.experimental.SuperBuilder;
  * Audit/queue row cho moi field translatable cua tenant.
  *
  * WHY tach table rieng thay vi them 3 cot (status, reviewed_at, reviewed_by) vao 10+ entity?
- *   → Translation review la cross-cutting workflow. Bloat 10 table → 30 cot redundant
+ *   â†’ Translation review la cross-cutting workflow. Bloat 10 table â†’ 30 cot redundant
  *     + 10 migration. 1 table tap trung de query "tat ca pending review", filter theo
  *     partner, audit ai duyet luc nao.
- *   → I18n CACHE van nam o entity goc (Partner.introductionI18n, Faq.questionI18n...)
- *     → FE doc 1 query, khong can JOIN. TranslationReview chi la metadata.
+ *   â†’ I18n CACHE van nam o entity goc (Partner.introductionI18n, Faq.questionI18n...)
+ *     â†’ FE doc 1 query, khong can JOIN. TranslationReview chi la metadata.
  *
  * WHY unique (entity_type, entity_id, field_name)?
- *   → Moi field chi co 1 review record. Khi admin sua source → listener UPDATE row
+ *   â†’ Moi field chi co 1 review record. Khi admin sua source â†’ listener UPDATE row
  *     thay vi insert duplicate. Tranh queue len giai khi 1 field re-translate nhieu lan.
  *
  * WHY luu source_text snapshot?
- *   → Admin xem review co the can biet "luc dich text source la gi" (entity goc co the
- *     da bi sua tiep). Snapshot tai thoi diem dich → context dung cho admin so sanh.
+ *   â†’ Admin xem review co the can biet "luc dich text source la gi" (entity goc co the
+ *     da bi sua tiep). Snapshot tai thoi diem dich â†’ context dung cho admin so sanh.
  */
 @Entity
 @Table(
@@ -51,15 +51,15 @@ public class TranslationReview extends BaseEntity {
     @Column(name = "field_name", nullable = false, length = 40)
     private String fieldName;
 
-    /** Denorm tu Partner cha → cho phep filter "review cua tenant X" qua 1 query, khong join. */
+    /** Denorm tu Partner cha â†’ cho phep filter "review cua tenant X" qua 1 query, khong join. */
     @Column(name = "partner_id")
     private Integer partnerId;
 
     @Column(name = "source_lang", length = 8)
     private String sourceLang;
 
-    /** Snapshot source text luc Azure dich. Entity goc co the bi sua tiep — cho phep so sanh. */
-    @Column(name = "source_text", columnDefinition = "NVARCHAR(MAX)")
+    /** Snapshot source text luc Azure dich. Entity goc co the bi sua tiep â€” cho phep so sanh. */
+    @Column(name = "source_text", columnDefinition = "TEXT")
     private String sourceText;
 
     @Enumerated(EnumType.STRING)

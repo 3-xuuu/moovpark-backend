@@ -10,6 +10,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -26,11 +30,27 @@ public class PartnerRegistrationController {
     private final RegistrationService registrationService;
     private final PartnerService partnerService;
 
-    @Operation(summary = "List registration forms with dropdown data (students, classes, banks)")
+    /**
+     * @deprecated Tra ve TOAN BO requests + dropdown data. FE migrate sang
+     *             {@link #pageRequests} (chi page requests) — dropdown data
+     *             goi 1 lan rieng (chua co endpoint rieng, FE co the cache).
+     */
+    @Deprecated
+    @Operation(summary = "[DEPRECATED] List registration forms with dropdown — use /page instead")
     @GetMapping
     public ResponseEntity<RegistrationResponse.RegisterFormPage> listRegisterForm(
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(registrationService.listRegisterForm(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Paginated registration requests + optional search (student/parent/class name)")
+    @GetMapping("/page")
+    public ResponseEntity<Page<RegistrationResponse.RegistrationSummary>> pageRequests(
+            @RequestParam(required = false, defaultValue = "") String search,
+            @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(
+                registrationService.pageRequests(getPartnerId(user), search, pageable));
     }
 
     @Operation(summary = "Get single registration request detail")

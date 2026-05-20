@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Report;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -87,4 +89,49 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
     List<Report> findWithDetailsByTeacherIdAndRootTenantId(
             @Param("teacherId") Integer teacherId,
             @Param("rootTenantId") Integer rootTenantId);
+
+    // ==========================================================
+    // PAGINATED LISTING — 2-query pattern (root scope)
+    // ==========================================================
+
+    /**
+     * STEP 1: Page report IDs trong scope rootTenantId + optional search filter.
+     *
+     * WHY tach 2 query?
+     *   → Pageable + JOIN FETCH trigger Hibernate in-memory pagination
+     *     (load all + slice client-side, warning HHH000104). Step 1 chi lay id
+     *     voi pagination DB-side; step 2 JOIN FETCH cho bounded id set.
+     *
+     * WHY search filter o student name + class name?
+     *   → User landing page Reports thuong nho HS hoac ten lop, khong nho id.
+     *     2 truong nay duoc index gian tiep qua FK + scope filter.
+     */
+    @Query("""
+            SELECT r.id FROM Report r
+            LEFT JOIN r.student s
+            LEFT JOIN r.classEntity c
+            WHERE r.rootTenantId = :rootTenantId
+              AND (:search = '' OR
+                   LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(c.className) LIKE LOWER(CONCAT('%', :search, '%')))
+            """)
+    Page<Integer> pageReportIds(
+            @Param("rootTenantId") Integer rootTenantId,
+            @Param("search") String search,
+            Pageable pageable);
+
+    /**
+     * STEP 2: Load full details (student/teacher/class/program) cho id set.
+     * WHY khong DISTINCT? @ManyToOne fetch khong tao cartesian (khac collection bag).
+     */
+    @Query("""
+            SELECT r FROM Report r
+            LEFT JOIN FETCH r.student
+            LEFT JOIN FETCH r.teacher
+            LEFT JOIN FETCH r.classEntity
+            LEFT JOIN FETCH r.program
+            WHERE r.id IN :ids
+            ORDER BY r.createdAt DESC
+            """)
+    List<Report> findWithDetailsByIdIn(@Param("ids") List<Integer> ids);
 }

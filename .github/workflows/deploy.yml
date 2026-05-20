@@ -92,16 +92,16 @@ jobs:
             sudo docker compose up -d --force-recreate --remove-orphans
 
             echo "═══ 3. Cho healthcheck PASS ═══"
-            # Doi MSSQL healthy + backend healthy. Max 3 phut.
+            # Doi Postgres healthy + backend healthy. Max 3 phut.
             # WHY loop thay vi docker compose up --wait:
             #   - --wait can compose v2.20+, EC2 cu the chua co.
             #   - Loop explicit log timestamp -> dev SSH vao debug dung trang thai.
             timeout 180 bash -c '
               until [ "$(sudo docker inspect -f {{.State.Health.Status}} moovpark-db 2>/dev/null)" = "healthy" ]; do
-                echo "[$(date +%H:%M:%S)] Cho MSSQL healthy..."
+                echo "[$(date +%H:%M:%S)] Cho Postgres healthy..."
                 sleep 5
               done
-              echo "MSSQL healthy."
+              echo "Postgres healthy."
             '
 
             echo "═══ 4. Smoke test backend /actuator/health ═══"

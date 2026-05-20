@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Student — Học sinh thuộc 1 Partner, có thể được gắn với Parent.
+ * Student â€” Há»c sinh thuá»™c 1 Partner, cÃ³ thá»ƒ Ä‘Æ°á»£c gáº¯n vá»›i Parent.
  */
 @Entity
 @Table(name = "students")
@@ -42,7 +42,7 @@ public class Student extends BaseEntity {
     @Column(name = "root_tenant_id")
     private Integer rootTenantId;
 
-    @Column(name = "full_name", columnDefinition = "NVARCHAR(255)")
+    @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;
 
     @Enumerated(EnumType.ORDINAL)
@@ -50,7 +50,7 @@ public class Student extends BaseEntity {
     @Builder.Default
     private Gender gender = Gender.MALE;
 
-    /** Căn cước công dân */
+    /** CÄƒn cÆ°á»›c cÃ´ng dÃ¢n */
     private String cccd;
 
     @Column(name = "date_of_birth")
@@ -59,8 +59,8 @@ public class Student extends BaseEntity {
     @Nationalized
     private String status;
 
-    /** JSON mô tả mở rộng */
-    @Column(name = "description_json", columnDefinition = "NVARCHAR(MAX)")
+    /** JSON mÃ´ táº£ má»Ÿ rá»™ng */
+    @Column(name = "description_json", columnDefinition = "TEXT")
     private String descriptionJson;
 
     // --- Relationships ---

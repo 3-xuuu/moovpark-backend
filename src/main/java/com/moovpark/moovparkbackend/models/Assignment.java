@@ -26,7 +26,7 @@ public class Assignment extends BaseEntity {
     @Column(nullable = false)
     private String title;
 
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String description;
 
     @Column(name = "assigned_at")

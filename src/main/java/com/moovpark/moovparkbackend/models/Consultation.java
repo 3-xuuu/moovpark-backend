@@ -41,7 +41,7 @@ public class Consultation {
     private String interests;
 
     @Nationalized
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     @Column(length = 100)

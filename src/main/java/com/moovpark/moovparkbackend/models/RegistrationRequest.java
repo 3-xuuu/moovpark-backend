@@ -8,10 +8,10 @@ import org.hibernate.annotations.Nationalized;
 import java.time.LocalDateTime;
 
 /**
- * RegistrationRequest — Yêu cầu đăng ký học.
+ * RegistrationRequest â€” YÃªu cáº§u Ä‘Äƒng kÃ½ há»c.
  * <p>
- * Rich Domain: State transitions nằm bên trong entity, không phải Service.
- * Mỗi method enforce business rule riêng, tránh invalid state.
+ * Rich Domain: State transitions náº±m bÃªn trong entity, khÃ´ng pháº£i Service.
+ * Má»—i method enforce business rule riÃªng, trÃ¡nh invalid state.
  */
 @Entity
 @Table(name = "registration_requests")
@@ -51,7 +51,7 @@ public class RegistrationRequest {
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
 
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String note;
 
     @Column(name = "created_at")
@@ -69,9 +69,9 @@ public class RegistrationRequest {
         createdAt = LocalDateTime.now();
     }
 
-    // ──────────────────── Domain Behavior ────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-    /** WHY: Chỉ PENDING mới được duyệt — enforce tại entity, không phải service. */
+    /** WHY: Chá»‰ PENDING má»›i Ä‘Æ°á»£c duyá»‡t â€” enforce táº¡i entity, khÃ´ng pháº£i service. */
     public void approve() {
         guardStatus(RegistrationStatus.PENDING, "approve");
         this.status = RegistrationStatus.PAID;
@@ -86,8 +86,8 @@ public class RegistrationRequest {
     }
 
     /**
-     * WHY: ConfirmInvoice là workflow phức tạp nhất — PAID → CONFIRMED.
-     * Đánh dấu đã thanh toán + xác nhận vào lớp.
+     * WHY: ConfirmInvoice lÃ  workflow phá»©c táº¡p nháº¥t â€” PAID â†’ CONFIRMED.
+     * ÄÃ¡nh dáº¥u Ä‘Ã£ thanh toÃ¡n + xÃ¡c nháº­n vÃ o lá»›p.
      */
     public void confirmPayment() {
         guardStatus(RegistrationStatus.PAID, "confirm payment for");
@@ -97,16 +97,16 @@ public class RegistrationRequest {
     }
 
     /**
-     * Huỷ registration đã CONFIRMED — dùng khi student nghỉ học giữa chừng.
+     * Huá»· registration Ä‘Ã£ CONFIRMED â€” dÃ¹ng khi student nghá»‰ há»c giá»¯a chá»«ng.
      * <p>
-     * <b>WHY tách thành method riêng khỏi {@link #reject(String)}:</b>
-     * Hai transition khác hẳn về ý nghĩa nghiệp vụ:
-     *  - {@code reject}: PENDING → CANCELLED, từ chối đơn lúc chưa duyệt
-     *    (chưa có invoice, chưa enroll, chưa issue pass).
-     *  - {@code cancelAfterConfirmed}: CONFIRMED → CANCELLED, huỷ giữa chừng
-     *    (đã có invoice, đã enroll, đã issue pass). Caller phải xử lý
-     *    side-effect: revoke pass + (tuỳ chính sách) hoàn tiền.
-     * Gom 2 cái vào 1 method sẽ làm guard logic phức tạp, dễ chui sai nhánh.
+     * <b>WHY tÃ¡ch thÃ nh method riÃªng khá»i {@link #reject(String)}:</b>
+     * Hai transition khÃ¡c háº³n vá» Ã½ nghÄ©a nghiá»‡p vá»¥:
+     *  - {@code reject}: PENDING â†’ CANCELLED, tá»« chá»‘i Ä‘Æ¡n lÃºc chÆ°a duyá»‡t
+     *    (chÆ°a cÃ³ invoice, chÆ°a enroll, chÆ°a issue pass).
+     *  - {@code cancelAfterConfirmed}: CONFIRMED â†’ CANCELLED, huá»· giá»¯a chá»«ng
+     *    (Ä‘Ã£ cÃ³ invoice, Ä‘Ã£ enroll, Ä‘Ã£ issue pass). Caller pháº£i xá»­ lÃ½
+     *    side-effect: revoke pass + (tuá»³ chÃ­nh sÃ¡ch) hoÃ n tiá»n.
+     * Gom 2 cÃ¡i vÃ o 1 method sáº½ lÃ m guard logic phá»©c táº¡p, dá»… chui sai nhÃ¡nh.
      */
     public void cancelAfterConfirmed(String reason) {
         guardStatus(RegistrationStatus.CONFIRMED, "cancel after confirmation");
@@ -128,7 +128,7 @@ public class RegistrationRequest {
         }
     }
 
-    // ──────────────────── Relationships ────────────────────
+    // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Relationships â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "student_id", insertable = false, updatable = false)

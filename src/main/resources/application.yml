@@ -31,7 +31,7 @@ spring:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
-    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+    driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
       # ──────────────────────────────────────────────────────────────────────
@@ -49,7 +49,7 @@ spring:
 
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.SQLServerDialect
+        dialect: org.hibernate.dialect.PostgreSQLDialect
 
   flyway:
     enabled: true
@@ -59,13 +59,18 @@ spring:
     #     Lan dau Flyway chay → tao bang flyway_schema_history va mark schema hien tai
     #     la "baseline", KHONG cog re-run cac migration cu (vi DB da co table roi).
     baseline-on-migrate: true
-    # WHY baseline-version >= version file SQL cuoi cung da apply manually?
-    #   - DB hien tai = ket qua cua tat ca file V*.sql tu V20260418_01 → V20260507_02.
-    #   - Set baseline-version = "20260507.02" → Flyway COI nhu da chay xong toi file do,
-    #     chi run cac migration > 20260507.02 (vd V20260512_01 cua event ticket).
-    #   - Sau khi baseline xong, moi migration moi (V20260513+...) deu run binh thuong.
-    baseline-version: "20260507.02"
-    baseline-description: "Baseline before Flyway adoption"
+    # WHY baseline-version = "20260516.05" (cao hon TAT CA file V*.sql hien tai)?
+    #   - Sau khi migrate MSSQL → PostgreSQL voi fresh DB rong:
+    #     Spring Boot chay Flyway TRUOC Hibernate JPA. Neu de baseline thap, Flyway
+    #     se thu run V20260418_01 → fail vi table `partners` chua ton tai
+    #     (Hibernate ddl-auto chua chay).
+    #   - Bump baseline len cao nhat → Flyway baseline qua HET migration cu ngay
+    #     lan dau, Hibernate ddl-auto: update tu tao schema tu entity.
+    #   - Migration MOI (V20260517+) van run binh thuong nhu cu.
+    #   - Khi can lay lai V20260418..V20260516 history (vd setup CI fresh):
+    #     ha baseline-version xuong "0" + tat ddl-auto. Khong can lam vay trong dev flow.
+    baseline-version: "20260516.05"
+    baseline-description: "Baseline after MSSQL->PostgreSQL migration (fresh DB, Hibernate creates schema)"
     # WHY validate-on-migrate=false ban dau?
     #   - Cac file cu chua chac da chay 100% giong nhau giua dev/staging/prod
     #     (vi truoc do Hibernate ddl-auto tu sinh). Bat validate gat se fail.

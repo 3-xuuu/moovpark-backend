@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * CourseData — Dữ liệu catalog/marketing mở rộng của Course.c
+ * CourseData â€” Dá»¯ liá»‡u catalog/marketing má»Ÿ rá»™ng cá»§a Course.c
  */
 @Entity
 @Table(name = "course_datas")
@@ -22,11 +22,11 @@ import java.util.Map;
 @AllArgsConstructor
 public class CourseData extends BaseEntity {
 
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String introduction;
 
-    /** I18n cache cho introduction — JSON {"vi":"...","en":"...",...}. Source = field {@code introduction}. */
-    @Column(name = "introduction_i18n", columnDefinition = "NVARCHAR(MAX)")
+    /** I18n cache cho introduction â€” JSON {"vi":"...","en":"...",...}. Source = field {@code introduction}. */
+    @Column(name = "introduction_i18n", columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private Map<String, String> introductionI18n;
 
@@ -46,7 +46,7 @@ public class CourseData extends BaseEntity {
     private String imageUrl;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "gallery", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "gallery", columnDefinition = "TEXT")
     private List<String> gallery;
 
     @Column(name = "is_active")
@@ -54,7 +54,7 @@ public class CourseData extends BaseEntity {
     private boolean isActive = true;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "extra_fields", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "extra_fields", columnDefinition = "TEXT")
     @Builder.Default
     private Map<String, List<String>> extraFields = new HashMap<>();
 

@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Nhận xét định kỳ của Teacher về Student.
+ * Nháº­n xÃ©t Ä‘á»‹nh ká»³ cá»§a Teacher vá» Student.
  */
 @Entity
 @Table(name = "reports")
@@ -49,17 +49,17 @@ public class Report extends BaseEntity {
     @Column(name = "teacher_id")
     private Integer teacherId;
 
-    @Column(columnDefinition = "NVARCHAR(MAX)")
+    @Column(columnDefinition = "TEXT")
     private String comment;
 
     @Column(name = "file_url")
     private String fileUrl;
 
     /**
-     * Kết quả đánh giá theo từng tiêu chí (Template metrics).
+     * Káº¿t quáº£ Ä‘Ã¡nh giÃ¡ theo tá»«ng tiÃªu chÃ­ (Template metrics).
      */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "detail_results", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "detail_results", columnDefinition = "TEXT")
     @Builder.Default
     private List<ReportDetailInfo> results = new ArrayList<>();
 

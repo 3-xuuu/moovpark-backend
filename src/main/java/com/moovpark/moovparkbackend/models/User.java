@@ -31,7 +31,7 @@ public class User extends BaseEntity implements UserDetails {
     @Column(unique = true)
     private String email;
 
-    @Column(name = "full_name", columnDefinition = "NVARCHAR(255)")
+    @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;
 
     @Column(name = "phone_number")

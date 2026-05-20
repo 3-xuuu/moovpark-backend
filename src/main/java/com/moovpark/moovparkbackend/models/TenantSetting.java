@@ -5,17 +5,17 @@ import jakarta.persistence.*;
 import lombok.*;
 
 /**
- * TenantSetting — bảng chứa toàn bộ thông số branding/theme mà Partner (CENTER/COMPLEX)
- * được phép tuỳ biến cho landing page của mình.
+ * TenantSetting â€” báº£ng chá»©a toÃ n bá»™ thÃ´ng sá»‘ branding/theme mÃ  Partner (CENTER/COMPLEX)
+ * Ä‘Æ°á»£c phÃ©p tuá»³ biáº¿n cho landing page cá»§a mÃ¬nh.
  *
- * WHY tách sang entity riêng thay vì nhét vào Partner?
- *   → Partner là "core business entity" (identity, plan, status, owner). Branding
- *     là concern marketing, thay đổi thường xuyên → isolate để tránh "God Entity".
- *   → 1 Partner ↔ 1 TenantSetting (OneToOne) qua partner_id.
+ * WHY tÃ¡ch sang entity riÃªng thay vÃ¬ nhÃ©t vÃ o Partner?
+ *   â†’ Partner lÃ  "core business entity" (identity, plan, status, owner). Branding
+ *     lÃ  concern marketing, thay Ä‘á»•i thÆ°á»ng xuyÃªn â†’ isolate Ä‘á»ƒ trÃ¡nh "God Entity".
+ *   â†’ 1 Partner â†” 1 TenantSetting (OneToOne) qua partner_id.
  *
- * WHY mọi field đều nullable + default rỗng?
- *   → Partner mới đăng ký chưa set gì → template FE sẽ fallback về default colours.
- *     Tránh NOT NULL constraint khiến flow tạo Partner phải bơm dummy values.
+ * WHY má»i field Ä‘á»u nullable + default rá»—ng?
+ *   â†’ Partner má»›i Ä‘Äƒng kÃ½ chÆ°a set gÃ¬ â†’ template FE sáº½ fallback vá» default colours.
+ *     TrÃ¡nh NOT NULL constraint khiáº¿n flow táº¡o Partner pháº£i bÆ¡m dummy values.
  */
 @Entity
 @Table(name = "tenant_settings")
@@ -33,30 +33,30 @@ public class TenantSetting extends BaseEntity {
     // BRAND IDENTITY
     // ==========================================
 
-    @Column(columnDefinition = "NVARCHAR(255)")
+    @Column(columnDefinition = "VARCHAR(255)")
     private String slogan;
 
     /**
-     * I18n cache cho slogan — JSON {"en":"...","zh":"...",...}. Source = field {@code slogan}.
-     * WHY: xem Partner.introductionI18n — cung pattern.
+     * I18n cache cho slogan â€” JSON {"en":"...","zh":"...",...}. Source = field {@code slogan}.
+     * WHY: xem Partner.introductionI18n â€” cung pattern.
      */
-    @Column(name = "slogan_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "slogan_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> sloganI18n;
 
     // ==========================================
-    // COLOR PALETTE (3 màu chủ đạo cho toàn theme)
+    // COLOR PALETTE (3 mÃ u chá»§ Ä‘áº¡o cho toÃ n theme)
     // ==========================================
 
-    /** Màu thương hiệu chính — dùng cho link, nút primary, icon accent. */
+    /** MÃ u thÆ°Æ¡ng hiá»‡u chÃ­nh â€” dÃ¹ng cho link, nÃºt primary, icon accent. */
     @Column(name = "primary_color", length = 20)
     private String primaryColor;
 
-    /** Màu phụ — thường dùng cho subtle accent, icons nhỏ, badge. */
+    /** MÃ u phá»¥ â€” thÆ°á»ng dÃ¹ng cho subtle accent, icons nhá», badge. */
     @Column(name = "secondary_color", length = 20)
     private String secondaryColor;
 
-    /** Màu nhấn (CTA accent) — thường là màu ấm cho nút quan trọng nhất. */
+    /** MÃ u nháº¥n (CTA accent) â€” thÆ°á»ng lÃ  mÃ u áº¥m cho nÃºt quan trá»ng nháº¥t. */
     @Column(name = "accent_color", length = 20)
     private String accentColor;
 
@@ -71,7 +71,7 @@ public class TenantSetting extends BaseEntity {
     private String headerTextColor;
 
     /**
-     * Header overlay behavior trên hero.
+     * Header overlay behavior trÃªn hero.
      * true: transparent header (overlay hero).
      * false: solid header.
      */
@@ -111,14 +111,14 @@ public class TenantSetting extends BaseEntity {
     // BUTTONS
     // ==========================================
 
-    /** Nút Primary (ví dụ: "View All", "Learn More"). */
+    /** NÃºt Primary (vÃ­ dá»¥: "View All", "Learn More"). */
     @Column(name = "button_color", length = 20)
     private String buttonColor;
 
     @Column(name = "button_text_color", length = 20)
     private String buttonTextColor;
 
-    /** Nút CTA chính (ví dụ: "Book Now", "Buy Ticket"). */
+    /** NÃºt CTA chÃ­nh (vÃ­ dá»¥: "Book Now", "Buy Ticket"). */
     @Column(name = "cta_button_color", length = 20)
     private String ctaButtonColor;
 
@@ -129,15 +129,15 @@ public class TenantSetting extends BaseEntity {
     // TYPOGRAPHY & SHAPE
     // ==========================================
 
-    /** Font chữ body (utility-class tên: font-sans / font-serif / font-mono / font-display). */
+    /** Font chá»¯ body (utility-class tÃªn: font-sans / font-serif / font-mono / font-display). */
     @Column(name = "font_family", length = 100)
     private String fontFamily;
 
-    /** Font chữ heading — cho phép phân tách heading vs body typography. */
+    /** Font chá»¯ heading â€” cho phÃ©p phÃ¢n tÃ¡ch heading vs body typography. */
     @Column(name = "heading_font_family", length = 100)
     private String headingFontFamily;
 
-    /** Scale font-size tổng thể: "sm" | "md" | "lg". */
+    /** Scale font-size tá»•ng thá»ƒ: "sm" | "md" | "lg". */
     @Column(name = "font_scale", length = 10)
     private String fontScale;
 
@@ -145,18 +145,18 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "border_radius", length = 50)
     private String borderRadius;
 
-    /** Kích thước logo ở header: "sm" | "md" | "lg". */
+    /** KÃ­ch thÆ°á»›c logo á»Ÿ header: "sm" | "md" | "lg". */
     @Column(name = "logo_size", length = 10)
     private String logoSize;
 
     // ==========================================
-    // HERO OVERLAY (dành riêng cho section Hero có cover ảnh/video)
+    // HERO OVERLAY (dÃ nh riÃªng cho section Hero cÃ³ cover áº£nh/video)
     // ==========================================
 
     @Column(name = "hero_overlay_color", length = 20)
     private String heroOverlayColor;
 
-    /** 0-100 — phần trăm độ mờ overlay đè lên cover. */
+    /** 0-100 â€” pháº§n trÄƒm Ä‘á»™ má» overlay Ä‘Ã¨ lÃªn cover. */
     @Column(name = "hero_overlay_opacity")
     private Integer heroOverlayOpacity;
 
@@ -186,9 +186,9 @@ public class TenantSetting extends BaseEntity {
     // ADVANCED (escape hatch cho power user)
     // ==========================================
 
-    /** Custom CSS block — được inject vào {@code <style>} ở landing page. */
+    /** Custom CSS block â€” Ä‘Æ°á»£c inject vÃ o {@code <style>} á»Ÿ landing page. */
     @Lob
-    @Column(name = "custom_css", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "custom_css", columnDefinition = "TEXT")
     private String customCss;
 
     @JsonIgnore

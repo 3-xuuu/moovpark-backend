@@ -5,8 +5,8 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 /**
- * Lesson — Bài học thuộc Course.
- * WHY: Attachments dùng polymorphic Attachment (AttachableType.LESSON).
+ * Lesson â€” BÃ i há»c thuá»™c Course.
+ * WHY: Attachments dÃ¹ng polymorphic Attachment (AttachableType.LESSON).
  */
 @Entity
 @Table(name = "lessons")
@@ -20,10 +20,10 @@ public class Lesson extends BaseEntity {
     @Column(name = "course_id", nullable = false)
     private int courseId;
 
-    @Column(name = "title", columnDefinition = "NVARCHAR(255)")
+    @Column(name = "title", columnDefinition = "VARCHAR(255)")
     private String title;
 
-    @Column(name = "content", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "content", columnDefinition = "TEXT")
     private String content;
 
     // --- Relationship ---

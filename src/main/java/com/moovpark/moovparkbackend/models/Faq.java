@@ -17,19 +17,19 @@ public class Faq extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
-    @Column(nullable = false, columnDefinition = "NVARCHAR(500)")
+    @Column(nullable = false, columnDefinition = "VARCHAR(500)")
     private String question;
 
     /** I18n cache cho question. */
-    @Column(name = "question_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "question_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> questionI18n;
 
-    @Column(nullable = false, columnDefinition = "NVARCHAR(MAX)")
+    @Column(nullable = false, columnDefinition = "TEXT")
     private String answer;
 
     /** I18n cache cho answer. */
-    @Column(name = "answer_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "answer_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> answerI18n;
 

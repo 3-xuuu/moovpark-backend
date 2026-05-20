@@ -8,10 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Hồ sơ nhà đầu tư (Investment) muốn mở nhượng quyền MoovPark.
- * Password/HasPassword lưu ở đây vì Investment là guest entity (chưa có User).
- * WHY: Tách Investment khỏi User table để tránh leak thông tin nhà đầu tư
- *      vào hệ thống User chính trước khi được phê duyệt.
+ * Há»“ sÆ¡ nhÃ  Ä‘áº§u tÆ° (Investment) muá»‘n má»Ÿ nhÆ°á»£ng quyá»n MoovPark.
+ * Password/HasPassword lÆ°u á»Ÿ Ä‘Ã¢y vÃ¬ Investment lÃ  guest entity (chÆ°a cÃ³ User).
+ * WHY: TÃ¡ch Investment khá»i User table Ä‘á»ƒ trÃ¡nh leak thÃ´ng tin nhÃ  Ä‘áº§u tÆ°
+ *      vÃ o há»‡ thá»‘ng User chÃ­nh trÆ°á»›c khi Ä‘Æ°á»£c phÃª duyá»‡t.
  */
 @Entity
 @Table(name = "investments")
@@ -26,7 +26,7 @@ public class Investment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
-    @Column(nullable = false, columnDefinition = "NVARCHAR(100)")
+    @Column(nullable = false, columnDefinition = "VARCHAR(100)")
     private String fullName;
 
     @Column(nullable = false)
@@ -41,48 +41,48 @@ public class Investment {
     @Column(name = "has_password", nullable = false)
     private String hasPassword;
 
-    @Column(name = "proposed_location", nullable = false, columnDefinition = "NVARCHAR(500)")
+    @Column(name = "proposed_location", nullable = false, columnDefinition = "VARCHAR(500)")
     private String proposedLocation;
 
     /* ====== LEGAL ENTITY ====== */
-    @Column(name = "legal_entity_name", length = 255, columnDefinition = "NVARCHAR(500)")
+    @Column(name = "legal_entity_name", length = 255, columnDefinition = "VARCHAR(500)")
     private String legalEntityName;
 
     @Column(name = "tax_code", length = 50)
     private String taxCode;
 
-    @Column(name = "legal_representative", length = 150, columnDefinition = "NVARCHAR(500)")
+    @Column(name = "legal_representative", length = 150, columnDefinition = "VARCHAR(500)")
     private String legalRepresentative;
 
     /* ====== FINANCIAL ====== */
-    @Column(name = "available_capital", nullable = false, columnDefinition = "NVARCHAR(500)")
+    @Column(name = "available_capital", nullable = false, columnDefinition = "VARCHAR(500)")
     private String availableCapital;
 
-    @Column(name = "capital_source", length = 50, columnDefinition = "NVARCHAR(500)")
+    @Column(name = "capital_source", length = 50, columnDefinition = "VARCHAR(500)")
     private String capitalSource; // self | loan | mixed | investor
 
     @Column(name = "bank_confirmation_files", columnDefinition = "TEXT")
     private String bankConfirmationFiles; // JSON list file URLs
 
     /* ====== LOCATION ====== */
-    @Column(name = "floor_area", length = 50, columnDefinition = "NVARCHAR(500)")
+    @Column(name = "floor_area", length = 50, columnDefinition = "VARCHAR(500)")
     private String floorArea;
 
-    @Column(length = 500, columnDefinition = "NVARCHAR(500)")
+    @Column(length = 500, columnDefinition = "VARCHAR(500)")
     private String address;
 
     @Column(name = "premises_images", columnDefinition = "TEXT")
     private String premisesImages; // JSON list image URLs
 
     /* ====== DESIRED AREA ====== */
-    @Column(name = "desired_areas", columnDefinition = "NVARCHAR(500)")
+    @Column(name = "desired_areas", columnDefinition = "VARCHAR(500)")
     private String desiredAreas; // JSON list
 
-    @Column(name = "special_requirements", columnDefinition = "NVARCHAR(500)")
+    @Column(name = "special_requirements", columnDefinition = "VARCHAR(500)")
     private String specialRequirements;
 
     /* ====== WORKFLOW ====== */
-    // WHY: String trạng thái thay vì enum để admin có thể thêm stage mới mà không cần migration
+    // WHY: String tráº¡ng thÃ¡i thay vÃ¬ enum Ä‘á»ƒ admin cÃ³ thá»ƒ thÃªm stage má»›i mÃ  khÃ´ng cáº§n migration
     @Column(length = 50, nullable = false)
     @Builder.Default
     private String status = "DRAFT"; // DRAFT | SUBMITTED | VERIFIED | REJECTED

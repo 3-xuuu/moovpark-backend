@@ -97,8 +97,8 @@ public class StudentServiceImpl implements StudentService {
         var students = scope.isZone()
                 ? studentRepository.findEnrolledInZone(scope.zoneId())
                 : studentRepository.findWithDetailsByRootTenantId(scope.rootTenantId());
-        // WHY LinkedHashSet: SQL Server khong cho DISTINCT tren cot NVARCHAR(MAX);
-        // dedupe o app layer sau JOIN FETCH.
+        // WHY LinkedHashSet: dedupe o app layer sau JOIN FETCH (Hibernate cartesian
+        // co the tao duplicate row khi fetch nhieu OneToMany cung luc).
         return new java.util.LinkedHashSet<>(students)
                 .stream()
                 .map(this::toSummary)

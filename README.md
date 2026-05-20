@@ -1,6 +1,6 @@
 # 🚀 Moovpark Multi-Tenant Platform (Backend)
 
-Moovpark là một nền tảng SaaS (Software as a Service) quản lý trung tâm giáo dục đa tiền thuê (multi-tenant). Nền tảng Spring Boot Backend đóng vai trò như trái tim của toàn bộ hệ thống, xử lý business logic cốt lõi, Authentication/Authorization, tương tác cơ sở dữ liệu (MSSQL Server) và phục vụ các Front-end app thông qua các RESTful API chuẩn mực.
+Moovpark là một nền tảng SaaS (Software as a Service) quản lý trung tâm giáo dục đa tiền thuê (multi-tenant). Nền tảng Spring Boot Backend đóng vai trò như trái tim của toàn bộ hệ thống, xử lý business logic cốt lõi, Authentication/Authorization, tương tác cơ sở dữ liệu (PostgreSQL) và phục vụ các Front-end app thông qua các RESTful API chuẩn mực.
 
 Đây là phiên bản backend kiến trúc hiện đại (Java 21/Spring Boot 3.x), được chuyển đổi và tái thiết kế (refactor) từ hệ thống .NET 8.0 sang nền tảng an toàn, dễ bảo trì và mở rộng hơn.
 
@@ -11,7 +11,7 @@ Hệ thống được xây dựng trên những công nghệ và tiêu chuẩn m
 - **Framework:** [Spring Boot 3.4.x](https://spring.io/projects/spring-boot)
 - **Language:** [Java 21](https://jdk.java.net/21/) (Ứng dụng mạnh mẽ các tính năng mới như Data Records, Pattern Matching, Text Blocks)
 - **Data Access & ORM:** Spring Data JPA, Hibernate, JDBC
-- **Database:** Microsoft SQL Server (`mssql-jdbc`)
+- **Database:** PostgreSQL 16 (`org.postgresql:postgresql`)
 - **Security:** Spring Security, OAuth2 Resource Server & JSON Web Token (`io.jsonwebtoken`)
 - **API Documentation:** [SpringDoc OpenAPI 2.x](https://springdoc.org/) (Swagger UI)
 - **Build Tool:** Gradle

@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Course — Khóa học thuộc Partner, gắn với AcademicProgram.
+ * Course â€” KhÃ³a há»c thuá»™c Partner, gáº¯n vá»›i AcademicProgram.
  */
 @Entity
 @Table(name = "courses")
@@ -29,7 +29,7 @@ public class Course extends BaseEntity {
     private String title;
 
     /** I18n cache cho title. */
-    @Column(name = "title_i18n", columnDefinition = "NVARCHAR(MAX)")
+    @Column(name = "title_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> titleI18n;
 
@@ -43,7 +43,7 @@ public class Course extends BaseEntity {
     private Integer totalLessons;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "content", columnDefinition = "nvarchar(max)")
+    @Column(name = "content", columnDefinition = "TEXT")
     private CourseActivities activities;
 
     @Column(name = "program_id", nullable = false)

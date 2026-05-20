@@ -1,5 +1,6 @@
 -- ============================================================================
 -- V20260516_03: MoovPass revoke lifecycle.
+-- Target DB: PostgreSQL
 --
 -- WHY: Khi student nghỉ học giữa chừng (registration CANCEL sau CONFIRMED),
 --      bundled pass chưa dùng (firstScanAt IS NULL) phải bị vô hiệu hoá để
@@ -10,39 +11,15 @@
 -- revoked_at NOT NULL = pass bị huỷ chủ động bởi admin.
 -- ============================================================================
 
-IF NOT EXISTS (
-    SELECT 1 FROM sys.columns
-    WHERE Name = N'revoked_at'
-      AND Object_ID = Object_ID(N'dbo.moov_pass_keys')
-)
-BEGIN
-    ALTER TABLE dbo.moov_pass_keys
-    ADD revoked_at DATETIME2 NULL;
-END
-GO
+ALTER TABLE moov_pass_keys
+    ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMP NULL;
 
-IF NOT EXISTS (
-    SELECT 1 FROM sys.columns
-    WHERE Name = N'revoked_reason'
-      AND Object_ID = Object_ID(N'dbo.moov_pass_keys')
-)
-BEGIN
-    ALTER TABLE dbo.moov_pass_keys
-    ADD revoked_reason NVARCHAR(500) NULL;
-END
-GO
+ALTER TABLE moov_pass_keys
+    ADD COLUMN IF NOT EXISTS revoked_reason VARCHAR(500) NULL;
 
--- Filtered index: chỉ index các pass đã revoke — phục vụ report
+-- Partial index: chỉ index các pass đã revoke — phục vụ report
 -- "có bao nhiêu pass bị revoke trong tháng" + lookup theo time range.
 -- Bỏ qua majority (active pass) → index nhỏ, scan nhanh.
-IF NOT EXISTS (
-    SELECT 1 FROM sys.indexes
-    WHERE name = N'IX_moov_pass_keys_revoked_at'
-      AND object_id = Object_ID(N'dbo.moov_pass_keys')
-)
-BEGIN
-    CREATE NONCLUSTERED INDEX IX_moov_pass_keys_revoked_at
-        ON dbo.moov_pass_keys(revoked_at)
-        WHERE revoked_at IS NOT NULL;
-END
-GO
+CREATE INDEX IF NOT EXISTS ix_moov_pass_keys_revoked_at
+    ON moov_pass_keys(revoked_at)
+    WHERE revoked_at IS NOT NULL;
