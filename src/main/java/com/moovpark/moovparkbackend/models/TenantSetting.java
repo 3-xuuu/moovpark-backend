@@ -186,8 +186,7 @@ public class TenantSetting extends BaseEntity {
     // ADVANCED (escape hatch cho power user)
     // ==========================================
 
-    /** Custom CSS block â€” Ä‘Æ°á»£c inject vÃ o {@code <style>} á»Ÿ landing page. */
-    @Lob
+    /** Custom CSS block — được inject vào {@code <style>} ở landing page. */
     @Column(name = "custom_css", columnDefinition = "TEXT")
     private String customCss;
 
