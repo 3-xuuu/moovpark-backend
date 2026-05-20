@@ -8,7 +8,7 @@ services:
     container_name: moovpark-db
     restart: unless-stopped
     environment:
-      - POSTGRES_DB=moo90019_kidmoov_2025
+      - POSTGRES_DB=moovpark-db
       - POSTGRES_USER=${SPRING_DATASOURCE_USERNAME}
       - POSTGRES_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
       # WHY PGDATA explicit:
@@ -56,7 +56,7 @@ services:
     env_file:
       - .env
     environment:
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-db:5432/moo90019_kidmoov_2025
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-db:5432/moovpark-db
       - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
       - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
       # WHY JAVA_TOOL_OPTIONS:
