@@ -52,7 +52,7 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
   flyway:
-    enabled: false
+    enabled: true
     locations: classpath:db/migration
     # WHY baseline-on-migrate=true?
     #   - DB hien tai da co schema (tao tu ddl-auto: update truoc khi co Flyway).
