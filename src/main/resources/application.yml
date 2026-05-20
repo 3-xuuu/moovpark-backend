@@ -69,7 +69,7 @@ spring:
     #   - Migration MOI (V20260517+) van run binh thuong nhu cu.
     #   - Khi can lay lai V20260418..V20260516 history (vd setup CI fresh):
     #     ha baseline-version xuong "0" + tat ddl-auto. Khong can lam vay trong dev flow.
-    baseline-version: "20260516.05"
+    baseline-version: "20260519.03"
     baseline-description: "Baseline after MSSQL->PostgreSQL migration (fresh DB, Hibernate creates schema)"
     # WHY validate-on-migrate=false ban dau?
     #   - Cac file cu chua chac da chay 100% giong nhau giua dev/staging/prod
