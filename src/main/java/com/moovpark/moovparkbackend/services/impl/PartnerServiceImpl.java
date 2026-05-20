@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.ComplexModel;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
@@ -64,10 +65,45 @@ public class PartnerServiceImpl implements PartnerService {
         UserRole role = resolveUserRole(data.userType());
 
         User user = createUser(data.fullName(), data.email(), data.phone(), role);
-        String planName = data.planName() != null ? data.planName() : "";
-        boolean isTrial = "Trial".equalsIgnoreCase(planName);
         LocalDateTime now = java.time.LocalDateTime.now();
-        LocalDateTime expiryDate = isTrial ? now.plusYears(1) : null;
+
+        // WHY phân nhánh plan theo PartnerType?
+        // -> COMPLEX (hyper-licensing) KHÔNG đi qua subscription page → cấp Enterprise
+        //    tự động, full access, không expiry. Trước đây code blindly accept
+        //    data.planName() từ request → COMPLEX vô tình bị set "Plus" như CENTER,
+        //    chiếm dụng quota miễn phí.
+        //
+        //    CENTER là chủ thể duy nhất mua gói: default Trial 1 năm, sau đó user
+        //    tự upgrade Pro/Plus qua /admin/subscription.
+        //
+        //    PARTNER/MOOVPASS: kế thừa từ parent (xử lý ở addSubPartner), không
+        //    được tạo qua endpoint register() public này → planName để trống an toàn.
+        String planName;
+        boolean isTrial;
+        LocalDateTime expiryDate;
+        if (type == PartnerType.COMPLEX) {
+            planName = PlanType.ENTERPRISE.getDisplayName();
+            isTrial = false;
+            expiryDate = null;
+        } else if (type == PartnerType.CENTER) {
+            // Trial bắt buộc cho Center mới đăng ký — bỏ qua data.planName() để
+            // tránh client tự gửi "Plus" rồi bypass thanh toán.
+            // WHY partnerQuota=1 cho Trial?
+            // -> Trial.minPartners=1. Khi Center upgrade lên Pro/Plus, quota
+            //    sẽ được update bởi SubscriptionServiceImpl.upgradePartnerPlan().
+            planName = PlanType.TRIAL.getDisplayName();
+            isTrial = true;
+            expiryDate = now.plusYears(1);
+        } else {
+            planName = data.planName() != null ? data.planName() : "";
+            isTrial = "Trial".equalsIgnoreCase(planName);
+            expiryDate = isTrial ? now.plusYears(1) : null;
+        }
+
+        // WHY set initialQuota chỉ cho CENTER?
+        // -> CENTER mua gói có khái niệm quota (số Partner con). COMPLEX dùng
+        //    Enterprise full access. Trial mặc định quota=1 (khớp Trial.minPartners).
+        Integer initialQuota = (type == PartnerType.CENTER) ? 1 : null;
 
         Partner partner = Partner.builder()
                 .userId(user.getId())
@@ -81,6 +117,7 @@ public class PartnerServiceImpl implements PartnerService {
                 .trialStartDate(isTrial ? now : null)
                 .trialEndDate(expiryDate)
                 .subscriptionExpiry(expiryDate)
+                .partnerQuota(initialQuota)
                 .complexModel(data.complexModel() != null && !data.complexModel().isBlank() 
                         ? ComplexModel.valueOf(data.complexModel().toUpperCase())
                         : null)
@@ -116,6 +153,30 @@ public class PartnerServiceImpl implements PartnerService {
         // WHY: Chỉ CENTER hoặc COMPLEX mới có quyền tạo Partner con (Branches/Zones).
         if (parent.getType() != PartnerType.CENTER && parent.getType() != PartnerType.COMPLEX) {
             throw new BusinessException("Only CENTER or COMPLEX-type partners can create sub-partners (branches/zones).");
+        }
+
+        // WHY enforce quota CHỈ cho CENTER, không cho COMPLEX?
+        // -> CENTER mua gói có quota giới hạn (Plus minPartners=2 + top-up).
+        //    COMPLEX dùng Enterprise (full access, no limit). Check 1 chiều
+        //    đơn giản, không cần subquery plan_pricing tại đây.
+        //
+        // WHY null check trên partnerQuota?
+        // -> CENTER cũ trước migration V20260519_02 sẽ được backfill, nhưng
+        //    nếu có data corruption (null) → fallback minPartners=1 để fail-safe.
+        //    Tốt hơn là throw "quota=null" buộc user contact admin.
+        if (parent.getType() == PartnerType.CENTER) {
+            Integer quota = parent.getPartnerQuota();
+            if (quota == null) {
+                throw new BusinessException(
+                        "Center chưa được cấu hình partnerQuota. Vui lòng liên hệ MoovPark admin.");
+            }
+            long currentCount = partnerRepository.countByParentId(parentPartnerId);
+            if (currentCount >= quota) {
+                throw new BusinessException(String.format(
+                        "Đã đạt giới hạn %d Partner cho gói hiện tại (đang có %d). "
+                        + "Vui lòng nâng cấp gói hoặc mua thêm slot ở trang Subscription.",
+                        quota, currentCount));
+            }
         }
 
         validateRegistrationEmail(request.email());

@@ -45,6 +45,13 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
     @EntityGraph(attributePaths = { "user" })
     List<Partner> findByParentId(Integer parentId);
 
+    /**
+     * Đếm Partner con — dùng enforce partnerQuota khi tạo sub-partner mới.
+     * WHY count thay vì load all rồi list.size():
+     *   Center có thể có 50+ Partner → tránh load full entity graph chỉ để đếm.
+     */
+    long countByParentId(Integer parentId);
+
     boolean existsByEmailAndIdNot(String email, Integer id);
 
     // ──────────────────── System Admin Queries ────────────────────

@@ -77,6 +77,46 @@ public class SubscriptionController {
     }
 
     // ===================================================
+    // TOP-UP — mua thêm Partner slot giữa cycle (proration)
+    // ===================================================
+
+    /**
+     * Preview giá top-up — không tạo invoice, chỉ tính proration.
+     *
+     * WHY GET với query param thay vì POST body?
+     * -> Read-only, không side effect, có thể cache nếu cần. RESTful semantics.
+     */
+    @Operation(summary = "Preview prorated cost for adding Partner slots (read-only)")
+    @GetMapping("/top-up/preview")
+    public ResponseEntity<TopUpPreview> previewTopUp(
+            @RequestParam int additionalPartners,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(
+                subscriptionService.previewTopUp(additionalPartners, getPartnerId(user)));
+    }
+
+    @Operation(summary = "Create VNPay checkout for top-up Partner slots (Vietnam)")
+    @PostMapping("/top-up/vnpay")
+    public ResponseEntity<CheckoutResult> topUpVnPay(
+            @RequestParam int additionalPartners,
+            @AuthenticationPrincipal User user,
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(
+                subscriptionService.createTopUpVnPayCheckout(
+                        additionalPartners, getPartnerId(user), httpRequest));
+    }
+
+    @Operation(summary = "Create Stripe checkout for top-up Partner slots (International)")
+    @PostMapping("/top-up/stripe")
+    public ResponseEntity<CheckoutResult> topUpStripe(
+            @RequestParam int additionalPartners,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(
+                subscriptionService.createTopUpStripeCheckout(
+                        additionalPartners, getPartnerId(user)));
+    }
+
+    // ===================================================
     // VNPay Callbacks — 3 endpoints cho 3 scenarios
     // ===================================================
 

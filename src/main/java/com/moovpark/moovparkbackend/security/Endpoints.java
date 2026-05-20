@@ -33,6 +33,7 @@ public class Endpoints {
             "/actuator/health",
             "/api/public/passes/**",
             "/api/public/event-tickets/**",  // Khach mo link tu email → xem QR ve su kien
+            "/api/public/subscription/**",   // Pricing public cho landing page (/try-platform)
             "/ws/chat/**",
     };
 

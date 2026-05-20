@@ -76,7 +76,10 @@ public class VnPayController {
         //    - "SUB-*" → subscription upgrade (delegate SubscriptionService, giữ logic verify + upgrade plan)
         //    - Khác → flow đăng ký partner mới (legacy, giữ nguyên code dưới)
         //    Tách early tránh ghi đè logic (bug cũ: SUB-* rơi vào createPartnerAccount).
-        if (orderId != null && orderId.startsWith("SUB-")) {
+        // WHY chấp nhận cả TOP- prefix?
+        // -> P2 thêm flow Top-up Partner slot. Cùng SubscriptionService handle,
+        //    chỉ khác purchaseType. VNPay IPN dùng chung 1 endpoint, route bằng prefix.
+        if (orderId != null && (orderId.startsWith("SUB-") || orderId.startsWith("TOP-"))) {
             log.info("IPN - Subscription order detected, delegating: orderId={}", orderId);
             CallbackResult result = subscriptionService.handleVnPayCallback(vnpParams);
             String rspCode = switch (result.status()) {

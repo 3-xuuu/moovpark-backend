@@ -142,6 +142,21 @@ public class Partner extends BaseEntity {
     @Column(name = "subscription_expiry")
     private LocalDateTime subscriptionExpiry;
 
+    /**
+     * Số PARTNER con CENTER được phép tạo (đã trả tiền).
+     *
+     * WHY persist trên Center thay vì derive từ plan.minPartners?
+     * -> User có thể top-up thêm slot mà KHÔNG đổi plan: Plus minPartners=2,
+     *    mua thêm 3 slot → quota=5. Nếu derive từ plan → mất thông tin slot
+     *    đã mua. Persist tại đây = source of truth cho enforcement.
+     *
+     * WHY nullable?
+     * -> Chỉ CENTER có khái niệm quota. COMPLEX/PARTNER/ZONE null. Backfill
+     *    cho CENTER cũ trong migration V20260519_02.
+     */
+    @Column(name = "partner_quota")
+    private Integer partnerQuota;
+
     // --- Self-referencing hierarchy ---
 
     /**

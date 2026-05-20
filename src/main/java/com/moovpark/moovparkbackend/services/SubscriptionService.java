@@ -17,6 +17,34 @@ public interface SubscriptionService {
     /** Tạo Stripe Checkout Session (cho user quốc tế). */
     CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod, Integer centerCount, Integer partnerId);
 
+    // ──────────────────── TOP-UP ────────────────────
+
+    /**
+     * Top-up thêm Partner slot cho Center (proration theo thời gian còn lại).
+     *
+     * WHY tách method khỏi createVnPayCheckout?
+     * -> Top-up có rule khác hẳn upgrade:
+     *    - KHÔNG đổi plan (giữ nguyên Pro/Plus hiện tại)
+     *    - KHÔNG extend expiry (chỉ tăng quota)
+     *    - Giá = prorate theo days remaining, không phải full month/year
+     *    Gộp 1 method → if/else rườm rà và dễ bug. Tách giúp single responsibility.
+     *
+     * @param additionalPartners Số slot muốn thêm (> 0)
+     */
+    CheckoutResult createTopUpVnPayCheckout(int additionalPartners, Integer partnerId, HttpServletRequest httpRequest);
+
+    CheckoutResult createTopUpStripeCheckout(int additionalPartners, Integer partnerId);
+
+    /**
+     * Preview giá top-up trước khi user confirm — KHÔNG tạo invoice.
+     *
+     * WHY endpoint preview tách riêng?
+     * -> FE cần show "+3 partner = X đồng/ngày × Y ngày = Z" để user thấy
+     *    fairness của proration. Nếu chỉ có endpoint checkout, user phải bấm
+     *    nút mua mới biết giá → bad UX. Preview = read-only, không side effect.
+     */
+    TopUpPreview previewTopUp(int additionalPartners, Integer partnerId);
+
     /**
      * Xử lý callback VNPay — full validation flow.
      *

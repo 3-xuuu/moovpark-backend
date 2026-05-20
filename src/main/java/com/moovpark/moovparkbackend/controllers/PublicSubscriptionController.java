@@ -1,0 +1,105 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.models.PlanPricing;
+import com.moovpark.moovparkbackend.models.SubscriptionPlan;
+import com.moovpark.moovparkbackend.repositories.PlanPricingRepository;
+import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Public pricing endpoint — phục vụ landing page (/try-platform).
+ *
+ * WHY tách khỏi SubscriptionController?
+ * -> SubscriptionController yêu cầu JWT (lấy partner từ User authenticated).
+ *    Landing page là PUBLIC — visitor chưa login. Tách controller riêng để:
+ *    1. Whitelist gọn (1 path prefix /api/public/subscription/**)
+ *    2. Tránh accidentally leak admin-only field nếu admin endpoint thêm field mới
+ *    3. Read-only, cache-friendly (có thể CDN cache layer sau này)
+ *
+ * WHY return dual currency thay vì để FE convert?
+ * -> Currency được lưu trữ trong DB (basePriceVnd + basePriceSgdCents). Convert
+ *    runtime cần exchange rate API → biến động, không deterministic. FE đơn
+ *    giản pick currency theo i18n locale (vi → VND, khác → SGD).
+ */
+@RestController
+@RequestMapping("/api/public/subscription")
+@RequiredArgsConstructor
+@Tag(name = "Public · Subscription Pricing", description = "Public pricing for landing pages")
+public class PublicSubscriptionController {
+
+    private final SubscriptionPlanRepository planRepository;
+    private final PlanPricingRepository pricingRepository;
+
+    /**
+     * Pricing public — chỉ trả về plans active + purchasable (ẩn Enterprise & inactive).
+     *
+     * WHY filter isPurchasable thay vì để FE filter?
+     * -> Defense in depth: ENTERPRISE không bán public, không nên leak ra response
+     *    (dù FE filter, vẫn hiển thị nếu dev quên check). Filter ở BE = single source.
+     */
+    @Operation(summary = "List purchasable plans with active pricing (no auth)")
+    @GetMapping("/pricing")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<PublicPlanInfo>> getPublicPricing() {
+        LocalDateTime now = LocalDateTime.now();
+        List<PublicPlanInfo> result = planRepository.findAllActiveOrdered().stream()
+                .filter(SubscriptionPlan::getIsPurchasable)
+                .map(plan -> {
+                    PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId(), now)
+                            .orElse(null);
+                    if (pricing == null) return null;
+                    return toPublic(plan, pricing);
+                })
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        return ResponseEntity.ok(result);
+    }
+
+    private PublicPlanInfo toPublic(SubscriptionPlan plan, PlanPricing pricing) {
+        return new PublicPlanInfo(
+                plan.getCode(),
+                plan.getDisplayName(),
+                plan.getMinPartners(),
+                pricing.discountedBaseVnd(),
+                pricing.discountedBaseSgdCents(),
+                pricing.discountedYearlyVnd(),
+                pricing.discountedYearlySgdCents(),
+                pricing.totalYearlySavingsPercent(),
+                pricing.discountedExtraPartnerVnd(),
+                pricing.discountedExtraPartnerSgdCents(),
+                pricing.getDiscountPercent()
+        );
+    }
+
+    /**
+     * Public DTO — flatten + áp discount sẵn, FE chỉ display.
+     *
+     * WHY KHÔNG include validFrom/validTo/createdBy?
+     * -> Public visitor không cần biết pricing internal lifecycle. Giảm response
+     *    size + bớt info leak. Admin-only DTO (PricingDetail) khác hẳn.
+     */
+    public record PublicPlanInfo(
+            String code,              // "TRIAL" | "PROFESSIONAL" | "PROFESSIONAL_PLUS"
+            String displayName,
+            int minPartners,
+            long monthlyPriceVnd,     // Đã áp promo discount
+            long monthlyPriceSgdCents,
+            long yearlyPriceVnd,      // Đã áp cả promo + yearly structural discount
+            long yearlyPriceSgdCents,
+            int yearlySavingsPercent,
+            long extraPartnerPriceVnd,
+            long extraPartnerPriceSgdCents,
+            BigDecimal promoDiscountPercent
+    ) {}
+}

@@ -66,6 +66,31 @@ public class SubscriptionResponses {
     ) {}
 
     /**
+     * Preview giá top-up — read-only, show user trước khi confirm.
+     *
+     * WHY embed cả 2 currency thay vì derive từ country?
+     * -> Country đã biết từ Partner entity. Trả cả 2 giúp FE display "VND chính
+     *    + SGD reference" hoặc ngược lại tùy locale. Total tính theo currency
+     *    của Center country (VN → VND, khác → SGD).
+     */
+    public record TopUpPreview(
+            int additionalPartners,
+            int currentQuota,
+            int newQuota,
+            long daysRemaining,
+            long totalDaysInPeriod,
+            /** Đơn vị giá / partner / period (đã áp discount nếu có). */
+            long extraPartnerPriceVndPerPeriod,
+            long extraPartnerPriceSgdCentsPerPeriod,
+            /** Prorated total — số tiền user thực sự trả. */
+            long proratedTotalVnd,
+            long proratedTotalSgdCents,
+            String currency,          // "VND" | "SGD"
+            long totalAmount,         // = proratedTotalVnd nếu VND, ngược lại = proratedTotalSgdCents
+            String currentPlanName
+    ) {}
+
+    /**
      * Kết quả xử lý callback từ payment gateway.
      *
      * WHY dùng status enum-like string thay vì throw exception?

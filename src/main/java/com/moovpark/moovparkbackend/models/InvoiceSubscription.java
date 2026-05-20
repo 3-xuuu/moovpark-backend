@@ -92,6 +92,53 @@ public class InvoiceSubscription {
     @Builder.Default
     private BillingPeriod billingPeriod = BillingPeriod.MONTHLY;
 
+    // ────────────────────────────────────────────────────────────────────
+    // Pricing snapshot — lock giá tại thời điểm tạo checkout.
+    //
+    // WHY snapshot vào invoice thay vì JOIN plan_pricing theo created_at?
+    // -> 1. Race condition: SYSTEM_ADMIN có thể đổi giá giữa lúc create
+    //      checkout và lúc callback success. Snapshot tránh sai amount.
+    //   2. Legal: hóa đơn phải immutable — snapshot là copy độc lập.
+    //   3. Performance: report doanh thu chỉ scan invoice, không JOIN history.
+    // ────────────────────────────────────────────────────────────────────
+
+    /** FK đến plan_pricing row được dùng để tính giá invoice này. */
+    @Column(name = "pricing_id")
+    private Integer pricingId;
+
+    /** Base price 1 tháng (VND) tại lúc mua — đã áp discount nếu có. */
+    @Column(name = "unit_price_vnd")
+    private Long unitPriceVnd;
+
+    @Column(name = "unit_price_sgd_cents")
+    private Long unitPriceSgdCents;
+
+    @Column(name = "extra_partner_price_vnd")
+    private Long extraPartnerPriceVnd;
+
+    @Column(name = "extra_partner_price_sgd_cents")
+    private Long extraPartnerPriceSgdCents;
+
+    /** Quota Partner đã mua — để update Partner.partnerQuota khi callback PAID. */
+    @Column(name = "partner_quota")
+    private Integer partnerQuota;
+
+    /** % discount áp dụng (0-100). Lưu lại để hiển thị hóa đơn / audit. */
+    @Column(name = "discount_percent", precision = 5, scale = 2)
+    private BigDecimal discountPercent;
+
+    /**
+     * Loại giao dịch: "UPGRADE" (đổi plan + extend expiry) hoặc "TOP_UP"
+     * (chỉ tăng quota, giữ nguyên plan và expiry).
+     *
+     * WHY string thay vì enum trong DB?
+     * -> Hibernate native enum mapping rườm rà với MSSQL. String + CHECK
+     *    constraint ở DB level đủ an toàn. Code-level dùng const string.
+     */
+    @Column(name = "purchase_type", nullable = false, length = 20)
+    @Builder.Default
+    private String purchaseType = "UPGRADE";
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;
