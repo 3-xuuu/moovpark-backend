@@ -272,17 +272,18 @@ public class RegistrationServiceImpl implements RegistrationService {
         // "da confirm + da enroll + da issue pass nhung khong co dong tien".
         revenueLedgerService.recordRegistrationRevenue(registration, invoice);
 
-        // WHY: Auto-issue session pass NGAY trong cùng transaction.
+        // WHY: Auto-issue 1 session pass NGAY trong cùng transaction.
         //   - Atomic: nếu issue fail → rollback toàn bộ (invoice + confirm).
         //     Tránh state "đã confirm nhưng student không có pass vào cổng".
         //   - Idempotent: service tự guard existsByRegistrationRequestId,
         //     gọi nhiều lần (retry, replay) không sinh pass thừa.
+        //   - 1 pass duy nhất, totalSessions = số buổi lớp học.
+        //     Gate scanner decrement remainingSessions mỗi lần quét.
         //   - Bundled pass có issuePrice=0 → KHÔNG ghi revenue ledger ở đây
-        //     (revenue đã ghi qua Invoice học phí phía trên). Tách bạch
-        //     dòng tiền: Invoice = học phí (Zone), MoovPass standalone = entry fee (Complex).
+        //     (revenue đã ghi qua Invoice học phí phía trên).
         var issuedPassIds = moovPassKeyService.issueBundledForRegistration(registration);
 
-        log.info("Invoice confirmed: registration={}, invoice={}, bundledPassesIssued={}",
+        log.info("Invoice confirmed: registration={}, invoice={}, bundledPassIssued={}",
                 registration.getId(), invoice.getId(), issuedPassIds.size());
     }
 

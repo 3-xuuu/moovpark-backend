@@ -138,7 +138,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     // ──────────────────── Bundled Issue (Auto from Registration) ────────────────────
 
     /**
-     * <b>Auto-issue session pass khi RegistrationRequest CONFIRMED.</b>
+     * <b>Auto-issue 1 session pass khi RegistrationRequest CONFIRMED.</b>
      * <p>
      * Story:
      *  1. Idempotent guard — đã issue rồi thì return rỗng (tránh double).
@@ -148,13 +148,13 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      *     active CenterKeyConfig (session pass), cuối cùng fallback hằng số
      *     CONST_FALLBACK_SESSIONS để không bao giờ throw — bundled flow
      *     được gọi từ confirmInvoice là critical path, không được block.
-     *  3. Với mỗi buổi: generate unique key + QR → save pass.
-     *  4. Trả về list ID đã tạo.
+     *  3. Tạo 1 pass duy nhất với totalSessions = số buổi lớp.
+     *     Gate scanner decrement remainingSessions mỗi lần quét.
+     *  4. Trả về list chứa ID đã tạo (1 phần tử).
      * <p>
-     * <b>WHY KHÔNG gọi {@code MoovPassService.generateQrCode} cho 1 QR duy nhất?</b>
-     * Mỗi buổi 1 pass riêng → mỗi pass cần QR riêng để gate scanner consume
-     * đúng 1 row (xem rationale trong design doc của user). Cost tạo QR
-     * rẻ (in-memory ZXing) so với độ phức tạp counter + concurrency.
+     * <b>WHY 1 pass thay vì N pass riêng (mỗi pass 1 buổi)?</b>
+     * Trực quan hơn cho user: 1 thẻ QR, quét N lần, remainingSessions giảm dần.
+     * Đơn giản hóa quản lý: parent/student chỉ thấy 1 pass per class.
      */
     @Override
     @Transactional
@@ -187,24 +187,24 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             }
         }
 
-        // 4. Issue N pass — truyen registration co parentId da resolve.
-        // Tao copy nhe de khong sua state cua registration goc (Hibernate dirty check).
+        // 4. Issue 1 pass duy nhất với totalSessions = số buổi của lớp.
+        //    WHY 1 pass thay vì N pass riêng:
+        //      - Trực quan hơn cho user: 1 thẻ, quét N lần, remainingSessions giảm dần.
+        //      - Gate scanner decrement remainingSessions mỗi lần scan.
+        //      - Đơn giản hóa quản lý: parent/student chỉ thấy 1 pass per class.
         var registrationForPass = registration;
         if (!java.util.Objects.equals(registrationForPass.getParentId(), resolvedParentId)) {
             registrationForPass = cloneWithParentId(registration, resolvedParentId);
         }
 
-        var createdIds = new ArrayList<Integer>(totalSessions);
-        for (int i = 0; i < totalSessions; i++) {
-            String keyCode = generateUniqueKeyCode();
-            String qrData = qrCodeService.generateQrCode(keyCode);
-            var pass = MoovPassKey.bundledForRegistration(registrationForPass, keyCode, qrData, totalSessions);
-            createdIds.add(keyRepository.save(pass).getId());
-        }
+        String keyCode = generateUniqueKeyCode();
+        String qrData = qrCodeService.generateQrCode(keyCode);
+        var pass = MoovPassKey.bundledForRegistration(registrationForPass, keyCode, qrData, totalSessions);
+        var savedId = keyRepository.save(pass).getId();
 
-        log.info("Issued {} bundled session passes for registration={}, student={}, class={}",
+        log.info("Issued 1 bundled session pass (totalSessions={}) for registration={}, student={}, class={}",
                 totalSessions, registration.getId(), registration.getStudentId(), registration.getClassId());
-        return createdIds;
+        return List.of(savedId);
     }
 
     /**
