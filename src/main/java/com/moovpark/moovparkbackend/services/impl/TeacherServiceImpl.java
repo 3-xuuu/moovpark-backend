@@ -329,18 +329,25 @@ public class TeacherServiceImpl implements TeacherService {
             for (JsonNode c : certsNode) {
                 int id = c.path("id").asInt(0);
                 String title = c.path("title").asText(null);
-                java.time.LocalDateTime expiry = null;
-                if (c.hasNonNull("expiryDate")) {
-                    try { expiry = java.time.LocalDateTime.parse(c.get("expiryDate").asText()); }
-                    catch (Exception ignore) { /* allow null */ }
-                }
+
+                // WHY parse flexible: FE web gửi date-only ("2024-12-31") từ
+                // <input type="date">, mobile gửi ISO datetime ("...T00:00:00").
+                // Parse strict LocalDateTime sẽ throw cho payload date-only —
+                // expiryDate sẽ bị mất. Try LocalDate trước rồi promote sang
+                // LocalDateTime.atStartOfDay().
+                java.time.LocalDateTime expiry = parseFlexibleDateTime(
+                        c.hasNonNull("expiryDate") ? c.get("expiryDate").asText() : null);
 
                 if (id > 0) {
                     // WHY update metadata thay vì skip hẳn: title/expiry có thể thay đổi trong UI.
+                    final java.time.LocalDateTime expiryToApply = expiry;
+                    final boolean hasExpiryField = c.hasNonNull("expiryDate");
                     certificateRepository.findById(id).ifPresent(existing -> {
                         if (!existing.getTeacherId().equals(teacherId)) return; // anti-tamper
                         if (title != null) existing.setTitle(title);
-                        existing.setExpiryDate(c.hasNonNull("expiryDate") ? existing.getExpiryDate() : existing.getExpiryDate());
+                        // FIX: cũ là `existing.getExpiryDate() : existing.getExpiryDate()` — no-op.
+                        // Chỉ apply khi payload thực sự có expiryDate (cho phép null = xoá hạn).
+                        if (hasExpiryField) existing.setExpiryDate(expiryToApply);
                         certificateRepository.save(existing);
                         keepIds.add(id);
                     });
@@ -349,7 +356,10 @@ public class TeacherServiceImpl implements TeacherService {
                     if (newCertIndex >= filesList.size()) continue; // thiếu file → bỏ qua cert này
                     MultipartFile f = filesList.get(newCertIndex++);
                     if (f == null || f.isEmpty()) continue;
-                    String url = fileService.saveImageFile(f, "certificates", 10L * 1024 * 1024);
+                    // WHY KHÔNG dùng saveImageFile: certificate có thể là PDF
+                    // (digital cert) chứ không chỉ ảnh. saveImageFile chặn PDF
+                    // → 500. Validate mime tại chỗ rồi gọi saveFile thẳng.
+                    String url = saveCertificateAsset(f);
                     Certificate saved = certificateRepository.save(Certificate.builder()
                             .teacherId(teacherId)
                             .fileUrl(url)
@@ -371,5 +381,48 @@ public class TeacherServiceImpl implements TeacherService {
         }
 
         return teacherRepository.save(teacher);
+    }
+
+    /**
+     * Parse expiry date flexibly: accept either ISO date ({@code yyyy-MM-dd})
+     * hoặc ISO date-time ({@code yyyy-MM-ddTHH:mm:ss}).
+     *
+     * <p><b>WHY tách helper:</b> Web (Next.js) gửi từ {@code <input type="date">}
+     * → string date-only; mobile (Flutter) {@code DateTime.toIso8601String()}
+     * → có time component. {@link java.time.LocalDateTime#parse} strict mode
+     * sẽ throw cho payload date-only, khiến field bị nuốt. Parse 2 nhánh giữ
+     * compat cho cả 2 client mà KHÔNG yêu cầu BE đổi schema.</p>
+     */
+    private static java.time.LocalDateTime parseFlexibleDateTime(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        // Thử LocalDateTime trước — covers mobile payload "...T00:00:00".
+        try { return java.time.LocalDateTime.parse(raw); }
+        catch (Exception ignored) { /* fall through */ }
+        // Fallback LocalDate cho payload web date-only "yyyy-MM-dd".
+        try { return java.time.LocalDate.parse(raw.substring(0, Math.min(10, raw.length())))
+                .atStartOfDay(); }
+        catch (Exception ignored) { return null; }
+    }
+
+    /**
+     * Lưu file certificate (image hoặc PDF) lên storage.
+     *
+     * <p><b>WHY KHÔNG dùng {@link com.moovpark.moovparkbackend.services.FileService#saveImageFile}:</b>
+     * Method đó hard-block content-type ngoài image/*. Certificate hợp pháp
+     * (degree, license PDF từ cơ quan cấp) là một trong những use-case PDF
+     * phổ biến nhất. Validate MIME tại chỗ rồi gọi {@code saveFile} (no-validate
+     * variant) để giữ check size + folder convention.</p>
+     */
+    private String saveCertificateAsset(MultipartFile f) {
+        long maxSize = 10L * 1024 * 1024; // 10MB
+        if (f.getSize() > maxSize) {
+            throw new IllegalArgumentException("Certificate file exceeds 10MB");
+        }
+        String mime = f.getContentType();
+        boolean allowed = mime != null && (mime.startsWith("image/") || "application/pdf".equals(mime));
+        if (!allowed) {
+            throw new IllegalArgumentException("Certificate must be an image or PDF");
+        }
+        return fileService.saveFile(f, "certificates");
     }
 }
