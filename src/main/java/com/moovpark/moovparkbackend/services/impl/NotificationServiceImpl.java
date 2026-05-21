@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificatio
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.NotificationSummary;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.SendResult;
 import com.moovpark.moovparkbackend.models.Notification;
+import com.moovpark.moovparkbackend.models.NotificationRead;
+import com.moovpark.moovparkbackend.repositories.NotificationReadRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import lombok.RequiredArgsConstructor;
@@ -17,9 +19,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -27,6 +32,7 @@ import java.util.Map;
 public class NotificationServiceImpl implements NotificationService {
 
     private final NotificationRepository notificationRepository;
+    private final NotificationReadRepository notificationReadRepository;
     private final RestTemplate restTemplate;
 
     @Value("${onesignal.app-id:}")
@@ -65,11 +71,30 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     @Transactional(readOnly = true)
     public List<NotificationSummary> getNotifications(Integer partnerId, String type) {
+        return getNotifications(partnerId, type, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<NotificationSummary> getNotifications(Integer partnerId, String type, Integer userId) {
         List<Notification> notifications = (type != null && !type.isBlank())
                 ? notificationRepository.findByPartnerIdAndTypeOrderByCreatedAtDesc(partnerId, type)
                 : notificationRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId);
 
-        return notifications.stream().map(this::toSummary).toList();
+        // WHY load read-set 1 phát (KHÔNG query per-row): N+1 sẽ kill latency
+        //   khi user mở sheet có 50+ notifications. Lấy hết notificationId →
+        //   query 1 lần để biết id nào đã read, build Set<Integer> để O(1) check.
+        Set<Integer> readIds;
+        if (userId != null && !notifications.isEmpty()) {
+            List<Integer> ids = notifications.stream().map(Notification::getId).toList();
+            readIds = new HashSet<>(notificationReadRepository.findReadIdsByUser(userId, ids));
+        } else {
+            readIds = Set.of();
+        }
+
+        return notifications.stream()
+                .map(n -> toSummary(n, readIds.contains(n.getId())))
+                .toList();
     }
 
     @Override
@@ -77,11 +102,42 @@ public class NotificationServiceImpl implements NotificationService {
     public Page<NotificationSummary> pageNotifications(Integer partnerId, String type, String search, Pageable pageable) {
         String normalizedType = (type == null) ? "" : type.trim();
         String normalizedSearch = (search == null) ? "" : search.trim();
+        // Admin paginated endpoint không quan tâm read state per-user → isRead=false.
         return notificationRepository.pageByPartner(partnerId, normalizedType, normalizedSearch, pageable)
-                .map(this::toSummary);
+                .map(n -> toSummary(n, false));
     }
 
-    private NotificationSummary toSummary(Notification n) {
+    @Override
+    @Transactional(readOnly = true)
+    public long countUnread(Integer partnerId, Integer userId, String type) {
+        // Empty string = no type filter — convention match với JPQL query.
+        String normalizedType = (type == null) ? "" : type.trim();
+        return notificationReadRepository.countUnread(partnerId, userId, normalizedType);
+    }
+
+    @Override
+    @Transactional
+    public void markAsRead(Integer notificationId, Integer userId) {
+        NotificationRead.PK pk = new NotificationRead.PK(notificationId, userId);
+        // existsById tránh INSERT + unique violation exception khi user click
+        // notification đã đọc (vd. race condition giữa 2 tab). Cheap với
+        // composite PK index.
+        if (notificationReadRepository.existsById(pk)) return;
+        notificationReadRepository.save(NotificationRead.builder()
+                .notificationId(notificationId)
+                .userId(userId)
+                .readAt(LocalDateTime.now())
+                .build());
+    }
+
+    @Override
+    @Transactional
+    public int markAllAsRead(Integer partnerId, Integer userId, String type) {
+        String normalizedType = (type == null) ? "" : type.trim();
+        return notificationReadRepository.markAllAsRead(partnerId, userId, normalizedType);
+    }
+
+    private NotificationSummary toSummary(Notification n, boolean isRead) {
         return new NotificationSummary(
                 n.getId(), n.getTitle(), n.getMessage(),
                 n.getUrl(), n.getType(),
@@ -89,7 +145,8 @@ public class NotificationServiceImpl implements NotificationService {
                 n.getCourse() != null ? n.getCourse().getTitle() : null,
                 n.getClassId(),
                 n.getClassEntity() != null ? n.getClassEntity().getClassName() : null,
-                n.getCreatedAt());
+                n.getCreatedAt(),
+                isRead);
     }
 
     // ──────────────────── OneSignal Integration ────────────────────

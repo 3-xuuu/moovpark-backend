@@ -94,7 +94,11 @@ public class NotificationController {
             @RequestParam(required = false) String type,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, type));
+        // WHY pass userId xuống service: client mobile + teacher-web cần biết
+        // notification nào "đã đọc" để render UI dot/badge. user có thể null
+        // nếu unauthenticated context — service handle gracefully.
+        Integer userId = user != null ? user.getId() : null;
+        return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, type, userId));
     }
 
     @Operation(summary = "[WEB] Page notifications + search")
@@ -151,6 +155,73 @@ public class NotificationController {
     }
 
     // ══════════════════════════════════════════════════════════════
+    //                   [BOTH] Read state — per-user
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * Số notification chưa đọc của user gọi API (lấy từ JWT). Dùng cho bell
+     * badge ở header.
+     *
+     * <p><b>WHY tách endpoint count thay vì FE đếm từ list:</b> list endpoint
+     * có thể bị cache/pagination; count luôn live. Hơn nữa, FE thường poll
+     * count rất nhanh (vài giây/lần) — count query rẻ hơn fetch toàn bộ list
+     * + map.</p>
+     */
+    @Operation(summary = "[BOTH] Get unread notification count for current user")
+    @GetMapping("/api/notifications/unread-count")
+    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+    public ResponseEntity<UnreadNotificationCount> getUnreadCount(
+            @RequestParam Integer partnerId,
+            @RequestParam(defaultValue = "") String type,
+            @AuthenticationPrincipal User user) {
+        if (user == null) {
+            return ResponseEntity.ok(new UnreadNotificationCount(0));
+        }
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        long count = notificationService.countUnread(rootTenantId, user.getId(), type);
+        return ResponseEntity.ok(new UnreadNotificationCount(count));
+    }
+
+    /**
+     * Đánh dấu 1 notification là đã đọc bởi user hiện tại. Idempotent.
+     *
+     * <p><b>WHY POST (không PATCH):</b> action không nhận body — tạo 1 row mới
+     * trong bảng notification_reads. POST diễn đạt đúng "tạo record". Trả về
+     * 204 No Content vì không có resource representation cần trả.</p>
+     */
+    @Operation(summary = "[BOTH] Mark a single notification as read")
+    @PostMapping("/api/notifications/{id}/read")
+    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+    public ResponseEntity<Void> markRead(
+            @PathVariable("id") Integer notificationId,
+            @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(401).build();
+        notificationService.markAsRead(notificationId, user.getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Đánh dấu tất cả notification trong partner (+ type filter) là đã đọc.
+     * Trả về số row mới insert.
+     *
+     * <p><b>WHY trả về count thay vì 204:</b> FE thường refresh count badge
+     * sau action; biết "có bao nhiêu thay đổi" giúp client quyết định có
+     * cần re-fetch list hay không.</p>
+     */
+    @Operation(summary = "[BOTH] Mark all notifications as read for current user")
+    @PostMapping("/api/notifications/read-all")
+    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+    public ResponseEntity<Map<String, Object>> markAllRead(
+            @RequestParam Integer partnerId,
+            @RequestParam(defaultValue = "") String type,
+            @AuthenticationPrincipal User user) {
+        if (user == null) return ResponseEntity.status(401).build();
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        int updated = notificationService.markAllAsRead(rootTenantId, user.getId(), type);
+        return ResponseEntity.ok(Map.of("updated", updated));
+    }
+
+    // ══════════════════════════════════════════════════════════════
     //                      [APP] Mobile endpoints
     // ══════════════════════════════════════════════════════════════
 
@@ -175,6 +246,7 @@ public class NotificationController {
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, "parent"));
+        Integer userId = user != null ? user.getId() : null;
+        return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, "parent", userId));
     }
 }

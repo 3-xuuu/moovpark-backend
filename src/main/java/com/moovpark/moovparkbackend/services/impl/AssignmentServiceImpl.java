@@ -103,7 +103,14 @@ public class AssignmentServiceImpl implements AssignmentService {
     }
 
     private AssignmentSummary toAssignmentSummary(Assignment a) {
-        int subCount = submissionRepository.findByAssignmentId(a.getId()).size();
+        // WHY load list rồi count(filter) thay vì 2 query riêng:
+        // findByAssignmentId đã trả về toàn bộ submissions cho assignment này;
+        // tính cả subCount và lateCount trên cùng collection => 0 query thêm
+        // so với version cũ chỉ count tổng. Nếu chuyển sang COUNT() native thì
+        // cần 2 query (tổng + late) — đắt hơn cho assignment có 0–30 submissions.
+        var submissions = submissionRepository.findByAssignmentId(a.getId());
+        int subCount = submissions.size();
+        int lateCount = (int) submissions.stream().filter(AssignmentSubmission::isLate).count();
         ClassSchedule cs = a.getClassSchedule();
         String className = cs != null && cs.getClassEntity() != null
                 ? cs.getClassEntity().getClassName() : null;
@@ -127,7 +134,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                 a.getTeacher() != null ? a.getTeacher().getFullName() : null,
                 className,
                 a.getAssignedAt(), a.getDueAt(),
-                subCount, totalStudents, deriveAssignmentStatus(a),
+                subCount, lateCount, totalStudents, deriveAssignmentStatus(a),
                 attachments, a.getCreatedAt()
         );
     }

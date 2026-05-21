@@ -41,6 +41,17 @@ public class AssignmentResponses {
             LocalDateTime assignedAt,
             LocalDateTime dueAt,
             int submissionCount,
+            /**
+             * Số submission có {@code is_late = true} của assignment.
+             *
+             * <p><b>WHY persist + return:</b> KPI "Late assignments" trên màn
+             * class-detail cần aggregate theo buổi (classSchedule). Nếu derive
+             * read-time bằng JOIN dueAt vs submittedAt sẽ tốn JOIN cho mọi
+             * assignment trong list. Field {@code is_late} đã persist tại lúc
+             * submit ({@link com.moovpark.moovparkbackend.services.impl.AssignmentServiceImpl#submitAssignment}),
+             * nên chỉ cần count thẳng từ rows đã load.</p>
+             */
+            int lateSubmissionCount,
             int totalStudents,
             String status,
             List<AssignmentAttachmentInfo> attachments,
