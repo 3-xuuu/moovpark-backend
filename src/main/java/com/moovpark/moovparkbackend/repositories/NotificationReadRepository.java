@@ -32,10 +32,11 @@ public interface NotificationReadRepository
     /**
      * Đếm số notification CHƯA ĐỌC của user trong 1 partner + type filter.
      *
-     * <p><b>WHY LEFT JOIN + nr.userId IS NULL:</b> đây là pattern anti-join
-     * tiêu chuẩn — lấy notification mà KHÔNG có record read tương ứng cho
-     * userId này. Nhanh hơn NOT EXISTS subquery trên PostgreSQL khi có
-     * composite PK + index user_id.</p>
+     * <p><b>WHY NOT EXISTS subquery (KHÔNG dùng LEFT JOIN ... ON):</b> JPQL
+     * non-association LEFT JOIN (JPA 2.1+) đôi khi bị Hibernate translate ra
+     * SQL không như kỳ vọng — đặc biệt khi combine với COUNT (duplicates do
+     * Cartesian). NOT EXISTS rõ ràng + tối ưu tốt trên PostgreSQL (semi-join,
+     * dừng ngay khi tìm thấy 1 row matching) → kết quả nhất quán.</p>
      *
      * <p><b>WHY filter type optional (empty string = no filter):</b> caller
      * truyền "" khi muốn count all, "teacher" / "parent" khi narrow. Tránh
@@ -43,11 +44,12 @@ public interface NotificationReadRepository
      */
     @Query("""
             SELECT COUNT(n) FROM Notification n
-            LEFT JOIN NotificationRead nr
-                   ON nr.notificationId = n.id AND nr.userId = :userId
             WHERE n.partnerId = :partnerId
               AND (:type = '' OR n.type = :type)
-              AND nr.userId IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM NotificationRead nr
+                  WHERE nr.notificationId = n.id AND nr.userId = :userId
+              )
             """)
     long countUnread(@Param("partnerId") Integer partnerId,
                      @Param("userId") Integer userId,
