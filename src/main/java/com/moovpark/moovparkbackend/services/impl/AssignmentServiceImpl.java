@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import com.moovpark.moovparkbackend.repositories.AssignmentRepository;
 import com.moovpark.moovparkbackend.repositories.AssignmentSubmissionRepository;
 import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.AssignmentService;
 import com.moovpark.moovparkbackend.services.FileService;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ public class AssignmentServiceImpl implements AssignmentService {
     private final AssignmentRepository assignmentRepository;
     private final AssignmentSubmissionRepository submissionRepository;
     private final AttachmentRepository attachmentRepository;
+    private final StudentClassRepository studentClassRepository;
     private final FileService fileService;
     private final ObjectMapper objectMapper;
 
@@ -106,6 +108,14 @@ public class AssignmentServiceImpl implements AssignmentService {
         String className = cs != null && cs.getClassEntity() != null
                 ? cs.getClassEntity().getClassName() : null;
 
+        // WHY count theo classId của ClassSchedule (KHÔNG theo classScheduleId):
+        // students enroll vào CLASS (1 cấp trên schedule). 1 class có nhiều
+        // schedule sessions, tất cả schedule đó đều chia sẻ cùng roster.
+        int totalStudents = 0;
+        if (cs != null && cs.getClassEntity() != null) {
+            totalStudents = studentClassRepository.countActiveByClassId(cs.getClassEntity().getId());
+        }
+
         List<AssignmentAttachmentInfo> attachments = attachmentRepository
                 .findByAttachableTypeAndAttachableId(AttachableType.ASSIGNMENT, a.getId()).stream()
                 .map(this::toAssignmentAttachmentInfo)
@@ -116,8 +126,30 @@ public class AssignmentServiceImpl implements AssignmentService {
                 a.getClassScheduleId(), a.getTeacherId(),
                 a.getTeacher() != null ? a.getTeacher().getFullName() : null,
                 className,
-                a.getAssignedAt(), a.getDueAt(), subCount, attachments, a.getCreatedAt()
+                a.getAssignedAt(), a.getDueAt(),
+                subCount, totalStudents, deriveAssignmentStatus(a),
+                attachments, a.getCreatedAt()
         );
+    }
+
+    /**
+     * Derive trạng thái assignment từ {@code assignedAt} + {@code dueAt}.
+     *
+     * <p><b>Rules:</b>
+     * <ul>
+     *   <li>{@code assignedAt > now}  → {@code draft} (scheduled, chưa public).</li>
+     *   <li>{@code dueAt != null && dueAt < now} → {@code done} (đã hết hạn).</li>
+     *   <li>else → {@code active}.</li>
+     * </ul>
+     *
+     * <p><b>WHY chuỗi viết thường:</b> match FE TypeScript union
+     * {@code 'active' | 'done' | 'draft'} — tránh client phải normalize case.</p>
+     */
+    private static String deriveAssignmentStatus(Assignment a) {
+        LocalDateTime now = LocalDateTime.now();
+        if (a.getAssignedAt() != null && a.getAssignedAt().isAfter(now)) return "draft";
+        if (a.getDueAt() != null && a.getDueAt().isBefore(now)) return "done";
+        return "active";
     }
 
     private SubmissionSummary toSubmissionSummary(AssignmentSubmission s) {
@@ -126,13 +158,22 @@ public class AssignmentServiceImpl implements AssignmentService {
                 .map(this::toSubmissionAttachmentInfo)
                 .toList();
 
+        // Status derived tu grade: persist chi grade + isLate, status chi la view.
+        String status = s.getGrade() != null && !s.getGrade().isBlank() ? "graded" : "pending";
+
         return new SubmissionSummary(
                 s.getId(),
                 s.getAssignmentId(),
                 s.getStudentId(),
                 s.getStudent() != null ? s.getStudent().getFullName() : null,
                 s.getParent() != null ? s.getParent().getFullName() : null,
-                s.getTextAnswer(), s.getSubmittedAt(), subAttachments
+                s.getTextAnswer(),
+                s.getSubmittedAt(),
+                s.getGrade(),
+                s.isLate(),
+                s.getGradedAt(),
+                status,
+                subAttachments
         );
     }
 
@@ -159,16 +200,21 @@ public class AssignmentServiceImpl implements AssignmentService {
                                     String textAnswer, List<MultipartFile> files) {
         // WHY validate assignment exists: tránh tạo submission mồ côi (dangling FK
         //      integrity thường được DB enforce nhưng message sẽ khó hiểu cho FE).
-        if (!assignmentRepository.existsById(assignmentId)) {
-            throw new ResourceNotFoundException("Assignment not found: " + assignmentId);
-        }
+        Assignment assignment = assignmentRepository.findById(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));
+
+        LocalDateTime now = LocalDateTime.now();
+        // Persist late flag tai luc submit — so sanh voi assignment.dueAt.
+        // Read-time derive can JOIN moi tinh duoc -> N+1 voi list submissions.
+        boolean isLate = assignment.getDueAt() != null && now.isAfter(assignment.getDueAt());
 
         AssignmentSubmission submission = AssignmentSubmission.builder()
                 .assignmentId(assignmentId)
                 .studentId(studentId)
                 .parentId(parentId)
                 .textAnswer(textAnswer)
-                .submittedAt(LocalDateTime.now())
+                .submittedAt(now)
+                .isLate(isLate)
                 .build();
 
         AssignmentSubmission saved = submissionRepository.save(submission);

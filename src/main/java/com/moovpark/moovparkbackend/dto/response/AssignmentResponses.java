@@ -8,6 +8,22 @@ import java.util.List;
  */
 public class AssignmentResponses {
 
+    /**
+     * <b>Derived status</b> (computed in service, not persisted):
+     * <ul>
+     *   <li>{@code draft}  — {@code assignedAt} is in the future (chưa publish).</li>
+     *   <li>{@code done}   — {@code dueAt != null && dueAt < now} (đã hết hạn).</li>
+     *   <li>{@code active} — đang nhận submission.</li>
+     * </ul>
+     *
+     * <p><b>WHY derive thay vì thêm column:</b> 100% có thể tính từ
+     * {@code assignedAt} + {@code dueAt} — thêm column sẽ thừa và buộc migration.
+     * Nếu sau này có state khác (eg. "archived" do teacher chủ động đóng),
+     * mới cần persist.</p>
+     *
+     * <p><b>{@code totalStudents}:</b> số học viên trong lớp (đếm
+     * student_classes theo class của classSchedule). Dùng cho UI "X/Y đã nộp".</p>
+     */
     public record AssignmentSummary(
             Integer id,
             String title,
@@ -18,6 +34,8 @@ public class AssignmentResponses {
             LocalDateTime assignedAt,
             LocalDateTime dueAt,
             int submissionCount,
+            int totalStudents,
+            String status,
             List<AssignmentAttachmentInfo> attachments,
             LocalDateTime createdAt
     ) {}
@@ -46,6 +64,19 @@ public class AssignmentResponses {
             String parentName,
             String textAnswer,
             LocalDateTime submittedAt,
+            /**
+             * Grade chuoi tu do (vd "A", "A-", "85"). Null = chua cham.
+             * <p><b>WHY String chu khong phai Double:</b> truong hoc Singapore
+             * dung letter grade ("A+", "B-"); truong VN dung diem so. Schema
+             * thong nhat la chuoi tu do, FE/admin renders theo locale.</p>
+             */
+            String grade,
+            /** True khi {@code submittedAt > assignment.dueAt}. Persisted, see migration. */
+            boolean late,
+            /** Khi nao bai duoc cham; null neu chua cham. */
+            LocalDateTime gradedAt,
+            /** Status derived tu (grade IS NULL): "pending" | "graded". */
+            String status,
             List<SubmissionAttachmentInfo> attachments
     ) {}
 

@@ -30,6 +30,25 @@ public class AssignmentSubmission extends BaseEntity {
     @Column(name = "text_answer", columnDefinition = "TEXT")
     private String textAnswer;
 
+    /** Grade chuoi cho mem (vd "A", "A-", "85") — nullable cho submission chua cham. */
+    @Column(name = "grade", length = 8)
+    private String grade;
+
+    /**
+     * Flag tre. Set khi insert/update submission boi service (so sanh
+     * {@code submittedAt} vs {@code assignment.dueAt}). KHONG derive luc read
+     * de tranh JOIN N+1.
+     */
+    @Column(name = "is_late", nullable = false)
+    private boolean isLate;
+
+    @Column(name = "graded_at")
+    private LocalDateTime gradedAt;
+
+    /** User id cua nguoi cham (teacher); FK SET NULL khi user bi xoa. */
+    @Column(name = "graded_by")
+    private Integer gradedBy;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
