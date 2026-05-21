@@ -260,6 +260,36 @@ public class AssignmentServiceImpl implements AssignmentService {
     }
 
     @Override
+    @Transactional
+    public SubmissionSummary gradeSubmission(Integer submissionId, String grade, Integer teacherUserId) {
+        AssignmentSubmission s = submissionRepository.findById(submissionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Submission not found: " + submissionId));
+
+        // Normalise: empty/whitespace grade -> null (un-grade flow).
+        // WHY: FE gui "" khi clear, BE persist null cho phep status derive
+        // chinh xac (grade IS NULL -> "pending").
+        String normalized = (grade == null || grade.isBlank()) ? null : grade.trim();
+        s.setGrade(normalized);
+
+        if (normalized != null) {
+            // Cham moi/cham lai: stamp time + actor.
+            s.setGradedAt(LocalDateTime.now());
+            s.setGradedBy(teacherUserId);
+        } else {
+            // Un-grade: clear audit fields de status derive ve "pending" sach.
+            s.setGradedAt(null);
+            s.setGradedBy(null);
+        }
+
+        submissionRepository.save(s);
+        // Re-fetch with relationships hydrated (student, parent, attachments)
+        // so the returned DTO matches list-endpoint shape.
+        AssignmentSubmission fresh = submissionRepository.findWithDetailsByIdIn(List.of(submissionId))
+                .stream().findFirst().orElse(s);
+        return toSubmissionSummary(fresh);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<SubmissionSummary> getSubmissionsByIds(List<Integer> submissionIds) {
         if (submissionIds == null || submissionIds.isEmpty()) {

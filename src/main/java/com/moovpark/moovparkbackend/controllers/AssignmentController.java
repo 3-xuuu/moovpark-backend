@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.*;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.AssignmentService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -209,9 +211,48 @@ public class AssignmentController {
     }
 
     /**
+     * [APP - Teacher] Grade a submission.
+     *
+     * <p><b>WHY PATCH</b> (chứ không phải PUT): chỉ update 1 sub-resource
+     * (grade + audit fields), không thay thế toàn bộ submission record.
+     * RFC 5789 — partial update.</p>
+     *
+     * <p><b>WHY pass grade qua body, không query-string:</b> grade có thể chứa
+     * ký tự đặc biệt (vd. "A+", "B-"); body JSON tránh phải URL-encode + log
+     * grade trong access log của reverse proxy.</p>
+     *
+     * <p><b>WHY {@code @AuthenticationPrincipal} cho gradedBy:</b> server-side
+     * audit là source of truth — không tin client gửi userId của chính nó
+     * (anti-spoofing). JWT đã verify identity ở filter chain.</p>
+     */
+    @Operation(summary = "[APP] Teacher grades a single submission")
+    @PatchMapping("/api/app/assignments/submissions/{id}/grade")
+    public ResponseEntity<?> gradeSubmission(
+            @PathVariable Integer id,
+            @RequestBody GradeSubmissionRequest request,
+            @AuthenticationPrincipal User authUser) {
+        try {
+            SubmissionSummary updated = assignmentService.gradeSubmission(
+                    id, request.grade(), authUser != null ? authUser.getId() : null);
+            return ResponseEntity.ok(Map.of("success", true, "submission", updated));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
+        } catch (Exception ex) {
+            log.error("gradeSubmission error: {}", ex.getMessage(), ex);
+            return ResponseEntity.status(500).body(Map.of("success", false, "message", "Failed to grade"));
+        }
+    }
+
+    /**
      * Inline DTO — keep co-located với endpoint vì request đơn giản, không reuse.
      */
     public record SubmissionsByAssignmentsRequest(List<Integer> assignmentIds) {}
 
     public record SubmissionsByIdsRequest(List<Integer> submissionIds) {}
+
+    /**
+     * Body cho PATCH /grade. {@code grade} bắt buộc; null/blank = un-grade
+     * (clear grade + gradedAt/gradedBy) — hỗ trợ undo từ UI.
+     */
+    public record GradeSubmissionRequest(String grade) {}
 }

@@ -68,4 +68,20 @@ public interface AssignmentService {
      * @param files          file attachments mới (optional)
      */
     void updateAssignment(Integer id, String assignmentJson, List<MultipartFile> files);
+
+    /**
+     * [APP - Teacher] Cham bai 1 submission.
+     *
+     * <p>Set {@code grade} (null/blank = clear/un-grade), {@code gradedAt = now},
+     * {@code gradedBy = teacherUserId}. Return refreshed {@link SubmissionSummary}.</p>
+     *
+     * <p><b>WHY tra ve full DTO chu khong phai void:</b> FE optimistic update
+     * can dong bo gradedAt/status sau khi cham. Tra DTO giup FE merge thang vao
+     * cache khong can re-fetch list.</p>
+     *
+     * @param submissionId id bai nop can cham
+     * @param grade chuoi grade ("A", "A-", "85"); null/blank = un-grade
+     * @param teacherUserId user id cua teacher dang cham (audit; FK users.id)
+     */
+    SubmissionSummary gradeSubmission(Integer submissionId, String grade, Integer teacherUserId);
 }
