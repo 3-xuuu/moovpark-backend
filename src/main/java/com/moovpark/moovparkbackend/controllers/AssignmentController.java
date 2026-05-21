@@ -110,12 +110,15 @@ public class AssignmentController {
             @RequestParam(required = false) String textAnswer,
             @RequestParam(value = "files", required = false) List<MultipartFile> files) {
         try {
-            Integer submissionId = assignmentService.submitAssignment(
+            SubmissionSummary submission = assignmentService.submitAssignment(
                     assignmentId, studentId, parentId, textAnswer, files);
+            // WHY trả full DTO trong "submission": FE hiển thị "đã nộp" ngay
+            // (textAnswer, submittedAt, attachments) không cần GET lại.
+            // Pattern khớp với /grade endpoint phía dưới.
             return ResponseEntity.ok(Map.of(
                     "success", true,
                     "message", "Submission created successfully",
-                    "submissionId", submissionId
+                    "submission", submission
             ));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));

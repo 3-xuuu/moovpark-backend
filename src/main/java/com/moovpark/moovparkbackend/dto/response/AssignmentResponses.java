@@ -24,9 +24,16 @@ public class AssignmentResponses {
      * <p><b>{@code totalStudents}:</b> số học viên trong lớp (đếm
      * student_classes theo class của classSchedule). Dùng cho UI "X/Y đã nộp".</p>
      */
+    /**
+     * <b>WHY include {@code description} in Summary:</b> mobile parent app opens
+     * detail screen directly from the list (no extra GET-by-id round-trip).
+     * The TEXT column is small per row and the list endpoints are scoped (by
+     * partner / by classScheduleIds / by teacher) — payload stays bounded.
+     */
     public record AssignmentSummary(
             Integer id,
             String title,
+            String description,
             Integer classScheduleId,
             Integer teacherId,
             String teacherName,

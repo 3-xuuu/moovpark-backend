@@ -122,7 +122,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                 .toList();
 
         return new AssignmentSummary(
-                a.getId(), a.getTitle(),
+                a.getId(), a.getTitle(), a.getDescription(),
                 a.getClassScheduleId(), a.getTeacherId(),
                 a.getTeacher() != null ? a.getTeacher().getFullName() : null,
                 className,
@@ -196,8 +196,8 @@ public class AssignmentServiceImpl implements AssignmentService {
 
     @Override
     @Transactional
-    public Integer submitAssignment(Integer assignmentId, Integer studentId, Integer parentId,
-                                    String textAnswer, List<MultipartFile> files) {
+    public SubmissionSummary submitAssignment(Integer assignmentId, Integer studentId, Integer parentId,
+                                              String textAnswer, List<MultipartFile> files) {
         // WHY validate assignment exists: tránh tạo submission mồ côi (dangling FK
         //      integrity thường được DB enforce nhưng message sẽ khó hiểu cho FE).
         Assignment assignment = assignmentRepository.findById(assignmentId)
@@ -238,7 +238,14 @@ public class AssignmentServiceImpl implements AssignmentService {
             }
         }
 
-        return saved.getId();
+        // Re-hydrate quan hệ (student/parent) để DTO shape khớp với list endpoint.
+        // WHY KHÔNG dùng `saved` trực tiếp: builder không nạp Student/Parent
+        // associations, mapper sẽ thấy null. Query lại với fetch-join là cách
+        // an toàn nhất, vẫn 1 round-trip duy nhất (đã có sẵn finder).
+        AssignmentSubmission fresh = submissionRepository
+                .findWithDetailsByIdIn(List.of(saved.getId()))
+                .stream().findFirst().orElse(saved);
+        return toSubmissionSummary(fresh);
     }
 
     @Override

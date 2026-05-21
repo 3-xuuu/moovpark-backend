@@ -28,10 +28,15 @@ public interface AssignmentService {
      * trước, rồi tạo polymorphic Attachment cho từng file với
      * {@code attachableType = SUBMISSION}.</p>
      *
-     * @return id của submission vừa tạo.
+     * <p><b>WHY return {@link SubmissionSummary} thay vì id:</b> RESTful POST-create
+     * chuẩn là trả entity vừa tạo. FE cần submittedAt + attachments để render
+     * ngay UI "đã nộp" — nếu chỉ trả id thì client phải GET lại (1 round-trip thừa
+     * và race condition với listing cache).</p>
+     *
+     * @return {@link SubmissionSummary} của bản ghi vừa được persist.
      */
-    Integer submitAssignment(Integer assignmentId, Integer studentId, Integer parentId,
-                             String textAnswer, List<MultipartFile> files);
+    SubmissionSummary submitAssignment(Integer assignmentId, Integer studentId, Integer parentId,
+                                       String textAnswer, List<MultipartFile> files);
 
     /**
      * [APP] Lấy submissions theo list assignmentIds.
