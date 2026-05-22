@@ -174,7 +174,21 @@ public class AuthController {
             authService.changePassword(request.username(), request.currentPassword(), request.newPassword());
             return ResponseEntity.ok(Map.of("success", true, "message", "Password changed successfully."));
         } catch (IllegalArgumentException ex) {
-            return ResponseEntity.ok(Map.of("success", false, "message", ex.getMessage()));
+            // User not found — input ref tới resource không tồn tại. RFC 7807: 404.
+            return ResponseEntity.status(404).body(Map.of(
+                    "success", false,
+                    "message", ex.getMessage(),
+                    "errorCode", "USER_NOT_FOUND"
+            ));
+        } catch (IllegalStateException ex) {
+            // Current password mismatch — credential không đúng. Semantic 401.
+            // Why không phải 403: 403 = "biết bạn là ai nhưng cấm"; 401 = "credential
+            // bạn vừa cung cấp sai" — đúng với "old password sai".
+            return ResponseEntity.status(401).body(Map.of(
+                    "success", false,
+                    "message", "Current password is incorrect.",
+                    "errorCode", "INVALID_CURRENT_PASSWORD"
+            ));
         }
     }
 
