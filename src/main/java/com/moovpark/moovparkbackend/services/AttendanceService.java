@@ -2,7 +2,7 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.CheckIn;
-import com.moovpark.moovparkbackend.models.LeaveRequest;
+import com.moovpark.moovparkbackend.dto.response.LeaveRequestResponse;
 import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -31,9 +31,9 @@ public interface AttendanceService {
      */
     List<CheckIn> getCheckInsByTeacher(Integer teacherId);
 
-    LeaveRequest approveLeaveRequest(Integer leaveRequestId, Integer teacherId);
+    LeaveRequestResponse.LeaveRequestDto approveLeaveRequest(Integer leaveRequestId, Integer teacherId);
 
-    LeaveRequest rejectLeaveRequest(Integer leaveRequestId, Integer teacherId);
+    LeaveRequestResponse.LeaveRequestDto rejectLeaveRequest(Integer leaveRequestId, Integer teacherId);
 
     List<Attendance> getBySchedule(Integer scheduleId);
 
@@ -46,14 +46,14 @@ public interface AttendanceService {
      * phải tự save file rồi truyền URL — sẽ rò rỉ concern storage ra layer trên.
      * Service gọi {@link FileService} nội bộ để upload.</p>
      */
-    LeaveRequest submitLeaveRequest(Integer classScheduleId, Integer studentId, Integer parentId,
+    LeaveRequestResponse.LeaveRequestDto submitLeaveRequest(Integer classScheduleId, Integer studentId, Integer parentId,
                                     LeaveReasonType reasonType, String customReason,
                                     MultipartFile imageFile);
 
     /**
      * [APP] Lấy tất cả đơn nghỉ của 1 parent (màn hình "đơn của tôi").
      */
-    List<LeaveRequest> getLeaveRequestsByParent(Integer parentId);
+    List<LeaveRequestResponse.LeaveRequestDto> getLeaveRequestsByParent(Integer parentId);
 
     /**
      * [APP - Teacher] Lấy attendance của nhiều buổi học cùng lúc.
@@ -63,5 +63,5 @@ public interface AttendanceService {
     /**
      * [APP - Teacher] Lấy leave request của nhiều buổi học cùng lúc.
      */
-    List<LeaveRequest> getLeaveRequestsByScheduleIds(List<Integer> classScheduleIds);
+    List<LeaveRequestResponse.LeaveRequestDto> getLeaveRequestsByScheduleIds(List<Integer> classScheduleIds);
 }

@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.CheckIn;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.LeaveRequest;
+import com.moovpark.moovparkbackend.dto.response.LeaveRequestResponse;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
@@ -141,7 +142,7 @@ public class AttendanceServiceImpl implements AttendanceService {
      */
     @Override
     @Transactional
-    public LeaveRequest submitLeaveRequest(Integer classScheduleId, Integer studentId,
+    public LeaveRequestResponse.LeaveRequestDto submitLeaveRequest(Integer classScheduleId, Integer studentId,
                                            Integer parentId, LeaveReasonType reasonType,
                                            String customReason, MultipartFile imageFile) {
 
@@ -167,21 +168,27 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .status(LeaveRequestStatus.PENDING)
                 .build();
 
-        return leaveRequestRepository.save(request);
+        LeaveRequest saved = leaveRequestRepository.save(request);
+        return leaveRequestRepository.findWithDetailsById(saved.getId())
+                .map(LeaveRequestResponse::fromEntity)
+                .orElseThrow(() -> new ResourceNotFoundException("Leave request not found after saving."));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<LeaveRequest> getLeaveRequestsByParent(Integer parentId) {
-        return leaveRequestRepository.findByParentIdOrderByIdDesc(parentId);
+    public List<LeaveRequestResponse.LeaveRequestDto> getLeaveRequestsByParent(Integer parentId) {
+        return leaveRequestRepository.findByParentIdOrderByIdDesc(parentId)
+                .stream()
+                .map(LeaveRequestResponse::fromEntity)
+                .toList();
     }
 
     /**
      * Teacher duyệt đơn nghỉ — KidsmoovController.ApproveLeaveRequest().
      */
     @Transactional
-    public LeaveRequest approveLeaveRequest(Integer leaveRequestId, Integer teacherId) {
-        LeaveRequest request = leaveRequestRepository.findById(leaveRequestId)
+    public LeaveRequestResponse.LeaveRequestDto approveLeaveRequest(Integer leaveRequestId, Integer teacherId) {
+        LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
 
         if (request.getStatus() != LeaveRequestStatus.PENDING) {
@@ -192,15 +199,16 @@ public class AttendanceServiceImpl implements AttendanceService {
         request.setApprovedByTeacherId(teacherId);
         request.setRespondedAt(LocalDateTime.now());
 
-        return leaveRequestRepository.save(request);
+        LeaveRequest saved = leaveRequestRepository.save(request);
+        return LeaveRequestResponse.fromEntity(saved);
     }
 
     /**
      * Teacher từ chối đơn nghỉ.
      */
     @Transactional
-    public LeaveRequest rejectLeaveRequest(Integer leaveRequestId, Integer teacherId) {
-        LeaveRequest request = leaveRequestRepository.findById(leaveRequestId)
+    public LeaveRequestResponse.LeaveRequestDto rejectLeaveRequest(Integer leaveRequestId, Integer teacherId) {
+        LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
 
         if (request.getStatus() != com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.PENDING) {
@@ -211,7 +219,8 @@ public class AttendanceServiceImpl implements AttendanceService {
         request.setApprovedByTeacherId(teacherId);
         request.setRespondedAt(LocalDateTime.now());
 
-        return leaveRequestRepository.save(request);
+        LeaveRequest saved = leaveRequestRepository.save(request);
+        return LeaveRequestResponse.fromEntity(saved);
     }
 
     /**
@@ -231,9 +240,12 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<LeaveRequest> getLeaveRequestsByScheduleIds(List<Integer> classScheduleIds) {
+    public List<LeaveRequestResponse.LeaveRequestDto> getLeaveRequestsByScheduleIds(List<Integer> classScheduleIds) {
         if (classScheduleIds == null || classScheduleIds.isEmpty()) return List.of();
-        return leaveRequestRepository.findWithDetailsByClassScheduleIdIn(classScheduleIds);
+        return leaveRequestRepository.findWithDetailsByClassScheduleIdIn(classScheduleIds)
+                .stream()
+                .map(LeaveRequestResponse::fromEntity)
+                .toList();
     }
 
     @Override
