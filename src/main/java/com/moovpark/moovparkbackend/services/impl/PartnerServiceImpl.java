@@ -191,6 +191,8 @@ public class PartnerServiceImpl implements PartnerService {
                 .type(PartnerType.PARTNER)
                 .status(PartnerStatus.ACTIVATE)
                 .planName(parent.getPlanName() != null ? parent.getPlanName() : "Trial")
+                .sourceLang(parent.getSourceLang())
+                .country(parent.getCountry())
                 .build();
         partnerRepository.save(partner);
 
