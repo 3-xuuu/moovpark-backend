@@ -70,8 +70,37 @@ public class AssignmentResponses {
             LocalDateTime dueAt,
             List<AssignmentAttachmentInfo> attachments,
             List<SubmissionSummary> submissions,
+            /**
+             * Học viên trong lớp nhưng CHƯA nộp bài (active roster trừ đi
+             * những HS đã có submission row).
+             *
+             * <p><b>WHY trả về tu BE chu khong derive o FE:</b> FE detail
+             * endpoint hien tai chi co {@code submissions} (HS da nop). Roster
+             * day du nam o {@code student_classes} — neu derive o FE phai mo
+             * them 1 API call get roster, cong 1 vong round-trip. BE co san ca
+             * 2 nguon trong cung transaction → tinh 1 lan, tra ket qua dung.</p>
+             *
+             * <p><b>WHY chi tra id + name:</b> day la "non-submitter info" cho
+             * teacher xem ai chua nop — khong can grade/attachment fields nhu
+             * SubmissionSummary. Type rieng (MissingStudentInfo) tranh nhin
+             * roi "nua submission nua khong".</p>
+             */
+            List<MissingStudentInfo> missingStudents,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
+    ) {}
+
+    /**
+     * Học viên chưa nộp bài — minimal info cho teacher follow-up.
+     *
+     * <p>Khong ke thua SubmissionSummary vi:
+     *   - Khong co submissionId (chua co row);
+     *   - Khong co grade/attachment/late;
+     *   - Type rieng giup FE biet chac "khong the cham" (khong show nut Grade).</p>
+     */
+    public record MissingStudentInfo(
+            Integer studentId,
+            String studentName
     ) {}
 
     public record SubmissionSummary(

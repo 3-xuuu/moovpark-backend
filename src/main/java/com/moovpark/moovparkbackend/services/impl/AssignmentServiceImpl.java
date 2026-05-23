@@ -23,6 +23,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -63,6 +65,12 @@ public class AssignmentServiceImpl implements AssignmentService {
         String className = cs != null && cs.getClassEntity() != null
                 ? cs.getClassEntity().getClassName() : null;
 
+        // WHY tinh missingStudents o day, khong derive sau:
+        //   Roster va submissions song chung 1 transaction read-only → snapshot
+        //   nhat quan (khong race voi 1 submission insert giua 2 query).
+        //   Day cung la cho duy nhat co full ClassEntity reference.
+        List<MissingStudentInfo> missingStudents = computeMissingStudents(cs, submissions);
+
         return new AssignmentDetail(
                 assignment.getId(), assignment.getTitle(), assignment.getDescription(),
                 assignment.getClassScheduleId(), assignment.getTeacherId(),
@@ -70,8 +78,39 @@ public class AssignmentServiceImpl implements AssignmentService {
                 className,
                 assignment.getAssignedAt(), assignment.getDueAt(),
                 assignmentAttachments, submissions,
+                missingStudents,
                 assignment.getCreatedAt(), assignment.getUpdatedAt()
         );
+    }
+
+    /**
+     * Tinh roster - submissions = HS chua nop.
+     *
+     * <p><b>WHY filter isWithdrawn = false:</b> HS da nghi lop khong nen xuat
+     * hien trong "chua nop" — neu de teacher chase, gay confusion. Khop voi
+     * logic {@code countActiveByClassId} dung cho totalStudents.</p>
+     *
+     * <p><b>WHY dung Set&lt;Integer&gt; cho submittedIds:</b> contains() O(1)
+     * thay vi O(n) khi loop roster. Voi lop 30 HS thi khac biet nho, nhung
+     * pattern dung Set la chuan cho "subtract by membership".</p>
+     */
+    private List<MissingStudentInfo> computeMissingStudents(
+            ClassSchedule cs, List<SubmissionSummary> submissions) {
+        if (cs == null || cs.getClassEntity() == null) {
+            return Collections.emptyList();
+        }
+        Integer classId = cs.getClassEntity().getId();
+        Set<Integer> submittedIds = submissions.stream()
+                .map(SubmissionSummary::studentId)
+                .collect(Collectors.toSet());
+        return studentClassRepository.findByClassIdWithStudent(classId).stream()
+                .filter(sc -> !sc.isWithdrawn())
+                .filter(sc -> sc.getStudent() != null)
+                .filter(sc -> !submittedIds.contains(sc.getStudent().getId()))
+                .map(sc -> new MissingStudentInfo(
+                        sc.getStudent().getId(),
+                        sc.getStudent().getFullName()))
+                .toList();
     }
 
     @Override
