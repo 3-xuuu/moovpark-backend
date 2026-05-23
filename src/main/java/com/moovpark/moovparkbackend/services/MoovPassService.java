@@ -30,6 +30,19 @@ public interface MoovPassService {
     MoovPassResponses.TodayHistoryResponse getTodayCheckInHistory(Integer staffId);
 
     /**
+     * Lịch sử scan của staff trong N ngày gần nhất (bao gồm hôm nay).
+     *
+     * Why tái dùng `TodayHistoryResponse` shape (không tạo DTO mới):
+     *   FE chỉ cần list logs + 2 count (today + total). `todayCount` giữ ý
+     *   nghĩa "scan trong hôm nay" để badge dashboard tính không phải đếm lại
+     *   ở client. `totalCount` vẫn là tổng lifetime của staff.
+     *
+     * @param staffId nhân viên cần lấy history
+     * @param days    số ngày ngược về quá khứ (bao gồm hôm nay), caller đã clamp
+     */
+    MoovPassResponses.TodayHistoryResponse getRecentCheckInHistory(Integer staffId, int days);
+
+    /**
      * [APP] Dashboard cho mobile MoovPass app (Staff/Gate Scanner).
      *
      * @param partnerId partner thực hiện check-in (bắt buộc)

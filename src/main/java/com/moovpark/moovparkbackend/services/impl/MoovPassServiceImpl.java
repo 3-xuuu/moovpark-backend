@@ -230,6 +230,49 @@ public class MoovPassServiceImpl implements MoovPassService {
         return new MoovPassResponses.TodayHistoryResponse(todayCount, totalCount, logDtos);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public MoovPassResponses.TodayHistoryResponse getRecentCheckInHistory(Integer staffId, int days) {
+        // Auth check tái dùng pattern từ getTodayCheckInHistory — staff phải active.
+        Staff staff = staffRepository.findById(staffId)
+                .filter(Staff::isActive)
+                .orElseThrow(() -> new IllegalArgumentException("UNAUTHORIZED"));
+
+        // Why +7 (giờ Việt Nam) thay vì dùng ZoneId.systemDefault():
+        //   Đồng nhất với cách tính trong getTodayCheckInHistory → "hôm nay" theo
+        //   timezone VN dù server chạy UTC. Tránh lệch ngày khi staff ở VN scan
+        //   lúc 23:30 — query với server UTC sẽ rơi vào ngày khác.
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
+        LocalDateTime endOfToday = now.truncatedTo(ChronoUnit.DAYS).plusDays(1);
+        // Bao gồm `days` ngày — ví dụ days=7 lấy hôm nay + 6 ngày trước.
+        LocalDateTime windowStart = endOfToday.minusDays(days);
+        LocalDateTime startOfToday = endOfToday.minusDays(1);
+
+        // Repo method tên `findTodayLogsByStaffId` thực chất là date-range query
+        // generic (xem MoovPassScanLogRepository.java:73-82) — chỉ cần truyền
+        // 2 mốc khác nhau là dùng được cho range bất kỳ. Đổi tên là việc khác.
+        List<MoovPassScanLog> logs = scanLogRepository.findTodayLogsByStaffId(staffId, windowStart, endOfToday);
+
+        // `todayCount` vẫn đếm riêng cho hôm nay để FE badge dashboard chính xác.
+        long todayCount = scanLogRepository.countByStaffIdAndCreatedAtBetween(
+                staffId, startOfToday, endOfToday.minusNanos(1));
+        long totalCount = scanLogRepository.countByStaffId(staffId);
+
+        List<MoovPassResponses.ScanLogDetailDto> logDtos = logs.stream().map(log ->
+                new MoovPassResponses.ScanLogDetailDto(
+                        log.getMoovPassKeyId(),
+                        log.getCreatedAt(),
+                        log.getPartnerId(),
+                        log.getStaffId(),
+                        log.getPartner() != null ? log.getPartner().getName() : "Unknown Partner",
+                        log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : null,
+                        log.getMoovPassKey() != null ? log.getMoovPassKey().getPassType() : null
+                )
+        ).collect(Collectors.toList());
+
+        return new MoovPassResponses.TodayHistoryResponse(todayCount, totalCount, logDtos);
+    }
+
     // ──────────────── [APP] Scan Dashboard ────────────────
 
     @Override

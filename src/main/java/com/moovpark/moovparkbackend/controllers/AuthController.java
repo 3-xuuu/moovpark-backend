@@ -258,6 +258,35 @@ public class AuthController {
     }
 
     /**
+     * GET /api/auth/checkin-history?staffId=&days=
+     *
+     * WHY thêm endpoint này: /checkin-history/today chỉ trả log trong ngày hiện
+     * tại → mobile staff app không xem được scan của hôm qua / tuần trước.
+     * Endpoint mới trả về log trong N ngày gần nhất (default 7, clamp [1, 30])
+     * để màn History bucket today / yesterday / earlier hoạt động đúng nghĩa.
+     *
+     * Why default 7 / max 30:
+     *   Staff thường chỉ truy ngược 1 tuần để đối soát ca làm; 30 ngày là cap
+     *   chống abuse — query xa hơn nên đi qua endpoint statistics có pagination.
+     */
+    @Operation(summary = "[WEB] Get recent check-in history by staff (last N days)")
+    @GetMapping("/checkin-history")
+    public ResponseEntity<?> recentHistory(
+            @RequestParam Integer staffId,
+            @RequestParam(required = false, defaultValue = "7") Integer days) {
+        if (staffId == null || staffId <= 0) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Staff ID is required.",
+                    "errorCode", "INVALID_INPUT"
+            ));
+        }
+        // Clamp days [1, 30] — defensive guard kể cả khi FE gửi giá trị xấu.
+        int clampedDays = Math.max(1, Math.min(30, days != null ? days : 7));
+        return ResponseEntity.ok(moovPassService.getRecentCheckInHistory(staffId, clampedDays));
+    }
+
+    /**
      * GET /api/auth/getListClass?staffId=
      * Tương đương AuthController.GetListClass() — lấy classes mà staff có quyền quét
      */
