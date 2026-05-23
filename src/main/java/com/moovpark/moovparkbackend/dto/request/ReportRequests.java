@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -28,6 +29,9 @@ public class ReportRequests {
 
     // ==================== REPORTS ====================
 
+    // WHY sessionDate optional: legacy clients chua gui field → fallback null →
+    // UI fallback hien createdAt. Khi nullable o DB layer, không enforce
+    // @NotNull o DTO de tránh break wire-compat.
     public record CreateReportRequest(
             @NotNull(message = "Student ID is required")
             Integer studentId,
@@ -36,11 +40,13 @@ public class ReportRequests {
             Integer programId,
             Integer teacherId,
             String comment,
-            List<ReportDetailInfo> results
+            List<ReportDetailInfo> results,
+            LocalDate sessionDate
     ) {}
 
     public record UpdateReportRequest(
             String comment,
-            List<ReportDetailInfo> results
+            List<ReportDetailInfo> results,
+            LocalDate sessionDate
     ) {}
 }

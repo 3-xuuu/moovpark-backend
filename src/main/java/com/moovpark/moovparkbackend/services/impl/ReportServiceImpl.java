@@ -104,6 +104,7 @@ public class ReportServiceImpl implements ReportService {
                 .teacherId(request.teacherId())
                 .comment(request.comment())
                 .results(request.results() != null ? request.results() : List.of())
+                .sessionDate(request.sessionDate())
                 .build();
 
         if (file != null && !file.isEmpty()) {
@@ -124,6 +125,10 @@ public class ReportServiceImpl implements ReportService {
 
         if (request.comment() != null) report.setComment(request.comment());
         if (request.results() != null) report.setResults(request.results());
+        // WHY check != null thay vi overwrite truc tiep: PATCH-style partial update —
+        // client khong gui sessionDate → giu nguyen gia tri cu. Muon clear → gui
+        // explicit null se bi bo qua o day; neu can clear, them flag rieng.
+        if (request.sessionDate() != null) report.setSessionDate(request.sessionDate());
 
         if (file != null && !file.isEmpty()) {
             fileService.deleteFile(report.getFileUrl());
@@ -150,7 +155,8 @@ public class ReportServiceImpl implements ReportService {
                 r.getTeacher() != null ? r.getTeacher().getFullName() : null,
                 r.getClassEntity() != null ? r.getClassEntity().getClassName() : null,
                 r.getProgram() != null ? r.getProgram().getName() : null,
-                r.getComment(), r.getFileUrl(), r.getCreatedAt()
+                r.getComment(), r.getFileUrl(),
+                r.getSessionDate(), r.getCreatedAt()
         );
     }
 
@@ -166,7 +172,7 @@ public class ReportServiceImpl implements ReportService {
                 r.getTeacherId(),
                 r.getTeacher() != null ? r.getTeacher().getFullName() : null,
                 r.getComment(), r.getFileUrl(), r.getResults(),
-                r.getCreatedAt(), r.getUpdatedAt()
+                r.getSessionDate(), r.getCreatedAt(), r.getUpdatedAt()
         );
     }
 }

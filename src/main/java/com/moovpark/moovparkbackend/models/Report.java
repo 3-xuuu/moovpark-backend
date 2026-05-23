@@ -6,6 +6,7 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -54,6 +55,20 @@ public class Report extends BaseEntity {
 
     @Column(name = "file_url")
     private String fileUrl;
+
+    /**
+     * Ngày của buổi học mà report này đánh giá (V20260523).
+     *
+     * <p>WHY tách khỏi {@code createdAt}: createdAt là audit timestamp (lúc
+     * teacher bấm Generate). Teacher có thể tạo report ngày 23 cho buổi học
+     * ngày 28 → cần field riêng để FE lọc/hiển thị theo ngày buổi học, không
+     * phải ngày tạo. Xem migration V20260523_01.</p>
+     *
+     * <p>WHY {@link LocalDate} (không LocalDateTime): buổi học anchor ở ngày,
+     * không có giờ cụ thể trong context report → tránh sai lệch timezone.</p>
+     */
+    @Column(name = "session_date")
+    private LocalDate sessionDate;
 
     /**
      * Káº¿t quáº£ Ä‘Ã¡nh giÃ¡ theo tá»«ng tiÃªu chÃ­ (Template metrics).
