@@ -25,7 +25,7 @@ public class VnPayLibrary {
             byte[] hmacKeyBytes = key.getBytes();
             final SecretKeySpec secretKey = new SecretKeySpec(hmacKeyBytes, "HmacSHA512");
             hmac512.init(secretKey);
-            byte[] result = hmac512.doFinal(data.getBytes(StandardCharsets.Utf));
+            byte[] result = hmac512.doFinal(data.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder(2 * result.length);
             for (byte b : result) {
                 sb.append(String.format("%02x", b & 0xff));
@@ -94,9 +94,9 @@ public class VnPayLibrary {
             String fieldName = entry.getKey();
             String fieldValue = entry.getValue();
             if ((fieldValue != null) && (!fieldValue.isEmpty())) {
-                hashData.append(URLEncoder.encode(fieldName, StandardCharsets.US_ASCII));
+                hashData.append(URLEncoder.encode(fieldName, StandardCharsets.UTF_8));
                 hashData.append('=');
-                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
+                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8));
                 hashData.append('&');
             }
         }
