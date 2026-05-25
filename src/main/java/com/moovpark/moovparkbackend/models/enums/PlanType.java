@@ -60,10 +60,39 @@ public enum PlanType {
     /** @deprecated Use {@code SubscriptionPlan.getMinPartners()} instead. */
     @Deprecated public int getMinCenters() { return minCenters; }
 
+    /**
+     * Resolve PlanType tu string — chap nhan CA enum name LAN displayName.
+     *
+     * WHY chap nhan ca 2?
+     *   - FE gui enum name canonical: "PROFESSIONAL_PLUS" (contract clean).
+     *   - Legacy code + Partner.planName trong DB luu displayName: "Professional Plus".
+     *   - Migration giua 2 format khong the lam mot lan → support ca 2 cho an toan.
+     *
+     * Order:
+     *   1. Match enum name (PlanType.valueOf): "PROFESSIONAL_PLUS" → PROFESSIONAL_PLUS
+     *   2. Match displayName equalsIgnoreCase: "Professional Plus" → PROFESSIONAL_PLUS
+     *   3. Fallback TRIAL — KHONG throw vi validateUpgrade() se throw message
+     *      doc hieu hon ("Khong the upgrade sang goi Trial") cho user.
+     *
+     * BUG history:
+     *   Truoc khi fix nay, "PROFESSIONAL_PLUS" rot xuong fallback TRIAL vi:
+     *     - "PROFESSIONAL_PLUS" ≢ "Professional Plus" (underscore vs space)
+     *     - "PROFESSIONAL"      ≡ "Professional" (case-insensitive) → ACCIDENT MATCH
+     *   FE doi gui .name → Plus fail 400, Pro work do trung hop. Fix bang cach
+     *   thu valueOf() truoc.
+     */
     public static PlanType fromDisplayName(String name) {
         if (name == null || name.isBlank()) return TRIAL;
+        String trimmed = name.trim();
+        // 1. Thu match enum name truoc (canonical, case-sensitive theo Java spec)
+        try {
+            return PlanType.valueOf(trimmed.toUpperCase());
+        } catch (IllegalArgumentException ignored) {
+            // Fall through to displayName matching
+        }
+        // 2. Match displayName (backward compat voi Partner.planName trong DB)
         for (PlanType p : values()) {
-            if (p.displayName.equalsIgnoreCase(name.trim())) return p;
+            if (p.displayName.equalsIgnoreCase(trimmed)) return p;
         }
         return TRIAL;
     }
