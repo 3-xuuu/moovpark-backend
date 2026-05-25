@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
@@ -39,7 +40,9 @@ public interface SubscriptionService {
      */
     CheckoutPreparation prepareUpgradeCheckout(Partner partner, String planName,
                                                 BillingPeriod billingPeriod,
-                                                Integer centerCount, String orderId);
+                                                Integer centerCount,
+                                                InvoiceInfo invoiceInfo,
+                                                String orderId);
 
     /** Build invoice + prorated calc cho TOP-UP flow — không save, không gọi gateway. */
     CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners, String orderId);

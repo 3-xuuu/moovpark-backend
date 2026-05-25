@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.payment.impl;
 
+import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutResult;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -49,14 +50,16 @@ public class PaymentServiceImpl implements PaymentService {
     @Transactional
     public CheckoutResult initSubscriptionCheckout(Integer partnerId, String planName,
                                                     BillingPeriod billingPeriod,
-                                                    Integer centerCount, String clientIp) {
+                                                    Integer centerCount,
+                                                    InvoiceInfo invoiceInfo,
+                                                    String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
         String orderId = generateOrderId("SUB", partnerId, gateway.provider());
 
         // Step 1: build invoice + pricing snapshot (business layer)
         CheckoutPreparation prep = subscriptionService.prepareUpgradeCheckout(
-                partner, planName, billingPeriod, centerCount, orderId);
+                partner, planName, billingPeriod, centerCount, invoiceInfo, orderId);
 
         // Step 2: persist invoice TRƯỚC khi gọi gateway
         // WHY save trước gateway call?

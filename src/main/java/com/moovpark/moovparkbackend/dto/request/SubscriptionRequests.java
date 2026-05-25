@@ -1,12 +1,52 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 /**
  * Request DTOs cho Subscription module.
  */
 public class SubscriptionRequests {
+
+    /**
+     * Thong tin xuat hoa don cong ty (Corporate Invoice) — optional.
+     *
+     * WHY tach record rieng thay vi flatten 4 field len UpgradeRequest?
+     *   1. Nullable theo NHOM: hoac all 4 field co, hoac null toan bo. Flatten
+     *      se khong dien dat duoc rang buoc nay → BE phai check thu cong.
+     *   2. Tai su dung cho TopUpRequest sau nay (cung can xuat hoa don).
+     *
+     * WHY validate o DTO layer thay vi service?
+     *   Bean Validation chay TRUOC khi vao controller method body → fail-fast,
+     *   tra HTTP 400 chuan voi field-level error message → FE bind toast / inline
+     *   error dung cho. Service-level validate phai throw exception → kem UX.
+     */
+    public record InvoiceInfo(
+            @NotBlank(message = "Tên công ty là bắt buộc")
+            @Size(max = 255, message = "Tên công ty tối đa 255 ký tự")
+            String companyName,
+
+            // WHY regex 10 hoac 13 chu so (co the co dau "-")?
+            //   MST Viet Nam: 10 chu so (DN chinh) hoac 10-3 (chi nhanh).
+            //   Khop voi CHECK constraint trong migration V20260525_03 → catch
+            //   sai format som, tranh save vao DB roi DB reject.
+            @NotBlank(message = "Mã số thuế là bắt buộc")
+            @Pattern(regexp = "^\\d{10}(-?\\d{3})?$",
+                     message = "MST phải là 10 chữ số hoặc 10 chữ số + dấu - + 3 chữ số")
+            String taxCode,
+
+            @Size(max = 500, message = "Địa chỉ tối đa 500 ký tự")
+            String address,
+
+            @NotBlank(message = "Email nhận hóa đơn là bắt buộc")
+            @Email(message = "Email không hợp lệ")
+            @Size(max = 100)
+            String email
+    ) {}
 
     /**
      * Request tạo checkout session cho upgrade gói.
@@ -17,12 +57,19 @@ public class SubscriptionRequests {
      * WHY centerCount nullable?
      * -> Chỉ PROFESSIONAL_PLUS cần (slider số trung tâm). Plan khác → ignore.
      *    Null → fallback về minCenters của plan tương ứng.
+     *
+     * WHY invoice nullable + @Valid?
+     *   Nullable: user co the khong yeu cau xuat hoa don (phan lon ca nhan).
+     *   @Valid: NEU co object, cascade validate cac field ben trong InvoiceInfo
+     *           → bean validation chay deep. Khong co @Valid → object con sot
+     *           field invalid van qua duoc.
      */
     public record UpgradeRequest(
             @NotBlank(message = "Plan name is required")
             String planName,
             BillingPeriod billingPeriod,
-            Integer centerCount
+            Integer centerCount,
+            @Valid InvoiceInfo invoice
     ) {
         public BillingPeriod effectiveBillingPeriod() {
             return billingPeriod != null ? billingPeriod : BillingPeriod.MONTHLY;

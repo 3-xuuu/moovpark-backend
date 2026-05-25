@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.payment;
 
+import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutResult;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
@@ -36,7 +37,9 @@ public interface PaymentService {
      */
     CheckoutResult initSubscriptionCheckout(Integer partnerId, String planName,
                                              BillingPeriod billingPeriod,
-                                             Integer centerCount, String clientIp);
+                                             Integer centerCount,
+                                             InvoiceInfo invoiceInfo,
+                                             String clientIp);
 
     /** Tạo checkout TOP-UP Partner slot (proration). Gateway theo country. */
     CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners, String clientIp);

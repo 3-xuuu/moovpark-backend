@@ -139,6 +139,46 @@ public class InvoiceSubscription {
     @Builder.Default
     private String purchaseType = "UPGRADE";
 
+    // ────────────────────────────────────────────────────────────────────
+    // Corporate invoice info (Hoa don VAT) — user co the request khi checkout.
+    //
+    // WHY tach khoi fullName/address cu?
+    //   • fullName/address luu thong tin NGUOI MUA (buyer = partner.name).
+    //   • companyName/taxCode/invoiceEmail la PHAP NHAN (legal entity).
+    //   Hai khai niem khac nhau ve phap ly thue — khong duoc gop chung.
+    //
+    // WHY invoiceRequested flag rieng thay vi suy ra tu companyName != null?
+    //   Indexable + filter nhanh trong query "nhung invoice can xuat hoa don".
+    //   Cung phong truong hop user nhap chu cong ty roi bo tick checkbox →
+    //   companyName con sot data nhung khong yeu cau xuat.
+    // ────────────────────────────────────────────────────────────────────
+
+    @Column(name = "invoice_requested", nullable = false)
+    @Builder.Default
+    private Boolean invoiceRequested = false;
+
+    @Column(name = "company_name", length = 255)
+    private String companyName;
+
+    @Column(name = "tax_code", length = 20)
+    private String taxCode;
+
+    /** Email ke toan nhan hoa don VAT — co the khac buyer email. */
+    @Column(name = "invoice_email", length = 100)
+    private String invoiceEmail;
+
+    /**
+     * Workflow state cho viec xuat HDDT (Phuong an C — thu cong qua portal
+     * nha cung cap). MVP chua tich hop API; field nay de track:
+     *   NONE     — user khong yeu cau
+     *   PENDING  — user yeu cau, admin chua xuat
+     *   ISSUED   — admin da xuat tren portal MISA/VNPT
+     *   FAILED   — admin thu xuat nhung loi
+     */
+    @Column(name = "einvoice_status", nullable = false, length = 20)
+    @Builder.Default
+    private String einvoiceStatus = "NONE";
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;

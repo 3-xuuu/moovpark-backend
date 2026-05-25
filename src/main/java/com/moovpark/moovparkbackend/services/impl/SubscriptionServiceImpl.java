@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -304,7 +305,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Transactional(readOnly = true)
     public CheckoutPreparation prepareUpgradeCheckout(Partner partner, String planName,
                                                        BillingPeriod billingPeriod,
-                                                       Integer centerCount, String orderId) {
+                                                       Integer centerCount,
+                                                       InvoiceInfo invoiceInfo,
+                                                       String orderId) {
         PlanType targetType = validateUpgrade(partner, planName);
         ResolvedPlan resolved = resolveActivePlan(targetType);
         int effectivePartners = resolvePartnerQuota(resolved, centerCount);
@@ -336,6 +339,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 isVn ? extraVnd : null,
                 isVn ? null : unitSgdCents,
                 isVn ? null : extraSgdCents);
+
+        // Stamp corporate invoice info NEU user yeu cau.
+        // WHY o day thay vi tham so cua buildInvoiceSnapshot()?
+        //   buildInvoiceSnapshot dung chung cho UPGRADE va se reuse cho cac flow
+        //   khac. Invoice info la concern rieng cua UPGRADE flow (MVP top-up
+        //   chua expose), giu helper thuan tuy ve pricing snapshot. Stamp ngoai
+        //   = explicit hon, khong them noise vao signature 11 tham so cua helper.
+        applyInvoiceInfo(invoice, invoiceInfo);
 
         // WHY tranh em-dash "—" va ky tu non-ASCII?
         // -> VNPAY OrderInfo phai khop chinh xac giua ben gui va ben verify hash.
@@ -693,6 +704,35 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     /** Wrapper gom plan + active pricing — tránh truyền 2 tham số khắp nơi. */
     private record ResolvedPlan(SubscriptionPlan plan, PlanPricing pricing) {}
+
+    /**
+     * Stamp thong tin "yeu cau xuat hoa don cong ty" vao invoice.
+     *
+     * WHY chay sau buildInvoiceSnapshot (mutation thay vi truyen vao builder)?
+     *   Invoice info nullable, chi co o flow UPGRADE qua FE. Mutation rieng giu
+     *   buildInvoiceSnapshot pure (chi snapshot gia tien). Khi nao tich hop API
+     *   HDDT → tu day publish event "InvoiceRequestedEvent" → @TransactionalEventListener
+     *   xu ly bat dong bo, KHONG dung block payment flow.
+     *
+     * WHY set einvoiceStatus = PENDING ngay khi UPGRADE chua PAID?
+     *   Workflow: user yeu cau xuat HDDT → BE chot la "se xuat". Khi callback
+     *   PAID → trigger admin notification. Neu de NONE → callback phai sua status,
+     *   them 1 noi side-effect → de bug. PENDING ngay tu dau = single source of
+     *   truth ve "user yeu cau".
+     */
+    private void applyInvoiceInfo(InvoiceSubscription invoice, InvoiceInfo info) {
+        if (info == null) return;
+        invoice.setInvoiceRequested(true);
+        invoice.setCompanyName(info.companyName());
+        invoice.setTaxCode(info.taxCode());
+        invoice.setInvoiceEmail(info.email());
+        // Tan dung billingAddress co san — UI nhan address cua cong ty,
+        // dung tat luon cho hoa don VAT.
+        if (info.address() != null && !info.address().isBlank()) {
+            invoice.setBillingAddress(info.address());
+        }
+        invoice.setEinvoiceStatus("PENDING");
+    }
 
     /**
      * Tính tổng giá đã áp billing period + số partner.
