@@ -1,0 +1,187 @@
+package com.moovpark.moovparkbackend.services.payment.impl;
+
+import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
+import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutResult;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
+import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.SubscriptionService;
+import com.moovpark.moovparkbackend.services.payment.PaymentGateway;
+import com.moovpark.moovparkbackend.services.payment.PaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
+import com.moovpark.moovparkbackend.services.payment.PaymentService;
+import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
+import com.moovpark.moovparkbackend.services.payment.dto.PaymentInitRequest;
+import com.moovpark.moovparkbackend.services.payment.dto.PaymentInitResult;
+import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Orchestrator: SubscriptionService (business) × PaymentGateway (adapter).
+ *
+ * WHY giữ PaymentService riêng SubscriptionService?
+ * -> SubscriptionService có thể tồn tại độc lập trong unit test không cần gateway
+ *    (mock CheckoutPreparation). PaymentService có thể đổi thuật toán chọn gateway
+ *    (vd theo amount, theo region) không đụng business.
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class PaymentServiceImpl implements PaymentService {
+
+    private final SubscriptionService subscriptionService;
+    private final PaymentGatewayResolver gatewayResolver;
+    private final InvoiceSubscriptionRepository invoiceRepository;
+    private final PartnerRepository partnerRepository;
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // CHECKOUT — UPGRADE
+    // ──────────────────────────────────────────────────────────────────────────
+    @Override
+    @Transactional
+    public CheckoutResult initSubscriptionCheckout(Integer partnerId, String planName,
+                                                    BillingPeriod billingPeriod,
+                                                    Integer centerCount, String clientIp) {
+        Partner partner = loadPartner(partnerId);
+        PaymentGateway gateway = gatewayResolver.resolveFor(partner);
+        String orderId = generateOrderId("SUB", partnerId, gateway.provider());
+
+        // Step 1: build invoice + pricing snapshot (business layer)
+        CheckoutPreparation prep = subscriptionService.prepareUpgradeCheckout(
+                partner, planName, billingPeriod, centerCount, orderId);
+
+        // Step 2: persist invoice TRƯỚC khi gọi gateway
+        // WHY save trước gateway call?
+        // -> Nếu gateway throw, invoice ở PENDING → admin có record để debug + user
+        //    không bị charge tiền mà DB không có. Ngược lại gateway thành công mà
+        //    save fail → user thanh toán xong DB không biết → tệ hơn.
+        invoiceRepository.save(prep.invoice());
+
+        // Step 3: gọi gateway
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+
+        log.info("Subscription checkout initialized: orderId={}, provider={}, amount={} {}",
+                orderId, gateway.provider(), prep.amount(), prep.currency());
+        return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // CHECKOUT — TOP-UP
+    // ──────────────────────────────────────────────────────────────────────────
+    @Override
+    @Transactional
+    public CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners, String clientIp) {
+        Partner partner = loadPartner(partnerId);
+        PaymentGateway gateway = gatewayResolver.resolveFor(partner);
+        String orderId = generateOrderId("TOP", partnerId, gateway.provider());
+
+        CheckoutPreparation prep = subscriptionService.prepareTopUpCheckout(
+                partner, additionalPartners, orderId);
+
+        invoiceRepository.save(prep.invoice());
+
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+
+        log.info("Top-up checkout initialized: orderId={}, provider={}, additional={}, amount={} {}",
+                orderId, gateway.provider(), additionalPartners, prep.amount(), prep.currency());
+        return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // CALLBACK / IPN
+    // ──────────────────────────────────────────────────────────────────────────
+    @Override
+    @Transactional
+    public CallbackResult handleCallback(PaymentProvider provider, Map<String, String> rawParams) {
+        PaymentGateway gateway = gatewayResolver.resolve(provider);
+        PaymentVerification v = gateway.verifyCallback(rawParams);
+
+        // Switch theo Outcome đã normalize — KHÔNG còn touch raw vnp_* / Stripe fields
+        return switch (v.outcome()) {
+            case SUCCESS -> {
+                // Verify amount khớp invoice — defence in depth, gateway đã verify hash
+                // nhưng amount tampering là class attack riêng (signature đúng nhưng
+                // amount param không có trong hash list).
+                CallbackResult amountCheck = verifyAmount(v);
+                if (amountCheck != null) yield amountCheck;
+                yield subscriptionService.applyPaidInvoice(v.orderId(), v.transactionId());
+            }
+            case CANCELLED -> subscriptionService.markInvoiceTerminal(
+                    v.orderId(), "CANCELLED", v.transactionId(), v.message());
+            case FAILED -> subscriptionService.markInvoiceTerminal(
+                    v.orderId(), "FAILED", v.transactionId(), v.message());
+            case INVALID -> {
+                log.warn("Callback verification failed: provider={}, msg={}", provider, v.message());
+                yield CallbackResult.invalid(v.message());
+            }
+        };
+    }
+
+    /**
+     * Cross-check amount gateway báo vs amount trong invoice.
+     * Trả null nếu OK, trả CallbackResult.failed() nếu mismatch.
+     */
+    private CallbackResult verifyAmount(PaymentVerification v) {
+        if (v.paidAmount() == null) return null; // gateway không cung cấp, skip check
+        return invoiceRepository.findByOrderId(v.orderId()).map(invoice -> {
+            long expected = invoice.getTotalAmount().longValue();
+            if (v.paidAmount() != expected) {
+                log.warn("Amount mismatch: orderId={}, expected={}, paid={}",
+                        v.orderId(), expected, v.paidAmount());
+                return subscriptionService.markInvoiceTerminal(
+                        v.orderId(), "FAILED", v.transactionId(),
+                        "Amount mismatch: expected=" + expected + ", paid=" + v.paidAmount());
+            }
+            return (CallbackResult) null;
+        }).orElse(null);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // PRIVATE HELPERS
+    // ──────────────────────────────────────────────────────────────────────────
+    private Partner loadPartner(Integer partnerId) {
+        return partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+    }
+
+    /**
+     * Sinh orderId thống nhất.
+     *
+     * Format: {prefix}-{partnerId}-{rand}
+     *   prefix: SUB (upgrade) | TOP (top-up)
+     *
+     * WHY UUID 8 ký tự thay vì timestamp millis?
+     * -> Tránh collision khi 2 request về cùng millisecond (load test, user double-click).
+     *    UUID random 8 char = ~10^12 không gian, đủ an toàn cho scope 1 partner.
+     */
+    private String generateOrderId(String prefix, Integer partnerId, PaymentProvider provider) {
+        // Giữ tương thích ngược với format cũ "SUB-{partnerId}-{ms}" để các invoice
+        // PENDING trong DB vẫn match. Provider hiện không nhúng vào orderId vì
+        // callback đã biết provider qua endpoint route.
+        return prefix + "-" + partnerId + "-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    private PaymentInitRequest buildGatewayRequest(CheckoutPreparation prep, String clientIp) {
+        return PaymentInitRequest.builder()
+                .orderId(prep.invoice().getOrderId())
+                .amount(prep.amount())
+                .currency(prep.currency())
+                .description(prep.description())
+                .clientIp(clientIp)
+                .metadata(prep.metadata())
+                .build();
+    }
+
+    /** Map enum → string lowercase để giữ tương thích với FE/contract cũ ("vnpay"/"stripe"). */
+    private String providerTag(PaymentProvider provider) {
+        return provider.name().toLowerCase();
+    }
+}

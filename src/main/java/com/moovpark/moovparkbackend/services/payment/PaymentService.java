@@ -1,0 +1,51 @@
+package com.moovpark.moovparkbackend.services.payment;
+
+import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
+import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutResult;
+import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
+
+import java.util.Map;
+
+/**
+ * PaymentService — orchestrator THỐNG NHẤT cho mọi flow thanh toán.
+ *
+ * WHY service riêng thay vì SubscriptionService tự gọi gateway?
+ * -> Single Responsibility:
+ *      • SubscriptionService = business (validate, pricing, plan logic)
+ *      • PaymentService     = infrastructure (chọn gateway, save invoice, dispatch callback)
+ *      • PaymentGateway     = adapter (build URL, verify signature)
+ *    Tách giúp mỗi layer test riêng + đổi 1 lớp không ảnh hưởng các lớp khác.
+ *
+ * Flow checkout:
+ *   1. SubscriptionService.prepareXxxCheckout()  → CheckoutPreparation (invoice draft)
+ *   2. PaymentService save invoice
+ *   3. PaymentService.resolveGateway(partner)    → VnPayGateway hoặc StripeGateway
+ *   4. PaymentService gọi gateway.createCheckout() → URL trả về client
+ *
+ * Flow callback:
+ *   1. Controller route theo provider → PaymentService.handleCallback(provider, params)
+ *   2. PaymentService gọi gateway.verifyCallback() → PaymentVerification chuẩn
+ *   3. Switch trên Outcome → SubscriptionService.applyPaidInvoice / markInvoiceTerminal
+ */
+public interface PaymentService {
+
+    /**
+     * Tạo checkout cho UPGRADE plan. Gateway tự chọn theo partner.country.
+     *
+     * @param clientIp IP của user (cho VNPAY; Stripe ignore) — controller trích từ HttpServletRequest
+     */
+    CheckoutResult initSubscriptionCheckout(Integer partnerId, String planName,
+                                             BillingPeriod billingPeriod,
+                                             Integer centerCount, String clientIp);
+
+    /** Tạo checkout TOP-UP Partner slot (proration). Gateway theo country. */
+    CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners, String clientIp);
+
+    /**
+     * Xử lý callback/IPN từ gateway.
+     *
+     * Controller chịu trách nhiệm pick endpoint riêng cho từng provider
+     * (vì format params khác nhau), gọi vào đây với rawParams + provider tag.
+     */
+    CallbackResult handleCallback(PaymentProvider provider, Map<String, String> rawParams);
+}

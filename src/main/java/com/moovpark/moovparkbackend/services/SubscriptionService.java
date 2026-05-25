@@ -1,73 +1,56 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
-import jakarta.servlet.http.HttpServletRequest;
+import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
 
-import java.util.Map;
-
+/**
+ * SubscriptionService — business logic về plan, pricing, quota.
+ *
+ * KHÔNG chứa logic gọi payment gateway (đã move sang PaymentService).
+ * Chỉ expose 2 nhóm method:
+ *   • Public reads (overview, preview)
+ *   • Internal API cho PaymentService orchestrator (prepare + apply)
+ */
 public interface SubscriptionService {
 
-    /** Lấy overview: gói hiện tại + danh sách tất cả gói với pricing (cả monthly + yearly). */
+    /** Overview: gói hiện tại + danh sách tất cả gói với pricing. */
     SubscriptionOverview getOverview(Integer partnerId);
 
-    /** Tạo VNPay checkout URL để upgrade gói (cho user Việt Nam). centerCount nullable, chỉ áp dụng cho multi-center plan. */
-    CheckoutResult createVnPayCheckout(String planName, BillingPeriod billingPeriod, Integer centerCount, Integer partnerId, HttpServletRequest httpRequest);
-
-    /** Tạo Stripe Checkout Session (cho user quốc tế). */
-    CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod, Integer centerCount, Integer partnerId);
-
-    // ──────────────────── TOP-UP ────────────────────
-
     /**
-     * Top-up thêm Partner slot cho Center (proration theo thời gian còn lại).
-     *
-     * WHY tách method khỏi createVnPayCheckout?
-     * -> Top-up có rule khác hẳn upgrade:
-     *    - KHÔNG đổi plan (giữ nguyên Pro/Plus hiện tại)
-     *    - KHÔNG extend expiry (chỉ tăng quota)
-     *    - Giá = prorate theo days remaining, không phải full month/year
-     *    Gộp 1 method → if/else rườm rà và dễ bug. Tách giúp single responsibility.
-     *
-     * @param additionalPartners Số slot muốn thêm (> 0)
-     */
-    CheckoutResult createTopUpVnPayCheckout(int additionalPartners, Integer partnerId, HttpServletRequest httpRequest);
-
-    CheckoutResult createTopUpStripeCheckout(int additionalPartners, Integer partnerId);
-
-    /**
-     * Preview giá top-up trước khi user confirm — KHÔNG tạo invoice.
+     * Preview giá top-up trước khi user confirm — read-only.
      *
      * WHY endpoint preview tách riêng?
-     * -> FE cần show "+3 partner = X đồng/ngày × Y ngày = Z" để user thấy
-     *    fairness của proration. Nếu chỉ có endpoint checkout, user phải bấm
-     *    nút mua mới biết giá → bad UX. Preview = read-only, không side effect.
+     * -> FE cần show "+3 partner = X đồng/ngày × Y ngày = Z" realtime mỗi khi
+     *    slider đổi. Nếu chỉ có endpoint checkout, phải tạo invoice thật → bad UX.
      */
     TopUpPreview previewTopUp(int additionalPartners, Integer partnerId);
 
-    /**
-     * Xử lý callback VNPay — full validation flow.
-     *
-     * WHY nhận Map toàn bộ params thay vì từng param?
-     * -> Cần verify signature dựa trên ALL params. Nếu extract từng cái,
-     *    caller phải tự build lại Map → redundant + dễ miss param.
-     *
-     * Validates:
-     *   1. orderId existence + format (prefix SUB-)
-     *   2. VNPay signature (HMAC-SHA512)
-     *   3. Amount khớp với invoice
-     *   4. Response code (00 = success, 24 = cancelled, khác = failed)
-     *   5. Idempotency (đã PAID rồi → return ALREADY_PROCESSED)
-     */
-    CallbackResult handleVnPayCallback(Map<String, String> params);
+    // ──────────────────── INTERNAL API cho PaymentService ────────────────────
 
     /**
-     * Xử lý callback Stripe — verify session và upgrade plan.
+     * Build invoice + pricing snapshot cho UPGRADE flow — KHÔNG save, KHÔNG gọi gateway.
      *
-     * WHY endpoint riêng ngoài webhook?
-     * -> Webhook không reach được localhost trong dev.
-     *    Endpoint này là fallback: frontend gọi sau khi user redirect về với session_id.
-     *    Stripe.retrieve() sẽ verify session thực sự tồn tại + status = complete.
+     * WHY tách "prepare" khỏi "execute checkout"?
+     * -> SubscriptionService chỉ lo business (validate, tính giá). PaymentService
+     *    quyết định save invoice + gọi gateway nào. Tách giúp đổi gateway không
+     *    đụng business + dễ unit test (mock gateway).
      */
-    CallbackResult handleStripeCallback(String sessionId);
+    CheckoutPreparation prepareUpgradeCheckout(Partner partner, String planName,
+                                                BillingPeriod billingPeriod,
+                                                Integer centerCount, String orderId);
+
+    /** Build invoice + prorated calc cho TOP-UP flow — không save, không gọi gateway. */
+    CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners, String orderId);
+
+    /**
+     * Mark invoice = PAID + thực thi business (upgrade plan hoặc top-up quota).
+     * Idempotent: invoice đã PAID → trả ALREADY_PROCESSED.
+     */
+    CallbackResult applyPaidInvoice(String orderId, String transactionId);
+
+    /** Mark invoice = CANCELLED/FAILED (user huỷ ở gateway hoặc payment fail). */
+    CallbackResult markInvoiceTerminal(String orderId, String terminalStatus,
+                                        String transactionId, String reason);
 }

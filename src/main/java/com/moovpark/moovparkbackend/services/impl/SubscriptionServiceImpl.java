@@ -16,15 +16,9 @@ import com.moovpark.moovparkbackend.repositories.PlanPricingRepository;
 import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
 import com.moovpark.moovparkbackend.services.TenantService;
-import com.moovpark.moovparkbackend.services.VnPayService;
-import com.stripe.Stripe;
-import com.stripe.model.checkout.Session;
-import com.stripe.param.checkout.SessionCreateParams;
-import jakarta.annotation.PostConstruct;
-import jakarta.servlet.http.HttpServletRequest;
+import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,15 +26,13 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
- * SubscriptionService — quản lý upgrade gói dịch vụ.
+ * SubscriptionService — business logic về plan, pricing, quota.
  *
- * WHY tách riêng thay vì gộp vào VnPayController?
- * -> VnPayController hiện tại xử lý flow "đăng ký partner mới + thanh toán".
- *    Subscription upgrade là flow riêng: partner đã tồn tại, chỉ cần đổi plan.
- *    Tách service giúp single responsibility và dễ test.
+ * WHY KHÔNG có gateway dependency?
+ * -> Mọi tương tác với VNPAY/Stripe nằm ở PaymentService + PaymentGateway.
+ *    Service này chỉ build "prep" (invoice draft + metadata) cho PaymentService.
  */
 @Service
 @RequiredArgsConstructor
@@ -51,22 +43,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final InvoiceSubscriptionRepository invoiceSubRepository;
     private final SubscriptionPlanRepository planRepository;
     private final PlanPricingRepository pricingRepository;
-    private final VnPayService vnPayService;
     private final TenantService tenantService;
-
-    @Value("${app.stripe.secret-key}")
-    private String stripeSecretKey;
-
-    @Value("${app.stripe.success-url}")
-    private String stripeSuccessUrl;
-
-    @Value("${app.stripe.cancel-url}")
-    private String stripeCancelUrl;
-
-    @PostConstruct
-    void initStripe() {
-        Stripe.apiKey = stripeSecretKey;
-    }
 
     // ── Features per plan (hiển thị trên pricing page) ──
 
@@ -213,103 +190,6 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     }
 
     // ===================================================
-    // VNPAY CHECKOUT
-    // ===================================================
-
-    @Override
-    @Transactional
-    public CheckoutResult createVnPayCheckout(String planName, BillingPeriod billingPeriod,
-                                               Integer centerCount, Integer partnerId, HttpServletRequest httpRequest) {
-        Partner partner = findPartner(partnerId);
-        PlanType targetType = validateUpgrade(partner, planName);
-        ResolvedPlan resolved = resolveActivePlan(targetType);
-        int effectivePartners = resolvePartnerQuota(resolved, centerCount);
-
-        // Tính giá (đã áp discount) từ DB pricing, sau đó áp billing period
-        long unitVnd = resolved.pricing().discountedBaseVnd();
-        long extraVnd = resolved.pricing().discountedExtraPartnerVnd();
-        long totalVnd = calculateTotal(unitVnd, extraVnd, effectivePartners,
-                resolved.plan().getMinPartners(), billingPeriod,
-                resolved.pricing().getYearlyDiscountPercent());
-
-        String orderId = "SUB-" + partnerId + "-" + System.currentTimeMillis();
-
-        InvoiceSubscription invoice = buildInvoiceSnapshot(
-                partner, orderId, "VND", totalVnd, resolved, effectivePartners,
-                billingPeriod, unitVnd, extraVnd, null, null);
-        invoiceSubRepository.save(invoice);
-
-        String paymentUrl = vnPayService.createPaymentUrl(httpRequest, orderId, totalVnd);
-
-        log.info("VNPay checkout created: orderId={}, plan={}, period={}, partners={}, amount={}",
-                orderId, targetType, billingPeriod, effectivePartners, totalVnd);
-        return new CheckoutResult(paymentUrl, orderId, "vnpay");
-    }
-
-    // ===================================================
-    // STRIPE CHECKOUT
-    // ===================================================
-
-    @Override
-    @Transactional
-    public CheckoutResult createStripeCheckout(String planName, BillingPeriod billingPeriod,
-                                                Integer centerCount, Integer partnerId) {
-        Partner partner = findPartner(partnerId);
-        PlanType targetType = validateUpgrade(partner, planName);
-        ResolvedPlan resolved = resolveActivePlan(targetType);
-        int effectivePartners = resolvePartnerQuota(resolved, centerCount);
-
-        long unitSgdCents = resolved.pricing().discountedBaseSgdCents();
-        long extraSgdCents = resolved.pricing().discountedExtraPartnerSgdCents();
-        long totalSgdCents = calculateTotal(unitSgdCents, extraSgdCents, effectivePartners,
-                resolved.plan().getMinPartners(), billingPeriod,
-                resolved.pricing().getYearlyDiscountPercent());
-
-        String orderId = "SUB-" + partnerId + "-" + UUID.randomUUID().toString().substring(0, 8);
-
-        InvoiceSubscription invoice = buildInvoiceSnapshot(
-                partner, orderId, "SGD", totalSgdCents, resolved, effectivePartners,
-                billingPeriod, null, null, unitSgdCents, extraSgdCents);
-        invoiceSubRepository.save(invoice);
-
-        String periodLabel = billingPeriod == BillingPeriod.YEARLY ? "Yearly" : "Monthly";
-
-        try {
-            SessionCreateParams params = SessionCreateParams.builder()
-                    .setMode(SessionCreateParams.Mode.PAYMENT)
-                    .setSuccessUrl(stripeSuccessUrl + "&session_id={CHECKOUT_SESSION_ID}")
-                    .setCancelUrl(stripeCancelUrl)
-                    .setClientReferenceId(orderId)
-                    .putMetadata("partnerId", partnerId.toString())
-                    .putMetadata("planName", resolved.plan().getDisplayName())
-                    .putMetadata("billingPeriod", billingPeriod.name())
-                    .putMetadata("orderId", orderId)
-                    .addLineItem(SessionCreateParams.LineItem.builder()
-                            .setQuantity(1L)
-                            .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
-                                    .setCurrency("sgd")
-                                    .setUnitAmount(totalSgdCents)
-                                    .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
-                                            .setName("MoovPark " + resolved.plan().getDisplayName())
-                                            .setDescription(periodLabel + " subscription — " + resolved.plan().getDisplayName())
-                                            .build())
-                                    .build())
-                            .build())
-                    .build();
-
-            Session session = Session.create(params);
-
-            log.info("Stripe checkout created: orderId={}, sessionId={}, plan={}, period={}, partners={}",
-                    orderId, session.getId(), targetType, billingPeriod, effectivePartners);
-            return new CheckoutResult(session.getUrl(), orderId, "stripe");
-
-        } catch (Exception ex) {
-            log.error("Stripe checkout creation failed: partnerId={}, plan={}", partnerId, targetType, ex);
-            throw new BusinessException("Khong the tao Stripe checkout session: " + ex.getMessage());
-        }
-    }
-
-    // ===================================================
     // TOP-UP (mua thêm Partner slot, không đổi plan)
     // ===================================================
 
@@ -390,65 +270,6 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         );
     }
 
-    @Override
-    @Transactional
-    public CheckoutResult createTopUpVnPayCheckout(int additionalPartners, Integer partnerId,
-                                                    HttpServletRequest httpRequest) {
-        TopUpContext ctx = buildTopUpContext(additionalPartners, partnerId);
-        String orderId = "TOP-" + partnerId + "-" + System.currentTimeMillis();
-
-        InvoiceSubscription invoice = buildTopUpInvoice(ctx, orderId, "VND", ctx.proratedVnd);
-        invoiceSubRepository.save(invoice);
-
-        String paymentUrl = vnPayService.createPaymentUrl(httpRequest, orderId, ctx.proratedVnd);
-
-        log.info("VNPay TOP-UP created: orderId={}, partnerId={}, additional={}, prorated={} VND",
-                orderId, partnerId, additionalPartners, ctx.proratedVnd);
-        return new CheckoutResult(paymentUrl, orderId, "vnpay");
-    }
-
-    @Override
-    @Transactional
-    public CheckoutResult createTopUpStripeCheckout(int additionalPartners, Integer partnerId) {
-        TopUpContext ctx = buildTopUpContext(additionalPartners, partnerId);
-        String orderId = "TOP-" + partnerId + "-" + UUID.randomUUID().toString().substring(0, 8);
-
-        InvoiceSubscription invoice = buildTopUpInvoice(ctx, orderId, "SGD", ctx.proratedSgdCents);
-        invoiceSubRepository.save(invoice);
-
-        try {
-            SessionCreateParams params = SessionCreateParams.builder()
-                    .setMode(SessionCreateParams.Mode.PAYMENT)
-                    .setSuccessUrl(stripeSuccessUrl + "&session_id={CHECKOUT_SESSION_ID}")
-                    .setCancelUrl(stripeCancelUrl)
-                    .setClientReferenceId(orderId)
-                    .putMetadata("partnerId", partnerId.toString())
-                    .putMetadata("orderId", orderId)
-                    .putMetadata("purchaseType", "TOP_UP")
-                    .addLineItem(SessionCreateParams.LineItem.builder()
-                            .setQuantity(1L)
-                            .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
-                                    .setCurrency("sgd")
-                                    .setUnitAmount(ctx.proratedSgdCents)
-                                    .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
-                                            .setName("MoovPark — " + additionalPartners + " Partner slot")
-                                            .setDescription("Prorated top-up — " + ctx.daysRemaining
-                                                    + " days remaining of " + ctx.resolved.plan().getDisplayName())
-                                            .build())
-                                    .build())
-                            .build())
-                    .build();
-
-            Session session = Session.create(params);
-            log.info("Stripe TOP-UP created: orderId={}, additional={}, prorated={} cents",
-                    orderId, additionalPartners, ctx.proratedSgdCents);
-            return new CheckoutResult(session.getUrl(), orderId, "stripe");
-        } catch (Exception ex) {
-            log.error("Stripe top-up checkout failed: partnerId={}", partnerId, ex);
-            throw new BusinessException("Khong the tao Stripe top-up session: " + ex.getMessage());
-        }
-    }
-
     private InvoiceSubscription buildTopUpInvoice(TopUpContext ctx, String orderId,
                                                    String currency, long totalAmount) {
         return InvoiceSubscription.builder()
@@ -487,172 +308,148 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             long extraVnd, long extraSgdCents,
             long proratedVnd, long proratedSgdCents) {}
 
+
     // ===================================================
-    // HANDLE SUCCESS CALLBACKS
+    // INTERNAL API cho PaymentService orchestrator
     // ===================================================
 
     /**
-     * VNPay callback — full validation pipeline.
+     * Build CheckoutPreparation cho UPGRADE — KHÔNG save invoice, KHÔNG gọi gateway.
      *
-     * WHY tách thành nhiều step rõ ràng (early return pattern)?
-     * -> Mỗi failure case trả về status code cụ thể → frontend/log debug dễ.
-     *    Fail fast: signature sai → return ngay, không load invoice vô ích.
+     * WHY duplicate logic của createVnPayCheckout/createStripeCheckout?
+     * -> Hai method cũ TRỘN tất cả: validate + tính giá + build invoice + save +
+     *    gọi gateway. Method này tách riêng phần "prepare", trả invoice chưa save
+     *    để PaymentService chủ động kiểm soát transaction. Sau khi FE migrate
+     *    xong, 2 method cũ sẽ bị xóa.
      */
     @Override
-    @Transactional
-    public CallbackResult handleVnPayCallback(Map<String, String> params) {
-        // Step 1: Extract + check required params
-        String orderId = params.get("vnp_TxnRef");
-        String secureHash = params.get("vnp_SecureHash");
-        String responseCode = params.get("vnp_ResponseCode");
-        String transactionStatus = params.get("vnp_TransactionStatus");
-        String transactionNo = params.get("vnp_TransactionNo");
-        String amountStr = params.get("vnp_Amount");
+    @Transactional(readOnly = true)
+    public CheckoutPreparation prepareUpgradeCheckout(Partner partner, String planName,
+                                                       BillingPeriod billingPeriod,
+                                                       Integer centerCount, String orderId) {
+        PlanType targetType = validateUpgrade(partner, planName);
+        ResolvedPlan resolved = resolveActivePlan(targetType);
+        int effectivePartners = resolvePartnerQuota(resolved, centerCount);
 
-        if (orderId == null || secureHash == null || responseCode == null) {
-            log.warn("VNPay callback missing required params: {}", params.keySet());
-            return CallbackResult.invalid("Missing required VNPay parameters");
-        }
+        boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
+        String currency = isVn ? "VND" : "SGD";
 
-        // Step 2: Verify signature — CRITICAL cho security
-        if (!vnPayService.validateSignature(params, secureHash)) {
-            log.warn("VNPay callback INVALID SIGNATURE: orderId={}", orderId);
-            return CallbackResult.invalid("Invalid VNPay signature");
-        }
+        long unitVnd = resolved.pricing().discountedBaseVnd();
+        long extraVnd = resolved.pricing().discountedExtraPartnerVnd();
+        long unitSgdCents = resolved.pricing().discountedBaseSgdCents();
+        long extraSgdCents = resolved.pricing().discountedExtraPartnerSgdCents();
 
-        // Step 3: Chỉ xử lý subscription orders (prefix SUB- upgrade hoặc TOP- top-up).
-        // WHY chấp nhận cả 2 prefix?
-        // -> Service này handle 2 flow: UPGRADE (đổi plan) và TOP_UP (mua thêm slot).
-        //    Logic phân nhánh nằm ở upgradePartnerPlan() dựa vào purchaseType.
-        if (!orderId.startsWith("SUB-") && !orderId.startsWith("TOP-")) {
-            return CallbackResult.invalid("Not a subscription order: " + orderId);
-        }
+        long totalVnd = calculateTotal(unitVnd, extraVnd, effectivePartners,
+                resolved.plan().getMinPartners(), billingPeriod,
+                resolved.pricing().getYearlyDiscountPercent());
+        long totalSgdCents = calculateTotal(unitSgdCents, extraSgdCents, effectivePartners,
+                resolved.plan().getMinPartners(), billingPeriod,
+                resolved.pricing().getYearlyDiscountPercent());
 
-        // Step 4: Load invoice
-        InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId).orElse(null);
-        if (invoice == null) {
-            log.warn("VNPay callback - Invoice not found: {}", orderId);
-            return CallbackResult.invalid("Invoice not found: " + orderId);
-        }
+        long total = isVn ? totalVnd : totalSgdCents;
 
-        // Step 5: Idempotency — đã processed trước đó?
-        String currentStatus = invoice.getPaymentStatus();
-        if ("PAID".equalsIgnoreCase(currentStatus)) {
-            return CallbackResult.alreadyProcessed(orderId, invoice.getPlanName());
-        }
-        if ("CANCELLED".equalsIgnoreCase(currentStatus) || "FAILED".equalsIgnoreCase(currentStatus)) {
-            // Đã terminal state — không cho re-process, tránh double-charge confusion
-            return CallbackResult.failed(orderId, "Invoice already marked as " + currentStatus);
-        }
+        // WHY build invoice với cả 2 currency snapshot?
+        // -> Giữ behavior cũ: pricing snapshot lưu full để audit. Currency
+        //    chính dùng cho settlement = field `currency`.
+        InvoiceSubscription invoice = buildInvoiceSnapshot(
+                partner, orderId, currency, total, resolved, effectivePartners,
+                billingPeriod,
+                isVn ? unitVnd : null,
+                isVn ? extraVnd : null,
+                isVn ? null : unitSgdCents,
+                isVn ? null : extraSgdCents);
 
-        // Step 6: Validate amount khớp
-        long expectedAmount = invoice.getTotalAmount().longValue();
-        try {
-            long vnpAmount = Long.parseLong(amountStr != null ? amountStr : "0") / 100;
-            if (vnpAmount != expectedAmount) {
-                log.warn("VNPay amount mismatch: orderId={}, expected={}, got={}",
-                        orderId, expectedAmount, vnpAmount);
-                invoice.setPaymentStatus("FAILED");
-                invoice.setTransactionId(transactionNo);
-                invoiceSubRepository.save(invoice);
-                return CallbackResult.failed(orderId, "Amount mismatch");
-            }
-        } catch (NumberFormatException e) {
-            return CallbackResult.invalid("Invalid amount format");
-        }
+        String description = "MoovPark " + resolved.plan().getDisplayName()
+                + " — " + (billingPeriod == BillingPeriod.YEARLY ? "Yearly" : "Monthly");
 
-        // Step 7: Branch theo response code
-        if ("00".equals(responseCode) && "00".equals(transactionStatus)) {
-            // SUCCESS — upgrade plan
-            invoice.setTransactionId(transactionNo);
-            upgradePartnerPlan(invoice);
-            log.info("VNPay payment successful: orderId={}, tranId={}", orderId, transactionNo);
-            return CallbackResult.upgraded(orderId, invoice.getPlanName());
+        Map<String, String> metadata = Map.of(
+                "partnerId", partner.getId().toString(),
+                "planName", resolved.plan().getDisplayName(),
+                "billingPeriod", billingPeriod.name(),
+                "purchaseType", "UPGRADE",
+                "orderId", orderId
+        );
 
-        } else if ("24".equals(responseCode)) {
-            // User cancelled
-            invoice.setPaymentStatus("CANCELLED");
-            invoice.setTransactionId(transactionNo);
-            invoice.setPaymentDate(LocalDateTime.now());
-            invoiceSubRepository.save(invoice);
-            log.info("VNPay payment cancelled: orderId={}", orderId);
-            return CallbackResult.cancelled(orderId);
+        return new CheckoutPreparation(invoice, total, currency, description, metadata);
+    }
 
-        } else {
-            // Other failures (card declined, timeout, etc.)
-            invoice.setPaymentStatus("FAILED");
-            invoice.setTransactionId(transactionNo);
-            invoice.setPaymentDate(LocalDateTime.now());
-            invoiceSubRepository.save(invoice);
-            log.warn("VNPay payment failed: orderId={}, responseCode={}", orderId, responseCode);
-            return CallbackResult.failed(orderId, "Payment failed with code: " + responseCode);
-        }
+    @Override
+    @Transactional(readOnly = true)
+    public CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners, String orderId) {
+        TopUpContext ctx = buildTopUpContext(additionalPartners, partner.getId());
+        boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
+        String currency = isVn ? "VND" : "SGD";
+        long total = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
+
+        InvoiceSubscription invoice = buildTopUpInvoice(ctx, orderId, currency, total);
+
+        String description = "MoovPark — " + additionalPartners + " Partner slot ("
+                + ctx.daysRemaining + " days prorated)";
+
+        Map<String, String> metadata = Map.of(
+                "partnerId", partner.getId().toString(),
+                "purchaseType", "TOP_UP",
+                "additionalPartners", String.valueOf(additionalPartners),
+                "orderId", orderId
+        );
+
+        return new CheckoutPreparation(invoice, total, currency, description, metadata);
     }
 
     /**
-     * Stripe callback — verify session từ Stripe API rồi upgrade.
+     * Apply payment success: idempotent set PAID + execute business action.
      *
-     * WHY retrieve từ Stripe API thay vì tin URL params?
-     * -> URL có thể bị user tamper. Stripe.retrieve() đảm bảo session thực sự
-     *    tồn tại + trạng thái đúng trên Stripe server.
+     * WHY chấp nhận case "invoice not found" trả INVALID thay vì throw?
+     * -> Caller (PaymentService) đã verify signature ở gateway. Đến đây mà invoice
+     *    null = orderId không phải subscription order (vd order hợp lệ nhưng của
+     *    flow khác như registration). Trả INVALID nhẹ nhàng, controller sẽ log.
      */
     @Override
     @Transactional
-    public CallbackResult handleStripeCallback(String sessionId) {
-        if (sessionId == null || sessionId.isBlank()) {
-            return CallbackResult.invalid("Missing sessionId");
+    public CallbackResult applyPaidInvoice(String orderId, String transactionId) {
+        InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId).orElse(null);
+        if (invoice == null) {
+            log.warn("applyPaidInvoice: invoice not found orderId={}", orderId);
+            return CallbackResult.invalid("Invoice not found: " + orderId);
         }
 
-        final Session session;
-        try {
-            session = Session.retrieve(sessionId);
-        } catch (Exception ex) {
-            log.error("Stripe session retrieval failed: sessionId={}", sessionId, ex);
-            return CallbackResult.invalid("Failed to retrieve Stripe session: " + ex.getMessage());
+        // Idempotency check — webhook + return URL có thể fire cùng lúc
+        String status = invoice.getPaymentStatus();
+        if ("PAID".equalsIgnoreCase(status)) {
+            return CallbackResult.alreadyProcessed(orderId, invoice.getPlanName());
+        }
+        if ("CANCELLED".equalsIgnoreCase(status) || "FAILED".equalsIgnoreCase(status)) {
+            return CallbackResult.failed(orderId, "Invoice already in terminal state: " + status);
         }
 
-        // Extract orderId — ưu tiên clientReferenceId, fallback metadata
-        String orderId = session.getClientReferenceId();
-        if (orderId == null && session.getMetadata() != null) {
-            orderId = session.getMetadata().get("orderId");
-        }
-        if (orderId == null) {
-            return CallbackResult.invalid("No orderId in Stripe session");
-        }
+        invoice.setTransactionId(transactionId);
+        upgradePartnerPlan(invoice); // mark PAID + upgrade/topup + cascade
+        return CallbackResult.upgraded(orderId, invoice.getPlanName());
+    }
 
+    @Override
+    @Transactional
+    public CallbackResult markInvoiceTerminal(String orderId, String terminalStatus,
+                                               String transactionId, String reason) {
         InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId).orElse(null);
         if (invoice == null) {
             return CallbackResult.invalid("Invoice not found: " + orderId);
         }
-
-        // Idempotency
         if ("PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
+            // WHY không cho mark CANCELLED 1 invoice đã PAID?
+            // -> Race condition: webhook báo PAID xong, sau đó FE return URL báo
+            //    CANCELLED do user reload. Tin source-of-truth là webhook → giữ PAID.
             return CallbackResult.alreadyProcessed(orderId, invoice.getPlanName());
         }
+        invoice.setPaymentStatus(terminalStatus);
+        invoice.setTransactionId(transactionId);
+        invoice.setPaymentDate(LocalDateTime.now());
+        invoiceSubRepository.save(invoice);
 
-        // Verify Stripe session status
-        boolean isComplete = "complete".equals(session.getStatus());
-        boolean isPaid = "paid".equals(session.getPaymentStatus());
-
-        if (isComplete && isPaid) {
-            invoice.setTransactionId(session.getPaymentIntent());
-            upgradePartnerPlan(invoice);
-            log.info("Stripe payment successful: orderId={}, sessionId={}", orderId, sessionId);
-            return CallbackResult.upgraded(orderId, invoice.getPlanName());
+        if ("CANCELLED".equalsIgnoreCase(terminalStatus)) {
+            return CallbackResult.cancelled(orderId);
         }
-
-        // Session exists nhưng chưa complete (user chưa pay xong, hoặc expired)
-        if ("expired".equals(session.getStatus())) {
-            invoice.setPaymentStatus("FAILED");
-            invoice.setPaymentDate(LocalDateTime.now());
-            invoiceSubRepository.save(invoice);
-            return CallbackResult.failed(orderId, "Stripe session expired");
-        }
-
-        log.warn("Stripe session not paid yet: sessionId={}, status={}, paymentStatus={}",
-                sessionId, session.getStatus(), session.getPaymentStatus());
-        return CallbackResult.failed(orderId,
-                "Payment not completed. Session status: " + session.getStatus());
+        return CallbackResult.failed(orderId, reason != null ? reason : "Payment failed");
     }
 
     // ===================================================
@@ -661,7 +458,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     /**
      * WHY nhận Invoice thay vì orderId?
-     * -> Caller (handleVnPayCallback/handleStripeCallback) đã load invoice.
+     * -> Caller (applyPaidInvoice) đã load invoice.
      *    Tránh re-query DB. Callers chịu trách nhiệm idempotency check trước khi gọi.
      */
     private void upgradePartnerPlan(InvoiceSubscription invoice) {

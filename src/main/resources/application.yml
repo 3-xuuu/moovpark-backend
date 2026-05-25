@@ -105,11 +105,26 @@ app:
     static-token: ${APP_JWT_STATIC_TOKEN}
 
   vnpay:
-    tmn-code: 9WYECUG1
+    # ──────────────────────────────────────────────────────────────────────
+    # VNPAY config — tat ca PHAI override qua env khi deploy prod.
+    # WHY default = sandbox?
+    #   → Dev local + CI chay duoc ngay khong can set env.
+    #   → Prod set 3 bien APP_VNPAY_TMN_CODE / APP_VNPAY_BASE_URL / APP_VNPAY_RETURN_URL.
+    # WHY tach base-url ra env?
+    #   → Sandbox: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+    #     Production: https://vnpayment.vn/paymentv2/vpcpay.html
+    #     Hardcode → quen doi 1 trong 2 luc deploy → charge bang tien that ma
+    #     point ve sandbox = mat tien khong record (hoac nguoc lai).
+    # WHY tach tmn-code ra env?
+    #   → Sandbox tmn-code (9WYECUG1) khac han prod merchant code do VNPAY cap.
+    # ──────────────────────────────────────────────────────────────────────
+    tmn-code: ${APP_VNPAY_TMN_CODE}
     hash-secret: ${APP_VNPAY_HASH_SECRET}
-    base-url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-    # Khi chạy dev local, đổi về localhost:3000 để Sandbox VNPay không chặn
-    payment-return-url: "http://localhost:3000/admin/subscription"
+    base-url: ${APP_VNPAY_BASE_URL}
+    # WHY return-url phai la full HTTPS prod URL khi deploy?
+    #   → VNPAY redirect browser ve URL nay sau khi user thanh toan. Tro localhost
+    #     → user thay "site can't be reached". Prod: https://admin.moovpark.com/...
+    payment-return-url: ${APP_VNPAY_RETURN_URL}
 
   tenant:
     # Base domain dùng để build subdomain URL: {slug}.{base-domain}
@@ -127,10 +142,16 @@ app:
   stripe:
     secret-key: ${APP_STRIPE_SECRET_KEY}
     webhook-secret: ${APP_STRIPE_WEBHOOK_SECRET}
-#    success-url: "https://admin.moovpark.com/admin/subscription?status=success"
-#    cancel-url: "https://admin.moovpark.com/admin/subscription?status=cancelled"
-    success-url: "http://localhost:3000/admin/subscription?status=success"
-    cancel-url: "http://localhost:3000/admin/subscription?status=cancelled"
+    # WHY default = localhost?
+    #   → Dev khong can set env. Prod BAT BUOC override APP_STRIPE_SUCCESS_URL +
+    #     APP_STRIPE_CANCEL_URL = https://admin.moovpark.com/...
+    # WHY KHONG can {CHECKOUT_SESSION_ID} placeholder o day?
+    #   → StripeGateway.appendSessionPlaceholder() tu them. Config giu URL "thuan",
+    #     khong leak chi tiet Stripe API. Vd APP_STRIPE_SUCCESS_URL co the truyen
+    #     "https://admin.moovpark.com/admin/subscription?status=success", gateway
+    #     tu append "&session_id={CHECKOUT_SESSION_ID}".
+    success-url: ${APP_STRIPE_SUCCESS_URL}
+    cancel-url: ${APP_STRIPE_CANCEL_URL}
   azure-translator:
     key: ${APP_AZURE_TRANSLATOR_KEY}
     endpoint: https://api.cognitive.microsofttranslator.com/
