@@ -25,7 +25,7 @@ public class VnPayLibrary {
             byte[] hmacKeyBytes = key.getBytes();
             final SecretKeySpec secretKey = new SecretKeySpec(hmacKeyBytes, "HmacSHA512");
             hmac512.init(secretKey);
-            byte[] result = hmac512.doFinal(data.getBytes(StandardCharsets.UTF_8));
+            byte[] result = hmac512.doFinal(data.getBytes(StandardCharsets.US_ASCII));
             StringBuilder sb = new StringBuilder(2 * result.length);
             for (byte b : result) {
                 sb.append(String.format("%02x", b & 0xff));
@@ -52,13 +52,13 @@ public class VnPayLibrary {
                 // Build hash data
                 hashData.append(fieldName);
                 hashData.append('=');
-                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8));
+                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
                 hashData.append('&');
 
                 // Build query
-                query.append(URLEncoder.encode(fieldName, StandardCharsets.UTF_8));
+                query.append(URLEncoder.encode(fieldName, StandardCharsets.US_ASCII));
                 query.append('=');
-                query.append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8));
+                query.append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
                 query.append('&');
             }
         }
@@ -94,9 +94,9 @@ public class VnPayLibrary {
             String fieldName = entry.getKey();
             String fieldValue = entry.getValue();
             if ((fieldValue != null) && (!fieldValue.isEmpty())) {
-                hashData.append(URLEncoder.encode(fieldName, StandardCharsets.UTF_8));
+                hashData.append(URLEncoder.encode(fieldName, StandardCharsets.US_ASCII));
                 hashData.append('=');
-                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8));
+                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
                 hashData.append('&');
             }
         }
