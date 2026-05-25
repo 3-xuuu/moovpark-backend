@@ -37,18 +37,19 @@ INSERT INTO plan_pricing (
     extra_partner_price_vnd, extra_partner_price_sgd_cents,
     discount_percent, yearly_discount_percent, valid_from, valid_to, note, created_at
 )
-SELECT id, 0, 0, 0, 0, 0, 0, '2020-01-01', NULL, 'Initial seed', NOW()
+
+SELECT id, 0, 0, 0, 0, 0, 0, TIMESTAMP '2020-01-01', NULL, 'Initial seed', NOW()
 FROM subscription_plans WHERE code = 'TRIAL'
   AND NOT EXISTS (SELECT 1 FROM plan_pricing WHERE plan_id = subscription_plans.id)
 UNION ALL
-SELECT id, 3000000, 11900, 0, 0, 0, 17, '2020-01-01', NULL, 'Initial seed', NOW()
+SELECT id, 3000000, 11900, 0, 0, 0, 17, TIMESTAMP '2020-01-01', NULL, 'Initial seed', NOW()
 FROM subscription_plans WHERE code = 'PROFESSIONAL'
   AND NOT EXISTS (SELECT 1 FROM plan_pricing WHERE plan_id = subscription_plans.id)
 UNION ALL
-SELECT id, 4250000, 16900, 1250000, 5000, 0, 17, '2020-01-01', NULL, 'Initial seed', NOW()
+SELECT id, 4250000, 16900, 1250000, 5000, 0, 17, TIMESTAMP '2020-01-01', NULL, 'Initial seed', NOW()
 FROM subscription_plans WHERE code = 'PROFESSIONAL_PLUS'
   AND NOT EXISTS (SELECT 1 FROM plan_pricing WHERE plan_id = subscription_plans.id)
 UNION ALL
-SELECT id, 0, 0, 0, 0, 0, 0, '2020-01-01', NULL, 'Initial seed', NOW()
+SELECT id, 0, 0, 0, 0, 0, 0, TIMESTAMP '2020-01-01', NULL, 'Initial seed', NOW()
 FROM subscription_plans WHERE code = 'ENTERPRISE'
   AND NOT EXISTS (SELECT 1 FROM plan_pricing WHERE plan_id = subscription_plans.id);
