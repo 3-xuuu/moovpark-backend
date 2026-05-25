@@ -21,6 +21,8 @@ public class AdminPricingResponses {
             Boolean isPurchasable,
             Boolean isActive,
             Integer sortOrder,
+            /** Bullet point features hien thi tren pricing card — admin editable. */
+            java.util.List<String> features,
             // null nếu plan chưa từng có pricing row hoặc tất cả đã expired
             PricingDetail activePricing
     ) {}

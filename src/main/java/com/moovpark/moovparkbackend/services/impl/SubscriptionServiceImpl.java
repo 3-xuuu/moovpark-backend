@@ -45,42 +45,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final PlanPricingRepository pricingRepository;
     private final TenantService tenantService;
 
-    // ── Features per plan (hiển thị trên pricing page) ──
-
-    // Features đồng bộ với try-platform pricing page (single source of truth cho marketing copy)
-    private static final List<String> TRIAL_FEATURES = List.of(
-            "1 unique operating center",
-            "Manage up to 100 students",
-            "Max 5 teachers & 4 staff",
-            "App for Teachers & Students",
-            "Basic curriculum management",
-            "Smart Attendance & Scheduling",
-            "Student progress tracking",
-            "Basic reports",
-            "Support via Email system"
-    );
-
-    private static final List<String> PROFESSIONAL_FEATURES = List.of(
-            "All features from Trial plan",
-            "Scale up to 500 students",
-            "Expand up to 35 teachers & staff",
-            "Custom subdomain",
-            "Website information management",
-            "Unlimited MoovPass & Membership",
-            "Unlimited job recruitment",
-            "Automatic App notifications",
-            "Connected bank accounts",
-            "Student certificates",
-            "In-depth reports",
-            "24/7 Chat Support"
-    );
-
-    private static final List<String> PROFESSIONAL_PLUS_FEATURES = List.of(
-            "All features from Professional plan",
-            "Multi-branch centralized management",
-            "Consolidated chain reports",
-            "Remote training"
-    );
+    // Features da move sang DB (subscription_plans.features jsonb) tu migration
+    // V20260525_02 — admin edit qua /admin/system/pricing. buildPlanInfo() doc tu
+    // SubscriptionPlan.features.
 
     // ===================================================
     // GET OVERVIEW
@@ -626,7 +593,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 pricing.discountedExtraPartnerVnd(),
                 pricing.discountedExtraPartnerSgdCents(),
                 plan.getMinPartners(),
-                getFeaturesForPlan(PlanType.fromDisplayName(plan.getDisplayName())),
+                // WHY plan.getFeatures() thay vi hardcode?
+                // -> Features moved sang DB (migration V20260525_02). Admin co the
+                //    edit qua /admin/system/pricing. Defensive null check phong khi
+                //    Hibernate ddl-auto chua add column o moi truong cu.
+                plan.getFeatures() != null ? plan.getFeatures() : List.of(),
                 isCurrent,
                 canUpgrade
         );
@@ -735,14 +706,4 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .longValue();
     }
 
-    private List<String> getFeaturesForPlan(PlanType plan) {
-        return switch (plan) {
-            case TRIAL -> TRIAL_FEATURES;
-            case PROFESSIONAL -> PROFESSIONAL_FEATURES;
-            case PROFESSIONAL_PLUS -> PROFESSIONAL_PLUS_FEATURES;
-            // ENTERPRISE bị filter ra khỏi pricing list nên branch này hiếm khi
-            // hit. Trả về Plus features làm fallback an toàn.
-            case ENTERPRISE -> PROFESSIONAL_PLUS_FEATURES;
-        };
-    }
 }

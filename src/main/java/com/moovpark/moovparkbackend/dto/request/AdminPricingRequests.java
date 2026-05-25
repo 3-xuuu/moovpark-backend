@@ -88,6 +88,12 @@ public class AdminPricingRequests {
             Integer minPartners,
             Boolean isPurchasable,
             Boolean isActive,
-            Integer sortOrder
+            Integer sortOrder,
+            /**
+             * Features list — null = giu nguyen, [] = xoa het, [...] = replace toan bo.
+             * KHONG ho tro append/remove partial — admin gui ca array moi (don gian,
+             * tranh race condition tu 2 admin edit cung luc).
+             */
+            java.util.List<String> features
     ) {}
 }

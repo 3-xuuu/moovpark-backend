@@ -74,6 +74,7 @@ public class AdminPricingController {
                             plan.getIsPurchasable(),
                             plan.getIsActive(),
                             plan.getSortOrder(),
+                            plan.getFeatures(),
                             active == null ? null : toDetail(active, now)
                     );
                 })
@@ -98,15 +99,22 @@ public class AdminPricingController {
         if (request.isPurchasable() != null) plan.setIsPurchasable(request.isPurchasable());
         if (request.isActive() != null) plan.setIsActive(request.isActive());
         if (request.sortOrder() != null) plan.setSortOrder(request.sortOrder());
+        // WHY new ArrayList copy thay vi set thang request list?
+        // -> Request list la immutable view tu Jackson. Hibernate JdbcTypeCode(JSON)
+        //    can ArrayList mutable de track dirty. Copy giup admin sau nay co the
+        //    add/remove tung item ma khong throw UnsupportedOperationException.
+        if (request.features() != null) plan.setFeatures(new java.util.ArrayList<>(request.features()));
         planRepository.save(plan);
 
         LocalDateTime now = LocalDateTime.now();
         PlanPricing active = pricingRepository.findActiveByPlanId(planId, now).orElse(null);
-        log.info("Plan updated: id={}, code={}", planId, plan.getCode());
+        log.info("Plan updated: id={}, code={}, featuresCount={}",
+                planId, plan.getCode(), plan.getFeatures() != null ? plan.getFeatures().size() : 0);
         return ResponseEntity.ok(new PlanWithPricing(
                 plan.getId(), plan.getCode(), plan.getDisplayName(),
                 plan.getMinPartners(), plan.getIsPurchasable(), plan.getIsActive(),
                 plan.getSortOrder(),
+                plan.getFeatures(),
                 active == null ? null : toDetail(active, now)
         ));
     }
