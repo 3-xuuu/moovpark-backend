@@ -73,8 +73,14 @@ public class PartnerServiceImpl implements PartnerService {
         //    data.planName() từ request → COMPLEX vô tình bị set "Plus" như CENTER,
         //    chiếm dụng quota miễn phí.
         //
-        //    CENTER là chủ thể duy nhất mua gói: default Trial 1 năm, sau đó user
+        //    CENTER là chủ thể duy nhất mua gói: default Trial 3 tháng, sau đó user
         //    tự upgrade Pro/Plus qua /admin/subscription.
+        //
+        //    WHY 3 thang thay vi 1 nam (cu)?
+        //    -> 1 nam free trial qua dai → user khong cam thay urgency mua goi.
+        //       3 thang du de evaluate full features + cam nhan ROI, ngan dung de
+        //       drive conversion. Khop chuan SaaS industry (Slack 30d, Linear 14d,
+        //       MoovPark cho rong rai hon do market SEA chua quen subscription).
         //
         //    PARTNER/MOOVPASS: kế thừa từ parent (xử lý ở addSubPartner), không
         //    được tạo qua endpoint register() public này → planName để trống an toàn.
@@ -93,11 +99,11 @@ public class PartnerServiceImpl implements PartnerService {
             //    sẽ được update bởi SubscriptionServiceImpl.upgradePartnerPlan().
             planName = PlanType.TRIAL.getDisplayName();
             isTrial = true;
-            expiryDate = now.plusYears(1);
+            expiryDate = now.plusMonths(3);
         } else {
             planName = data.planName() != null ? data.planName() : "";
             isTrial = "Trial".equalsIgnoreCase(planName);
-            expiryDate = isTrial ? now.plusYears(1) : null;
+            expiryDate = isTrial ? now.plusMonths(3) : null;
         }
 
         // WHY set initialQuota chỉ cho CENTER?
