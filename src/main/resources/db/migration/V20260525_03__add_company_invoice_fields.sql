@@ -1,14 +1,15 @@
 -- ============================================================================
 -- V20260525_03: Cho phep user request "xuat hoa don cong ty" khi upgrade plan.
+-- Target DB: PostgreSQL
 --
 -- WHY khong tan dung column billing_address/full_name co san?
---   * fullName  = ten NGUOI mua (buyer name, hien tai dang luu partner.name).
---   * companyName = ten PHAP NHAN (legal entity) — khac ban chat phap ly.
---   * taxCode (MST) can validate rieng (10 hoac 13 ky tu VN) → cot rieng de
+--   * full_name  = ten NGUOI mua (buyer name, hien tai dang luu partner.name).
+--   * company_name = ten PHAP NHAN (legal entity) — khac ban chat phap ly.
+--   * tax_code (MST) can validate rieng (10 hoac 13 ky tu VN) → cot rieng de
 --     ap CHECK constraint, va de query "lay moi hoa don co MST X" cho audit thue.
---   * Tach invoice_email vs email (cot cu): email = buyer login email, gateway
---     gui receipt vao day; invoice_email = email ke toan nhan hoa don VAT —
---     thuong KHAC nhau o khach doanh nghiep (admin@cty vs ketoan@cty).
+--   * invoice_email vs email (cot cu): email = buyer login email; invoice_email
+--     = email ke toan nhan hoa don VAT — thuong KHAC nhau o khach doanh nghiep
+--     (admin@cty vs ketoan@cty).
 --
 -- WHY them einvoice_status?
 --   MVP lam THU CONG (admin xuat hoa don tren portal MISA/VNPT moi sang).
@@ -16,76 +17,91 @@
 --     1. Filtered index → query "moi invoice can xuat thu cong" sieu nhanh
 --     2. Audit ai da xuat, ai chua → khong sot
 --     3. Sau nay tich hop API HDDT → chi cap nhat field nay, khong doi schema
---
--- WHY khong gop einvoice_no/url/file_path vao migration nay?
---   MVP thu cong KHONG can — admin xuat tren portal nha cung cap, link hoa don
---   o ngoai he thong. Khi nao tich hop API → them migration moi gan cac cot do.
---   Don gian hoa migration nay theo tinh than KISS.
 -- ============================================================================
 
-IF COL_LENGTH('dbo.invoice_subscriptions', 'company_name') IS NULL
-BEGIN
-    ALTER TABLE dbo.invoice_subscriptions
-        ADD company_name NVARCHAR(255) NULL,
-            tax_code     VARCHAR(20)   NULL,
-            invoice_email VARCHAR(100) NULL,
-            invoice_requested BIT NOT NULL CONSTRAINT DF_invoice_sub_invoice_requested DEFAULT 0,
-            einvoice_status VARCHAR(20) NOT NULL CONSTRAINT DF_invoice_sub_einvoice_status DEFAULT 'NONE';
-END
-GO
+-- ────────────────────────────────────────────────────────────────────────────
+-- 1. Cot moi — idempotent qua ADD COLUMN IF NOT EXISTS (Postgres 9.6+)
+-- ────────────────────────────────────────────────────────────────────────────
+ALTER TABLE invoice_subscriptions
+    ADD COLUMN IF NOT EXISTS company_name      VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS tax_code          VARCHAR(20),
+    ADD COLUMN IF NOT EXISTS invoice_email     VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS invoice_requested BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS einvoice_status   VARCHAR(20) NOT NULL DEFAULT 'NONE';
 
--- WHY CHECK constraint cho einvoice_status?
---   Defense in depth: state machine cua workflow xuat HDDT. Code-level dung
---   string constant; DB chan invalid value de tranh data corruption (vd typo
---   "ISSUE" thay vi "ISSUED").
---     NONE     = khong yeu cau xuat hoa don
---     PENDING  = user yeu cau, cho admin xuat thu cong
---     ISSUED   = da xuat (admin cap nhat thu cong sau khi xuat tren portal)
---     FAILED   = admin thu xuat nhung loi (vd MST sai)
-IF NOT EXISTS (
-    SELECT 1 FROM sys.check_constraints
-    WHERE name = 'CK_invoice_sub_einvoice_status'
-)
+-- ────────────────────────────────────────────────────────────────────────────
+-- 2. CHECK constraint cho einvoice_status (state machine)
+--
+-- WHY DO block: Postgres khong ho tro IF NOT EXISTS cho ADD CONSTRAINT.
+--   Tra information_schema de check truoc khi ADD -> idempotent.
+--
+-- State machine:
+--   NONE     = khong yeu cau xuat hoa don
+--   PENDING  = user yeu cau, cho admin xuat thu cong
+--   ISSUED   = da xuat (admin cap nhat thu cong sau khi xuat tren portal)
+--   FAILED   = admin thu xuat nhung loi (vd MST sai)
+-- ────────────────────────────────────────────────────────────────────────────
+DO $$
 BEGIN
-    ALTER TABLE dbo.invoice_subscriptions
-        ADD CONSTRAINT CK_invoice_sub_einvoice_status
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE table_name = 'invoice_subscriptions'
+          AND constraint_name = 'ck_invoice_sub_einvoice_status'
+    ) THEN
+        ALTER TABLE invoice_subscriptions
+            ADD CONSTRAINT ck_invoice_sub_einvoice_status
             CHECK (einvoice_status IN ('NONE', 'PENDING', 'ISSUED', 'FAILED'));
-END
-GO
+    END IF;
+END$$;
 
--- WHY validate MST VN format?
---   MST VN: 10 ky tu (DN chinh) hoac 13 ky tu (chi nhanh). Tat ca la chu so.
---   Cho NULL (user khong yeu cau hoa don) hoac match pattern. Chan typo som
---   thay vi de admin phai sua tay luc xuat.
-IF NOT EXISTS (
-    SELECT 1 FROM sys.check_constraints
-    WHERE name = 'CK_invoice_sub_tax_code_format'
-)
+-- ────────────────────────────────────────────────────────────────────────────
+-- 3. CHECK constraint cho tax_code — MST VN format
+--
+-- WHY regex POSIX (~) thay vi LIKE?
+--   Postgres LIKE khong support character class [0-9]. Phai dung regex.
+--   Pattern:
+--     ^\d{10}$       — MST chinh 10 chu so (DN)
+--     ^\d{10}-\d{3}$ — MST chi nhanh 10-3 (vd 0123456789-001)
+--     ^\d{13}$       — MST 13 lien (mot so he thong cu)
+--   NULL pass — user khong yeu cau xuat hoa don thi tax_code = NULL.
+-- ────────────────────────────────────────────────────────────────────────────
+DO $$
 BEGIN
-    ALTER TABLE dbo.invoice_subscriptions
-        ADD CONSTRAINT CK_invoice_sub_tax_code_format
-            CHECK (tax_code IS NULL
-                OR tax_code LIKE '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'
-                OR tax_code LIKE '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9]'
-                OR tax_code LIKE '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]');
-END
-GO
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.table_constraints
+        WHERE table_name = 'invoice_subscriptions'
+          AND constraint_name = 'ck_invoice_sub_tax_code_format'
+    ) THEN
+        ALTER TABLE invoice_subscriptions
+            ADD CONSTRAINT ck_invoice_sub_tax_code_format
+            CHECK (
+                tax_code IS NULL
+                OR tax_code ~ '^\d{10}$'
+                OR tax_code ~ '^\d{10}-\d{3}$'
+                OR tax_code ~ '^\d{13}$'
+            );
+    END IF;
+END$$;
 
--- Filtered index — admin dashboard "Cac hoa don can xuat thu cong" query truc tiep.
--- WHY filtered (WHERE)?
---   99% invoice se co invoice_requested=0 (user khong yeu cau). Filtered index
---   chi luu cac row can attention → nho hon, scan nhanh hon full index.
-IF NOT EXISTS (
-    SELECT 1 FROM sys.indexes
-    WHERE name = N'IX_invoice_sub_einvoice_pending'
-      AND object_id = OBJECT_ID(N'dbo.invoice_subscriptions')
-)
-BEGIN
-    EXEC sp_executesql N'
-        CREATE NONCLUSTERED INDEX IX_invoice_sub_einvoice_pending
-            ON dbo.invoice_subscriptions(einvoice_status, created_at DESC)
-            INCLUDE (order_id, company_name, tax_code, invoice_email, total_amount, currency, plan_name)
-            WHERE invoice_requested = 1 AND einvoice_status IN (''PENDING'', ''FAILED'');
-    ';
-END
-GO
+-- ────────────────────────────────────────────────────────────────────────────
+-- 4. Filtered (partial) index — admin dashboard "invoice can xuat thu cong"
+--
+-- WHY partial WHERE?
+--   99% invoice se co invoice_requested=FALSE (user khong yeu cau). Partial
+--   index chi luu cac row can attention → nho hon, scan nhanh hon full index.
+-- ────────────────────────────────────────────────────────────────────────────
+CREATE INDEX IF NOT EXISTS ix_invoice_sub_einvoice_pending
+    ON invoice_subscriptions(einvoice_status, created_at DESC)
+    WHERE invoice_requested = TRUE
+      AND einvoice_status IN ('PENDING', 'FAILED');
+
+-- ROLLBACK
+-- DROP INDEX IF EXISTS ix_invoice_sub_einvoice_pending;
+-- ALTER TABLE invoice_subscriptions DROP CONSTRAINT IF EXISTS ck_invoice_sub_tax_code_format;
+-- ALTER TABLE invoice_subscriptions DROP CONSTRAINT IF EXISTS ck_invoice_sub_einvoice_status;
+-- ALTER TABLE invoice_subscriptions
+--     DROP COLUMN IF EXISTS einvoice_status,
+--     DROP COLUMN IF EXISTS invoice_requested,
+--     DROP COLUMN IF EXISTS invoice_email,
+--     DROP COLUMN IF EXISTS tax_code,
+--     DROP COLUMN IF EXISTS company_name;
