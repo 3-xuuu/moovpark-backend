@@ -188,15 +188,29 @@ public class VnPayGateway implements PaymentGateway {
 
     /**
      * WHY normalize description?
-     * -> VNPAY giới hạn vnp_OrderInfo 255 ký tự, không cho ký tự đặc biệt như
-     *    dấu tiếng Việt có dấu ở 1 số terminal cũ. Truncate + fallback default.
+     * -> VNPAY gioi han vnp_OrderInfo 255 ky tu va doi hoi encoding khop giua
+     *    ben gui (caller) va ben verify hash (VNPAY server). Cac ky tu non-ASCII
+     *    nhu em-dash "—" U+2014 thuong gay loi "Sai chu ky" vi:
+     *      - JVM URLEncoder voi UTF-8 encode "—" → "%E2%80%94"
+     *      - VNPAY parser co the decode khac → hash mismatch
+     *    Strip non-ASCII = safest: ASCII chars URL-encoding deterministic 100%.
+     *
+     * WHY chap nhan mat thong tin tieng Viet (vd dau)?
+     * -> vnp_OrderInfo chi hien thi tren UI VNPAY, khong la part of business
+     *    logic. User van thay "Thanh toan goi Pro" thay vi "Thanh toán gói Pro"
+     *    — chap nhan duoc. Doi lai signature on dinh.
      */
     private String safeDescription(PaymentInitRequest req) {
         String desc = req.description();
         if (desc == null || desc.isBlank()) {
             return "Thanh toan don hang " + req.orderId();
         }
-        return desc.length() > 255 ? desc.substring(0, 255) : desc;
+        // Replace ky tu non-ASCII bang ASCII tuong duong hoac dau cach
+        // (decompose Unicode → strip diacritics → keep only printable ASCII)
+        String ascii = java.text.Normalizer.normalize(desc, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .replaceAll("[^\\x20-\\x7E]", "-");
+        return ascii.length() > 255 ? ascii.substring(0, 255) : ascii;
     }
 
     /**

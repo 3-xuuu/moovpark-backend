@@ -52,13 +52,13 @@ public class VnPayLibrary {
                 // Build hash data
                 hashData.append(fieldName);
                 hashData.append('=');
-                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
+                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8));
                 hashData.append('&');
 
                 // Build query
-                query.append(URLEncoder.encode(fieldName, StandardCharsets.US_ASCII));
+                query.append(URLEncoder.encode(fieldName, StandardCharsets.UTF_8));
                 query.append('=');
-                query.append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
+                query.append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8));
                 query.append('&');
             }
         }
@@ -94,9 +94,9 @@ public class VnPayLibrary {
             String fieldName = entry.getKey();
             String fieldValue = entry.getValue();
             if ((fieldValue != null) && (!fieldValue.isEmpty())) {
-                hashData.append(URLEncoder.encode(fieldName, StandardCharsets.US_ASCII));
+                hashData.append(URLEncoder.encode(fieldName, StandardCharsets.UTF_8));
                 hashData.append('=');
-                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.US_ASCII));
+                hashData.append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8));
                 hashData.append('&');
             }
         }

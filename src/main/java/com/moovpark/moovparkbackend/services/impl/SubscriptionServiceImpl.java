@@ -337,8 +337,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 isVn ? null : unitSgdCents,
                 isVn ? null : extraSgdCents);
 
+        // WHY tranh em-dash "—" va ky tu non-ASCII?
+        // -> VNPAY OrderInfo phai khop chinh xac giua ben gui va ben verify hash.
+        //    Em-dash U+2014 dac biet de bug encoding: jvm va VNPAY xu ly khac nhau
+        //    → "Sai chu ky" tu cong thanh toan. Dung "-" don gian.
         String description = "MoovPark " + resolved.plan().getDisplayName()
-                + " — " + (billingPeriod == BillingPeriod.YEARLY ? "Yearly" : "Monthly");
+                + " - " + (billingPeriod == BillingPeriod.YEARLY ? "Yearly" : "Monthly");
 
         Map<String, String> metadata = Map.of(
                 "partnerId", partner.getId().toString(),
@@ -361,7 +365,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         InvoiceSubscription invoice = buildTopUpInvoice(ctx, orderId, currency, total);
 
-        String description = "MoovPark — " + additionalPartners + " Partner slot ("
+        String description = "MoovPark - " + additionalPartners + " Partner slot ("
                 + ctx.daysRemaining + " days prorated)";
 
         Map<String, String> metadata = Map.of(
