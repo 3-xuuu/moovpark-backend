@@ -129,7 +129,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      */
     private List<PlanInfo> buildPlanInfoList(PlanType currentType, boolean canPurchase) {
         return planRepository.findAllActiveOrdered().stream()
-                .filter(SubscriptionPlan::getIsPurchasable)
+                // WHY filter ENTERPRISE thay vi !isPurchasable?
+                // -> Trial cung co isPurchasable=false (khong ban — chi cap khi tao
+                //    account) nhung VAN can hien o /admin/subscription de:
+                //      - User Trial thay "current plan" la Trial
+                //      - User Pro/Plus nhin lai Trial features (so sanh)
+                //    Enterprise thi khac: KHONG bao gio public — chi MoovPark cap
+                //    manual cho COMPLEX → an khoi pricing grid.
+                .filter(p -> !"ENTERPRISE".equals(p.getCode()))
                 .map(plan -> {
                     PlanType type = safeResolveType(plan.getCode());
                     PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId())
@@ -140,6 +147,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                         return null;
                     }
                     boolean isCurrent = type == currentType;
+                    // canUpgrade=true CHI khi tier cao hon current → Trial luon false
+                    // (khong downgrade ve Trial duoc). isPurchasable cua plan KHONG
+                    // anh huong canUpgrade vi BE da filter ENTERPRISE roi; Trial co
+                    // isPurchasable=false nhung ordinal=0 → canUpgrade tu nhien false.
                     boolean canUpgrade = canPurchase && type.ordinal() > currentType.ordinal();
                     return buildPlanInfo(plan, pricing, isCurrent, canUpgrade);
                 })
