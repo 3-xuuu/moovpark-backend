@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Public pricing endpoint — phục vụ landing page (/try-platform).
@@ -78,7 +79,9 @@ public class PublicSubscriptionController {
                 pricing.totalYearlySavingsPercent(),
                 pricing.discountedExtraPartnerVnd(),
                 pricing.discountedExtraPartnerSgdCents(),
-                pricing.getDiscountPercent()
+                pricing.getDiscountPercent(),
+                plan.getFeatures() != null ? plan.getFeatures() : List.of(),
+                plan.getFeaturesI18n() != null ? plan.getFeaturesI18n() : Map.of()
         );
     }
 
@@ -100,6 +103,8 @@ public class PublicSubscriptionController {
             int yearlySavingsPercent,
             long extraPartnerPriceVnd,
             long extraPartnerPriceSgdCents,
-            BigDecimal promoDiscountPercent
+            BigDecimal promoDiscountPercent,
+            java.util.List<String> features,
+            java.util.Map<String, java.util.List<String>> featuresI18n
     ) {}
 }
