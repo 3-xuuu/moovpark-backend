@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Response DTOs cho Subscription module.
@@ -30,6 +31,7 @@ public class SubscriptionResponses {
             /** Số trung tâm tối thiểu đã bao gồm trong base price. */
             int minCenters,
             List<String> features,
+            Map<String, List<String>> featuresI18n,
             boolean current,
             boolean canUpgrade
     ) {}

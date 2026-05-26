@@ -21,8 +21,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.springframework.context.ApplicationEventPublisher;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 
 /**
  * AdminPricingController — CRUD pricing cho SYSTEM_ADMIN.
@@ -45,6 +48,7 @@ public class AdminPricingController {
 
     private final SubscriptionPlanRepository planRepository;
     private final PlanPricingRepository pricingRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ===================================================
     // PLANS — list + update metadata
@@ -75,6 +79,7 @@ public class AdminPricingController {
                             plan.getIsActive(),
                             plan.getSortOrder(),
                             plan.getFeatures(),
+                            plan.getFeaturesI18n(),
                             active == null ? null : toDetail(active, now)
                     );
                 })
@@ -103,8 +108,22 @@ public class AdminPricingController {
         // -> Request list la immutable view tu Jackson. Hibernate JdbcTypeCode(JSON)
         //    can ArrayList mutable de track dirty. Copy giup admin sau nay co the
         //    add/remove tung item ma khong throw UnsupportedOperationException.
-        if (request.features() != null) plan.setFeatures(new java.util.ArrayList<>(request.features()));
+        if (request.features() != null) {
+            plan.setFeatures(new ArrayList<>(request.features()));
+        }
         planRepository.save(plan);
+
+        if (request.features() != null && !request.features().isEmpty()) {
+            String sourceText = String.join("\n", request.features());
+            eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                    "subscription_plan",
+                    plan.getId(),
+                    "features",
+                    sourceText,
+                    null,
+                    null
+            ));
+        }
 
         LocalDateTime now = LocalDateTime.now();
         PlanPricing active = pricingRepository.findActiveByPlanId(planId, now).orElse(null);
@@ -115,6 +134,7 @@ public class AdminPricingController {
                 plan.getMinPartners(), plan.getIsPurchasable(), plan.getIsActive(),
                 plan.getSortOrder(),
                 plan.getFeatures(),
+                plan.getFeaturesI18n(),
                 active == null ? null : toDetail(active, now)
         ));
     }

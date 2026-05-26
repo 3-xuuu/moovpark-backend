@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.dto.response;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 public class AdminPricingResponses {
 
@@ -22,7 +23,8 @@ public class AdminPricingResponses {
             Boolean isActive,
             Integer sortOrder,
             /** Bullet point features hien thi tren pricing card — admin editable. */
-            java.util.List<String> features,
+            List<String> features,
+            Map<String, List<String>> featuresI18n,
             // null nếu plan chưa từng có pricing row hoặc tất cả đã expired
             PricingDetail activePricing
     ) {}

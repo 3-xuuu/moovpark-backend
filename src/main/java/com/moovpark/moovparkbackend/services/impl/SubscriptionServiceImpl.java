@@ -624,6 +624,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 //    edit qua /admin/system/pricing. Defensive null check phong khi
                 //    Hibernate ddl-auto chua add column o moi truong cu.
                 plan.getFeatures() != null ? plan.getFeatures() : List.of(),
+                plan.getFeaturesI18n() != null ? plan.getFeaturesI18n() : java.util.Map.of(),
                 isCurrent,
                 canUpgrade
         );

@@ -7,7 +7,9 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Catalog gói dịch vụ — metadata cố định (code, displayName, minPartners).
@@ -69,4 +71,9 @@ public class SubscriptionPlan extends BaseEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Builder.Default
     private List<String> features = new ArrayList<>();
+
+    @Column(name = "features_i18n", columnDefinition = "jsonb")
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Builder.Default
+    private Map<String, List<String>> featuresI18n = new HashMap<>();
 }

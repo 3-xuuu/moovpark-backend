@@ -1,32 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.models.AcademicProgram;
-import com.moovpark.moovparkbackend.models.CenterKeyConfig;
-import com.moovpark.moovparkbackend.models.Course;
-import com.moovpark.moovparkbackend.models.CourseData;
-import com.moovpark.moovparkbackend.models.Event;
-import com.moovpark.moovparkbackend.models.Faq;
-import com.moovpark.moovparkbackend.models.GalleryImage;
-import com.moovpark.moovparkbackend.models.Partner;
-import com.moovpark.moovparkbackend.models.SafetyPillar;
-import com.moovpark.moovparkbackend.models.Stat;
-import com.moovpark.moovparkbackend.models.TenantSetting;
-import com.moovpark.moovparkbackend.models.Testimonial;
-import com.moovpark.moovparkbackend.models.TranslationReview;
+import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
-import com.moovpark.moovparkbackend.repositories.AcademicProgramRepository;
-import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
-import com.moovpark.moovparkbackend.repositories.CourseDataRepository;
-import com.moovpark.moovparkbackend.repositories.CourseRepository;
-import com.moovpark.moovparkbackend.repositories.EventRepository;
-import com.moovpark.moovparkbackend.repositories.FaqRepository;
-import com.moovpark.moovparkbackend.repositories.GalleryImageRepository;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
-import com.moovpark.moovparkbackend.repositories.SafetyPillarRepository;
-import com.moovpark.moovparkbackend.repositories.StatRepository;
-import com.moovpark.moovparkbackend.repositories.TenantSettingRepository;
-import com.moovpark.moovparkbackend.repositories.TestimonialRepository;
-import com.moovpark.moovparkbackend.repositories.TranslationReviewRepository;
+import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.TranslationService;
 
@@ -39,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +59,7 @@ public class TranslationListener {
     private final GalleryImageRepository galleryImageRepository;
     private final StatRepository statRepository;
     private final CenterKeyConfigRepository centerKeyConfigRepository;
+    private final SubscriptionPlanRepository subscriptionPlanRepository;
 
     /**
      * WHY @TransactionalEventListener(AFTER_COMMIT)?
@@ -336,6 +314,20 @@ public class TranslationListener {
                     logUpdated(col, "center_key_config", event.entityId(), i18n.size());
                 }
             }
+            case "subscription_plan" -> {
+                SubscriptionPlan plan =
+                    subscriptionPlanRepository.findById(event.entityId()).orElse(null);
+                if (plan == null) { warnNotFound("SubscriptionPlan", event); return; }
+                if ("features".equals(event.fieldName())) {
+                    Map<String, List<String>> featuresI18n = new HashMap<>();
+                    for (Map.Entry<String, String> entry : i18n.entrySet()) {
+                        featuresI18n.put(entry.getKey(), Arrays.asList(entry.getValue().split("\n")));
+                    }
+                    plan.setFeaturesI18n(featuresI18n);
+                    subscriptionPlanRepository.save(plan);
+                    logUpdated("features_i18n", "subscription_plan", event.entityId(), i18n.size());
+                }
+            }
             default -> log.warn("Unknown entityType '{}' in TranslatableContentSavedEvent",
                     event.entityType());
         }
@@ -400,6 +392,17 @@ public class TranslationListener {
                 case "marketingName" -> kc.getMarketingNameI18n();
                 default -> null;
             }).orElse(Map.of());
+            case "subscription_plan" -> subscriptionPlanRepository.findById(entityId)
+                .filter(sp -> "features".equals(fieldName))
+                .map(sp -> {
+                    Map<String, String> res = new HashMap<>();
+                    if (sp.getFeaturesI18n() != null) {
+                        for (Map.Entry<String, List<String>> entry : sp.getFeaturesI18n().entrySet()) {
+                            res.put(entry.getKey(), String.join("\n", entry.getValue()));
+                        }
+                    }
+                    return res;
+                }).orElse(Map.of());
             default -> Map.of();
         };
     }
