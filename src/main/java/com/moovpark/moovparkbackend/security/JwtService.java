@@ -147,6 +147,10 @@ public class JwtService {
         return extractClaim(token, c -> c.get("staffRole", String.class));
     }
 
+    public String extractPlanName(String token) {
+        return extractClaim(token, c -> c.get("planName", String.class));
+    }
+
     public Date extractExpiration(String token) {
         return extractClaim(token, Claims::getExpiration);
     }

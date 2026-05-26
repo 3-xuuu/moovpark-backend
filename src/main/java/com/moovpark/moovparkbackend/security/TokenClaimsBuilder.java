@@ -51,6 +51,11 @@ public class TokenClaimsBuilder {
             claims.put("staffRole", staff.getRole().name()); // RECEPTION, ACADEMIC, SALES, GATE_SCANNER
             claims.put("profileId", staff.getId());
             claims.put("partnerId", staff.getPartnerId());
+            if (staff.getPartner() != null && staff.getPartner().getPlanName() != null) {
+                claims.put("planName", staff.getPartner().getPlanName());
+            } else {
+                claims.put("planName", "TRIAL");
+            }
             return claims;
         }
 
@@ -69,6 +74,7 @@ public class TokenClaimsBuilder {
             claims.put("role", role);
             claims.put("profileId", partner.getId());
             claims.put("partnerId", partner.getId());
+            claims.put("planName", partner.getPlanName() != null ? partner.getPlanName() : "TRIAL");
             return claims;
         }
 

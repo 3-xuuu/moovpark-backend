@@ -204,6 +204,7 @@ public class TokenController {
             String staffRole = jwtService.extractStaffRole(token);
             Object profileId = jwtService.extractProfileId(token);
             Object partnerId = jwtService.extractPartnerId(token);
+            String planName  = jwtService.extractPlanName(token);
             java.util.Date expiry = jwtService.extractExpiration(token);
 
             return ResponseEntity.ok(Map.of(
@@ -213,6 +214,7 @@ public class TokenController {
                     "staffRole",  staffRole != null ? staffRole : "",
                     "profileId",  profileId != null ? profileId : 0,
                     "partnerId",  partnerId != null ? partnerId : 0,
+                    "planName",   planName != null ? planName : "",
                     "exp",        expiry.toInstant().getEpochSecond(),
                     "token_type", "Bearer"
             ));
