@@ -626,7 +626,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 plan.getFeatures() != null ? plan.getFeatures() : List.of(),
                 plan.getFeaturesI18n() != null ? plan.getFeaturesI18n() : java.util.Map.of(),
                 isCurrent,
-                canUpgrade
+                canUpgrade,
+                pricing.getDiscountPercent()
         );
     }
 

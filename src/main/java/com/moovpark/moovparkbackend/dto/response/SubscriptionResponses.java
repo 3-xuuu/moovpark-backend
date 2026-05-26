@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +34,8 @@ public class SubscriptionResponses {
             List<String> features,
             Map<String, List<String>> featuresI18n,
             boolean current,
-            boolean canUpgrade
+            boolean canUpgrade,
+            BigDecimal promoDiscountPercent
     ) {}
 
     /**
