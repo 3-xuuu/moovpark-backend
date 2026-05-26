@@ -55,7 +55,7 @@ public class PublicSubscriptionController {
     public ResponseEntity<List<PublicPlanInfo>> getPublicPricing() {
         LocalDateTime now = LocalDateTime.now();
         List<PublicPlanInfo> result = planRepository.findAllActiveOrdered().stream()
-                .filter(SubscriptionPlan::getIsPurchasable)
+                .filter(plan -> plan.getIsPurchasable() || "TRIAL".equals(plan.getCode()))
                 .map(plan -> {
                     PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId(), now)
                             .orElse(null);
