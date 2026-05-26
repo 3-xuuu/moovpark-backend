@@ -7,7 +7,7 @@ public interface AuthService {
     /**
      * DTO chứa thông tin profile cơ bản để trả về client.
      */
-    record AuthProfile(Integer id, String username, String email, String fullName, Integer partnerId, String staffRole) {}
+    record AuthProfile(Integer id, String username, String email, String fullName, Integer partnerId, String staffRole, String planName) {}
 
     record LoginResult(boolean success, String message, String token, String refreshToken, String role, String errorCode, AuthProfile profile) {
         public static LoginResult ok(String token, String refreshToken, String role, AuthProfile profile) {
