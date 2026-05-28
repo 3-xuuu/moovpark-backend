@@ -13,6 +13,8 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Integer>
 
     List<Attachment> findByAttachableTypeAndAttachableId(AttachableType attachableType, Integer attachableId);
 
+    List<Attachment> findByAttachableType(AttachableType attachableType);
+
     /**
      * Batch fetch attachments cho nhiều attachable IDs cùng type.
      *

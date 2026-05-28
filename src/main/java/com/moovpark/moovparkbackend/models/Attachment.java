@@ -31,4 +31,10 @@ public class Attachment extends BaseEntity {
 
     @Nationalized
     private String description;
+
+    @Column(name = "category")
+    private String category;
+
+    @Column(name = "file_size")
+    private Long fileSize;
 }

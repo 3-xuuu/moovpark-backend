@@ -7,5 +7,6 @@ public enum AttachableType {
     ASSIGNMENT,
     SUBMISSION,
     LESSON,
-    ESTIMATE
+    ESTIMATE,
+    TRAINING_MATERIAL
 }
