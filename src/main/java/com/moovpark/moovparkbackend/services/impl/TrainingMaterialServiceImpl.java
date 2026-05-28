@@ -35,7 +35,7 @@ public class TrainingMaterialServiceImpl implements TrainingMaterialService {
 
     @Override
     @Transactional
-    public List<TrainingMaterialResponse> uploadTrainingMaterials(String category, List<MultipartFile> files) {
+    public List<TrainingMaterialResponse> uploadTrainingMaterials(String category, String language, List<MultipartFile> files) {
         if (files == null || files.isEmpty()) {
             return List.of();
         }
@@ -55,6 +55,7 @@ public class TrainingMaterialServiceImpl implements TrainingMaterialService {
                     .description(file.getOriginalFilename())
                     .category(category)
                     .fileSize(file.getSize())
+                    .language(language != null ? language : "all")
                     .build();
 
             Attachment saved = attachmentRepository.save(attachment);
@@ -97,6 +98,7 @@ public class TrainingMaterialServiceImpl implements TrainingMaterialService {
                 a.getFileSize() != null ? a.getFileSize() : 0L,
                 a.getFileUrl(),
                 a.getCategory(),
+                a.getLanguage() != null ? a.getLanguage() : "all",
                 a.getCreatedAt()
         );
     }

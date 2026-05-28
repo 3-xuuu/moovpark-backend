@@ -35,8 +35,9 @@ public class TrainingMaterialController {
     @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     public ResponseEntity<List<TrainingMaterialResponse>> uploadTrainingMaterials(
             @RequestParam("category") String category,
+            @RequestParam(value = "language", defaultValue = "all") String language,
             @RequestParam("files") List<MultipartFile> files) {
-        List<TrainingMaterialResponse> uploaded = trainingMaterialService.uploadTrainingMaterials(category, files);
+        List<TrainingMaterialResponse> uploaded = trainingMaterialService.uploadTrainingMaterials(category, language, files);
         return ResponseEntity.status(HttpStatus.CREATED).body(uploaded);
     }
 

@@ -9,5 +9,6 @@ public record TrainingMaterialResponse(
         Long size,
         String url,
         String category,
+        String language,
         LocalDateTime createdAt
 ) {}

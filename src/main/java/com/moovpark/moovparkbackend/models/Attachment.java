@@ -37,4 +37,7 @@ public class Attachment extends BaseEntity {
 
     @Column(name = "file_size")
     private Long fileSize;
+
+    @Column(name = "language")
+    private String language;
 }

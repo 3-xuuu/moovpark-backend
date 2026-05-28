@@ -7,6 +7,6 @@ import java.util.List;
 
 public interface TrainingMaterialService {
     List<TrainingMaterialResponse> getTrainingMaterials();
-    List<TrainingMaterialResponse> uploadTrainingMaterials(String category, List<MultipartFile> files);
+    List<TrainingMaterialResponse> uploadTrainingMaterials(String category, String language, List<MultipartFile> files);
     void deleteTrainingMaterial(Integer id);
 }
