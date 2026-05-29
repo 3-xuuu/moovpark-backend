@@ -55,6 +55,9 @@ dependencies {
     implementation 'com.cloudinary:cloudinary-http44:1.39.0'
     // Dotenv — Read .env files for local development
     implementation 'io.github.cdimascio:dotenv-java:3.1.0'
+    // Apache POI — doc/ghi file Excel (.xlsx) cho chuc nang import hoc vien hang loat.
+    // WHY poi-ooxml (khong phai poi thuan): can XSSF cho dinh dang .xlsx (Office 2007+).
+    implementation 'org.apache.poi:poi-ooxml:5.3.0'
     compileOnly 'org.projectlombok:lombok'
     runtimeOnly 'org.postgresql:postgresql'
     annotationProcessor 'org.projectlombok:lombok'

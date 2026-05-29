@@ -4,9 +4,11 @@ import com.moovpark.moovparkbackend.dto.request.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentUpdateRequest;
 import com.moovpark.moovparkbackend.dto.request.WithdrawRequest;
+import com.moovpark.moovparkbackend.dto.response.StudentImportResult;
 import com.moovpark.moovparkbackend.dto.response.StudentResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.StudentImportService;
 import com.moovpark.moovparkbackend.services.StudentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -15,11 +17,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -31,6 +36,7 @@ import java.util.List;
 public class StudentController {
 
     private final StudentService studentService;
+    private final StudentImportService studentImportService;
     private final PartnerService partnerService;
 
     @Operation(summary = "List all parents for current partner")
@@ -88,6 +94,40 @@ public class StudentController {
             @AuthenticationPrincipal User user) {
         studentService.createStudent(request, getPartnerId(user));
         return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    // ──────────────────── Bulk Import (Excel) ────────────────────
+
+    @Operation(summary = "Download .xlsx template for bulk student import")
+    @GetMapping("/import/template")
+    public ResponseEntity<byte[]> downloadImportTemplate() {
+        byte[] body = studentImportService.buildTemplate();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"moovpark-student-template.xlsx\"")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(body);
+    }
+
+    /**
+     * Import hoc vien tu Excel — 2 pha dung chung 1 endpoint:
+     *   - commit=false (mac dinh): PREVIEW dry-run, KHONG ghi DB -> tra ve bao cao tung dong.
+     *   - commit=true            : ghi that nhung dong hop le.
+     *
+     * WHY 1 endpoint + flag thay vi 2 endpoint?
+     *   -> Cung pipeline parse+validate, chi khac buoc persist. Tach 2 endpoint se
+     *      duplicate ca contract; flag commit dien dat dung ban chat "dry-run vs apply".
+     * WHY re-upload o pha commit (khong cache server-side)?
+     *   -> Stateless, khong ton bo nho/temp-file + TTL. Re-validate luc commit con la
+     *      diem CONG: bat duoc thay doi data giua 2 pha (vd PH vua duoc tao boi admin khac).
+     */
+    @Operation(summary = "Import students from Excel (commit=false = preview, true = apply)")
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<StudentImportResult> importStudents(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(defaultValue = "false") boolean commit,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(studentImportService.importStudents(file, getPartnerId(user), commit));
     }
 
     @Operation(summary = "Update student + parent info")
