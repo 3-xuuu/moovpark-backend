@@ -100,7 +100,7 @@ public class ScheduleController {
         try {
             var schedule = scheduleService.createSchedule(
                     request.teacherId(), request.classId(), request.courseId(), request.partnerId(),
-                    request.date(), request.startTime(), request.endTime());
+                    request.date(), request.startTime(), request.endTime(), request.lessonIds());
             return ResponseEntity.ok(Map.of("success", true, "data", schedule));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));

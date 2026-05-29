@@ -15,7 +15,8 @@ public interface ScheduleService {
 
     ClassSchedule createSchedule(Integer teacherId, Integer classId, Integer courseId,
             Integer partnerId, LocalDate date,
-            LocalTime startTime, LocalTime endTime);
+            LocalTime startTime, LocalTime endTime,
+            List<Integer> lessonIds);
 
     List<KidsmoovResponses.ScheduleDto> createWeeklySchedule(
             KidsmoovRequests.CreateWeeklyScheduleRequest request);

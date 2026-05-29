@@ -28,10 +28,11 @@ public class KidsmoovRequests {
             @NotNull @Min(1) Integer partnerId
     ) {}
 
-    // ── Tạo lịch học cho 1 buổi ──
+    // ── Tạo lịch học cho 1 buổi (lịch đơn) ──
     // WHY courseId NotNull: buổi học PHẢI gắn 1 course để biết đang dạy chương trình nào.
-    // WHY bỏ lessonIds: lesson được suy ra theo tiến độ course (sequential), không cần
-    // FE chọn thủ công — giảm complexity form và tránh inconsistent state.
+    // WHY lessonIds nullable (optional): admin chọn (các) lesson/giáo án cho buổi học để
+    //   phụ huynh + giáo viên biết buổi đó dạy nội dung gì. Cho phép null/empty vì có buổi
+    //   chưa chốt giáo án — không ép buộc, tránh block create flow.
     public record CreateScheduleRequest(
             @NotNull Integer teacherId,
             @NotNull Integer classId,
@@ -39,7 +40,8 @@ public class KidsmoovRequests {
             @NotNull Integer partnerId,
             @NotNull LocalDate date,
             @NotNull LocalTime startTime,
-            @NotNull LocalTime endTime
+            @NotNull LocalTime endTime,
+            List<Integer> lessonIds
     ) {}
 
     // ── Tạo lịch lặp theo tuần ──
@@ -50,12 +52,15 @@ public class KidsmoovRequests {
             @NotNull LocalDate toDate,
             @NotNull List<WeeklyItem> items
     ) {
+        // WHY lessonIds ở cấp item (không phải request): mỗi khung giờ (slot) có thể
+        //   dạy course/lesson khác nhau → giáo án phải gắn theo từng item, không gắn chung.
         public record WeeklyItem(
                 @NotNull Integer classId,
                 @NotNull Integer courseId,
                 @NotNull DayOfWeek dayOfWeek,
                 @NotNull LocalTime startTime,
-                @NotNull LocalTime endTime
+                @NotNull LocalTime endTime,
+                List<Integer> lessonIds
         ) {}
     }
 

@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses;
 import com.moovpark.moovparkbackend.models.Attachment;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.ClassScheduleLesson;
 import com.moovpark.moovparkbackend.models.Lesson;
 import com.moovpark.moovparkbackend.models.enums.ScheduleStatus;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -22,6 +23,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -34,6 +36,7 @@ import java.util.stream.Collectors;
 public class ScheduleServiceImpl implements ScheduleService {
 
     private final ClassScheduleRepository scheduleRepository;
+    private final ClassScheduleLessonRepository scheduleLessonRepository;
     private final ClassRepository classRepository;
     private final LessonRepository lessonRepository;
     private final AttachmentRepository attachmentRepository;
@@ -51,7 +54,8 @@ public class ScheduleServiceImpl implements ScheduleService {
     @Transactional
     public ClassSchedule createSchedule(Integer teacherId, Integer classId, Integer courseId,
                                         Integer partnerId, LocalDate date,
-                                        LocalTime startTime, LocalTime endTime) {
+                                        LocalTime startTime, LocalTime endTime,
+                                        List<Integer> lessonIds) {
 
         if (hasConflict(teacherId, classId, date, startTime, endTime)) {
             throw new IllegalStateException("Schedule conflict detected!");
@@ -68,7 +72,64 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .status(ScheduleStatus.SCHEDULED)
                 .build();
 
-        return scheduleRepository.save(schedule);
+        ClassSchedule saved = scheduleRepository.save(schedule);
+
+        // Gắn giáo án (lesson) cho buổi học để phụ huynh + giáo viên biết nội dung sẽ dạy.
+        List<ClassScheduleLesson> links = buildLessonLinks(saved.getId(), courseId, lessonIds);
+        if (!links.isEmpty()) {
+            scheduleLessonRepository.saveAll(links);
+        }
+
+        return saved;
+    }
+
+    /**
+     * Build danh sách junction {@link ClassScheduleLesson} cho 1 buổi học.
+     *
+     * <p><b>WHY validate {@code courseId} khớp:</b> Mỗi lesson thuộc đúng 1 course
+     * ({@code lesson.courseId}). Buổi học cũng gắn 1 course. Nếu FE gửi lesson của
+     * course khác (do cache cũ / bug) ta phải loại bỏ để giữ data integrity — buổi
+     * học không thể dạy giáo án không thuộc course của nó.</p>
+     *
+     * <p><b>WHY graceful filter thay vì throw:</b> {@code lessonIds} là optional,
+     * không phải input nghiệp vụ bắt buộc. Một lesson lạ không nên làm hỏng cả thao
+     * tác tạo lịch (vốn là dữ liệu quan trọng hơn). Lesson không hợp lệ bị bỏ qua +
+     * log WARN để truy vết, thay vì rollback toàn bộ.</p>
+     *
+     * <p><b>WHY {@link LinkedHashSet}:</b> dedup lessonId trùng (FE có thể gửi lặp)
+     * đồng thời giữ thứ tự chọn — composite PK (scheduleId, lessonId) sẽ vỡ nếu insert trùng.</p>
+     */
+    private List<ClassScheduleLesson> buildLessonLinks(Integer scheduleId, Integer courseId, List<Integer> lessonIds) {
+        if (lessonIds == null || lessonIds.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Integer> distinctIds = new LinkedHashSet<>(lessonIds);
+        Map<Integer, Lesson> lessonsById = lessonRepository.findAllById(distinctIds).stream()
+                .collect(Collectors.toMap(Lesson::getId, l -> l));
+
+        List<ClassScheduleLesson> links = new ArrayList<>(distinctIds.size());
+        for (Integer lessonId : distinctIds) {
+            Lesson lesson = lessonsById.get(lessonId);
+            if (lesson == null) {
+                log.warn("[Schedule] Bỏ qua lessonId={} (không tồn tại) khi gắn vào schedule {}", lessonId, scheduleId);
+                continue;
+            }
+            if (courseId != null && lesson.getCourseId() != courseId) {
+                log.warn("[Schedule] Bỏ qua lessonId={} (thuộc course {}) không khớp course {} của schedule {}",
+                        lessonId, lesson.getCourseId(), courseId, scheduleId);
+                continue;
+            }
+            links.add(ClassScheduleLesson.builder()
+                    .classScheduleId(scheduleId)
+                    .lessonId(lessonId)
+                    // Set lesson in-memory để mapToDto render được title/content ngay trong
+                    // response create (không cần FE reload). Field `lesson` là insertable=false
+                    // → KHÔNG ảnh hưởng câu INSERT (Hibernate dùng cột lesson_id).
+                    .lesson(lesson)
+                    .build());
+        }
+        return links;
     }
 
     @Override
@@ -121,6 +182,11 @@ public class ScheduleServiceImpl implements ScheduleService {
         LocalDate from = request.fromDate();
         LocalDate to = request.toDate();
         List<ClassSchedule> batch = new ArrayList<>();
+        // Parallel lists aligned theo index với `batch`: giáo án + course của từng buổi.
+        // WHY tách parallel list thay vì set thẳng vào entity: ClassScheduleLesson cần
+        //   scheduleId (PK) — chỉ có sau khi saveAll. Nên ta hoãn build junction tới sau khi save.
+        List<List<Integer>> lessonIdsPerSchedule = new ArrayList<>();
+        List<Integer> courseIdPerSchedule = new ArrayList<>();
 
         for (var item : request.items()) {
             DayOfWeek itemDay = item.dayOfWeek();
@@ -163,10 +229,32 @@ public class ScheduleServiceImpl implements ScheduleService {
                         .build();
 
                 batch.add(schedule);
+                lessonIdsPerSchedule.add(item.lessonIds());
+                courseIdPerSchedule.add(item.courseId());
             }
         }
 
         List<ClassSchedule> saved = scheduleRepository.saveAll(batch);
+
+        // Gắn giáo án cho từng buổi. saveAll giữ nguyên thứ tự input → index khớp 1-1
+        // với các parallel list ở trên. Gom toàn bộ junction vào 1 saveAll để tránh N queries.
+        List<ClassScheduleLesson> allLinks = new ArrayList<>();
+        for (int i = 0; i < saved.size(); i++) {
+            List<ClassScheduleLesson> links = buildLessonLinks(
+                    saved.get(i).getId(), courseIdPerSchedule.get(i), lessonIdsPerSchedule.get(i));
+            if (!links.isEmpty()) {
+                // Populate in-memory để mapBatch trả luôn lesson trong response.
+                // WHY an toàn: scheduleLessons là inverse-side (mappedBy) + không cascade
+                //   → gán list trực tiếp không tạo side-effect khi flush; junction được
+                //   persist riêng qua scheduleLessonRepository bên dưới.
+                saved.get(i).setScheduleLessons(links);
+                allLinks.addAll(links);
+            }
+        }
+        if (!allLinks.isEmpty()) {
+            scheduleLessonRepository.saveAll(allLinks);
+        }
+
         return mapBatch(saved, null);
     }
 
