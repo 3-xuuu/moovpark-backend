@@ -14,6 +14,9 @@ public interface StudentService {
 
     List<StudentResponse.ParentSummary> listParents(Integer partnerId);
 
+    /** Typeahead search phu huynh — tra ve top-N khop search (rong = top-N moi nhat). */
+    List<StudentResponse.ParentSummary> searchParents(Integer partnerId, String search, int limit);
+
     /** @deprecated Replaced by {@link #pageStudents(Integer, String, Pageable)}. */
     @Deprecated
     List<StudentResponse.StudentSummary> listStudents(Integer partnerId);

@@ -46,6 +46,15 @@ public class StudentController {
         return ResponseEntity.ok(studentService.listParents(getPartnerId(user)));
     }
 
+    @Operation(summary = "Typeahead search parents (top-N, capped 50)")
+    @GetMapping("/parents/search")
+    public ResponseEntity<List<StudentResponse.ParentSummary>> searchParents(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "20") int limit) {
+        return ResponseEntity.ok(studentService.searchParents(getPartnerId(user), search, limit));
+    }
+
     /**
      * @deprecated Replaced by {@link #pageStudents}. Old FE without page param van work
      *             (default page=0, size=20) nhung khuyen khich migrate.

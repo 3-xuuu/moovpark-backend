@@ -90,6 +90,18 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<StudentResponse.ParentSummary> searchParents(Integer partnerId, String search, int limit) {
+        String normalized = (search == null) ? "" : search.trim();
+        int safeLimit = Math.min(Math.max(limit, 1), 50); // chan abuse: cap 50 ket qua.
+        return parentRepository
+                .searchByPartnerId(partnerId, normalized, org.springframework.data.domain.PageRequest.of(0, safeLimit))
+                .stream()
+                .map(p -> new StudentResponse.ParentSummary(p.getId(), p.getFullName(), p.getPhone(), p.getEmail()))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<StudentResponse.StudentSummary> listStudents(Integer partnerId) {
         var scope = resolveScope(partnerId);
         // Zone view: list HS enrolled vao class cua zone (qua StudentClass).
