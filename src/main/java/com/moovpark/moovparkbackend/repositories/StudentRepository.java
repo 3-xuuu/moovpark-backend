@@ -162,4 +162,15 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             ORDER BY s.fullName ASC
             """)
     List<Student> findWithDetailsByIdIn(@Param("ids") List<Integer> ids);
+
+    /**
+     * Tuple (fullName, dateOfBirth, parentId) cua toan pool root — dung de dedupe khi import Excel.
+     *
+     * WHY projection (Object[]) thay vi load full Student entity?
+     *   -> Import chi can KHOA so sanh (ten + ngay sinh + phu huynh) de phat hien
+     *      "import lai dung dua nay". Load full entity se keo theo collection
+     *      studentClasses/parent (cartesian + N+1) hoan toan thua cho muc dich dedupe.
+     */
+    @Query("SELECT s.fullName, s.dateOfBirth, s.parentId FROM Student s WHERE s.rootTenantId = :rootTenantId")
+    List<Object[]> findDedupeTuplesByRootTenantId(@Param("rootTenantId") Integer rootTenantId);
 }
