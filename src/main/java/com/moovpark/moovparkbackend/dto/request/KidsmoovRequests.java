@@ -65,11 +65,16 @@ public class KidsmoovRequests {
     }
 
     // ── Cập nhật lịch học (1 buổi) ──
+    // WHY lessonIds nullable với semantic riêng:
+    //   - null  → KHÔNG đụng tới lesson (partial update, giữ nguyên giáo án cũ).
+    //   - []    → xoá hết giáo án của buổi.
+    //   - [...] → thay thế toàn bộ bằng danh sách mới.
     public record UpdateScheduleRequest(
             Integer teacherId,
             LocalTime startTime,
             LocalTime endTime,
-            String status
+            String status,
+            List<Integer> lessonIds
     ) {}
 
     // ── Notification gửi OneSignal ──

@@ -155,7 +155,22 @@ public class ScheduleServiceImpl implements ScheduleService {
             schedule.setStatus(ScheduleStatus.valueOf(request.status()));
         }
 
-        return scheduleRepository.save(schedule);
+        ClassSchedule saved = scheduleRepository.save(schedule);
+
+        // Replace lessons khi client gửi lessonIds (null = giữ nguyên — xem doc DTO).
+        if (request.lessonIds() != null) {
+            // Xoá hết junction cũ rồi insert lại theo danh sách mới (idempotent).
+            scheduleLessonRepository.deleteByScheduleId(saved.getId());
+            List<ClassScheduleLesson> links = buildLessonLinks(
+                    saved.getId(), saved.getCourseId(), request.lessonIds());
+            if (!links.isEmpty()) {
+                scheduleLessonRepository.saveAll(links);
+            }
+            // Đồng bộ in-memory để mọi đọc sau trong cùng request thấy đúng state.
+            saved.setScheduleLessons(links);
+        }
+
+        return saved;
     }
 
     @Override

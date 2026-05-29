@@ -2,6 +2,9 @@ package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.ClassScheduleLesson;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -19,4 +22,16 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface ClassScheduleLessonRepository
         extends JpaRepository<ClassScheduleLesson, ClassScheduleLesson.ClassScheduleLessonId> {
+
+    /**
+     * Xoá toàn bộ junction của 1 buổi học — dùng cho flow "replace lessons" khi update.
+     *
+     * <p><b>WHY bulk @Query thay vì derived deleteBy:</b> {@code classScheduleId} là 1
+     * phần của {@code @IdClass}; bulk JPQL delete tường minh tránh mọi mơ hồ khi Spring
+     * Data suy ra query từ tên method trên composite key, đồng thời chạy 1 câu DELETE
+     * duy nhất (không load entity rồi xoá từng cái).</p>
+     */
+    @Modifying
+    @Query("DELETE FROM ClassScheduleLesson csl WHERE csl.classScheduleId = :scheduleId")
+    void deleteByScheduleId(@Param("scheduleId") int scheduleId);
 }
