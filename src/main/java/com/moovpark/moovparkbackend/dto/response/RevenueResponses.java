@@ -36,8 +36,18 @@ public final class RevenueResponses {
             String tenantName,
             /** Tong gross trong range — co the AM neu reversal vuot fee moi. */
             BigDecimal grossTotal,
-            /** Phan tenant giu lai (sum complex_net hoac zone_net). */
+            /** Phan tenant giu lai sau COMMISSION split (sum complex_net hoac zone_net). */
             BigDecimal netTotal,
+            /**
+             * Phi nen tang MoovPark thu — KHAC commission split o tren.
+             * CHI COMPLEX chiu 5% (theo type, KHONG theo scope: CENTER cung co scope=COMPLEX
+             * vi parentId=null, nhung CENTER mua goi → fee=0). ZONE → 0.
+             */
+            BigDecimal platformFeeRate,
+            /** platformFee = grossTotal * platformFeeRate. */
+            BigDecimal platformFee,
+            /** Doanh thu thuc giu lai sau phi nen tang = grossTotal - platformFee. */
+            BigDecimal netAfterPlatformFee,
             /** Break-down theo source_type. */
             List<SourceBreakdown> breakdown,
             /** Daily trend cho bieu do (length = so ngay trong range, co the rong). */

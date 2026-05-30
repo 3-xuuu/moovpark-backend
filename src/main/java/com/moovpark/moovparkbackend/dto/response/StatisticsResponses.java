@@ -189,12 +189,31 @@ public class StatisticsResponses {
                         BigDecimal revenue) {
         }
 
+        /**
+         * WHY them scope + platformFee fields (V20260530):
+         *   - Platform fee 5% CHI ap dung cho COMPLEX (MoovPark thu cua to hop).
+         *     CENTER mua goi subscription → KHONG chiu phi nen tang → fee = 0.
+         *     ZONE (PARTNER con cua Complex) giu 100% hoc phi → fee = 0; phi nen tang
+         *     do Complex cha gach o cap tong, khong hien per-zone.
+         *   - Truoc day FE hardcode 5% cho moi role → CENTER/ZONE bi tru oan. Day fee
+         *     ve BE = single source of truth, FE chi render theo scope.
+         *
+         * scope: "COMPLEX" | "CENTER" | "ZONE" — loai cua caller (currentAdmin), KHONG
+         *   phai cua currencyRoot, de FE biet co nen hien block phi nen tang hay khong.
+         * platformFeeRate: 0.05 neu scope=COMPLEX, nguoc lai 0.
+         * platformFee = totalRevenue * platformFeeRate.
+         * netRevenue = totalRevenue - platformFee (phan Complex thuc giu lai).
+         */
         public record CenterRevenueReport(
                         BigDecimal totalRevenue,
                         long totalKeys,
                         List<DailyKeyStats> dailyTrend,
                         List<PartnerRevenueItem> partnerBreakdown,
-                        String currencyCode) {
+                        String currencyCode,
+                        String scope,
+                        BigDecimal platformFeeRate,
+                        BigDecimal platformFee,
+                        BigDecimal netRevenue) {
         }
 
         /**

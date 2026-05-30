@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.RevenueLedger;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
@@ -48,6 +49,13 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
      * Snapshot value vao tung entry — bao cao lich su luon dung rate cu.
      */
     private static final BigDecimal COMMISSION_RATE = BigDecimal.ZERO;
+
+    /**
+     * Phi nen tang MoovPark thu cua COMPLEX = 5%. KHAC COMMISSION_RATE (Complex↜Zone).
+     * WHY BigDecimal literal: 0.05 double khong exact binary → mat precision khi nhan
+     *   gia VND lon. Dong gia tri voi StatisticsServiceImpl.PLATFORM_FEE_RATE.
+     */
+    private static final BigDecimal PLATFORM_FEE_RATE = new BigDecimal("0.05");
 
     private final RevenueLedgerRepository ledgerRepository;
     private final PartnerRepository partnerRepository;
@@ -252,6 +260,20 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
 
         String currency = CurrencyResolver.fromCountry(partner.getCountry());
 
+        // ─────────────── Platform fee (5%) — CHI cho COMPLEX ───────────────
+        // WHY theo type chu KHONG theo scope: CENTER co parentId=null nen scope="COMPLEX"
+        //   (de query complex_net), nhung CENTER mua goi subscription → KHONG chiu phi nen
+        //   tang. Chi PartnerType.COMPLEX moi gach 5%. ZONE → 0. Khop voi rule cua
+        //   StatisticsServiceImpl.getCenterRevenueReport de 3 view doanh thu cung 1 con so.
+        // WHY tinh tren grossTotal (khong netTotal): netTotal la commission split noi bo
+        //   (Complex↜Zone), con phi nen tang la MoovPark↜Complex tren tong dong tien chuoi.
+        BigDecimal platformFeeRate = partner.getType() == PartnerType.COMPLEX
+                ? PLATFORM_FEE_RATE
+                : BigDecimal.ZERO;
+        BigDecimal platformFee = grossTotal.multiply(platformFeeRate)
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        BigDecimal netAfterPlatformFee = grossTotal.subtract(platformFee);
+
         return new RevenueResponses.PartnerRevenueSummary(
                 from,
                 to,
@@ -260,6 +282,9 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 partner.getName(),
                 grossTotal,
                 netTotal,
+                platformFeeRate,
+                platformFee,
+                netAfterPlatformFee,
                 breakdown,
                 trend,
                 currency

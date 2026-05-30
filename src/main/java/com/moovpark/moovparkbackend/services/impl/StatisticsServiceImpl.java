@@ -325,26 +325,29 @@ public class StatisticsServiceImpl implements StatisticsService {
                 long totalStaff = staffRepository.count();
                 long totalKeys = keyRepository.count();
 
-                // 2. Doanh thu hethong all-time, gom theo currency.
+                // 2. Doanh thu nen tang all-time = tong phi 5% MoovPark thu cua cac COMPLEX,
+                //    gom theo currency.
+                //   WHY doi tu "5% × MoovPass keys" sang per-complex full base (V20260530):
+                //     - Phi nen tang cua 1 Complex = 5% × (MoovPass + hoc phi zone + event),
+                //       KHONG chi MoovPass. Truoc day chi tinh MoovPass → so per-complex o
+                //       Center Revenue page (đu 3 nguon) lech han voi System Admin.
+                //     - CENTER bi LOAI khoi tong phi: center mua goi subscription, khong chiu
+                //       phi nen tang. Doanh thu goi cua center la stream khac, khong nam o day.
                 //   WHY: VND + SGD khong duoc cong dot 1 con so → tach List<RevenueBucket>.
-                Map<String, CenterKeyConfig> activeConfigMap = buildActiveConfigMap();
+                List<FeeAccrual> allTimeAccruals = computeComplexFeeAccruals(
+                                LocalDateTime.of(1970, 1, 1, 0, 0), LocalDateTime.now());
                 Map<String, BigDecimal> revenueByCurrency = new java.util.HashMap<>();
-                Map<String, Long> keyCountByCurrency = new java.util.HashMap<>();
-
-                for (MoovPassKey k : keyRepository.findAll()) {
-                        CenterKeyConfig cfg = resolveConfig(k, activeConfigMap);
-                        if (cfg == null) continue; // key mo coi config → skip, tranh sai so
-                        BigDecimal fee = calculateKeyRevenue(cfg, k).multiply(PLATFORM_FEE_RATE);
-                        String cur = cfg.getCurrencyCode();
-                        revenueByCurrency.merge(cur, fee, BigDecimal::add);
-                        keyCountByCurrency.merge(cur, 1L, Long::sum);
+                Map<String, Long> txCountByCurrency = new java.util.HashMap<>();
+                for (FeeAccrual a : allTimeAccruals) {
+                        revenueByCurrency.merge(a.currency(), a.fee(), BigDecimal::add);
+                        txCountByCurrency.merge(a.currency(), 1L, Long::sum);
                 }
 
                 List<StatisticsResponses.RevenueBucket> systemRevenue = revenueByCurrency.entrySet().stream()
                                 .map(e -> new StatisticsResponses.RevenueBucket(
                                                 e.getKey(),
                                                 e.getValue(),
-                                                keyCountByCurrency.getOrDefault(e.getKey(), 0L)))
+                                                txCountByCurrency.getOrDefault(e.getKey(), 0L)))
                                 .sorted((a, b) -> a.currencyCode().compareTo(b.currencyCode()))
                                 .toList();
 
@@ -368,14 +371,79 @@ public class StatisticsServiceImpl implements StatisticsService {
         }
 
         /**
-         * Resolve config cho 1 key qua centerId (Complex) + passType.
-         * WHY null-safe: key co the o trang thai mo coi (Complex bi xoa hoac config het hieu luc).
+         * 1 dong phi nen tang da tinh san: phi 5% MoovPark thu cua 1 COMPLEX tu 1 giao dich.
+         * Dung chung cho getSystemOverviewStats (all-time) + getAdminDashboard (ranged):
+         * group theo currency / complex / date tuy caller.
+         *
+         * @param date       ngay phat sinh (generatedAt cho key, confirmedAt cho invoice/event)
+         * @param currency   currency cua Complex (resolve tu country)
+         * @param complexId  id Complex chiu phi (de rank per-complex)
+         * @param complexName ten Complex (cache san, tranh query lai)
+         * @param fee        phan phi nen tang = base * 5%
+         * @param isKey      true neu nguon la MoovPass key (de dem volume key rieng neu can)
          */
-        private CenterKeyConfig resolveConfig(MoovPassKey k, Map<String, CenterKeyConfig> map) {
-                if (k.getPartner() == null) return null;
-                Integer centerId = k.getPartner().resolveCenterId();
-                if (centerId == null) return null;
-                return map.get(centerId + "_" + k.getPassType());
+        private record FeeAccrual(
+                        java.time.LocalDate date, String currency, Integer complexId,
+                        String complexName, BigDecimal fee, boolean isKey) {
+        }
+
+        /**
+         * Tinh phi nen tang 5% cho TUNG COMPLEX trong khoang [from, to], gop 3 nguon doanh thu:
+         * MoovPass keys (cua chinh complex) + Invoice CONFIRMED (zones con) + Event CONFIRMED
+         * (complex + zones). CENTER bi loai hoan toan (mua goi subscription → khong chiu phi).
+         *
+         * WHY tach helper (V20260530): la single source of truth cho "platform fee base" — dam bao
+         *   con so per-complex o System Admin KHOP TUYET DOI voi Center Revenue page cua chinh
+         *   complex do (cung 3 nguon, cung rate). Tranh drift logic giua 2 endpoint.
+         *
+         * WHY chi MoovPass cua chinh complex (List.of(rootId)): chi root (COMPLEX/CENTER) sinh key;
+         *   key.partnerId = root.id. Zone khong tao key nen khong can quet.
+         */
+        private List<FeeAccrual> computeComplexFeeAccruals(LocalDateTime from, LocalDateTime to) {
+                List<Partner> all = partnerRepository.findAll();
+                // Map complexId -> danh sach zoneId con. Chi can cho COMPLEX nhung build chung 1 lan.
+                Map<Integer, List<Integer>> zonesByParent = all.stream()
+                                .filter(p -> p.getParentId() != null)
+                                .collect(Collectors.groupingBy(Partner::getParentId,
+                                                Collectors.mapping(Partner::getId, Collectors.toList())));
+                Map<String, CenterKeyConfig> cfgMap = buildActiveConfigMap();
+
+                List<FeeAccrual> out = new ArrayList<>();
+                for (Partner complex : all) {
+                        if (complex.getType() != PartnerType.COMPLEX) continue; // CENTER → mien phi
+                        Integer rootId = complex.getId();
+                        String cur = com.moovpark.moovparkbackend.utils.CurrencyResolver
+                                        .fromCountry(complex.getCountry());
+                        String name = complex.getName() != null ? complex.getName() : "Unknown";
+                        List<Integer> zoneIds = zonesByParent.getOrDefault(rootId, List.of());
+
+                        // SOURCE 1: MoovPass keys cua chinh complex
+                        for (MoovPassKey k : keyRepository.findWithDetailsByPartnerIds(List.of(rootId))) {
+                                if (k.getGeneratedAt().isBefore(from) || k.getGeneratedAt().isAfter(to)) continue;
+                                CenterKeyConfig cfg = cfgMap.get(rootId + "_" + k.getPassType());
+                                BigDecimal fee = calculateKeyRevenue(cfg, k).multiply(PLATFORM_FEE_RATE);
+                                out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), cur, rootId, name, fee, true));
+                        }
+
+                        // SOURCE 2: Invoice CONFIRMED cua cac zone con (hoc phi)
+                        if (!zoneIds.isEmpty()) {
+                                for (Invoice inv : invoiceRepository.findConfirmedInRange(
+                                                zoneIds, InvoiceStatus.CONFIRMED, from, to)) {
+                                        BigDecimal amt = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
+                                        out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), cur, rootId, name,
+                                                        amt.multiply(PLATFORM_FEE_RATE), false));
+                                }
+                        }
+
+                        // SOURCE 3: Event CONFIRMED (complex co the to chuc truc tiep + zones)
+                        List<Integer> poolIds = new ArrayList<>(zoneIds);
+                        poolIds.add(rootId);
+                        for (var reg : eventRegistrationRepository.findConfirmedRevenueInRange(poolIds, from, to)) {
+                                out.add(new FeeAccrual(reg.getConfirmedAt().toLocalDate(), cur, rootId, name,
+                                                reg.getAmount().multiply(PLATFORM_FEE_RATE), false));
+                        }
+                }
+                return out;
         }
 
         @Override
@@ -387,31 +455,26 @@ public class StatisticsServiceImpl implements StatisticsService {
                 LocalDateTime to = toDate.atTime(23, 59, 59);
 
                 StatisticsResponses.SystemOverviewStats summary = getSystemOverviewStats();
-                Map<String, CenterKeyConfig> activeConfigMap = buildActiveConfigMap();
 
+                // ─────────── Platform-fee accruals (5% per COMPLEX, 3 nguon) ───────────
+                // WHY dung helper chung (V20260530): daily / top / total deu lay tu cung 1
+                //   tap accrual → so System Admin KHOP voi Center Revenue page cua complex.
+                //   CENTER da bi loai trong helper (mua goi, khong chiu phi nen tang).
+                List<FeeAccrual> accruals = computeComplexFeeAccruals(from, to);
+
+                // keysInRange: volume MoovPass keys (all roots) — chi dung cho category chart
+                //   va count tong key, KHONG dung tinh fee. Tach khoi accrual de category van
+                //   phan anh full key volume (ke ca center) cho muc dich thong ke san pham.
                 List<MoovPassKey> keysInRange = keyRepository.findAll().stream()
                                 .filter(k -> !k.getGeneratedAt().isBefore(from) && !k.getGeneratedAt().isAfter(to))
                                 .toList();
 
-                // ─────────── Pre-compute (cfg, fee) cho moi key trong range ───────────
-                // WHY: tat ca aggregation (daily / top / total) cung phai lookup config va
-                //   tinh fee 5% → tinh truoc 1 lan, tranh repeat O(N) lookup.
-                record KeyAccrual(MoovPassKey key, CenterKeyConfig cfg, BigDecimal fee, String currency) {}
-                List<KeyAccrual> accruals = new ArrayList<>(keysInRange.size());
-                for (MoovPassKey k : keysInRange) {
-                        CenterKeyConfig cfg = resolveConfig(k, activeConfigMap);
-                        if (cfg == null) continue;
-                        BigDecimal fee = calculateKeyRevenue(cfg, k).multiply(PLATFORM_FEE_RATE);
-                        accruals.add(new KeyAccrual(k, cfg, fee, cfg.getCurrencyCode()));
-                }
-
                 // 1. Daily trend — group by (date, currency).
-                //   WHY: 1 chart line / currency. Truoc day cong VND + SGD vao cung diem
-                //   khien duong cong vo nghia.
+                //   WHY: 1 chart line / currency. VND + SGD khong gop chung 1 diem.
                 Map<String, Map<String, long[]>> dailyCountByCur = new java.util.HashMap<>();
                 Map<String, Map<String, BigDecimal>> dailyRevByCur = new java.util.HashMap<>();
-                for (KeyAccrual a : accruals) {
-                        String date = a.key().getGeneratedAt().toLocalDate().toString();
+                for (FeeAccrual a : accruals) {
+                        String date = a.date().toString();
                         String cur = a.currency();
                         dailyCountByCur.computeIfAbsent(date, d -> new java.util.HashMap<>())
                                         .computeIfAbsent(cur, c -> new long[]{0})[0]++;
@@ -444,29 +507,27 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 .map(e -> new StatisticsResponses.CategoryStats(e.getKey(), e.getValue()))
                                 .toList();
 
-                // 3. Top centers — gan currencyCode de FE biet phai render "VND/SGD" tach biet.
-                //   WHY: rank theo revenue khong cross-currency duoc, FE phai tach 2 leaderboard.
-                Map<Integer, BigDecimal> centerFeeMap = new java.util.HashMap<>();
-                Map<Integer, Long> centerCountMap = new java.util.HashMap<>();
-                Map<Integer, String> centerCurMap = new java.util.HashMap<>();
-                for (KeyAccrual a : accruals) {
-                        Integer pid = a.key().getPartnerId();
-                        centerFeeMap.merge(pid, a.fee(), BigDecimal::add);
-                        centerCountMap.merge(pid, 1L, Long::sum);
-                        centerCurMap.putIfAbsent(pid, a.currency());
+                // 3. Top complexes — rank theo phi nen tang per-complex (full 3 nguon).
+                //   WHY group theo complexId (khong phai key.partnerId): 1 hang = 1 Complex,
+                //   so KHOP voi Center Revenue page. currencyCode tach VND/SGD cho FE.
+                Map<Integer, BigDecimal> complexFeeMap = new java.util.HashMap<>();
+                Map<Integer, Long> complexCountMap = new java.util.HashMap<>();
+                Map<Integer, String> complexCurMap = new java.util.HashMap<>();
+                Map<Integer, String> complexNameMap = new java.util.HashMap<>();
+                for (FeeAccrual a : accruals) {
+                        complexFeeMap.merge(a.complexId(), a.fee(), BigDecimal::add);
+                        complexCountMap.merge(a.complexId(), 1L, Long::sum);
+                        complexCurMap.putIfAbsent(a.complexId(), a.currency());
+                        complexNameMap.putIfAbsent(a.complexId(), a.complexName());
                 }
 
-                Map<Integer, String> pNames = partnerRepository.findAllById(centerFeeMap.keySet()).stream()
-                                .collect(Collectors.toMap(Partner::getId,
-                                                p -> p.getName() != null ? p.getName() : "Unknown"));
-
-                List<StatisticsResponses.TopCenterStats> topCenters = centerFeeMap.entrySet().stream()
+                List<StatisticsResponses.TopCenterStats> topCenters = complexFeeMap.entrySet().stream()
                                 .map(e -> new StatisticsResponses.TopCenterStats(
                                                 e.getKey(),
-                                                pNames.getOrDefault(e.getKey(), "Unknown"),
-                                                centerCountMap.get(e.getKey()),
+                                                complexNameMap.getOrDefault(e.getKey(), "Unknown"),
+                                                complexCountMap.get(e.getKey()),
                                                 e.getValue(),
-                                                centerCurMap.getOrDefault(e.getKey(), "SGD")))
+                                                complexCurMap.getOrDefault(e.getKey(), "SGD")))
                                 .sorted((a, b) -> b.revenue().compareTo(a.revenue()))
                                 .limit(10)
                                 .toList();
@@ -474,7 +535,7 @@ public class StatisticsServiceImpl implements StatisticsService {
                 // 4. Total revenue in-range, bucket theo currency.
                 Map<String, BigDecimal> revByCur = new java.util.HashMap<>();
                 Map<String, Long> cntByCur = new java.util.HashMap<>();
-                for (KeyAccrual a : accruals) {
+                for (FeeAccrual a : accruals) {
                         revByCur.merge(a.currency(), a.fee(), BigDecimal::add);
                         cntByCur.merge(a.currency(), 1L, Long::sum);
                 }
@@ -821,8 +882,27 @@ public class StatisticsServiceImpl implements StatisticsService {
                         partnerBreakdown.sort((a, b) -> b.revenue().compareTo(a.revenue()));
                 }
 
+                // ─────────────────── Platform fee (5%) — CHI cho COMPLEX ───────────────────
+                // WHY dua fee ve BE (truoc day FE hardcode 0.05): chi COMPLEX chiu phi nen
+                //   tang voi MoovPark. CENTER mua goi subscription → mien phi nen tang. ZONE
+                //   (caller = PARTNER con) giu 100% hoc phi → fee=0, phi do Complex cha gach
+                //   o cap tong. Quyet dinh "ai chiu phi" la business rule → thuoc service layer,
+                //   khong leak xuong UI. Rate doi sau nay chi sua 1 cho (PLATFORM_FEE_RATE).
+                String scope = switch (currentAdmin.getType()) {
+                        case COMPLEX -> "COMPLEX";
+                        case CENTER -> "CENTER";
+                        default -> "ZONE";
+                };
+                BigDecimal feeRate = currentAdmin.getType() == PartnerType.COMPLEX
+                                ? PLATFORM_FEE_RATE
+                                : BigDecimal.ZERO;
+                BigDecimal platformFee = totalRevenue.multiply(feeRate)
+                                .setScale(2, java.math.RoundingMode.HALF_UP);
+                BigDecimal netRevenue = totalRevenue.subtract(platformFee);
+
                 return new StatisticsResponses.CenterRevenueReport(
-                                totalRevenue, totalKeys, dailyTrend, partnerBreakdown, reportCurrency);
+                                totalRevenue, totalKeys, dailyTrend, partnerBreakdown, reportCurrency,
+                                scope, feeRate, platformFee, netRevenue);
         }
 
         /**
