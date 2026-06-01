@@ -7,7 +7,6 @@ import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
-import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.RequestType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -15,6 +14,7 @@ import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
@@ -236,7 +236,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     @Override
     @Transactional(readOnly = true)
     public List<InvitableTeacher> listInvitableTeachers(Integer partnerId) {
-        guardPremiumPlan(partnerId);
+        guardRecruitmentFeature(partnerId);
         return teacherRepository.findByRootTenantIdIsNull()
                 .stream()
                 .map(t -> new InvitableTeacher(t.getId(), t.getFullName(), t.getEmail(), t.getAreaOfExpertise()))
@@ -277,7 +277,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     @Override
     @Transactional(readOnly = true)
     public List<RequestSummary> listApplications(Integer partnerId) {
-        guardPremiumPlan(partnerId);
+        guardRecruitmentFeature(partnerId);
         return requestRepository.findByPartnerIdAndRequestTypeOrderBySentAtDesc(partnerId, RequestType.APPLICATION)
                 .stream()
                 .map(this::toRequestSummary)
@@ -431,18 +431,20 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         return teacherRepository.findByRootTenantId(partner.getId());
     }
 
-    // ──── Premium gate ────
+    // ──── Recruitment feature gate ────
 
-    private void guardPremiumPlan(Integer partnerId) {
-        var partner = findPartner(partnerId);
-        // WHY enum thay vi equalsIgnoreCase("Professional Plus")?
-        // -> String-match vo khi doi displayName/i18n; "Professional" lai accidental
-        //    match "Professional Plus" prefix neu dung contains. PlanType.fromDisplayName
-        //    + ordinal la canonical: chi Plus tro len (Plus, Enterprise) qua duoc gate.
-        PlanType plan = PlanType.fromDisplayName(partner.getPlanName());
-        if (plan.ordinal() < PlanType.PROFESSIONAL_PLUS.ordinal()) {
-            throw new BusinessException("This feature requires a Professional Plus or Enterprise plan.");
-        }
+    /**
+     * Gate tinh nang Tuyen dung (moi giao vien + duyet ho so).
+     *
+     * WHY chuyen tu hardcode ordinal >= PROFESSIONAL_PLUS sang feature toggle?
+     * -> Rule dung: Tuyen dung mo tu PROFESSIONAL tro len (chi Trial chan), KHONG
+     *    phai Plus. Truoc day check ordinal >= PLUS la SAI → chan ca goi Professional.
+     * -> Dung `allow_recruitment` (plan_limits) → data-driven: Trial=false,
+     *    Pro/Plus/Enterprise=true. Doi nguong = sua plan_limits (qua /admin/system/
+     *    plan-limits), khong dong code. Cung dung 1 engine voi cac feature khac.
+     */
+    private void guardRecruitmentFeature(Integer partnerId) {
+        quotaValidator.assertFeatureAllowed(PlanFeature.RECRUITMENT, partnerId);
     }
 
     // ──── Create flow helpers ────
