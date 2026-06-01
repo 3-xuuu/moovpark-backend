@@ -19,7 +19,8 @@ public enum PlanFeature {
     EVENTS("Sự kiện & Marketing", PlanLimit::getAllowEvents),
     RECRUITMENT("Tuyển dụng", PlanLimit::getAllowRecruitment),
     BANNERS("Banner quảng cáo", PlanLimit::getAllowBanners),
-    NOTIFICATIONS("Thông báo tự động", PlanLimit::getAllowNotifications);
+    NOTIFICATIONS("Thông báo tự động", PlanLimit::getAllowNotifications),
+    CERTIFICATES("Chứng chỉ học viên", PlanLimit::getAllowCertificates);
 
     private final String label;
     private final Function<PlanLimit, Boolean> extractor;

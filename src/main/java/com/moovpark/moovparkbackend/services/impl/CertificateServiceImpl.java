@@ -10,6 +10,8 @@ import com.moovpark.moovparkbackend.repositories.CertificateStudentRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.CertificateService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -32,6 +34,7 @@ public class CertificateServiceImpl implements CertificateService {
     private final CertificateStudentRepository certificateRepository;
     private final StudentRepository studentRepository;
     private final FileService fileService;
+    private final PlanQuotaValidator quotaValidator;
 
     @Override
     @Transactional(readOnly = true)
@@ -103,6 +106,10 @@ public class CertificateServiceImpl implements CertificateService {
     public CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile) {
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found for ID: " + studentId));
+
+        // Feature gate: Trial không được cấp chứng chỉ (tính năng trả phí).
+        // Scope theo tenant root của học sinh; gate TRƯỚC khi upload để tránh ghi file rác.
+        quotaValidator.assertFeatureAllowed(PlanFeature.CERTIFICATES, student.getRootTenantId());
 
         String imageUrl = fileService.saveImageFile(imageFile, "certificates", MAX_CERT_IMAGE_SIZE);
 

@@ -25,7 +25,8 @@ public record PlanUsageResponse(
         boolean allowEvents,
         boolean allowRecruitment,
         boolean allowBanners,
-        boolean allowNotifications
+        boolean allowNotifications,
+        boolean allowCertificates
 ) {
     /**
      * @param limit     tran cua goi (-1 = unlimited).
@@ -52,7 +53,8 @@ public record PlanUsageResponse(
                 s.feature(PlanFeature.EVENTS),
                 s.feature(PlanFeature.RECRUITMENT),
                 s.feature(PlanFeature.BANNERS),
-                s.feature(PlanFeature.NOTIFICATIONS)
+                s.feature(PlanFeature.NOTIFICATIONS),
+                s.feature(PlanFeature.CERTIFICATES)
         );
     }
 }

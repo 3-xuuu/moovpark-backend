@@ -84,6 +84,10 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowNotifications = true;
 
+    @Column(name = "allow_certificates", nullable = false)
+    @Builder.Default
+    private Boolean allowCertificates = true;
+
     @Column(name = "note", length = 255)
     private String note;
 
