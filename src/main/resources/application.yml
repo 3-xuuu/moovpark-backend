@@ -170,3 +170,18 @@ app:
 onesignal:
   app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
   rest-key: ${ONESIGNAL_REST_KEY}
+
+# ──────────────────────────────────────────────────────────────────────
+# Integration: ProGuidePass (project thằng em). Config RIÊNG, KHÔNG dùng chung
+# với application.security.jwt của MoovPark.
+# WHY tách: token gọi sang ProGuidePass phải ký bằng SigningKey + alg HS256 của
+# NÓ; trộn vào key MoovPark sẽ làm hỏng token nội bộ. signing-key để rỗng ở
+# dev → factory tự no-op nếu chưa cấu hình.
+# ──────────────────────────────────────────────────────────────────────
+integration:
+  proguidepass:
+    base-url: ${PROGUIDEPASS_API_BASE_URL:https://hybelive.proguidepass.com}
+    signing-key: ${PROGUIDEPASS_JWT_SIGNING_KEY}
+    issuer: ${PROGUIDEPASS_JWT_ISSUER}
+    audience: ${PROGUIDEPASS_JWT_AUDIENCE}
+    access-token-minutes: ${PROGUIDEPASS_JWT_MINUTES}
