@@ -41,9 +41,21 @@ import java.util.stream.Collectors;
 @Slf4j
 public class TenantServiceImpl implements TenantService {
 
-    /** Chỉ các type này mới có subdomain riêng. */
+    /**
+     * Type là "tenant root" (có children, dùng cho scoping + đếm sub-partner).
+     * KHÁC với quyền có trang public — xem {@link #TENANT_PAGE_TYPES}.
+     */
     private static final Set<PartnerType> TENANT_ROOT_TYPES =
             Set.of(PartnerType.CENTER, PartnerType.COMPLEX);
+
+    /**
+     * CHỈ các type này được cấu hình subdomain + đăng nội dung trang public
+     * (FAQ/testimonial/gallery). Quyết định nghiệp vụ: trang public là đặc quyền
+     * của COMPLEX; Center (mọi gói) truy cập qua path dưới Complex, không có
+     * subdomain/landing riêng.
+     */
+    private static final Set<PartnerType> TENANT_PAGE_TYPES =
+            Set.of(PartnerType.COMPLEX);
 
     private final PartnerRepository partnerRepository;
     private final AcademicProgramRepository programRepository;
@@ -310,6 +322,21 @@ public class TenantServiceImpl implements TenantService {
         );
     }
 
+    /**
+     * Guard COMPLEX-only cho mọi thao tác trang public (subdomain + content).
+     * Dùng bởi Faq/Testimonial/Gallery service + nội bộ ensureSlug/assignSlug.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public void assertCanManageTenantPage(Integer partnerId) {
+        Partner partner = findPartner(partnerId);
+        if (!TENANT_PAGE_TYPES.contains(partner.getType())) {
+            throw new BusinessException(
+                    "Chỉ tài khoản Complex mới được cấu hình trang public (subdomain, FAQ, "
+                    + "testimonial, gallery). Tài khoản Center không hỗ trợ tính năng này.");
+        }
+    }
+
     // ==========================================
     // AUTO-PROVISION SLUG
     // ==========================================
@@ -325,9 +352,10 @@ public class TenantServiceImpl implements TenantService {
     public String ensureSlug(Integer partnerId) {
         Partner partner = findPartner(partnerId);
 
-        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
+        if (!TENANT_PAGE_TYPES.contains(partner.getType())) {
             throw new BusinessException(
-                    "Only CENTER and COMPLEX can have a subdomain slug.");
+                    "Only COMPLEX accounts can configure a subdomain. "
+                    + "Center plans do not include a public tenant page.");
         }
 
         if (isTrialPlan(partner)) {
@@ -369,9 +397,10 @@ public class TenantServiceImpl implements TenantService {
     public String assignSlug(Integer partnerId, String requestedSlug) {
         Partner partner = findPartner(partnerId);
 
-        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
+        if (!TENANT_PAGE_TYPES.contains(partner.getType())) {
             throw new BusinessException(
-                    "Only CENTER and COMPLEX can have a subdomain slug.");
+                    "Only COMPLEX accounts can configure a subdomain. "
+                    + "Center plans do not include a public tenant page.");
         }
         if (isTrialPlan(partner)) {
             throw new BusinessException(

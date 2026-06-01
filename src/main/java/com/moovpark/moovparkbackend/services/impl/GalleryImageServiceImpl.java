@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.GalleryImage;
 import com.moovpark.moovparkbackend.repositories.GalleryImageRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.GalleryImageService;
+import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     private final GalleryImageRepository galleryImageRepository;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final TenantService tenantService;
 
     @Override
     @Transactional(readOnly = true)
@@ -63,6 +65,8 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     @Override
     @Transactional
     public GalleryImage createImage(GalleryImage image) {
+        // Tenant-page gate: chỉ COMPLEX được đăng ảnh gallery lên trang public.
+        tenantService.assertCanManageTenantPage(image.getPartnerId());
         GalleryImage saved = galleryImageRepository.save(image);
         String srcLang = resolveSourceLang(saved.getPartnerId());
         publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang, saved.getPartnerId());

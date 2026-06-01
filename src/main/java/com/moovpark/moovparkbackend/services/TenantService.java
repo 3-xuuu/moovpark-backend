@@ -30,6 +30,19 @@ public interface TenantService {
     TenantAdminInfo getAdminInfo(Integer partnerId);
 
     /**
+     * Guard: CHỈ COMPLEX được quản lý trang public tenant — subdomain + nội dung
+     * (FAQ, testimonial, gallery). Center (mọi gói Trial/Pro/Plus) bị chặn.
+     *
+     * WHY tập trung 1 method?
+     * -> Rule "ai có trang public" thuộc về TenantService. Các content service
+     *    (Faq/Testimonial/Gallery) gọi chung guard này → 1 nguồn chân lý, đổi
+     *    rule chỉ sửa 1 chỗ.
+     *
+     * @throws com.moovpark.moovparkbackend.exceptions.BusinessException nếu không phải COMPLEX.
+     */
+    void assertCanManageTenantPage(Integer partnerId);
+
+    /**
      * Đảm bảo Partner có slug (idempotent).
      * WHY: Auto-provision khi upgrade gói — user không phải tự tạo slug.
      *      Nếu đã có slug, return nguyên, không đổi.

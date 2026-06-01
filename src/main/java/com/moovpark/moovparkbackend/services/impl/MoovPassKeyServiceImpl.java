@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,6 +44,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final CenterKeyConfigRepository keyConfigRepository;
     private final ClassScheduleRepository classScheduleRepository;
     private final RevenueLedgerService revenueLedgerService;
+    private final PlanQuotaValidator quotaValidator;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -112,6 +115,10 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Override
     @Transactional
     public GenerateResult generateKeys(GenerateMoovPassRequest request, Integer partnerId) {
+        // Feature gate (plan_limits): Trial khong duoc phat hanh MoovPass / The thanh vien.
+        // CHI gate luong partner chu dong tao key; issueBundledForRegistration (auto tu
+        // dang ky) KHONG gate de tranh vo critical path confirmInvoice.
+        quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, partnerId);
         var partner = findPartner(partnerId);
         var parsed = parseUserId(request.userId());
 

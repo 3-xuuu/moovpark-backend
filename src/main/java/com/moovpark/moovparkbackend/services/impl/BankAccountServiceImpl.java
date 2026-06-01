@@ -9,6 +9,8 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ public class BankAccountServiceImpl implements BankAccountService {
 
     private final PartnerRepository partnerRepository;
     private final FileService fileService;
+    private final PlanQuotaValidator quotaValidator;
 
     @Override
     @Transactional(readOnly = true)
@@ -60,6 +63,12 @@ public class BankAccountServiceImpl implements BankAccountService {
 
         String qrUrl = uploadQrImage(qrImage);
         boolean isUpdate = request.index() != null && request.index() >= 0 && request.index() < banks.size();
+
+        // Quota gate (plan_limits): chi chan khi THEM moi tai khoan (sua/replace khong tinh).
+        // Trial maxBankAccounts=0 -> chan moi tao; Pro=1; Plus/Enterprise unlimited.
+        if (!isUpdate) {
+            quotaValidator.assertCanAdd(QuotaResource.BANK_ACCOUNT, partnerId);
+        }
 
         if (isUpdate) {
             var old = banks.get(request.index());

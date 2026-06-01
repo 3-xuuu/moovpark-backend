@@ -15,6 +15,8 @@ import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.StudentService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -45,6 +47,7 @@ public class StudentServiceImpl implements StudentService {
     private final PartnerRepository partnerRepository;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
+    private final PlanQuotaValidator quotaValidator;
 
     /**
      * Resolve scope cua partner caller:
@@ -197,6 +200,8 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void createStudent(StudentCreateRequest request, Integer partnerId) {
+        // Quota gate (plan_limits): chan khi cham tran HS cua goi truoc khi ghi DB.
+        quotaValidator.assertCanAdd(QuotaResource.STUDENT, partnerId);
         // WHY resolveScope khi tao moi?
         //   -> PARTNER (zone) tao HS thi rootTenantId phai la PARENT cua zone
         //      (= Complex/Center), KHONG phai zone id. Su dung scope.rootTenantId

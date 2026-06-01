@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.Stat;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StatRepository;
 import com.moovpark.moovparkbackend.services.StatService;
+import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ public class StatServiceImpl implements StatService {
     private final StatRepository statRepository;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final TenantService tenantService;
 
     @Override
     @Transactional(readOnly = true)
@@ -54,6 +56,8 @@ public class StatServiceImpl implements StatService {
     @Override
     @Transactional
     public Stat createStat(Stat stat) {
+        // Tenant-page gate: Stats la noi dung trang subdomain → chi COMPLEX duoc cau hinh.
+        tenantService.assertCanManageTenantPage(stat.getPartnerId());
         Stat saved = statRepository.save(stat);
         String srcLang = resolveSourceLang(saved.getPartnerId());
         publishTranslate(saved.getId(), "label", saved.getLabel(), srcLang, saved.getPartnerId());

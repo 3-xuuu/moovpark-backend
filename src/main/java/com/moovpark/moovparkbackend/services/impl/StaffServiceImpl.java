@@ -13,6 +13,8 @@ import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.StaffService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -32,10 +34,13 @@ public class StaffServiceImpl implements StaffService {
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final PasswordGeneratorService passwordGenerator;
+    private final PlanQuotaValidator quotaValidator;
 
     @Override
     @Transactional
     public StaffSummary createStaff(CreateStaffRequest request, Integer partnerId) {
+        // Quota gate (plan_limits): chan khi cham tran so nhan su cua goi.
+        quotaValidator.assertCanAdd(QuotaResource.STAFF, partnerId);
         validateEmailNotTaken(request.email());
 
         User user = createUserAccount(request);

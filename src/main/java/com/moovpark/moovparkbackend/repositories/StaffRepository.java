@@ -66,4 +66,18 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
     // --- Existence checks ---
 
     boolean existsByUserIdAndPartnerId(Integer userId, Integer partnerId);
+
+    // --- Quota counting (plan_limits enforcement) ---
+
+    /**
+     * Dem staff trong pham vi 1 tenant root (root + cac zone con).
+     * Mirror scope cua findWithUserByPartnerId — dam bao quota tinh dung "moi
+     * trung tam" theo ca cay, khong chi node goi.
+     */
+    @Query("""
+            SELECT COUNT(s) FROM Staff s
+            WHERE s.partnerId = :rootId
+               OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId)
+            """)
+    long countByRootScope(@Param("rootId") Integer rootId);
 }

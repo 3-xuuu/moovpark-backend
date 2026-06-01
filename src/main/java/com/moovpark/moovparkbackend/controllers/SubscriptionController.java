@@ -1,9 +1,11 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.response.PlanUsageResponse;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +29,7 @@ public class SubscriptionController {
 
     private final SubscriptionService subscriptionService;
     private final PartnerService partnerService;
+    private final PlanQuotaValidator quotaValidator;
 
     @Operation(summary = "Get subscription overview: current plan + all available plans with pricing")
     @GetMapping("/plans")
@@ -47,6 +50,17 @@ public class SubscriptionController {
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(
                 subscriptionService.previewTopUp(additionalPartners, getPartnerId(user)));
+    }
+
+    /**
+     * Usage + limit hien tai theo goi — FE dung de disable nut "Them" + hien badge
+     * gioi han tren cac man student/teacher/staff/class/course/bank/event/moovpass.
+     */
+    @Operation(summary = "Get current plan usage vs limits (for FE quota mirror)")
+    @GetMapping("/plan-usage")
+    public ResponseEntity<PlanUsageResponse> getPlanUsage(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(
+                PlanUsageResponse.from(quotaValidator.snapshot(getPartnerId(user))));
     }
 
     private Integer getPartnerId(User user) {

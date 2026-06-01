@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.models.Testimonial;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TestimonialRepository;
+import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.TestimonialService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
@@ -24,6 +25,7 @@ public class TestimonialServiceImpl implements TestimonialService {
     private final TestimonialRepository testimonialRepository;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final TenantService tenantService;
 
     @Override
     @Transactional(readOnly = true)
@@ -65,6 +67,9 @@ public class TestimonialServiceImpl implements TestimonialService {
     @Override
     @Transactional
     public Testimonial createTestimonial(Testimonial testimonial) {
+        // Tenant-page gate: chỉ COMPLEX được đăng testimonial lên trang public.
+        // (submitCustomerReview — khách public gửi review — KHÔNG gate, actor khác.)
+        tenantService.assertCanManageTenantPage(testimonial.getPartnerId());
         // Defensive: rating phai trong [1,5] de tranh hien sai sao tren UI.
         clampRating(testimonial);
 

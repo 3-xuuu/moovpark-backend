@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.Faq;
 import com.moovpark.moovparkbackend.repositories.FaqRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.FaqService;
+import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ public class FaqServiceImpl implements FaqService {
     private final FaqRepository faqRepository;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final TenantService tenantService;
 
     @Override
     @Transactional(readOnly = true)
@@ -56,6 +58,8 @@ public class FaqServiceImpl implements FaqService {
     @Override
     @Transactional
     public Faq createFaq(Faq faq) {
+        // Tenant-page gate: chỉ COMPLEX được đăng FAQ lên trang public.
+        tenantService.assertCanManageTenantPage(faq.getPartnerId());
         Faq saved = faqRepository.save(faq);
         // Tao moi → fanout dich question + answer.
         String srcLang = resolveSourceLang(saved.getPartnerId());

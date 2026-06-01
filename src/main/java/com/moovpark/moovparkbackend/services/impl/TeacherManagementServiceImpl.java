@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.RequestType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -14,6 +15,8 @@ import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -47,6 +50,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     private final FileService fileService;
     private final RevalidationService revalidationService;
     private final EmailService emailService;
+    private final PlanQuotaValidator quotaValidator;
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -118,6 +122,8 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     public void createTeacher(CreateTeacherRequest request, MultipartFile avatarFile,
                               MultipartFile[] certificateFiles, String[] certificateTitles,
                               Integer partnerId) {
+        // Quota gate (plan_limits): chan khi cham tran so GV cua goi.
+        quotaValidator.assertCanAdd(QuotaResource.TEACHER, partnerId);
         // WHY email AS username: simpler mental model — one identifier for everything.
         // Admin no longer needs to remember/share a separate username.
         guardUsernameAvailable(request.email());
@@ -429,8 +435,12 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
     private void guardPremiumPlan(Integer partnerId) {
         var partner = findPartner(partnerId);
-        String plan = partner.getPlanName();
-        if (plan == null || (!plan.equalsIgnoreCase("Professional Plus") && !plan.equalsIgnoreCase("Enterprise"))) {
+        // WHY enum thay vi equalsIgnoreCase("Professional Plus")?
+        // -> String-match vo khi doi displayName/i18n; "Professional" lai accidental
+        //    match "Professional Plus" prefix neu dung contains. PlanType.fromDisplayName
+        //    + ordinal la canonical: chi Plus tro len (Plus, Enterprise) qua duoc gate.
+        PlanType plan = PlanType.fromDisplayName(partner.getPlanName());
+        if (plan.ordinal() < PlanType.PROFESSIONAL_PLUS.ordinal()) {
             throw new BusinessException("This feature requires a Professional Plus or Enterprise plan.");
         }
     }

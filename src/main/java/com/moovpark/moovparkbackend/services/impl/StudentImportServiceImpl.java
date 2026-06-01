@@ -16,6 +16,8 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.StudentImportService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
@@ -58,6 +60,7 @@ public class StudentImportServiceImpl implements StudentImportService {
     private final UserRepository userRepository;
     private final PartnerRepository partnerRepository;
     private final PasswordEncoder passwordEncoder;
+    private final PlanQuotaValidator quotaValidator;
 
     /** Mat khau mac dinh cho tai khoan PH tao qua import — dong nhat voi form tao le. */
     private static final String DEFAULT_PARENT_PASSWORD = "Moovpark@123";
@@ -154,6 +157,14 @@ public class StudentImportServiceImpl implements StudentImportService {
         validateFile(file);
         int rootTenantId = resolveRootTenantId(partnerId);
 
+        // Quota gate (plan_limits): chan import vuot tran HS cua goi — ke ca khi
+        // user lach qua import thay vi tao le. Headroom snapshot 1 lan (toan bo
+        // import = 1 transaction). projectedNewStudents dem moi dong se tao HS
+        // (CREATE + LINK). Ap dung CA preview lan commit de bao truoc dong bi chan.
+        var studentQuota = quotaValidator.resolve(QuotaResource.STUDENT, partnerId);
+        int studentHeadroom = studentQuota.remaining();
+        int projectedNewStudents = 0;
+
         // Preload 1 lan de tranh N+1 trong vong lap dong:
         //   - parent cua tenant theo email -> phuc vu LINK.
         //   - khoa dedupe hoc vien (ten|dob|parentId) hien co trong pool.
@@ -243,6 +254,16 @@ public class StudentImportServiceImpl implements StudentImportService {
                     duplicates++;
                     continue;
                 }
+
+                // ── Quota gate: moi dong hop le se tao 1 Student (CREATE hoac LINK) ──
+                if (projectedNewStudents >= studentHeadroom) {
+                    results.add(error(excelRowNo, studentName, parentEmail,
+                            "Vượt giới hạn học viên của gói " + studentQuota.planDisplayName()
+                            + " (tối đa " + studentQuota.limit() + "). Vui lòng nâng cấp gói."));
+                    errors++;
+                    continue;
+                }
+                projectedNewStudents++;
 
                 // ── Hop le. Phan loai + (neu commit) ghi DB ─────────────────
                 RowStatus status = createNew ? RowStatus.CREATE : RowStatus.LINK;

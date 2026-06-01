@@ -7,6 +7,8 @@ import com.moovpark.moovparkbackend.models.Banner;
 import com.moovpark.moovparkbackend.repositories.BannerRepository;
 import com.moovpark.moovparkbackend.services.BannerService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +25,7 @@ public class BannerServiceImpl implements BannerService {
 
     private final BannerRepository bannerRepository;
     private final FileService fileService;
+    private final PlanQuotaValidator quotaValidator;
 
     @Override
     @Transactional(readOnly = true)
@@ -41,6 +44,10 @@ public class BannerServiceImpl implements BannerService {
     @Override
     @Transactional
     public BannerResponse saveBanner(Integer partnerId, MultipartFile imageFile, String link) {
+        // Feature gate (plan_limits): Trial khong duoc tao banner marketing.
+        // Gate truoc khi upload file → tranh ghi file rac roi moi reject.
+        quotaValidator.assertFeatureAllowed(PlanFeature.BANNERS, partnerId);
+
         String imageUrl = fileService.saveImageFile(imageFile, "banners", MAX_BANNER_SIZE);
 
         Banner banner = Banner.builder()

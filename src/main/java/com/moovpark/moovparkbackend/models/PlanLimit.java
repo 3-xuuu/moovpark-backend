@@ -1,0 +1,99 @@
+package com.moovpark.moovparkbackend.models;
+
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.time.LocalDateTime;
+
+/**
+ * Capability quota cua 1 SubscriptionPlan — 1:1 voi subscription_plans.
+ *
+ * WHY tach khoi SubscriptionPlan.features (jsonb)?
+ * -> features la chuoi marketing (doi theo i18n/admin edit). Limit PHAI la cot so
+ *    type-safe de enforce — parse chuoi se vo khi doi label. Xem migration
+ *    V20260530_01 + [[plan_pricing]] (cung triet ly tach config ra cot rieng).
+ *
+ * QUY UOC -1 = KHONG GIOI HAN (unlimited). 0 = chan hoan toan. >0 = tran cu the.
+ * Plus/Enterprise = full access -> moi cot -1.
+ *
+ * WHY KHONG extend BaseEntity?
+ * -> Mirror {@link PlanPricing}: bang config thuan, id rieng + created/updated
+ *    fields tuong minh, khong can JPA auditing listener.
+ */
+@Entity
+@Table(name = "plan_limits")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class PlanLimit {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
+
+    @Column(name = "plan_id", nullable = false, unique = true)
+    private Integer planId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "plan_id", insertable = false, updatable = false)
+    private SubscriptionPlan plan;
+
+    @Column(name = "max_students", nullable = false)
+    @Builder.Default
+    private Integer maxStudents = -1;
+
+    @Column(name = "max_teachers", nullable = false)
+    @Builder.Default
+    private Integer maxTeachers = -1;
+
+    @Column(name = "max_staff", nullable = false)
+    @Builder.Default
+    private Integer maxStaff = -1;
+
+    @Column(name = "max_classes", nullable = false)
+    @Builder.Default
+    private Integer maxClasses = -1;
+
+    @Column(name = "max_courses", nullable = false)
+    @Builder.Default
+    private Integer maxCourses = -1;
+
+    @Column(name = "max_bank_accounts", nullable = false)
+    @Builder.Default
+    private Integer maxBankAccounts = -1;
+
+    @Column(name = "allow_moovpass", nullable = false)
+    @Builder.Default
+    private Boolean allowMoovpass = true;
+
+    @Column(name = "allow_events", nullable = false)
+    @Builder.Default
+    private Boolean allowEvents = true;
+
+    @Column(name = "allow_recruitment", nullable = false)
+    @Builder.Default
+    private Boolean allowRecruitment = true;
+
+    @Column(name = "allow_banners", nullable = false)
+    @Builder.Default
+    private Boolean allowBanners = true;
+
+    @Column(name = "note", length = 255)
+    private String note;
+
+    @Column(name = "created_at", updatable = false)
+    @Builder.Default
+    private LocalDateTime createdAt = LocalDateTime.now();
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    // ──────────────── Domain helpers ────────────────
+
+    /** true neu cot limit = unlimited (-1, hoac defensive cho <0/null). */
+    public static boolean isUnlimited(Integer limit) {
+        return limit == null || limit < 0;
+    }
+}

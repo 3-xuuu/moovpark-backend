@@ -8,6 +8,8 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.ClassService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -31,6 +33,7 @@ public class ClassServiceImpl implements ClassService {
 
     private final ClassRepository classRepository;
     private final StudentClassRepository studentClassRepository;
+    private final PlanQuotaValidator quotaValidator;
 
     /**
      * WHY batch resolve studentCount truoc khi map?
@@ -118,6 +121,8 @@ public class ClassServiceImpl implements ClassService {
     @Override
     @Transactional
     public ClassResponse.ClassSummary createClass(ClassCreateRequest request, Integer partnerId) {
+        // Quota gate (plan_limits): chan khi cham tran so lop cua goi.
+        quotaValidator.assertCanAdd(QuotaResource.CLASS, partnerId);
         guardDuplicateClassName(request.className(), partnerId);
 
         var clazz = ClassEntity.builder()

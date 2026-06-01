@@ -1,0 +1,206 @@
+package com.moovpark.moovparkbackend.services.quota;
+
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PlanLimit;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
+import com.moovpark.moovparkbackend.repositories.*;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+/**
+ * Enforce capability quota theo goi (plan_limits) — single source of truth
+ * cho moi rang buoc "tao moi" tren BE.
+ *
+ * WHY tap trung 1 component thay vi rai `if plan == trial` khap service?
+ * -> 1. DRY: cong thuc resolve plan + dem usage + so sanh limit giong nhau cho
+ *       moi resource. Tach ra -> service create chi goi 1 dong.
+ *    2. Chan ly o BE: FE co the bypass -> quota la rang buoc nghiep vu + doanh
+ *       thu, KHONG tin client.
+ *    3. Doi limit (vd promo "Trial 200 HS") chi sua DB plan_limits, khong dong code.
+ *
+ * SCOPING: quota tinh theo TENANT ROOT (Center/Complex), gom ca zone con —
+ * khop cach Student/Teacher luu rootTenantId va cac list query "OR parentId".
+ * Cac goi co limit huu han (Trial/Professional) deu single-center nen scoping
+ * nay chinh xac tuyet doi; Plus/Enterprise = unlimited nen khong dem.
+ *
+ * FAIL-OPEN: thieu row plan_limits -> CHO PHEP (log warn) thay vi chan. Quota
+ * thieu config khong duoc lam te liet toan bo create flow (khac payment:
+ * fail-closed). Seed migration dam bao 4 goi luon co row.
+ */
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class PlanQuotaValidator {
+
+    private final PartnerRepository partnerRepository;
+    private final PlanLimitRepository planLimitRepository;
+    private final StudentRepository studentRepository;
+    private final TeacherRepository teacherRepository;
+    private final StaffRepository staffRepository;
+    private final ClassRepository classRepository;
+    private final CourseRepository courseRepository;
+
+    /**
+     * Chan tao moi 1 resource neu da cham tran cua goi.
+     *
+     * @param callerPartnerId partnerId tu JWT (co the la zone con -> tu resolve len root).
+     * @throws BusinessException neu vuot quota (mapped 4xx qua @RestControllerAdvice).
+     */
+    public void assertCanAdd(QuotaResource resource, Integer callerPartnerId) {
+        ResolvedQuota q = resolve(resource, callerPartnerId);
+        if (q.exceeded()) {
+            throw new BusinessException(q.buildMessage());
+        }
+    }
+
+    /**
+     * Chan dung 1 tinh nang neu goi khong duoc phep (boolean gate).
+     *
+     * @throws BusinessException neu feature bi tat cho goi hien tai.
+     */
+    public void assertFeatureAllowed(PlanFeature feature, Integer callerPartnerId) {
+        PlanContext ctx = loadContext(callerPartnerId);
+        if (ctx.limit() == null) {
+            // Fail-open: thieu config -> cho phep.
+            log.warn("No plan_limits row for plan={} — feature {} allowed by default (partnerId={})",
+                    ctx.planDisplayName(), feature, callerPartnerId);
+            return;
+        }
+        if (!feature.allowedIn(ctx.limit())) {
+            throw new BusinessException(
+                    "Gói %s không hỗ trợ tính năng %s. Vui lòng nâng cấp gói để sử dụng."
+                            .formatted(ctx.planDisplayName(), feature.label()));
+        }
+    }
+
+    /**
+     * Resolve trang thai quota (limit + usage hien tai) cho 1 resource.
+     * Public de luong batch (vd import Excel) lay headroom 1 lan roi tu kiem soat.
+     */
+    public ResolvedQuota resolve(QuotaResource resource, Integer callerPartnerId) {
+        PlanContext ctx = loadContext(callerPartnerId);
+        if (ctx.limit() == null) {
+            // Fail-open: thieu config -> coi nhu unlimited.
+            log.warn("No plan_limits row for plan={} (rootPartnerId={}) — quota check skipped",
+                    ctx.planDisplayName(), ctx.rootId());
+            return new ResolvedQuota(resource, ctx.planDisplayName(), -1, 0);
+        }
+        int limit = resource.limitOf(ctx.limit());
+        long current = PlanLimit.isUnlimited(limit) ? 0 : currentUsage(resource, ctx.rootId(), ctx.root());
+        return new ResolvedQuota(resource, ctx.planDisplayName(), limit, current);
+    }
+
+    /**
+     * Tai context goi: resolve tenant root + plan + plan_limits row (1 lan).
+     * Dung chung cho ca quota (resolve) lan feature gate (assertFeatureAllowed) — DRY.
+     *
+     * Root tenant: zone con -> parent; root -> chinh no. (Khop resolveRootTenantId
+     * trong StudentServiceImpl/StudentImportServiceImpl — an toan cho moi PartnerType.)
+     */
+    private PlanContext loadContext(Integer callerPartnerId) {
+        Partner caller = partnerRepository.findById(callerPartnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + callerPartnerId));
+
+        Integer rootId = caller.getParentId() != null ? caller.getParentId() : caller.getId();
+        Partner root = rootId.equals(caller.getId())
+                ? caller
+                : partnerRepository.findById(rootId).orElse(caller);
+
+        PlanType plan = PlanType.fromDisplayName(root.getPlanName());
+        PlanLimit limit = planLimitRepository.findByPlanCode(plan.name()).orElse(null);
+        return new PlanContext(plan.getDisplayName(), rootId, root, limit);
+    }
+
+    /** Context resolve 1 lan/check — planDisplayName + root + limit (null neu thieu config). */
+    private record PlanContext(String planDisplayName, Integer rootId, Partner root, PlanLimit limit) {}
+
+    /**
+     * Snapshot TOAN BO quota + feature cho 1 partner — phuc vu endpoint
+     * /plan-usage de FE mirror (disable nut + badge gioi han).
+     *
+     * WHY 1 method thay vi goi resolve() x6 + feature x3?
+     * -> Moi resolve() load lai partner+root+plan_limits. Snapshot load context
+     *    DUNG 1 LAN roi tinh het -> tiet kiem ~8 query thua moi page load.
+     */
+    public QuotaSnapshot snapshot(Integer callerPartnerId) {
+        PlanContext ctx = loadContext(callerPartnerId);
+
+        java.util.Map<QuotaResource, ResolvedQuota> quotas = new java.util.EnumMap<>(QuotaResource.class);
+        for (QuotaResource r : QuotaResource.values()) {
+            if (ctx.limit() == null) {
+                quotas.put(r, new ResolvedQuota(r, ctx.planDisplayName(), -1, 0));
+                continue;
+            }
+            int limit = r.limitOf(ctx.limit());
+            long current = PlanLimit.isUnlimited(limit) ? 0 : currentUsage(r, ctx.rootId(), ctx.root());
+            quotas.put(r, new ResolvedQuota(r, ctx.planDisplayName(), limit, current));
+        }
+
+        java.util.Map<PlanFeature, Boolean> features = new java.util.EnumMap<>(PlanFeature.class);
+        for (PlanFeature f : PlanFeature.values()) {
+            features.put(f, ctx.limit() == null || f.allowedIn(ctx.limit()));
+        }
+
+        return new QuotaSnapshot(ctx.planDisplayName(), quotas, features);
+    }
+
+    /** Toan bo trang thai quota + feature cua 1 partner tai 1 thoi diem. */
+    public record QuotaSnapshot(
+            String planDisplayName,
+            java.util.Map<QuotaResource, ResolvedQuota> quotas,
+            java.util.Map<PlanFeature, Boolean> features) {
+
+        public ResolvedQuota quota(QuotaResource resource) {
+            return quotas.get(resource);
+        }
+
+        public boolean feature(PlanFeature f) {
+            return Boolean.TRUE.equals(features.get(f));
+        }
+    }
+
+    /** Usage hien tai cua 1 resource trong pham vi tenant root. */
+    private long currentUsage(QuotaResource resource, Integer rootId, Partner root) {
+        return switch (resource) {
+            case STUDENT -> studentRepository.countByRootTenantId(rootId);
+            case TEACHER -> teacherRepository.countByRootTenantId(rootId);
+            case STAFF -> staffRepository.countByRootScope(rootId);
+            case CLASS -> classRepository.countByRootScope(rootId);
+            case COURSE -> courseRepository.countByRootScope(rootId);
+            case BANK_ACCOUNT -> root.getBankAccounts() == null ? 0 : root.getBankAccounts().size();
+        };
+    }
+
+    /**
+     * Snapshot quota cho 1 resource tai 1 thoi diem.
+     * @param limit -1 = unlimited; current = so luong dang dung.
+     */
+    public record ResolvedQuota(QuotaResource resource, String planDisplayName, int limit, long current) {
+
+        public boolean unlimited() {
+            return PlanLimit.isUnlimited(limit);
+        }
+
+        public boolean exceeded() {
+            return !unlimited() && current >= limit;
+        }
+
+        /** So slot con lai; unlimited -> Integer.MAX_VALUE (an toan cho vong lap import). */
+        public int remaining() {
+            return unlimited() ? Integer.MAX_VALUE : (int) Math.max(0, limit - current);
+        }
+
+        /** Message loi than thien, phan biet truong hop limit=0 (khong ho tro). */
+        public String buildMessage() {
+            if (limit == 0) {
+                return "Gói %s không hỗ trợ %s. Vui lòng nâng cấp gói để sử dụng."
+                        .formatted(planDisplayName, resource.label());
+            }
+            return "Gói %s chỉ cho phép tối đa %d %s (hiện đã có %d). Vui lòng nâng cấp gói để thêm."
+                    .formatted(planDisplayName, limit, resource.label(), current);
+        }
+    }
+}

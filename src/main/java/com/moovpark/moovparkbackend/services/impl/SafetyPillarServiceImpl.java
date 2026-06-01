@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.SafetyPillar;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.SafetyPillarRepository;
 import com.moovpark.moovparkbackend.services.SafetyPillarService;
+import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
     private final SafetyPillarRepository safetyPillarRepository;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final TenantService tenantService;
 
     @Override
     @Transactional(readOnly = true)
@@ -56,6 +58,8 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
     @Override
     @Transactional
     public SafetyPillar createPillar(SafetyPillar pillar) {
+        // Tenant-page gate: Safety pillars la noi dung trang subdomain → chi COMPLEX duoc cau hinh.
+        tenantService.assertCanManageTenantPage(pillar.getPartnerId());
         SafetyPillar saved = safetyPillarRepository.save(pillar);
         String srcLang = resolveSourceLang(saved.getPartnerId());
         publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, saved.getPartnerId());

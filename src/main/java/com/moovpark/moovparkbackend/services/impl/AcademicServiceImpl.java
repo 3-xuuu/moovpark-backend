@@ -14,6 +14,8 @@ import com.moovpark.moovparkbackend.services.AcademicService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -37,6 +39,7 @@ public class AcademicServiceImpl implements AcademicService {
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final RevalidationService revalidationService;
+    private final PlanQuotaValidator quotaValidator;
 
     private String resolveSourceLang(Integer partnerId) {
         return partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
@@ -167,6 +170,8 @@ public class AcademicServiceImpl implements AcademicService {
     @Override
     @Transactional
     public CourseSummary createCourse(CreateCourseRequest request, MultipartFile file, Integer partnerId) {
+        // Quota gate (plan_limits): chan khi cham tran so khoa hoc cua goi.
+        quotaValidator.assertCanAdd(QuotaResource.COURSE, partnerId);
         Course course = Course.builder()
                 .partnerId(partnerId)
                 .programId(request.programId())

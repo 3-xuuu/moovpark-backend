@@ -9,6 +9,8 @@ import com.moovpark.moovparkbackend.services.EventService;
 import com.moovpark.moovparkbackend.services.PartnerScopeResolver;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -25,6 +27,7 @@ public class EventServiceImpl implements EventService {
     private final PartnerRepository partnerRepository;
     private final PartnerScopeResolver partnerScopeResolver;
     private final ApplicationEventPublisher eventPublisher;
+    private final PlanQuotaValidator quotaValidator;
 
     /**
      * Resolve sourceLang tu Partner cha → tuong duong cach Tenant resolve.
@@ -54,6 +57,8 @@ public class EventServiceImpl implements EventService {
     @Override
     @Transactional
     public Event createEvent(Integer partnerId, CreateEventRequest request) {
+        // Feature gate (plan_limits): Trial khong duoc dung Su kien & Marketing.
+        quotaValidator.assertFeatureAllowed(PlanFeature.EVENTS, partnerId);
         // Validation: capacity phai >= 0 va currentBookings <= capacity (neu co).
         validateCapacity(request.capacity(), request.currentBookings());
 

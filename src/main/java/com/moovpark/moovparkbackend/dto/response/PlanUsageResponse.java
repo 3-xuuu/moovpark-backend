@@ -1,0 +1,56 @@
+package com.moovpark.moovparkbackend.dto.response;
+
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.QuotaSnapshot;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator.ResolvedQuota;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
+
+/**
+ * Usage + limit hien tai cua goi — phuc vu FE mirror (disable nut "Them" + badge
+ * "Da dat gioi han"). FE la lop UX, BE van la chan ly (validator chan that su).
+ *
+ * WHY flat fields thay vi List/Map?
+ * -> FE type-safe 1:1, truy cap `usage.students.remaining` truc tiep, khong can
+ *    lookup theo key. Them resource moi -> them 1 field (hiem khi xay ra).
+ */
+public record PlanUsageResponse(
+        String planName,
+        Quota students,
+        Quota teachers,
+        Quota staff,
+        Quota classes,
+        Quota courses,
+        Quota bankAccounts,
+        boolean allowMoovpass,
+        boolean allowEvents,
+        boolean allowRecruitment,
+        boolean allowBanners
+) {
+    /**
+     * @param limit     tran cua goi (-1 = unlimited).
+     * @param used       so luong dang dung.
+     * @param remaining  slot con lai (Integer.MAX_VALUE neu unlimited — FE check unlimited truoc).
+     * @param unlimited  true neu khong gioi han.
+     */
+    public record Quota(int limit, long used, int remaining, boolean unlimited) {
+        static Quota from(ResolvedQuota q) {
+            return new Quota(q.limit(), q.current(), q.remaining(), q.unlimited());
+        }
+    }
+
+    public static PlanUsageResponse from(QuotaSnapshot s) {
+        return new PlanUsageResponse(
+                s.planDisplayName(),
+                Quota.from(s.quota(QuotaResource.STUDENT)),
+                Quota.from(s.quota(QuotaResource.TEACHER)),
+                Quota.from(s.quota(QuotaResource.STAFF)),
+                Quota.from(s.quota(QuotaResource.CLASS)),
+                Quota.from(s.quota(QuotaResource.COURSE)),
+                Quota.from(s.quota(QuotaResource.BANK_ACCOUNT)),
+                s.feature(PlanFeature.MOOVPASS),
+                s.feature(PlanFeature.EVENTS),
+                s.feature(PlanFeature.RECRUITMENT),
+                s.feature(PlanFeature.BANNERS)
+        );
+    }
+}

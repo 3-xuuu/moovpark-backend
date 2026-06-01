@@ -28,6 +28,17 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
     Optional<Course> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
     /**
+     * Dem khoa hoc trong pham vi 1 tenant root (root + zone con) — quota enforcement.
+     * Mirror scope cua findByPartnerId.
+     */
+    @Query("""
+            SELECT COUNT(c) FROM Course c
+            WHERE c.partnerId = :rootId
+               OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId)
+            """)
+    long countByRootScope(@Param("rootId") Integer rootId);
+
+    /**
      * Batch count courses cho nhieu partner trong 1 query (GROUP BY).
      *
      * WHY: Thay the loop N lan goi findByPartnerId(...).size() trong toSubPartnerBrief.

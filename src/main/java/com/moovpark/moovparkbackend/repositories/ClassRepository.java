@@ -48,6 +48,18 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
 
     boolean existsByClassNameAndPartnerId(String className, Integer partnerId);
 
+    /**
+     * Dem lop trong pham vi 1 tenant root (root + zone con) — quota enforcement.
+     * ClassEntity khong co status -> "lop hoat dong" = tat ca lop dang ton tai.
+     * Mirror scope cua findByPartnerId.
+     */
+    @Query("""
+            SELECT COUNT(c) FROM ClassEntity c
+            WHERE c.partnerId = :rootId
+               OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId)
+            """)
+    long countByRootScope(@Param("rootId") Integer rootId);
+
     // ===== Pagination 2-query pattern (cf. StudentRepository) =====
 
     @Query("""
