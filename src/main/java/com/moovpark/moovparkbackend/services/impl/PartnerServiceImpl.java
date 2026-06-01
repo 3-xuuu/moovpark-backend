@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -131,6 +132,12 @@ public class PartnerServiceImpl implements PartnerService {
                 //   → Country quyết định currency (VN→VND, SG→SGD). Đặt sớm nhất
                 //     để mọi KeyConfig/GuestOrder tạo sau đều derive đúng currency.
                 .country(data.country())
+                // WHY derive sourceLang theo country?
+                //   → sourceLang = ngôn ngữ gốc partner nhập nội dung. Phải khớp
+                //     country (SG→en, TH→th...) để pipeline dịch (TranslationListener)
+                //     dịch ĐÚNG nguồn. Trước đây bỏ trống → default "vi" cho mọi nước
+                //     → nội dung tiếng Anh của Center SG bị coi là tiếng Việt.
+                .sourceLang(LanguageResolver.fromCountry(data.country()))
                 .build();
 
         if (request.cvFile() != null && !request.cvFile().isEmpty()) {
