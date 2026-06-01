@@ -21,6 +21,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
@@ -56,8 +58,8 @@ public class NotificationServiceImpl implements NotificationService {
         // partnerId ở đây = rootTenantId → validator tự resolve root, an toàn.
         quotaValidator.assertFeatureAllowed(PlanFeature.NOTIFICATIONS, partnerId);
 
-        String type = "teacher".equalsIgnoreCase(request.type()) ? "teacher" : "parent";
-        String url = request.url() != null ? request.url() : "";
+        final String type = "teacher".equalsIgnoreCase(request.type()) ? "teacher" : "parent";
+        final String url = request.url() != null ? request.url() : "";
 
         // 1. Persist to DB
         Notification notif = Notification.builder()
@@ -71,15 +73,40 @@ public class NotificationServiceImpl implements NotificationService {
                 .build();
         notificationRepository.save(notif);
 
-        // 2. Broadcast in-app realtime qua STOMP (web đang mở app → badge/list
-        //    tự cập nhật + toast, không phải đợi user bấm chuông).
-        broadcastInApp(notif, type, partnerId);
-
-        // 3. Push OS-level qua OneSignal (mobile native + web push nếu đăng ký).
-        pushToOneSignal(request.title(), request.message(), url, type, partnerId,
-                request.courseId(), request.classId());
+        // 2. Side-effect (STOMP broadcast + OneSignal push) chạy SAU KHI commit.
+        //
+        // WHY afterCommit (không gọi inline trong transaction):
+        //   (a) Hết race badge: client nhận STOMP event rồi refetch
+        //       /unread-count NGAY. Nếu broadcast trong transaction, query đếm
+        //       chạy TRƯỚC khi row notification commit → đếm ra số CŨ (vd. 3 thay
+        //       vì 4); user phải bấm chuông lúc sau (đã commit) mới thấy đúng.
+        //   (b) Không giữ DB connection mở suốt cú HTTP đồng bộ tới OneSignal
+        //       (chậm) → tránh cạn connection pool dưới tải.
+        runAfterCommit(() -> {
+            broadcastInApp(notif, type, partnerId);
+            pushToOneSignal(request.title(), request.message(), url, type, partnerId,
+                    request.courseId(), request.classId());
+        });
 
         return new SendResult(true, url);
+    }
+
+    /**
+     * Chạy {@code action} sau khi transaction hiện tại commit thành công. Nếu
+     * không có transaction đang active (vd. caller gọi ngoài @Transactional),
+     * chạy ngay để không nuốt mất side-effect.
+     */
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     /**
