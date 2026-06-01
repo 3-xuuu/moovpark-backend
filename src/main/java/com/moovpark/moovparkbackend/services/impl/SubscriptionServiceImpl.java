@@ -661,7 +661,15 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private int resolvePartnerQuota(ResolvedPlan resolved, Integer requested) {
         PlanPricing pricing = resolved.pricing();
         SubscriptionPlan plan = resolved.plan();
+        // DIAGNOSTIC: log đầu vào để soi case "partner_quota chỉ ra minPartners" trên prod.
+        // 2 nhánh trả minPartners: (1) pricing extra=0 (gói không bán thêm center),
+        // (2) requested=null (FE không gửi centerCount vì slider ẩn).
         if (pricing.getExtraPartnerPriceVnd() == 0 && pricing.getExtraPartnerPriceSgdCents() == 0) {
+            log.warn("resolvePartnerQuota CLAMP→minPartners: plan={} requested={} nhưng pricing extra=0 "
+                    + "(extraVnd={}, extraSgdCents={}, pricingId={}) → gói KHÔNG cấu hình bán thêm center. "
+                    + "Set giá extra ở /admin/system/pricing để bật multi-center.",
+                    plan.getCode(), requested, pricing.getExtraPartnerPriceVnd(),
+                    pricing.getExtraPartnerPriceSgdCents(), pricing.getId());
             return plan.getMinPartners();
         }
         int effective = requested != null ? requested : plan.getMinPartners();
@@ -669,6 +677,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             throw new BusinessException(
                     "Số Partner tối thiểu cho gói " + plan.getDisplayName()
                     + " là " + plan.getMinPartners());
+        }
+        if (requested == null) {
+            log.warn("resolvePartnerQuota: plan={} requested=null (FE không gửi centerCount) "
+                    + "→ dùng minPartners={}.", plan.getCode(), plan.getMinPartners());
+        } else {
+            log.info("resolvePartnerQuota: plan={} requested={} → effectivePartners={}.",
+                    plan.getCode(), requested, effective);
         }
         return effective;
     }
