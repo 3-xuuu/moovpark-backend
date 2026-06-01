@@ -18,7 +18,8 @@ public enum PlanFeature {
     MOOVPASS("MoovPass / Thẻ thành viên", PlanLimit::getAllowMoovpass),
     EVENTS("Sự kiện & Marketing", PlanLimit::getAllowEvents),
     RECRUITMENT("Tuyển dụng", PlanLimit::getAllowRecruitment),
-    BANNERS("Banner quảng cáo", PlanLimit::getAllowBanners);
+    BANNERS("Banner quảng cáo", PlanLimit::getAllowBanners),
+    NOTIFICATIONS("Thông báo tự động", PlanLimit::getAllowNotifications);
 
     private final String label;
     private final Function<PlanLimit, Boolean> extractor;

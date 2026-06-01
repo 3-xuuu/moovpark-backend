@@ -8,6 +8,8 @@ import com.moovpark.moovparkbackend.models.NotificationRead;
 import com.moovpark.moovparkbackend.repositories.NotificationReadRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,6 +36,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final NotificationRepository notificationRepository;
     private final NotificationReadRepository notificationReadRepository;
     private final RestTemplate restTemplate;
+    private final PlanQuotaValidator quotaValidator;
 
     @Value("${onesignal.app-id:}")
     private String oneSignalAppId;
@@ -46,6 +49,10 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     @Transactional
     public SendResult send(SendNotificationRequest request, Integer partnerId) {
+        // Feature gate: Trial không được gửi thông báo (tính năng trả phí).
+        // partnerId ở đây = rootTenantId → validator tự resolve root, an toàn.
+        quotaValidator.assertFeatureAllowed(PlanFeature.NOTIFICATIONS, partnerId);
+
         String type = "teacher".equalsIgnoreCase(request.type()) ? "teacher" : "parent";
         String url = request.url() != null ? request.url() : "";
 

@@ -80,6 +80,10 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowBanners = true;
 
+    @Column(name = "allow_notifications", nullable = false)
+    @Builder.Default
+    private Boolean allowNotifications = true;
+
     @Column(name = "note", length = 255)
     private String note;
 

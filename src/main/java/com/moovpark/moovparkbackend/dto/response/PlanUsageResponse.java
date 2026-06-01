@@ -24,7 +24,8 @@ public record PlanUsageResponse(
         boolean allowMoovpass,
         boolean allowEvents,
         boolean allowRecruitment,
-        boolean allowBanners
+        boolean allowBanners,
+        boolean allowNotifications
 ) {
     /**
      * @param limit     tran cua goi (-1 = unlimited).
@@ -50,7 +51,8 @@ public record PlanUsageResponse(
                 s.feature(PlanFeature.MOOVPASS),
                 s.feature(PlanFeature.EVENTS),
                 s.feature(PlanFeature.RECRUITMENT),
-                s.feature(PlanFeature.BANNERS)
+                s.feature(PlanFeature.BANNERS),
+                s.feature(PlanFeature.NOTIFICATIONS)
         );
     }
 }
