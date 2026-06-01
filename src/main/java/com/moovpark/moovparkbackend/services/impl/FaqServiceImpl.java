@@ -73,6 +73,8 @@ public class FaqServiceImpl implements FaqService {
     public Faq updateFaq(Integer id, Faq faq) {
         Faq existing = faqRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("FAQ not found"));
+        // Tenant-page gate: record chỉ thuộc COMPLEX → chặn sửa nếu owner không phải COMPLEX.
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
         // Track changed → publish chi khi value thuc su doi.
         boolean questionChanged = faq.getQuestion() != null
@@ -97,7 +99,11 @@ public class FaqServiceImpl implements FaqService {
     @Override
     @Transactional
     public void deleteFaq(Integer id) {
-        faqRepository.deleteById(id);
+        // Load trước để lấy partnerId → gate COMPLEX rồi mới xóa (deleteById trần không gate được).
+        Faq existing = faqRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("FAQ not found"));
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
+        faqRepository.delete(existing);
     }
 
     private String resolveSourceLang(Integer partnerId) {

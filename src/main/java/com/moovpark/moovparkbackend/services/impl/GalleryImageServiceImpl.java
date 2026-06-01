@@ -78,6 +78,8 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     public GalleryImage updateImage(Integer id, GalleryImage image) {
         GalleryImage existing = galleryImageRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Gallery image not found: " + id));
+        // Tenant-page gate: record chỉ thuộc COMPLEX → chặn sửa nếu owner không phải COMPLEX.
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
         boolean captionChanged = image.getCaption() != null
                 && !image.getCaption().equals(existing.getCaption())
@@ -100,7 +102,10 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     @Override
     @Transactional
     public void deleteImage(Integer id) {
-        galleryImageRepository.deleteById(id);
+        GalleryImage existing = galleryImageRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Gallery image not found: " + id));
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
+        galleryImageRepository.delete(existing);
     }
 
     private String resolveSourceLang(Integer partnerId) {

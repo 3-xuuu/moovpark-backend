@@ -69,6 +69,8 @@ public class StatServiceImpl implements StatService {
     public Stat updateStat(Integer id, Stat stat) {
         Stat existing = statRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Stat not found: " + id));
+        // Tenant-page gate: record chỉ thuộc COMPLEX → chặn sửa nếu owner không phải COMPLEX.
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
         boolean labelChanged = stat.getLabel() != null
                 && !stat.getLabel().equals(existing.getLabel())
@@ -93,7 +95,10 @@ public class StatServiceImpl implements StatService {
     @Override
     @Transactional
     public void deleteStat(Integer id) {
-        statRepository.deleteById(id);
+        Stat existing = statRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Stat not found: " + id));
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
+        statRepository.delete(existing);
     }
 
     private String resolveSourceLang(Integer partnerId) {

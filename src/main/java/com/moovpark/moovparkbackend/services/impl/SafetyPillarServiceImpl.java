@@ -72,6 +72,8 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
     public SafetyPillar updatePillar(Integer id, SafetyPillar pillar) {
         SafetyPillar existing = safetyPillarRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Safety pillar not found: " + id));
+        // Tenant-page gate: record chỉ thuộc COMPLEX → chặn sửa nếu owner không phải COMPLEX.
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
         boolean titleChanged = pillar.getTitle() != null
                 && !pillar.getTitle().equals(existing.getTitle())
@@ -97,7 +99,10 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
     @Override
     @Transactional
     public void deletePillar(Integer id) {
-        safetyPillarRepository.deleteById(id);
+        SafetyPillar existing = safetyPillarRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Safety pillar not found: " + id));
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
+        safetyPillarRepository.delete(existing);
     }
 
     private String resolveSourceLang(Integer partnerId) {

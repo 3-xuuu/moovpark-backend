@@ -87,6 +87,8 @@ public class TestimonialServiceImpl implements TestimonialService {
     public Testimonial updateTestimonial(Integer id, Testimonial testimonial) {
         Testimonial existing = testimonialRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Testimonial not found: " + id));
+        // Tenant-page gate: record chỉ thuộc COMPLEX → chặn sửa nếu owner không phải COMPLEX.
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
         // Track changed → chi publish translation event khi value thuc su doi → tiet kiem call API dich.
         boolean roleChanged = testimonial.getCustomerRole() != null
@@ -116,7 +118,10 @@ public class TestimonialServiceImpl implements TestimonialService {
     @Override
     @Transactional
     public void deleteTestimonial(Integer id) {
-        testimonialRepository.deleteById(id);
+        Testimonial existing = testimonialRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Testimonial not found: " + id));
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
+        testimonialRepository.delete(existing);
     }
 
     @Override

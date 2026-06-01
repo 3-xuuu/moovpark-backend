@@ -66,6 +66,10 @@ public class BannerServiceImpl implements BannerService {
         Banner banner = findOrThrow(id, partnerId);
 
         if (!banner.isActive()) {
+            // Feature gate: Trial không được BẬT banner (kể cả banner cũ) — đồng bộ saveBanner.
+            // Chỉ gate chiều bật; cho phép TẮT khi gói hết quyền để gỡ banner xuống, tránh kẹt dữ liệu.
+            quotaValidator.assertFeatureAllowed(PlanFeature.BANNERS, partnerId);
+
             // WHY: .NET business rule — max 3 active banners per partner.
             long activeCount = bannerRepository.countByPartnerIdAndIsActiveTrue(partnerId);
             if (activeCount >= MAX_ACTIVE_BANNERS) {
