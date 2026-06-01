@@ -29,8 +29,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/hybelive")
-@PreAuthorize("hasRole('TEACHER')")
-@Tag(name = "HybeLive", description = "[WEB/APP] Tạo & tham gia phòng live HybeLive (ProGuidePass) cho giáo viên")
+@Tag(name = "HybeLive", description = "[WEB/APP] Tạo & tham gia phòng live HybeLive (ProGuidePass)")
 public class HybeLiveController {
 
     private final HybeLiveSessionClient hybeLiveClient;
@@ -46,6 +45,8 @@ public class HybeLiveController {
                 ? user.getFullName() : user.getUsername();
     }
 
+    // Chỉ TEACHER được host (tạo phòng). PARENT chỉ join nên không có quyền ở đây.
+    @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "[WEB/APP] Tạo phòng live HybeLive (BE broker, FE không cầm key ProGuidePass)")
     @PostMapping("/sessions")
     public ResponseEntity<CreateSessionResponse> createSession(
@@ -74,6 +75,8 @@ public class HybeLiveController {
                 tokenFactory.getAccessTokenMinutes()));
     }
 
+    // TEACHER (host) + PARENT (visitor web join) đều cần token để vào hub/LiveKit.
+    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT')")
     @Operation(summary = "[WEB/APP] Cấp token ProGuidePass ngắn hạn cho FE (vào hub/LiveKit, refresh)")
     @PostMapping("/token")
     public ResponseEntity<TokenResponse> issueToken(@AuthenticationPrincipal User user) {
