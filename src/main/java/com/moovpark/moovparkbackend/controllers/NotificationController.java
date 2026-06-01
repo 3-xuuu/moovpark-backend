@@ -175,11 +175,13 @@ public class NotificationController {
             @RequestParam(defaultValue = "") String type,
             @AuthenticationPrincipal User user) {
         if (user == null) {
-            return ResponseEntity.ok(new UnreadNotificationCount(0));
+            return ResponseEntity.ok(new UnreadNotificationCount(0, null));
         }
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
         long count = notificationService.countUnread(rootTenantId, user.getId(), type);
-        return ResponseEntity.ok(new UnreadNotificationCount(count));
+        // rootTenantId trả kèm để client biết topic STOMP nào chở notification
+        // của tenant này (xem UnreadNotificationCount javadoc).
+        return ResponseEntity.ok(new UnreadNotificationCount(count, rootTenantId));
     }
 
     /**

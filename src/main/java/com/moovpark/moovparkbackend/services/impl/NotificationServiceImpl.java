@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
+import com.moovpark.moovparkbackend.dto.response.NotificationResponses.NotificationEvent;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.NotificationSummary;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.SendResult;
 import com.moovpark.moovparkbackend.models.Notification;
@@ -17,6 +18,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
@@ -37,6 +39,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final NotificationReadRepository notificationReadRepository;
     private final RestTemplate restTemplate;
     private final PlanQuotaValidator quotaValidator;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Value("${onesignal.app-id:}")
     private String oneSignalAppId;
@@ -68,11 +71,47 @@ public class NotificationServiceImpl implements NotificationService {
                 .build();
         notificationRepository.save(notif);
 
-        // 2. Push via OneSignal
+        // 2. Broadcast in-app realtime qua STOMP (web đang mở app → badge/list
+        //    tự cập nhật + toast, không phải đợi user bấm chuông).
+        broadcastInApp(notif, type, partnerId);
+
+        // 3. Push OS-level qua OneSignal (mobile native + web push nếu đăng ký).
         pushToOneSignal(request.title(), request.message(), url, type, partnerId,
                 request.courseId(), request.classId());
 
         return new SendResult(true, url);
+    }
+
+    /**
+     * Broadcast notification vừa tạo tới topic STOMP của tenant.
+     *
+     * <p><b>WHY topic = {@code /topic/notifications/{rootTenantId}/{type}}:</b>
+     * khớp đúng read-model — list/unread-count đều scope theo (rootTenantId, type).
+     * Teacher của Complex subscribe {@code .../{root}/teacher}, parent subscribe
+     * {@code .../{root}/parent}. {@code partnerId} truyền vào đây đã là rootTenantId
+     * (controller resolve trước khi gọi {@code send}).</p>
+     *
+     * <p><b>WHY tách method + swallow exception:</b> giống OneSignal — lỗi
+     * broadcast (broker chưa sẵn sàng, không có subscriber) KHÔNG được rollback
+     * việc save DB. Persistence là source-of-truth; realtime chỉ là lớp tiện ích.</p>
+     *
+     * <p><b>Lưu ý bảo mật (MVP):</b> {@code SimpleBroker} không authorize theo
+     * destination → về lý thuyết client có thể subscribe topic tenant khác nếu
+     * đoán được rootTenantId. Payload chỉ chứa nội dung vốn đã broadcast cho cả
+     * group, nên rủi ro thấp và đồng nhất với chat hiện tại. Siết bằng
+     * {@code ChannelInterceptor} kiểm tra quyền là việc của giai đoạn sau.</p>
+     */
+    private void broadcastInApp(Notification notif, String type, Integer rootTenantId) {
+        try {
+            NotificationEvent event = new NotificationEvent(
+                    notif.getId(), notif.getTitle(), notif.getMessage(),
+                    notif.getUrl(), type, notif.getCreatedAt());
+            messagingTemplate.convertAndSend(
+                    "/topic/notifications/" + rootTenantId + "/" + type, event);
+        } catch (Exception ex) {
+            log.error("STOMP notification broadcast failed for rootTenantId={}: {}",
+                    rootTenantId, ex.getMessage());
+        }
     }
 
     @Override
