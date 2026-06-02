@@ -5,11 +5,14 @@ import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
+import com.moovpark.moovparkbackend.services.impl.ReportTemplatePdfService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +26,7 @@ import java.util.List;
 public class ReportTemplateController {
 
     private final ReportTemplateService templateService;
+    private final ReportTemplatePdfService pdfService;
     private final PartnerRepository partnerRepository;
 
     // ──────────────────── Helper: resolve effective rootTenantId ────────────────────
@@ -100,5 +104,60 @@ public class ReportTemplateController {
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
         templateService.deleteTemplate(id, rootTenantId);
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //          Structured template (V20260602) — builder + PDF
+    // ══════════════════════════════════════════════════════════════
+
+    @Operation(summary = "Get full structured template (sections + criteria + branding)")
+    @GetMapping("/{id}/detail")
+    public ResponseEntity<ReportTemplateDetail> getDetail(
+            @PathVariable Integer id,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(templateService.getTemplateDetail(id, rootTenantId));
+    }
+
+    @Operation(summary = "Create a structured template (full snapshot)")
+    @PostMapping("/structured")
+    public ResponseEntity<ReportTemplateDetail> createStructured(
+            @Valid @RequestBody SaveReportTemplateRequest request,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(templateService.createStructured(request, rootTenantId));
+    }
+
+    @Operation(summary = "Update a structured template (replaces sections/criteria)")
+    @PutMapping("/{id}/structured")
+    public ResponseEntity<ReportTemplateDetail> updateStructured(
+            @PathVariable Integer id,
+            @Valid @RequestBody SaveReportTemplateRequest request,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(templateService.updateStructured(id, request, rootTenantId));
+    }
+
+    /**
+     * Preview PDF (form trống) theo branding của template. Trả inline để FE
+     * mở trong tab/iframe; không lưu file (preview ephemeral).
+     */
+    @Operation(summary = "Render a blank-form PDF preview of the template")
+    @GetMapping("/{id}/preview.pdf")
+    public ResponseEntity<byte[]> previewPdf(
+            @PathVariable Integer id,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        ReportTemplateDetail detail = templateService.getTemplateDetail(id, rootTenantId);
+        byte[] pdf = pdfService.renderPreview(detail);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"template-" + id + "-preview.pdf\"")
+                .body(pdf);
     }
 }

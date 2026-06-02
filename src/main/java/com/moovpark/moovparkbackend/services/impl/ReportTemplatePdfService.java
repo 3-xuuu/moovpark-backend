@@ -1,0 +1,304 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.CriterionResponse;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateDetail;
+import com.moovpark.moovparkbackend.dto.response.ReportResponses.SectionResponse;
+import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
+import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import java.io.ByteArrayOutputStream;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Render Term Report template -> PDF (Phase 1: preview bản trống / form mẫu).
+ *
+ * <p>WHY OpenHTMLtoPDF: compose HTML/CSS server-side rồi xuất PDF, không cần
+ * headless Chrome. Term report là layout dạng bảng tĩnh nên CSS đủ sức.</p>
+ *
+ * <p><b>Lưu ý XHTML:</b> OpenHTMLtoPDF parse bằng XML parser strict → HTML phải
+ * well-formed (self-close thẻ rỗng, escape &amp; &lt; &gt;). Mọi text người dùng
+ * đều đi qua {@link #esc}.</p>
+ *
+ * <p>Branding (orientation/pageSize/màu/logo) lấy từ template → tuỳ biến theo
+ * trung tâm (white-label).</p>
+ */
+@Slf4j
+@Service
+public class ReportTemplatePdfService {
+
+    public byte[] renderPreview(ReportTemplateDetail t) {
+        return toPdf(buildHtml(t), "template preview", t.id());
+    }
+
+    /**
+     * Render report ĐÃ ĐIỀN của 1 học viên (Phase 2). {@code template} có thể null
+     * (report free-text legacy / template đã xoá) → fallback render flat results.
+     */
+    public byte[] renderReport(ReportDetail report, ReportTemplateDetail template) {
+        return toPdf(buildReportHtml(report, template), "report", report.id());
+    }
+
+    /** Common: HTML -> PDF bytes, bọc lỗi để advice trả 500 chuẩn. */
+    private byte[] toPdf(String html, String what, Integer id) {
+        try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
+            PdfRendererBuilder builder = new PdfRendererBuilder();
+            builder.useFastMode();
+            builder.withHtmlContent(html, null);
+            builder.toStream(os);
+            builder.run();
+            return os.toByteArray();
+        } catch (Exception e) {
+            log.error("Failed to render {} PDF (id={})", what, id, e);
+            throw new IllegalStateException("Could not render " + what + " PDF", e);
+        }
+    }
+
+    // ──────────────────────── HTML builder ────────────────────────
+
+    private String buildHtml(ReportTemplateDetail t) {
+        String color = blankToDefault(t.primaryColor(), "#1d4ed8");
+        String pageRule = pageRule(t.orientation(), t.pageSize());
+
+        StringBuilder sb = new StringBuilder(4096);
+        openHtml(sb, color, t.orientation(), t.pageSize());
+
+        // Header: brand/logo + student meta (placeholder vì đây là form trống)
+        sb.append("<div class=\"hdr\"><div>");
+        if (notBlank(t.logoUrl())) {
+            sb.append("<img src=\"").append(esc(t.logoUrl())).append("\" style=\"max-height:48px;\"/>");
+        } else {
+            sb.append("<div class=\"brand\">").append(esc(headerOrTitle(t))).append("</div>");
+        }
+        sb.append("</div><div class=\"meta\">");
+        sb.append("<div>NAME: <b>____________________</b></div>");
+        if (notBlank(t.level())) {
+            sb.append("<div>LEVEL: <b>").append(esc(t.level())).append("</b></div>");
+        }
+        sb.append("</div></div>");
+
+        appendIntro(sb, t);
+
+        // Sections — 2 cột (giống PDF mẫu), form trống (values=null).
+        sb.append(renderSectionsTwoColumn(t.sections(), null));
+
+        // Trainer notes block (trống)
+        sb.append("<div class=\"notes-h\">")
+          .append(esc(blankToDefault(t.trainerNotesLabel(), "TRAINERS NOTES")))
+          .append("</div><div class=\"notes-box\"></div>");
+
+        appendFooter(sb, t.footerText());
+        sb.append("</body></html>");
+        return sb.toString();
+    }
+
+    /** Report đã điền của 1 học viên. template==null → fallback flat results. */
+    private String buildReportHtml(ReportDetail r, ReportTemplateDetail t) {
+        String color = t != null ? blankToDefault(t.primaryColor(), "#1d4ed8") : "#1d4ed8";
+        String orientation = t != null ? t.orientation() : "PORTRAIT";
+        String pageSize = t != null ? t.pageSize() : "A4";
+
+        StringBuilder sb = new StringBuilder(4096);
+        openHtml(sb, color, orientation, pageSize);
+
+        // Header: logo/brand + tên HV + level (đã điền).
+        sb.append("<div class=\"hdr\"><div>");
+        if (t != null && notBlank(t.logoUrl())) {
+            sb.append("<img src=\"").append(esc(t.logoUrl())).append("\" style=\"max-height:48px;\"/>");
+        } else {
+            sb.append("<div class=\"brand\">")
+              .append(esc(t != null ? headerOrTitle(t) : "REPORT")).append("</div>");
+        }
+        sb.append("</div><div class=\"meta\">");
+        sb.append("<div>NAME: <b>").append(esc(blankToDefault(r.studentName(), "—"))).append("</b></div>");
+        if (t != null && notBlank(t.level())) {
+            sb.append("<div>LEVEL: <b>").append(esc(t.level())).append("</b></div>");
+        }
+        if (notBlank(r.className())) {
+            sb.append("<div>CLASS: <b>").append(esc(r.className())).append("</b></div>");
+        }
+        sb.append("</div></div>");
+
+        if (t != null) appendIntro(sb, t);
+        else sb.append("<div class=\"title\">REPORT</div>");
+
+        // Build map criterionId -> value từ results.
+        Map<Integer, String> values = new HashMap<>();
+        List<ReportDetailInfo> results = Optional.ofNullable(r.results()).orElseGet(List::of);
+        for (ReportDetailInfo info : results) {
+            if (info.getCriterionId() != null) values.put(info.getCriterionId(), info.getValue());
+        }
+
+        if (t != null && t.sections() != null && !t.sections().isEmpty()) {
+            sb.append(renderSectionsTwoColumn(t.sections(), values));
+        } else {
+            sb.append(renderFlatResults(results));
+        }
+
+        // Trainer notes = comment.
+        String notesLabel = (t != null && notBlank(t.trainerNotesLabel())) ? t.trainerNotesLabel() : "TRAINERS NOTES";
+        sb.append("<div class=\"notes-h\">").append(esc(notesLabel)).append("</div>");
+        sb.append("<div class=\"notes-box filled\">").append(esc(blankToDefault(r.comment(), ""))).append("</div>");
+
+        appendFooter(sb, t != null ? t.footerText() : null);
+        sb.append("</body></html>");
+        return sb.toString();
+    }
+
+    // ──────────────────────── shared fragments ────────────────────────
+
+    private void openHtml(StringBuilder sb, String color, String orientation, String pageSize) {
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        sb.append("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta charset=\"UTF-8\"/>");
+        sb.append("<style>").append(styleCss(color, orientation, pageSize)).append("</style></head><body>");
+    }
+
+    private void appendIntro(StringBuilder sb, ReportTemplateDetail t) {
+        sb.append("<div class=\"title\">").append(esc(blankToDefault(t.title(), "TERM REPORT"))).append("</div>");
+        if (notBlank(t.introText())) {
+            sb.append("<div class=\"intro\">").append(esc(t.introText())).append("</div>");
+        }
+        if (notBlank(t.levelIntroText())) {
+            sb.append("<div class=\"intro\">").append(esc(t.levelIntroText())).append("</div>");
+        }
+        if (notBlank(t.term())) {
+            sb.append("<div class=\"term\">").append(esc(t.term())).append("</div>");
+        }
+    }
+
+    private void appendFooter(StringBuilder sb, String footerText) {
+        if (notBlank(footerText)) {
+            sb.append("<div class=\"footer\">").append(esc(footerText)).append("</div>");
+        }
+    }
+
+    /**
+     * Sections vào bảng 2 cột. {@code values}=null → form trống; else điền giá trị
+     * theo criterionId.
+     */
+    private String renderSectionsTwoColumn(List<SectionResponse> sections, Map<Integer, String> values) {
+        if (sections == null || sections.isEmpty()) {
+            return "<div class=\"intro\">No sections defined yet.</div>";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("<table class=\"grid\"><tr><td>");
+        for (int i = 0; i < sections.size(); i++) {
+            if (i > 0 && i % 2 == 0) sb.append("</td></tr><tr><td>");
+            else if (i % 2 == 1) sb.append("</td><td>");
+            sb.append(renderSection(sections.get(i), values));
+        }
+        if (sections.size() % 2 == 1) sb.append("</td><td></td></tr>");
+        else sb.append("</td></tr>");
+        sb.append("</table>");
+        return sb.toString();
+    }
+
+    private String renderSection(SectionResponse s, Map<Integer, String> values) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<div class=\"sec-h\">").append(esc(s.heading())).append("</div>");
+        for (CriterionResponse c : s.criteria()) {
+            sb.append(renderCriterion(c, values == null ? null : values.get(c.id())));
+        }
+        return sb.toString();
+    }
+
+    /** 1 dòng tiêu chí — hiển thị theo ratingType + giá trị (value=null → trống). */
+    private String renderCriterion(CriterionResponse c, String value) {
+        String label = esc(c.label());
+        String type = c.ratingType() == null ? "CHECK" : c.ratingType().toUpperCase();
+        // Form trống (value chưa truyền): ô vuông rỗng.
+        if (value == null) {
+            return "<div class=\"crit\"><span class=\"box\"></span>" + label + "</div>";
+        }
+        return switch (type) {
+            case "TEXT" -> "<div class=\"crit\">" + label + ": <span class=\"val\">" + esc(value) + "</span></div>";
+            case "STARS", "SCALE_1_5" ->
+                    "<div class=\"crit\"><span class=\"box\"></span>" + label
+                            + " <span class=\"val\">" + esc(value) + "/5</span></div>";
+            default -> { // CHECK
+                boolean on = isTruthy(value);
+                String box = on ? "<span class=\"box checked\">✓</span>" : "<span class=\"box\"></span>";
+                yield "<div class=\"crit\">" + box + label + "</div>";
+            }
+        };
+    }
+
+    /** Fallback khi không có template structure: liệt kê label/value phẳng. */
+    private String renderFlatResults(List<ReportDetailInfo> results) {
+        if (results == null || results.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        sb.append("<div class=\"sec-h\">RESULTS</div>");
+        for (ReportDetailInfo info : results) {
+            String label = info.getLabel() != null ? info.getLabel()
+                    : (info.getTemplateTitle() != null ? info.getTemplateTitle() : "—");
+            sb.append("<div class=\"crit\">").append(esc(label))
+              .append(": <span class=\"val\">").append(esc(info.getValue())).append("</span></div>");
+        }
+        return sb.toString();
+    }
+
+    private boolean isTruthy(String v) {
+        if (v == null) return false;
+        String s = v.trim().toLowerCase();
+        return s.equals("1") || s.equals("true") || s.equals("yes") || s.equals("y") || s.equals("✓");
+    }
+
+    // ──────────────────────── helpers ────────────────────────
+
+    /** CSS dùng chung cho preview + report (chỉ khác data). */
+    private String styleCss(String color, String orientation, String pageSize) {
+        return pageRule(orientation, pageSize)
+                + "body{font-family:Helvetica,Arial,sans-serif;color:#1f2937;font-size:11px;margin:0;}"
+                + ".hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid" + color + ";padding-bottom:8px;margin-bottom:10px;}"
+                + ".brand{font-size:20px;font-weight:bold;color:" + color + ";}"
+                + ".meta{text-align:right;font-size:11px;line-height:1.5;}"
+                + ".meta b{color:#111827;}"
+                + ".title{font-size:15px;font-weight:bold;letter-spacing:1px;margin:6px 0;}"
+                + ".intro{font-size:10.5px;color:#4b5563;line-height:1.5;margin-bottom:4px;}"
+                + ".term{display:inline-block;background:" + color + ";color:#fff;font-weight:bold;padding:3px 12px;border-radius:4px;margin:8px 0;}"
+                + ".grid{width:100%;border-collapse:collapse;}"
+                + ".grid td{vertical-align:top;width:50%;padding:0 8px 10px 0;}"
+                + ".sec-h{font-weight:bold;color:" + color + ";border-bottom:1px solid #e5e7eb;padding-bottom:2px;margin-bottom:4px;font-size:11px;}"
+                + ".crit{line-height:1.7;}"
+                + ".box{display:inline-block;width:9px;height:9px;border:1px solid #9ca3af;margin-right:6px;text-align:center;line-height:9px;font-size:8px;}"
+                + ".box.checked{background:" + color + ";color:#fff;border-color:" + color + ";}"
+                + ".val{font-weight:bold;color:" + color + ";}"
+                + ".notes-h{font-weight:bold;color:" + color + ";margin:14px 0 4px;}"
+                + ".notes-box{border:1px solid #e5e7eb;min-height:60px;border-radius:4px;}"
+                + ".notes-box.filled{padding:8px;font-size:10.5px;line-height:1.5;white-space:pre-wrap;}"
+                + ".footer{margin-top:14px;text-align:center;font-size:9px;color:#9ca3af;}";
+    }
+
+    /** @page CSS: size theo orientation + pageSize. */
+    private String pageRule(String orientation, String pageSize) {
+        String size = "LETTER".equalsIgnoreCase(pageSize) ? "letter" : "A4";
+        String orient = "LANDSCAPE".equalsIgnoreCase(orientation) ? "landscape" : "portrait";
+        return "@page{size:" + size + " " + orient + ";margin:1.4cm;}";
+    }
+
+    private String headerOrTitle(ReportTemplateDetail t) {
+        return notBlank(t.headerText()) ? t.headerText() : blankToDefault(t.title(), "REPORT");
+    }
+
+    private boolean notBlank(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private String blankToDefault(String s, String def) {
+        return notBlank(s) ? s : def;
+    }
+
+    /** Escape cho XHTML well-formed. */
+    private String esc(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
+    }
+}

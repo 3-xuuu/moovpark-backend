@@ -27,6 +27,49 @@ public class ReportRequests {
             String description
     ) {}
 
+    // ===== Structured template (V20260602) — builder gửi cả cây 1 lần =====
+
+    /**
+     * Save (create+update) template có cấu trúc + branding. Dùng chung cho cả
+     * tạo mới lẫn cập nhật: builder luôn gửi full snapshot, service replace
+     * toàn bộ sections/criteria (orphanRemoval dọn cái bị xoá).
+     *
+     * <p>WHY 1 request thay cho per-row endpoints: builder kéo-thả thao tác
+     * nhiều dòng cùng lúc; gửi nguyên cây = atomic, tránh state nửa vời.</p>
+     */
+    public record SaveReportTemplateRequest(
+            @NotBlank(message = "Title is required") String title,
+            String description,
+            Integer courseId,
+            Integer programId,
+            String level,
+            String term,
+            String introText,
+            String levelIntroText,
+            String trainerNotesLabel,
+            String status,          // DRAFT | PUBLISHED
+            // branding
+            String logoUrl,
+            String orientation,     // PORTRAIT | LANDSCAPE
+            String pageSize,        // A4 | LETTER
+            String primaryColor,
+            String headerText,
+            String footerText,
+            List<SectionInput> sections
+    ) {}
+
+    public record SectionInput(
+            @NotBlank(message = "Section heading is required") String heading,
+            Integer sortOrder,
+            List<CriterionInput> criteria
+    ) {}
+
+    public record CriterionInput(
+            @NotBlank(message = "Criterion label is required") String label,
+            String ratingType,      // CHECK | STARS | SCALE_1_5 | TEXT
+            Integer sortOrder
+    ) {}
+
     // ==================== REPORTS ====================
 
     // WHY sessionDate optional: legacy clients chua gui field → fallback null →
@@ -39,12 +82,15 @@ public class ReportRequests {
             Integer classId,
             Integer programId,
             Integer teacherId,
+            // Template document mà report điền theo (Phase 2). Null = report free-text legacy.
+            Integer reportTemplateId,
             String comment,
             List<ReportDetailInfo> results,
             LocalDate sessionDate
     ) {}
 
     public record UpdateReportRequest(
+            Integer reportTemplateId,
             String comment,
             List<ReportDetailInfo> results,
             LocalDate sessionDate

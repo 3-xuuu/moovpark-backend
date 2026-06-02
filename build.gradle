@@ -58,6 +58,12 @@ dependencies {
     // Apache POI — doc/ghi file Excel (.xlsx) cho chuc nang import hoc vien hang loat.
     // WHY poi-ooxml (khong phai poi thuan): can XSSF cho dinh dang .xlsx (Office 2007+).
     implementation 'org.apache.poi:poi-ooxml:5.3.0'
+    // OpenHTMLtoPDF — render Term Report PDF tu HTML/CSS thuan Java (khong can headless Chrome).
+    // WHY: Term Report la document co cau truc (sections/criteria) + theme (logo/orientation/
+    //   pageSize). Compose HTML server-side roi xuat PDF -> consistent, khong them ha tang.
+    //   Dung pdfbox backend (khong itext) de tranh license AGPL cua iText 7.
+    implementation 'com.openhtmltopdf:openhtmltopdf-pdfbox:1.0.10'
+    implementation 'com.openhtmltopdf:openhtmltopdf-slf4j:1.0.10'
     compileOnly 'org.projectlombok:lombok'
     runtimeOnly 'org.postgresql:postgresql'
     annotationProcessor 'org.projectlombok:lombok'

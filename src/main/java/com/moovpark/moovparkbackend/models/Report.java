@@ -44,6 +44,14 @@ public class Report extends BaseEntity {
     @Column(name = "program_id")
     private Integer programId;
 
+    /**
+     * Template document mà report này điền theo (Phase 2, V20260602). Loose ref
+     * (không @ManyToOne FK cứng): cho phép xoá template mà report cũ vẫn đọc được
+     * (label đã snapshot trong {@link #results}).
+     */
+    @Column(name = "report_template_id")
+    private Integer reportTemplateId;
+
     @Column(name = "student_id")
     private Integer studentId;
 
@@ -101,14 +109,21 @@ public class Report extends BaseEntity {
     private Partner rootTenant;
 
     /**
-     * DTO cho JSON mapping.
+     * DTO cho JSON mapping — 1 dòng kết quả chấm.
+     *
+     * <p>Legacy (template phẳng): {templateId, templateTitle, value}.
+     * Phase 2 (structured template): {criterionId, sectionId, label, value} —
+     * label được snapshot để PDF/đọc lại không vỡ nếu template đổi sau này.</p>
      */
     @Data
     @NoArgsConstructor
     @AllArgsConstructor
     public static class ReportDetailInfo {
-        private Integer templateId;
-        private String templateTitle;
-        private String value;
+        private Integer templateId;     // legacy flat-template id
+        private String templateTitle;   // legacy
+        private Integer criterionId;    // structured criterion id
+        private Integer sectionId;      // structured section id
+        private String label;           // snapshot nhãn tiêu chí
+        private String value;           // giá trị chấm (CHECK="1"/STARS/SCALE/TEXT)
     }
 }

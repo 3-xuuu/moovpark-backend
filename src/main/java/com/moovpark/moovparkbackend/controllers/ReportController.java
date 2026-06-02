@@ -2,9 +2,12 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.ReportService;
+import com.moovpark.moovparkbackend.services.ReportTemplateService;
+import com.moovpark.moovparkbackend.services.impl.ReportTemplatePdfService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -12,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -42,6 +46,8 @@ import java.util.List;
 public class ReportController {
 
     private final ReportService reportService;
+    private final ReportTemplateService templateService;
+    private final ReportTemplatePdfService pdfService;
     private final PartnerRepository partnerRepository;
 
     // ──────────────────── Helper ────────────────────
@@ -122,6 +128,35 @@ public class ReportController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteReport(@PathVariable Integer id) {
         reportService.deleteReport(id);
+    }
+
+    /**
+     * [WEB] Render report ĐÃ ĐIỀN của học viên ra PDF (Phase 2). Lấy template
+     * structure (nếu report có reportTemplateId) để nhóm tiêu chí; template đã
+     * xoá → fallback render flat results.
+     */
+    @Operation(summary = "[WEB] Render a filled student report as PDF")
+    @GetMapping("/api/reports/{id}/report.pdf")
+    public ResponseEntity<byte[]> reportPdf(
+            @PathVariable Integer id,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        ReportDetail detail = reportService.getReport(id);
+
+        ReportTemplateDetail template = null;
+        if (detail.reportTemplateId() != null) {
+            try {
+                template = templateService.getTemplateDetail(detail.reportTemplateId(), rootTenantId);
+            } catch (ResourceNotFoundException ignored) {
+                // Template đã xoá — render fallback từ snapshot trong results.
+            }
+        }
+        byte[] pdf = pdfService.renderReport(detail, template);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"report-" + id + ".pdf\"")
+                .body(pdf);
     }
 
     // ══════════════════════════════════════════════════════════════

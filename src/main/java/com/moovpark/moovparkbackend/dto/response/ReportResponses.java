@@ -22,6 +22,47 @@ public class ReportResponses {
             LocalDateTime createdAt
     ) {}
 
+    // ===== Structured template detail (V20260602) — cho builder + PDF render =====
+
+    public record ReportTemplateDetail(
+            Integer id,
+            String title,
+            String description,
+            Integer courseId,
+            String courseName,
+            Integer programId,
+            String level,
+            String term,
+            String introText,
+            String levelIntroText,
+            String trainerNotesLabel,
+            String status,
+            // branding
+            String logoUrl,
+            String orientation,
+            String pageSize,
+            String primaryColor,
+            String headerText,
+            String footerText,
+            List<SectionResponse> sections,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {}
+
+    public record SectionResponse(
+            Integer id,
+            String heading,
+            Integer sortOrder,
+            List<CriterionResponse> criteria
+    ) {}
+
+    public record CriterionResponse(
+            Integer id,
+            String label,
+            String ratingType,
+            Integer sortOrder
+    ) {}
+
     // ==================== REPORTS ====================
 
     // WHY tra ca sessionDate + createdAt: FE can phan biet "ngay buoi hoc"
@@ -49,6 +90,7 @@ public class ReportResponses {
             String studentName,
             Integer teacherId,
             String teacherName,
+            Integer reportTemplateId,
             String comment,
             String fileUrl,
             List<ReportDetailInfo> results,

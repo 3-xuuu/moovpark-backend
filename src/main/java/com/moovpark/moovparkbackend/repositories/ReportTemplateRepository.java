@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.ReportTemplate;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -23,4 +24,12 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
     List<ReportTemplate> findByRootTenantIdAndCourseId(Integer rootTenantId, Integer courseId);
 
     Optional<ReportTemplate> findByIdAndRootTenantId(Integer id, Integer rootTenantId);
+
+    /**
+     * Detail kèm sections + criteria. @EntityGraph fetch 2 cấp con trong 1 lần
+     * load → tránh N+1 và LazyInitializationException khi map sang DTO ngoài
+     * persistence context.
+     */
+    @EntityGraph(attributePaths = {"sections", "sections.criteria"})
+    Optional<ReportTemplate> findWithSectionsByIdAndRootTenantId(Integer id, Integer rootTenantId);
 }

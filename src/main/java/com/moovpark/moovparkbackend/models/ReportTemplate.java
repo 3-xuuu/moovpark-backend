@@ -4,10 +4,18 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * ReportTemplate — Template mẫu nhận xét của Partner/Course.
- * WHY: Mỗi Course có thể có nhiều tiêu chí đánh giá (template metrics),
- * Teacher dùng các template này khi tạo Report cho Student.
+ * ReportTemplate — Template báo cáo theo mẫu (V20260602: structured + branding).
+ *
+ * <p>Tiến hoá từ template phẳng (title/description) thành <b>document blueprint</b>
+ * giống PDF term report: metadata (program/level/term + intro), nhóm tiêu chí
+ * (sections → criteria), và branding tuỳ biến theo trung tâm (logo/khổ giấy/màu).</p>
+ *
+ * <p>Backward-compat: {@code title}/{@code description}/{@code courseId} giữ
+ * nguyên — row cũ vẫn hợp lệ. Cột mới nullable/default.</p>
  */
 @Entity
 @Table(name = "report_templates")
@@ -35,6 +43,65 @@ public class ReportTemplate extends BaseEntity {
 
     @Column(columnDefinition = "TEXT")
     private String description;
+
+    // --- Structured metadata (V20260602) ---
+
+    @Column(name = "program_id")
+    private Integer programId;
+
+    private String level;   // "K2", "N1" (nullable: template dùng chung level)
+
+    private String term;    // "TERM 2" — kỳ học
+
+    @Column(name = "intro_text", columnDefinition = "TEXT")
+    private String introText;
+
+    @Column(name = "level_intro_text", columnDefinition = "TEXT")
+    private String levelIntroText;
+
+    @Column(name = "trainer_notes_label")
+    @Builder.Default
+    private String trainerNotesLabel = "TRAINERS NOTES";
+
+    // DRAFT | PUBLISHED — validate ở service.
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private String status = "DRAFT";
+
+    // --- Branding (white-label per center) ---
+
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
+
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private String orientation = "PORTRAIT";   // PORTRAIT | LANDSCAPE
+
+    @Column(name = "page_size", nullable = false, length = 20)
+    @Builder.Default
+    private String pageSize = "A4";            // A4 | LETTER
+
+    @Column(name = "primary_color", length = 20)
+    @Builder.Default
+    private String primaryColor = "#1d4ed8";
+
+    @Column(name = "header_text")
+    private String headerText;
+
+    @Column(name = "footer_text")
+    private String footerText;
+
+    // --- Sections (aggregate children) ---
+
+    /**
+     * Nhóm tiêu chí. Cascade ALL + orphanRemoval: ReportTemplate là aggregate
+     * root — lưu/xoá cả cây trong 1 transaction. @OrderBy giữ thứ tự builder.
+     */
+    @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @JoinColumn(name = "template_id", nullable = false)
+    @OrderBy("sortOrder ASC, id ASC")
+    @Builder.Default
+    private List<ReportTemplateSection> sections = new ArrayList<>();
 
     // --- Relationships ---
 
