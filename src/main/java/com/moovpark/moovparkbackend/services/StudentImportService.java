@@ -15,15 +15,18 @@ public interface StudentImportService {
 
     /**
      * Sinh file template .xlsx (header + dong vi du + sheet huong dan) cho user tai ve.
+     *
+     * @param lang ngon ngu hien thi cua template (vi/en/zh/th/id/ms). Null/khong ho tro -> fallback vi.
      * @return mang byte cua workbook .xlsx.
      */
-    byte[] buildTemplate();
+    byte[] buildTemplate(String lang);
 
     /**
      * Parse + validate file, tuy chon ghi DB.
      *
      * @param commit false = PREVIEW (dry-run, khong ghi); true = ghi that nhung dong hop le.
+     * @param lang   ngon ngu cho message ket qua tung dong + loi nem ra. Null/khong ho tro -> fallback vi.
      * @return bao cao tong hop + chi tiet tung dong.
      */
-    StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit);
+    StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang);
 }

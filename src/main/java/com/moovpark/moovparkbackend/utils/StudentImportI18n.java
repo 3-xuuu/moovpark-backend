@@ -1,0 +1,290 @@
+package com.moovpark.moovparkbackend.utils;
+
+import java.text.MessageFormat;
+import java.util.EnumMap;
+import java.util.Map;
+
+/**
+ * Catalog dich tap trung cho tinh nang Import hoc vien (template Excel + message ket qua).
+ *
+ * WHY tach class rieng (khong nhet vao StudentImportServiceImpl)?
+ *   → Service lo NGHIEP VU (parse/validate/classify/ghi DB). Ban dich la DU LIEU thuan,
+ *     thay doi tan suat khac han logic. Tach ra giup: (1) service khong phinh string,
+ *     (2) them/sua 1 ngon ngu khong dung toi logic, (3) de grep toan bo text 1 cho.
+ *
+ * WHY tu cuon catalog thay vi Spring MessageSource?
+ *   → Codebase KHONG dung MessageSource (khong co messages*.properties). i18n hien tai
+ *     la translation-map tren entity + LocalizationHelper. Giu dong bo phong cach do:
+ *     Java constant map, type-safe qua enum key, greppable, khong them ha tang/encoding.
+ *
+ * WHY MessageFormat ({0}) thay vi String.format (%s)?
+ *   → Cho phep dao thu tu tham so theo tung ngon ngu khi can. CHU Y: chi cac template CO
+ *     tham so moi di qua MessageFormat → cac template do PHAI tranh dau nhay don ('') vi
+ *     MessageFormat coi '' la escape. Template khong tham so tra nguyen van → an toan.
+ */
+public final class StudentImportI18n {
+
+    private StudentImportI18n() {}
+
+    /** Fallback cuoi cung khi lang khong nam trong SUPPORTED — dong bo LocalizationHelper.DEFAULT_LANG. */
+    private static final String FALLBACK = "vi";
+
+    /**
+     * Key thong diep. Nhom 1: template (sheet/header/example/guide). Nhom 2: ket qua import + loi file.
+     * HEADER_* phai giu DUNG thu tu cot voi {@code StudentImportServiceImpl.HEADER_KEYS}.
+     */
+    public enum Key {
+        // ── Template: ten sheet ──
+        SHEET_STUDENTS, SHEET_GUIDE,
+        // ── Template: header cot (thu tu = thu tu cot file) ──
+        H_STUDENT_NAME, H_DOB, H_GENDER, H_PARENT_NAME, H_PARENT_PHONE, H_PARENT_EMAIL, H_PARENT_ADDRESS,
+        // ── Template: dong vi du (chi cac o co tinh ngon ngu) ──
+        EX_STUDENT_NAME, EX_GENDER, EX_PARENT_NAME, EX_PARENT_ADDRESS,
+        // ── Template: sheet huong dan ──
+        GUIDE_TITLE, GUIDE_1, GUIDE_2, GUIDE_2A, GUIDE_2B, GUIDE_3, GUIDE_4, GUIDE_5, GUIDE_6, GUIDE_7,
+        TEMPLATE_BUILD_FAILED,
+        // ── Import: loi tung dong ──
+        ERR_MISSING_STUDENT_NAME, ERR_MISSING_PARENT_EMAIL, ERR_INVALID_EMAIL, ERR_INVALID_DOB,
+        ERR_EMAIL_TAKEN, ERR_MISSING_PARENT_NAME, ERR_MISSING_PARENT_PHONE,
+        DUP_IN_FILE, DUP_IN_DB, ERR_QUOTA, MSG_CREATE, MSG_LINK,
+        // ── Import: loi cap file/dinh dang (nem qua BusinessException) ──
+        ERR_FILE_REQUIRED, ERR_ONLY_XLSX, ERR_NO_HEADER, ERR_BAD_FORMAT, ERR_READ_FAIL, ERR_NO_DATA
+    }
+
+    // 6 bang dich rieng — EnumMap nhanh + gon bo nho.
+    private static final Map<Key, String> VI = new EnumMap<>(Key.class);
+    private static final Map<Key, String> EN = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ZH = new EnumMap<>(Key.class);
+    private static final Map<Key, String> TH = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ID = new EnumMap<>(Key.class);
+    private static final Map<Key, String> MS = new EnumMap<>(Key.class);
+
+    private static final Map<String, Map<Key, String>> BY_LANG = Map.of(
+            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS);
+
+    /** Dang ky 1 key cho ca 6 ngon ngu tren cung 1 dong → bang dich doc nhu cot, de soat thieu/lech. */
+    private static void reg(Key k, String vi, String en, String zh, String th, String id, String ms) {
+        VI.put(k, vi); EN.put(k, en); ZH.put(k, zh); TH.put(k, th); ID.put(k, id); MS.put(k, ms);
+    }
+
+    static {
+        // ══════════════ Template: sheet ══════════════
+        reg(Key.SHEET_STUDENTS, "Học viên", "Students", "学生", "นักเรียน", "Siswa", "Pelajar");
+        reg(Key.SHEET_GUIDE,    "Hướng dẫn", "Guide", "说明", "คำแนะนำ", "Panduan", "Panduan");
+
+        // ══════════════ Template: header cot ══════════════
+        reg(Key.H_STUDENT_NAME,
+                "Họ và tên học viên *", "Student full name *", "学生姓名 *",
+                "ชื่อ-นามสกุลนักเรียน *", "Nama lengkap siswa *", "Nama penuh pelajar *");
+        reg(Key.H_DOB,
+                "Ngày sinh (yyyy-MM-dd)", "Date of birth (yyyy-MM-dd)", "出生日期 (yyyy-MM-dd)",
+                "วันเกิด (yyyy-MM-dd)", "Tanggal lahir (yyyy-MM-dd)", "Tarikh lahir (yyyy-MM-dd)");
+        reg(Key.H_GENDER,
+                "Giới tính (Nam/Nữ)", "Gender (Male/Female)", "性别 (男/女)",
+                "เพศ (ชาย/หญิง)", "Jenis kelamin (Laki-laki/Perempuan)", "Jantina (Lelaki/Perempuan)");
+        reg(Key.H_PARENT_NAME,
+                "Họ và tên phụ huynh *", "Parent full name *", "家长姓名 *",
+                "ชื่อ-นามสกุลผู้ปกครอง *", "Nama lengkap orang tua *", "Nama penuh ibu bapa *");
+        reg(Key.H_PARENT_PHONE,
+                "SĐT phụ huynh *", "Parent phone *", "家长电话 *",
+                "เบอร์โทรผู้ปกครอง *", "Telepon orang tua *", "Telefon ibu bapa *");
+        reg(Key.H_PARENT_EMAIL,
+                "Email phụ huynh *", "Parent email *", "家长邮箱 *",
+                "อีเมลผู้ปกครอง *", "Email orang tua *", "E-mel ibu bapa *");
+        reg(Key.H_PARENT_ADDRESS,
+                "Địa chỉ phụ huynh", "Parent address", "家长地址",
+                "ที่อยู่ผู้ปกครอง", "Alamat orang tua", "Alamat ibu bapa");
+
+        // ══════════════ Template: dong vi du ══════════════
+        reg(Key.EX_STUDENT_NAME,
+                "Nguyễn Văn An", "John Smith", "张三", "สมชาย ใจดี", "Budi Santoso", "Ahmad bin Ali");
+        reg(Key.EX_GENDER, "Nam", "Male", "男", "ชาย", "Laki-laki", "Lelaki");
+        reg(Key.EX_PARENT_NAME,
+                "Nguyễn Văn Bố", "David Smith", "张大伟", "สมศักดิ์ ใจดี", "Andi Santoso", "Ali bin Hassan");
+        reg(Key.EX_PARENT_ADDRESS,
+                "123 Đường ABC, Quận 1", "123 Main St, District 1", "ABC路123号",
+                "123 ถนน ABC", "Jl. ABC No. 123", "123 Jalan ABC");
+
+        // ══════════════ Template: sheet huong dan ══════════════
+        reg(Key.GUIDE_TITLE,
+                "HƯỚNG DẪN IMPORT HỌC VIÊN", "STUDENT IMPORT GUIDE", "学生批量导入说明",
+                "คำแนะนำการนำเข้านักเรียน", "PANDUAN IMPOR SISWA", "PANDUAN IMPORT PELAJAR");
+        reg(Key.GUIDE_1,
+                "1. Cột có dấu * là BẮT BUỘC: Họ tên học viên, Họ tên phụ huynh, SĐT, Email phụ huynh.",
+                "1. Columns marked * are REQUIRED: Student name, Parent name, Phone, Parent email.",
+                "1. 带 * 的列为必填：学生姓名、家长姓名、电话、家长邮箱。",
+                "1. คอลัมน์ที่มี * เป็นข้อมูลบังคับ: ชื่อนักเรียน, ชื่อผู้ปกครอง, เบอร์โทร, อีเมลผู้ปกครอง",
+                "1. Kolom bertanda * WAJIB diisi: Nama siswa, Nama orang tua, Telepon, Email orang tua.",
+                "1. Lajur bertanda * adalah WAJIB: Nama pelajar, Nama ibu bapa, Telefon, E-mel ibu bapa.");
+        reg(Key.GUIDE_2,
+                "2. Email phụ huynh là KHÓA định danh phụ huynh:",
+                "2. Parent email is the parent's UNIQUE identifier:",
+                "2. 家长邮箱是家长的唯一标识：",
+                "2. อีเมลผู้ปกครองคือรหัสระบุตัวตนเฉพาะของผู้ปกครอง:",
+                "2. Email orang tua adalah pengenal UNIK orang tua:",
+                "2. E-mel ibu bapa ialah pengecam UNIK ibu bapa:");
+        reg(Key.GUIDE_2A,
+                "   - Nếu email đã tồn tại trong trung tâm → học viên được GẮN vào phụ huynh đó (1 phụ huynh nhiều con).",
+                "   - If the email already exists in this center → the student is LINKED to that parent (one parent, many children).",
+                "   - 若邮箱已存在于本中心 → 学生将被关联到该家长（一位家长多个孩子）。",
+                "   - หากอีเมลมีอยู่แล้วในศูนย์ → นักเรียนจะถูกเชื่อมกับผู้ปกครองนั้น (ผู้ปกครอง 1 คนมีบุตรหลายคน)",
+                "   - Jika email sudah ada di pusat ini → siswa DITAUTKAN ke orang tua tersebut (satu orang tua, banyak anak).",
+                "   - Jika e-mel sudah wujud di pusat ini → pelajar DIPAUTKAN kepada ibu bapa tersebut (satu ibu bapa, ramai anak).");
+        reg(Key.GUIDE_2B,
+                "   - Nếu email mới → hệ thống tạo tài khoản phụ huynh mới (mật khẩu mặc định: {0}).",
+                "   - If the email is new → a new parent account is created (default password: {0}).",
+                "   - 若为新邮箱 → 系统将创建新的家长账户（默认密码：{0}）。",
+                "   - หากเป็นอีเมลใหม่ → ระบบจะสร้างบัญชีผู้ปกครองใหม่ (รหัสผ่านเริ่มต้น: {0})",
+                "   - Jika email baru → sistem membuat akun orang tua baru (kata sandi default: {0}).",
+                "   - Jika e-mel baharu → sistem mencipta akaun ibu bapa baharu (kata laluan lalai: {0}).");
+        reg(Key.GUIDE_3,
+                "3. TRÙNG TÊN học viên là bình thường, KHÔNG bị chặn. Hệ thống chỉ coi là trùng khi cùng Tên + Ngày sinh + Phụ huynh.",
+                "3. DUPLICATE student names are fine and NOT blocked. A row is a duplicate only when Name + Date of birth + Parent all match.",
+                "3. 学生重名是正常的，不会被拦截。仅当 姓名 + 出生日期 + 家长 全部相同时才视为重复。",
+                "3. ชื่อนักเรียนซ้ำกันเป็นเรื่องปกติและไม่ถูกบล็อก จะถือว่าซ้ำเมื่อ ชื่อ + วันเกิด + ผู้ปกครอง ตรงกันทั้งหมด",
+                "3. Nama siswa yang sama itu wajar dan TIDAK diblokir. Baris dianggap duplikat hanya jika Nama + Tanggal lahir + Orang tua sama semua.",
+                "3. Nama pelajar yang sama adalah biasa dan TIDAK disekat. Baris hanya dianggap pendua jika Nama + Tarikh lahir + Ibu bapa semuanya sepadan.");
+        reg(Key.GUIDE_4,
+                "4. Ngày sinh định dạng yyyy-MM-dd (ví dụ 2015-09-01) hoặc dd/MM/yyyy.",
+                "4. Date of birth format yyyy-MM-dd (e.g. 2015-09-01) or dd/MM/yyyy.",
+                "4. 出生日期格式 yyyy-MM-dd（例如 2015-09-01）或 dd/MM/yyyy。",
+                "4. รูปแบบวันเกิด yyyy-MM-dd (เช่น 2015-09-01) หรือ dd/MM/yyyy",
+                "4. Format tanggal lahir yyyy-MM-dd (mis. 2015-09-01) atau dd/MM/yyyy.",
+                "4. Format tarikh lahir yyyy-MM-dd (cth. 2015-09-01) atau dd/MM/yyyy.");
+        reg(Key.GUIDE_5,
+                "5. Giới tính: Nam hoặc Nữ.",
+                "5. Gender: Male or Female.",
+                "5. 性别：男 或 女。",
+                "5. เพศ: ชาย หรือ หญิง",
+                "5. Jenis kelamin: Laki-laki atau Perempuan.",
+                "5. Jantina: Lelaki atau Perempuan.");
+        reg(Key.GUIDE_6,
+                "6. KHÔNG xóa / đổi tên dòng tiêu đề (dòng 1). Nhập dữ liệu từ dòng 2 trở đi.",
+                "6. Do NOT delete/rename the header row (row 1). Enter data from row 2 onward.",
+                "6. 请勿删除/修改标题行（第 1 行）。请从第 2 行开始填写数据。",
+                "6. ห้ามลบ/แก้ไขแถวหัวตาราง (แถวที่ 1) กรอกข้อมูลตั้งแต่แถวที่ 2 เป็นต้นไป",
+                "6. JANGAN hapus/ubah baris header (baris 1). Isi data mulai baris 2 ke bawah.",
+                "6. JANGAN padam/ubah baris pengepala (baris 1). Masukkan data dari baris 2 ke bawah.");
+        reg(Key.GUIDE_7,
+                "7. Quy trình: tải file này → điền → upload → XEM TRƯỚC kết quả → bấm Xác nhận import.",
+                "7. Flow: download this file → fill in → upload → PREVIEW the result → click Confirm import.",
+                "7. 流程：下载此文件 → 填写 → 上传 → 预览结果 → 点击确认导入。",
+                "7. ขั้นตอน: ดาวน์โหลดไฟล์นี้ → กรอก → อัปโหลด → ดูตัวอย่างผล → กดยืนยันการนำเข้า",
+                "7. Alur: unduh file ini → isi → unggah → PRATINJAU hasil → klik Konfirmasi impor.",
+                "7. Aliran: muat turun fail ini → isi → muat naik → PRATONTON hasil → klik Sahkan import.");
+        reg(Key.TEMPLATE_BUILD_FAILED,
+                "Không thể tạo file mẫu.", "Could not generate the template file.", "无法生成模板文件。",
+                "ไม่สามารถสร้างไฟล์ต้นแบบได้", "Tidak dapat membuat file template.", "Tidak dapat menjana fail templat.");
+
+        // ══════════════ Import: loi tung dong ══════════════
+        reg(Key.ERR_MISSING_STUDENT_NAME,
+                "Thiếu họ tên học viên.", "Missing student name.", "缺少学生姓名。",
+                "ไม่มีชื่อนักเรียน", "Nama siswa kosong.", "Nama pelajar tiada.");
+        reg(Key.ERR_MISSING_PARENT_EMAIL,
+                "Thiếu email phụ huynh.", "Missing parent email.", "缺少家长邮箱。",
+                "ไม่มีอีเมลผู้ปกครอง", "Email orang tua kosong.", "E-mel ibu bapa tiada.");
+        reg(Key.ERR_INVALID_EMAIL,
+                "Email phụ huynh không hợp lệ.", "Invalid parent email.", "家长邮箱无效。",
+                "อีเมลผู้ปกครองไม่ถูกต้อง", "Email orang tua tidak valid.", "E-mel ibu bapa tidak sah.");
+        reg(Key.ERR_INVALID_DOB,
+                "Ngày sinh không hợp lệ (dùng yyyy-MM-dd).", "Invalid date of birth (use yyyy-MM-dd).",
+                "出生日期无效（请使用 yyyy-MM-dd）。", "วันเกิดไม่ถูกต้อง (ใช้ yyyy-MM-dd)",
+                "Tanggal lahir tidak valid (gunakan yyyy-MM-dd).", "Tarikh lahir tidak sah (guna yyyy-MM-dd).");
+        reg(Key.ERR_EMAIL_TAKEN,
+                "Email đã được dùng bởi tài khoản khác trong hệ thống.",
+                "Email is already used by another account in the system.",
+                "该邮箱已被系统中其他账户使用。",
+                "อีเมลนี้ถูกใช้โดยบัญชีอื่นในระบบแล้ว",
+                "Email sudah digunakan oleh akun lain di sistem.",
+                "E-mel telah digunakan oleh akaun lain dalam sistem.");
+        reg(Key.ERR_MISSING_PARENT_NAME,
+                "Thiếu họ tên phụ huynh (cần để tạo tài khoản mới).",
+                "Missing parent name (required to create a new account).",
+                "缺少家长姓名（创建新账户时必填）。",
+                "ไม่มีชื่อผู้ปกครอง (จำเป็นสำหรับการสร้างบัญชีใหม่)",
+                "Nama orang tua kosong (diperlukan untuk membuat akun baru).",
+                "Nama ibu bapa tiada (diperlukan untuk mencipta akaun baharu).");
+        reg(Key.ERR_MISSING_PARENT_PHONE,
+                "Thiếu SĐT phụ huynh (cần để tạo tài khoản mới).",
+                "Missing parent phone (required to create a new account).",
+                "缺少家长电话（创建新账户时必填）。",
+                "ไม่มีเบอร์โทรผู้ปกครอง (จำเป็นสำหรับการสร้างบัญชีใหม่)",
+                "Telepon orang tua kosong (diperlukan untuk membuat akun baru).",
+                "Telefon ibu bapa tiada (diperlukan untuk mencipta akaun baharu).");
+        reg(Key.DUP_IN_FILE,
+                "Trùng học viên (lặp trong file).", "Duplicate student (repeated in file).",
+                "学生重复（文件内重复）。", "นักเรียนซ้ำ (ซ้ำในไฟล์)",
+                "Siswa duplikat (berulang dalam file).", "Pelajar pendua (berulang dalam fail).");
+        reg(Key.DUP_IN_DB,
+                "Học viên đã tồn tại với phụ huynh này.", "Student already exists for this parent.",
+                "该家长下已存在此学生。", "นักเรียนมีอยู่แล้วกับผู้ปกครองรายนี้",
+                "Siswa sudah ada untuk orang tua ini.", "Pelajar sudah wujud bagi ibu bapa ini.");
+        // CO tham so {0}=ten goi, {1}=gioi han → KHONG duoc chua dau nhay don.
+        reg(Key.ERR_QUOTA,
+                "Vượt giới hạn học viên của gói {0} (tối đa {1}). Vui lòng nâng cấp gói.",
+                "Exceeds the student limit of the {0} plan (max {1}). Please upgrade your plan.",
+                "超出 {0} 套餐的学生上限（最多 {1}）。请升级套餐。",
+                "เกินจำนวนนักเรียนสูงสุดของแพ็กเกจ {0} (สูงสุด {1}) กรุณาอัปเกรดแพ็กเกจ",
+                "Melebihi batas siswa paket {0} (maks {1}). Silakan tingkatkan paket Anda.",
+                "Melebihi had pelajar pakej {0} (maks {1}). Sila naik taraf pakej anda.");
+        reg(Key.MSG_CREATE,
+                "Tạo phụ huynh + học viên mới.", "Create new parent + student.", "创建新家长 + 学生。",
+                "สร้างผู้ปกครอง + นักเรียนใหม่", "Buat orang tua + siswa baru.", "Cipta ibu bapa + pelajar baharu.");
+        reg(Key.MSG_LINK,
+                "Gắn vào phụ huynh đã có.", "Linked to existing parent.", "已关联现有家长。",
+                "เชื่อมกับผู้ปกครองที่มีอยู่", "Ditautkan ke orang tua yang ada.", "Dipautkan kepada ibu bapa sedia ada.");
+
+        // ══════════════ Import: loi cap file/dinh dang ══════════════
+        reg(Key.ERR_FILE_REQUIRED,
+                "Vui lòng chọn file Excel để import.", "Please choose an Excel file to import.",
+                "请选择要导入的 Excel 文件。", "กรุณาเลือกไฟล์ Excel เพื่อนำเข้า",
+                "Silakan pilih file Excel untuk diimpor.", "Sila pilih fail Excel untuk diimport.");
+        reg(Key.ERR_ONLY_XLSX,
+                "Chỉ chấp nhận file định dạng .xlsx.", "Only .xlsx files are accepted.",
+                "仅接受 .xlsx 格式文件。", "รับเฉพาะไฟล์รูปแบบ .xlsx เท่านั้น",
+                "Hanya file format .xlsx yang diterima.", "Hanya fail format .xlsx diterima.");
+        reg(Key.ERR_NO_HEADER,
+                "File thiếu dòng tiêu đề.", "File is missing the header row.", "文件缺少标题行。",
+                "ไฟล์ไม่มีแถวหัวตาราง", "File tidak memiliki baris header.", "Fail tiada baris pengepala.");
+        // CO tham so → tranh dau nhay don: dung «» thay cho '...'.
+        reg(Key.ERR_BAD_FORMAT,
+                "File sai định dạng: thiếu cột «Họ và tên học viên» hoặc «Email phụ huynh». Hãy dùng file mẫu.",
+                "Invalid file format: missing «Student name» or «Parent email» column. Please use the template.",
+                "文件格式错误：缺少「学生姓名」或「家长邮箱」列。请使用模板文件。",
+                "รูปแบบไฟล์ไม่ถูกต้อง: ไม่มีคอลัมน์ «ชื่อนักเรียน» หรือ «อีเมลผู้ปกครอง» กรุณาใช้ไฟล์ต้นแบบ",
+                "Format file tidak valid: kolom «Nama siswa» atau «Email orang tua» tidak ada. Gunakan template.",
+                "Format fail tidak sah: lajur «Nama pelajar» atau «E-mel ibu bapa» tiada. Sila guna templat.");
+        reg(Key.ERR_READ_FAIL,
+                "Không đọc được file Excel. Đảm bảo đúng định dạng .xlsx.",
+                "Could not read the Excel file. Ensure it is a valid .xlsx file.",
+                "无法读取 Excel 文件。请确保为有效的 .xlsx 格式。",
+                "ไม่สามารถอ่านไฟล์ Excel ได้ โปรดตรวจสอบว่าเป็นไฟล์ .xlsx ที่ถูกต้อง",
+                "Tidak dapat membaca file Excel. Pastikan format .xlsx valid.",
+                "Tidak dapat membaca fail Excel. Pastikan ia fail .xlsx yang sah.");
+        reg(Key.ERR_NO_DATA,
+                "File không có dữ liệu học viên nào (chỉ có tiêu đề).",
+                "File has no student data (header only).",
+                "文件没有学生数据（仅有标题行）。",
+                "ไฟล์ไม่มีข้อมูลนักเรียน (มีเฉพาะหัวตาราง)",
+                "File tidak memiliki data siswa (hanya header).",
+                "Fail tiada data pelajar (pengepala sahaja).");
+    }
+
+    /**
+     * Lay text dich theo lang. Fallback: bang(lang) → bang(FALLBACK).
+     * @param args tham so dien vao template {0},{1}... (rong = tra nguyen van).
+     */
+    public static String t(String lang, Key key, Object... args) {
+        Map<Key, String> table = BY_LANG.getOrDefault(normalize(lang), BY_LANG.get(FALLBACK));
+        String tpl = table.get(key);
+        if (tpl == null) tpl = BY_LANG.get(FALLBACK).get(key); // an toan neu 1 lang sot key
+        return (args == null || args.length == 0) ? tpl : MessageFormat.format(tpl, args);
+    }
+
+    /** Chuan hoa lang code → lowercase + chi giu khi thuoc 6 lang ho tro, nguoc lai FALLBACK. */
+    private static String normalize(String lang) {
+        if (lang == null) return FALLBACK;
+        String l = lang.trim().toLowerCase();
+        return BY_LANG.containsKey(l) ? l : FALLBACK;
+    }
+}

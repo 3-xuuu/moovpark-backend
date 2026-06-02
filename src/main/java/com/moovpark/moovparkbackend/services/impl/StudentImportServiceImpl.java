@@ -18,6 +18,9 @@ import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.StudentImportService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
+import com.moovpark.moovparkbackend.utils.StudentImportI18n;
+import com.moovpark.moovparkbackend.utils.StudentImportI18n.Key;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
@@ -78,22 +81,51 @@ public class StudentImportServiceImpl implements StudentImportService {
     // ───────── Cot logic cua file (map theo header, KHONG cung index) ─────────
     private enum Col { STUDENT_NAME, DOB, GENDER, PARENT_NAME, PARENT_PHONE, PARENT_EMAIL, PARENT_ADDRESS }
 
-    private static final String[] TEMPLATE_HEADERS = {
-            "Họ và tên học viên *",
-            "Ngày sinh (yyyy-MM-dd)",
-            "Giới tính (Nam/Nữ)",
-            "Họ và tên phụ huynh *",
-            "SĐT phụ huynh *",
-            "Email phụ huynh *",
-            "Địa chỉ phụ huynh"
+    /**
+     * Thu tu cot vat ly cua template. TEMPLATE_COLS[i] <-> HEADER_KEYS[i] PHAI khop 1-1:
+     * dung de (a) sinh header khi build template, (b) build reverse-lookup nhan dien cot khi doc lai.
+     */
+    private static final Col[] TEMPLATE_COLS = {
+            Col.STUDENT_NAME, Col.DOB, Col.GENDER, Col.PARENT_NAME, Col.PARENT_PHONE, Col.PARENT_EMAIL, Col.PARENT_ADDRESS
     };
+    private static final Key[] HEADER_KEYS = {
+            Key.H_STUDENT_NAME, Key.H_DOB, Key.H_GENDER, Key.H_PARENT_NAME, Key.H_PARENT_PHONE, Key.H_PARENT_EMAIL, Key.H_PARENT_ADDRESS
+    };
+
+    /**
+     * Reverse-lookup header DA NGON NGU: normalized(header moi lang) -> Col.
+     *
+     * WHY can cai nay?
+     *   → Khi template duoc tai ve bang TH/ZH/ID/MS, header trong file la ngon ngu do.
+     *     matchColumn() cu chi biet tu khoa VI/EN -> doc lai se KHONG nhan ra cot -> import vo.
+     *     Map nay cho phep nhan dien cot bat ke file tai ve bang ngon ngu nao (exact match),
+     *     con matchColumn() giu lai lam fallback cho header go tay / file legacy.
+     *
+     * WHY normalize an toan voi Thai/CJK?
+     *   → normalize() chi strip block "Combining Diacritical Marks" (U+0300–036F = dau Latin).
+     *     Ky tu Thai/Trung khong nam trong block do -> giu nguyen, so khop on dinh 2 chieu.
+     */
+    private static final Map<String, Col> HEADER_LOOKUP = buildHeaderLookup();
+
+    private static Map<String, Col> buildHeaderLookup() {
+        Map<String, Col> lookup = new HashMap<>();
+        for (String lang : LocalizationHelper.SUPPORTED_LANGS) {
+            for (int i = 0; i < HEADER_KEYS.length; i++) {
+                lookup.putIfAbsent(normalize(StudentImportI18n.t(lang, HEADER_KEYS[i])), TEMPLATE_COLS[i]);
+            }
+        }
+        return lookup;
+    }
 
     // ══════════════════════════════ TEMPLATE ══════════════════════════════
 
     @Override
-    public byte[] buildTemplate() {
+    public byte[] buildTemplate(String lang) {
+        // Chuan hoa 1 lan o bien gioi -> moi loi goi i18n ben duoi dung cung lang da validate.
+        String lng = LocalizationHelper.resolveLangCode(lang);
+
         try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet sheet = wb.createSheet("Học viên");
+            Sheet sheet = wb.createSheet(StudentImportI18n.t(lng, Key.SHEET_STUDENTS));
 
             // Header style: bold + nen xam de phan biet voi data.
             CellStyle headerStyle = wb.createCellStyle();
@@ -103,38 +135,39 @@ public class StudentImportServiceImpl implements StudentImportService {
             headerStyle.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
             headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
 
+            // Header: sinh tu HEADER_KEYS theo dung thu tu cot -> luon dong bo voi reverse-lookup.
             Row header = sheet.createRow(0);
-            for (int i = 0; i < TEMPLATE_HEADERS.length; i++) {
+            for (int i = 0; i < HEADER_KEYS.length; i++) {
                 Cell c = header.createCell(i);
-                c.setCellValue(TEMPLATE_HEADERS[i]);
+                c.setCellValue(StudentImportI18n.t(lng, HEADER_KEYS[i]));
                 c.setCellStyle(headerStyle);
                 sheet.setColumnWidth(i, 26 * 256); // ~26 ky tu
             }
 
-            // 1 dong vi du de user biet dien gi vao dau.
+            // 1 dong vi du de user biet dien gi vao dau. DOB/phone/email trung lap ngon ngu -> giu nguyen.
             Row example = sheet.createRow(1);
-            example.createCell(0).setCellValue("Nguyễn Văn An");
+            example.createCell(0).setCellValue(StudentImportI18n.t(lng, Key.EX_STUDENT_NAME));
             example.createCell(1).setCellValue("2015-09-01");
-            example.createCell(2).setCellValue("Nam");
-            example.createCell(3).setCellValue("Nguyễn Văn Bố");
+            example.createCell(2).setCellValue(StudentImportI18n.t(lng, Key.EX_GENDER));
+            example.createCell(3).setCellValue(StudentImportI18n.t(lng, Key.EX_PARENT_NAME));
             example.createCell(4).setCellValue("0901234567");
-            example.createCell(5).setCellValue("phuhuynh.an@email.com");
-            example.createCell(6).setCellValue("123 Đường ABC, Quận 1");
+            example.createCell(5).setCellValue("parent.example@email.com");
+            example.createCell(6).setCellValue(StudentImportI18n.t(lng, Key.EX_PARENT_ADDRESS));
 
             // Sheet huong dan — giai thich quy tac dedupe cho nguoi nhap lieu.
-            Sheet guide = wb.createSheet("Hướng dẫn");
+            Sheet guide = wb.createSheet(StudentImportI18n.t(lng, Key.SHEET_GUIDE));
             String[] notes = {
-                    "HƯỚNG DẪN IMPORT HỌC VIÊN",
+                    StudentImportI18n.t(lng, Key.GUIDE_TITLE),
                     "",
-                    "1. Cột có dấu * là BẮT BUỘC: Họ tên học viên, Họ tên phụ huynh, SĐT, Email phụ huynh.",
-                    "2. Email phụ huynh là KHÓA định danh phụ huynh:",
-                    "   - Nếu email đã tồn tại trong trung tâm → học viên được GẮN vào phụ huynh đó (1 phụ huynh nhiều con).",
-                    "   - Nếu email mới → hệ thống tạo tài khoản phụ huynh mới (mật khẩu mặc định: " + DEFAULT_PARENT_PASSWORD + ").",
-                    "3. TRÙNG TÊN học viên là bình thường, KHÔNG bị chặn. Hệ thống chỉ coi là trùng khi cùng Tên + Ngày sinh + Phụ huynh.",
-                    "4. Ngày sinh định dạng yyyy-MM-dd (ví dụ 2015-09-01) hoặc dd/MM/yyyy.",
-                    "5. Giới tính: Nam hoặc Nữ.",
-                    "6. KHÔNG xóa / đổi tên dòng tiêu đề (dòng 1). Nhập dữ liệu từ dòng 2 trở đi.",
-                    "7. Quy trình: tải file này → điền → upload → XEM TRƯỚC kết quả → bấm Xác nhận import."
+                    StudentImportI18n.t(lng, Key.GUIDE_1),
+                    StudentImportI18n.t(lng, Key.GUIDE_2),
+                    StudentImportI18n.t(lng, Key.GUIDE_2A),
+                    StudentImportI18n.t(lng, Key.GUIDE_2B, DEFAULT_PARENT_PASSWORD),
+                    StudentImportI18n.t(lng, Key.GUIDE_3),
+                    StudentImportI18n.t(lng, Key.GUIDE_4),
+                    StudentImportI18n.t(lng, Key.GUIDE_5),
+                    StudentImportI18n.t(lng, Key.GUIDE_6),
+                    StudentImportI18n.t(lng, Key.GUIDE_7)
             };
             for (int i = 0; i < notes.length; i++) {
                 guide.createRow(i).createCell(0).setCellValue(notes[i]);
@@ -145,7 +178,7 @@ public class StudentImportServiceImpl implements StudentImportService {
             return out.toByteArray();
         } catch (IOException e) {
             log.error("Failed to build student import template", e);
-            throw new BusinessException("Không thể tạo file mẫu.");
+            throw new BusinessException(StudentImportI18n.t(lng, Key.TEMPLATE_BUILD_FAILED));
         }
     }
 
@@ -153,8 +186,9 @@ public class StudentImportServiceImpl implements StudentImportService {
 
     @Override
     @Transactional
-    public StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit) {
-        validateFile(file);
+    public StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang) {
+        String lng = LocalizationHelper.resolveLangCode(lang); // chuan hoa 1 lan, dung xuyen suot method
+        validateFile(file, lng);
         int rootTenantId = resolveRootTenantId(partnerId);
 
         // Quota gate (plan_limits): chan import vuot tran HS cua goi — ke ca khi
@@ -181,7 +215,7 @@ public class StudentImportServiceImpl implements StudentImportService {
 
         try (Workbook wb = WorkbookFactory.create(file.getInputStream())) {
             Sheet sheet = wb.getSheetAt(0);
-            Map<Col, Integer> colIndex = mapColumns(sheet.getRow(sheet.getFirstRowNum()));
+            Map<Col, Integer> colIndex = mapColumns(sheet.getRow(sheet.getFirstRowNum()), lng);
 
             DataFormatter formatter = new DataFormatter();
 
@@ -200,13 +234,13 @@ public class StudentImportServiceImpl implements StudentImportService {
 
                 // ── Validate cac field bat buoc ─────────────────────────────
                 if (studentName.isBlank()) {
-                    results.add(error(excelRowNo, studentName, parentEmail, "Thiếu họ tên học viên.")); errors++; continue;
+                    results.add(error(excelRowNo, studentName, parentEmail, StudentImportI18n.t(lng, Key.ERR_MISSING_STUDENT_NAME))); errors++; continue;
                 }
                 if (parentEmail.isBlank()) {
-                    results.add(error(excelRowNo, studentName, parentEmail, "Thiếu email phụ huynh.")); errors++; continue;
+                    results.add(error(excelRowNo, studentName, parentEmail, StudentImportI18n.t(lng, Key.ERR_MISSING_PARENT_EMAIL))); errors++; continue;
                 }
                 if (!EMAIL_PATTERN.matcher(parentEmail).matches()) {
-                    results.add(error(excelRowNo, studentName, parentEmail, "Email phụ huynh không hợp lệ.")); errors++; continue;
+                    results.add(error(excelRowNo, studentName, parentEmail, StudentImportI18n.t(lng, Key.ERR_INVALID_EMAIL))); errors++; continue;
                 }
 
                 // ── Parse ngay sinh (cho phep trong) ────────────────────────
@@ -215,7 +249,7 @@ public class StudentImportServiceImpl implements StudentImportService {
                     dob = parseDate(row, colIndex.get(Col.DOB), formatter);
                 } catch (IllegalArgumentException ex) {
                     results.add(error(excelRowNo, studentName, parentEmail,
-                            "Ngày sinh không hợp lệ (dùng yyyy-MM-dd).")); errors++; continue;
+                            StudentImportI18n.t(lng, Key.ERR_INVALID_DOB))); errors++; continue;
                 }
 
                 String emailKey = parentEmail.toLowerCase();
@@ -229,15 +263,15 @@ public class StudentImportServiceImpl implements StudentImportService {
                     // Email moi voi tenant -> phai tao tai khoan. Chan xung dot username/email toan he thong.
                     if (userRepository.existsByUsername(parentEmail) || userRepository.existsByEmail(parentEmail)) {
                         results.add(error(excelRowNo, studentName, parentEmail,
-                                "Email đã được dùng bởi tài khoản khác trong hệ thống.")); errors++; continue;
+                                StudentImportI18n.t(lng, Key.ERR_EMAIL_TAKEN))); errors++; continue;
                     }
                     if (parentName.isBlank()) {
                         results.add(error(excelRowNo, studentName, parentEmail,
-                                "Thiếu họ tên phụ huynh (cần để tạo tài khoản mới).")); errors++; continue;
+                                StudentImportI18n.t(lng, Key.ERR_MISSING_PARENT_NAME))); errors++; continue;
                     }
                     if (parentPhone.isBlank()) {
                         results.add(error(excelRowNo, studentName, parentEmail,
-                                "Thiếu SĐT phụ huynh (cần để tạo tài khoản mới).")); errors++; continue;
+                                StudentImportI18n.t(lng, Key.ERR_MISSING_PARENT_PHONE))); errors++; continue;
                     }
                 }
 
@@ -250,7 +284,7 @@ public class StudentImportServiceImpl implements StudentImportService {
                                 studentName.toLowerCase() + "|" + dobPart + "|" + tenantParentByEmail.get(emailKey));
                 if (dupInFile || dupInDb) {
                     results.add(new RowResult(excelRowNo, studentName, parentEmail, RowStatus.DUPLICATE,
-                            dupInFile ? "Trùng học viên (lặp trong file)." : "Học viên đã tồn tại với phụ huynh này."));
+                            StudentImportI18n.t(lng, dupInFile ? Key.DUP_IN_FILE : Key.DUP_IN_DB)));
                     duplicates++;
                     continue;
                 }
@@ -258,8 +292,7 @@ public class StudentImportServiceImpl implements StudentImportService {
                 // ── Quota gate: moi dong hop le se tao 1 Student (CREATE hoac LINK) ──
                 if (projectedNewStudents >= studentHeadroom) {
                     results.add(error(excelRowNo, studentName, parentEmail,
-                            "Vượt giới hạn học viên của gói " + studentQuota.planDisplayName()
-                            + " (tối đa " + studentQuota.limit() + "). Vui lòng nâng cấp gói."));
+                            StudentImportI18n.t(lng, Key.ERR_QUOTA, studentQuota.planDisplayName(), studentQuota.limit())));
                     errors++;
                     continue;
                 }
@@ -285,15 +318,15 @@ public class StudentImportServiceImpl implements StudentImportService {
                 }
 
                 results.add(new RowResult(excelRowNo, studentName, parentEmail, status,
-                        createNew ? "Tạo phụ huynh + học viên mới." : "Gắn vào phụ huynh đã có."));
+                        StudentImportI18n.t(lng, createNew ? Key.MSG_CREATE : Key.MSG_LINK)));
             }
         } catch (IOException e) {
             log.error("Failed to read student import file", e);
-            throw new BusinessException("Không đọc được file Excel. Đảm bảo đúng định dạng .xlsx.");
+            throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_READ_FAIL));
         }
 
         if (results.isEmpty()) {
-            throw new BusinessException("File không có dữ liệu học viên nào (chỉ có tiêu đề).");
+            throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_NO_DATA));
         }
 
         log.info("Student import [{}]: tenant={}, rows={}, create={}, link={}, dup={}, err={}, imported={}",
@@ -304,13 +337,13 @@ public class StudentImportServiceImpl implements StudentImportService {
 
     // ══════════════════════════ PRIVATE HELPERS ══════════════════════════
 
-    private void validateFile(MultipartFile file) {
+    private void validateFile(MultipartFile file, String lng) {
         if (file == null || file.isEmpty()) {
-            throw new BusinessException("Vui lòng chọn file Excel để import.");
+            throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_FILE_REQUIRED));
         }
         String name = file.getOriginalFilename();
         if (name == null || !name.toLowerCase().endsWith(".xlsx")) {
-            throw new BusinessException("Chỉ chấp nhận file định dạng .xlsx.");
+            throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_ONLY_XLSX));
         }
     }
 
@@ -400,20 +433,23 @@ public class StudentImportServiceImpl implements StudentImportService {
 
     // ───────── Excel parsing helpers ─────────
 
-    /** Map header -> Col bang tu khoa (chiu duoc dao cot + khac dau tieng Viet). */
-    private Map<Col, Integer> mapColumns(Row header) {
-        if (header == null) throw new BusinessException("File thiếu dòng tiêu đề.");
+    /**
+     * Map header -> Col. 2 tang nhan dien (chiu duoc dao cot + da ngon ngu):
+     *   1) EXACT: normalized(header) khop HEADER_LOOKUP (header sinh tu template, bat ky lang nao).
+     *   2) HEURISTIC: matchColumn() theo tu khoa VI/EN — cuu file go tay / legacy / lang la.
+     */
+    private Map<Col, Integer> mapColumns(Row header, String lng) {
+        if (header == null) throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_NO_HEADER));
         Map<Col, Integer> map = new EnumMap<>(Col.class);
         for (int i = header.getFirstCellNum(); i < header.getLastCellNum(); i++) {
             Cell c = header.getCell(i);
             if (c == null) continue;
             String h = normalize(c.toString());
-            Col col = matchColumn(h);
+            Col col = HEADER_LOOKUP.getOrDefault(h, matchColumn(h)); // exact truoc, heuristic sau
             if (col != null) map.putIfAbsent(col, i);
         }
         if (!map.containsKey(Col.STUDENT_NAME) || !map.containsKey(Col.PARENT_EMAIL)) {
-            throw new BusinessException(
-                    "File sai định dạng: thiếu cột 'Họ và tên học viên' hoặc 'Email phụ huynh'. Hãy dùng file mẫu.");
+            throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_BAD_FORMAT));
         }
         return map;
     }
@@ -466,13 +502,27 @@ public class StudentImportServiceImpl implements StudentImportService {
         throw new IllegalArgumentException("Unparseable date: " + raw);
     }
 
+    /**
+     * Tu "nu" (gioi tinh nu) cua 6 ngon ngu, da normalize (bo dau Latin, lowercase).
+     * WHY can da ngon ngu: template tai ve bang lang nao thi o vi du / du lieu user dien
+     * la lang do ("Female"/"หญิง"/"女"/"Perempuan"...). Khong nhan ra -> mac dinh MALE sai.
+     * Mac dinh con lai = MALE (giu hanh vi cu: cell rong/khong ro -> nam).
+     */
+    private static final Set<String> FEMALE_TOKENS = Set.of(
+            "nu",                   // vi (đa normalize: nữ -> nu)
+            "female", "f",          // en
+            "perempuan", "wanita",  // id / ms
+            "หญิง",                  // th
+            "女"                     // zh
+    );
+
     private Gender parseGender(String raw) {
         String g = normalize(raw);
-        return (g.equals("nu") || g.equals("female") || g.equals("f")) ? Gender.FEMALE : Gender.MALE;
+        return FEMALE_TOKENS.contains(g) ? Gender.FEMALE : Gender.MALE;
     }
 
     /** Lowercase + bo dau tieng Viet (NFD) + đ->d -> so khop header/gioi tinh khong phu thuoc dau. */
-    private String normalize(String s) {
+    private static String normalize(String s) {
         if (s == null) return "";
         String n = Normalizer.normalize(s.trim().toLowerCase(), Normalizer.Form.NFD)
                 .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");

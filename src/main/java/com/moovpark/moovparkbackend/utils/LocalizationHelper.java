@@ -70,4 +70,18 @@ public final class LocalizationHelper {
         String base = first.split("-")[0];
         return SUPPORTED_LANGS.contains(base) ? base : DEFAULT_LANG;
     }
+
+    /**
+     * Chuan hoa 1 lang code THUAN (vd query ?lang=vi) → 1 trong SUPPORTED_LANGS hoac DEFAULT.
+     *
+     * WHY tach khoi resolveLang(header)?
+     *   → resolveLang nhan chuoi Accept-Language phuc tap (co q-value, nhieu segment).
+     *     Day chi nhan 1 code don do FE chu dong gan (?lang=). Tach ra de y dinh ro rang,
+     *     tranh hieu nham dau vao. Van cat region (vi-VN → vi) cho an toan.
+     */
+    public static String resolveLangCode(String langCode) {
+        if (langCode == null || langCode.isBlank()) return DEFAULT_LANG;
+        String base = langCode.trim().toLowerCase().split("-")[0];
+        return SUPPORTED_LANGS.contains(base) ? base : DEFAULT_LANG;
+    }
 }

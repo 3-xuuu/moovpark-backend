@@ -109,8 +109,10 @@ public class StudentController {
 
     @Operation(summary = "Download .xlsx template for bulk student import")
     @GetMapping("/import/template")
-    public ResponseEntity<byte[]> downloadImportTemplate() {
-        byte[] body = studentImportService.buildTemplate();
+    public ResponseEntity<byte[]> downloadImportTemplate(
+            @RequestParam(required = false) String lang) {
+        // lang den tu language.store FE (?lang=vi|en|zh|th|id|ms). null/khong ho tro -> service fallback vi.
+        byte[] body = studentImportService.buildTemplate(lang);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"moovpark-student-template.xlsx\"")
                 .contentType(MediaType.parseMediaType(
@@ -135,8 +137,9 @@ public class StudentController {
     public ResponseEntity<StudentImportResult> importStudents(
             @RequestPart("file") MultipartFile file,
             @RequestParam(defaultValue = "false") boolean commit,
+            @RequestParam(required = false) String lang,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(studentImportService.importStudents(file, getPartnerId(user), commit));
+        return ResponseEntity.ok(studentImportService.importStudents(file, getPartnerId(user), commit, lang));
     }
 
     @Operation(summary = "Update student + parent info")
