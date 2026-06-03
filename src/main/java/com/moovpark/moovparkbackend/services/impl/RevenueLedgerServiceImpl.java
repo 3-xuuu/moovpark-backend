@@ -160,23 +160,33 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                         "Partner not found for pass: " + pass.getId()));
 
         Integer complexId = partner.resolveCenterId();
-        Integer zoneId = partner.getParentId() != null ? partner.getId() : null;
+        boolean isZone = partner.getParentId() != null;
+        Integer zoneId = isZone ? partner.getId() : null;
 
-        // Phan loai MOOVPASS_STANDALONE (100% ve Complex) — cung nhom doanh thu
-        // MoovPass, khong tao source type moi de tranh vo cac view bao cao.
-        var entry = buildEntry(
-                LocalDateTime.now(),
-                complexId,
-                zoneId,
-                RevenueSourceType.MOOVPASS_STANDALONE,
-                pass.getId(),
-                amount,
-                note != null && !note.isBlank() ? note : "MoovPass session top-up"
-        );
+        // WHY KHONG dung buildEntry(MOOVPASS_STANDALONE): nhanh do gan 100% ve
+        // Complex (zoneNet=0). Top-up la tien Zone CON thu truc tiep tu phu huynh
+        // -> credit cho CON (zoneNet=gross), giong REGISTRATION_FEE (rate 0).
+        // Neu root tu phat hanh (khong co zone) -> complexNet=gross.
+        // Van phan loai sourceType=MOOVPASS_STANDALONE de gom chung nhom bao cao.
+        BigDecimal zoneNet = isZone ? amount : BigDecimal.ZERO;
+        BigDecimal complexNet = isZone ? BigDecimal.ZERO : amount;
+
+        var entry = RevenueLedger.builder()
+                .occurredAt(LocalDateTime.now())
+                .complexId(complexId)
+                .zoneId(zoneId)
+                .sourceType(RevenueSourceType.MOOVPASS_STANDALONE)
+                .sourceRefId(pass.getId())
+                .grossAmount(amount)
+                .commissionRate(COMMISSION_RATE)
+                .zoneNet(zoneNet)
+                .complexNet(complexNet)
+                .note(note != null && !note.isBlank() ? note : "MoovPass session top-up")
+                .build();
         ledgerRepository.save(entry);
 
-        log.info("Ledger recorded MOOVPASS top-up: pass={}, amount={}, complex={}",
-                pass.getId(), amount, complexId);
+        log.info("Ledger recorded MOOVPASS top-up: pass={}, amount={}, zone={}, complex={}",
+                pass.getId(), amount, zoneId, complexId);
     }
 
     // ──────────────────── REVERSAL ────────────────────

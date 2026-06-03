@@ -87,7 +87,9 @@ public class RegistrationServiceImpl implements RegistrationService {
                 .filter(c -> c.getClosedAt() == null)
                 .map(c -> new RegistrationResponse.ClassDropdown(c.getId(), c.getClassName())).toList();
 
-        var bankList = loadBankList(partnerId);
+        // Bank accounts song o ROOT tenant (Complex/Center) — zone khong co bank
+        // rieng. Resolve len root de zone confirm van thay tai khoan cua trung tam.
+        var bankList = loadBankList(rootTenantId);
 
         return new RegistrationResponse.RegisterFormPage(requests, students, classes, bankList);
     }
@@ -357,6 +359,17 @@ public class RegistrationServiceImpl implements RegistrationService {
         return request;
     }
 
+    /**
+     * Bank accounts + student pool song o ROOT tenant (Complex/Center). Zone
+     * (PARTNER) khong co bank rieng — resolve len cha (parentId) de lay dung
+     * danh sach. Khop logic resolve rootTenantId cho student pool o listRegisterForm.
+     */
+    private Integer resolveRootTenantId(Integer partnerId) {
+        return partnerRepository.findById(partnerId)
+                .map(p -> p.getParentId() != null ? p.getParentId() : partnerId)
+                .orElse(partnerId);
+    }
+
     private String uploadPaymentProof(MultipartFile proof) {
         if (proof == null || proof.isEmpty()) return null;
         return fileService.saveFile(proof, "partner/ImgInvoice");
@@ -368,7 +381,10 @@ public class RegistrationServiceImpl implements RegistrationService {
      */
     private BankAccount snapshotBankInfo(Integer partnerId, Integer bankIndex) {
         if (bankIndex == null) return null;
-        var partner = partnerRepository.findById(partnerId).orElse(null);
+        // Bank o ROOT tenant — snapshot phai doc tu cung danh sach da hien thi cho
+        // user (loadBankList(rootTenantId)) thi index moi khop.
+        Integer rootTenantId = resolveRootTenantId(partnerId);
+        var partner = partnerRepository.findById(rootTenantId).orElse(null);
         if (partner == null || partner.getBankAccounts() == null) return null;
 
         var banks = partner.getBankAccounts();
