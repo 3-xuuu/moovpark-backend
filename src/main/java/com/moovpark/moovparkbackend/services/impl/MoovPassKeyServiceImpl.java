@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -165,7 +166,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      */
     @Override
     @Transactional
-    public List<Integer> issueBundledForRegistration(RegistrationRequest registration) {
+    public List<Integer> issueBundledForRegistration(RegistrationRequest registration, Integer sessionsOverride) {
         if (registration == null || registration.getId() == null) {
             throw new BusinessException("Registration must be persisted before issuing pass.");
         }
@@ -176,8 +177,11 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             return List.of();
         }
 
-        // 2. Resolve session count với multi-level fallback.
-        int totalSessions = resolveBundledSessionCount(registration);
+        // 2. Resolve session count: ưu tiên override admin nhập lúc confirm (linh
+        //    hoạt theo HS), else multi-level fallback theo lớp.
+        int totalSessions = (sessionsOverride != null && sessionsOverride > 0)
+                ? sessionsOverride
+                : resolveBundledSessionCount(registration);
 
         // 3. Resolve parentId — fix: khi admin tao registration tu form web,
         // co the bo trong parentId (chi chon student). App parent query theo
@@ -215,14 +219,21 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     }
 
     /**
-     * <b>WHY chiến lược 3-tầng:</b>
-     *  - Ưu tiên 1: count {@code class_schedules} — chính xác nhất, phản ánh
-     *    đúng số buổi lớp đã được phân lịch.
-     *  - Ưu tiên 2: {@code CenterKeyConfig.defaultSessions} — center policy
-     *    khi lớp chưa kịp set lịch.
-     *  - Ưu tiên 3: hằng số an toàn (10) — last-resort, log warn để ops biết.
+     * <b>WHY chiến lược 4-tầng:</b>
+     *  - Ưu tiên 1: {@code ClassEntity.numberOfSessions} — admin nhập lúc tạo
+     *    lớp = gói khoá học đã bán. Nguồn CHÍNH: chính xác kể cả khi lớp CHƯA
+     *    kịp tạo schedule (root cause của bug pass rơi vào fallback đoán mò).
+     *  - Ưu tiên 2: count {@code class_schedules} — số buổi đã lên lịch thực tế
+     *    (lớp cũ chưa set numberOfSessions).
+     *  - Ưu tiên 3: {@code CenterKeyConfig.defaultSessions} — center policy.
+     *  - Ưu tiên 4: hằng số an toàn (10) — last-resort, log warn để ops biết.
      */
     private int resolveBundledSessionCount(RegistrationRequest registration) {
+        var clazz = classRepository.findById(registration.getClassId()).orElse(null);
+        if (clazz != null && clazz.getNumberOfSessions() != null && clazz.getNumberOfSessions() > 0) {
+            return clazz.getNumberOfSessions();
+        }
+
         int scheduleCount = classScheduleRepository.findByClassId(registration.getClassId()).size();
         if (scheduleCount > 0) return scheduleCount;
 
@@ -297,6 +308,50 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         log.info("Revoked {}/{} bundled passes for registration={} (reason={})",
                 toRevoke.size(), allBundled.size(), registrationRequestId, reason);
         return toRevoke.size();
+    }
+
+    // ──────────────────── Top-up Sessions ────────────────────
+
+    /**
+     * Nạp thêm buổi vào thẻ Session Pass hiện có — cộng vào thẻ cũ (1 QR), không
+     * phát hành thẻ mới. Cho phép "sống lại" thẻ đã xài hết. Ghi doanh thu nếu
+     * có {@code amount}.
+     * <p>
+     * <b>WHY chỉ Session Pass (passType=3):</b> Entry/Day pass không có khái niệm
+     * "số buổi" để cộng. Top-up chỉ ý nghĩa với thẻ theo buổi.
+     */
+    @Override
+    @Transactional
+    public void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note, Integer partnerId) {
+        var key = keyRepository.findById(keyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Key not found."));
+
+        // Authz center-aware: caller phải sở hữu thẻ HOẶC là Complex cha của
+        // partner sở hữu (giống findOwnedRequest ở RegistrationService).
+        boolean owned = key.getPartnerId() != null && (
+                key.getPartnerId().equals(partnerId)
+                || partnerRepository.findById(key.getPartnerId())
+                        .map(p -> partnerId.equals(p.getParentId())).orElse(false));
+        if (!owned) {
+            throw new BusinessException("You are not authorized to modify this key.");
+        }
+
+        if (key.getPassType() != 3) {
+            throw new BusinessException("Chỉ Session Pass mới nạp thêm buổi được.");
+        }
+
+        key.addSessions(additionalSessions); // Rich Domain: guard >0 + chưa revoke
+        keyRepository.save(key);
+
+        // Ghi doanh thu nếu có thu tiền — cùng transaction, atomic với cộng buổi.
+        // Dùng MOOVPASS_STANDALONE (RevenueLedgerService): không động issue_price
+        // (tránh double-count), chỉ append 1 entry sổ cái cho lần nạp này.
+        if (amount != null && amount.signum() > 0) {
+            revenueLedgerService.recordMoovPassTopUp(key, amount, note);
+        }
+
+        log.info("Topped up {} sessions for key={} (total={}, remaining={}), amount={}",
+                additionalSessions, key.getId(), key.getTotalSessions(), key.getRemainingSessions(), amount);
     }
 
     // ──────────────────── Print ────────────────────

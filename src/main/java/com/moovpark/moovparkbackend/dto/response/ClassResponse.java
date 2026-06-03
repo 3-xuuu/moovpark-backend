@@ -12,8 +12,10 @@ public class ClassResponse {
             String className,
             String note,
             Integer capacity,
+            Integer numberOfSessions,
             int studentCount,
             String teacherName,
+            LocalDateTime closedAt,
             LocalDateTime createdAt
     ) {}
 
@@ -23,10 +25,12 @@ public class ClassResponse {
             String className,
             String note,
             Integer capacity,
+            Integer numberOfSessions,
             Integer teacherId,
             String teacherName,
             int partnerId,
             List<StudentInClass> students,
+            LocalDateTime closedAt,
             LocalDateTime createdAt
     ) {}
 

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 
@@ -12,5 +13,11 @@ public record ConfirmInvoiceRequest(
         @NotNull Integer registrationRequestId,
         BigDecimal amount,
         String note,
-        Integer bankAccountIndex
+        Integer bankAccountIndex,
+        /**
+         * Số buổi HS này thực mua — linh hoạt theo từng đơn (vd lớp 20 buổi
+         * nhưng HS chỉ học 4). Optional: null → BE tự resolve theo lớp
+         * (class.numberOfSessions → đếm schedule → config → 10).
+         */
+        @Positive Integer sessions
 ) {}

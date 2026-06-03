@@ -110,10 +110,12 @@ public class ClassServiceImpl implements ClassService {
                 clazz.getClassName(),
                 clazz.getNote(),
                 clazz.getCapacity(),
+                clazz.getNumberOfSessions(),
                 clazz.getTeacherId(),
                 clazz.getTeacher() != null ? clazz.getTeacher().getFullName() : null,
                 clazz.getPartnerId(),
                 students,
+                clazz.getClosedAt(),
                 clazz.getCreatedAt()
         );
     }
@@ -130,6 +132,7 @@ public class ClassServiceImpl implements ClassService {
                 .className(request.className())
                 .note(request.note())
                 .capacity(request.capacity())
+                .numberOfSessions(request.numberOfSessions())
                 .teacherId(request.teacherId())
                 .build();
 
@@ -149,6 +152,7 @@ public class ClassServiceImpl implements ClassService {
         clazz.setClassName(request.className());
         clazz.setNote(request.note());
         clazz.setCapacity(request.capacity());
+        clazz.setNumberOfSessions(request.numberOfSessions());
         clazz.setTeacherId(request.teacherId());
 
         return toSummary(classRepository.save(clazz));
@@ -159,6 +163,22 @@ public class ClassServiceImpl implements ClassService {
     public void deleteClass(Integer classId, Integer partnerId) {
         var clazz = findOwnedClass(classId, partnerId);
         classRepository.delete(clazz);
+    }
+
+    @Override
+    @Transactional
+    public void closeClass(Integer classId, Integer partnerId) {
+        var clazz = findOwnedClass(classId, partnerId);
+        clazz.close();
+        classRepository.save(clazz);
+    }
+
+    @Override
+    @Transactional
+    public void reopenClass(Integer classId, Integer partnerId) {
+        var clazz = findOwnedClass(classId, partnerId);
+        clazz.reopen();
+        classRepository.save(clazz);
     }
 
     // ──────────────────── Private helpers ────────────────────
@@ -189,8 +209,10 @@ public class ClassServiceImpl implements ClassService {
                 c.getClassName(),
                 c.getNote(),
                 c.getCapacity(),
+                c.getNumberOfSessions(),
                 studentCount,
                 c.getTeacher() != null ? c.getTeacher().getFullName() : null,
+                c.getClosedAt(),
                 c.getCreatedAt()
         );
     }

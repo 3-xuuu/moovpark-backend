@@ -185,6 +185,25 @@ public class MoovPassKey extends BaseEntity {
                 .build();
     }
 
+    /**
+     * Nạp thêm buổi vào thẻ (top-up). Cộng cả {@code totalSessions} +
+     * {@code remainingSessions} → nếu thẻ đã xài hết (remaining=0, status
+     * "expired" do usage) thì "sống lại" vì remaining > 0. Dùng lại đúng 1 QR.
+     * <p>
+     * <b>WHY chặn pass đã revoke:</b> revoke là terminal state do admin chủ động
+     * vô hiệu hoá — nạp thêm buổi cho thẻ đã huỷ là mâu thuẫn nghiệp vụ.
+     */
+    public void addSessions(int additional) {
+        if (additional <= 0) {
+            throw new IllegalArgumentException("Số buổi nạp thêm phải > 0, got: " + additional);
+        }
+        if (isRevoked()) {
+            throw new IllegalStateException("Không thể nạp thêm buổi cho thẻ đã bị huỷ.");
+        }
+        this.totalSessions += additional;
+        this.remainingSessions += additional;
+    }
+
     @Transient
     public boolean isBundled() {
         return source == MoovPassSource.BUNDLED_REGISTRATION;

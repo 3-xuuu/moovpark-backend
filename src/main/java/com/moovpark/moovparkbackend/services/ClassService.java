@@ -22,4 +22,10 @@ public interface ClassService {
     ClassResponse.ClassSummary updateClass(Integer classId, ClassCreateRequest request, Integer partnerId);
 
     void deleteClass(Integer classId, Integer partnerId);
+
+    /** Đóng lớp — hết kỳ, không nhận HS mới (ẩn khỏi dropdown đăng ký). */
+    void closeClass(Integer classId, Integer partnerId);
+
+    /** Mở lại lớp đã đóng. */
+    void reopenClass(Integer classId, Integer partnerId);
 }

@@ -101,4 +101,24 @@ public class ClassController {
         classService.deleteClass(id, zoneScopeResolver.resolveForWrite(user, zoneId));
         return ResponseEntity.noContent().build();
     }
+
+    @Operation(summary = "Đóng lớp (hết kỳ — không nhận HS mới)")
+    @PostMapping("/{id}/close")
+    public ResponseEntity<Void> closeClass(
+            @PathVariable Integer id,
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) Integer zoneId) {
+        classService.closeClass(id, zoneScopeResolver.resolveForWrite(user, zoneId));
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Mở lại lớp đã đóng")
+    @PostMapping("/{id}/reopen")
+    public ResponseEntity<Void> reopenClass(
+            @PathVariable Integer id,
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) Integer zoneId) {
+        classService.reopenClass(id, zoneScopeResolver.resolveForWrite(user, zoneId));
+        return ResponseEntity.noContent().build();
+    }
 }

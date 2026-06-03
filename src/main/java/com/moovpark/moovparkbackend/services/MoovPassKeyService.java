@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /** Partner-side MoovPass key management — separate from staff-side MoovPassService. */
@@ -24,9 +25,24 @@ public interface MoovPassKeyService {
      * không re-issue.
      *
      * @param registration registration ở trạng thái CONFIRMED (caller assert)
+     * @param sessionsOverride số buổi do admin nhập lúc confirm (linh hoạt theo
+     *        từng HS). Null/≤0 → tự resolve theo lớp (numberOfSessions →
+     *        đếm schedule → config → 10).
      * @return số pass đã issue (rỗng nếu đã issue trước đó)
      */
-    List<Integer> issueBundledForRegistration(RegistrationRequest registration);
+    List<Integer> issueBundledForRegistration(RegistrationRequest registration, Integer sessionsOverride);
+
+    /**
+     * Nạp thêm buổi vào 1 thẻ Session Pass hiện có (top-up) — cộng vào thẻ cũ,
+     * không phát hành thẻ mới. Nếu {@code amount > 0} → ghi nhận doanh thu.
+     *
+     * @param keyId             id thẻ cần nạp
+     * @param additionalSessions số buổi cộng thêm (> 0)
+     * @param amount            số tiền thu (nullable → không ghi doanh thu)
+     * @param note              ghi chú (vd "Học sinh đăng ký thêm 5 buổi")
+     * @param partnerId         partner của caller (authz center-aware)
+     */
+    void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note, Integer partnerId);
 
     /**
      * Revoke toàn bộ bundled pass CHƯA SCAN của 1 registration.

@@ -143,6 +143,42 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 pass.getId(), gross, complexId);
     }
 
+    // ──────────────────── MOOVPASS TOP-UP ────────────────────
+
+    @Override
+    @Transactional
+    public void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note) {
+        // Khong idempotent: moi lan nap them la 1 khoan thu rieng. Guard mem amount.
+        if (amount == null || amount.signum() <= 0) {
+            log.debug("Skip top-up ledger for non-positive amount: pass={}, amount={}",
+                    pass.getId(), amount);
+            return;
+        }
+
+        var partner = partnerRepository.findById(pass.getPartnerId())
+                .orElseThrow(() -> new BusinessException(
+                        "Partner not found for pass: " + pass.getId()));
+
+        Integer complexId = partner.resolveCenterId();
+        Integer zoneId = partner.getParentId() != null ? partner.getId() : null;
+
+        // Phan loai MOOVPASS_STANDALONE (100% ve Complex) — cung nhom doanh thu
+        // MoovPass, khong tao source type moi de tranh vo cac view bao cao.
+        var entry = buildEntry(
+                LocalDateTime.now(),
+                complexId,
+                zoneId,
+                RevenueSourceType.MOOVPASS_STANDALONE,
+                pass.getId(),
+                amount,
+                note != null && !note.isBlank() ? note : "MoovPass session top-up"
+        );
+        ledgerRepository.save(entry);
+
+        log.info("Ledger recorded MOOVPASS top-up: pass={}, amount={}, complex={}",
+                pass.getId(), amount, complexId);
+    }
+
     // ──────────────────── REVERSAL ────────────────────
 
     @Override

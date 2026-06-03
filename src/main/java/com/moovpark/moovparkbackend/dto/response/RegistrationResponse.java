@@ -16,6 +16,8 @@ public class RegistrationResponse {
             String studentName,
             Integer classId,
             String className,
+            // Số buổi mặc định của lớp — prefill ô "Số buổi" lúc confirm (sửa được).
+            Integer classNumberOfSessions,
             Integer parentId,
             String parentName,
             RegistrationStatus status,

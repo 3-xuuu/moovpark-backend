@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /**
@@ -35,6 +36,19 @@ public interface RevenueLedgerService {
      * @param pass pass vua tao voi issuePrice > 0
      */
     void recordMoovPassStandaloneRevenue(MoovPassKey pass);
+
+    /**
+     * Ghi nhan doanh thu khi nap them buoi (top-up) vao mot MoovPass hien co.
+     * <p>
+     * KHONG idempotent theo pass id (1 the co the nap nhieu lan, moi lan la 1
+     * khoan thu rieng) — day la tac vu admin chu dong, double-click chan o FE.
+     * Phan loai vao MOOVPASS_STANDALONE (cung nhom doanh thu MoovPass).
+     *
+     * @param pass   the vua duoc cong buoi
+     * @param amount so tien thu (> 0)
+     * @param note   ghi chu
+     */
+    void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note);
 
     /**
      * Ghi reversal entry am khi registration bi cancel sau CONFIRMED.

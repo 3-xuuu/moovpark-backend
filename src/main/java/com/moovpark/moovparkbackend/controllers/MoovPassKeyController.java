@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
+import com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
@@ -66,6 +67,17 @@ public class MoovPassKeyController {
                 .map(Integer::parseInt)
                 .toList();
         return ResponseEntity.ok(keyService.getPrintKeys(idList, getPartnerId(user)));
+    }
+
+    @Operation(summary = "Top-up sessions into an existing Session Pass (cộng buổi vào thẻ cũ)")
+    @PostMapping("/{id}/top-up")
+    public ResponseEntity<Void> topUpSessions(
+            @PathVariable Integer id,
+            @Valid @RequestBody TopUpSessionsRequest request,
+            @AuthenticationPrincipal User user) {
+        keyService.topUpSessions(id, request.additionalSessions(), request.amount(),
+                request.note(), getPartnerId(user));
+        return ResponseEntity.noContent().build();
     }
 
     private Integer getPartnerId(User user) {

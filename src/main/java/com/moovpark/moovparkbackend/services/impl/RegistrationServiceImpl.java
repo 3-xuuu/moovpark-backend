@@ -81,8 +81,11 @@ public class RegistrationServiceImpl implements RegistrationService {
         // Class scope giu nguyen theo partnerId (= zoneId neu PARTNER caller,
         // = root if root caller). ClassRepository.findByPartnerId co built-in
         // logic (partner.parentId chain) nen ca 2 truong hop chay dung.
+        // Ẩn lớp đã đóng khỏi dropdown đăng ký — lớp hết kỳ không nhận HS mới.
         var classes = classRepository.findByPartnerId(partnerId)
-                .stream().map(c -> new RegistrationResponse.ClassDropdown(c.getId(), c.getClassName())).toList();
+                .stream()
+                .filter(c -> c.getClosedAt() == null)
+                .map(c -> new RegistrationResponse.ClassDropdown(c.getId(), c.getClassName())).toList();
 
         var bankList = loadBankList(partnerId);
 
@@ -120,6 +123,13 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Override
     @Transactional
     public void saveRequest(com.moovpark.moovparkbackend.dto.request.RegistrationRequest req, Integer partnerId) {
+        // Guard: lớp đã đóng → không nhận đăng ký mới (hết kỳ, mở lớp khác).
+        var clazz = classRepository.findById(req.classId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        if (clazz.getClosedAt() != null) {
+            throw new BusinessException("This class is closed and no longer accepts new registrations.");
+        }
+
         // Guard: duplicate check
         if (registrationRepository.existsByStudentIdAndClassId(req.studentId(), req.classId())) {
             throw new BusinessException("Student already registered for this class.");
@@ -169,6 +179,10 @@ public class RegistrationServiceImpl implements RegistrationService {
 
         var classEntity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+
+        if (classEntity.getClosedAt() != null) {
+            throw new BusinessException("This class is closed and no longer accepts new registrations.");
+        }
 
         if (registrationRepository.existsByStudentIdAndClassId(studentId, classId)) {
             throw new BusinessException("Student has already registered for this class.");
@@ -256,6 +270,17 @@ public class RegistrationServiceImpl implements RegistrationService {
     public void confirmInvoice(ConfirmInvoiceRequest req, MultipartFile proof, Integer partnerId) {
         var registration = findOwnedRequest(req.registrationRequestId(), partnerId);
 
+        // Bắt buộc chọn tài khoản nhận tiền + đính kèm chứng từ chuyển khoản.
+        // WHY server-side (không chỉ FE): confirmInvoice ghi doanh thu vào ledger
+        // + phát hành MoovPass → phải có audit trail thanh toán đầy đủ, không cho
+        // bypass qua API trực tiếp.
+        if (req.bankAccountIndex() == null) {
+            throw new BusinessException("Vui lòng chọn tài khoản ngân hàng nhận tiền.");
+        }
+        if (proof == null || proof.isEmpty()) {
+            throw new BusinessException("Vui lòng đính kèm ảnh chứng từ chuyển khoản.");
+        }
+
         String proofUrl = uploadPaymentProof(proof);
         BankAccount bankSnapshot = snapshotBankInfo(partnerId, req.bankAccountIndex());
         Invoice invoice = createConfirmedInvoice(req, partnerId, proofUrl, bankSnapshot);
@@ -281,7 +306,9 @@ public class RegistrationServiceImpl implements RegistrationService {
         //     Gate scanner decrement remainingSessions mỗi lần quét.
         //   - Bundled pass có issuePrice=0 → KHÔNG ghi revenue ledger ở đây
         //     (revenue đã ghi qua Invoice học phí phía trên).
-        var issuedPassIds = moovPassKeyService.issueBundledForRegistration(registration);
+        //   - sessions override: số buổi admin nhập lúc confirm (vd lớp 20, HS
+        //     mua 4). Null → service tự resolve theo lớp.
+        var issuedPassIds = moovPassKeyService.issueBundledForRegistration(registration, req.sessions());
 
         log.info("Invoice confirmed: registration={}, invoice={}, bundledPassIssued={}",
                 registration.getId(), invoice.getId(), issuedPassIds.size());
@@ -411,6 +438,7 @@ public class RegistrationServiceImpl implements RegistrationService {
                 r.getStudent() != null ? r.getStudent().getFullName() : null,
                 r.getClassId(),
                 r.getClassEntity() != null ? r.getClassEntity().getClassName() : null,
+                r.getClassEntity() != null ? r.getClassEntity().getNumberOfSessions() : null,
                 r.getParentId(),
                 r.getParent() != null ? r.getParent().getFullName() : null,
                 r.getStatus(),
