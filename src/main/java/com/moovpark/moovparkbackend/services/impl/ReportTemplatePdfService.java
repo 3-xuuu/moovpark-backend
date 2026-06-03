@@ -114,14 +114,14 @@ public class ReportTemplatePdfService {
             sb.append("<div style=\"clear:both;\"></div>");
         } else {
             // Report free-text (không template): header tối giản.
-            sb.append("<div class=\"hdr\"><div class=\"hdr-left\">")
-              .append("<div class=\"brand-banner\">REPORT</div></div>")
-              .append("<div class=\"meta\"><div>NAME: <b>")
+            sb.append("<table class=\"hdr\"><tr><td class=\"hdr-left\">")
+              .append("<div class=\"brand-banner\">REPORT</div></td>")
+              .append("<td class=\"meta\"><div>NAME: <b>")
               .append(esc(blankToDefault(r.studentName(), "—"))).append("</b></div>");
             if (notBlank(r.className())) {
                 sb.append("<div>CLASS: <b>").append(esc(r.className())).append("</b></div>");
             }
-            sb.append("</div></div>");
+            sb.append("</td></tr></table>");
         }
 
         // Build map criterionId -> value từ results.
@@ -190,11 +190,11 @@ public class ReportTemplatePdfService {
      * dài) không bóp hẹp banner gây wrap.</p>
      */
     private void appendHeader(StringBuilder sb, ReportTemplateDetail t, String studentName, String className) {
-        sb.append("<div class=\"hdr\"><div class=\"hdr-left\">");
         // Header chỉ còn banner tên chương trình (đã bỏ logo header đầu trang).
         String banner = notBlank(t.headerText()) ? t.headerText() : blankToDefault(t.title(), "REPORT");
-        sb.append("<div class=\"brand-banner\">").append(esc(banner)).append("</div>");
-        sb.append("</div><div class=\"meta\">");
+        sb.append("<table class=\"hdr\"><tr>");
+        sb.append("<td class=\"hdr-left\"><div class=\"brand-banner\">").append(esc(banner)).append("</div></td>");
+        sb.append("<td class=\"meta\">");
         sb.append("<div>NAME: <b>")
           .append(studentName != null ? esc(studentName) : "<span class=\"nblank\"></span>")
           .append("</b></div>");
@@ -204,7 +204,7 @@ public class ReportTemplatePdfService {
         if (notBlank(className)) {
             sb.append("<div>CLASS: <b>").append(esc(className)).append("</b></div>");
         }
-        sb.append("</div></div>");
+        sb.append("</td></tr></table>");
     }
 
     /**
@@ -357,10 +357,11 @@ public class ReportTemplatePdfService {
     private String styleCss(String color, String orientation, String pageSize) {
         return pageRule(orientation, pageSize)
                 + "body{font-family:Helvetica,Arial,sans-serif;color:#1f2937;font-size:11px;margin:0;}"
-                + ".hdr{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid" + color + ";padding-bottom:6px;margin-bottom:4px;}"
-                + ".hdr-left{flex-shrink:0;}"
+                + ".hdr{width:100%;border-collapse:collapse;border-bottom:3px solid" + color + ";margin-bottom:6px;}"
+                + ".hdr td{vertical-align:bottom;padding-bottom:6px;}"
+                + ".hdr-left{white-space:nowrap;}"
                 + ".brand-banner{display:inline-block;white-space:nowrap;background:" + color + ";color:#fff;font-size:18px;font-weight:bold;letter-spacing:1px;padding:6px 14px;}"
-                + ".meta{text-align:left;font-size:11px;line-height:1.7;}"
+                + ".meta{text-align:right;font-size:11px;line-height:1.6;}"
                 + ".nblank{display:inline-block;width:150px;border-bottom:1px solid #374151;}"
                 + ".meta b{color:#111827;}"
                 + ".title{display:inline-block;white-space:nowrap;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:0 0 8px 0;}"
