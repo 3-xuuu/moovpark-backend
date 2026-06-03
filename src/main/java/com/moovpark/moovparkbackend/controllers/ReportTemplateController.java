@@ -58,9 +58,12 @@ public class ReportTemplateController {
     @GetMapping
     public ResponseEntity<List<ReportTemplateResponse>> getTemplates(
             @RequestParam Integer partnerId,
+            @RequestParam(required = false) String status,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(templateService.getTemplates(rootTenantId));
+        // status optional: teacher app truyền PUBLISHED để ẩn template nháp;
+        // admin bỏ trống → thấy tất cả.
+        return ResponseEntity.ok(templateService.getTemplates(rootTenantId, status));
     }
 
     @Operation(summary = "Get report templates for a specific course")

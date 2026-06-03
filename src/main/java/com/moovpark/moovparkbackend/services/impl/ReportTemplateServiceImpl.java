@@ -36,8 +36,13 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReportTemplateResponse> getTemplates(Integer partnerId) {
-        return templateRepository.findByRootTenantId(partnerId).stream()
+    public List<ReportTemplateResponse> getTemplates(Integer partnerId, String status) {
+        // status non-blank → lọc DB (teacher chỉ thấy PUBLISHED). Blank → tất cả
+        // (admin). Uppercase để khớp giá trị chuẩn hoá lúc lưu (normalize()).
+        List<ReportTemplate> templates = (status == null || status.isBlank())
+                ? templateRepository.findByRootTenantId(partnerId)
+                : templateRepository.findByRootTenantIdAndStatus(partnerId, status.trim().toUpperCase());
+        return templates.stream()
                 .map(this::toResponse)
                 .toList();
     }

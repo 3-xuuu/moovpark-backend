@@ -19,6 +19,13 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
 
     List<ReportTemplate> findByRootTenantId(Integer rootTenantId);
 
+    /**
+     * Lọc theo trạng thái — teacher app chỉ được thấy template PUBLISHED (đã
+     * phát hành), không lộ DRAFT đang soạn dở. Admin web vẫn dùng
+     * {@link #findByRootTenantId} để thấy cả nháp + đã phát hành.
+     */
+    List<ReportTemplate> findByRootTenantIdAndStatus(Integer rootTenantId, String status);
+
     List<ReportTemplate> findByCourseId(Integer courseId);
 
     List<ReportTemplate> findByRootTenantIdAndCourseId(Integer rootTenantId, Integer courseId);

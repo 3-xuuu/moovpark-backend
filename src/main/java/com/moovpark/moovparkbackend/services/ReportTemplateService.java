@@ -10,7 +10,12 @@ import java.util.List;
 
 public interface ReportTemplateService {
 
-    List<ReportTemplateResponse> getTemplates(Integer partnerId);
+    /**
+     * @param status nếu non-blank → chỉ trả template đúng trạng thái
+     *               (vd "PUBLISHED" cho teacher app); null/blank → trả tất cả
+     *               (admin web thấy cả DRAFT).
+     */
+    List<ReportTemplateResponse> getTemplates(Integer partnerId, String status);
 
     List<ReportTemplateResponse> getTemplatesByCourse(Integer partnerId, Integer courseId);
 
