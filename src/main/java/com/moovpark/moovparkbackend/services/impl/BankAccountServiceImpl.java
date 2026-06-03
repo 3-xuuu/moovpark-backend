@@ -42,6 +42,20 @@ public class BankAccountServiceImpl implements BankAccountService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<BankAccountDetail> listActiveForPayment(Integer partnerId) {
+        // Bank song o ROOT tenant — zone resolve len cha. Index giu nguyen vi tri
+        // trong list goc (toDetailList gan i) de snapshot khop, chi loc active.
+        Integer rootId = partnerRepository.findById(partnerId)
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElse(partnerId);
+        var partner = findPartner(rootId);
+        return toDetailList(partner.getBankAccounts()).stream()
+                .filter(BankAccountDetail::active)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public BankAccountDetail getBankAccount(Integer partnerId, int index) {
         var partner = findPartner(partnerId);
         guardIndex(partner.getBankAccounts(), index);

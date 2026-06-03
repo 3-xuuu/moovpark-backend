@@ -32,6 +32,12 @@ public class BankAccountController {
         return ResponseEntity.ok(bankService.listBankAccounts(getPartnerId(user)));
     }
 
+    @Operation(summary = "List active bank accounts for payment selection (root-resolved)")
+    @GetMapping("/for-payment")
+    public ResponseEntity<List<BankAccountDetail>> listForPayment(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(bankService.listActiveForPayment(getPartnerId(user)));
+    }
+
     @Operation(summary = "Get bank account by index")
     @GetMapping("/{index}")
     public ResponseEntity<BankAccountDetail> getBankAccount(

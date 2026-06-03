@@ -23,6 +23,15 @@ public enum RevenueSourceType {
     MOOVPASS_STANDALONE,
 
     /**
+     * Nạp thêm buổi (top-up) vào MoovPass của HV đang học. Tiền HV đóng thêm
+     * cho lớp → credit cho ZONE con (zone_net = gross, complex_net = 0), giống
+     * học phí. {@code source_ref_id} trỏ về pass được nạp. Số dương.
+     * Tách riêng khỏi MOOVPASS_STANDALONE (vé cổng bán lẻ) và REGISTRATION_FEE
+     * (tránh đụng logic reversal vốn key theo registration_id).
+     */
+    MOOVPASS_TOPUP,
+
+    /**
      * Reversal entry khi RegistrationRequest CONFIRMED bị cancel (student
      * nghỉ học). Đảo dấu của REGISTRATION_FEE gốc. {@code source_ref_id}
      * trỏ về cùng registration_id gốc. Số ÂM.

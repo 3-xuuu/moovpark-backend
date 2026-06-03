@@ -14,6 +14,14 @@ public interface BankAccountService {
 
     List<BankAccountResponses.BankAccountDetail> listBankAccounts(Integer partnerId);
 
+    /**
+     * Danh sách bank ACTIVE để chọn nhận tiền — resolve lên ROOT tenant (bank
+     * được tạo ở Complex/Center, zone không có bank riêng). Index giữ nguyên vị
+     * trí trong list gốc để snapshot khớp. Dùng cho dropdown thanh toán
+     * (confirm registration, top-up MoovPass).
+     */
+    List<BankAccountResponses.BankAccountDetail> listActiveForPayment(Integer partnerId);
+
     BankAccountResponses.BankAccountDetail getBankAccount(Integer partnerId, int index);
 
     void saveBankAccount(SaveBankAccountRequest request, MultipartFile qrImage, Integer partnerId);

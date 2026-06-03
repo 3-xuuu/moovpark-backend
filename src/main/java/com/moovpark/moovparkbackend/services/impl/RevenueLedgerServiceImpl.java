@@ -163,11 +163,11 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         boolean isZone = partner.getParentId() != null;
         Integer zoneId = isZone ? partner.getId() : null;
 
-        // WHY KHONG dung buildEntry(MOOVPASS_STANDALONE): nhanh do gan 100% ve
-        // Complex (zoneNet=0). Top-up la tien Zone CON thu truc tiep tu phu huynh
-        // -> credit cho CON (zoneNet=gross), giong REGISTRATION_FEE (rate 0).
-        // Neu root tu phat hanh (khong co zone) -> complexNet=gross.
-        // Van phan loai sourceType=MOOVPASS_STANDALONE de gom chung nhom bao cao.
+        // WHY KHONG dung buildEntry: cac nhanh switch khong xu ly MOOVPASS_TOPUP +
+        // top-up credit cho ZONE CON (zoneNet=gross), khac standalone (100% Complex).
+        // Top-up la tien Zone thu truc tiep tu phu huynh -> giong REGISTRATION_FEE
+        // (rate 0). Neu root tu phat hanh (khong co zone) -> complexNet=gross.
+        // sourceType MOOVPASS_TOPUP = nhom rieng "Nap them buoi" tren dashboard.
         BigDecimal zoneNet = isZone ? amount : BigDecimal.ZERO;
         BigDecimal complexNet = isZone ? BigDecimal.ZERO : amount;
 
@@ -175,7 +175,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .occurredAt(LocalDateTime.now())
                 .complexId(complexId)
                 .zoneId(zoneId)
-                .sourceType(RevenueSourceType.MOOVPASS_STANDALONE)
+                .sourceType(RevenueSourceType.MOOVPASS_TOPUP)
                 .sourceRefId(pass.getId())
                 .grossAmount(amount)
                 .commissionRate(COMMISSION_RATE)
@@ -185,7 +185,7 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .build();
         ledgerRepository.save(entry);
 
-        log.info("Ledger recorded MOOVPASS top-up: pass={}, amount={}, zone={}, complex={}",
+        log.info("Ledger recorded MOOVPASS_TOPUP: pass={}, amount={}, zone={}, complex={}",
                 pass.getId(), amount, zoneId, complexId);
     }
 

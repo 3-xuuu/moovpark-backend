@@ -322,7 +322,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      */
     @Override
     @Transactional
-    public void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note, Integer partnerId) {
+    public void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note,
+                              Integer bankAccountIndex, Integer partnerId) {
         var key = keyRepository.findById(keyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Key not found."));
 
@@ -344,14 +345,37 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         keyRepository.save(key);
 
         // Ghi doanh thu nếu có thu tiền — cùng transaction, atomic với cộng buổi.
-        // Dùng MOOVPASS_STANDALONE (RevenueLedgerService): không động issue_price
-        // (tránh double-count), chỉ append 1 entry sổ cái cho lần nạp này.
+        // recordMoovPassTopUp credit cho ZONE chủ thẻ. Bank nhận tiền snapshot vào
+        // note (ledger không có cột bank) để audit, giống snapshot ở confirmInvoice.
         if (amount != null && amount.signum() > 0) {
-            revenueLedgerService.recordMoovPassTopUp(key, amount, note);
+            String fullNote = buildTopUpNote(key, note, bankAccountIndex);
+            revenueLedgerService.recordMoovPassTopUp(key, amount, fullNote);
         }
 
-        log.info("Topped up {} sessions for key={} (total={}, remaining={}), amount={}",
-                additionalSessions, key.getId(), key.getTotalSessions(), key.getRemainingSessions(), amount);
+        log.info("Topped up {} sessions for key={} (total={}, remaining={}), amount={}, bankIndex={}",
+                additionalSessions, key.getId(), key.getTotalSessions(), key.getRemainingSessions(),
+                amount, bankAccountIndex);
+    }
+
+    /**
+     * Ghép note top-up + snapshot tài khoản ngân hàng nhận tiền (đọc từ ROOT
+     * tenant — nơi bank được tạo). Ledger không có cột bank nên nhúng vào note.
+     */
+    private String buildTopUpNote(MoovPassKey key, String note, Integer bankAccountIndex) {
+        StringBuilder sb = new StringBuilder(note != null && !note.isBlank() ? note : "MoovPass session top-up");
+        if (bankAccountIndex != null && key.getPartnerId() != null) {
+            Integer rootId = partnerRepository.findById(key.getPartnerId())
+                    .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                    .orElse(key.getPartnerId());
+            partnerRepository.findById(rootId).ifPresent(root -> {
+                var banks = root.getBankAccounts();
+                if (banks != null && bankAccountIndex >= 0 && bankAccountIndex < banks.size()) {
+                    var b = banks.get(bankAccountIndex);
+                    sb.append(" · Bank: ").append(b.bankName()).append(" - ").append(b.bankAccountNumber());
+                }
+            });
+        }
+        return sb.toString();
     }
 
     // ──────────────────── Print ────────────────────

@@ -12,5 +12,7 @@ import java.math.BigDecimal;
 public record TopUpSessionsRequest(
         @NotNull @Positive Integer additionalSessions,
         BigDecimal amount,
-        String note
+        String note,
+        /** Index tài khoản ngân hàng nhận tiền (trong list của ROOT tenant). */
+        Integer bankAccountIndex
 ) {}

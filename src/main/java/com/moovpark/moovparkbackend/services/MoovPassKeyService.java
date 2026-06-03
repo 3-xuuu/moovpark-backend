@@ -40,9 +40,11 @@ public interface MoovPassKeyService {
      * @param additionalSessions số buổi cộng thêm (> 0)
      * @param amount            số tiền thu (nullable → không ghi doanh thu)
      * @param note              ghi chú (vd "Học sinh đăng ký thêm 5 buổi")
+     * @param bankAccountIndex  index tài khoản nhận tiền (trong list ROOT) — snapshot vào note
      * @param partnerId         partner của caller (authz center-aware)
      */
-    void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note, Integer partnerId);
+    void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note,
+                       Integer bankAccountIndex, Integer partnerId);
 
     /**
      * Revoke toàn bộ bundled pass CHƯA SCAN của 1 registration.
