@@ -92,6 +92,8 @@ public class ReportRequests {
             Integer teacherId,
             // Template document mà report điền theo (Phase 2). Null = report free-text legacy.
             Integer reportTemplateId,
+            // Cấp độ học viên (K2/N1...) — nhập theo từng report, không cố định ở template.
+            String level,
             String comment,
             List<ReportDetailInfo> results,
             LocalDate sessionDate
@@ -99,6 +101,7 @@ public class ReportRequests {
 
     public record UpdateReportRequest(
             Integer reportTemplateId,
+            String level,
             String comment,
             List<ReportDetailInfo> results,
             LocalDate sessionDate

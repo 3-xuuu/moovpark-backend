@@ -76,8 +76,8 @@ public class ReportTemplatePdfService {
         StringBuilder sb = new StringBuilder(4096);
         openHtml(sb, color, t.orientation(), t.pageSize());
 
-        // Header: logo + brand banner (headerText) + student meta (form trống).
-        appendHeader(sb, t, null, null);
+        // Header: brand banner + student meta (form trống, chưa có HV/level).
+        appendHeader(sb, t, null, null, null);
 
         // Mascot float phải → intro wrap bên trái (giống mẫu).
         appendIllustrations(sb, t);
@@ -108,7 +108,7 @@ public class ReportTemplatePdfService {
 
         // Header: logo + brand banner + tên HV + level/class (đã điền).
         if (t != null) {
-            appendHeader(sb, t, blankToDefault(r.studentName(), "—"), r.className());
+            appendHeader(sb, t, blankToDefault(r.studentName(), "—"), r.className(), r.level());
             appendIllustrations(sb, t);
             appendIntro(sb, t);
             sb.append("<div style=\"clear:both;\"></div>");
@@ -189,17 +189,21 @@ public class ReportTemplatePdfService {
      * <p>{@code .hdr-left} khoá {@code flex-shrink:0} để cột phải (NAME có underline
      * dài) không bóp hẹp banner gây wrap.</p>
      */
-    private void appendHeader(StringBuilder sb, ReportTemplateDetail t, String studentName, String className) {
+    private void appendHeader(StringBuilder sb, ReportTemplateDetail t, String studentName, String className, String level) {
         // Header chỉ còn banner tên chương trình (đã bỏ logo header đầu trang).
         String banner = notBlank(t.headerText()) ? t.headerText() : blankToDefault(t.title(), "REPORT");
+        boolean form = studentName == null;  // preview = form trống (chưa có HV).
         sb.append("<table class=\"hdr\"><tr>");
         sb.append("<td class=\"hdr-left\"><div class=\"brand-banner\">").append(esc(banner)).append("</div></td>");
         sb.append("<td class=\"meta\">");
         sb.append("<div>NAME: <b>")
-          .append(studentName != null ? esc(studentName) : "<span class=\"nblank\"></span>")
+          .append(form ? "<span class=\"nblank\"></span>" : esc(studentName))
           .append("</b></div>");
-        if (notBlank(t.level())) {
-            sb.append("<div>LEVEL: <b>").append(esc(t.level())).append("</b></div>");
+        // LEVEL nhập theo report (không còn ở template): form → gạch trống; report → giá trị.
+        if (form) {
+            sb.append("<div>LEVEL: <b><span class=\"nblank short\"></span></b></div>");
+        } else if (notBlank(level)) {
+            sb.append("<div>LEVEL: <b>").append(esc(level)).append("</b></div>");
         }
         if (notBlank(className)) {
             sb.append("<div>CLASS: <b>").append(esc(className)).append("</b></div>");
@@ -360,11 +364,12 @@ public class ReportTemplatePdfService {
                 + ".hdr{width:100%;border-collapse:collapse;border-bottom:3px solid" + color + ";margin-bottom:6px;}"
                 + ".hdr td{vertical-align:bottom;padding-bottom:6px;}"
                 + ".hdr-left{white-space:nowrap;}"
-                + ".brand-banner{display:inline-block;white-space:nowrap;background:" + color + ";color:#fff;font-size:18px;font-weight:bold;letter-spacing:1px;padding:6px 14px;}"
+                + ".brand-banner{display:inline-block;white-space:nowrap;background:" + color + ";color:#fff;font-size:18px;font-weight:bold;letter-spacing:1px;padding:6px 14px;border-radius:5px;}"
                 + ".meta{text-align:right;font-size:11px;line-height:1.6;}"
                 + ".nblank{display:inline-block;width:150px;border-bottom:1px solid #374151;}"
+                + ".nblank.short{width:70px;}"
                 + ".meta b{color:#111827;}"
-                + ".title{display:inline-block;white-space:nowrap;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:0 0 8px 0;}"
+                + ".title{display:inline-block;white-space:nowrap;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:0 0 8px 0;border-radius:5px;}"
                 + ".illus{float:right;width:38%;text-align:right;margin:0 0 6px 12px;}"
                 + ".illus-img{max-height:95px;max-width:47%;margin-left:6px;vertical-align:top;}"
                 + ".intro{font-size:10.5px;color:#4b5563;line-height:1.5;margin-bottom:4px;}"
@@ -384,10 +389,10 @@ public class ReportTemplatePdfService {
                 + ".footer-info{font-size:9px;color:#6b7280;line-height:1.6;}"
                 + ".footer-text{font-weight:bold;color:#374151;font-size:9.5px;margin-bottom:2px;}"
                 + ".socials{font-size:9px;color:#6b7280;}"
-                + ".social{margin-right:12px;white-space:nowrap;}"
+                + ".social{display:block;white-space:nowrap;margin-bottom:3px;}"
                 + ".ic{display:inline-block;padding:1px 5px;color:#fff;font-weight:bold;font-size:8px;border-radius:3px;margin-right:4px;}"
-                + ".footer-logo-cell{text-align:right;width:130px;}"
-                + ".footer-logo{max-height:48px;}";
+                + ".footer-logo-cell{text-align:right;width:150px;vertical-align:middle;}"
+                + ".footer-logo{max-height:66px;}";
     }
 
     /** @page CSS: size theo orientation + pageSize. */

@@ -103,6 +103,7 @@ public class ReportServiceImpl implements ReportService {
                 .programId(request.programId())
                 .teacherId(request.teacherId())
                 .reportTemplateId(request.reportTemplateId())
+                .level(request.level())
                 .comment(request.comment())
                 .results(request.results() != null ? request.results() : List.of())
                 .sessionDate(request.sessionDate())
@@ -125,6 +126,7 @@ public class ReportServiceImpl implements ReportService {
                 .orElseThrow(() -> new ResourceNotFoundException("Report not found for ID: " + id));
 
         if (request.reportTemplateId() != null) report.setReportTemplateId(request.reportTemplateId());
+        if (request.level() != null) report.setLevel(request.level());
         if (request.comment() != null) report.setComment(request.comment());
         if (request.results() != null) report.setResults(request.results());
         // WHY check != null thay vi overwrite truc tiep: PATCH-style partial update —
@@ -174,6 +176,7 @@ public class ReportServiceImpl implements ReportService {
                 r.getTeacherId(),
                 r.getTeacher() != null ? r.getTeacher().getFullName() : null,
                 r.getReportTemplateId(),
+                r.getLevel(),
                 r.getComment(), r.getFileUrl(), r.getResults(),
                 r.getSessionDate(), r.getCreatedAt(), r.getUpdatedAt()
         );

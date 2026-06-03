@@ -99,6 +99,7 @@ public class ReportResponses {
             Integer teacherId,
             String teacherName,
             Integer reportTemplateId,
+            String level,
             String comment,
             String fileUrl,
             List<ReportDetailInfo> results,

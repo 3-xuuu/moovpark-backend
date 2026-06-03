@@ -52,6 +52,11 @@ public class Report extends BaseEntity {
     @Column(name = "report_template_id")
     private Integer reportTemplateId;
 
+    // Cấp độ học viên tại thời điểm báo cáo (vd "K2", "N1"). Nhập lúc tạo report,
+    // không gắn cứng trên template (V20260603_03).
+    @Column(name = "level", length = 50)
+    private String level;
+
     @Column(name = "student_id")
     private Integer studentId;
 
