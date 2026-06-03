@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.SectionResponse;
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
+import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder.FontStyle;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,6 +15,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +61,7 @@ public class ReportTemplatePdfService {
         try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
             PdfRendererBuilder builder = new PdfRendererBuilder();
             builder.useFastMode();
+            registerFonts(builder);
             builder.withHtmlContent(html, null);
             builder.toStream(os);
             builder.run();
@@ -66,6 +70,23 @@ public class ReportTemplatePdfService {
             log.error("Failed to render {} PDF (id={})", what, id, e);
             throw new IllegalStateException("Could not render " + what + " PDF", e);
         }
+    }
+
+    /**
+     * Nhúng font Unicode (DejaVu Sans) cho PDF.
+     *
+     * <p>WHY BẮT BUỘC: 14 font chuẩn của PDF (Helvetica...) chỉ có Latin-1 → ký tự
+     * tiếng Việt ("ũ", "ầ"...) và dấu ✓ bị render thành ".notdef" (hiện "#"). Đây là
+     * nguyên nhân "Vũ"→"V#" và checkbox ✓→"#". DejaVu Sans phủ tiếng Việt + ✓.</p>
+     *
+     * <p>subset=true → chỉ nhúng glyph thực dùng → PDF nhẹ. Load từ classpath để
+     * chạy được cả trong jar (Docker/Linux), không phụ thuộc font hệ điều hành.</p>
+     */
+    private void registerFonts(PdfRendererBuilder builder) {
+        builder.useFont(() -> getClass().getResourceAsStream("/fonts/DejaVuSans.ttf"),
+                "DejaVu Sans", 400, FontStyle.NORMAL, true);
+        builder.useFont(() -> getClass().getResourceAsStream("/fonts/DejaVuSans-Bold.ttf"),
+                "DejaVu Sans", 700, FontStyle.NORMAL, true);
     }
 
     // ──────────────────────── HTML builder ────────────────────────
@@ -82,6 +103,7 @@ public class ReportTemplatePdfService {
         // Mascot float phải → intro wrap bên trái (giống mẫu).
         appendIllustrations(sb, t);
         appendIntro(sb, t);
+        appendPeriodBadge(sb, t.term());   // preview dùng term mặc định của template
         sb.append("<div style=\"clear:both;\"></div>");
 
         // Sections — 2 cột (giống PDF mẫu), form trống (values=null).
@@ -111,6 +133,11 @@ public class ReportTemplatePdfService {
             appendHeader(sb, t, blankToDefault(r.studentName(), "—"), r.className(), r.level());
             appendIllustrations(sb, t);
             appendIntro(sb, t);
+            // SESSION → ngày buổi; TERM → term của report (fallback term template).
+            String badge = "SESSION".equalsIgnoreCase(r.periodType()) && r.sessionDate() != null
+                    ? formatDate(r.sessionDate())
+                    : (notBlank(r.term()) ? r.term() : t.term());
+            appendPeriodBadge(sb, badge);
             sb.append("<div style=\"clear:both;\"></div>");
         } else {
             // Report free-text (không template): header tối giản.
@@ -177,9 +204,18 @@ public class ReportTemplatePdfService {
         if (notBlank(t.levelIntroText())) {
             sb.append("<div class=\"intro\">").append(esc(t.levelIntroText())).append("</div>");
         }
-        if (notBlank(t.term())) {
-            sb.append("<div class=\"term\">").append(esc(t.term())).append("</div>");
+        // Badge kỳ/buổi render riêng (appendPeriodBadge) vì report có thể override.
+    }
+
+    /** Badge kỳ học / ngày buổi (nền màu chủ đạo). Bỏ qua nếu trống. */
+    private void appendPeriodBadge(StringBuilder sb, String text) {
+        if (notBlank(text)) {
+            sb.append("<div class=\"term\">").append(esc(text)).append("</div>");
         }
+    }
+
+    private String formatDate(LocalDate d) {
+        return d == null ? "" : d.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
     }
 
     /**
@@ -195,18 +231,19 @@ public class ReportTemplatePdfService {
         boolean form = studentName == null;  // preview = form trống (chưa có HV).
         sb.append("<table class=\"hdr\"><tr>");
         sb.append("<td class=\"hdr-left\"><div class=\"brand-banner\">").append(esc(banner)).append("</div></td>");
+        // NAME / LEVEL / CLASS nằm NGANG trên 1 dòng (canh phải, sát line).
         sb.append("<td class=\"meta\">");
-        sb.append("<div>NAME: <b>")
+        sb.append("<span class=\"mi\">NAME: <b>")
           .append(form ? "<span class=\"nblank\"></span>" : esc(studentName))
-          .append("</b></div>");
+          .append("</b></span>");
         // LEVEL nhập theo report (không còn ở template): form → gạch trống; report → giá trị.
         if (form) {
-            sb.append("<div>LEVEL: <b><span class=\"nblank short\"></span></b></div>");
+            sb.append("<span class=\"mi\">LEVEL: <b><span class=\"nblank short\"></span></b></span>");
         } else if (notBlank(level)) {
-            sb.append("<div>LEVEL: <b>").append(esc(level)).append("</b></div>");
+            sb.append("<span class=\"mi\">LEVEL: <b>").append(esc(level)).append("</b></span>");
         }
         if (notBlank(className)) {
-            sb.append("<div>CLASS: <b>").append(esc(className)).append("</b></div>");
+            sb.append("<span class=\"mi\">CLASS: <b>").append(esc(className)).append("</b></span>");
         }
         sb.append("</td></tr></table>");
     }
@@ -360,13 +397,14 @@ public class ReportTemplatePdfService {
     /** CSS dùng chung cho preview + report (chỉ khác data). */
     private String styleCss(String color, String orientation, String pageSize) {
         return pageRule(orientation, pageSize)
-                + "body{font-family:Helvetica,Arial,sans-serif;color:#1f2937;font-size:11px;margin:0;}"
+                + "body{font-family:'DejaVu Sans',Arial,sans-serif;color:#1f2937;font-size:11px;margin:0;}"
                 + ".hdr{width:100%;border-collapse:collapse;border-bottom:3px solid" + color + ";margin-bottom:6px;}"
                 + ".hdr td{vertical-align:bottom;padding-bottom:6px;}"
                 + ".hdr-left{white-space:nowrap;}"
                 + ".brand-banner{display:inline-block;white-space:nowrap;background:" + color + ";color:#fff;font-size:18px;font-weight:bold;letter-spacing:1px;padding:6px 14px;border-radius:5px;}"
                 + ".meta{text-align:right;font-size:11px;line-height:1.6;}"
-                + ".nblank{display:inline-block;width:150px;border-bottom:1px solid #374151;}"
+                + ".mi{margin-left:18px;white-space:nowrap;}"
+                + ".nblank{display:inline-block;width:120px;border-bottom:1px solid #374151;}"
                 + ".nblank.short{width:70px;}"
                 + ".meta b{color:#111827;}"
                 + ".title{display:inline-block;white-space:nowrap;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:0 0 8px 0;border-radius:5px;}"

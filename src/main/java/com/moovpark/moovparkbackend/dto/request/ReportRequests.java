@@ -94,6 +94,9 @@ public class ReportRequests {
             Integer reportTemplateId,
             // Cấp độ học viên (K2/N1...) — nhập theo từng report, không cố định ở template.
             String level,
+            // TERM (tổng kết kỳ) | SESSION (theo buổi). Mặc định TERM.
+            String periodType,
+            String term,
             String comment,
             List<ReportDetailInfo> results,
             LocalDate sessionDate
@@ -102,6 +105,8 @@ public class ReportRequests {
     public record UpdateReportRequest(
             Integer reportTemplateId,
             String level,
+            String periodType,
+            String term,
             String comment,
             List<ReportDetailInfo> results,
             LocalDate sessionDate

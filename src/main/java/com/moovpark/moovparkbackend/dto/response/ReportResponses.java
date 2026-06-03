@@ -100,6 +100,8 @@ public class ReportResponses {
             String teacherName,
             Integer reportTemplateId,
             String level,
+            String periodType,
+            String term,
             String comment,
             String fileUrl,
             List<ReportDetailInfo> results,

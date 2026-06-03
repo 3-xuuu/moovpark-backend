@@ -57,6 +57,18 @@ public class Report extends BaseEntity {
     @Column(name = "level", length = 50)
     private String level;
 
+    /**
+     * Loại kỳ báo cáo (V20260603_04): TERM (tổng kết kỳ) | SESSION (theo buổi).
+     * TERM → dùng {@link #term}; SESSION → dùng {@link #sessionDate}.
+     */
+    @Column(name = "period_type", length = 20, nullable = false)
+    @Builder.Default
+    private String periodType = "TERM";
+
+    // Kỳ học (vd "TERM 2") khi periodType=TERM. Default lấy từ template lúc tạo.
+    @Column(name = "term", length = 50)
+    private String term;
+
     @Column(name = "student_id")
     private Integer studentId;
 

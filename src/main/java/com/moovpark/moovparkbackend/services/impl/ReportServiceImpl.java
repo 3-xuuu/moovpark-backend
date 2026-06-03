@@ -96,6 +96,9 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional
     public ReportDetail createReport(CreateReportRequest request, MultipartFile file, Integer partnerId) {
+        // TERM → giữ term, bỏ sessionDate; SESSION → ngược lại. Tránh dữ liệu lẫn lộn.
+        String periodType = normalizePeriod(request.periodType());
+        boolean session = "SESSION".equals(periodType);
         Report report = Report.builder()
                 .rootTenantId(partnerId)
                 .studentId(request.studentId())
@@ -104,9 +107,11 @@ public class ReportServiceImpl implements ReportService {
                 .teacherId(request.teacherId())
                 .reportTemplateId(request.reportTemplateId())
                 .level(request.level())
+                .periodType(periodType)
+                .term(session ? null : request.term())
                 .comment(request.comment())
                 .results(request.results() != null ? request.results() : List.of())
-                .sessionDate(request.sessionDate())
+                .sessionDate(session ? request.sessionDate() : null)
                 .build();
 
         if (file != null && !file.isEmpty()) {
@@ -127,6 +132,8 @@ public class ReportServiceImpl implements ReportService {
 
         if (request.reportTemplateId() != null) report.setReportTemplateId(request.reportTemplateId());
         if (request.level() != null) report.setLevel(request.level());
+        if (request.periodType() != null) report.setPeriodType(normalizePeriod(request.periodType()));
+        if (request.term() != null) report.setTerm(request.term());
         if (request.comment() != null) report.setComment(request.comment());
         if (request.results() != null) report.setResults(request.results());
         // WHY check != null thay vi overwrite truc tiep: PATCH-style partial update —
@@ -150,6 +157,13 @@ public class ReportServiceImpl implements ReportService {
                 .orElseThrow(() -> new ResourceNotFoundException("Report not found for ID: " + id));
         fileService.deleteFile(report.getFileUrl());
         reportRepository.delete(report);
+    }
+
+    /** Whitelist TERM|SESSION; null/không hợp lệ → TERM (mặc định). */
+    private String normalizePeriod(String v) {
+        if (v == null) return "TERM";
+        String up = v.trim().toUpperCase();
+        return ("SESSION".equals(up) || "TERM".equals(up)) ? up : "TERM";
     }
 
     private ReportSummary toSummary(Report r) {
@@ -177,6 +191,7 @@ public class ReportServiceImpl implements ReportService {
                 r.getTeacher() != null ? r.getTeacher().getFullName() : null,
                 r.getReportTemplateId(),
                 r.getLevel(),
+                r.getPeriodType(), r.getTerm(),
                 r.getComment(), r.getFileUrl(), r.getResults(),
                 r.getSessionDate(), r.getCreatedAt(), r.getUpdatedAt()
         );
