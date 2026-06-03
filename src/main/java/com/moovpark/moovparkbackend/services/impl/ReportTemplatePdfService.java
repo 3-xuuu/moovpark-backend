@@ -183,25 +183,17 @@ public class ReportTemplatePdfService {
     }
 
     /**
-     * Header: logo (nếu có) + brand banner (headerText) bên trái, meta (NAME/LEVEL
+     * Header: brand banner (headerText, fallback title) bên trái + meta (NAME/LEVEL
      * /CLASS) bên phải. {@code studentName}=null → form trống (gạch dưới).
      *
-     * <p>WHY fix so với bản cũ: trước đây headerText CHỈ hiện khi KHÔNG có logo
-     * (else-branch) → nhập header mà có logo thì mất. Giờ logo và banner độc lập,
-     * banner luôn render khi có headerText (fallback title nếu cả 2 trống).</p>
+     * <p>{@code .hdr-left} khoá {@code flex-shrink:0} để cột phải (NAME có underline
+     * dài) không bóp hẹp banner gây wrap.</p>
      */
     private void appendHeader(StringBuilder sb, ReportTemplateDetail t, String studentName, String className) {
         sb.append("<div class=\"hdr\"><div class=\"hdr-left\">");
-        String logo = resolveImageSrc(t.logoUrl());
-        if (logo != null) {
-            sb.append("<img class=\"logo\" src=\"").append(esc(logo)).append("\" />");
-        }
-        if (notBlank(t.headerText())) {
-            sb.append("<div class=\"brand-banner\">").append(esc(t.headerText())).append("</div>");
-        } else if (logo == null) {
-            // Không logo lẫn header → dùng title làm banner để header không trống trơn.
-            sb.append("<div class=\"brand-banner\">").append(esc(blankToDefault(t.title(), "REPORT"))).append("</div>");
-        }
+        // Header chỉ còn banner tên chương trình (đã bỏ logo header đầu trang).
+        String banner = notBlank(t.headerText()) ? t.headerText() : blankToDefault(t.title(), "REPORT");
+        sb.append("<div class=\"brand-banner\">").append(esc(banner)).append("</div>");
         sb.append("</div><div class=\"meta\">");
         sb.append("<div>NAME: <b>")
           .append(studentName != null ? esc(studentName) : "<span class=\"nblank\"></span>")
@@ -365,14 +357,13 @@ public class ReportTemplatePdfService {
     private String styleCss(String color, String orientation, String pageSize) {
         return pageRule(orientation, pageSize)
                 + "body{font-family:Helvetica,Arial,sans-serif;color:#1f2937;font-size:11px;margin:0;}"
-                + ".hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid" + color + ";padding-bottom:8px;margin-bottom:10px;}"
+                + ".hdr{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid" + color + ";padding-bottom:6px;margin-bottom:4px;}"
                 + ".hdr-left{flex-shrink:0;}"
-                + ".logo{max-height:52px;display:block;margin-bottom:6px;}"
                 + ".brand-banner{display:inline-block;white-space:nowrap;background:" + color + ";color:#fff;font-size:18px;font-weight:bold;letter-spacing:1px;padding:6px 14px;}"
-                + ".meta{text-align:right;font-size:11px;line-height:1.5;}"
-                + ".nblank{display:inline-block;width:160px;border-bottom:1px solid #374151;}"
+                + ".meta{text-align:left;font-size:11px;line-height:1.7;}"
+                + ".nblank{display:inline-block;width:150px;border-bottom:1px solid #374151;}"
                 + ".meta b{color:#111827;}"
-                + ".title{display:inline-block;white-space:nowrap;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:6px 0;}"
+                + ".title{display:inline-block;white-space:nowrap;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:0 0 8px 0;}"
                 + ".illus{float:right;width:38%;text-align:right;margin:0 0 6px 12px;}"
                 + ".illus-img{max-height:95px;max-width:47%;margin-left:6px;vertical-align:top;}"
                 + ".intro{font-size:10.5px;color:#4b5563;line-height:1.5;margin-bottom:4px;}"
