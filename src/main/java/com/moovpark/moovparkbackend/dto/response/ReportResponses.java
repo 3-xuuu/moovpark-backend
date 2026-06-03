@@ -44,6 +44,14 @@ public class ReportResponses {
             String primaryColor,
             String headerText,
             String footerText,
+            // Branding extras (V20260603)
+            String footerLogoUrl,
+            String websiteUrl,
+            String facebookUrl,
+            String instagramUrl,
+            // Ảnh minh hoạ (mascot)
+            String illustration1Url,
+            String illustration2Url,
             List<SectionResponse> sections,
             LocalDateTime createdAt,
             LocalDateTime updatedAt

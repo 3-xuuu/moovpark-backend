@@ -7,9 +7,13 @@ import com.moovpark.moovparkbackend.dto.response.ReportResponses.SectionResponse
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +35,11 @@ import java.util.Optional;
 @Slf4j
 @Service
 public class ReportTemplatePdfService {
+
+    // Cùng base-dir với FileService — để đổi path tương đối (/uploads/x.png) thành
+    // file: URI tuyệt đối cho renderer (xem resolveImageSrc).
+    @Value("${app.upload.base-dir:wwwroot}")
+    private String uploadBaseDir;
 
     public byte[] renderPreview(ReportTemplateDetail t) {
         return toPdf(buildHtml(t), "template preview", t.id());
@@ -63,26 +72,17 @@ public class ReportTemplatePdfService {
 
     private String buildHtml(ReportTemplateDetail t) {
         String color = blankToDefault(t.primaryColor(), "#1d4ed8");
-        String pageRule = pageRule(t.orientation(), t.pageSize());
 
         StringBuilder sb = new StringBuilder(4096);
         openHtml(sb, color, t.orientation(), t.pageSize());
 
-        // Header: brand/logo + student meta (placeholder vì đây là form trống)
-        sb.append("<div class=\"hdr\"><div>");
-        if (notBlank(t.logoUrl())) {
-            sb.append("<img src=\"").append(esc(t.logoUrl())).append("\" style=\"max-height:48px;\"/>");
-        } else {
-            sb.append("<div class=\"brand\">").append(esc(headerOrTitle(t))).append("</div>");
-        }
-        sb.append("</div><div class=\"meta\">");
-        sb.append("<div>NAME: <b>____________________</b></div>");
-        if (notBlank(t.level())) {
-            sb.append("<div>LEVEL: <b>").append(esc(t.level())).append("</b></div>");
-        }
-        sb.append("</div></div>");
+        // Header: logo + brand banner (headerText) + student meta (form trống).
+        appendHeader(sb, t, null, null);
 
+        // Mascot float phải → intro wrap bên trái (giống mẫu).
+        appendIllustrations(sb, t);
         appendIntro(sb, t);
+        sb.append("<div style=\"clear:both;\"></div>");
 
         // Sections — 2 cột (giống PDF mẫu), form trống (values=null).
         sb.append(renderSectionsTwoColumn(t.sections(), null));
@@ -92,7 +92,7 @@ public class ReportTemplatePdfService {
           .append(esc(blankToDefault(t.trainerNotesLabel(), "TRAINERS NOTES")))
           .append("</div><div class=\"notes-box\"></div>");
 
-        appendFooter(sb, t.footerText());
+        appendBrandFooter(sb, t);
         sb.append("</body></html>");
         return sb.toString();
     }
@@ -106,26 +106,23 @@ public class ReportTemplatePdfService {
         StringBuilder sb = new StringBuilder(4096);
         openHtml(sb, color, orientation, pageSize);
 
-        // Header: logo/brand + tên HV + level (đã điền).
-        sb.append("<div class=\"hdr\"><div>");
-        if (t != null && notBlank(t.logoUrl())) {
-            sb.append("<img src=\"").append(esc(t.logoUrl())).append("\" style=\"max-height:48px;\"/>");
+        // Header: logo + brand banner + tên HV + level/class (đã điền).
+        if (t != null) {
+            appendHeader(sb, t, blankToDefault(r.studentName(), "—"), r.className());
+            appendIllustrations(sb, t);
+            appendIntro(sb, t);
+            sb.append("<div style=\"clear:both;\"></div>");
         } else {
-            sb.append("<div class=\"brand\">")
-              .append(esc(t != null ? headerOrTitle(t) : "REPORT")).append("</div>");
+            // Report free-text (không template): header tối giản.
+            sb.append("<div class=\"hdr\"><div class=\"hdr-left\">")
+              .append("<div class=\"brand-banner\">REPORT</div></div>")
+              .append("<div class=\"meta\"><div>NAME: <b>")
+              .append(esc(blankToDefault(r.studentName(), "—"))).append("</b></div>");
+            if (notBlank(r.className())) {
+                sb.append("<div>CLASS: <b>").append(esc(r.className())).append("</b></div>");
+            }
+            sb.append("</div></div>");
         }
-        sb.append("</div><div class=\"meta\">");
-        sb.append("<div>NAME: <b>").append(esc(blankToDefault(r.studentName(), "—"))).append("</b></div>");
-        if (t != null && notBlank(t.level())) {
-            sb.append("<div>LEVEL: <b>").append(esc(t.level())).append("</b></div>");
-        }
-        if (notBlank(r.className())) {
-            sb.append("<div>CLASS: <b>").append(esc(r.className())).append("</b></div>");
-        }
-        sb.append("</div></div>");
-
-        if (t != null) appendIntro(sb, t);
-        else sb.append("<div class=\"title\">REPORT</div>");
 
         // Build map criterionId -> value từ results.
         Map<Integer, String> values = new HashMap<>();
@@ -145,7 +142,7 @@ public class ReportTemplatePdfService {
         sb.append("<div class=\"notes-h\">").append(esc(notesLabel)).append("</div>");
         sb.append("<div class=\"notes-box filled\">").append(esc(blankToDefault(r.comment(), ""))).append("</div>");
 
-        appendFooter(sb, t != null ? t.footerText() : null);
+        if (t != null) appendBrandFooter(sb, t);
         sb.append("</body></html>");
         return sb.toString();
     }
@@ -156,6 +153,20 @@ public class ReportTemplatePdfService {
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta charset=\"UTF-8\"/>");
         sb.append("<style>").append(styleCss(color, orientation, pageSize)).append("</style></head><body>");
+    }
+
+    /**
+     * Ảnh minh hoạ (mascot) — khối float:right để intro/title wrap bên trái,
+     * bám theo layout mẫu. Tối đa 2 ảnh; bỏ qua nếu không có.
+     */
+    private void appendIllustrations(StringBuilder sb, ReportTemplateDetail t) {
+        String i1 = resolveImageSrc(t.illustration1Url());
+        String i2 = resolveImageSrc(t.illustration2Url());
+        if (i1 == null && i2 == null) return;
+        sb.append("<div class=\"illus\">");
+        if (i1 != null) sb.append("<img class=\"illus-img\" src=\"").append(esc(i1)).append("\" />");
+        if (i2 != null) sb.append("<img class=\"illus-img\" src=\"").append(esc(i2)).append("\" />");
+        sb.append("</div>");
     }
 
     private void appendIntro(StringBuilder sb, ReportTemplateDetail t) {
@@ -171,9 +182,108 @@ public class ReportTemplatePdfService {
         }
     }
 
-    private void appendFooter(StringBuilder sb, String footerText) {
-        if (notBlank(footerText)) {
-            sb.append("<div class=\"footer\">").append(esc(footerText)).append("</div>");
+    /**
+     * Header: logo (nếu có) + brand banner (headerText) bên trái, meta (NAME/LEVEL
+     * /CLASS) bên phải. {@code studentName}=null → form trống (gạch dưới).
+     *
+     * <p>WHY fix so với bản cũ: trước đây headerText CHỈ hiện khi KHÔNG có logo
+     * (else-branch) → nhập header mà có logo thì mất. Giờ logo và banner độc lập,
+     * banner luôn render khi có headerText (fallback title nếu cả 2 trống).</p>
+     */
+    private void appendHeader(StringBuilder sb, ReportTemplateDetail t, String studentName, String className) {
+        sb.append("<div class=\"hdr\"><div class=\"hdr-left\">");
+        String logo = resolveImageSrc(t.logoUrl());
+        if (logo != null) {
+            sb.append("<img class=\"logo\" src=\"").append(esc(logo)).append("\" />");
+        }
+        if (notBlank(t.headerText())) {
+            sb.append("<div class=\"brand-banner\">").append(esc(t.headerText())).append("</div>");
+        } else if (logo == null) {
+            // Không logo lẫn header → dùng title làm banner để header không trống trơn.
+            sb.append("<div class=\"brand-banner\">").append(esc(blankToDefault(t.title(), "REPORT"))).append("</div>");
+        }
+        sb.append("</div><div class=\"meta\">");
+        sb.append("<div>NAME: <b>")
+          .append(studentName != null ? esc(studentName) : "____________________")
+          .append("</b></div>");
+        if (notBlank(t.level())) {
+            sb.append("<div>LEVEL: <b>").append(esc(t.level())).append("</b></div>");
+        }
+        if (notBlank(className)) {
+            sb.append("<div>CLASS: <b>").append(esc(className)).append("</b></div>");
+        }
+        sb.append("</div></div>");
+    }
+
+    /**
+     * Footer: cột trái = footerText (vd địa chỉ "LAND OF CHAMPIONS...") + social
+     * (website/facebook/instagram); cột phải = footer logo (vd Kids Moov).
+     *
+     * <p>WHY table thay flex: OpenHTMLtoPDF render table ổn định hơn flex cho
+     * layout 2 cột canh giữa theo chiều dọc.</p>
+     */
+    private void appendBrandFooter(StringBuilder sb, ReportTemplateDetail t) {
+        boolean hasText = notBlank(t.footerText());
+        boolean hasSocial = notBlank(t.websiteUrl()) || notBlank(t.facebookUrl()) || notBlank(t.instagramUrl());
+        String footerLogo = resolveImageSrc(t.footerLogoUrl());
+        if (!hasText && !hasSocial && footerLogo == null) return;
+
+        sb.append("<table class=\"footer\"><tr><td class=\"footer-info\">");
+        if (hasText) {
+            sb.append("<div class=\"footer-text\">").append(esc(t.footerText())).append("</div>");
+        }
+        if (hasSocial) {
+            sb.append("<div class=\"socials\">");
+            appendSocial(sb, t.websiteUrl());
+            appendSocial(sb, t.facebookUrl());
+            appendSocial(sb, t.instagramUrl());
+            sb.append("</div>");
+        }
+        sb.append("</td>");
+        if (footerLogo != null) {
+            sb.append("<td class=\"footer-logo-cell\"><img class=\"footer-logo\" src=\"")
+              .append(esc(footerLogo)).append("\" /></td>");
+        }
+        sb.append("</tr></table>");
+    }
+
+    /** 1 mục social: bullet màu chủ đạo + handle/URL. ● (U+25CF) render được trong Helvetica. */
+    private void appendSocial(StringBuilder sb, String value) {
+        if (!notBlank(value)) return;
+        sb.append("<span class=\"social\"><span class=\"sdot\">&#9679;</span>")
+          .append(esc(value)).append("</span>");
+    }
+
+    /**
+     * Đổi giá trị ảnh đã lưu thành src dùng được trong OpenHTMLtoPDF.
+     *
+     * <p>WHY: FileService trả PATH TƯƠNG ĐỐI ("/uploads/x.png"); renderer gọi
+     * {@code withHtmlContent(html, null)} (không base URI) nên không resolve được
+     * path tương đối → ảnh trắng (đây là bug "logo không hiện"). Ở đây:
+     * <ul>
+     *   <li>http/https/file: → giữ nguyên (vd cloudinary).</li>
+     *   <li>path tương đối → file: URI tuyệt đối trỏ thẳng vào đĩa (không qua HTTP,
+     *       không cần token).</li>
+     *   <li>file không tồn tại → null (bỏ qua ảnh, không làm vỡ cả PDF).</li>
+     * </ul>
+     */
+    private String resolveImageSrc(String stored) {
+        if (!notBlank(stored)) return null;
+        String s = stored.trim();
+        if (s.startsWith("http://") || s.startsWith("https://") || s.startsWith("file:")) {
+            return s;
+        }
+        String rel = s.startsWith("/") ? s.substring(1) : s;
+        try {
+            Path p = Paths.get(uploadBaseDir, rel).toAbsolutePath().normalize();
+            if (!Files.exists(p)) {
+                log.warn("Image not found for PDF render: {}", p);
+                return null;
+            }
+            return p.toUri().toString();
+        } catch (Exception e) {
+            log.warn("Cannot resolve image src [{}]: {}", stored, e.getMessage());
+            return null;
         }
     }
 
@@ -255,10 +365,14 @@ public class ReportTemplatePdfService {
         return pageRule(orientation, pageSize)
                 + "body{font-family:Helvetica,Arial,sans-serif;color:#1f2937;font-size:11px;margin:0;}"
                 + ".hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid" + color + ";padding-bottom:8px;margin-bottom:10px;}"
-                + ".brand{font-size:20px;font-weight:bold;color:" + color + ";}"
+                + ".hdr-left{}"
+                + ".logo{max-height:52px;display:block;margin-bottom:6px;}"
+                + ".brand-banner{display:inline-block;background:" + color + ";color:#fff;font-size:18px;font-weight:bold;letter-spacing:1px;padding:6px 14px;}"
                 + ".meta{text-align:right;font-size:11px;line-height:1.5;}"
                 + ".meta b{color:#111827;}"
-                + ".title{font-size:15px;font-weight:bold;letter-spacing:1px;margin:6px 0;}"
+                + ".title{display:inline-block;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:6px 0;}"
+                + ".illus{float:right;width:38%;text-align:right;margin:0 0 6px 12px;}"
+                + ".illus-img{max-height:95px;max-width:47%;margin-left:6px;vertical-align:top;}"
                 + ".intro{font-size:10.5px;color:#4b5563;line-height:1.5;margin-bottom:4px;}"
                 + ".term{display:inline-block;background:" + color + ";color:#fff;font-weight:bold;padding:3px 12px;border-radius:4px;margin:8px 0;}"
                 + ".grid{width:100%;border-collapse:collapse;}"
@@ -271,7 +385,15 @@ public class ReportTemplatePdfService {
                 + ".notes-h{font-weight:bold;color:" + color + ";margin:14px 0 4px;}"
                 + ".notes-box{border:1px solid #e5e7eb;min-height:60px;border-radius:4px;}"
                 + ".notes-box.filled{padding:8px;font-size:10.5px;line-height:1.5;white-space:pre-wrap;}"
-                + ".footer{margin-top:14px;text-align:center;font-size:9px;color:#9ca3af;}";
+                + ".footer{width:100%;border-collapse:collapse;margin-top:16px;border-top:1px solid #e5e7eb;}"
+                + ".footer td{vertical-align:middle;padding-top:8px;}"
+                + ".footer-info{font-size:9px;color:#6b7280;line-height:1.6;}"
+                + ".footer-text{font-weight:bold;color:#374151;font-size:9.5px;margin-bottom:2px;}"
+                + ".socials{font-size:9px;color:#6b7280;}"
+                + ".social{margin-right:12px;}"
+                + ".sdot{color:" + color + ";margin-right:3px;}"
+                + ".footer-logo-cell{text-align:right;width:130px;}"
+                + ".footer-logo{max-height:48px;}";
     }
 
     /** @page CSS: size theo orientation + pageSize. */
@@ -279,10 +401,6 @@ public class ReportTemplatePdfService {
         String size = "LETTER".equalsIgnoreCase(pageSize) ? "letter" : "A4";
         String orient = "LANDSCAPE".equalsIgnoreCase(orientation) ? "landscape" : "portrait";
         return "@page{size:" + size + " " + orient + ";margin:1.4cm;}";
-    }
-
-    private String headerOrTitle(ReportTemplateDetail t) {
-        return notBlank(t.headerText()) ? t.headerText() : blankToDefault(t.title(), "REPORT");
     }
 
     private boolean notBlank(String s) {

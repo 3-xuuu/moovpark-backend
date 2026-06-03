@@ -140,6 +140,13 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         }
         t.setHeaderText(r.headerText());
         t.setFooterText(r.footerText());
+        // branding extras (V20260603)
+        t.setFooterLogoUrl(r.footerLogoUrl());
+        t.setWebsiteUrl(r.websiteUrl());
+        t.setFacebookUrl(r.facebookUrl());
+        t.setInstagramUrl(r.instagramUrl());
+        t.setIllustration1Url(r.illustration1Url());
+        t.setIllustration2Url(r.illustration2Url());
 
         // rebuild sections/criteria, sort_order theo thứ tự gửi lên nếu thiếu.
         List<SectionInput> sections = Optional.ofNullable(r.sections()).orElseGet(List::of);
@@ -189,6 +196,8 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
                 t.getStatus(),
                 t.getLogoUrl(), t.getOrientation(), t.getPageSize(),
                 t.getPrimaryColor(), t.getHeaderText(), t.getFooterText(),
+                t.getFooterLogoUrl(), t.getWebsiteUrl(), t.getFacebookUrl(), t.getInstagramUrl(),
+                t.getIllustration1Url(), t.getIllustration2Url(),
                 sections,
                 t.getCreatedAt(), t.getUpdatedAt()
         );

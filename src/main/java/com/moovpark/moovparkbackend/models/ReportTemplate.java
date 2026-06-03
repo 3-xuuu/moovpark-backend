@@ -91,6 +91,28 @@ public class ReportTemplate extends BaseEntity {
     @Column(name = "footer_text")
     private String footerText;
 
+    // Footer brand logo (vd: Kids Moov) — tách khỏi logoUrl (header logo) vì mẫu
+    // thật đặt logo thương hiệu ở footer, còn header là banner tên chương trình.
+    @Column(name = "footer_logo_url", length = 500)
+    private String footerLogoUrl;
+
+    // Social block ở footer (V20260603).
+    @Column(name = "website_url")
+    private String websiteUrl;
+
+    @Column(name = "facebook_url")
+    private String facebookUrl;
+
+    @Column(name = "instagram_url")
+    private String instagramUrl;
+
+    // Ảnh minh hoạ/trang trí (mascot) — float góc phải đầu trang (V20260603_02).
+    @Column(name = "illustration1_url", length = 500)
+    private String illustration1Url;
+
+    @Column(name = "illustration2_url", length = 500)
+    private String illustration2Url;
+
     // --- Sections (aggregate children) ---
 
     /**
