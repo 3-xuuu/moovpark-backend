@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.models;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.BatchSize;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,10 +37,16 @@ public class ReportTemplateSection extends BaseEntity {
     /**
      * Criteria thuộc section. Cascade ALL + orphanRemoval: section là sub-aggregate,
      * lưu/xoá theo section. @OrderBy giữ thứ tự builder.
+     *
+     * <p>WHY {@code @BatchSize}: ReportTemplate.sections đã được fetch eager qua
+     * EntityGraph, còn criteria để lazy (tránh MultipleBagFetchException khi fetch
+     * 2 bag lồng nhau). BatchSize gom việc nạp criteria của nhiều section thành 1
+     * câu {@code WHERE section_id IN (...)} → 2 query thay vì N+1.</p>
      */
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @JoinColumn(name = "section_id", nullable = false)
     @OrderBy("sortOrder ASC, id ASC")
+    @BatchSize(size = 100)
     @Builder.Default
     private List<ReportTemplateCriterion> criteria = new ArrayList<>();
 }

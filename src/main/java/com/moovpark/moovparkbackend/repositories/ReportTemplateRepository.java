@@ -26,10 +26,16 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
     Optional<ReportTemplate> findByIdAndRootTenantId(Integer id, Integer rootTenantId);
 
     /**
-     * Detail kèm sections + criteria. @EntityGraph fetch 2 cấp con trong 1 lần
-     * load → tránh N+1 và LazyInitializationException khi map sang DTO ngoài
-     * persistence context.
+     * Detail kèm sections (1 bag). KHÔNG fetch luôn {@code sections.criteria}
+     * trong cùng EntityGraph: Hibernate cấm JOIN FETCH ≥2 bag (List) lồng nhau
+     * cùng 1 SQL → {@code MultipleBagFetchException}.
+     *
+     * <p>WHY chỉ fetch sections: tránh tích Descartes. {@code criteria} được nạp
+     * lazy nhưng có {@code @BatchSize} ({@link com.moovpark.moovparkbackend.models.ReportTemplateSection})
+     * → khi map DTO trong transaction, Hibernate gom thành 1 câu
+     * {@code WHERE section_id IN (...)} thay vì N+1. Tổng cộng 2 query, giữ
+     * nguyên thứ tự {@code @OrderBy}.</p>
      */
-    @EntityGraph(attributePaths = {"sections", "sections.criteria"})
+    @EntityGraph(attributePaths = {"sections"})
     Optional<ReportTemplate> findWithSectionsByIdAndRootTenantId(Integer id, Integer rootTenantId);
 }
