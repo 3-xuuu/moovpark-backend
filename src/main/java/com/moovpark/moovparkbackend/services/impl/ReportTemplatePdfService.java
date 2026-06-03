@@ -204,7 +204,7 @@ public class ReportTemplatePdfService {
         }
         sb.append("</div><div class=\"meta\">");
         sb.append("<div>NAME: <b>")
-          .append(studentName != null ? esc(studentName) : "____________________")
+          .append(studentName != null ? esc(studentName) : "<span class=\"nblank\"></span>")
           .append("</b></div>");
         if (notBlank(t.level())) {
             sb.append("<div>LEVEL: <b>").append(esc(t.level())).append("</b></div>");
@@ -234,9 +234,10 @@ public class ReportTemplatePdfService {
         }
         if (hasSocial) {
             sb.append("<div class=\"socials\">");
-            appendSocial(sb, t.websiteUrl());
-            appendSocial(sb, t.facebookUrl());
-            appendSocial(sb, t.instagramUrl());
+            // Chip icon màu thương hiệu (OpenHTMLtoPDF không render icon font/SVG).
+            appendSocial(sb, "WEB", "#0ea5e9", t.websiteUrl());
+            appendSocial(sb, "f", "#1877f2", t.facebookUrl());
+            appendSocial(sb, "IG", "#e4405f", t.instagramUrl());
             sb.append("</div>");
         }
         sb.append("</td>");
@@ -247,11 +248,11 @@ public class ReportTemplatePdfService {
         sb.append("</tr></table>");
     }
 
-    /** 1 mục social: bullet màu chủ đạo + handle/URL. ● (U+25CF) render được trong Helvetica. */
-    private void appendSocial(StringBuilder sb, String value) {
+    /** 1 mục social: chip icon (nhãn ngắn trên nền màu thương hiệu) + handle/URL. */
+    private void appendSocial(StringBuilder sb, String label, String bg, String value) {
         if (!notBlank(value)) return;
-        sb.append("<span class=\"social\"><span class=\"sdot\">&#9679;</span>")
-          .append(esc(value)).append("</span>");
+        sb.append("<span class=\"social\"><span class=\"ic\" style=\"background:").append(bg).append(";\">")
+          .append(esc(label)).append("</span>").append(esc(value)).append("</span>");
     }
 
     /**
@@ -365,12 +366,13 @@ public class ReportTemplatePdfService {
         return pageRule(orientation, pageSize)
                 + "body{font-family:Helvetica,Arial,sans-serif;color:#1f2937;font-size:11px;margin:0;}"
                 + ".hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid" + color + ";padding-bottom:8px;margin-bottom:10px;}"
-                + ".hdr-left{}"
+                + ".hdr-left{flex-shrink:0;}"
                 + ".logo{max-height:52px;display:block;margin-bottom:6px;}"
-                + ".brand-banner{display:inline-block;background:" + color + ";color:#fff;font-size:18px;font-weight:bold;letter-spacing:1px;padding:6px 14px;}"
+                + ".brand-banner{display:inline-block;white-space:nowrap;background:" + color + ";color:#fff;font-size:18px;font-weight:bold;letter-spacing:1px;padding:6px 14px;}"
                 + ".meta{text-align:right;font-size:11px;line-height:1.5;}"
+                + ".nblank{display:inline-block;width:160px;border-bottom:1px solid #374151;}"
                 + ".meta b{color:#111827;}"
-                + ".title{display:inline-block;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:6px 0;}"
+                + ".title{display:inline-block;white-space:nowrap;background:#dc2626;color:#fff;font-size:13px;font-weight:bold;letter-spacing:1px;padding:4px 12px;margin:6px 0;}"
                 + ".illus{float:right;width:38%;text-align:right;margin:0 0 6px 12px;}"
                 + ".illus-img{max-height:95px;max-width:47%;margin-left:6px;vertical-align:top;}"
                 + ".intro{font-size:10.5px;color:#4b5563;line-height:1.5;margin-bottom:4px;}"
@@ -390,8 +392,8 @@ public class ReportTemplatePdfService {
                 + ".footer-info{font-size:9px;color:#6b7280;line-height:1.6;}"
                 + ".footer-text{font-weight:bold;color:#374151;font-size:9.5px;margin-bottom:2px;}"
                 + ".socials{font-size:9px;color:#6b7280;}"
-                + ".social{margin-right:12px;}"
-                + ".sdot{color:" + color + ";margin-right:3px;}"
+                + ".social{margin-right:12px;white-space:nowrap;}"
+                + ".ic{display:inline-block;padding:1px 5px;color:#fff;font-weight:bold;font-size:8px;border-radius:3px;margin-right:4px;}"
                 + ".footer-logo-cell{text-align:right;width:130px;}"
                 + ".footer-logo{max-height:48px;}";
     }
