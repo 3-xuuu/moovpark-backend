@@ -109,11 +109,17 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
      *   - Bieu do dashboard plot theo NGAY, khong phai theo giay.
      *   - SQL Server CAST(occurred_at AS DATE) dung index neu order luu lai dung.
      *
-     * Projection: [date, sumComplexNet].
+     * Projection: [date, sumComplexNet, sumGross].
+     * <p>
+     * WHY them sumGross: trang /admin/revenue ve bieu do theo GROSS (dong bo voi
+     *   KPI + breakdown deu gross). complex_net cho hoc phi = 0 (commission 0% →
+     *   toan bo ve zone_net) nen neu plot complex_net thi Center/Complex thay
+     *   bieu do ~rong du gross lon. net van giu cho widget (basis net).
      */
     @Query(value = """
             SELECT CAST(occurred_at AS DATE) AS day,
-                   COALESCE(SUM(complex_net), 0) AS net
+                   COALESCE(SUM(complex_net), 0) AS net,
+                   COALESCE(SUM(gross_amount), 0) AS gross
             FROM revenue_ledger
             WHERE complex_id = :complexId
               AND occurred_at BETWEEN :from AND :to
@@ -126,10 +132,11 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             @Param("to") LocalDateTime to
     );
 
-    /** Daily trend cho Zone — projection: [date, sumZoneNet]. */
+    /** Daily trend cho Zone — projection: [date, sumZoneNet, sumGross]. */
     @Query(value = """
             SELECT CAST(occurred_at AS DATE) AS day,
-                   COALESCE(SUM(zone_net), 0) AS net
+                   COALESCE(SUM(zone_net), 0) AS net,
+                   COALESCE(SUM(gross_amount), 0) AS gross
             FROM revenue_ledger
             WHERE zone_id = :zoneId
               AND occurred_at BETWEEN :from AND :to

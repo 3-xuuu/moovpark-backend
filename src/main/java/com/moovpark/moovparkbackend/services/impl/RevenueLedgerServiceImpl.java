@@ -304,7 +304,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         for (Object[] row : trendRows) {
             LocalDate day = ((Date) row[0]).toLocalDate();
             BigDecimal net = (BigDecimal) row[1];
-            trend.add(new DailyPoint(day, net));
+            BigDecimal grossDay = (BigDecimal) row[2];
+            trend.add(new DailyPoint(day, net, grossDay));
         }
 
         String currency = CurrencyResolver.fromCountry(partner.getCountry());

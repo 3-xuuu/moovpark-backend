@@ -589,11 +589,13 @@ public class StatisticsServiceImpl implements StatisticsService {
                                                 .count()
                                 : 0;
 
-                // WHY findByRootTenantIdIn: teacher/student denormalize rootTenantId,
-                // partnerIds o day la root IDs (CENTER + sub-partner roots) — chi root
-                // co teacher/student pool nen IN clause ham y "tat ca pool cua group".
-                long totalTeachers = partnerIds.isEmpty() ? 0 : teacherRepository.findByRootTenantIdIn(partnerIds).size();
-                long totalStudents = partnerIds.isEmpty() ? 0 : studentRepository.findByRootTenantIdIn(partnerIds).size();
+                // WHY countByRootTenantIdIn (KHONG findBy...().size()): teacher/student
+                // denormalize rootTenantId, partnerIds la root IDs (CENTER + sub-partner
+                // roots). Truoc day load HET entity (teacher con fetch collection
+                // certificates qua @EntityGraph) chi de dem → tai ngan row thua, gop phan
+                // gay timeout. COUNT o DB tra ve 1 so, khong hydrate entity nao.
+                long totalTeachers = partnerIds.isEmpty() ? 0 : teacherRepository.countByRootTenantIdIn(partnerIds);
+                long totalStudents = partnerIds.isEmpty() ? 0 : studentRepository.countByRootTenantIdIn(partnerIds);
 
                 List<StatisticsResponses.TopPartnerStats> topPartners = new java.util.ArrayList<>();
                 BigDecimal totalRevenue = BigDecimal.ZERO;
@@ -626,15 +628,21 @@ public class StatisticsServiceImpl implements StatisticsService {
                                                         c -> c,
                                                         (existing, replacement) -> existing));
 
-                        List<MoovPassKey> keys = keyRepository.findWithDetailsByPartnerIds(partnerIds).stream()
-                                        .filter(k -> !k.getGeneratedAt().isBefore(from)
-                                                        && !k.getGeneratedAt().isAfter(to))
-                                        .toList();
+                        // WHY findForRevenueByPartnerIds (loc ngay o SQL, KHONG @EntityGraph):
+                        //   - findWithDetailsByPartnerIds fetch student/parent/classEntity +
+                        //     collection scanLogs roi loc ngay app-side → cartesian join +
+                        //     tai het key chuoi = timeout. calculateKeyRevenue chi can field
+                        //     scalar nen query nhe nay du.
+                        List<MoovPassKey> keys = keyRepository.findForRevenueByPartnerIds(partnerIds, from, to);
+
+                        // Map id->Partner: tra cuu O(1) trong loop thay vi stream().filter()
+                        //   moi key (truoc day O(keys × partners)).
+                        Map<Integer, Partner> partnerById = relevantPartners.stream()
+                                        .collect(Collectors.toMap(Partner::getId, sp -> sp, (a, b) -> a));
 
                         for (MoovPassKey k : keys) {
                                 Integer pId = k.getPartnerId();
-                                Partner p = relevantPartners.stream().filter(sp -> sp.getId().equals(pId)).findFirst()
-                                                .orElse(currentAdmin);
+                                Partner p = partnerById.getOrDefault(pId, currentAdmin);
                                 Integer cId = p.getType() == PartnerType.CENTER ? p.getId()
                                                 : (p.getParentId() != null ? p.getParentId() : p.getId());
 

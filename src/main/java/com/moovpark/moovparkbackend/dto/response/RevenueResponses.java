@@ -101,6 +101,11 @@ public final class RevenueResponses {
             long entryCount
     ) {}
 
-    /** 1 diem tren bieu do daily trend. */
-    public record DailyPoint(LocalDate date, BigDecimal net) {}
+    /**
+     * 1 diem tren bieu do daily trend.
+     * @param net   net theo scope (complex_net hoac zone_net) — widget dung basis net.
+     * @param gross tong gross trong ngay — trang /admin/revenue ve theo gross cho
+     *              dong bo voi KPI + breakdown.
+     */
+    public record DailyPoint(LocalDate date, BigDecimal net, BigDecimal gross) {}
 }

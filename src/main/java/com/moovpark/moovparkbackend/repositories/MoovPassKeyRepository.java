@@ -67,6 +67,30 @@ public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Intege
             """)
     List<MoovPassKey> findWithDetailsByPartnerIds(@Param("partnerIds") List<Integer> partnerIds);
 
+    /**
+     * Keys cho TINH DOANH THU dashboard — chi can field scalar (passType,
+     * totalSessions, durationDays, partnerId, generatedAt) de {@code calculateKeyRevenue}.
+     * <p>
+     * <b>WHY KHONG dung findWithDetailsByPartnerIds:</b> method do co
+     * {@code @EntityGraph} fetch student/parent/classEntity + collection
+     * <b>scanLogs</b> (+ scanLogs.staff) VA khong loc ngay → keo TOAN BO key cua
+     * chuoi voi cartesian join (key × scanLogs) roi filter ngay trong memory →
+     * timeout o center nhieu data. Dashboard KHONG dung cac association nay.
+     * <p>
+     * <b>WHY loc ngay trong SQL:</b> chi quet key trong range, dung index
+     * (partner_id, generated_at) thay vi tai het roi loc app-side. Khong
+     * {@code @EntityGraph} → 1 bang duy nhat, khong join thua.
+     */
+    @Query("""
+            SELECT k FROM MoovPassKey k
+            WHERE k.partnerId IN :partnerIds
+              AND k.generatedAt BETWEEN :from AND :to
+            """)
+    List<MoovPassKey> findForRevenueByPartnerIds(
+            @Param("partnerIds") List<Integer> partnerIds,
+            @Param("from") java.time.LocalDateTime from,
+            @Param("to") java.time.LocalDateTime to);
+
     /** WHY: Single partner — normal partner sees only own keys. */
     @EntityGraph(attributePaths = {"student", "parent", "classEntity", "scanLogs", "scanLogs.staff"})
     @Query("""

@@ -41,6 +41,13 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     long countByRootTenantId(Integer rootTenantId);
 
+    /**
+     * Count thuan cho nhieu root tenant — dung o Center dashboard KPI.
+     * WHY: thay {@code findByRootTenantIdIn(...).size()} (load het entity chi de
+     * dem) bang COUNT o DB.
+     */
+    long countByRootTenantIdIn(List<Integer> rootTenantIds);
+
     List<Student> findByRootTenantIdIn(List<Integer> rootTenantIds);
 
     /**

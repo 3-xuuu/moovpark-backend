@@ -88,6 +88,14 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
     List<Teacher> findByRootTenantIdIn(List<Integer> rootTenantIds);
 
     /**
+     * Count thuan cho nhieu root tenant — dung o Center dashboard KPI.
+     * WHY: thay {@code findByRootTenantIdIn(...).size()} (load het entity +
+     * fetch collection certificates chi de dem) bang COUNT o DB → tranh tai
+     * thua ngan row khi center co nhieu teacher.
+     */
+    long countByRootTenantIdIn(List<Integer> rootTenantIds);
+
+    /**
      * Batch count active teachers cho nhieu root tenant — dung o System Admin
      * dashboard (count "teachers" cho moi complex/center brief).
      */
