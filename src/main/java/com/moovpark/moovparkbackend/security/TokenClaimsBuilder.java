@@ -51,6 +51,15 @@ public class TokenClaimsBuilder {
             claims.put("staffRole", staff.getRole().name()); // RECEPTION, ACADEMIC, SALES, GATE_SCANNER
             claims.put("profileId", staff.getId());
             claims.put("partnerId", staff.getPartnerId());
+            // Staff thuoc 1 root tenant (CENTER/COMPLEX). rootType cho FE gate cac
+            // feature subdomain (Guest Orders/Consultations/Event...) — chi cay COMPLEX co.
+            Partner staffPartner = staff.getPartner() != null
+                    ? staff.getPartner()
+                    : partnerRepository.findById(staff.getPartnerId()).orElse(null);
+            String staffRootType = resolveRootType(staffPartner);
+            if (staffRootType != null) {
+                claims.put("rootType", staffRootType);
+            }
             if (staff.getPartner() != null && staff.getPartner().getPlanName() != null) {
                 claims.put("planName", staff.getPartner().getPlanName());
             } else {
@@ -74,6 +83,13 @@ public class TokenClaimsBuilder {
             claims.put("role", role);
             claims.put("profileId", partner.getId());
             claims.put("partnerId", partner.getId());
+            // rootType = loai cay tenant (CENTER/COMPLEX). Zone (PARTNER con cua COMPLEX)
+            // -> "COMPLEX"; sub-partner cua CENTER -> "CENTER". FE dung de an feature
+            // subdomain o cay CENTER (CENTER khong co subdomain rieng).
+            String rootType = resolveRootType(partner);
+            if (rootType != null) {
+                claims.put("rootType", rootType);
+            }
             claims.put("planName", partner.getPlanName() != null ? partner.getPlanName() : "TRIAL");
             return claims;
         }
@@ -103,5 +119,36 @@ public class TokenClaimsBuilder {
         // Fallback
         claims.put("role", "User");
         return claims;
+    }
+
+    /**
+     * Resolve loai TENANT ROOT (CENTER hoac COMPLEX) ma partner truc thuoc.
+     * <ul>
+     *   <li>CENTER/COMPLEX -> chinh no.</li>
+     *   <li>PARTNER con (zone hoac sub-partner) -> climb len root qua
+     *       {@link Partner#resolveTenantRootId()} roi lay type cua root.</li>
+     * </ul>
+     * <b>WHY:</b> feature subdomain (Guest Orders / Consultations / Event
+     * Registrations / Events) chi ton tai o cay COMPLEX (chi COMPLEX + Zone con
+     * co subdomain). FE gate menu + route theo rootType de an cac muc nay cho ca
+     * cay CENTER (CENTER + sub-partner + staff cua CENTER) — noi khong co data.
+     *
+     * @return "CENTER" | "COMPLEX" (hoac type goc neu khong climb duoc), null neu partner null.
+     */
+    private String resolveRootType(Partner partner) {
+        if (partner == null) {
+            return null;
+        }
+        PartnerType type = partner.getType();
+        if (type == PartnerType.CENTER || type == PartnerType.COMPLEX) {
+            return type.name();
+        }
+        Integer rootId = partner.resolveTenantRootId();
+        if (rootId == null || rootId.equals(partner.getId())) {
+            return type.name();
+        }
+        return partnerRepository.findById(rootId)
+                .map(p -> p.getType().name())
+                .orElse(type.name());
     }
 }
