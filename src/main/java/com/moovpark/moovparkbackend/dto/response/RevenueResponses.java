@@ -50,9 +50,39 @@ public final class RevenueResponses {
             BigDecimal netAfterPlatformFee,
             /** Break-down theo source_type. */
             List<SourceBreakdown> breakdown,
+            /**
+             * Break-down theo TUNG PARTNER (chieu khac voi {@code breakdown} theo source).
+             * <p>
+             * Chi co y nghia o scope=COMPLEX: moi Zone con la 1 dong, cong them 1 dong
+             * "root" cho doanh thu truc tiep cua Complex (MoovPass standalone/top-up
+             * do chinh Complex phat hanh, zone_id NULL). Scope=ZONE -> list rong (Zone
+             * khong co partner con).
+             */
+            List<PartnerBreakdown> partnerBreakdown,
             /** Daily trend cho bieu do (length = so ngay trong range, co the rong). */
             List<DailyPoint> dailyTrend,
             String currencyCode
+    ) {}
+
+    /**
+     * 1 dong breakdown theo partner — dung cho bang "Partner Breakdown" o trang
+     * /admin/revenue. Tong hop tu revenue_ledger, LOAI reversal (he thong hien
+     * tai khong xu ly hoan tien).
+     *
+     * @param partnerId   id Zone (hoac id Complex root khi {@code isRoot}=true)
+     * @param partnerName ten hien thi
+     * @param isRoot      true = doanh thu truc tiep cua Complex root (MoovPass), false = Zone con
+     * @param revenue     tong gross chay qua partner nay trong range (>= 0)
+     * @param entryCount  so entry ledger thuoc partner nay
+     * @param contributionPercentage % dong gop tren tong revenue tat ca partner (1 chu so thap phan)
+     */
+    public record PartnerBreakdown(
+            Integer partnerId,
+            String partnerName,
+            boolean isRoot,
+            BigDecimal revenue,
+            long entryCount,
+            double contributionPercentage
     ) {}
 
     /**

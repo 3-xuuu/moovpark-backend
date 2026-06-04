@@ -163,4 +163,38 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to
     );
+
+    /**
+     * Per-partner breakdown cho 1 Complex: group theo zone_id, sum gross (tong
+     * dong tien chay qua tung Zone). Bucket {@code zone_id = NULL} la doanh thu
+     * TRUC TIEP cua Complex root (MoovPass standalone / top-up do chinh Complex
+     * phat hanh) — service se gan ten root cho dong nay.
+     * <p>
+     * <b>WHY loai REGISTRATION_REVERSAL ({@code :excluded}):</b> he thong hien tai
+     * khong xu ly hoan tien. View doanh thu chi phan anh tien thu vao, khong tru
+     * reversal — tranh meo so dong gop cua tung partner.
+     * <p>
+     * <b>WHY sum gross (khong sum zone_net):</b> gross = tong tien chay qua partner,
+     * con so so sanh dong gop on dinh. Voi root bucket, zone_net = 0 nhung gross > 0
+     * (MoovPass standalone) → gross moi the hien dung doanh thu cua root.
+     * <p>
+     * Projection: [zoneId (nullable), sumGross, entryCount].
+     */
+    @Query("""
+            SELECT r.zoneId,
+                   COALESCE(SUM(r.grossAmount), 0),
+                   COUNT(r)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId
+              AND r.sourceType <> :excluded
+              AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.zoneId
+            ORDER BY COALESCE(SUM(r.grossAmount), 0) DESC
+            """)
+    List<Object[]> partnerBreakdownComplex(
+            @Param("complexId") Integer complexId,
+            @Param("excluded") RevenueSourceType excluded,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
 }

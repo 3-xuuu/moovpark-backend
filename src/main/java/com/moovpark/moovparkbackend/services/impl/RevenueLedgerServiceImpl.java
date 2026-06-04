@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.DailyPoint;
+import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerBreakdown;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.PartnerRevenueSummary;
 import com.moovpark.moovparkbackend.dto.response.RevenueResponses.SourceBreakdown;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -29,6 +30,8 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * RevenueLedgerServiceImpl — Implementation cua so cai doanh thu.
@@ -320,6 +323,12 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 .setScale(2, java.math.RoundingMode.HALF_UP);
         BigDecimal netAfterPlatformFee = grossTotal.subtract(platformFee);
 
+        // Per-partner breakdown (chieu khac voi breakdown theo source). Chi COMPLEX
+        // moi co partner con — ZONE tra list rong.
+        List<PartnerBreakdown> partnerBreakdown = isZone
+                ? List.of()
+                : buildComplexPartnerBreakdown(partner, fromDt, toDt);
+
         return new RevenueResponses.PartnerRevenueSummary(
                 from,
                 to,
@@ -332,9 +341,67 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
                 platformFee,
                 netAfterPlatformFee,
                 breakdown,
+                partnerBreakdown,
                 trend,
                 currency
         );
+    }
+
+    /**
+     * Build danh sach doanh thu theo tung Zone con + dong "root" cua Complex.
+     * <p>
+     * <b>WHY tach helper:</b> getSummaryForPartner da dai; logic resolve ten partner
+     * + tinh % dong gop la 1 concern doc lap, tach ra de doc va test rieng.
+     * <p>
+     * <b>WHY batch findAllById (khong findById trong vong lap):</b> tranh N+1 query —
+     * gom het zoneId roi fetch 1 lan, map id -> name trong memory.
+     */
+    private List<PartnerBreakdown> buildComplexPartnerBreakdown(
+            Partner complex, LocalDateTime fromDt, LocalDateTime toDt) {
+
+        var rows = ledgerRepository.partnerBreakdownComplex(
+                complex.getId(), RevenueSourceType.REGISTRATION_REVERSAL, fromDt, toDt);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+
+        // Tong gross de tinh % dong gop. Tinh truoc khi build tung dong.
+        BigDecimal total = rows.stream()
+                .map(r -> (BigDecimal) r[1])
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        // Batch-fetch ten cac Zone con (zone_id NOT NULL) -> tranh N+1.
+        List<Integer> zoneIds = rows.stream()
+                .map(r -> (Integer) r[0])
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        Map<Integer, String> zoneNames = zoneIds.isEmpty()
+                ? Map.of()
+                : partnerRepository.findAllById(zoneIds).stream()
+                    .collect(Collectors.toMap(Partner::getId, Partner::getName, (a, b) -> a));
+
+        List<PartnerBreakdown> result = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            Integer zoneId = (Integer) row[0];
+            BigDecimal revenue = (BigDecimal) row[1];
+            long count = ((Number) row[2]).longValue();
+
+            boolean isRoot = zoneId == null;
+            Integer partnerId = isRoot ? complex.getId() : zoneId;
+            // Zone bi xoa giua chung -> fallback ten generic thay vi nem loi.
+            String name = isRoot
+                    ? complex.getName()
+                    : zoneNames.getOrDefault(zoneId, "Zone #" + zoneId);
+
+            double pct = total.signum() > 0
+                    ? revenue.multiply(BigDecimal.valueOf(100))
+                        .divide(total, 1, java.math.RoundingMode.HALF_UP)
+                        .doubleValue()
+                    : 0.0;
+
+            result.add(new PartnerBreakdown(partnerId, name, isRoot, revenue, count, pct));
+        }
+        return result;
     }
 
     // ══════════════════════════════════════════════════════════
