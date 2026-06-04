@@ -15,6 +15,8 @@ public class CertificateResponses {
             String image,
             // GENERATED (V20260604): templateId != null → render PDF từ mẫu; image null.
             Integer templateId,
+            String className,
+            String courseName,
             LocalDate awardDate,
             StudentInfo student,
             LocalDateTime createdAt

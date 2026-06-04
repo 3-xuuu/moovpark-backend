@@ -45,6 +45,11 @@ public class CertificateStudent extends BaseEntity {
     @Column(name = "recipient_name")
     private String recipientName;
 
+    // Lớp được cấp chứng chỉ (V20260604_02) — chặn cấp trùng cùng HS+lớp.
+    // Null = upload tay / generated cũ chưa gắn lớp.
+    @Column(name = "class_id")
+    private Integer classId;
+
     @Column(name = "class_name")
     private String className;
 

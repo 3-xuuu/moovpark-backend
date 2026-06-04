@@ -52,6 +52,9 @@ public class CertificateRequests {
     public record IssueCertificateRequest(
             @NotNull(message = "Student ID is required") Integer studentId,
             @NotNull(message = "Template ID is required") Integer templateId,
+            // Lớp được cấp (optional). Có classId → chặn cấp trùng cùng HS+lớp +
+            // tự lấy tên lớp làm className nếu FE không gửi.
+            Integer classId,
             String title,
             String className,
             String courseName,

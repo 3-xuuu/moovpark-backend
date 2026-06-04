@@ -2,12 +2,14 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.CertificateRequests.IssueCertificateRequest;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CertificateStudent;
+import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Student;
-import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.CertificateStudentRepository;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.CertificateService;
 import com.moovpark.moovparkbackend.services.CertificateTemplateService;
@@ -36,6 +38,7 @@ public class CertificateServiceImpl implements CertificateService {
 
     private final CertificateStudentRepository certificateRepository;
     private final StudentRepository studentRepository;
+    private final ClassRepository classRepository;
     private final FileService fileService;
     private final PlanQuotaValidator quotaValidator;
     private final CertificateTemplateService templateService;
@@ -119,10 +122,9 @@ public class CertificateServiceImpl implements CertificateService {
                 .build();
         certificateRepository.save(cert);
 
-        // receiving a certificate means the student has completed the program.
-        student.setStatus(StudentStatus.FINISH);
-        studentRepository.save(student);
-
+        // NOTE: KHÔNG đổi student.status (V20260604). "Hoàn thành" là theo TỪNG
+        // lớp, không phải toàn cục — đổi global FINISH chặn HS đăng ký lớp khác
+        // qua app (registerClass yêu cầu 'Currently studying'). Giữ status nguyên.
         return toDetail(cert, student);
     }
 
@@ -142,20 +144,33 @@ public class CertificateServiceImpl implements CertificateService {
         // Validate template thuộc đúng root tenant của học sinh (chống cấp chéo trung tâm).
         templateService.getTemplateDetail(request.templateId(), student.getRootTenantId());
 
+        // Gắn lớp (optional): chặn cấp TRÙNG cùng HS + cùng lớp; lớp khác vẫn cấp
+        // được. className lấy snapshot từ lớp nếu FE không gửi tường minh.
+        String className = request.className();
+        if (request.classId() != null) {
+            if (certificateRepository.existsByStudentIdAndClassIdAndTemplateIdNotNull(
+                    request.studentId(), request.classId())) {
+                throw new BusinessException("This student already has a certificate for this class.");
+            }
+            if (className == null || className.isBlank()) {
+                className = classRepository.findById(request.classId())
+                        .map(ClassEntity::getClassName).orElse(null);
+            }
+        }
+
         CertificateStudent cert = CertificateStudent.builder()
                 .studentId(request.studentId())
                 .title(request.title())
                 .templateId(request.templateId())
                 .recipientName(student.getFullName())   // snapshot tên lúc cấp
-                .className(request.className())
+                .classId(request.classId())
+                .className(className)
                 .courseName(request.courseName())
                 .awardDate(request.awardDate() != null ? request.awardDate() : LocalDate.now())
                 .build();
         certificateRepository.save(cert);
 
-        student.setStatus(StudentStatus.FINISH);
-        studentRepository.save(student);
-
+        // KHÔNG đổi student.status (xem note ở createCertificate).
         return toDetail(cert, student);
     }
 
@@ -206,7 +221,7 @@ public class CertificateServiceImpl implements CertificateService {
 
         return new CertificateStudentResponse(
                 cert.getId(), cert.getTitle(), cert.getImage(),
-                cert.getTemplateId(), cert.getAwardDate(),
+                cert.getTemplateId(), cert.getClassName(), cert.getCourseName(), cert.getAwardDate(),
                 studentInfo, cert.getCreatedAt()
         );
     }

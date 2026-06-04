@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.CertificateRequests.IssueCertificateRequest;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentDetail;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentResponse;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.CertificateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -15,6 +17,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -36,6 +39,21 @@ import java.util.List;
 public class CertificateController {
 
     private final CertificateService certificateService;
+    private final PartnerRepository partnerRepository;
+
+    /**
+     * Resolve rootTenantId từ JWT (server-authoritative), KHÔNG trust partnerId
+     * thô từ client. WHY: certificate_students anchor theo student.rootTenantId
+     * (= Complex/Center). PARTNER (zone admin) login có JWT.partnerId = zoneId ≠
+     * rootTenantId → nếu lọc bằng zoneId thì list TRỐNG. Promote zone → parent.
+     * (Giống ReportTemplateController#resolveRootTenantId.)
+     */
+    private Integer resolveRootTenantId(User user, Integer fallback) {
+        if (user == null) return fallback;
+        return partnerRepository.findByUserId(user.getId())
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElse(fallback);
+    }
 
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
@@ -46,8 +64,9 @@ public class CertificateController {
     @Operation(summary = "[WEB-LEGACY] List unpaginated certificates")
     @GetMapping("/api/certificates/all")
     public ResponseEntity<List<CertificateStudentResponse>> getCertificateStudentsLegacy(
-            @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(certificateService.getCertificateStudents(partnerId));
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(certificateService.getCertificateStudents(resolveRootTenantId(user, partnerId)));
     }
 
     @Operation(summary = "[WEB] Page certificates + search (student name / certificate title)")
@@ -56,18 +75,21 @@ public class CertificateController {
             @RequestParam Integer partnerId,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size) {
+            @RequestParam(defaultValue = "25") int size,
+            @AuthenticationPrincipal User user) {
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
-        return ResponseEntity.ok(certificateService.pageCertificateStudents(partnerId, search, pageable));
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(certificateService.pageCertificateStudents(rootTenantId, search, pageable));
     }
 
     @Operation(summary = "[WEB] Search certificates by student name")
     @GetMapping("/api/certificates/search")
     public ResponseEntity<List<CertificateStudentResponse>> searchCertificates(
             @RequestParam Integer partnerId,
-            @RequestParam(required = false) String keyword) {
-        return ResponseEntity.ok(certificateService.searchCertificateStudents(partnerId, keyword));
+            @RequestParam(required = false) String keyword,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(certificateService.searchCertificateStudents(resolveRootTenantId(user, partnerId), keyword));
     }
 
     @Operation(summary = "[WEB] Get certificate details")

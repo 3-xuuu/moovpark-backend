@@ -207,7 +207,7 @@ public class CertificateTemplatePdfService {
                 + ".sigs td{vertical-align:bottom;text-align:center;padding:0 10px;}"
                 + ".sig{width:34%;}"
                 + ".seal-cell{width:32%;text-align:center;vertical-align:middle;}"
-                + ".seal{max-height:90px;max-width:90px;}"
+                + ".seal{max-height:130px;max-width:130px;}"
                 + ".sig-img{max-height:42px;margin-bottom:2px;}"
                 + ".sig-line{border-top:1.5px solid #374151;width:80%;margin:0 auto 4px;}"
                 + ".sig-name{font-size:12px;font-weight:bold;color:#111827;}"
