@@ -21,6 +21,16 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
      */
     boolean existsByStudentIdAndClassIdAndTemplateIdNotNull(int studentId, Integer classId);
 
+    /**
+     * Danh sách studentId ĐÃ được cấp chứng chỉ GENERATED trong 1 lớp — để FE
+     * lọc khỏi dropdown (không cấp trùng). Chỉ tính cert tạo từ mẫu.
+     */
+    @Query("""
+            SELECT cs.studentId FROM CertificateStudent cs
+            WHERE cs.classId = :classId AND cs.templateId IS NOT NULL
+            """)
+    List<Integer> findCertifiedStudentIdsByClass(@Param("classId") Integer classId);
+
     @Query("""
             SELECT cs FROM CertificateStudent cs
             JOIN FETCH cs.student s

@@ -120,6 +120,12 @@ public class CertificateController {
      * [WEB] Render PDF chứng chỉ GENERATED. Blob inline (FE mở tab/in). Chứng chỉ
      * upload tay (template null) → service ném IllegalState → advice trả 400/500.
      */
+    @Operation(summary = "[WEB] Student IDs already certified (generated) for a class")
+    @GetMapping("/api/certificates/class/{classId}/certified-students")
+    public ResponseEntity<List<Integer>> certifiedStudents(@PathVariable Integer classId) {
+        return ResponseEntity.ok(certificateService.getCertifiedStudentIdsForClass(classId));
+    }
+
     @Operation(summary = "[WEB] Render PDF of a generated certificate")
     @GetMapping("/api/certificates/{id}/certificate.pdf")
     public ResponseEntity<byte[]> certificatePdf(@PathVariable Integer id) {

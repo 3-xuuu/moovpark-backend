@@ -176,6 +176,13 @@ public class CertificateServiceImpl implements CertificateService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<Integer> getCertifiedStudentIdsForClass(Integer classId) {
+        if (classId == null) return List.of();
+        return certificateRepository.findCertifiedStudentIdsByClass(classId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public byte[] renderCertificatePdf(Integer id) {
         CertificateStudent cert = findOrThrow(id);
         if (cert.getTemplateId() == null) {

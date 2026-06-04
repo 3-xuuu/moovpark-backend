@@ -46,5 +46,8 @@ public interface CertificateService {
      */
     byte[] renderCertificatePdf(Integer id);
 
+    /** studentId đã được cấp chứng chỉ GENERATED trong 1 lớp (để FE lọc dropdown). */
+    List<Integer> getCertifiedStudentIdsForClass(Integer classId);
+
     void deleteCertificate(Integer id);
 }
