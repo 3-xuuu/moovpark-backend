@@ -32,7 +32,7 @@ public class AdminPlanLimitResponses {
             int maxTeachers,
             int maxStaff,
             int maxClasses,
-            int maxCourses,
+            int maxPrograms,
             int maxBankAccounts,
             boolean allowMoovpass,
             boolean allowEvents,
@@ -45,7 +45,7 @@ public class AdminPlanLimitResponses {
             return new PlanLimitView(
                     plan.getId(), plan.getCode(), plan.getDisplayName(), plan.getSortOrder(),
                     l.getMaxStudents(), l.getMaxTeachers(), l.getMaxStaff(),
-                    l.getMaxClasses(), l.getMaxCourses(), l.getMaxBankAccounts(),
+                    l.getMaxClasses(), l.getMaxPrograms(), l.getMaxBankAccounts(),
                     Boolean.TRUE.equals(l.getAllowMoovpass()),
                     Boolean.TRUE.equals(l.getAllowEvents()),
                     Boolean.TRUE.equals(l.getAllowRecruitment()),

@@ -17,7 +17,7 @@ public enum QuotaResource {
     TEACHER("giáo viên", PlanLimit::getMaxTeachers),
     STAFF("nhân sự", PlanLimit::getMaxStaff),
     CLASS("lớp học", PlanLimit::getMaxClasses),
-    COURSE("khóa học", PlanLimit::getMaxCourses),
+    PROGRAM("chương trình", PlanLimit::getMaxPrograms),
     BANK_ACCOUNT("tài khoản ngân hàng", PlanLimit::getMaxBankAccounts);
 
     private final String label;

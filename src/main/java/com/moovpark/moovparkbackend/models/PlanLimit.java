@@ -56,9 +56,9 @@ public class PlanLimit {
     @Builder.Default
     private Integer maxClasses = -1;
 
-    @Column(name = "max_courses", nullable = false)
+    @Column(name = "max_programs", nullable = false)
     @Builder.Default
-    private Integer maxCourses = -1;
+    private Integer maxPrograms = -1;
 
     @Column(name = "max_bank_accounts", nullable = false)
     @Builder.Default

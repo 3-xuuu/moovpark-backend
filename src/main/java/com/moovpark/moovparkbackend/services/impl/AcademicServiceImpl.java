@@ -77,6 +77,8 @@ public class AcademicServiceImpl implements AcademicService {
     @Override
     @Transactional
     public ProgramSummary createProgram(CreateProgramRequest request, MultipartFile image, Integer partnerId) {
+        // Quota gate (plan_limits): chan khi cham tran so CHUONG TRINH cua goi.
+        quotaValidator.assertCanAdd(QuotaResource.PROGRAM, partnerId);
         AcademicProgram program = AcademicProgram.builder()
                 .partnerId(partnerId)
                 .name(request.name())
@@ -170,8 +172,8 @@ public class AcademicServiceImpl implements AcademicService {
     @Override
     @Transactional
     public CourseSummary createCourse(CreateCourseRequest request, MultipartFile file, Integer partnerId) {
-        // Quota gate (plan_limits): chan khi cham tran so khoa hoc cua goi.
-        quotaValidator.assertCanAdd(QuotaResource.COURSE, partnerId);
+        // WHY khong con quota gate o day: goi gioi han o cap PROGRAM (createProgram),
+        //   khong gioi han so Course le. Xem QuotaResource.PROGRAM.
         Course course = Course.builder()
                 .partnerId(partnerId)
                 .programId(request.programId())

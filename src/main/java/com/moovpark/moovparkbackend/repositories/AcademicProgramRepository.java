@@ -19,6 +19,17 @@ public interface AcademicProgramRepository extends JpaRepository<AcademicProgram
     @Query("SELECT p FROM AcademicProgram p WHERE p.id = :id AND (p.partnerId = :partnerId OR p.partner.parentId = :partnerId)")
     Optional<AcademicProgram> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
+    /**
+     * Dem chuong trinh trong pham vi 1 tenant root (root + zone con) — quota enforcement.
+     * Mirror scope cua findByPartnerId (CourseRepository.countByRootScope cung pattern).
+     */
+    @Query("""
+            SELECT COUNT(p) FROM AcademicProgram p
+            WHERE p.partnerId = :rootId
+               OR p.partnerId IN (SELECT c.id FROM Partner c WHERE c.parentId = :rootId)
+            """)
+    long countByRootScope(@Param("rootId") Integer rootId);
+
     /** Partial UPDATE i18n — xem chi tiet lyly do trong FaqRepository.updateQuestionI18n. */
     @Modifying(clearAutomatically = true)
     @Query("UPDATE AcademicProgram p SET p.nameI18n = :i18n WHERE p.id = :id")

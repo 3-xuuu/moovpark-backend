@@ -100,7 +100,7 @@ public class AdminPlanLimitController {
         if (request.maxTeachers() != null) limit.setMaxTeachers(request.maxTeachers());
         if (request.maxStaff() != null) limit.setMaxStaff(request.maxStaff());
         if (request.maxClasses() != null) limit.setMaxClasses(request.maxClasses());
-        if (request.maxCourses() != null) limit.setMaxCourses(request.maxCourses());
+        if (request.maxPrograms() != null) limit.setMaxPrograms(request.maxPrograms());
         if (request.maxBankAccounts() != null) limit.setMaxBankAccounts(request.maxBankAccounts());
         if (request.allowMoovpass() != null) limit.setAllowMoovpass(request.allowMoovpass());
         if (request.allowEvents() != null) limit.setAllowEvents(request.allowEvents());

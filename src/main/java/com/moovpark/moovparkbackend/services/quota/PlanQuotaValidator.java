@@ -41,7 +41,7 @@ public class PlanQuotaValidator {
     private final TeacherRepository teacherRepository;
     private final StaffRepository staffRepository;
     private final ClassRepository classRepository;
-    private final CourseRepository courseRepository;
+    private final AcademicProgramRepository programRepository;
 
     /**
      * Chan tao moi 1 resource neu da cham tran cua goi.
@@ -169,7 +169,7 @@ public class PlanQuotaValidator {
             case TEACHER -> teacherRepository.countByRootTenantId(rootId);
             case STAFF -> staffRepository.countByRootScope(rootId);
             case CLASS -> classRepository.countByRootScope(rootId);
-            case COURSE -> courseRepository.countByRootScope(rootId);
+            case PROGRAM -> programRepository.countByRootScope(rootId);
             case BANK_ACCOUNT -> root.getBankAccounts() == null ? 0 : root.getBankAccounts().size();
         };
     }

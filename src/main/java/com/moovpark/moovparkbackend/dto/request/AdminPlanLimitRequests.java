@@ -36,8 +36,8 @@ public class AdminPlanLimitRequests {
             @Min(value = -1, message = "maxClasses phải >= -1 (-1 = không giới hạn)")
             Integer maxClasses,
 
-            @Min(value = -1, message = "maxCourses phải >= -1 (-1 = không giới hạn)")
-            Integer maxCourses,
+            @Min(value = -1, message = "maxPrograms phải >= -1 (-1 = không giới hạn)")
+            Integer maxPrograms,
 
             @Min(value = -1, message = "maxBankAccounts phải >= -1 (-1 = không giới hạn)")
             Integer maxBankAccounts,
