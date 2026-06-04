@@ -187,8 +187,11 @@ public class CertificateTemplatePdfService {
         String orient = "PORTRAIT".equalsIgnoreCase(orientation) ? "portrait" : "landscape";
         return "@page{size:" + size + " " + orient + ";margin:0;}"
                 + "body{font-family:'DejaVu Sans',Arial,sans-serif;color:#1f2937;margin:0;padding:0;}"
-                + ".bg{position:absolute;top:0;left:0;width:100%;height:100%;}"
-                + ".frame{position:relative;margin:1cm;padding:1.1cm 1.6cm;text-align:center;"
+                // WHY z-index tường minh: OpenHTMLtoPDF vẽ phần tử absolute KHÔNG z-index
+                // ĐÈ LÊN phần tử relative đứng sau (ngược CSS chuẩn) → ảnh nền che hết chữ
+                // + con dấu. Ép bg xuống dưới (-1), frame nổi lên trên (1).
+                + ".bg{position:absolute;top:0;left:0;width:100%;height:100%;z-index:-1;}"
+                + ".frame{position:relative;z-index:1;margin:1cm;padding:1.1cm 1.6cm;text-align:center;"
                 + frameBorderCss(primary, accent, borderStyle) + "}"
                 + ".logo{max-height:70px;max-width:200px;margin-bottom:6px;}"
                 + ".heading{font-size:30px;font-weight:bold;letter-spacing:3px;color:" + primary + ";margin:4px 0;}"
