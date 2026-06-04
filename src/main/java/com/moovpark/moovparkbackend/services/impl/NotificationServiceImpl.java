@@ -4,10 +4,18 @@ import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificatio
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.NotificationEvent;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.NotificationSummary;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.SendResult;
+import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.NotificationRead;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationReadRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
@@ -42,6 +50,13 @@ public class NotificationServiceImpl implements NotificationService {
     private final RestTemplate restTemplate;
     private final PlanQuotaValidator quotaValidator;
     private final SimpMessagingTemplate messagingTemplate;
+    // Audience scope (loc notification theo lop cho phu huynh/giao vien).
+    private final ParentRepository parentRepository;
+    private final StudentRepository studentRepository;
+    private final TeacherRepository teacherRepository;
+    private final StudentClassRepository studentClassRepository;
+    private final ClassScheduleRepository classScheduleRepository;
+    private final ClassRepository classRepository;
 
     @Value("${onesignal.app-id:}")
     private String oneSignalAppId;
@@ -154,6 +169,16 @@ public class NotificationServiceImpl implements NotificationService {
                 ? notificationRepository.findByPartnerIdAndTypeOrderByCreatedAtDesc(partnerId, type)
                 : notificationRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId);
 
+        // Audience scope: phu huynh/giao vien CHI thay broadcast (classId null)
+        // HOAC notif target dung lop cua ho. Admin/staff (scope null) thay tat ca.
+        // Loc in-memory vi list per-tenant nho + da load san cho read-set ben duoi.
+        Set<Integer> scopeClassIds = resolveAudienceClassIds(userId);
+        if (scopeClassIds != null) {
+            notifications = notifications.stream()
+                    .filter(n -> n.getClassId() == null || scopeClassIds.contains(n.getClassId()))
+                    .toList();
+        }
+
         // WHY load read-set 1 phát (KHÔNG query per-row): N+1 sẽ kill latency
         //   khi user mở sheet có 50+ notifications. Lấy hết notificationId →
         //   query 1 lần để biết id nào đã read, build Set<Integer> để O(1) check.
@@ -168,6 +193,45 @@ public class NotificationServiceImpl implements NotificationService {
         return notifications.stream()
                 .map(n -> toSummary(n, readIds.contains(n.getId())))
                 .toList();
+    }
+
+    /**
+     * Tap classId ma caller duoc phep thay notification target theo lop.
+     *
+     * <p><b>Tra ve:</b> {@code null} = caller la admin/staff → KHONG loc, xem tat
+     * ca. {@code Set} (co the rong) = caller la phu huynh/giao vien → chi thay
+     * notif broadcast (classId null) hoac trung lop trong set.</p>
+     *
+     * <p><b>WHY resolve theo identity (khong theo role/type param):</b> parent goi
+     * → loc theo lop CON dang hoc; teacher goi → loc theo lop GV day; con lai
+     * (Partner/CENTER/COMPLEX/staff) khong co record parent/teacher → null → xem
+     * het. Mot ham dung cho moi caller, khong can biet role.</p>
+     *
+     * <p><b>WHY teacher gom 2 nguon:</b> ClassEntity.teacherId (homeroom) +
+     * ClassSchedule.teacherId (buoi day o lop khac). GV co the day ke lop ma minh
+     * khong phai chu nhiem → phai gom ca hai moi du.</p>
+     */
+    private Set<Integer> resolveAudienceClassIds(Integer userId) {
+        if (userId == null) return null;
+
+        var parent = parentRepository.findByUserId(userId);
+        if (parent.isPresent()) {
+            List<Integer> studentIds = studentRepository.findByParentId(parent.get().getId())
+                    .stream().map(Student::getId).toList();
+            if (studentIds.isEmpty()) return Set.of();
+            return new HashSet<>(studentClassRepository.findActiveClassIdsByStudentIdIn(studentIds));
+        }
+
+        var teacher = teacherRepository.findByUserId(userId);
+        if (teacher.isPresent()) {
+            Integer teacherId = teacher.get().getId();
+            Set<Integer> classIds = new HashSet<>(
+                    classRepository.findByTeacherId(teacherId).stream().map(ClassEntity::getId).toList());
+            classIds.addAll(classScheduleRepository.findDistinctClassIdsByTeacherId(teacherId));
+            return classIds;
+        }
+
+        return null; // admin/staff → xem tat ca
     }
 
     @Override
@@ -185,7 +249,18 @@ public class NotificationServiceImpl implements NotificationService {
     public long countUnread(Integer partnerId, Integer userId, String type) {
         // Empty string = no type filter — convention match với JPQL query.
         String normalizedType = (type == null) ? "" : type.trim();
-        return notificationReadRepository.countUnread(partnerId, userId, normalizedType);
+
+        // Badge phai dem CUNG tap notif ma list hien (sau audience filter), neu
+        // khong badge se lech (dem ca notif lop khac ma user khong thay).
+        Set<Integer> scopeClassIds = resolveAudienceClassIds(userId);
+        if (scopeClassIds == null) {
+            return notificationReadRepository.countUnread(partnerId, userId, normalizedType);
+        }
+        // Sentinel [-1] khi rong → tranh JPQL `IN ()`; broadcast (classId null) van dem.
+        List<Integer> classIds = scopeClassIds.isEmpty()
+                ? List.of(-1)
+                : new ArrayList<>(scopeClassIds);
+        return notificationReadRepository.countUnreadScoped(partnerId, userId, normalizedType, classIds);
     }
 
     @Override

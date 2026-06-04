@@ -56,6 +56,30 @@ public interface NotificationReadRepository
                      @Param("type") String type);
 
     /**
+     * Bien the SCOPED cua {@link #countUnread} — chi dem notification ma audience
+     * (phu huynh/giao vien) THUC SU thay: broadcast (classId null) HOAC trung
+     * mot trong cac lop cua ho.
+     *
+     * <p><b>WHY caller phai truyen list != rong:</b> JPQL {@code IN ()} loi tren
+     * 1 so DB. Service thay rong bang sentinel {@code [-1]} (khong id thuc nao =
+     * -1) → nhanh {@code n.classId IS NULL} van phu broadcast.</p>
+     */
+    @Query("""
+            SELECT COUNT(n) FROM Notification n
+            WHERE n.partnerId = :partnerId
+              AND (:type = '' OR n.type = :type)
+              AND (n.classId IS NULL OR n.classId IN :classIds)
+              AND NOT EXISTS (
+                  SELECT 1 FROM NotificationRead nr
+                  WHERE nr.notificationId = n.id AND nr.userId = :userId
+              )
+            """)
+    long countUnreadScoped(@Param("partnerId") Integer partnerId,
+                           @Param("userId") Integer userId,
+                           @Param("type") String type,
+                           @Param("classIds") List<Integer> classIds);
+
+    /**
      * Bulk mark-as-read: insert read rows cho mọi notification của partner
      * mà user chưa có row tương ứng.
      *

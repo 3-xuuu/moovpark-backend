@@ -52,6 +52,19 @@ public interface StudentClassRepository extends JpaRepository<StudentClass, Stud
 
     Optional<StudentClass> findByStudentIdAndClassId(int studentId, int classId);
 
+    /**
+     * classId (active, chua withdrawn) ma 1 nhom hoc sinh dang theo hoc.
+     *
+     * <p>WHY: notification scope cho phu huynh — resolve "con minh dang hoc lop
+     * nao" de loc thong bao target theo class. DISTINCT vi nhieu con co the
+     * cung lop. Bo withdrawn: da rut thi khong con nhan thong bao lop do.</p>
+     */
+    @Query("""
+            SELECT DISTINCT sc.classId FROM StudentClass sc
+            WHERE sc.studentId IN :studentIds AND sc.isWithdrawn = false
+            """)
+    List<Integer> findActiveClassIdsByStudentIdIn(@Param("studentIds") List<Integer> studentIds);
+
     @Query("""
             SELECT sc FROM StudentClass sc
             WHERE sc.studentId = :studentId

@@ -71,6 +71,18 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
 
         List<ClassSchedule> findByTeacherIdAndDateBetween(Integer teacherId, LocalDate fromDate, LocalDate toDate);
 
+        // ──────────────────── Notification audience scope ────────────────────
+        // WHY: notification target theo CLASS. GV co the day buoi o lop ma minh
+        // khong phai homeroom (ClassEntity.teacherId) → bo sung classId tu lich
+        // day de scope teacher day du.
+
+        /** classId ma 1 GV co buoi day — bo sung lop homeroom cho scope teacher. */
+        @Query("""
+                        SELECT DISTINCT cs.classId FROM ClassSchedule cs
+                        WHERE cs.teacherId = :teacherId AND cs.classId IS NOT NULL
+                        """)
+        List<Integer> findDistinctClassIdsByTeacherId(@Param("teacherId") Integer teacherId);
+
         /**
          * <b>WHY DISTINCT + chỉ 1 collection FETCH (scheduleLessons):</b>
          * Hibernate cấm multi-bag fetch ({@code MultipleBagFetchException}).
