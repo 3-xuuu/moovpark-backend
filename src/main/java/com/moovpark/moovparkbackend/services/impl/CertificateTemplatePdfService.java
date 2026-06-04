@@ -199,7 +199,9 @@ public class CertificateTemplatePdfService {
                 + ".subheading{font-size:12px;letter-spacing:2px;color:#6b7280;text-transform:uppercase;}"
                 + ".recipient{font-size:40px;font-weight:bold;color:" + accent + ";margin:10px 0 2px;}"
                 + ".recipient-line{width:60%;height:1px;background:#d1d5db;margin:0 auto 14px;}"
-                + ".body{font-size:13px;line-height:1.7;color:#4b5563;max-width:75%;margin:0 auto 10px;}"
+                // WHY width tường minh thay max-width: block width:auto khiến OpenHTMLtoPDF
+                // tính margin:auto = 0 (neo trái). Đặt width cố định → margin:0 auto căn giữa.
+                + ".body{font-size:13px;line-height:1.7;color:#4b5563;text-align:center;width:76%;margin:0 auto 10px;}"
                 + ".date{font-size:12px;font-weight:bold;color:" + primary + ";margin-bottom:6px;}"
                 + ".sigs{width:90%;margin:18px auto 0;border-collapse:collapse;}"
                 + ".sigs td{vertical-align:bottom;text-align:center;padding:0 10px;}"
