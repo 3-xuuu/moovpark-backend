@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -60,6 +62,18 @@ public interface MoovPassKeyService {
 
     /** Center-aware: CENTER sees all keys under hierarchy, PARTNER sees own. */
     List<MoovPassKeyResponses.KeySummary> listKeys(Integer partnerId);
+
+    /**
+     * Server-side paginated list — center-aware scope + search/status/category filter.
+     * @param search   keyword (key_code/student/parent/class); null/blank = bo qua.
+     * @param status   unused|used|expired|revoked; null/blank/ALL = tat ca.
+     * @param category "1" = Entry (passCategory=1), "2"/"3" = passType; null/ALL = tat ca.
+     */
+    Page<MoovPassKeyResponses.KeySummary> searchKeys(
+            Integer partnerId, String search, String status, String category, Pageable pageable);
+
+    /** KPI counts cho card thong ke (toan scope, khong phan trang). */
+    MoovPassKeyResponses.KeyStats getKeyStats(Integer partnerId);
 
     MoovPassKeyResponses.GenerateFormData getGenerateFormData(Integer partnerId);
 

@@ -30,6 +30,21 @@ public class MoovPassKeyResponses {
     ) {}
 
     /**
+     * KPI counts cho card thong ke MoovPass — tinh tren TOAN scope (khong phan trang).
+     * WHY tach khoi list paginated: list chi tra 1 page; card can tong toan bo.
+     * status counts (unused/used/expired) mirror MoovPassKey.computeStatus().
+     */
+    public record KeyStats(
+            long total,
+            long unused,
+            long used,
+            long expired,
+            long entry,
+            long dayPass,
+            long sessionPass
+    ) {}
+
+    /**
      * Form data cho GenerateKey GET — dropdowns.
      * availablePassTypes: pass types đã được SystemAdmin cấu hình giá cho center này.
      * Empty list = chưa có config → FE hiển thị warning, disable form.

@@ -10,6 +10,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -27,10 +29,31 @@ public class MoovPassKeyController {
     private final MoovPassKeyService keyService;
     private final PartnerService partnerService;
 
-    @Operation(summary = "List all keys (center-aware)")
+    @Operation(summary = "List all keys (center-aware) — legacy, tra toan bo. Web dung /search.")
     @GetMapping
     public ResponseEntity<List<KeySummary>> listKeys(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(keyService.listKeys(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Paginated + filtered keys (center-aware) — server-side cho data lon")
+    @GetMapping("/search")
+    public ResponseEntity<Page<KeySummary>> searchKeys(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String category) {
+        // ORDER BY nam trong query native → Pageable chi can offset/limit (unsorted).
+        var pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 200)));
+        return ResponseEntity.ok(
+                keyService.searchKeys(getPartnerId(user), search, status, category, pageable));
+    }
+
+    @Operation(summary = "KPI counts cho card thong ke MoovPass (toan scope)")
+    @GetMapping("/stats")
+    public ResponseEntity<KeyStats> keyStats(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(keyService.getKeyStats(getPartnerId(user)));
     }
 
     @Operation(summary = "Get form data for key generation (users + classes dropdowns)")

@@ -15,11 +15,14 @@ import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -55,6 +58,53 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         var partner = findPartner(partnerId);
         var keys = loadKeysByCenterAwareness(partner);
         return keys.stream().map(this::toKeySummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<KeySummary> searchKeys(Integer partnerId, String search, String status,
+                                       String category, Pageable pageable) {
+        findPartner(partnerId); // validate ton tai (đồng thời la rootId cua scope)
+
+        // Moc thoi gian tinh o Java (UTC+7) — SQL chi so sanh. shelf-life 30 ngay
+        // cho Entry/Day Pass chua quet. Khop MoovPassKey.isTimeExpired().
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
+        LocalDateTime shelfCutoff = now.minusDays(30);
+
+        String searchParam = (search == null || search.isBlank()) ? null : "%" + search.trim() + "%";
+        String statusParam = (status == null || status.isBlank() || "ALL".equalsIgnoreCase(status))
+                ? null : status.toLowerCase();
+
+        // FE category: "1" = Entry (passCategory=1); "2"/"3" = passType (Day/Session).
+        Integer passCategory = null;
+        Integer passType = null;
+        if (category != null && !category.isBlank() && !"ALL".equalsIgnoreCase(category)) {
+            if ("1".equals(category)) {
+                passCategory = 1;
+            } else {
+                try { passType = Integer.valueOf(category); } catch (NumberFormatException ignored) { /* bo qua */ }
+            }
+        }
+
+        return keyRepository.searchKeys(partnerId, searchParam, statusParam, passCategory, passType,
+                        now, shelfCutoff, pageable)
+                .map(this::toKeySummary);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public KeyStats getKeyStats(Integer partnerId) {
+        findPartner(partnerId);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
+        LocalDateTime shelfCutoff = now.minusDays(30);
+        List<Object[]> rows = keyRepository.keyStats(partnerId, now, shelfCutoff);
+        Object[] r = rows.isEmpty() ? new Object[7] : rows.get(0);
+        return new KeyStats(num(r[0]), num(r[1]), num(r[2]), num(r[3]), num(r[4]), num(r[5]), num(r[6]));
+    }
+
+    /** Null-safe convert cot COUNT/SUM (BigInteger/Long) cua native query sang long. */
+    private long num(Object o) {
+        return o == null ? 0L : ((Number) o).longValue();
     }
 
     // ──────────────────── Generate Form Data ────────────────────

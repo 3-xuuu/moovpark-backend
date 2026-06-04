@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.MoovPassKey;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -13,6 +15,130 @@ import java.util.Optional;
 
 @Repository
 public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Integer> {
+
+    // ════════════════════════ SERVER-SIDE LIST (paginated) ════════════════════════
+    //
+    // WHY native + repeat "isExpired": status (unused/used/expired/revoked) la GIA TRI
+    //   TINH (MoovPassKey.computeStatus()) — KHONG phai cot. De paginate + filter status
+    //   o SQL (khong tai het roi loc in-memory), phai dich nguyen van logic computeStatus
+    //   sang predicate. Cac moc thoi gian (now UTC+7, shelf-life 30 ngay) duoc tinh o
+    //   Java roi truyen :now/:shelfCutoff → SQL chi so sanh. Day Pass window 24h dung
+    //   interval arithmetic cua Postgres (first_scan_at + duration_days * 1 day).
+    //   ⚠️ NEU computeStatus() doi → phai sync 3 cho: query nay (filter) + stats query.
+    //
+    // isExpired = (usage het) OR (shelf-life het, chua quet) OR (Day Pass qua window 24h):
+    //   k.remaining_sessions <= 0
+    //   OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+    //   OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL
+    //        AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now)
+
+    /**
+     * Tim key theo scope tenant (root + zone con) + search + status + category, co phan trang.
+     * <p>
+     * Search (ILIKE, da wrap %..% o service) match: key_code / student / parent / class.
+     * passCategory/passType null = bo qua. status null = tat ca. ORDER BY generated_at DESC.
+     * <p>
+     * WHY CAST(:param AS ...): Postgres native can ép kieu param nullable de tranh
+     *   loi "could not determine data type of parameter".
+     */
+    @Query(value = """
+            SELECT k.* FROM moov_pass_keys k
+            LEFT JOIN students s ON s.id = k.student_id
+            LEFT JOIN parents  p ON p.id = k.parent_id
+            LEFT JOIN classes  c ON c.id = k.class_id
+            WHERE (k.partner_id = :rootId OR k.partner_id IN (SELECT id FROM partners WHERE parent_id = :rootId))
+              AND (CAST(:search AS text) IS NULL
+                   OR k.key_code ILIKE CAST(:search AS text)
+                   OR s.full_name ILIKE CAST(:search AS text)
+                   OR p.full_name ILIKE CAST(:search AS text)
+                   OR c.class_name ILIKE CAST(:search AS text))
+              AND (CAST(:passCategory AS integer) IS NULL OR k.pass_category = CAST(:passCategory AS integer))
+              AND (CAST(:passType AS integer) IS NULL OR k.pass_type = CAST(:passType AS integer))
+              AND (CAST(:status AS text) IS NULL
+                   OR (CAST(:status AS text) = 'revoked' AND k.revoked_at IS NOT NULL)
+                   OR (CAST(:status AS text) = 'expired' AND k.revoked_at IS NULL AND (
+                          k.remaining_sessions <= 0
+                          OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                          OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now)))
+                   OR (CAST(:status AS text) = 'used' AND k.revoked_at IS NULL AND k.first_scan_at IS NOT NULL AND NOT (
+                          k.remaining_sessions <= 0
+                          OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                          OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now)))
+                   OR (CAST(:status AS text) = 'unused' AND k.revoked_at IS NULL AND k.first_scan_at IS NULL AND NOT (
+                          k.remaining_sessions <= 0
+                          OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                          OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now))))
+            ORDER BY k.generated_at DESC
+            """,
+            countQuery = """
+            SELECT COUNT(*) FROM moov_pass_keys k
+            LEFT JOIN students s ON s.id = k.student_id
+            LEFT JOIN parents  p ON p.id = k.parent_id
+            LEFT JOIN classes  c ON c.id = k.class_id
+            WHERE (k.partner_id = :rootId OR k.partner_id IN (SELECT id FROM partners WHERE parent_id = :rootId))
+              AND (CAST(:search AS text) IS NULL
+                   OR k.key_code ILIKE CAST(:search AS text)
+                   OR s.full_name ILIKE CAST(:search AS text)
+                   OR p.full_name ILIKE CAST(:search AS text)
+                   OR c.class_name ILIKE CAST(:search AS text))
+              AND (CAST(:passCategory AS integer) IS NULL OR k.pass_category = CAST(:passCategory AS integer))
+              AND (CAST(:passType AS integer) IS NULL OR k.pass_type = CAST(:passType AS integer))
+              AND (CAST(:status AS text) IS NULL
+                   OR (CAST(:status AS text) = 'revoked' AND k.revoked_at IS NOT NULL)
+                   OR (CAST(:status AS text) = 'expired' AND k.revoked_at IS NULL AND (
+                          k.remaining_sessions <= 0
+                          OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                          OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now)))
+                   OR (CAST(:status AS text) = 'used' AND k.revoked_at IS NULL AND k.first_scan_at IS NOT NULL AND NOT (
+                          k.remaining_sessions <= 0
+                          OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                          OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now)))
+                   OR (CAST(:status AS text) = 'unused' AND k.revoked_at IS NULL AND k.first_scan_at IS NULL AND NOT (
+                          k.remaining_sessions <= 0
+                          OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                          OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now))))
+            """,
+            nativeQuery = true)
+    Page<MoovPassKey> searchKeys(
+            @Param("rootId") Integer rootId,
+            @Param("search") String search,
+            @Param("status") String status,
+            @Param("passCategory") Integer passCategory,
+            @Param("passType") Integer passType,
+            @Param("now") LocalDateTime now,
+            @Param("shelfCutoff") LocalDateTime shelfCutoff,
+            Pageable pageable);
+
+    /**
+     * KPI counts cho toan scope (KHONG phan trang) — card thong ke dashboard MoovPass.
+     * Projection 1 dong: [total, unused, used, expired, entry, dayPass, sessionPass].
+     * isExpired mirror computeStatus (xem comment searchKeys). Service map theo index.
+     */
+    @Query(value = """
+            SELECT
+              COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN k.revoked_at IS NULL AND k.first_scan_at IS NULL AND NOT (
+                     k.remaining_sessions <= 0
+                     OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                     OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now)) THEN 1 ELSE 0 END), 0) AS unused,
+              COALESCE(SUM(CASE WHEN k.revoked_at IS NULL AND k.first_scan_at IS NOT NULL AND NOT (
+                     k.remaining_sessions <= 0
+                     OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                     OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now)) THEN 1 ELSE 0 END), 0) AS used,
+              COALESCE(SUM(CASE WHEN k.revoked_at IS NULL AND (
+                     k.remaining_sessions <= 0
+                     OR (k.pass_type IN (1,2) AND k.first_scan_at IS NULL AND k.generated_at < :shelfCutoff)
+                     OR (k.pass_type = 2 AND k.first_scan_at IS NOT NULL AND k.first_scan_at + (GREATEST(k.duration_days,1) * INTERVAL '1 day') < :now)) THEN 1 ELSE 0 END), 0) AS expired,
+              COALESCE(SUM(CASE WHEN k.pass_category = 1 THEN 1 ELSE 0 END), 0) AS entry,
+              COALESCE(SUM(CASE WHEN k.pass_type = 2 THEN 1 ELSE 0 END), 0) AS day_pass,
+              COALESCE(SUM(CASE WHEN k.pass_type = 3 THEN 1 ELSE 0 END), 0) AS session_pass
+            FROM moov_pass_keys k
+            WHERE (k.partner_id = :rootId OR k.partner_id IN (SELECT id FROM partners WHERE parent_id = :rootId))
+            """, nativeQuery = true)
+    List<Object[]> keyStats(
+            @Param("rootId") Integer rootId,
+            @Param("now") LocalDateTime now,
+            @Param("shelfCutoff") LocalDateTime shelfCutoff);
 
     Optional<MoovPassKey> findByKeyCode(String keyCode);
 
