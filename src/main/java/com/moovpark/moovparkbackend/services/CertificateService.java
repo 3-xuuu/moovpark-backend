@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.request.CertificateRequests.IssueCertificateRequest;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -32,6 +33,18 @@ public interface CertificateService {
      * automatically updates student status to "Finish" upon certificate creation.
      */
     CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile);
+
+    /**
+     * Cấp chứng chỉ GENERATED theo mẫu — lưu snapshot (tên/lớp/khoá/ngày), set
+     * student status = FINISH. PDF render về sau từ snapshot + template.
+     */
+    CertificateStudentDetail issueCertificate(IssueCertificateRequest request);
+
+    /**
+     * Render PDF chứng chỉ đã cấp. Ném IllegalState nếu là chứng chỉ upload tay
+     * (không có template → không thể generate).
+     */
+    byte[] renderCertificatePdf(Integer id);
 
     void deleteCertificate(Integer id);
 }

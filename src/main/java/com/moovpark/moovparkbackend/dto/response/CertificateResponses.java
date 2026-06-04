@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * Response DTOs cho Certificate module (Student Certificates).
+ * Response DTOs cho Certificate module (Student Certificates + Templates).
  */
 public class CertificateResponses {
 
@@ -13,6 +13,9 @@ public class CertificateResponses {
             Integer id,
             String title,
             String image,
+            // GENERATED (V20260604): templateId != null → render PDF từ mẫu; image null.
+            Integer templateId,
+            LocalDate awardDate,
             StudentInfo student,
             LocalDateTime createdAt
     ) {}
@@ -32,8 +35,51 @@ public class CertificateResponses {
             Integer id,
             String title,
             String image,
+            Integer templateId,
+            String className,
+            String courseName,
+            LocalDate awardDate,
             Integer studentId,
             String studentName,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {}
+
+    // ==================== CERTIFICATE TEMPLATES ====================
+
+    /** Tóm tắt mẫu chứng chỉ — list trong tab quản lý. */
+    public record CertificateTemplateResponse(
+            Integer id,
+            String name,
+            String status,
+            String orientation,
+            String headingText,
+            LocalDateTime createdAt
+    ) {}
+
+    /** Chi tiết mẫu chứng chỉ — đổ vào builder + render PDF. */
+    public record CertificateTemplateDetail(
+            Integer id,
+            String name,
+            String status,
+            String orientation,
+            String pageSize,
+            String primaryColor,
+            String accentColor,
+            String borderStyle,
+            String backgroundImageUrl,
+            String logoUrl,
+            String sealImageUrl,
+            String headingText,
+            String subheadingText,
+            String bodyText,
+            String footerText,
+            String signature1Name,
+            String signature1Title,
+            String signature1ImageUrl,
+            String signature2Name,
+            String signature2Title,
+            String signature2ImageUrl,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {}

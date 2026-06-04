@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.CertificateRequests.IssueCertificateRequest;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.*;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CertificateStudent;
@@ -9,6 +10,7 @@ import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.CertificateStudentRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.CertificateService;
+import com.moovpark.moovparkbackend.services.CertificateTemplateService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
@@ -20,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -35,6 +38,8 @@ public class CertificateServiceImpl implements CertificateService {
     private final StudentRepository studentRepository;
     private final FileService fileService;
     private final PlanQuotaValidator quotaValidator;
+    private final CertificateTemplateService templateService;
+    private final CertificateTemplatePdfService pdfService;
 
     @Override
     @Transactional(readOnly = true)
@@ -92,13 +97,7 @@ public class CertificateServiceImpl implements CertificateService {
     @Transactional(readOnly = true)
     public CertificateStudentDetail getCertificateDetail(Integer id) {
         CertificateStudent cert = findOrThrow(id);
-        Student student = cert.getStudent();
-        return new CertificateStudentDetail(
-                cert.getId(), cert.getTitle(), cert.getImage(),
-                cert.getStudentId(),
-                student != null ? student.getFullName() : null,
-                cert.getCreatedAt(), cert.getUpdatedAt()
-        );
+        return toDetail(cert);
     }
 
     @Override
@@ -124,18 +123,67 @@ public class CertificateServiceImpl implements CertificateService {
         student.setStatus(StudentStatus.FINISH);
         studentRepository.save(student);
 
-        return new CertificateStudentDetail(
-                cert.getId(), cert.getTitle(), cert.getImage(),
-                studentId, student.getFullName(),
-                cert.getCreatedAt(), cert.getUpdatedAt()
-        );
+        return toDetail(cert, student);
+    }
+
+    /**
+     * Cấp chứng chỉ GENERATED theo mẫu. Khác createCertificate (upload tay):
+     * không có file ảnh — lưu link template + snapshot dữ liệu lúc cấp, PDF render
+     * on-demand. Gate feature CERTIFICATES giống bản upload.
+     */
+    @Override
+    @Transactional
+    public CertificateStudentDetail issueCertificate(IssueCertificateRequest request) {
+        Student student = studentRepository.findById(request.studentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found for ID: " + request.studentId()));
+
+        quotaValidator.assertFeatureAllowed(PlanFeature.CERTIFICATES, student.getRootTenantId());
+
+        // Validate template thuộc đúng root tenant của học sinh (chống cấp chéo trung tâm).
+        templateService.getTemplateDetail(request.templateId(), student.getRootTenantId());
+
+        CertificateStudent cert = CertificateStudent.builder()
+                .studentId(request.studentId())
+                .title(request.title())
+                .templateId(request.templateId())
+                .recipientName(student.getFullName())   // snapshot tên lúc cấp
+                .className(request.className())
+                .courseName(request.courseName())
+                .awardDate(request.awardDate() != null ? request.awardDate() : LocalDate.now())
+                .build();
+        certificateRepository.save(cert);
+
+        student.setStatus(StudentStatus.FINISH);
+        studentRepository.save(student);
+
+        return toDetail(cert, student);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] renderCertificatePdf(Integer id) {
+        CertificateStudent cert = findOrThrow(id);
+        if (cert.getTemplateId() == null) {
+            throw new IllegalStateException("Certificate " + id + " is a manual upload — no PDF to generate");
+        }
+        Student student = cert.getStudent();
+        Integer rootTenantId = student != null ? student.getRootTenantId() : null;
+        var template = templateService.getTemplateDetail(cert.getTemplateId(), rootTenantId);
+        // Ưu tiên snapshot tên lúc cấp; fallback tên hiện tại của HS.
+        String name = cert.getRecipientName() != null ? cert.getRecipientName()
+                : (student != null ? student.getFullName() : "—");
+        return pdfService.renderCertificate(template, name, cert.getClassName(),
+                cert.getCourseName(), cert.getAwardDate());
     }
 
     @Override
     @Transactional
     public void deleteCertificate(Integer id) {
         CertificateStudent cert = findOrThrow(id);
-        fileService.deleteFile(cert.getImage());
+        // Generated cert (template) không có file ảnh → bỏ qua xoá file.
+        if (cert.getImage() != null && !cert.getImage().isBlank()) {
+            fileService.deleteFile(cert.getImage());
+        }
         certificateRepository.delete(cert);
     }
 
@@ -158,7 +206,22 @@ public class CertificateServiceImpl implements CertificateService {
 
         return new CertificateStudentResponse(
                 cert.getId(), cert.getTitle(), cert.getImage(),
+                cert.getTemplateId(), cert.getAwardDate(),
                 studentInfo, cert.getCreatedAt()
+        );
+    }
+
+    private CertificateStudentDetail toDetail(CertificateStudent cert) {
+        return toDetail(cert, cert.getStudent());
+    }
+
+    private CertificateStudentDetail toDetail(CertificateStudent cert, Student student) {
+        return new CertificateStudentDetail(
+                cert.getId(), cert.getTitle(), cert.getImage(),
+                cert.getTemplateId(), cert.getClassName(), cert.getCourseName(), cert.getAwardDate(),
+                cert.getStudentId(),
+                student != null ? student.getFullName() : null,
+                cert.getCreatedAt(), cert.getUpdatedAt()
         );
     }
 }

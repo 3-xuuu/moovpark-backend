@@ -1,14 +1,17 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.CertificateRequests.IssueCertificateRequest;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentDetail;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentResponse;
 import com.moovpark.moovparkbackend.services.CertificateService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -81,6 +84,28 @@ public class CertificateController {
             @RequestPart("image") MultipartFile imageFile) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(certificateService.createCertificate(studentId, title, imageFile));
+    }
+
+    @Operation(summary = "[WEB] Issue a GENERATED certificate from a template (auto PDF, no upload)")
+    @PostMapping("/api/certificates/issue")
+    public ResponseEntity<CertificateStudentDetail> issueCertificate(
+            @Valid @RequestBody IssueCertificateRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(certificateService.issueCertificate(request));
+    }
+
+    /**
+     * [WEB] Render PDF chứng chỉ GENERATED. Blob inline (FE mở tab/in). Chứng chỉ
+     * upload tay (template null) → service ném IllegalState → advice trả 400/500.
+     */
+    @Operation(summary = "[WEB] Render PDF of a generated certificate")
+    @GetMapping("/api/certificates/{id}/certificate.pdf")
+    public ResponseEntity<byte[]> certificatePdf(@PathVariable Integer id) {
+        byte[] pdf = certificateService.renderCertificatePdf(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"certificate-" + id + ".pdf\"")
+                .body(pdf);
     }
 
     @Operation(summary = "[WEB] Delete a certificate and its image file")

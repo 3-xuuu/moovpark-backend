@@ -4,6 +4,24 @@ import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
 
+import java.time.LocalDate;
+
+/**
+ * CertificateStudent — chứng chỉ đã cấp cho 1 học sinh.
+ *
+ * <p>Hai dạng cùng tồn tại trong 1 bảng:</p>
+ * <ul>
+ *   <li><b>Upload tay (legacy):</b> {@code image} set, {@code templateId} null —
+ *       admin scan/chụp chứng chỉ thật rồi tải lên.</li>
+ *   <li><b>GENERATED (V20260604):</b> {@code templateId} set + snapshot
+ *       {@code recipientName/className/courseName/awardDate} — render PDF từ
+ *       {@link CertificateTemplate}. {@code image} null.</li>
+ * </ul>
+ *
+ * <p>WHY snapshot thay vì join sống tới Student/Class: chứng chỉ là tài liệu
+ * pháp lý — phải "đóng băng" tên HS/lớp tại thời điểm cấp, HS đổi tên hay lớp
+ * bị xoá về sau không được làm sai chứng chỉ đã phát.</p>
+ */
 @Entity
 @Table(name = "certificate_students")
 @Getter
@@ -18,6 +36,23 @@ public class CertificateStudent extends BaseEntity {
 
     private String title;
     private String image;
+
+    // --- GENERATED certificate (V20260604) ---
+    // templateId null => chứng chỉ upload tay legacy.
+    @Column(name = "template_id")
+    private Integer templateId;
+
+    @Column(name = "recipient_name")
+    private String recipientName;
+
+    @Column(name = "class_name")
+    private String className;
+
+    @Column(name = "course_name")
+    private String courseName;
+
+    @Column(name = "award_date")
+    private LocalDate awardDate;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "student_id", insertable = false, updatable = false)
