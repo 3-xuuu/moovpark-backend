@@ -66,4 +66,14 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
     long countByTypeAndStatus(PartnerType type, PartnerStatus status);
 
     long countByType(PartnerType type);
+
+    /**
+     * Find expired parent centers.
+     * Only query parent centers (parentId IS NULL) because child sub-partners inherit their plan.
+     */
+    @Query("SELECT p FROM Partner p WHERE p.parentId IS NULL " +
+           "AND p.subscriptionExpiry IS NOT NULL " +
+           "AND p.subscriptionExpiry < :now " +
+           "AND p.planName <> 'Trial'")
+    List<Partner> findExpiredCenters(@Param("now") java.time.LocalDateTime now);
 }
