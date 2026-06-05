@@ -35,6 +35,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -313,43 +314,72 @@ public class NotificationServiceImpl implements NotificationService {
     private void pushToOneSignal(String title, String message, String url,
                                   String type, Integer partnerId,
                                   Integer courseId, Integer classId) {
-        // Mỗi origin = 1 OneSignal app RIÊNG → chọn ĐÚNG cặp (app_id, rest_key)
-        // theo type. WHY phải đổi CẢ rest_key: REST key gắn theo từng app; ký
-        // request teacher bằng rest_key của family → OneSignal trả 403.
-        final boolean isTeacher = "teacher".equalsIgnoreCase(type);
-        final String appId = isTeacher ? oneSignalAppIdTeacher : oneSignalAppId;
-        final String restKey = isTeacher ? oneSignalRestKeyTeacher : oneSignalRestKey;
-
-        if (appId == null || appId.isBlank() || restKey == null || restKey.isBlank()) {
-            log.warn("OneSignal config thiếu cho type={} → bỏ qua push", type);
-            return;
+        // Fan-out theo nền tảng: subscriber của 1 "type" có thể nằm ở NHIỀU
+        // OneSignal app (mỗi app = 1 cặp app_id/rest_key RIÊNG).
+        //   - parent : family native + family web đều ở app 608ba0bc.
+        //   - teacher: NATIVE (Flutter) ở app 608ba0bc, WEB ở app teacher riêng
+        //              → phải gửi CẢ HAI, nếu không teacher native MẤT thông báo.
+        // nativeFields=true CHỈ cho app có channel df7ac559 (608ba0bc). Gửi
+        // android_channel_id sang app teacher (web-only) sẽ 400 "Could not find
+        // android_channel_id".
+        List<PushTarget> targets = new ArrayList<>();
+        targets.add(new PushTarget(oneSignalAppId, oneSignalRestKey, true)); // family + teacher native
+        if ("teacher".equalsIgnoreCase(type)) {
+            targets.add(new PushTarget(oneSignalAppIdTeacher, oneSignalRestKeyTeacher, false)); // teacher web
         }
 
-        try {
-            Map<String, Object> payload = Map.of(
-                    "app_id", appId,
-                    "filters", buildFilters(type, partnerId, courseId, classId),
-                    "headings", Map.of("en", title),
-                    "contents", Map.of("en", message),
-                    "android_channel_id", "df7ac559-bbbd-49b8-b089-252d03cb2c27",
-                    "ios_sound", "default",
-                    "content_available", true,
-                    "data", Map.of("url", url)
-            );
-
-            HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Basic " + restKey);
-            headers.set("Content-Type", "application/json");
-
-            var response = restTemplate.postForEntity(ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);
-            if (!response.getStatusCode().is2xxSuccessful()) {
-                log.warn("OneSignal returned non-2xx: {}", response.getStatusCode());
+        for (PushTarget target : targets) {
+            if (target.appId() == null || target.appId().isBlank()
+                    || target.restKey() == null || target.restKey().isBlank()) {
+                log.warn("OneSignal config thiếu (appId/restKey trống) cho type={} → bỏ qua 1 target", type);
+                continue;
             }
-        } catch (Exception ex) {
-            // WHY: Push failure should NOT break the notification save flow
-            log.error("OneSignal push failed for partnerId={}: {}", partnerId, ex.getMessage());
+            dispatchPush(target, title, message, url, type, partnerId, courseId, classId);
         }
     }
+
+    /**
+     * Gửi 1 push tới 1 OneSignal app cụ thể. WHY nuốt exception ở từng target:
+     * lỗi 1 app (vd. teacher web 400) KHÔNG được chặn target còn lại (teacher
+     * native) và KHÔNG rollback DB persistence.
+     */
+    private void dispatchPush(PushTarget target, String title, String message, String url,
+                              String type, Integer partnerId, Integer courseId, Integer classId) {
+        try {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("app_id", target.appId());
+            payload.put("filters", buildFilters(type, partnerId, courseId, classId));
+            payload.put("headings", Map.of("en", title));
+            payload.put("contents", Map.of("en", message));
+            payload.put("data", Map.of("url", url));
+            // Native-only fields: chỉ app có app Flutter native (channel df7ac559).
+            if (target.nativeFields()) {
+                payload.put("android_channel_id", "df7ac559-bbbd-49b8-b089-252d03cb2c27");
+                payload.put("ios_sound", "default");
+                payload.put("content_available", true);
+            }
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("Authorization", "Basic " + target.restKey());
+            headers.set("Content-Type", "application/json");
+
+            var response = restTemplate.postForEntity(
+                    ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);
+            if (!response.getStatusCode().is2xxSuccessful()) {
+                log.warn("OneSignal non-2xx (appId={}, type={}): {}",
+                        target.appId(), type, response.getStatusCode());
+            }
+        } catch (Exception ex) {
+            log.error("OneSignal push failed (appId={}, type={}): {}",
+                    target.appId(), type, ex.getMessage());
+        }
+    }
+
+    /**
+     * Một đích gửi OneSignal: app_id + REST key của app đó, và có gắn native
+     * field (android_channel_id/ios_sound/content_available) hay không.
+     */
+    private record PushTarget(String appId, String restKey, boolean nativeFields) {}
 
     /**
      * Build OneSignal filter list.
