@@ -131,7 +131,7 @@ app:
     base-domain: ${APP_TENANT_BASE_DOMAIN}
 
   # Revalidation webhook → goi vao Next.js sau khi commit thay doi tenant data.
-  # FE Vercel cache 60s ISR → khong co webhook se stale toi 60s. Co webhook → invalidate ngay.
+  # FE Vercel cache 60s ISR → khong co webhook se stale toi 60s. Co webhook → invalidate ngay. s
   revalidate:
     # Vd: https://moovpark.com/api/revalidate (root domain ALWAYS, khong co subdomain)
     url: ${APP_REVALIDATE_URL:}
