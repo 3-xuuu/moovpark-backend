@@ -205,12 +205,19 @@ public class VnPayGateway implements PaymentGateway {
         if (desc == null || desc.isBlank()) {
             return "Thanh toan don hang " + req.orderId();
         }
-        // Replace ky tu non-ASCII bang ASCII tuong duong hoac dau cach
-        // (decompose Unicode → strip diacritics → keep only printable ASCII)
-        String ascii = java.text.Normalizer.normalize(desc, java.text.Normalizer.Form.NFD)
-                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
-                .replaceAll("[^\\x20-\\x7E]", "-");
-        return ascii.length() > 255 ? ascii.substring(0, 255) : ascii;
+        // WHY whitelist [A-Za-z0-9 space hyphen] thay vi blacklist [^\x20-\x7E]?
+        // -> Blacklist cu CHI strip non-ASCII, nhung "(" ")" ":" "/" "+" ... van
+        //    nam trong dai ASCII in duoc (0x20-0x7E) nen LOT qua. VNPAY encode/parse
+        //    cac ky tu nay khac JVM URLEncoder -> hashData 2 ben lech -> "Sai chu ky".
+        //    Day chinh la bug top-up: description "... slot (15 days prorated)" co "()".
+        // -> Whitelist chi giu chu-so + space + hyphen = tap ky tu VNPAY chac chan
+        //    chap nhan trong vnp_OrderInfo. An toan tuyet doi cho moi loai thanh toan.
+        String safe = java.text.Normalizer.normalize(desc, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "") // bo dau tieng Viet
+                .replaceAll("[^A-Za-z0-9 -]", " ")                   // ky tu la -> space
+                .replaceAll("\\s+", " ")                             // gom space lien tiep
+                .trim();
+        return safe.length() > 255 ? safe.substring(0, 255) : safe;
     }
 
     /**
