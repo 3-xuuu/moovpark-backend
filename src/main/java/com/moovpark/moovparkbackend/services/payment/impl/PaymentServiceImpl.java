@@ -139,9 +139,14 @@ public class PaymentServiceImpl implements PaymentService {
             if (v.paidAmount() != expected) {
                 log.warn("Amount mismatch: orderId={}, expected={}, paid={}",
                         v.orderId(), expected, v.paidAmount());
-                return subscriptionService.markInvoiceTerminal(
+                // Persist FAILED để có audit trail, NHƯNG trả status AMOUNT_INVALID
+                // riêng — controller cần map sang RspCode 04 chuẩn VNPAY, không phải
+                // 99. Nếu return thẳng kết quả markInvoiceTerminal (status FAILED) thì
+                // controller map nhầm 99 → rớt kịch bản "sai số tiền" của SIT.
+                subscriptionService.markInvoiceTerminal(
                         v.orderId(), "FAILED", v.transactionId(),
                         "Amount mismatch: expected=" + expected + ", paid=" + v.paidAmount());
+                return CallbackResult.amountInvalid(v.orderId(), expected, v.paidAmount());
             }
             return (CallbackResult) null;
         }).orElse(null);

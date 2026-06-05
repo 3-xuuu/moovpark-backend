@@ -104,7 +104,18 @@ public class SubscriptionResponses {
      */
     public record CallbackResult(
             boolean success,
-            String status,       // "UPGRADED" | "ALREADY_PROCESSED" | "CANCELLED" | "FAILED" | "INVALID"
+            // WHY status tách rạch ròi case business vs case giao thức?
+            // -> Controller IPN (PaymentController.ipnVnPay) map status này 1-1 sang
+            //    RspCode chuẩn VNPAY 2.1.0. Mỗi case phải DISTINCT để map đúng mã,
+            //    nếu gộp (vd not-found chung với invalid-signature) thì SIT VNPAY rớt.
+            //
+            //    "UPGRADED"          → đã ghi nhận & nâng cấp        → RspCode 00
+            //    "ALREADY_PROCESSED" → đơn đã confirm trước (idempotent) → 02
+            //    "NOT_FOUND"         → orderId không tồn tại         → 01
+            //    "AMOUNT_INVALID"    → chữ ký đúng nhưng sai số tiền → 04
+            //    "INVALID"           → CHỈ còn = sai chữ ký HMAC     → 97
+            //    "CANCELLED"/"FAILED"→ GD fail thật, đã ghi nhận IPN → 00
+            String status,
             String message,
             String orderId,
             String planName      // null nếu không thành công
@@ -120,6 +131,22 @@ public class SubscriptionResponses {
         }
         public static CallbackResult failed(String orderId, String reason) {
             return new CallbackResult(false, "FAILED", reason, orderId, null);
+        }
+        /**
+         * Đơn không tồn tại trong DB. VNPAY spec: RspCode 01 ("Order not Found").
+         * WHY tách khỏi invalid()? -> invalid() = sai chữ ký (97). Gộp 2 cái thì
+         * không thể trả đúng 01 cho VNPAY → fail kịch bản "order not found" của SIT.
+         */
+        public static CallbackResult notFound(String orderId) {
+            return new CallbackResult(false, "NOT_FOUND", "Order not found: " + orderId, orderId, null);
+        }
+        /**
+         * Chữ ký hợp lệ nhưng số tiền không khớp invoice. VNPAY spec: RspCode 04.
+         * Đây là class attack riêng (amount tampering) — phải từ chối confirm.
+         */
+        public static CallbackResult amountInvalid(String orderId, long expected, long paid) {
+            return new CallbackResult(false, "AMOUNT_INVALID",
+                    "Invalid amount: expected=" + expected + ", paid=" + paid, orderId, null);
         }
         public static CallbackResult invalid(String reason) {
             return new CallbackResult(false, "INVALID", reason, null, null);

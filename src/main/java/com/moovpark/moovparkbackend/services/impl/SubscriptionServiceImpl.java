@@ -403,7 +403,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId).orElse(null);
         if (invoice == null) {
             log.warn("applyPaidInvoice: invoice not found orderId={}", orderId);
-            return CallbackResult.invalid("Invoice not found: " + orderId);
+            return CallbackResult.notFound(orderId);
         }
 
         // Idempotency check — webhook + return URL có thể fire cùng lúc
@@ -426,7 +426,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                                                String transactionId, String reason) {
         InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId).orElse(null);
         if (invoice == null) {
-            return CallbackResult.invalid("Invoice not found: " + orderId);
+            return CallbackResult.notFound(orderId);
         }
         if ("PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
             // WHY không cho mark CANCELLED 1 invoice đã PAID?

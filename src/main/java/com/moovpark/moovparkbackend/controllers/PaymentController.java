@@ -96,11 +96,20 @@ public class PaymentController {
         Map<String, String> params = extractQueryParams(request);
         CallbackResult result = paymentService.handleCallback(PaymentProvider.VNPAY, params);
 
+        // Map status nội bộ → RspCode chuẩn VNPAY 2.1.0.
+        // WHY RspCode KHÔNG phản ánh "payment thành công hay không"?
+        // -> RspCode chỉ trả lời "merchant đã NHẬN & XỬ LÝ IPN đúng chưa". Một GD
+        //    user huỷ (CANCELLED) vẫn là "00" vì ta đã ghi nhận thành công. VNPAY
+        //    dùng mã này để quyết định CÓ RETRY IPN hay không — sai mã = retry vô hạn.
+        // Bảng mã: 00=confirm success | 01=order not found | 02=already confirmed
+        //          04=invalid amount | 97=invalid checksum | 99=unknown error
         String rspCode = switch (result.status()) {
-            case "UPGRADED", "ALREADY_PROCESSED" -> "00";
-            case "INVALID" -> "97";
-            case "CANCELLED" -> "02";
-            default -> "99";
+            case "UPGRADED", "CANCELLED", "FAILED" -> "00"; // order tồn tại, đã ghi nhận IPN
+            case "ALREADY_PROCESSED" -> "02";               // đơn đã confirm trước đó (idempotent)
+            case "NOT_FOUND" -> "01";                       // orderId không tồn tại
+            case "AMOUNT_INVALID" -> "04";                  // chữ ký đúng nhưng sai số tiền
+            case "INVALID" -> "97";                         // sai chữ ký HMAC-SHA512
+            default -> "99";                                // lỗi không xác định
         };
         return ResponseEntity.ok(Map.of("RspCode", rspCode, "Message", result.message()));
     }
