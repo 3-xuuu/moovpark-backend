@@ -64,6 +64,13 @@ public class NotificationServiceImpl implements NotificationService {
     @Value("${onesignal.rest-key:}")
     private String oneSignalRestKey;
 
+    // Cặp credential RIÊNG cho app teacher (origin teacher.moovpark.com).
+    @Value("${onesignal.app-id-teacher:}")
+    private String oneSignalAppIdTeacher;
+
+    @Value("${onesignal.rest-key-teacher:}")
+    private String oneSignalRestKeyTeacher;
+
     private static final String ONESIGNAL_URL = "https://onesignal.com/api/v1/notifications";
 
     @Override
@@ -306,9 +313,21 @@ public class NotificationServiceImpl implements NotificationService {
     private void pushToOneSignal(String title, String message, String url,
                                   String type, Integer partnerId,
                                   Integer courseId, Integer classId) {
+        // Mỗi origin = 1 OneSignal app RIÊNG → chọn ĐÚNG cặp (app_id, rest_key)
+        // theo type. WHY phải đổi CẢ rest_key: REST key gắn theo từng app; ký
+        // request teacher bằng rest_key của family → OneSignal trả 403.
+        final boolean isTeacher = "teacher".equalsIgnoreCase(type);
+        final String appId = isTeacher ? oneSignalAppIdTeacher : oneSignalAppId;
+        final String restKey = isTeacher ? oneSignalRestKeyTeacher : oneSignalRestKey;
+
+        if (appId == null || appId.isBlank() || restKey == null || restKey.isBlank()) {
+            log.warn("OneSignal config thiếu cho type={} → bỏ qua push", type);
+            return;
+        }
+
         try {
             Map<String, Object> payload = Map.of(
-                    "app_id", oneSignalAppId,
+                    "app_id", appId,
                     "filters", buildFilters(type, partnerId, courseId, classId),
                     "headings", Map.of("en", title),
                     "contents", Map.of("en", message),
@@ -319,7 +338,7 @@ public class NotificationServiceImpl implements NotificationService {
             );
 
             HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Basic " + oneSignalRestKey);
+            headers.set("Authorization", "Basic " + restKey);
             headers.set("Content-Type", "application/json");
 
             var response = restTemplate.postForEntity(ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);

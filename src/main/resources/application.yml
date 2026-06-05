@@ -168,8 +168,14 @@ app:
     api-secret: ${CLOUDINARY_API_SECRET}
 
 onesignal:
+  # App FAMILY (origin family.moovpark.com). type=parent route vào đây.
   app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
   rest-key: ${ONESIGNAL_REST_KEY}
+  # App TEACHER (origin teacher.moovpark.com) — OneSignal app RIÊNG. type=teacher
+  # route vào đây. WHY tách: web push gắn theo origin; mỗi app có app-id + REST
+  # key RIÊNG → KHÔNG dùng chung rest-key của family (sẽ 403).
+  app-id-teacher: "ed90e53f-75ef-420e-9b58-9adf960022a4"
+  rest-key-teacher: ${ONESIGNAL_REST_KEY_TEACHER}
 
 # ──────────────────────────────────────────────────────────────────────
 # Integration: ProGuidePass (project thằng em). Config RIÊNG, KHÔNG dùng chung
