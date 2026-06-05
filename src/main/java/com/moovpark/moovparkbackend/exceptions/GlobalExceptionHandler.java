@@ -26,6 +26,7 @@ public class GlobalExceptionHandler {
         problemDetail.setTitle("Resource Not Found");
         problemDetail.setType(URI.create("https://moovpark.com/errors/not-found"));
         problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", ex.getMessage());
         return problemDetail;
     }
 
@@ -35,6 +36,7 @@ public class GlobalExceptionHandler {
         problemDetail.setTitle("Business Error");
         problemDetail.setType(URI.create("https://moovpark.com/errors/business-error"));
         problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", ex.getMessage());
         return problemDetail;
     }
 
@@ -44,6 +46,7 @@ public class GlobalExceptionHandler {
         problemDetail.setTitle("Invalid Argument");
         problemDetail.setType(URI.create("https://moovpark.com/errors/invalid-argument"));
         problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", ex.getMessage());
         return problemDetail;
     }
 
@@ -53,21 +56,24 @@ public class GlobalExceptionHandler {
         problemDetail.setTitle("Conflict / Illegal State");
         problemDetail.setType(URI.create("https://moovpark.com/errors/conflict"));
         problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", ex.getMessage());
         return problemDetail;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidationExceptions(MethodArgumentNotValidException ex) {
-        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Validation failed for request parameters.");
+        String defaultMsg = "Validation failed for request parameters.";
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, defaultMsg);
         problemDetail.setTitle("Validation Error");
         problemDetail.setType(URI.create("https://moovpark.com/errors/validation-error"));
         problemDetail.setProperty("timestamp", Instant.now());
-
+        problemDetail.setProperty("message", defaultMsg);
+ 
         Map<String, String> errors = new HashMap<>();
         ex.getBindingResult().getFieldErrors().forEach(error ->
                 errors.put(error.getField(), error.getDefaultMessage()));
         problemDetail.setProperty("invalidParams", errors);
-
+ 
         return problemDetail;
     }
 
@@ -75,11 +81,13 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleGlobalException(Exception ex) {
         // TUYỆT ĐỐI KHÔNG TRẢ STACK TRACE RA CLIENT
         log.error("Unhandled System Exception: {}", ex.getMessage(), ex); // Log nội bộ
-
-        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "An unexpected error occurred. Please try again later.");
+ 
+        String defaultMsg = "An unexpected error occurred. Please try again later.";
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, defaultMsg);
         problemDetail.setTitle("Internal Server Error");
         problemDetail.setType(URI.create("https://moovpark.com/errors/internal-server-error"));
         problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", defaultMsg);
         return problemDetail;
     }
 }
