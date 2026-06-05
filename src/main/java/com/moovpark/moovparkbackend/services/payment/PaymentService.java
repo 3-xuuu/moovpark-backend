@@ -51,4 +51,15 @@ public interface PaymentService {
      * (vì format params khác nhau), gọi vào đây với rawParams + provider tag.
      */
     CallbackResult handleCallback(PaymentProvider provider, Map<String, String> rawParams);
+
+    /**
+     * Đối soát chủ động 1 đơn qua querydr — fallback khi IPN miss.
+     *
+     * Resolve gateway theo partner của invoice; nếu gateway hỗ trợ
+     * {@link TransactionQueryable} thì hỏi cổng kết cục thật rồi áp dụng
+     * (mark PAID / FAILED / CANCELLED) dùng CHUNG logic với handleCallback.
+     *
+     * @param clientIp IP server gọi (null cho job nền → gateway fallback loopback)
+     */
+    CallbackResult reconcileOrder(String orderId, String clientIp);
 }

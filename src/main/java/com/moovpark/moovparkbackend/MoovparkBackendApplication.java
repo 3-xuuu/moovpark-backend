@@ -5,9 +5,11 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableJpaAuditing
+@EnableScheduling // bật @Scheduled cho cleanup job log IPN (PaymentIpnLogCleanupJob)
 public class MoovparkBackendApplication {
 
     public static void main(String[] args) {

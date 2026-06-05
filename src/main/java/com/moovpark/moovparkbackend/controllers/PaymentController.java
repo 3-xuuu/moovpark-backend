@@ -4,7 +4,9 @@ import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.UpgradeRequ
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutResult;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.security.VnPayIpnInterceptor;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
 import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
 import com.moovpark.moovparkbackend.services.payment.PaymentService;
 import com.moovpark.moovparkbackend.services.payment.impl.StripeGateway;
@@ -19,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -49,6 +52,7 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final PartnerService partnerService;
+    private final PaymentAuditLogger auditLogger;
 
     @Value("${app.stripe.webhook-secret}")
     private String stripeWebhookSecret;
@@ -111,7 +115,17 @@ public class PaymentController {
             case "INVALID" -> "97";                         // sai chữ ký HMAC-SHA512
             default -> "99";                                // lỗi không xác định
         };
-        return ResponseEntity.ok(Map.of("RspCode", rspCode, "Message", result.message()));
+        String message = result.message();
+
+        // Audit chiều IPN nhận lại — yêu cầu go-live VNPAY: lưu IP + data + RspCode
+        // tối thiểu 2 tháng. sourceIp/ipAllowed lấy từ attribute do interceptor set,
+        // tránh resolve X-Forwarded-For lần 2.
+        String sourceIp = (String) request.getAttribute(VnPayIpnInterceptor.ATTR_SOURCE_IP);
+        Boolean ipAllowed = (Boolean) request.getAttribute(VnPayIpnInterceptor.ATTR_IP_ALLOWED);
+        auditLogger.logIpnInbound(PaymentProvider.VNPAY.name(), params.get("vnp_TxnRef"),
+                sourceIp, Boolean.TRUE.equals(ipAllowed), params, rspCode, message);
+
+        return ResponseEntity.ok(Map.of("RspCode", rspCode, "Message", message));
     }
 
     /**
@@ -125,6 +139,20 @@ public class PaymentController {
     @PostMapping("/callback/vnpay")
     public ResponseEntity<CallbackResult> callbackVnPay(@RequestBody Map<String, String> params) {
         return ResponseEntity.ok(paymentService.handleCallback(PaymentProvider.VNPAY, params));
+    }
+
+    /**
+     * Đối soát chủ động 1 đơn qua querydr — đội vận hành/admin gọi khi nghi IPN miss.
+     *
+     * WHY chỉ SYSTEM_ADMIN? -> Đây là thao tác ops chạm tới tiền (có thể đánh dấu
+     * 1 invoice thành PAID). Giới hạn quyền cao nhất, tránh lạm dụng.
+     */
+    @Operation(summary = "Reconcile 1 đơn qua VNPAY querydr (admin) — fallback khi IPN miss")
+    @PostMapping("/reconcile/{orderId}")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<CallbackResult> reconcile(@PathVariable String orderId,
+                                                     HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(paymentService.reconcileOrder(orderId, extractClientIp(httpRequest)));
     }
 
     // ──────────────────────────────────────────────────────────────────────────

@@ -25,8 +25,13 @@ public class Endpoints {
             "/api/public/stats/**",
             "/api/public/gallery-images/**",
             "/api/public/safety-pillars/**",
-            "/api/subscription/ipn/vnpay",
-            "/api/vnpay/ipn",         // VNPay IPN chính
+            "/api/subscription/ipn/vnpay", // legacy — giữ để không vỡ tích hợp cũ
+            "/api/vnpay/ipn",              // legacy
+            // VNPAY IPN server-to-server gọi KHÔNG kèm JWT → BẮT BUỘC public ở
+            // tầng Security. Bảo mật chuyển sang 2 lớp khác: (1) HMAC-SHA512 verify
+            // trong gateway, (2) IP whitelist enforce ở VnPayIpnInterceptor.
+            // Path này khớp PaymentController.ipnVnPay @GetMapping("/ipn/vnpay").
+            "/api/payments/ipn/vnpay",
             "/v3/api-docs/**",
             "/swagger-ui/**",
             "swagger-ui.html/",
@@ -52,9 +57,15 @@ public class Endpoints {
             "/api/auth/web/reset-password", // [WEB] Reset pw
             "/api/partners/register",
             "/api/partners/create-account",
-            "/api/subscription/webhook/stripe",
-            "/api/subscription/callback/vnpay",
-            "/api/subscription/callback/stripe",
+            "/api/subscription/webhook/stripe",   // legacy
+            "/api/subscription/callback/vnpay",   // legacy
+            "/api/subscription/callback/stripe",  // legacy
+            // PaymentController moi (/api/payments/*) — callback/webhook KHONG can
+            // JWT: VNPAY/Stripe server goi server-to-server, hoac user da het session
+            // khi redirect ve. Verify bang chu ky (HMAC / Stripe-Signature) trong gateway.
+            "/api/payments/callback/vnpay",
+            "/api/payments/callback/stripe",
+            "/api/payments/webhook/stripe",
             "/api/public/tenants/{slug}/consultations",
             "/api/public/tenants/{slug}/orders",
             "/api/public/testimonials/{partnerId}/submit",

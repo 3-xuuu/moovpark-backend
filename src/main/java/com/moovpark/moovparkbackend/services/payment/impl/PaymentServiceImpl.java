@@ -4,12 +4,15 @@ import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutResult;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
+import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
 import com.moovpark.moovparkbackend.services.payment.PaymentGateway;
+import com.moovpark.moovparkbackend.services.payment.TransactionQueryable;
 import com.moovpark.moovparkbackend.services.payment.PaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
 import com.moovpark.moovparkbackend.services.payment.PaymentService;
@@ -42,6 +45,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentGatewayResolver gatewayResolver;
     private final InvoiceSubscriptionRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
+    private final PaymentAuditLogger auditLogger;
 
     // ──────────────────────────────────────────────────────────────────────────
     // CHECKOUT — UPGRADE
@@ -71,6 +75,9 @@ public class PaymentServiceImpl implements PaymentService {
         // Step 3: gọi gateway
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
 
+        // Audit chiều khởi tạo (BE→gateway) — yêu cầu go-live VNPAY.
+        auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
+
         log.info("Subscription checkout initialized: orderId={}, provider={}, amount={} {}",
                 orderId, gateway.provider(), prep.amount(), prep.currency());
         return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
@@ -93,6 +100,9 @@ public class PaymentServiceImpl implements PaymentService {
 
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
 
+        // Audit chiều khởi tạo (BE→gateway) — yêu cầu go-live VNPAY.
+        auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
+
         log.info("Top-up checkout initialized: orderId={}, provider={}, additional={}, amount={} {}",
                 orderId, gateway.provider(), additionalPartners, prep.amount(), prep.currency());
         return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
@@ -106,8 +116,45 @@ public class PaymentServiceImpl implements PaymentService {
     public CallbackResult handleCallback(PaymentProvider provider, Map<String, String> rawParams) {
         PaymentGateway gateway = gatewayResolver.resolve(provider);
         PaymentVerification v = gateway.verifyCallback(rawParams);
+        return applyVerification(v);
+    }
 
-        // Switch theo Outcome đã normalize — KHÔNG còn touch raw vnp_* / Stripe fields
+    // ──────────────────────────────────────────────────────────────────────────
+    // RECONCILE (querydr) — đối soát chủ động khi IPN miss
+    // ──────────────────────────────────────────────────────────────────────────
+    @Override
+    @Transactional
+    public CallbackResult reconcileOrder(String orderId, String clientIp) {
+        InvoiceSubscription invoice = invoiceRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + orderId));
+
+        // Đã PAID thì khỏi đối soát lại (idempotent).
+        if ("PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
+            return CallbackResult.alreadyProcessed(orderId, invoice.getPlanName());
+        }
+
+        // Resolve gateway: ưu tiên theo partner; fallback VNPAY (querydr là VNPAY-only).
+        PaymentGateway gateway = (invoice.getPartnerId() != null)
+                ? gatewayResolver.resolveFor(loadPartner(invoice.getPartnerId()))
+                : gatewayResolver.resolve(PaymentProvider.VNPAY);
+
+        if (!(gateway instanceof TransactionQueryable queryable)) {
+            return CallbackResult.invalid("Reconcile not supported for provider: " + gateway.provider());
+        }
+
+        PaymentVerification v = queryable.queryTransaction(orderId, invoice.getCreatedAt(), clientIp);
+        log.info("Reconcile orderId={}: outcome={}, msg={}", orderId, v.outcome(), v.message());
+        return applyVerification(v);
+    }
+
+    /**
+     * Áp dụng 1 PaymentVerification (từ callback/IPN HOẶC querydr) vào invoice.
+     *
+     * WHY tách riêng? -> handleCallback và reconcileOrder PHẢI dùng chung đúng 1
+     * logic xử lý outcome. Nếu copy 2 bản, sửa 1 chỗ quên chỗ kia → lệch hành vi
+     * (vd amount-check chỉ chạy ở callback mà không chạy ở reconcile = lỗ hổng).
+     */
+    private CallbackResult applyVerification(PaymentVerification v) {
         return switch (v.outcome()) {
             case SUCCESS -> {
                 // Verify amount khớp invoice — defence in depth, gateway đã verify hash
@@ -122,7 +169,8 @@ public class PaymentServiceImpl implements PaymentService {
             case FAILED -> subscriptionService.markInvoiceTerminal(
                     v.orderId(), "FAILED", v.transactionId(), v.message());
             case INVALID -> {
-                log.warn("Callback verification failed: provider={}, msg={}", provider, v.message());
+                // INVALID = không xác định / chữ ký sai → GIỮ NGUYÊN invoice.
+                log.warn("Verification inconclusive/invalid: msg={}", v.message());
                 yield CallbackResult.invalid(v.message());
             }
         };

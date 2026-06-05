@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -71,4 +73,21 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
      *   khong show. Count() chi 1 row tra ve, COUNT(*) khong scan column khac.
      */
     long countByInvoiceRequestedTrueAndEinvoiceStatus(String einvoiceStatus);
+
+    /**
+     * Đơn còn PENDING tạo trong khoảng [from, to] — cho job đối soát tự động.
+     *
+     * WHY giới hạn khoảng thời gian thay vì mọi PENDING?
+     *   - to = now - 20': chỉ đụng đơn đã QUA timeout thanh toán (15'), tránh
+     *     đối soát đơn user đang trả dở.
+     *   - from = now - 24h: bỏ qua đơn quá cũ (user bỏ ngang từ lâu) — VNPAY
+     *     querydr cũng không còn dữ liệu hữu ích, tránh quét vô ích mỗi 10'.
+     */
+    @Query("""
+        SELECT i FROM InvoiceSubscription i
+        WHERE i.paymentStatus = 'PENDING'
+          AND i.createdAt BETWEEN :from AND :to
+    """)
+    List<InvoiceSubscription> findStalePending(@Param("from") LocalDateTime from,
+                                               @Param("to") LocalDateTime to);
 }
