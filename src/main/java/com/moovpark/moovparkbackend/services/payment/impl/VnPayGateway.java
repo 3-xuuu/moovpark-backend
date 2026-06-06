@@ -178,11 +178,20 @@ public class VnPayGateway implements PaymentGateway, TransactionQueryable {
             return PaymentVerification.invalid("Invalid VNPAY signature");
         }
 
-        // Parse amount: VNPAY gửi amount × 100, chia lại để compare với invoice
+        // Parse amount: VNPAY gửi amount × 100, đưa về VND để compare với invoice.
         Long paidAmount = null;
         if (amountStr != null) {
             try {
-                paidAmount = Long.parseLong(amountStr) / 100L;
+                long raw = Long.parseLong(amountStr);
+                // WHY ceil-division thay vì raw / 100?
+                // -> GD hợp lệ VNPAY LUÔN gửi (VND × 100) ⇒ chia hết 100. Nếu số
+                //    tiền bị can thiệp ở 2 chữ số cuối (SIT "sai số tiền" gửi
+                //    120833388), phép chia-nguyên /100 NUỐT phần lẻ → 1208333 =
+                //    đúng invoice → amount-check tưởng khớp ⇒ lọt RspCode 02 thay
+                //    vì 04. Làm tròn LÊN: mọi phần dư đẩy kết quả lệch ≥1 VND so
+                //    invoice ⇒ verifyAmount chắc chắn bắt. Bội số của 100 giữ
+                //    nguyên giá trị, GD hợp lệ không bị ảnh hưởng.
+                paidAmount = Math.floorDiv(raw + 99L, 100L);
             } catch (NumberFormatException ex) {
                 return PaymentVerification.invalid("Invalid amount format: " + amountStr);
             }
@@ -302,7 +311,9 @@ public class VnPayGateway implements PaymentGateway, TransactionQueryable {
         Long paidAmount = null;
         if (amountStr != null && !amountStr.isBlank()) {
             try {
-                paidAmount = Long.parseLong(amountStr) / 100L; // VNPAY trả ×100
+                // Ceil-division: xem chú thích verifyCallback. Giữ tamper-detection
+                // đồng nhất cho cả luồng IPN lẫn đối soát querydr.
+                paidAmount = Math.floorDiv(Long.parseLong(amountStr) + 99L, 100L);
             } catch (NumberFormatException ignore) { /* để null, caller skip amount-check */ }
         }
 
