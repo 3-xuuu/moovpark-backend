@@ -77,6 +77,65 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             """)
     List<Student> findEnrolledInZone(@Param("zoneId") Integer zoneId);
 
+    // =========================================================================
+    // ZONE SCOPE (Phase 5) — HS "nhà" của zone (branch_id) HOẶC khách (enrolled).
+    // WHY tach khoi findEnrolledInZone: findEnrolledInZone (enrolled-only) van duoc
+    //   MoovPass P3 dung lam pool cap pass; zone admin view can "nha + khach".
+    // =========================================================================
+
+    @Query("""
+            SELECT DISTINCT s FROM Student s
+            LEFT JOIN FETCH s.parent
+            LEFT JOIN FETCH s.studentClasses sc
+            LEFT JOIN FETCH sc.classEntity
+            WHERE s.branchId = :zoneId
+               OR s.id IN (
+                   SELECT DISTINCT s2.id FROM Student s2
+                   JOIN s2.studentClasses sc2
+                   JOIN sc2.classEntity c2
+                   WHERE c2.partnerId = :zoneId
+               )
+            """)
+    List<Student> findInZoneScope(@Param("zoneId") Integer zoneId);
+
+    /** Page IDs trong zone scope (nhà + khách) + search — mirror pageStudentIdsInZone. */
+    @Query("""
+            SELECT DISTINCT s.id FROM Student s
+            LEFT JOIN s.parent p
+            WHERE (s.branchId = :zoneId
+                   OR s.id IN (
+                       SELECT DISTINCT s2.id FROM Student s2
+                       JOIN s2.studentClasses sc2
+                       JOIN sc2.classEntity c2
+                       WHERE c2.partnerId = :zoneId))
+              AND (:search = '' OR
+                   LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(p.phone)    LIKE LOWER(CONCAT('%', :search, '%')))
+            """)
+    Page<Integer> pageStudentIdsInZoneScope(@Param("zoneId") Integer zoneId,
+                                            @Param("search") String search,
+                                            Pageable pageable);
+
+    /** READ detail trong zone scope (nhà + khách) — zone xem được HS đang ở zone. */
+    @Query("""
+            SELECT DISTINCT s FROM Student s
+            LEFT JOIN FETCH s.parent
+            LEFT JOIN FETCH s.studentClasses sc
+            LEFT JOIN FETCH sc.classEntity
+            WHERE s.id = :id
+              AND (s.branchId = :zoneId
+                   OR s.id IN (
+                       SELECT DISTINCT s2.id FROM Student s2
+                       JOIN s2.studentClasses sc2
+                       JOIN sc2.classEntity c2
+                       WHERE c2.partnerId = :zoneId))
+            """)
+    Optional<Student> findByIdInZoneScope(@Param("id") Integer id, @Param("zoneId") Integer zoneId);
+
+    /** WRITE guard: zone chỉ sửa được HS "nhà" của mình (branch_id = zone), KHÔNG sửa khách. */
+    Optional<Student> findByIdAndBranchId(Integer id, Integer branchId);
+
     /**
      * Active students enrolled vao set class — dung cho roll-call / attendance.
      * WHY giu API nay? Class-level operations can biet HS active trong class set,

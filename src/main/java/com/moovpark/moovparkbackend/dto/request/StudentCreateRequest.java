@@ -28,5 +28,11 @@ public record StudentCreateRequest(
         String userName,
         String password,
 
+        /**
+         * Branch delegation (P5): center nhà khi ROOT tạo HS (chọn chi nhánh).
+         * Bỏ trống → HS cấp chuỗi (branch null). Zone tạo: BE ép branch = zone, bỏ qua field này.
+         */
+        Integer branchId,
+
         List<StudentResponse.DescriptionItem> descriptions
 ) {}

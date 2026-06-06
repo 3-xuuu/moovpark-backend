@@ -10,10 +10,12 @@ import com.moovpark.moovparkbackend.dto.response.StudentResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.Gender;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.StudentService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
@@ -48,6 +50,14 @@ public class StudentServiceImpl implements StudentService {
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
     private final PlanQuotaValidator quotaValidator;
+    private final DelegationGuard delegationGuard;
+
+    /** Zone caller chỉ thao tác student khi ROOT uỷ quyền MANAGE_STUDENTS. Root bỏ qua. */
+    private void assertStudentDelegation(ScopeInfo scope) {
+        if (scope.isZone()) {
+            delegationGuard.assertDelegated(scope.zoneId(), DelegatedCapability.MANAGE_STUDENTS);
+        }
+    }
 
     /**
      * Resolve scope cua partner caller:
@@ -107,16 +117,17 @@ public class StudentServiceImpl implements StudentService {
     @Transactional(readOnly = true)
     public List<StudentResponse.StudentSummary> listStudents(Integer partnerId) {
         var scope = resolveScope(partnerId);
-        // Zone view: list HS enrolled vao class cua zone (qua StudentClass).
-        // Root view: list toan pool theo rootTenantId.
+        assertStudentDelegation(scope);
+        // Zone view: HS "nhà" (branch_id=zone) + "khách" (enrolled lớp zone).
+        // Root view: toan pool theo rootTenantId.
         var students = scope.isZone()
-                ? studentRepository.findEnrolledInZone(scope.zoneId())
+                ? studentRepository.findInZoneScope(scope.zoneId())
                 : studentRepository.findWithDetailsByRootTenantId(scope.rootTenantId());
         // WHY LinkedHashSet: dedupe o app layer sau JOIN FETCH (Hibernate cartesian
         // co the tao duplicate row khi fetch nhieu OneToMany cung luc).
         return new java.util.LinkedHashSet<>(students)
                 .stream()
-                .map(this::toSummary)
+                .map(s -> toSummary(s, scope))
                 .toList();
     }
 
@@ -143,8 +154,10 @@ public class StudentServiceImpl implements StudentService {
         // Dual-mode: zone caller (PARTNER) -> scope theo enrollment;
         //            root caller (CENTER/COMPLEX) -> scope theo rootTenantId.
         var scope = resolveScope(partnerId);
+        assertStudentDelegation(scope);
+        // Zone: HS nhà + khách (pageStudentIdsInZoneScope). Root: toan pool.
         Page<Integer> idPage = scope.isZone()
-                ? studentRepository.pageStudentIdsInZone(scope.zoneId(), normalizedSearch, pageable)
+                ? studentRepository.pageStudentIdsInZoneScope(scope.zoneId(), normalizedSearch, pageable)
                 : studentRepository.pageStudentIds(scope.rootTenantId(), normalizedSearch, pageable);
         if (idPage.isEmpty()) {
             return new PageImpl<>(java.util.List.of(), pageable, idPage.getTotalElements());
@@ -160,7 +173,7 @@ public class StudentServiceImpl implements StudentService {
         List<StudentResponse.StudentSummary> summaries = orderedIds.stream()
                 .map(byId::get)
                 .filter(java.util.Objects::nonNull)
-                .map(this::toSummary)
+                .map(s -> toSummary(s, scope))
                 .toList();
 
         return new PageImpl<>(summaries, pageable, idPage.getTotalElements());
@@ -171,7 +184,7 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional(readOnly = true)
     public StudentResponse.StudentDetail getStudent(Integer studentId, Integer partnerId) {
-        var student = findOwnedStudent(studentId, partnerId);
+        var student = findReadableStudent(studentId, partnerId);
         var descriptions = parseDescriptions(student.getDescriptionJson());
 
         return new StudentResponse.StudentDetail(
@@ -200,17 +213,36 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void createStudent(StudentCreateRequest request, Integer partnerId) {
+        var scope = resolveScope(partnerId);
+        assertStudentDelegation(scope);
         // Quota gate (plan_limits): chan khi cham tran HS cua goi truoc khi ghi DB.
         quotaValidator.assertCanAdd(QuotaResource.STUDENT, partnerId);
         // WHY resolveScope khi tao moi?
         //   -> PARTNER (zone) tao HS thi rootTenantId phai la PARENT cua zone
-        //      (= Complex/Center), KHONG phai zone id. Su dung scope.rootTenantId
-        //      dam bao student luon vao pool cua root.
-        var scope = resolveScope(partnerId);
+        //      (= Complex/Center), KHONG phai zone id. Student luon vao pool root.
         int parentId = resolveParent(request, scope.rootTenantId());
-        var student = buildStudent(request, scope.rootTenantId(), parentId);
+        // Center nhà (P5): zone tạo -> nhà = chính zone; root tạo -> theo selector
+        //   (validate là chi nhánh con của root), bỏ trống -> null (HS cấp chuỗi).
+        Integer branchId = resolveHomeBranch(scope, request.branchId());
+        var student = buildStudent(request, scope.rootTenantId(), parentId, branchId);
         studentRepository.save(student);
-        log.info("Student created: name={}, rootTenantId={}", request.fullName(), scope.rootTenantId());
+        log.info("Student created: name={}, rootTenantId={}, branchId={}",
+                request.fullName(), scope.rootTenantId(), branchId);
+    }
+
+    /**
+     * Resolve center nhà của HS khi tạo:
+     *   - Zone caller → ép = chính zone (HS thuộc nhà zone đó), bỏ qua input.
+     *   - Root caller → branchId người dùng chọn, validate là con trực tiếp của root;
+     *     null = HS cấp chuỗi (chưa gán chi nhánh).
+     */
+    private Integer resolveHomeBranch(ScopeInfo scope, Integer requestedBranchId) {
+        if (scope.isZone()) return scope.zoneId();
+        if (requestedBranchId == null) return null;
+        if (!partnerRepository.existsByIdAndParentId(requestedBranchId, scope.rootTenantId())) {
+            throw new BusinessException("Chi nhánh không hợp lệ hoặc không thuộc trung tâm của bạn.");
+        }
+        return requestedBranchId;
     }
 
     // ──────────────────── Update ────────────────────
@@ -218,7 +250,7 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void updateStudent(StudentUpdateRequest request, Integer partnerId) {
-        var student = findOwnedStudent(request.id(), partnerId);
+        var student = findWritableStudent(request.id(), partnerId);
 
         student.setFullName(request.fullName());
         student.setGender(parseGender(request.gender()));
@@ -236,7 +268,7 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void toggleStatus(Integer studentId, String status, Integer partnerId) {
-        var student = findOwnedStudent(studentId, partnerId);
+        var student = findWritableStudent(studentId, partnerId);
         student.setStatus(status);
     }
 
@@ -249,13 +281,17 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void bulkAssign(BulkAssignRequest request, Integer partnerId) {
+        var scope = resolveScope(partnerId);
+        assertStudentDelegation(scope);
         var clazz = classRepository.findByIdAndPartnerId(request.classId(), partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
 
         validateCapacity(clazz, request.studentIds().size());
 
         for (Integer studentId : request.studentIds()) {
-            assignStudentToClass(studentId, request.classId(), partnerId);
+            // Guard ownership theo rootTenantId (pool chung): cho phép enroll HS bất
+            //   kỳ trong Complex vào lớp của zone → đây chính là "học chéo trung tâm".
+            assignStudentToClass(studentId, request.classId(), scope.rootTenantId());
         }
 
         log.info("Bulk assigned {} students to class {}", request.studentIds().size(), request.classId());
@@ -266,6 +302,7 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void withdrawClasses(WithdrawRequest request, Integer partnerId) {
+        assertStudentDelegation(resolveScope(partnerId));
         var studentClasses = studentClassRepository
                 .findByStudentIdAndPartnerId(request.studentId(), partnerId);
 
@@ -282,11 +319,29 @@ public class StudentServiceImpl implements StudentService {
     //                    PRIVATE HELPERS
     // ══════════════════════════════════════════════════════════
 
-    private Student findOwnedStudent(Integer studentId, Integer partnerId) {
-        // Resolve scope vi partnerId co the la zone OR root tuy role caller.
+    /**
+     * READ scope: zone xem được HS "nhà" + "khách" (đang ở zone mình);
+     * root xem toàn pool. Dùng cho getStudent (detail).
+     */
+    private Student findReadableStudent(Integer studentId, Integer partnerId) {
         var scope = resolveScope(partnerId);
-        return studentRepository.findByIdAndRootTenantId(studentId, scope.rootTenantId())
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+        var opt = scope.isZone()
+                ? studentRepository.findByIdInZoneScope(studentId, scope.zoneId())
+                : studentRepository.findByIdAndRootTenantId(studentId, scope.rootTenantId());
+        return opt.orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+    }
+
+    /**
+     * WRITE scope: zone chỉ sửa HS "nhà" của mình (branch_id = zone) — KHÔNG sửa
+     * HS khách (nhà ở zone khác, chỉ đang học lớp mình). Root sửa toàn pool.
+     * WHY chặt hơn read: tránh zone này sửa thông tin HS "nhà" của zone khác.
+     */
+    private Student findWritableStudent(Integer studentId, Integer partnerId) {
+        var scope = resolveScope(partnerId);
+        var opt = scope.isZone()
+                ? studentRepository.findByIdAndBranchId(studentId, scope.zoneId())
+                : studentRepository.findByIdAndRootTenantId(studentId, scope.rootTenantId());
+        return opt.orElseThrow(() -> new ResourceNotFoundException("Student not found or not editable."));
     }
 
     /**
@@ -373,16 +428,18 @@ public class StudentServiceImpl implements StudentService {
         }
     }
 
-    private Student buildStudent(StudentCreateRequest req, int rootTenantId, int parentId) {
+    private Student buildStudent(StudentCreateRequest req, int rootTenantId, int parentId, Integer branchId) {
         // WHY rootTenantId thay vi partnerId?
         //   -> Sau V20260514, Student thuoc Complex/Center root pool. Caller phai
         //      resolve partnerId(JWT) -> rootTenantId truoc khi goi.
+        // branchId (P5): center nhà — null neu HS cap chuoi.
         return Student.builder()
                 .fullName(req.fullName())
                 .gender(parseGender(req.gender()))
                 .dateOfBirth(req.dateOfBirth())
                 .status(req.status() != null ? req.status() : StudentStatus.CURRENTLY_STUDYING)
                 .rootTenantId(rootTenantId)
+                .branchId(branchId)
                 .parentId(parentId)
                 .descriptionJson(serializeDescriptions(req.descriptions()))
                 .build();
@@ -406,9 +463,9 @@ public class StudentServiceImpl implements StudentService {
         }
     }
 
-    private void assignStudentToClass(Integer studentId, Integer classId, Integer partnerId) {
-        // Guard: student must belong to this root tenant
-        if (studentRepository.findByIdAndRootTenantId(studentId, partnerId).isEmpty()) {
+    private void assignStudentToClass(Integer studentId, Integer classId, Integer rootTenantId) {
+        // Guard: student must belong to this root tenant (pool chung của Complex).
+        if (studentRepository.findByIdAndRootTenantId(studentId, rootTenantId).isEmpty()) {
             return; // Skip silently like legacy .NET behavior
         }
 
@@ -452,7 +509,10 @@ public class StudentServiceImpl implements StudentService {
         }
     }
 
-    private StudentResponse.StudentSummary toSummary(Student s) {
+    private StudentResponse.StudentSummary toSummary(Student s, ScopeInfo scope) {
+        // editable: zone chỉ sửa HS "nhà" (branch_id = zone); root sửa tất cả.
+        boolean editable = !scope.isZone()
+                || java.util.Objects.equals(scope.zoneId(), s.getBranchId());
         var classList = s.getStudentClasses().stream()
                 .map(sc -> new StudentResponse.ClassInfo(
                         sc.getClassId(),
@@ -478,6 +538,8 @@ public class StudentServiceImpl implements StudentService {
                 s.getParent() != null ? s.getParent().getFullName() : "—",
                 s.getParent() != null ? s.getParent().getPhone() : "—",
                 s.getParent() != null ? s.getParent().getEmail() : "—",
+                s.getBranchId(),
+                editable,
                 classList
         );
     }

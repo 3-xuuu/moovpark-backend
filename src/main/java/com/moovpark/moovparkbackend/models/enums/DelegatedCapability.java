@@ -27,7 +27,10 @@ public enum DelegatedCapability {
     MANAGE_CERTIFICATES("Quản lý chứng chỉ"),
 
     /** Tự xem/lập báo cáo của chi nhánh (Phase 4). */
-    MANAGE_REPORTS("Quản lý báo cáo");
+    MANAGE_REPORTS("Quản lý báo cáo"),
+
+    /** Tự quản lý học viên "nhà" của chi nhánh (Phase 5). */
+    MANAGE_STUDENTS("Quản lý học viên");
 
     private final String label;
 

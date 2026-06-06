@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.Gender;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
@@ -15,6 +16,7 @@ import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.StudentImportService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
@@ -64,6 +66,7 @@ public class StudentImportServiceImpl implements StudentImportService {
     private final PartnerRepository partnerRepository;
     private final PasswordEncoder passwordEncoder;
     private final PlanQuotaValidator quotaValidator;
+    private final DelegationGuard delegationGuard;
 
     /** Mat khau mac dinh cho tai khoan PH tao qua import — dong nhat voi form tao le. */
     private static final String DEFAULT_PARENT_PASSWORD = "Moovpark@123";
@@ -186,10 +189,13 @@ public class StudentImportServiceImpl implements StudentImportService {
 
     @Override
     @Transactional
-    public StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang) {
+    public StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang, Integer branchId) {
         String lng = LocalizationHelper.resolveLangCode(lang); // chuan hoa 1 lan, dung xuyen suot method
         validateFile(file, lng);
         int rootTenantId = resolveRootTenantId(partnerId);
+        // Branch delegation P5: zone caller phai duoc uy quyen MANAGE_STUDENTS.
+        //   homeBranch = "center nha" gan cho moi HS import (zone -> zone; root -> param).
+        Integer homeBranch = resolveImportBranch(partnerId, branchId);
 
         // Quota gate (plan_limits): chan import vuot tran HS cua goi — ke ca khi
         // user lach qua import thay vi tao le. Headroom snapshot 1 lan (toan bo
@@ -311,7 +317,7 @@ public class StudentImportServiceImpl implements StudentImportService {
                     Integer parentId = resolveParentIdForCommit(
                             createNew, emailKey, parentName, parentPhone, parentEmail, parentAddr,
                             rootTenantId, tenantParentByEmail, createdParentIdByEmail);
-                    studentRepository.save(buildStudent(studentName, genderRaw, dob, rootTenantId, parentId));
+                    studentRepository.save(buildStudent(studentName, genderRaw, dob, rootTenantId, parentId, homeBranch));
                     // Sau khi tao, khoa hoc vien moi gia nhap pool -> chong trung cho dong sau cung file.
                     existingStudentKeys.add(studentName.toLowerCase() + "|" + dobPart + "|" + parentId);
                     imported++;
@@ -357,6 +363,25 @@ public class StudentImportServiceImpl implements StudentImportService {
         var partner = partnerRepository.findById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
         return partner.getParentId() != null ? partner.getParentId() : partner.getId();
+    }
+
+    /**
+     * Resolve "center nha" cho HS import + guard delegation (branch P5).
+     *   - Zone caller (co parent): bat buoc co quyen MANAGE_STUDENTS; home = chinh zone.
+     *   - Root caller: home = branchId chon (validate la con truc tiep), null = cap chuoi.
+     */
+    private Integer resolveImportBranch(Integer partnerId, Integer requestedBranchId) {
+        var partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+        if (partner.getParentId() != null) {
+            delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_STUDENTS);
+            return partner.getId();
+        }
+        if (requestedBranchId == null) return null;
+        if (!partnerRepository.existsByIdAndParentId(requestedBranchId, partner.getId())) {
+            throw new BusinessException("Chi nhánh không hợp lệ hoặc không thuộc trung tâm của bạn.");
+        }
+        return requestedBranchId;
     }
 
     private Map<String, Integer> loadTenantParentsByEmail(int rootTenantId) {
@@ -420,13 +445,15 @@ public class StudentImportServiceImpl implements StudentImportService {
         return parent.getId();
     }
 
-    private Student buildStudent(String fullName, String genderRaw, LocalDate dob, int rootTenantId, Integer parentId) {
+    private Student buildStudent(String fullName, String genderRaw, LocalDate dob, int rootTenantId,
+                                 Integer parentId, Integer branchId) {
         return Student.builder()
                 .fullName(fullName)
                 .gender(parseGender(genderRaw))
                 .dateOfBirth(dob)
                 .status(StudentStatus.CURRENTLY_STUDYING)
                 .rootTenantId(rootTenantId)
+                .branchId(branchId)
                 .parentId(parentId)
                 .build();
     }

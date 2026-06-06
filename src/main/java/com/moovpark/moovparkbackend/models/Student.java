@@ -42,6 +42,15 @@ public class Student extends BaseEntity {
     @Column(name = "root_tenant_id")
     private Integer rootTenantId;
 
+    /**
+     * Branch delegation (Phase 5): "center nhà" của HS — zone sở hữu chính.
+     * NULL = HS cấp chuỗi (root tạo, chưa gán chi nhánh). Non-null = zone nhà.
+     * Zone thấy HS khi branch_id = zone (nhà) HOẶC HS enroll lớp của zone (khách).
+     * rootTenantId vẫn = Complex/Center (pool chung, cho phép học chéo zone).
+     */
+    @Column(name = "branch_id")
+    private Integer branchId;
+
     @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;
 

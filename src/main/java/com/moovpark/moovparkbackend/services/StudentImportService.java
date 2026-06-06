@@ -26,7 +26,9 @@ public interface StudentImportService {
      *
      * @param commit false = PREVIEW (dry-run, khong ghi); true = ghi that nhung dong hop le.
      * @param lang   ngon ngu cho message ket qua tung dong + loi nem ra. Null/khong ho tro -> fallback vi.
+     * @param branchId "center nha" gan cho HS import (branch delegation P5). ROOT chon chi nhanh;
+     *                 zone caller -> BE ep = zone (bo qua tham so). null = HS cap chuoi.
      * @return bao cao tong hop + chi tiet tung dong.
      */
-    StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang);
+    StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang, Integer branchId);
 }

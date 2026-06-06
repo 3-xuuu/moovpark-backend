@@ -138,8 +138,9 @@ public class StudentController {
             @RequestPart("file") MultipartFile file,
             @RequestParam(defaultValue = "false") boolean commit,
             @RequestParam(required = false) String lang,
+            @RequestParam(required = false) Integer branchId,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(studentImportService.importStudents(file, getPartnerId(user), commit, lang));
+        return ResponseEntity.ok(studentImportService.importStudents(file, getPartnerId(user), commit, lang, branchId));
     }
 
     @Operation(summary = "Update student + parent info")

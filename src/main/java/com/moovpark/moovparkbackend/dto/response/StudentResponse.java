@@ -27,6 +27,14 @@ public class StudentResponse {
             String parentFullName,
             String parentPhone,
             String parentEmail,
+            /** Branch delegation (P5): center nhà của HS (null = cấp chuỗi). */
+            Integer branchId,
+            /**
+             * Caller có quyền sửa HS này không. Với zone: true = HS "nhà"
+             * (branch_id = zone); false = HS "khách" (đang học lớp zone nhưng nhà ở
+             * zone khác) → read-only. Với root: luôn true.
+             */
+            boolean editable,
             List<ClassInfo> classList
     ) {}
 
