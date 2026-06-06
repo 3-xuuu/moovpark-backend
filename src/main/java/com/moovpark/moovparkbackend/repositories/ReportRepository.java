@@ -120,6 +120,36 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
             @Param("search") String search,
             Pageable pageable);
 
+    // ──────────────── ZONE SCOPE (data isolation per partner) ────────────────
+    // Report neo o root nhung suy zone qua class.partnerId. PARTNER (chi nhanh) chi
+    // duoc thay report cua lop THUOC chinh minh — KHONG thay report partner anh em.
+
+    @Query("""
+            SELECT r FROM Report r
+            LEFT JOIN FETCH r.student
+            LEFT JOIN FETCH r.teacher
+            LEFT JOIN FETCH r.classEntity
+            LEFT JOIN FETCH r.program
+            JOIN r.classEntity c
+            WHERE c.partnerId = :zoneId
+            ORDER BY r.createdAt DESC
+            """)
+    List<Report> findWithDetailsByZone(@Param("zoneId") Integer zoneId);
+
+    @Query("""
+            SELECT r.id FROM Report r
+            LEFT JOIN r.student s
+            JOIN r.classEntity c
+            WHERE c.partnerId = :zoneId
+              AND (:search = '' OR
+                   LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(c.className) LIKE LOWER(CONCAT('%', :search, '%')))
+            """)
+    Page<Integer> pageReportIdsByZone(
+            @Param("zoneId") Integer zoneId,
+            @Param("search") String search,
+            Pageable pageable);
+
     /**
      * STEP 2: Load full details (student/teacher/class/program) cho id set.
      * WHY khong DISTINCT? @ManyToOne fetch khong tao cartesian (khac collection bag).

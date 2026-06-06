@@ -63,6 +63,19 @@ public class ReportController {
                 .orElse(fallback);
     }
 
+    /**
+     * Zone id nếu caller là PARTNER (zone/sub-partner) — để CÔ LẬP report theo
+     * chi nhánh. Null cho root/teacher → xem toàn pool root. WHY: report partner
+     * này KHÔNG được lộ sang partner khác cùng center (data isolation).
+     */
+    private Integer resolveBranchId(User user) {
+        if (user == null) return null;
+        return partnerRepository.findByUserId(user.getId())
+                .filter(p -> p.getParentId() != null && !p.isCenter() && !p.isComplex())
+                .map(p -> p.getId())
+                .orElse(null);
+    }
+
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
     // ══════════════════════════════════════════════════════════════
@@ -79,7 +92,7 @@ public class ReportController {
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(reportService.getReports(rootTenantId));
+        return ResponseEntity.ok(reportService.getReports(rootTenantId, resolveBranchId(user)));
     }
 
     @Operation(summary = "[WEB] Paginated reports for caller's root tenant + optional search")
@@ -90,7 +103,7 @@ public class ReportController {
             @PageableDefault(size = 20, sort = "createdAt") Pageable pageable,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(reportService.pageReports(rootTenantId, search, pageable));
+        return ResponseEntity.ok(reportService.pageReports(rootTenantId, resolveBranchId(user), search, pageable));
     }
 
     @Operation(summary = "[WEB] Get report details with results")

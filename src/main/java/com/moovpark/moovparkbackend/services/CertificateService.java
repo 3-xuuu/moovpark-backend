@@ -10,16 +10,19 @@ import java.util.List;
 
 public interface CertificateService {
 
+    // branchId: null = root xem toàn pool; non-null (zone) = chỉ cert của lớp thuộc
+    //   zone đó → partner KHÔNG thấy cert của partner khác cùng center (data isolation).
+
     /** @deprecated Use {@link #pageCertificateStudents}. */
     @Deprecated
-    List<CertificateStudentResponse> getCertificateStudents(Integer partnerId);
+    List<CertificateStudentResponse> getCertificateStudents(Integer rootTenantId, Integer branchId);
 
     /** Paginated + searchable (search ten student hoac certificate title). */
-    Page<CertificateStudentResponse> pageCertificateStudents(Integer partnerId, String search, Pageable pageable);
+    Page<CertificateStudentResponse> pageCertificateStudents(Integer rootTenantId, Integer branchId, String search, Pageable pageable);
 
     /** @deprecated Use {@link #pageCertificateStudents} với search param. */
     @Deprecated
-    List<CertificateStudentResponse> searchCertificateStudents(Integer partnerId, String keyword);
+    List<CertificateStudentResponse> searchCertificateStudents(Integer rootTenantId, Integer branchId, String keyword);
 
     /**
      * [APP] Lấy certificates của nhiều student — dùng cho Parent xem certificate các con.

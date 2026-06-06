@@ -12,15 +12,20 @@ import java.util.List;
 
 public interface ReportService {
 
-    /** @deprecated Use {@link #pageReports(Integer, String, Pageable)}. */
+    /**
+     * @param rootTenantId pool gốc (Complex/Center).
+     * @param branchId data isolation: null = root xem toàn pool; non-null (zone) =
+     *                 chỉ report của lớp THUỘC zone đó (class.partnerId = branchId).
+     * @deprecated Use {@link #pageReports}.
+     */
     @Deprecated
-    List<ReportSummary> getReports(Integer partnerId);
+    List<ReportSummary> getReports(Integer rootTenantId, Integer branchId);
 
     /**
-     * Paginated reports trong scope rootTenantId. 2-query pattern tranh
-     * Hibernate in-memory pagination khi co JOIN FETCH.
+     * Paginated reports. branchId null = root scope (toàn pool); non-null = zone
+     * scope (report của lớp thuộc zone) → partner KHÔNG thấy report partner khác.
      */
-    Page<ReportSummary> pageReports(Integer partnerId, String search, Pageable pageable);
+    Page<ReportSummary> pageReports(Integer rootTenantId, Integer branchId, String search, Pageable pageable);
 
     /**
      * [APP] Lấy report của nhiều student — dùng cho Parent xem report các con mình.

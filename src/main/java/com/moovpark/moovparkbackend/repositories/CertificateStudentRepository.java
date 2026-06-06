@@ -53,6 +53,44 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
             @Param("partnerId") Integer partnerId,
             @Param("keyword") String keyword);
 
+    // ──────────────── ZONE SCOPE (data isolation per partner) ────────────────
+    // Cert neo theo student.rootTenantId nhưng suy zone qua classId → class.partnerId.
+    // PARTNER (chi nhánh) chỉ thấy cert cấp cho LỚP của mình — KHÔNG thấy partner anh em.
+    // Cert classId null (upload tay legacy) → không thuộc zone nào → chỉ root thấy.
+
+    @Query("""
+            SELECT cs FROM CertificateStudent cs
+            JOIN FETCH cs.student s
+            LEFT JOIN FETCH s.parent
+            WHERE cs.classId IN (SELECT c.id FROM ClassEntity c WHERE c.partnerId = :zoneId)
+            ORDER BY cs.createdAt DESC
+            """)
+    List<CertificateStudent> findWithStudentDetailsByZone(@Param("zoneId") Integer zoneId);
+
+    @Query("""
+            SELECT cs FROM CertificateStudent cs
+            JOIN FETCH cs.student s
+            LEFT JOIN FETCH s.parent
+            WHERE cs.classId IN (SELECT c.id FROM ClassEntity c WHERE c.partnerId = :zoneId)
+              AND (LOWER(s.fullName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR :keyword IS NULL)
+            ORDER BY cs.createdAt DESC
+            """)
+    List<CertificateStudent> searchByZoneAndKeyword(@Param("zoneId") Integer zoneId,
+                                                    @Param("keyword") String keyword);
+
+    @Query("""
+            SELECT cs.id FROM CertificateStudent cs
+            JOIN cs.student s
+            WHERE cs.classId IN (SELECT c.id FROM ClassEntity c WHERE c.partnerId = :zoneId)
+              AND (:search = '' OR
+                   LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(cs.title)   LIKE LOWER(CONCAT('%', :search, '%')))
+            ORDER BY cs.createdAt DESC
+            """)
+    Page<Integer> pageCertificateIdsByZone(@Param("zoneId") Integer zoneId,
+                                           @Param("search") String search,
+                                           Pageable pageable);
+
     /**
      * [APP] Lấy certificate của nhiều student (cho Parent xem certificate các con).
      */

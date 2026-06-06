@@ -46,18 +46,21 @@ public class CertificateServiceImpl implements CertificateService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<CertificateStudentResponse> getCertificateStudents(Integer partnerId) {
-        return certificateRepository.findWithStudentDetailsByPartnerId(partnerId).stream()
-                .map(this::toResponse)
-                .toList();
+    public List<CertificateStudentResponse> getCertificateStudents(Integer rootTenantId, Integer branchId) {
+        // branchId != null (zone) -> chỉ cert của lớp thuộc zone; null -> toàn pool root.
+        var certs = branchId != null
+                ? certificateRepository.findWithStudentDetailsByZone(branchId)
+                : certificateRepository.findWithStudentDetailsByPartnerId(rootTenantId);
+        return certs.stream().map(this::toResponse).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<CertificateStudentResponse> searchCertificateStudents(Integer partnerId, String keyword) {
-        return certificateRepository.searchByPartnerAndKeyword(partnerId, keyword).stream()
-                .map(this::toResponse)
-                .toList();
+    public List<CertificateStudentResponse> searchCertificateStudents(Integer rootTenantId, Integer branchId, String keyword) {
+        var certs = branchId != null
+                ? certificateRepository.searchByZoneAndKeyword(branchId, keyword)
+                : certificateRepository.searchByPartnerAndKeyword(rootTenantId, keyword);
+        return certs.stream().map(this::toResponse).toList();
     }
 
     /**
@@ -65,9 +68,11 @@ public class CertificateServiceImpl implements CertificateService {
      */
     @Override
     @Transactional(readOnly = true)
-    public Page<CertificateStudentResponse> pageCertificateStudents(Integer partnerId, String search, Pageable pageable) {
+    public Page<CertificateStudentResponse> pageCertificateStudents(Integer rootTenantId, Integer branchId, String search, Pageable pageable) {
         String normalizedSearch = (search == null) ? "" : search.trim();
-        Page<Integer> idPage = certificateRepository.pageCertificateIdsByPartner(partnerId, normalizedSearch, pageable);
+        Page<Integer> idPage = branchId != null
+                ? certificateRepository.pageCertificateIdsByZone(branchId, normalizedSearch, pageable)
+                : certificateRepository.pageCertificateIdsByPartner(rootTenantId, normalizedSearch, pageable);
         if (idPage.isEmpty()) return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
 
         List<Integer> orderedIds = idPage.getContent();

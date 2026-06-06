@@ -36,19 +36,23 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReportSummary> getReports(Integer partnerId) {
-        return reportRepository.findWithDetailsByRootTenantId(partnerId).stream()
-                .map(this::toSummary)
-                .toList();
+    public List<ReportSummary> getReports(Integer rootTenantId, Integer branchId) {
+        // branchId != null (zone) -> chỉ report của lớp thuộc zone; null -> toàn pool root.
+        var reports = branchId != null
+                ? reportRepository.findWithDetailsByZone(branchId)
+                : reportRepository.findWithDetailsByRootTenantId(rootTenantId);
+        return reports.stream().map(this::toSummary).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Page<ReportSummary> pageReports(Integer partnerId, String search, Pageable pageable) {
+    public Page<ReportSummary> pageReports(Integer rootTenantId, Integer branchId, String search, Pageable pageable) {
         // 2-query pattern: tranh "HHH000104: firstResult/maxResults specified with collection
         // fetch; applying in memory" — page id truoc, fetch full detail sau.
         String searchTerm = search == null ? "" : search.trim();
-        Page<Integer> idPage = reportRepository.pageReportIds(partnerId, searchTerm, pageable);
+        Page<Integer> idPage = branchId != null
+                ? reportRepository.pageReportIdsByZone(branchId, searchTerm, pageable)
+                : reportRepository.pageReportIds(rootTenantId, searchTerm, pageable);
         if (idPage.isEmpty()) {
             return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
         }

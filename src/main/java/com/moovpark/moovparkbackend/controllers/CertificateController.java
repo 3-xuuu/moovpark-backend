@@ -55,6 +55,19 @@ public class CertificateController {
                 .orElse(fallback);
     }
 
+    /**
+     * Zone id nếu caller là PARTNER (zone/sub-partner) — CÔ LẬP cert theo chi nhánh.
+     * Null cho root/teacher → toàn pool. WHY: cert của partner này không lộ sang
+     * partner khác cùng center (data isolation). Zone suy qua class.partnerId.
+     */
+    private Integer resolveBranchId(User user) {
+        if (user == null) return null;
+        return partnerRepository.findByUserId(user.getId())
+                .filter(p -> p.getParentId() != null && !p.isCenter() && !p.isComplex())
+                .map(p -> p.getId())
+                .orElse(null);
+    }
+
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
     // ══════════════════════════════════════════════════════════════
@@ -66,7 +79,8 @@ public class CertificateController {
     public ResponseEntity<List<CertificateStudentResponse>> getCertificateStudentsLegacy(
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(certificateService.getCertificateStudents(resolveRootTenantId(user, partnerId)));
+        return ResponseEntity.ok(certificateService.getCertificateStudents(
+                resolveRootTenantId(user, partnerId), resolveBranchId(user)));
     }
 
     @Operation(summary = "[WEB] Page certificates + search (student name / certificate title)")
@@ -80,7 +94,8 @@ public class CertificateController {
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(certificateService.pageCertificateStudents(rootTenantId, search, pageable));
+        return ResponseEntity.ok(certificateService.pageCertificateStudents(
+                rootTenantId, resolveBranchId(user), search, pageable));
     }
 
     @Operation(summary = "[WEB] Search certificates by student name")
@@ -89,7 +104,8 @@ public class CertificateController {
             @RequestParam Integer partnerId,
             @RequestParam(required = false) String keyword,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(certificateService.searchCertificateStudents(resolveRootTenantId(user, partnerId), keyword));
+        return ResponseEntity.ok(certificateService.searchCertificateStudents(
+                resolveRootTenantId(user, partnerId), resolveBranchId(user), keyword));
     }
 
     @Operation(summary = "[WEB] Get certificate details")
