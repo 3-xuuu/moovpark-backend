@@ -163,4 +163,12 @@ public class PartnerRequests {
              */
             String sourceLang
     ) {}
+
+    /**
+     * Branch delegation (Phase 2): root cập nhật tập capability uỷ quyền cho 1 zone.
+     * capabilities null/rỗng = thu hồi hết quyền tự quản của chi nhánh đó.
+     */
+    public record UpdateDelegatedCapabilitiesRequest(
+            java.util.List<com.moovpark.moovparkbackend.models.enums.DelegatedCapability> capabilities
+    ) {}
 }

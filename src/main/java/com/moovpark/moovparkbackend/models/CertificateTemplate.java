@@ -28,6 +28,14 @@ public class CertificateTemplate extends BaseEntity {
     @Column(name = "root_tenant_id", nullable = false)
     private Integer rootTenantId;
 
+    /**
+     * Branch delegation (Phase 4): chi nhánh con sở hữu mẫu này.
+     * NULL = mẫu cấp trung tâm (dùng chung/fallback). Non-null = mẫu riêng của zone.
+     * rootTenantId luôn = root nên issuance (scope theo root) thấy cả branch lẫn root.
+     */
+    @Column(name = "branch_id")
+    private Integer branchId;
+
     @Column(nullable = false)
     private String name;
 

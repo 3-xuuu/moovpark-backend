@@ -13,7 +13,9 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ReportTemplate;
 import com.moovpark.moovparkbackend.models.ReportTemplateCriterion;
 import com.moovpark.moovparkbackend.models.ReportTemplateSection;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.ReportTemplateRepository;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -29,6 +32,7 @@ import java.util.Set;
 public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     private final ReportTemplateRepository templateRepository;
+    private final DelegationGuard delegationGuard;
 
     // WHY giu ten `partnerId` trong signature: wire-compat caller controller.
     //   Value = rootTenantId sau V20260516. Doi ten service interface =
@@ -36,50 +40,64 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReportTemplateResponse> getTemplates(Integer partnerId, String status) {
-        // status non-blank → lọc DB (teacher chỉ thấy PUBLISHED). Blank → tất cả
-        // (admin). Uppercase để khớp giá trị chuẩn hoá lúc lưu (normalize()).
-        List<ReportTemplate> templates = (status == null || status.isBlank())
-                ? templateRepository.findByRootTenantId(partnerId)
-                : templateRepository.findByRootTenantIdAndStatus(partnerId, status.trim().toUpperCase());
+    public List<ReportTemplateResponse> getTemplates(Integer rootTenantId, Integer branchId, boolean allBranches, String status) {
+        // allBranches (teacher): mọi mẫu trong pool. else: scope branch (zone thấy
+        //   mẫu zone + fallback root; root chỉ mẫu trung tâm).
+        List<ReportTemplate> templates;
+        if (allBranches) {
+            templates = (status == null || status.isBlank())
+                    ? templateRepository.findByRootTenantId(rootTenantId)
+                    : templateRepository.findByRootTenantIdAndStatus(rootTenantId, status.trim().toUpperCase());
+        } else {
+            templates = (status == null || status.isBlank())
+                    ? templateRepository.findInScope(rootTenantId, branchId)
+                    : templateRepository.findInScopeByStatus(rootTenantId, branchId, status.trim().toUpperCase());
+        }
         return templates.stream()
-                .map(this::toResponse)
+                .map(t -> toResponse(t, branchId))
                 .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReportTemplateResponse> getTemplatesByCourse(Integer partnerId, Integer courseId) {
-        return templateRepository.findByRootTenantIdAndCourseId(partnerId, courseId).stream()
-                .map(this::toResponse)
+    public List<ReportTemplateResponse> getTemplatesByCourse(Integer rootTenantId, Integer branchId, boolean allBranches, Integer courseId) {
+        List<ReportTemplate> templates = allBranches
+                ? templateRepository.findByRootTenantIdAndCourseId(rootTenantId, courseId)
+                : templateRepository.findInScopeByCourse(rootTenantId, branchId, courseId);
+        return templates.stream()
+                .map(t -> toResponse(t, branchId))
                 .toList();
     }
 
     @Override
     @Transactional
-    public ReportTemplateResponse createTemplate(CreateReportTemplateRequest request, Integer partnerId) {
+    public ReportTemplateResponse createTemplate(CreateReportTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
         ReportTemplate template = ReportTemplate.builder()
-                .rootTenantId(partnerId)
+                .rootTenantId(rootTenantId)
+                .branchId(branchId)
                 .courseId(request.courseId())
                 .title(request.title())
                 .description(request.description())
                 .build();
-        return toResponse(templateRepository.save(template));
+        return toResponse(templateRepository.save(template), branchId);
     }
 
     @Override
     @Transactional
-    public ReportTemplateResponse updateTemplate(Integer id, UpdateReportTemplateRequest request, Integer partnerId) {
-        ReportTemplate template = findOrThrow(id, partnerId);
+    public ReportTemplateResponse updateTemplate(Integer id, UpdateReportTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
+        ReportTemplate template = findOwnedOrThrow(id, rootTenantId, branchId);
         template.setTitle(request.title());
         template.setDescription(request.description());
-        return toResponse(templateRepository.save(template));
+        return toResponse(templateRepository.save(template), branchId);
     }
 
     @Override
     @Transactional
-    public void deleteTemplate(Integer id, Integer partnerId) {
-        ReportTemplate template = findOrThrow(id, partnerId);
+    public void deleteTemplate(Integer id, Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
+        ReportTemplate template = findOwnedOrThrow(id, rootTenantId, branchId);
         templateRepository.delete(template);
     }
 
@@ -102,9 +120,11 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     @Override
     @Transactional
-    public ReportTemplateDetail createStructured(SaveReportTemplateRequest request, Integer partnerId) {
+    public ReportTemplateDetail createStructured(SaveReportTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
         ReportTemplate template = ReportTemplate.builder()
-                .rootTenantId(partnerId)
+                .rootTenantId(rootTenantId)
+                .branchId(branchId)
                 .build();
         applyRequest(template, request);
         return toDetail(templateRepository.save(template));
@@ -112,9 +132,11 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     @Override
     @Transactional
-    public ReportTemplateDetail updateStructured(Integer id, SaveReportTemplateRequest request, Integer partnerId) {
-        ReportTemplate template = templateRepository.findWithSectionsByIdAndRootTenantId(id, partnerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Report template not found for ID: " + id));
+    public ReportTemplateDetail updateStructured(Integer id, SaveReportTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
+        // OWN scope: chặn zone sửa mẫu trung tâm (inherited) / mẫu zone anh em.
+        ReportTemplate template = templateRepository.findWithSectionsByIdAndOwnScope(id, rootTenantId, branchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report template not found or not editable: " + id));
         // WHY clear() rồi rebuild: builder gửi full snapshot. orphanRemoval=true
         // sẽ DELETE section/criteria cũ không còn trong list mới → tránh rác.
         template.getSections().clear();
@@ -208,16 +230,19 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         );
     }
 
-    private ReportTemplate findOrThrow(Integer id, Integer partnerId) {
-        return templateRepository.findByIdAndRootTenantId(id, partnerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Report template not found for ID: " + id));
+    /** OWN scope (update/delete): chặn zone sửa mẫu trung tâm / mẫu zone anh em. */
+    private ReportTemplate findOwnedOrThrow(Integer id, Integer rootTenantId, Integer branchId) {
+        return templateRepository.findByIdAndOwnScope(id, rootTenantId, branchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report template not found or not editable: " + id));
     }
 
-    private ReportTemplateResponse toResponse(ReportTemplate t) {
+    private ReportTemplateResponse toResponse(ReportTemplate t, Integer callerBranchId) {
         String courseName = t.getCourse() != null ? t.getCourse().getTitle() : null;
+        // editable: caller sở hữu mẫu (cùng branchId). Mẫu trung tâm với zone -> inherited.
+        boolean editable = Objects.equals(callerBranchId, t.getBranchId());
         return new ReportTemplateResponse(
                 t.getId(), t.getTitle(), t.getDescription(),
-                t.getCourseId(), courseName, t.getCreatedAt()
+                t.getCourseId(), courseName, editable, t.getCreatedAt()
         );
     }
 }

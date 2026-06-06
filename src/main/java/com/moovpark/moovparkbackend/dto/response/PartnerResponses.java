@@ -182,6 +182,11 @@ public class PartnerResponses {
             long studentCount,
             long teacherCount,
             long keyCount,
+            /**
+             * Branch delegation (Phase 2): tập capability root đã uỷ quyền cho zone này
+             * (tên enum: "MANAGE_STAFF"...). Để trang Zones render toggle + lưu lại.
+             */
+            java.util.List<String> delegatedCapabilities,
             String createdAt
     ) {}
 

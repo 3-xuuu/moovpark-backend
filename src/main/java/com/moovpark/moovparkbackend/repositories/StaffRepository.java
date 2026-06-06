@@ -17,26 +17,44 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
 
     Optional<Staff> findByUserIdAndPartnerId(Integer userId, Integer partnerId);
 
+    /**
+     * Lookup theo ROOT-SCOPE (root + zone con) thay vi exact partnerId.
+     *
+     * WHY (branch delegation Phase 1): khi staff duoc gan vao zone con
+     * (staff.partnerId = zoneId), root admin (callerId = rootId) van phai
+     * update/toggle duoc → match ca staff cua chinh root LAN cac zone con.
+     * Voi zone admin (callerId = zoneId, khong co con) → chi match staff cua zone
+     * → cach ly dung, forward-compatible cho Phase 2.
+     */
     @Query("""
-            SELECT s FROM Staff s JOIN FETCH s.user
-            WHERE s.id = :id AND s.partnerId = :partnerId
+            SELECT s FROM Staff s JOIN FETCH s.user LEFT JOIN FETCH s.partner
+            WHERE s.id = :id
+              AND (s.partnerId = :rootId
+                   OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
             """)
-    Optional<Staff> findByIdAndPartnerIdWithUser(@Param("id") Integer id,
-                                                  @Param("partnerId") Integer partnerId);
+    Optional<Staff> findByIdAndRootScopeWithUser(@Param("id") Integer id,
+                                                 @Param("rootId") Integer rootId);
 
-    // --- List queries (always JOIN FETCH user for name/contact) ---
+    // --- List queries (JOIN FETCH user for name/contact + partner for branch name) ---
 
     @Query("""
-            SELECT s FROM Staff s JOIN FETCH s.user
+            SELECT s FROM Staff s JOIN FETCH s.user LEFT JOIN FETCH s.partner
             WHERE s.partnerId = :partnerId
                OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
             ORDER BY s.createdAt DESC
             """)
     List<Staff> findWithUserByPartnerId(@Param("partnerId") Integer partnerId);
 
+    /**
+     * WHY root-scope (root + zone con) thay vi exact partnerId:
+     * tab loc theo role tren trang Staff cua root phai thay ca staff chi nhanh,
+     * dong bo voi {@link #findWithUserByPartnerId}.
+     */
     @Query("""
-            SELECT s FROM Staff s JOIN FETCH s.user
-            WHERE s.partnerId = :partnerId AND s.role = :role
+            SELECT s FROM Staff s JOIN FETCH s.user LEFT JOIN FETCH s.partner
+            WHERE (s.partnerId = :partnerId
+                   OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND s.role = :role
             ORDER BY s.createdAt DESC
             """)
     List<Staff> findWithUserByPartnerIdAndRole(@Param("partnerId") Integer partnerId,

@@ -1,0 +1,41 @@
+package com.moovpark.moovparkbackend.models.enums;
+
+/**
+ * DelegatedCapability — nhóm tính năng mà ROOT (Center/Complex) có thể UỶ QUYỀN
+ * cho chi nhánh con (zone/sub-partner) tự quản lý (branch delegation Phase 2).
+ *
+ * <p>WHY enum thay vì boolean flags rời rạc trên Partner:
+ * <ul>
+ *   <li>Mở rộng dễ: thêm capability mới = thêm 1 hằng, không ALTER thêm cột.</li>
+ *   <li>Lưu gọn dạng JSON array {@code ["MANAGE_STAFF", ...]} trong 1 cột —
+ *       mirror cách bankAccounts/passConfigs đã làm trên Partner.</li>
+ *   <li>Map 1:1 với CAPABILITY_GATED_ROUTES bên FE để gate menu/route đồng bộ.</li>
+ * </ul>
+ *
+ * <p>Chỉ có nghĩa với chi nhánh con (parentId != null). Root luôn full quyền nên
+ * bỏ qua tập này — xem {@code DelegationGuard}.
+ */
+public enum DelegatedCapability {
+
+    /** Tự tạo/sửa/khoá nhân viên của chi nhánh (Phase 1 staff branch đã sẵn sàng). */
+    MANAGE_STAFF("Quản lý nhân viên"),
+
+    /** Tự cấp/quét MoovPass tại chi nhánh (Phase 3). */
+    MANAGE_MOOVPASS("Quản lý MoovPass"),
+
+    /** Tự thiết kế & cấp chứng chỉ riêng của chi nhánh (Phase 4). */
+    MANAGE_CERTIFICATES("Quản lý chứng chỉ"),
+
+    /** Tự xem/lập báo cáo của chi nhánh (Phase 4). */
+    MANAGE_REPORTS("Quản lý báo cáo");
+
+    private final String label;
+
+    DelegatedCapability(String label) {
+        this.label = label;
+    }
+
+    public String label() {
+        return label;
+    }
+}

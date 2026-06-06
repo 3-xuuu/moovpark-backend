@@ -56,6 +56,12 @@ public class CertificateResponses {
             String status,
             String orientation,
             String headingText,
+            /**
+             * Branch delegation (P4): caller có quyền sửa/xoá mẫu này không.
+             * true = mẫu thuộc scope caller; false = mẫu trung tâm "inherited"
+             * (zone chỉ dùng làm fallback, không sửa) → FE ẩn Edit/Delete.
+             */
+            boolean editable,
             LocalDateTime createdAt
     ) {}
 

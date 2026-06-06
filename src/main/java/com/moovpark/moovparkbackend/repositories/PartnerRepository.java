@@ -35,6 +35,13 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
     @Query("SELECT p.id FROM Partner p WHERE p.parentId = :parentId")
     List<Integer> findIdsByParentId(@Param("parentId") Integer parentId);
 
+    /**
+     * Kiem tra {@code id} co la con TRUC TIEP cua {@code parentId} khong.
+     * Dung guard branch delegation: root chi duoc gan staff vao chi nhanh con
+     * cua chinh no — chan gan cheo sang chuoi khac.
+     */
+    boolean existsByIdAndParentId(Integer id, Integer parentId);
+
     List<Partner> findByStatusAndIsTrialFalse(PartnerStatus status);
 
     /** Fetch partner kèm user — tránh N+1 khi cần thông tin user. */

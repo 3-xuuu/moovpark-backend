@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.ReportTemplate;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -45,4 +47,52 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
      */
     @EntityGraph(attributePaths = {"sections"})
     Optional<ReportTemplate> findWithSectionsByIdAndRootTenantId(Integer id, Integer rootTenantId);
+
+    // ──────────────── Branch delegation (P4) scope queries ────────────────
+    // root caller (branchId null) -> chỉ mẫu trung tâm; zone caller -> mẫu zone + fallback root.
+
+    @Query("""
+            SELECT t FROM ReportTemplate t
+            WHERE t.rootTenantId = :root AND (t.branchId IS NULL OR t.branchId = :branchId)
+            """)
+    List<ReportTemplate> findInScope(@Param("root") Integer root, @Param("branchId") Integer branchId);
+
+    @Query("""
+            SELECT t FROM ReportTemplate t
+            WHERE t.rootTenantId = :root AND (t.branchId IS NULL OR t.branchId = :branchId)
+              AND t.status = :status
+            """)
+    List<ReportTemplate> findInScopeByStatus(@Param("root") Integer root,
+                                             @Param("branchId") Integer branchId,
+                                             @Param("status") String status);
+
+    @Query("""
+            SELECT t FROM ReportTemplate t
+            WHERE t.rootTenantId = :root AND (t.branchId IS NULL OR t.branchId = :branchId)
+              AND t.courseId = :courseId
+            """)
+    List<ReportTemplate> findInScopeByCourse(@Param("root") Integer root,
+                                             @Param("branchId") Integer branchId,
+                                             @Param("courseId") Integer courseId);
+
+    /** OWN scope (update/delete flat): chặn zone sửa mẫu trung tâm / zone anh em. */
+    @Query("""
+            SELECT t FROM ReportTemplate t
+            WHERE t.id = :id AND t.rootTenantId = :root
+              AND ((:branchId IS NULL AND t.branchId IS NULL) OR t.branchId = :branchId)
+            """)
+    Optional<ReportTemplate> findByIdAndOwnScope(@Param("id") Integer id,
+                                                 @Param("root") Integer root,
+                                                 @Param("branchId") Integer branchId);
+
+    /** OWN scope + sections (updateStructured): guard quyền sửa cho mẫu có cấu trúc. */
+    @EntityGraph(attributePaths = {"sections"})
+    @Query("""
+            SELECT t FROM ReportTemplate t
+            WHERE t.id = :id AND t.rootTenantId = :root
+              AND ((:branchId IS NULL AND t.branchId IS NULL) OR t.branchId = :branchId)
+            """)
+    Optional<ReportTemplate> findWithSectionsByIdAndOwnScope(@Param("id") Integer id,
+                                                             @Param("root") Integer root,
+                                                             @Param("branchId") Integer branchId);
 }

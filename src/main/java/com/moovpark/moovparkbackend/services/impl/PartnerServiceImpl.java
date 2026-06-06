@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TenantSetting;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.ComplexModel;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
@@ -247,8 +248,30 @@ public class PartnerServiceImpl implements PartnerService {
                 studentRepository.countByRootTenantId(p.getId()),
                 teacherRepository.countByRootTenantId(p.getId()),
                 keyRepository.countByPartnerId(p.getId()),
+                p.getDelegatedCapabilities() == null
+                        ? java.util.List.of()
+                        : p.getDelegatedCapabilities().stream().map(Enum::name).toList(),
                 p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
         )).toList();
+    }
+
+    @Override
+    @Transactional
+    public List<String> updateDelegatedCapabilities(
+            Integer parentId, Integer zoneId, List<DelegatedCapability> capabilities) {
+        // Guard quan hệ cha-con: root chỉ uỷ quyền cho chi nhánh con TRỰC TIẾP của mình.
+        if (!partnerRepository.existsByIdAndParentId(zoneId, parentId)) {
+            throw new BusinessException(
+                    "Chi nhánh không hợp lệ hoặc không thuộc quyền quản lý của bạn.");
+        }
+        Partner zone = getPartnerOrThrow(zoneId);
+        // Dedupe để JSON ổn định.
+        List<DelegatedCapability> clean = capabilities == null
+                ? List.of()
+                : capabilities.stream().distinct().toList();
+        zone.setDelegatedCapabilities(new java.util.ArrayList<>(clean));
+        partnerRepository.save(zone);
+        return clean.stream().map(Enum::name).toList();
     }
 
     // ──────────────────── CRUD ────────────────────

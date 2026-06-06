@@ -5,13 +5,16 @@ import com.moovpark.moovparkbackend.dto.response.CertificateResponses.Certificat
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateTemplateResponse;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CertificateTemplate;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.CertificateTemplateRepository;
 import com.moovpark.moovparkbackend.services.CertificateTemplateService;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
@@ -19,6 +22,7 @@ import java.util.Set;
 public class CertificateTemplateServiceImpl implements CertificateTemplateService {
 
     private final CertificateTemplateRepository templateRepository;
+    private final DelegationGuard delegationGuard;
 
     private static final Set<String> ORIENTATIONS = Set.of("PORTRAIT", "LANDSCAPE");
     private static final Set<String> PAGE_SIZES    = Set.of("A4", "LETTER");
@@ -27,12 +31,13 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
 
     @Override
     @Transactional(readOnly = true)
-    public List<CertificateTemplateResponse> getTemplates(Integer rootTenantId, String status) {
+    public List<CertificateTemplateResponse> getTemplates(Integer rootTenantId, Integer branchId, String status) {
         List<CertificateTemplate> templates = (status == null || status.isBlank())
-                ? templateRepository.findByRootTenantIdOrderByCreatedAtDesc(rootTenantId)
-                : templateRepository.findByRootTenantIdAndStatusOrderByCreatedAtDesc(
-                        rootTenantId, status.trim().toUpperCase());
-        return templates.stream().map(this::toResponse).toList();
+                ? templateRepository.findInScope(rootTenantId, branchId)
+                : templateRepository.findInScopeByStatus(rootTenantId, branchId, status.trim().toUpperCase());
+        // editable = mẫu thuộc đúng scope caller (cùng branchId). Mẫu trung tâm
+        //   (branchId null) khi caller là zone -> inherited (không editable).
+        return templates.stream().map(t -> toResponse(t, branchId)).toList();
     }
 
     @Override
@@ -43,9 +48,12 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
 
     @Override
     @Transactional
-    public CertificateTemplateDetail createTemplate(SaveCertificateTemplateRequest request, Integer rootTenantId) {
+    public CertificateTemplateDetail createTemplate(SaveCertificateTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        // Zone caller phải được uỷ quyền MANAGE_CERTIFICATES. Root (branchId null) bỏ qua.
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
         CertificateTemplate template = CertificateTemplate.builder()
                 .rootTenantId(rootTenantId)
+                .branchId(branchId)
                 .name(request.name())
                 .build();
         applyRequest(template, request);
@@ -54,16 +62,18 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
 
     @Override
     @Transactional
-    public CertificateTemplateDetail updateTemplate(Integer id, SaveCertificateTemplateRequest request, Integer rootTenantId) {
-        CertificateTemplate template = findOrThrow(id, rootTenantId);
+    public CertificateTemplateDetail updateTemplate(Integer id, SaveCertificateTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
+        CertificateTemplate template = findOwnedOrThrow(id, rootTenantId, branchId);
         applyRequest(template, request);
         return toDetail(templateRepository.save(template));
     }
 
     @Override
     @Transactional
-    public void deleteTemplate(Integer id, Integer rootTenantId) {
-        templateRepository.delete(findOrThrow(id, rootTenantId));
+    public void deleteTemplate(Integer id, Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
+        templateRepository.delete(findOwnedOrThrow(id, rootTenantId, branchId));
     }
 
     // ──────────────────────── mapping ────────────────────────
@@ -102,15 +112,24 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
         return allowed.contains(up) ? up : fallback;
     }
 
+    /** READ scope (issuance/preview/edit-load): theo rootTenantId — thấy cả branch lẫn root. */
     private CertificateTemplate findOrThrow(Integer id, Integer rootTenantId) {
         return templateRepository.findByIdAndRootTenantId(id, rootTenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Certificate template not found for ID: " + id));
     }
 
-    private CertificateTemplateResponse toResponse(CertificateTemplate t) {
+    /** OWN scope (update/delete): chặn zone sửa mẫu trung tâm / mẫu zone anh em. */
+    private CertificateTemplate findOwnedOrThrow(Integer id, Integer rootTenantId, Integer branchId) {
+        return templateRepository.findByIdAndOwnScope(id, rootTenantId, branchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Certificate template not found or not editable: " + id));
+    }
+
+    private CertificateTemplateResponse toResponse(CertificateTemplate t, Integer callerBranchId) {
+        // editable: caller sở hữu mẫu (cùng branchId). Mẫu trung tâm với zone caller -> inherited.
+        boolean editable = Objects.equals(callerBranchId, t.getBranchId());
         return new CertificateTemplateResponse(
                 t.getId(), t.getName(), t.getStatus(), t.getOrientation(),
-                t.getHeadingText(), t.getCreatedAt());
+                t.getHeadingText(), editable, t.getCreatedAt());
     }
 
     private CertificateTemplateDetail toDetail(CertificateTemplate t) {

@@ -15,24 +15,27 @@ public interface ReportTemplateService {
      *               (vd "PUBLISHED" cho teacher app); null/blank → trả tất cả
      *               (admin web thấy cả DRAFT).
      */
-    List<ReportTemplateResponse> getTemplates(Integer partnerId, String status);
+    // Branch delegation (P4): branchId = null (root caller) | zoneId (zone caller).
+    //   rootTenantId = nhóm mẫu (root). Zone thấy mẫu zone + fallback mẫu trung tâm.
+    // allBranches=true (teacher cross-zone) → thấy mọi mẫu trong pool; else scope branch.
+    List<ReportTemplateResponse> getTemplates(Integer rootTenantId, Integer branchId, boolean allBranches, String status);
 
-    List<ReportTemplateResponse> getTemplatesByCourse(Integer partnerId, Integer courseId);
+    List<ReportTemplateResponse> getTemplatesByCourse(Integer rootTenantId, Integer branchId, boolean allBranches, Integer courseId);
 
-    ReportTemplateResponse createTemplate(CreateReportTemplateRequest request, Integer partnerId);
+    ReportTemplateResponse createTemplate(CreateReportTemplateRequest request, Integer rootTenantId, Integer branchId);
 
-    ReportTemplateResponse updateTemplate(Integer id, UpdateReportTemplateRequest request, Integer partnerId);
+    ReportTemplateResponse updateTemplate(Integer id, UpdateReportTemplateRequest request, Integer rootTenantId, Integer branchId);
 
-    void deleteTemplate(Integer id, Integer partnerId);
+    void deleteTemplate(Integer id, Integer rootTenantId, Integer branchId);
 
     // ===== Structured template (V20260602) =====
 
-    /** Full detail (sections + criteria + branding) cho builder/PDF. */
-    ReportTemplateDetail getTemplateDetail(Integer id, Integer partnerId);
+    /** Full detail (sections + criteria + branding) — READ theo rootTenantId (branch + root). */
+    ReportTemplateDetail getTemplateDetail(Integer id, Integer rootTenantId);
 
     /** Tạo template có cấu trúc + branding. */
-    ReportTemplateDetail createStructured(SaveReportTemplateRequest request, Integer partnerId);
+    ReportTemplateDetail createStructured(SaveReportTemplateRequest request, Integer rootTenantId, Integer branchId);
 
     /** Cập nhật full snapshot (replace toàn bộ sections/criteria). */
-    ReportTemplateDetail updateStructured(Integer id, SaveReportTemplateRequest request, Integer partnerId);
+    ReportTemplateDetail updateStructured(Integer id, SaveReportTemplateRequest request, Integer rootTenantId, Integer branchId);
 }

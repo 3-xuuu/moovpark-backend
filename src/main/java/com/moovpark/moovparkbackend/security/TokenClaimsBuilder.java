@@ -90,6 +90,15 @@ public class TokenClaimsBuilder {
             if (rootType != null) {
                 claims.put("rootType", rootType);
             }
+            // Branch delegation (Phase 2): chi nhánh con (zone/sub-partner) mang theo
+            // tập capability ROOT đã uỷ quyền → FE gate menu/route đồng bộ. Root
+            // (parentId == null) không cần claim này vì luôn full quyền.
+            if (partner.getParentId() != null
+                    && partner.getDelegatedCapabilities() != null
+                    && !partner.getDelegatedCapabilities().isEmpty()) {
+                claims.put("delegatedCaps",
+                        partner.getDelegatedCapabilities().stream().map(Enum::name).toList());
+            }
             claims.put("planName", partner.getPlanName() != null ? partner.getPlanName() : "TRIAL");
             return claims;
         }

@@ -18,6 +18,13 @@ public class StaffResponses {
             StaffRole role,
             String position,
             boolean active,
+            /**
+             * Chi nhánh nhân viên trực thuộc (= staff.partnerId).
+             * Bằng rootId → nhân viên toàn chuỗi; bằng zoneId con → nhân viên chi nhánh.
+             * FE so với partnerId của admin để render nhãn "Toàn chuỗi" vs tên chi nhánh.
+             */
+            Integer branchId,
+            String branchName,
             LocalDateTime createdAt
     ) {}
 }

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.ComplexModel;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -196,6 +197,21 @@ public class Partner extends BaseEntity {
     @Column(name = "pass_configs", columnDefinition = "TEXT")
     @Builder.Default
     private List<PassConfig> passConfigs = new ArrayList<>();
+
+    /**
+     * Branch delegation (Phase 2): capabilities mà ROOT uỷ quyền cho chi nhánh con.
+     *
+     * <p>WHY JSONB trên Partner thay vì bảng riêng: cùng lifecycle với Partner,
+     * không ai query độc lập, mỗi zone vài phần tử — mirror bankAccounts/passConfigs.
+     * Tránh JOIN thừa (KISS).</p>
+     *
+     * <p>Chỉ ý nghĩa với zone/sub-partner (parentId != null). Root null/rỗng và
+     * luôn full quyền — {@code DelegationGuard} bỏ qua root.</p>
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "delegated_capabilities", columnDefinition = "TEXT")
+    @Builder.Default
+    private List<DelegatedCapability> delegatedCapabilities = new ArrayList<>();
 
     // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

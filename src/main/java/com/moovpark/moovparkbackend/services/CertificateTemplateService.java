@@ -14,14 +14,18 @@ import java.util.List;
  */
 public interface CertificateTemplateService {
 
-    /** status null/blank → tất cả (admin); "PUBLISHED" → chỉ mẫu đã phát hành. */
-    List<CertificateTemplateResponse> getTemplates(Integer rootTenantId, String status);
+    /**
+     * status null/blank → tất cả (admin); "PUBLISHED" → chỉ mẫu đã phát hành.
+     * branchId: null = root caller (mẫu trung tâm); zoneId = zone caller (mẫu zone + fallback root).
+     */
+    List<CertificateTemplateResponse> getTemplates(Integer rootTenantId, Integer branchId, String status);
 
+    /** READ theo rootTenantId — thấy cả mẫu branch lẫn root (dùng cho issuance/preview). */
     CertificateTemplateDetail getTemplateDetail(Integer id, Integer rootTenantId);
 
-    CertificateTemplateDetail createTemplate(SaveCertificateTemplateRequest request, Integer rootTenantId);
+    CertificateTemplateDetail createTemplate(SaveCertificateTemplateRequest request, Integer rootTenantId, Integer branchId);
 
-    CertificateTemplateDetail updateTemplate(Integer id, SaveCertificateTemplateRequest request, Integer rootTenantId);
+    CertificateTemplateDetail updateTemplate(Integer id, SaveCertificateTemplateRequest request, Integer rootTenantId, Integer branchId);
 
-    void deleteTemplate(Integer id, Integer rootTenantId);
+    void deleteTemplate(Integer id, Integer rootTenantId, Integer branchId);
 }

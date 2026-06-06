@@ -7,7 +7,9 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
@@ -49,12 +51,14 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final ClassScheduleRepository classScheduleRepository;
     private final RevenueLedgerService revenueLedgerService;
     private final PlanQuotaValidator quotaValidator;
+    private final DelegationGuard delegationGuard;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
     @Override
     @Transactional(readOnly = true)
     public List<KeySummary> listKeys(Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         var partner = findPartner(partnerId);
         var keys = loadKeysByCenterAwareness(partner);
         return keys.stream().map(this::toKeySummary).toList();
@@ -64,6 +68,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Transactional(readOnly = true)
     public Page<KeySummary> searchKeys(Integer partnerId, String search, String status,
                                        String category, Pageable pageable) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         findPartner(partnerId); // validate ton tai (đồng thời la rootId cua scope)
 
         // Moc thoi gian tinh o Java (UTC+7) — SQL chi so sanh. shelf-life 30 ngay
@@ -94,6 +99,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Override
     @Transactional(readOnly = true)
     public KeyStats getKeyStats(Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         findPartner(partnerId);
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
         LocalDateTime shelfCutoff = now.minusDays(30);
@@ -112,11 +118,23 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Override
     @Transactional(readOnly = true)
     public GenerateFormData getGenerateFormData(Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         var partner = findPartner(partnerId);
         Integer centerId = partner.resolveCenterId();
 
-        // partnerId = rootTenantId sau V20260514. Pool student cua root.
-        var students = studentRepository.findByRootTenantId(partnerId);
+        // Student pool theo caller:
+        //   - ROOT (Center/Complex): toan bo pool theo rootTenantId.
+        //   - ZONE con: chi HS dang enroll vao class cua zone (findEnrolledInZone)
+        //     — student column partnerId da drop (V20260514), zone access qua enrollment.
+        // WHY: neu zone goi findByRootTenantId(zoneId) se rong (student neo o root)
+        //   -> form Session Pass khong co HS de chon. Phai branch dung nguon.
+        boolean isZoneCaller = partner.getParentId() != null
+                && !partner.isCenter() && !partner.isComplex();
+        var students = isZoneCaller
+                ? studentRepository.findEnrolledInZone(partnerId)
+                : studentRepository.findByRootTenantId(partnerId);
+        // parents + classes: findByPartnerId da la scope cha-con (parent) / theo
+        //   partnerId truc tiep (class thuoc zone) -> dung cho ca root lan zone.
         var parents = parentRepository.findByPartnerId(partnerId);
         var classes = classRepository.findByPartnerId(partnerId);
 
@@ -166,6 +184,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Override
     @Transactional
     public GenerateResult generateKeys(GenerateMoovPassRequest request, Integer partnerId) {
+        // Delegation gate (Phase 3): root luon qua; zone con phai duoc uy quyen MANAGE_MOOVPASS.
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         // Feature gate (plan_limits): Trial khong duoc phat hanh MoovPass / The thanh vien.
         // CHI gate luong partner chu dong tao key; issueBundledForRegistration (auto tu
         // dang ky) KHONG gate de tranh vo critical path confirmInvoice.
@@ -374,6 +394,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Transactional
     public void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note,
                               Integer bankAccountIndex, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         var key = keyRepository.findById(keyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Key not found."));
 
@@ -433,6 +454,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Override
     @Transactional(readOnly = true)
     public PrintKeyData getPrintKey(Integer keyId, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         var key = keyRepository.findById(keyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Key not found."));
         return toPrintKeyData(key);
@@ -441,6 +463,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Override
     @Transactional(readOnly = true)
     public List<PrintKeyData> getPrintKeys(List<Integer> keyIds, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         return keyRepository.findByIdIn(keyIds)
                 .stream()
                 .map(this::toPrintKeyData)

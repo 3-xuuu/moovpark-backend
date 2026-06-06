@@ -28,6 +28,16 @@ public interface PartnerService {
 
     List<ChildPartnerSummary> getChildPartnersWithStats(Integer parentId);
 
+    /**
+     * Branch delegation (Phase 2): root cập nhật tập capability uỷ quyền cho 1 zone con.
+     * @param parentId root đang thao tác (từ path) — dùng guard quan hệ cha-con.
+     * @param zoneId chi nhánh con cần set quyền.
+     * @return danh sách tên capability đã lưu.
+     */
+    List<String> updateDelegatedCapabilities(
+            Integer parentId, Integer zoneId,
+            List<com.moovpark.moovparkbackend.models.enums.DelegatedCapability> capabilities);
+
     // --- CRUD ---
 
     PartnerDetail findById(Integer partnerId);

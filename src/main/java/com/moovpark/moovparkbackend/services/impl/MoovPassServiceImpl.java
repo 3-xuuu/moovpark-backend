@@ -5,7 +5,9 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassScanLog;
 import com.moovpark.moovparkbackend.models.Staff;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.MoovPassService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +40,7 @@ public class MoovPassServiceImpl implements MoovPassService {
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
     private final ClassRepository classRepository;
+    private final DelegationGuard delegationGuard;
 
     private static final int PASS_TYPE_ENTRY = 1;
     private static final int PASS_TYPE_CLASS = 2;
@@ -350,6 +353,11 @@ public class MoovPassServiceImpl implements MoovPassService {
     public Page<MoovPassResponses.ScanHistoryRow> getScanHistory(
             Integer partnerId, LocalDate fromDate, LocalDate toDate,
             Integer staffId, Integer passType, Pageable pageable) {
+
+        // Delegation gate (Phase 3): WEB admin scan-history — zone con phai duoc
+        //   uy quyen MANAGE_MOOVPASS. Root no-op. (Scan dashboard [APP] cho staff
+        //   KHONG gate — luong van hanh khac, staff da scoped theo partnerId.)
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
 
         // WHY default 7 ngày: scan log nhiều, mặc định ngắn để response gọn;
         // admin có thể widen filter chủ động.

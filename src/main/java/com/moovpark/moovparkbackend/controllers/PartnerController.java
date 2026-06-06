@@ -131,6 +131,17 @@ public class PartnerController {
         return ResponseEntity.ok(partnerService.findChildPartners(parentId));
     }
 
+    @Operation(summary = "Root sets delegated capabilities for a child branch/zone (branch delegation)")
+    @PutMapping("/{parentId}/sub-partners/{zoneId}/capabilities")
+    public ResponseEntity<List<String>> updateDelegatedCapabilities(
+            @PathVariable Integer parentId,
+            @PathVariable Integer zoneId,
+            @Valid @RequestBody UpdateDelegatedCapabilitiesRequest request) {
+        // Service guard quan he cha-con (existsByIdAndParentId) -> chan set cheo chuoi.
+        return ResponseEntity.ok(
+                partnerService.updateDelegatedCapabilities(parentId, zoneId, request.capabilities()));
+    }
+
     @Operation(summary = "Get sibling partners under the same parent")
     @GetMapping("/siblings")
     public ResponseEntity<List<PartnerSummary>> getSiblings(

@@ -19,6 +19,11 @@ public class ReportResponses {
             String description,
             Integer courseId,
             String courseName,
+            /**
+             * Branch delegation (P4): caller có quyền sửa/xoá mẫu này không.
+             * false = mẫu trung tâm "inherited" (zone dùng fallback, không sửa).
+             */
+            boolean editable,
             LocalDateTime createdAt
     ) {}
 
