@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.PartnerRequests.*;
 import com.moovpark.moovparkbackend.dto.request.StaffRequests.*;
 import com.moovpark.moovparkbackend.dto.response.PartnerResponses.*;
 import com.moovpark.moovparkbackend.dto.response.StaffResponses.*;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.services.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +13,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -129,6 +131,20 @@ public class PartnerController {
     @GetMapping("/{parentId}/sub-partners")
     public ResponseEntity<List<PartnerSummary>> getChildPartners(@PathVariable Integer parentId) {
         return ResponseEntity.ok(partnerService.findChildPartners(parentId));
+    }
+
+    @Operation(summary = "Caller's OWN delegated capabilities — LIVE from DB (branch delegation)")
+    @GetMapping("/me/capabilities")
+    public ResponseEntity<List<String>> myCapabilities(@AuthenticationPrincipal User user) {
+        // WHY live-fetch thay vì chỉ dựa claim JWT: claim mint lúc login → root cấp
+        //   quyền xong, zone phải đăng nhập lại mới thấy. Đọc thẳng DB → chỉ cần F5.
+        //   Root/staff/teacher không có partner-with-parent → trả rỗng (không bị gate).
+        List<String> caps = partnerRepository.findByUserId(user.getId())
+                .map(p -> p.getDelegatedCapabilities() == null
+                        ? List.<String>of()
+                        : p.getDelegatedCapabilities().stream().map(Enum::name).toList())
+                .orElseGet(List::of);
+        return ResponseEntity.ok(caps);
     }
 
     @Operation(summary = "Root sets delegated capabilities for a child branch/zone (branch delegation)")
