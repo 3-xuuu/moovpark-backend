@@ -4,8 +4,8 @@ import com.moovpark.moovparkbackend.dto.request.CertificateRequests.IssueCertifi
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentDetail;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentResponse;
 import com.moovpark.moovparkbackend.models.User;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.CertificateService;
+import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -39,33 +39,18 @@ import java.util.List;
 public class CertificateController {
 
     private final CertificateService certificateService;
-    private final PartnerRepository partnerRepository;
+    private final TemplateScopeResolver scopeResolver;
 
-    /**
-     * Resolve rootTenantId từ JWT (server-authoritative), KHÔNG trust partnerId
-     * thô từ client. WHY: certificate_students anchor theo student.rootTenantId
-     * (= Complex/Center). PARTNER (zone admin) login có JWT.partnerId = zoneId ≠
-     * rootTenantId → nếu lọc bằng zoneId thì list TRỐNG. Promote zone → parent.
-     * (Giống ReportTemplateController#resolveRootTenantId.)
-     */
+    // Delegate sang TemplateScopeResolver (staff-aware): root = complex thực sự kể
+    //   cả khi caller là STAFF ở chi nhánh (ACADEMIC zone) → thấy mẫu/cert đúng pool;
+    //   branchId = zone để cô lập cert theo chi nhánh. Xem TemplateScopeResolver.
     private Integer resolveRootTenantId(User user, Integer fallback) {
-        if (user == null) return fallback;
-        return partnerRepository.findByUserId(user.getId())
-                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
-                .orElse(fallback);
+        return scopeResolver.resolve(user, fallback).rootTenantId();
     }
 
-    /**
-     * Zone id nếu caller là PARTNER (zone/sub-partner) — CÔ LẬP cert theo chi nhánh.
-     * Null cho root/teacher → toàn pool. WHY: cert của partner này không lộ sang
-     * partner khác cùng center (data isolation). Zone suy qua class.partnerId.
-     */
+    /** Zone id để CÔ LẬP cert theo chi nhánh (null = root/teacher → toàn pool). */
     private Integer resolveBranchId(User user) {
-        if (user == null) return null;
-        return partnerRepository.findByUserId(user.getId())
-                .filter(p -> p.getParentId() != null && !p.isCenter() && !p.isComplex())
-                .map(p -> p.getId())
-                .orElse(null);
+        return scopeResolver.resolve(user, null).branchId();
     }
 
     // ══════════════════════════════════════════════════════════════

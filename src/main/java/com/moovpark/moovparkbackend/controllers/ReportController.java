@@ -4,9 +4,9 @@ import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.User;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.ReportService;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
+import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
 import com.moovpark.moovparkbackend.services.impl.ReportTemplatePdfService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -48,7 +48,7 @@ public class ReportController {
     private final ReportService reportService;
     private final ReportTemplateService templateService;
     private final ReportTemplatePdfService pdfService;
-    private final PartnerRepository partnerRepository;
+    private final TemplateScopeResolver scopeResolver;
 
     // ──────────────────── Helper ────────────────────
 
@@ -56,24 +56,16 @@ public class ReportController {
      * Resolve effective rootTenantId tu authenticated user. Xem giai thich
      * dong nhu trong {@link ReportTemplateController#resolveRootTenantId}.
      */
+    // Delegate sang TemplateScopeResolver (staff-aware): xử lý đúng cả PARTNER,
+    //   STAFF ở root, STAFF ở chi nhánh (ACADEMIC zone) và teacher. Xem giải thích
+    //   trong TemplateScopeResolver.
     private Integer resolveRootTenantId(User user, Integer fallback) {
-        if (user == null) return fallback;
-        return partnerRepository.findByUserId(user.getId())
-                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
-                .orElse(fallback);
+        return scopeResolver.resolve(user, fallback).rootTenantId();
     }
 
-    /**
-     * Zone id nếu caller là PARTNER (zone/sub-partner) — để CÔ LẬP report theo
-     * chi nhánh. Null cho root/teacher → xem toàn pool root. WHY: report partner
-     * này KHÔNG được lộ sang partner khác cùng center (data isolation).
-     */
+    /** Zone id để CÔ LẬP report theo chi nhánh (null = root/teacher → toàn pool). */
     private Integer resolveBranchId(User user) {
-        if (user == null) return null;
-        return partnerRepository.findByUserId(user.getId())
-                .filter(p -> p.getParentId() != null && !p.isCenter() && !p.isComplex())
-                .map(p -> p.getId())
-                .orElse(null);
+        return scopeResolver.resolve(user, null).branchId();
     }
 
     // ══════════════════════════════════════════════════════════════

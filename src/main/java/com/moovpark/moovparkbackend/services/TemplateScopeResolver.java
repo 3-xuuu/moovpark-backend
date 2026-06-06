@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +27,7 @@ import org.springframework.stereotype.Component;
 public class TemplateScopeResolver {
 
     private final PartnerRepository partnerRepository;
+    private final StaffRepository staffRepository;
 
     /**
      * @param rootTenantId nhóm mẫu (root tenant).
@@ -44,11 +47,38 @@ public class TemplateScopeResolver {
         if (user == null) {
             return new Scope(fallbackPartnerId, null, true);
         }
-        return partnerRepository.findByUserId(user.getId())
-                .map(p -> (p.getParentId() != null && !p.isCenter() && !p.isComplex())
-                        ? new Scope(p.getParentId(), p.getId(), false)   // zone -> branch scope
-                        : new Scope(p.getId(), null, false))             // root -> chain scope (mẫu trung tâm)
-                // Không có Partner row (teacher) -> rootTenantId = JWT fallback, xem all-branches.
-                .orElse(new Scope(fallbackPartnerId, null, true));
+
+        // 1. Partner (Center/Complex/Zone).
+        var partnerOpt = partnerRepository.findByUserId(user.getId());
+        if (partnerOpt.isPresent()) {
+            return scopeOfPartner(partnerOpt.get(), fallbackPartnerId);
+        }
+
+        // 2. Staff (Reception/Academic/Sales) — thuộc 1 partner (root HOẶC zone, sau
+        //    branch delegation P1). WHY xử lý staff: nếu không, ACADEMIC ở 1 chi nhánh
+        //    (staff.partnerId = zone) sẽ rơi xuống nhánh fallback → rootTenantId = zoneId
+        //    (SAI, mẫu neo ở complex) → KHÔNG thấy mẫu nào. Resolve qua staff.partnerId:
+        //      - staff thuộc ZONE  → root = parent (complex), branch = zone
+        //        → thấy mẫu TRUNG TÂM (root tạo) + mẫu riêng của chi nhánh. (đúng yêu cầu)
+        //      - staff thuộc ROOT  → vận hành toàn complex, xem hết (allBranches).
+        var staffOpt = staffRepository.findByUserId(user.getId());
+        if (staffOpt.isPresent()) {
+            Partner sp = partnerRepository.findById(staffOpt.get().getPartnerId()).orElse(null);
+            if (sp != null && sp.getParentId() != null && !sp.isCenter() && !sp.isComplex()) {
+                return new Scope(sp.getParentId(), sp.getId(), false); // staff ở zone
+            }
+            Integer rootId = sp != null ? sp.getId() : fallbackPartnerId;
+            return new Scope(rootId, null, true);                      // staff ở root
+        }
+
+        // 3. Teacher / unknown → fallback (JWT rootTenantId), xem all-branches.
+        return new Scope(fallbackPartnerId, null, true);
+    }
+
+    private Scope scopeOfPartner(Partner p, Integer fallback) {
+        if (p.getParentId() != null && !p.isCenter() && !p.isComplex()) {
+            return new Scope(p.getParentId(), p.getId(), false);   // zone -> branch scope
+        }
+        return new Scope(p.getId(), null, false);                  // root -> chain scope (mẫu trung tâm)
     }
 }

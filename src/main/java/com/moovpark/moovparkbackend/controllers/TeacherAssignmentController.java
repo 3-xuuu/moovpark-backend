@@ -3,7 +3,6 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.TeacherAssignmentResponses.AssignableTeacherPage;
 import com.moovpark.moovparkbackend.dto.response.TeacherAssignmentResponses.AssignmentDetail;
 import com.moovpark.moovparkbackend.models.User;
-import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.TeacherAssignmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,12 +29,15 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/partner/teacher-assignments")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('PARTNER')")
+// WHY +ACADEMIC: học vụ (academic) của 1 chi nhánh được phép gán giáo viên từ pool
+//   complex vào chi nhánh mình (nghiệp vụ học vụ core). resolveZoneId xử lý cả staff.
+@PreAuthorize("hasAnyRole('PARTNER','ACADEMIC')")
 @Tag(name = "Partner - Teacher Assignments", description = "Zone gan/bo gan teacher tu root pool")
 public class TeacherAssignmentController {
 
     private final TeacherAssignmentService assignmentService;
-    private final PartnerService partnerService;
+    private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
     private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
 
     @Operation(summary = "List teacher pool cua complex/center kem trang thai assignment cho zone")
@@ -89,11 +91,17 @@ public class TeacherAssignmentController {
     }
 
     /**
-     * Lay zoneId tu user context — dong pattern voi ClassController/etc.
-     * WHY: user PARTNER role -> partner record cua ho LA zone (PartnerType=PARTNER,
-     * parent=COMPLEX/CENTER). findByUserId tra ve chinh xac id zone do.
+     * Lay zoneId tu user context — ho tro CA PARTNER lan STAFF (ACADEMIC).
+     *   - PARTNER role: partner record cua ho LA zone.
+     *   - ACADEMIC staff: zone ho thuoc = staff.partnerId (sau branch delegation P1,
+     *     staff co the gan vao 1 zone cu the). Day la "1 chi nhanh cu the" trong yeu cau.
      */
     private Integer resolveZoneId(User user) {
-        return partnerService.findByUserId(user.getId()).id();
+        var partner = partnerRepository.findByUserId(user.getId());
+        if (partner.isPresent()) return partner.get().getId();
+        return staffRepository.findByUserId(user.getId())
+                .map(com.moovpark.moovparkbackend.models.Staff::getPartnerId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException(
+                        "No zone context for user " + user.getId()));
     }
 }
