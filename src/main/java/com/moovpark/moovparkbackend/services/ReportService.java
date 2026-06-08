@@ -41,7 +41,8 @@ public interface ReportService {
 
     ReportDetail getReport(Integer id);
 
-    ReportDetail createReport(CreateReportRequest request, MultipartFile file, Integer partnerId);
+    // branchId: zone id nếu caller là chi nhánh (guard IDOR studentId), null nếu root/teacher.
+    ReportDetail createReport(CreateReportRequest request, MultipartFile file, Integer partnerId, Integer branchId);
 
     ReportDetail updateReport(Integer id, UpdateReportRequest request, MultipartFile file, Integer partnerId);
 

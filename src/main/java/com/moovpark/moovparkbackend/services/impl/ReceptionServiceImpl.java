@@ -33,11 +33,38 @@ public class ReceptionServiceImpl implements ReceptionService {
     
     private final PasswordEncoder passwordEncoder;
 
+    /**
+     * Scope caller cho Reception. Sau branch delegation P1, staff có thể neo ở ZONE
+     * (staff.partnerId = zoneId) chứ không chỉ root như giả định ban đầu.
+     *
+     * WHY cần branch: HS neo ở root_tenant_id = root. Nếu zone-staff gọi
+     * findByRootTenantId(zoneId) → RỖNG (không phải leak, mà KHÔNG thấy HS nào).
+     * Mirror cách MoovPassKeyServiceImpl P3 đã xử lý.
+     *
+     * @param rootTenantId Complex/Center cha (nơi neo HS).
+     * @param zoneId       zone id nếu caller là chi nhánh; null nếu root.
+     * @param isZone       caller là chi nhánh con (PARTNER leaf).
+     */
+    private record ReceptionScope(Integer rootTenantId, Integer zoneId, boolean isZone) {}
+
+    private ReceptionScope resolveScope(Integer partnerId) {
+        var partner = partnerRepository.findById(partnerId).orElse(null);
+        boolean isZone = partner != null && partner.getParentId() != null
+                && !partner.isCenter() && !partner.isComplex();
+        return isZone
+                ? new ReceptionScope(partner.getParentId(), partnerId, true)
+                : new ReceptionScope(partnerId, null, false);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public List<StudentListItem> searchStudents(Integer partnerId, String searchTerm) {
-        List<Student> students = studentRepository.findByRootTenantId(partnerId);
-        
+        var scope = resolveScope(partnerId);
+        // Zone-staff: HS "nhà" (branch_id=zone) + "khách" (enroll lớp zone). Root: toàn pool.
+        List<Student> students = scope.isZone()
+                ? studentRepository.findInZoneScope(scope.zoneId())
+                : studentRepository.findByRootTenantId(scope.rootTenantId());
+
         return students.stream()
                 .filter(s -> searchTerm == null || s.getFullName().toLowerCase().contains(searchTerm.toLowerCase()))
                 .map(s -> new StudentListItem(
@@ -85,14 +112,17 @@ public class ReceptionServiceImpl implements ReceptionService {
             actualParentId = parent.getId();
         }
 
-        // TODO[v2]: Sau V20260514, Staff = thuoc root (nguoi dung confirm
-        // "1 reception o complex"). partnerId truyen vao day phai LA rootTenantId.
-        // Verify: ReceptionController.getPartnerIdFromAuth() resolve to root, not zone.
+        // Anchor đúng theo scope (branch delegation P5): HS LUÔN neo root_tenant_id =
+        // root (pool chung, cho học chéo). Zone-staff tạo → branch_id = zone ("nhà");
+        // root-staff tạo → branch_id = null (cấp chuỗi). Trước đây set rootTenantId =
+        // partnerId thẳng → zone-staff tạo ra HS rootTenantId=zone (vô hình ở pool root).
+        var scope = resolveScope(partnerId);
         Student student = Student.builder()
                 .fullName(request.fullName())
                 .dateOfBirth(request.dateOfBirth())
                 .status(request.status())
-                .rootTenantId(partnerId)
+                .rootTenantId(scope.rootTenantId())
+                .branchId(scope.zoneId())
                 .parentId(actualParentId)
                 .descriptionJson(request.descriptions() != null ? request.descriptions().toString() : "[]")
                 .build();
@@ -103,8 +133,13 @@ public class ReceptionServiceImpl implements ReceptionService {
     @Override
     @Transactional(readOnly = true)
     public GenerateFormData getGenerateFormData(Integer partnerId) {
+        var scope = resolveScope(partnerId);
+        // classes/parents: findByPartnerId đã có scope cha-con → đúng cho cả root lẫn zone.
+        // students: phải branch theo caller (xem resolveScope) kẻo zone-staff thấy rỗng.
         List<ClassEntity> classes = classRepository.findByPartnerId(partnerId);
-        List<Student> students = studentRepository.findByRootTenantId(partnerId);
+        List<Student> students = scope.isZone()
+                ? studentRepository.findInZoneScope(scope.zoneId())
+                : studentRepository.findByRootTenantId(scope.rootTenantId());
         List<Parent> parents = parentRepository.findByPartnerId(partnerId);
 
         List<UserSelection> userSelections = new ArrayList<>();

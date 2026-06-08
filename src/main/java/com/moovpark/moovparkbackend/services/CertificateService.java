@@ -34,14 +34,21 @@ public interface CertificateService {
     /**
      * WHY: CreateCertificate uploads image (10MB, jpg/png) and
      * automatically updates student status to "Finish" upon certificate creation.
+     *
+     * @param rootTenantId / branchId: scope caller (staff-aware) để guard IDOR —
+     *        chặn cấp cert cho HS ngoài phạm vi qua crafted request.
      */
-    CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile);
+    CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile,
+                                               Integer rootTenantId, Integer branchId);
 
     /**
      * Cấp chứng chỉ GENERATED theo mẫu — lưu snapshot (tên/lớp/khoá/ngày), set
      * student status = FINISH. PDF render về sau từ snapshot + template.
+     *
+     * @param rootTenantId / branchId: scope caller (staff-aware) để guard IDOR.
      */
-    CertificateStudentDetail issueCertificate(IssueCertificateRequest request);
+    CertificateStudentDetail issueCertificate(IssueCertificateRequest request,
+                                              Integer rootTenantId, Integer branchId);
 
     /**
      * Render PDF chứng chỉ đã cấp. Ném IllegalState nếu là chứng chỉ upload tay

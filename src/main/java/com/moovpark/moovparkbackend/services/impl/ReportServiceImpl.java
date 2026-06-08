@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.Report;
 import com.moovpark.moovparkbackend.repositories.ReportRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.ReportService;
+import com.moovpark.moovparkbackend.services.StudentScopeGuard;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -28,6 +29,7 @@ public class ReportServiceImpl implements ReportService {
 
     private final ReportRepository reportRepository;
     private final FileService fileService;
+    private final StudentScopeGuard studentScopeGuard;
 
     // WHY giu ten bien `partnerId` trong signature:
     //   Controller (web + mobile) van gui param "partnerId" — value sau V20260514
@@ -99,7 +101,11 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     @Transactional
-    public ReportDetail createReport(CreateReportRequest request, MultipartFile file, Integer partnerId) {
+    public ReportDetail createReport(CreateReportRequest request, MultipartFile file,
+                                     Integer partnerId, Integer branchId) {
+        // Guard IDOR: HS phải thuộc scope caller (partnerId = rootTenantId).
+        studentScopeGuard.assertInScope(request.studentId(), partnerId, branchId);
+
         // TERM → giữ term, bỏ sessionDate; SESSION → ngược lại. Tránh dữ liệu lẫn lộn.
         String periodType = normalizePeriod(request.periodType());
         boolean session = "SESSION".equals(periodType);

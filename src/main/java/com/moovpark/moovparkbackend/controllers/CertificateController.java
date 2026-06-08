@@ -104,17 +104,24 @@ public class CertificateController {
     public ResponseEntity<CertificateStudentDetail> createCertificate(
             @RequestParam Integer studentId,
             @RequestParam(required = false) String title,
-            @RequestPart("image") MultipartFile imageFile) {
+            @RequestPart("image") MultipartFile imageFile,
+            @AuthenticationPrincipal User user) {
+        // Scope caller (staff-aware) → service guard chặn cấp cert chéo zone.
+        var scope = scopeResolver.resolve(user, null);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(certificateService.createCertificate(studentId, title, imageFile));
+                .body(certificateService.createCertificate(
+                        studentId, title, imageFile, scope.rootTenantId(), scope.branchId()));
     }
 
     @Operation(summary = "[WEB] Issue a GENERATED certificate from a template (auto PDF, no upload)")
     @PostMapping("/api/certificates/issue")
     public ResponseEntity<CertificateStudentDetail> issueCertificate(
-            @Valid @RequestBody IssueCertificateRequest request) {
+            @Valid @RequestBody IssueCertificateRequest request,
+            @AuthenticationPrincipal User user) {
+        var scope = scopeResolver.resolve(user, null);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(certificateService.issueCertificate(request));
+                .body(certificateService.issueCertificate(
+                        request, scope.rootTenantId(), scope.branchId()));
     }
 
     /**

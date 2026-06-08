@@ -113,7 +113,7 @@ public class ReportController {
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(reportService.createReport(request, file, rootTenantId));
+                .body(reportService.createReport(request, file, rootTenantId, resolveBranchId(user)));
     }
 
     @Operation(summary = "[WEB] Update a report")

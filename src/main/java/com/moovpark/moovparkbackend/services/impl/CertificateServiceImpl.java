@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.CertificateService;
 import com.moovpark.moovparkbackend.services.CertificateTemplateService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.StudentScopeGuard;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,7 @@ public class CertificateServiceImpl implements CertificateService {
     private final PlanQuotaValidator quotaValidator;
     private final CertificateTemplateService templateService;
     private final CertificateTemplatePdfService pdfService;
+    private final StudentScopeGuard studentScopeGuard;
 
     @Override
     @Transactional(readOnly = true)
@@ -110,7 +112,12 @@ public class CertificateServiceImpl implements CertificateService {
 
     @Override
     @Transactional
-    public CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile) {
+    public CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile,
+                                                      Integer rootTenantId, Integer branchId) {
+        // Guard IDOR: HS phải thuộc scope caller (root pool / zone nhà+khách) —
+        // chặn cấp cert cho HS zone khác qua crafted request. Kiểm TRƯỚC mọi I/O.
+        studentScopeGuard.assertInScope(studentId, rootTenantId, branchId);
+
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found for ID: " + studentId));
 
@@ -140,7 +147,11 @@ public class CertificateServiceImpl implements CertificateService {
      */
     @Override
     @Transactional
-    public CertificateStudentDetail issueCertificate(IssueCertificateRequest request) {
+    public CertificateStudentDetail issueCertificate(IssueCertificateRequest request,
+                                                     Integer rootTenantId, Integer branchId) {
+        // Guard IDOR: chặn cấp cert GENERATED cho HS ngoài phạm vi caller.
+        studentScopeGuard.assertInScope(request.studentId(), rootTenantId, branchId);
+
         Student student = studentRepository.findById(request.studentId())
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found for ID: " + request.studentId()));
 
