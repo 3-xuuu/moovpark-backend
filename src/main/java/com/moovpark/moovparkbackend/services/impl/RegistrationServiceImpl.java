@@ -67,16 +67,22 @@ public class RegistrationServiceImpl implements RegistrationService {
 
         // WHY resolve scope?
         //   -> Caller co the la PARTNER (zone) hoac CENTER/COMPLEX (root).
-        //      Student pool LUON o root: zone admin van phai pick HS tu pool
-        //      root vi 1 HS co the dang ky nhieu zone. Resolve partnerId ->
-        //      rootTenantId truoc khi list student dropdown.
+        //      Student pool neo o root, nhung scope dropdown KHAC nhau theo caller:
+        //        - ZONE (co parent): privacy-first — chi HS "nha" (branch_id=zone)
+        //          + HS cap chuoi (branch_id IS NULL). KHONG lo HS rieng cua zone
+        //          anh em. Hoc cheo = root de HS o cap chuoi. Khop P5 isolation.
+        //        - ROOT (Complex/Center): toan pool theo rootTenantId.
         var partner = partnerRepository.findById(partnerId).orElse(null);
-        Integer rootTenantId = (partner != null && partner.getParentId() != null)
-                ? partner.getParentId()
-                : partnerId;
+        boolean isZone = partner != null && partner.getParentId() != null;
+        Integer rootTenantId = isZone ? partner.getParentId() : partnerId;
 
-        var students = studentRepository.findByRootTenantId(rootTenantId)
-                .stream().map(s -> new RegistrationResponse.StudentDropdown(s.getId(), s.getFullName())).toList();
+        var studentPool = isZone
+                ? studentRepository.findRegistrableInZone(rootTenantId, partnerId)
+                : studentRepository.findByRootTenantId(rootTenantId);
+        var students = studentPool.stream()
+                .map(s -> new RegistrationResponse.StudentDropdown(
+                        s.getId(), s.getFullName(), s.getDateOfBirth()))
+                .toList();
 
         // Class scope giu nguyen theo partnerId (= zoneId neu PARTNER caller,
         // = root if root caller). ClassRepository.findByPartnerId co built-in

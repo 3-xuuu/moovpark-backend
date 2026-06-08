@@ -36,6 +36,24 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
     /** Pool student cua 1 root tenant — dung cho /admin/students (root view). */
     List<Student> findByRootTenantId(Integer rootTenantId);
 
+    /**
+     * Pool HS mà 1 ZONE được phép ĐĂNG KÝ (privacy-first, branch delegation P5).
+     *
+     * WHY khac findInZoneScope?
+     *   -> findInZoneScope = "nhà + khách (đã enroll)" cho trang quản lý HS.
+     *      Form đăng ký MỚI cần "ai tôi được phép enroll" = HS nhà (branch_id=zone)
+     *      + HS cấp chuỗi (branch_id IS NULL, root tạo để dùng chung / học chéo).
+     *      KHÔNG lộ HS "nhà" của zone anh em → đúng yêu cầu cô lập.
+     *   -> Muốn 1 HS học chéo nhiều zone: root để branch_id = NULL (cấp chuỗi).
+     */
+    @Query("""
+            SELECT s FROM Student s
+            WHERE s.rootTenantId = :rootTenantId
+              AND (s.branchId = :zoneId OR s.branchId IS NULL)
+            """)
+    List<Student> findRegistrableInZone(@Param("rootTenantId") Integer rootTenantId,
+                                        @Param("zoneId") Integer zoneId);
+
     /** Ownership check trong service guard. */
     Optional<Student> findByIdAndRootTenantId(Integer id, Integer rootTenantId);
 

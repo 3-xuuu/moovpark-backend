@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.dto.response;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -35,7 +36,11 @@ public class RegistrationResponse {
             List<BankInfo> bankList
     ) {}
 
-    public record StudentDropdown(Integer id, String fullName) {}
+    /**
+     * dateOfBirth = disambiguator khi 2 HS trùng fullName. FE render thành sublabel
+     * trên dropdown đăng ký. Khớp khoá dedupe import (tên + ngày sinh + phụ huynh).
+     */
+    public record StudentDropdown(Integer id, String fullName, LocalDate dateOfBirth) {}
     public record ClassDropdown(Integer id, String className) {}
     public record BankInfo(
             int index,
