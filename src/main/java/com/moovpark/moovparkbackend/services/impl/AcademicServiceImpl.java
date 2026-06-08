@@ -74,6 +74,32 @@ public class AcademicServiceImpl implements AcademicService {
         );
     }
 
+    // ── Teacher-scoped reads: membership thuần {root ∪ zone-assigned} (xem AcademicScopeResolver) ──
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProgramSummary> getProgramsInScope(List<Integer> partnerIds) {
+        if (partnerIds == null || partnerIds.isEmpty()) return List.of();
+        return programRepository.findByPartnerIdIn(partnerIds).stream()
+                .map(this::toProgramSummary)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProgramDetail getProgramInScope(Integer id, List<Integer> partnerIds) {
+        List<Integer> scope = partnerIds == null ? List.of() : partnerIds;
+        AcademicProgram program = programRepository.findByIdAndPartnerIdIn(id, scope)
+                .orElseThrow(() -> new ResourceNotFoundException("Program not found for ID: " + id));
+        List<CourseSummary> courses = courseRepository.findByProgramIdAndPartnerIdIn(id, scope).stream()
+                .map(this::toCourseSummary)
+                .toList();
+        return new ProgramDetail(
+                program.getId(), program.getName(), program.getDescription(), program.getImageUrl(),
+                courses, program.getCreatedAt(), program.getUpdatedAt()
+        );
+    }
+
     @Override
     @Transactional
     public ProgramSummary createProgram(CreateProgramRequest request, MultipartFile image, Integer partnerId) {
@@ -157,8 +183,50 @@ public class AcademicServiceImpl implements AcademicService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<CourseSummary> getAllCourses(Integer partnerId) {
+        return courseRepository.findByPartnerId(partnerId).stream()
+                .map(this::toCourseSummary)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CourseSummary> getAllCoursesInScope(List<Integer> partnerIds) {
+        if (partnerIds == null || partnerIds.isEmpty()) return List.of();
+        return courseRepository.findByPartnerIdIn(partnerIds).stream()
+                .map(this::toCourseSummary)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public CourseDetail getCourse(Integer id, Integer partnerId) {
         Course course = findCourseOrThrow(id, partnerId);
+        List<LessonSummary> lessons = lessonRepository.findByCourseId(id).stream()
+                .map(this::toLessonSummary)
+                .toList();
+        return new CourseDetail(
+                course.getId(), course.getPartnerId(), course.getTitle(), course.getLevel(), course.getFileUrl(),
+                course.getTotalLessons(), course.getProgramId(), course.getActivities(),
+                lessons, course.getCreatedAt(), course.getUpdatedAt()
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CourseSummary> getCoursesInScope(Integer programId, List<Integer> partnerIds) {
+        if (partnerIds == null || partnerIds.isEmpty()) return List.of();
+        return courseRepository.findByProgramIdAndPartnerIdIn(programId, partnerIds).stream()
+                .map(this::toCourseSummary)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CourseDetail getCourseInScope(Integer id, List<Integer> partnerIds) {
+        List<Integer> scope = partnerIds == null ? List.of() : partnerIds;
+        Course course = courseRepository.findByIdAndPartnerIdIn(id, scope)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found for ID: " + id));
         List<LessonSummary> lessons = lessonRepository.findByCourseId(id).stream()
                 .map(this::toLessonSummary)
                 .toList();

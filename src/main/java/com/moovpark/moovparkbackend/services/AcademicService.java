@@ -11,6 +11,13 @@ public interface AcademicService {
     // --- Programs ---
     List<ProgramSummary> getPrograms(Integer partnerId);
     ProgramDetail getProgram(Integer id, Integer partnerId);
+
+    // --- Teacher-scoped reads (membership thuần, không cascade cha→con) ---
+    // partnerIds = {rootTenantId} ∪ zone teacher ACTIVE-assigned. Xem AcademicScopeResolver.
+    List<ProgramSummary> getProgramsInScope(List<Integer> partnerIds);
+    ProgramDetail getProgramInScope(Integer id, List<Integer> partnerIds);
+    List<CourseSummary> getCoursesInScope(Integer programId, List<Integer> partnerIds);
+    CourseDetail getCourseInScope(Integer id, List<Integer> partnerIds);
     ProgramSummary createProgram(CreateProgramRequest request, MultipartFile image, Integer partnerId);
     ProgramSummary updateProgram(Integer id, UpdateProgramRequest request, MultipartFile image, Integer partnerId);
     void deleteProgram(Integer id, Integer partnerId);
@@ -18,6 +25,10 @@ public interface AcademicService {
     // --- Courses ---
     List<CourseSummary> getCourses(Integer programId, Integer partnerId);
     CourseDetail getCourse(Integer id, Integer partnerId);
+
+    /** Flat list TẤT CẢ course trong scope partner (dropdown tạo lịch). Mirror scope của class. */
+    List<CourseSummary> getAllCourses(Integer partnerId);
+    List<CourseSummary> getAllCoursesInScope(List<Integer> partnerIds);
     CourseSummary createCourse(CreateCourseRequest request, MultipartFile file, Integer partnerId);
     CourseSummary updateCourse(Integer id, UpdateCourseRequest request, MultipartFile file, Integer partnerId);
     void deleteCourse(Integer id, Integer partnerId);

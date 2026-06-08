@@ -40,18 +40,34 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReportTemplateResponse> getTemplates(Integer rootTenantId, Integer branchId, boolean allBranches, String status) {
-        // allBranches (teacher): mọi mẫu trong pool. else: scope branch (zone thấy
-        //   mẫu zone + fallback root; root chỉ mẫu trung tâm).
+    public List<ReportTemplateResponse> getTemplates(Integer rootTenantId, Integer branchId, boolean allBranches,
+                                                     List<Integer> branchIds, String status) {
+        // 3 chế độ scope (xem TemplateScopeResolver.Scope):
+        //   branchIds != null (teacher) → mẫu trung tâm + mẫu các zone được phân công.
+        //   allBranches (staff root)    → mọi mẫu trong pool.
+        //   else (root/zone partner)    → scope branch đơn (zone: zone+root; root: trung tâm).
+        String normStatus = (status == null || status.isBlank()) ? null : status.trim().toUpperCase();
         List<ReportTemplate> templates;
-        if (allBranches) {
-            templates = (status == null || status.isBlank())
+        if (branchIds != null) {
+            // branchIds rỗng (teacher chưa gán zone) → tránh `IN ()`: tái dùng
+            // findInScope(branchId=null) = chỉ mẫu trung tâm (branch_id IS NULL).
+            if (branchIds.isEmpty()) {
+                templates = normStatus == null
+                        ? templateRepository.findInScope(rootTenantId, null)
+                        : templateRepository.findInScopeByStatus(rootTenantId, null, normStatus);
+            } else {
+                templates = normStatus == null
+                        ? templateRepository.findInBranches(rootTenantId, branchIds)
+                        : templateRepository.findInBranchesByStatus(rootTenantId, branchIds, normStatus);
+            }
+        } else if (allBranches) {
+            templates = normStatus == null
                     ? templateRepository.findByRootTenantId(rootTenantId)
-                    : templateRepository.findByRootTenantIdAndStatus(rootTenantId, status.trim().toUpperCase());
+                    : templateRepository.findByRootTenantIdAndStatus(rootTenantId, normStatus);
         } else {
-            templates = (status == null || status.isBlank())
+            templates = normStatus == null
                     ? templateRepository.findInScope(rootTenantId, branchId)
-                    : templateRepository.findInScopeByStatus(rootTenantId, branchId, status.trim().toUpperCase());
+                    : templateRepository.findInScopeByStatus(rootTenantId, branchId, normStatus);
         }
         return templates.stream()
                 .map(t -> toResponse(t, branchId))
@@ -60,10 +76,18 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ReportTemplateResponse> getTemplatesByCourse(Integer rootTenantId, Integer branchId, boolean allBranches, Integer courseId) {
-        List<ReportTemplate> templates = allBranches
-                ? templateRepository.findByRootTenantIdAndCourseId(rootTenantId, courseId)
-                : templateRepository.findInScopeByCourse(rootTenantId, branchId, courseId);
+    public List<ReportTemplateResponse> getTemplatesByCourse(Integer rootTenantId, Integer branchId, boolean allBranches,
+                                                             List<Integer> branchIds, Integer courseId) {
+        List<ReportTemplate> templates;
+        if (branchIds != null) {
+            templates = branchIds.isEmpty()
+                    ? templateRepository.findInScopeByCourse(rootTenantId, null, courseId)
+                    : templateRepository.findInBranchesByCourse(rootTenantId, branchIds, courseId);
+        } else if (allBranches) {
+            templates = templateRepository.findByRootTenantIdAndCourseId(rootTenantId, courseId);
+        } else {
+            templates = templateRepository.findInScopeByCourse(rootTenantId, branchId, courseId);
+        }
         return templates.stream()
                 .map(t -> toResponse(t, branchId))
                 .toList();

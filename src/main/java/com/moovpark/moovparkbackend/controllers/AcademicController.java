@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.AcademicRequests.*;
 import com.moovpark.moovparkbackend.dto.response.AcademicResponses.*;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.AcademicScopeResolver;
 import com.moovpark.moovparkbackend.services.AcademicService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -11,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -24,22 +27,33 @@ import java.util.List;
 public class AcademicController {
 
     private final AcademicService academicService;
+    private final AcademicScopeResolver scopeResolver;
 
     // ==================== PROGRAMS ====================
 
     @Operation(summary = "Get all programs for a partner")
     @GetMapping("/programs")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
-    public ResponseEntity<List<ProgramSummary>> getPrograms(@RequestParam Integer partnerId) {
-        return ResponseEntity.ok(academicService.getPrograms(partnerId));
+    public ResponseEntity<List<ProgramSummary>> getPrograms(
+            @RequestParam Integer partnerId, @AuthenticationPrincipal User user) {
+        // Teacher → scope {root ∪ zone-assigned} (membership thuần, không cascade).
+        // Admin/staff → scope null → giữ query cũ (cascade cha→con). Xem AcademicScopeResolver.
+        List<Integer> scope = scopeResolver.resolveVisiblePartnerIds(user, partnerId);
+        return ResponseEntity.ok(scope != null
+                ? academicService.getProgramsInScope(scope)
+                : academicService.getPrograms(partnerId));
     }
 
     @Operation(summary = "Get program details with courses")
     @GetMapping("/programs/{id}")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<ProgramDetail> getProgram(
-            @PathVariable Integer id, @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(academicService.getProgram(id, partnerId));
+            @PathVariable Integer id, @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        List<Integer> scope = scopeResolver.resolveVisiblePartnerIds(user, partnerId);
+        return ResponseEntity.ok(scope != null
+                ? academicService.getProgramInScope(id, scope)
+                : academicService.getProgram(id, partnerId));
     }
 
     @Operation(summary = "Create a new program")
@@ -75,16 +89,37 @@ public class AcademicController {
     @GetMapping("/programs/{programId}/courses")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<List<CourseSummary>> getCourses(
-            @PathVariable Integer programId, @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(academicService.getCourses(programId, partnerId));
+            @PathVariable Integer programId, @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        List<Integer> scope = scopeResolver.resolveVisiblePartnerIds(user, partnerId);
+        return ResponseEntity.ok(scope != null
+                ? academicService.getCoursesInScope(programId, scope)
+                : academicService.getCourses(programId, partnerId));
+    }
+
+    @Operation(summary = "Get ALL courses in partner scope (flat, for schedule dropdown)")
+    @GetMapping("/courses")
+    @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+    public ResponseEntity<List<CourseSummary>> getAllCourses(
+            @RequestParam Integer partnerId, @AuthenticationPrincipal User user) {
+        // Mirror scope của class dropdown: zone → own; root → own+children (findByPartnerId).
+        // Teacher → {root ∪ zone-assigned}. KHÔNG promote-to-root (chống leak chuỗi).
+        List<Integer> scope = scopeResolver.resolveVisiblePartnerIds(user, partnerId);
+        return ResponseEntity.ok(scope != null
+                ? academicService.getAllCoursesInScope(scope)
+                : academicService.getAllCourses(partnerId));
     }
 
     @Operation(summary = "Get course details with lessons")
     @GetMapping("/courses/{id}")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<CourseDetail> getCourse(
-            @PathVariable Integer id, @RequestParam Integer partnerId) {
-        return ResponseEntity.ok(academicService.getCourse(id, partnerId));
+            @PathVariable Integer id, @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        List<Integer> scope = scopeResolver.resolveVisiblePartnerIds(user, partnerId);
+        return ResponseEntity.ok(scope != null
+                ? academicService.getCourseInScope(id, scope)
+                : academicService.getCourse(id, partnerId));
     }
 
     @Operation(summary = "Create a course with optional file upload")

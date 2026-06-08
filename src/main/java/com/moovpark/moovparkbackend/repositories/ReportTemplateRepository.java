@@ -75,6 +75,36 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
                                              @Param("branchId") Integer branchId,
                                              @Param("courseId") Integer courseId);
 
+    // ── Teacher multi-branch: mẫu trung tâm (branch NULL) + mẫu các zone teacher ĐƯỢC PHÂN CÔNG ──
+    // WHY tách khỏi findByRootTenantId (allBranches cũ): allBranches trả MỌI mẫu của
+    //   MỌI zone trong complex → teacher thấy cả zone không dạy (leak). Bộ query này
+    //   giới hạn branchId ∈ {các zone ACTIVE-assigned}, vẫn giữ fallback mẫu trung tâm.
+
+    @Query("""
+            SELECT t FROM ReportTemplate t
+            WHERE t.rootTenantId = :root AND (t.branchId IS NULL OR t.branchId IN :branchIds)
+            """)
+    List<ReportTemplate> findInBranches(@Param("root") Integer root,
+                                        @Param("branchIds") List<Integer> branchIds);
+
+    @Query("""
+            SELECT t FROM ReportTemplate t
+            WHERE t.rootTenantId = :root AND (t.branchId IS NULL OR t.branchId IN :branchIds)
+              AND t.status = :status
+            """)
+    List<ReportTemplate> findInBranchesByStatus(@Param("root") Integer root,
+                                                @Param("branchIds") List<Integer> branchIds,
+                                                @Param("status") String status);
+
+    @Query("""
+            SELECT t FROM ReportTemplate t
+            WHERE t.rootTenantId = :root AND (t.branchId IS NULL OR t.branchId IN :branchIds)
+              AND t.courseId = :courseId
+            """)
+    List<ReportTemplate> findInBranchesByCourse(@Param("root") Integer root,
+                                                @Param("branchIds") List<Integer> branchIds,
+                                                @Param("courseId") Integer courseId);
+
     /** OWN scope (update/delete flat): chặn zone sửa mẫu trung tâm / zone anh em. */
     @Query("""
             SELECT t FROM ReportTemplate t

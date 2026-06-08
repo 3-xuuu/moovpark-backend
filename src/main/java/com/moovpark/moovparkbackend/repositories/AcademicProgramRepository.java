@@ -20,6 +20,14 @@ public interface AcademicProgramRepository extends JpaRepository<AcademicProgram
     Optional<AcademicProgram> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
     /**
+     * Membership THUẦN (KHÔNG cascade cha→con) — dùng cho teacher scope.
+     * WHY tách khỏi {@link #findByIdAndPartnerId}: cái kia có nhánh
+     * {@code partner.parentId = :partnerId} → teacher (partnerId=root) sẽ với được
+     * program của mọi zone con. Bản In chỉ khớp đúng tập {root ∪ zone-assigned}.
+     */
+    Optional<AcademicProgram> findByIdAndPartnerIdIn(Integer id, List<Integer> partnerIds);
+
+    /**
      * Dem chuong trinh trong pham vi 1 tenant root (root + zone con) — quota enforcement.
      * Mirror scope cua findByPartnerId (CourseRepository.countByRootScope cung pattern).
      */

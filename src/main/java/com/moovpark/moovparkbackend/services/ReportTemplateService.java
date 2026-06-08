@@ -17,10 +17,13 @@ public interface ReportTemplateService {
      */
     // Branch delegation (P4): branchId = null (root caller) | zoneId (zone caller).
     //   rootTenantId = nhóm mẫu (root). Zone thấy mẫu zone + fallback mẫu trung tâm.
-    // allBranches=true (teacher cross-zone) → thấy mọi mẫu trong pool; else scope branch.
-    List<ReportTemplateResponse> getTemplates(Integer rootTenantId, Integer branchId, boolean allBranches, String status);
+    // allBranches=true (staff root / unknown) → mọi mẫu trong pool.
+    // branchIds != null (teacher) → mẫu trung tâm + mẫu các zone teacher được phân công.
+    List<ReportTemplateResponse> getTemplates(Integer rootTenantId, Integer branchId, boolean allBranches,
+                                              List<Integer> branchIds, String status);
 
-    List<ReportTemplateResponse> getTemplatesByCourse(Integer rootTenantId, Integer branchId, boolean allBranches, Integer courseId);
+    List<ReportTemplateResponse> getTemplatesByCourse(Integer rootTenantId, Integer branchId, boolean allBranches,
+                                                      List<Integer> branchIds, Integer courseId);
 
     ReportTemplateResponse createTemplate(CreateReportTemplateRequest request, Integer rootTenantId, Integer branchId);
 

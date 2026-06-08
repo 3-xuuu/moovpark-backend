@@ -4,7 +4,6 @@ import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificatio
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
-import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,7 +38,6 @@ import java.util.Map;
 public class NotificationController {
 
     private final NotificationService notificationService;
-    private final CourseRepository courseRepository;
     private final ClassRepository classRepository;
     private final PartnerRepository partnerRepository;
 
@@ -128,18 +126,9 @@ public class NotificationController {
      * pass rootTenantId se tra ve TAT CA course/class cua moi zone con +
      * root-direct. Dung ngu nghia "broadcast trong toan tenant".</p>
      */
-    @Operation(summary = "[WEB] List courses for dropdown (id + title)")
-    @GetMapping("/api/notifications/courses")
-    public ResponseEntity<List<Map<String, Object>>> listCourses(
-            @RequestParam Integer partnerId,
-            @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        List<Map<String, Object>> result = courseRepository.findByPartnerId(rootTenantId)
-                .stream()
-                .map(c -> Map.<String, Object>of("id", c.getId(), "title", c.getTitle()))
-                .toList();
-        return ResponseEntity.ok(result);
-    }
+    // NOTE: dropdown "courses" theo notification đã GỠ — gửi thông báo giờ chỉ
+    // theo class. Schedule form chuyển sang GET /api/academic/courses (zone-scoped,
+    // KHÔNG promote-to-root) để tránh leak course chuỗi. Xem AcademicController.
 
     @Operation(summary = "[WEB] List classes for dropdown (id + className)")
     @GetMapping("/api/notifications/classes")

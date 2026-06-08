@@ -39,7 +39,8 @@ public class ReportTemplateController {
         // status optional: teacher app truyền PUBLISHED để ẩn template nháp;
         // admin bỏ trống → thấy tất cả.
         return ResponseEntity.ok(
-                templateService.getTemplates(scope.rootTenantId(), scope.branchId(), scope.allBranches(), status));
+                templateService.getTemplates(scope.rootTenantId(), scope.branchId(), scope.allBranches(),
+                        scope.branchIds(), status));
     }
 
     @Operation(summary = "Get report templates for a specific course")
@@ -50,7 +51,8 @@ public class ReportTemplateController {
             @AuthenticationPrincipal User user) {
         var scope = scopeResolver.resolve(user, partnerId);
         return ResponseEntity.ok(
-                templateService.getTemplatesByCourse(scope.rootTenantId(), scope.branchId(), scope.allBranches(), courseId));
+                templateService.getTemplatesByCourse(scope.rootTenantId(), scope.branchId(), scope.allBranches(),
+                        scope.branchIds(), courseId));
     }
 
     @Operation(summary = "Create a report template")

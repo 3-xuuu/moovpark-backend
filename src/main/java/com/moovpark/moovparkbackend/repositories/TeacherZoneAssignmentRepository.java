@@ -38,6 +38,20 @@ public interface TeacherZoneAssignmentRepository
     List<TeacherZoneAssignment> findByTeacherId(Integer teacherId);
 
     /**
+     * Zone ids (theo status) ma 1 teacher dang duoc phan cong day.
+     *
+     * <p>WHY projection {@code zoneId} thay vi entity: caller (TemplateScopeResolver)
+     * chi can TAP id de build scope template — tranh hydrate ca junction row +
+     * tranh N+1. La nguon chan ly cho "teacher duoc thay mau cua zone nao".</p>
+     */
+    @Query("""
+            SELECT tza.zoneId FROM TeacherZoneAssignment tza
+            WHERE tza.teacherId = :teacherId AND tza.status = :status
+            """)
+    List<Integer> findActiveZoneIds(@Param("teacherId") Integer teacherId,
+                                    @Param("status") AssignmentStatus status);
+
+    /**
      * Toggle bulk: lay assignments cua nhieu teacher trong 1 zone — dung khi
      * render UI list "teacher trong complex" + cot "assigned to this zone?".
      */

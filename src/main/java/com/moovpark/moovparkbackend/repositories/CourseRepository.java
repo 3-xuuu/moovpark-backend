@@ -27,6 +27,11 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
     @Query("SELECT c FROM Course c WHERE c.id = :id AND (c.partnerId = :partnerId OR c.partner.parentId = :partnerId)")
     Optional<Course> findByIdAndPartnerId(@Param("id") Integer id, @Param("partnerId") Integer partnerId);
 
+    // ── Membership THUẦN (KHÔNG cascade cha→con) — teacher scope {root ∪ zone-assigned} ──
+    // findByPartnerIdIn đã có ở trên. Hai cái dưới cho list-by-program + detail.
+    List<Course> findByProgramIdAndPartnerIdIn(Integer programId, List<Integer> partnerIds);
+    Optional<Course> findByIdAndPartnerIdIn(Integer id, List<Integer> partnerIds);
+
     /**
      * Dem khoa hoc trong pham vi 1 tenant root (root + zone con) — quota enforcement.
      * Mirror scope cua findByPartnerId.
