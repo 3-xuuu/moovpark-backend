@@ -19,5 +19,15 @@ public record ConfirmInvoiceRequest(
          * nhưng HS chỉ học 4). Optional: null → BE tự resolve theo lớp
          * (class.numberOfSessions → đếm schedule → config → 10).
          */
-        @Positive Integer sessions
+        @Positive Integer sessions,
+
+        /**
+         * Xuất hóa đơn VAT (MVP — chỉ lưu yêu cầu + pháp nhân). Khi
+         * invoiceRequested=true thì company/tax/email nên có (FE validate).
+         */
+        Boolean invoiceRequested,
+        String companyName,
+        String taxCode,
+        String invoiceAddress,
+        String invoiceEmail
 ) {}

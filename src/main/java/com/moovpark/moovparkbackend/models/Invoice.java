@@ -54,6 +54,27 @@ public class Invoice {
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
 
+    // ──────────────────────────────────────────────────────────────────
+    // VAT-invoice export (xuất hóa đơn) — MVP: chỉ lưu yêu cầu + pháp nhân.
+    //   invoice_requested=false -> khách không yêu cầu. Mirror InvoiceSubscription.
+    // ──────────────────────────────────────────────────────────────────
+    @Column(name = "invoice_requested", nullable = false)
+    @Builder.Default
+    private Boolean invoiceRequested = false;
+
+    @Column(name = "company_name")
+    private String companyName;
+
+    @Column(name = "tax_code")
+    private String taxCode;
+
+    @Column(name = "invoice_address")
+    private String invoiceAddress;
+
+    /** Email kế toán nhận HĐ VAT — có thể khác email phụ huynh. */
+    @Column(name = "invoice_email")
+    private String invoiceEmail;
+
     /**
      * WHY: Snapshot thÃ´ng tin bank táº¡i thá»i Ä‘iá»ƒm táº¡o invoice â€” Ä‘áº£m báº£o audit trail
      * ngay cáº£ khi partner thay Ä‘á»•i bank info sau Ä‘Ã³. Thay tháº¿ FK bank_info_id.

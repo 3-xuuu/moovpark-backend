@@ -29,6 +29,9 @@ public interface RegistrationService {
 
     RegistrationResponse.RegistrationSummary getRequest(Integer requestId, Integer partnerId);
 
+    /** Chi tiết đơn + thông tin thanh toán/hóa đơn (modal "Xem chi tiết"). */
+    RegistrationResponse.RegistrationDetail getRegistrationDetail(Integer requestId, Integer partnerId);
+
     void saveRequest(com.moovpark.moovparkbackend.dto.request.RegistrationRequest request, Integer partnerId);
 
     void deleteRequest(Integer requestId, Integer partnerId);

@@ -59,4 +59,41 @@ public class RegistrationResponse {
             String paymentProofUrl,
             LocalDateTime confirmedAt
     ) {}
+
+    /**
+     * Chi tiết 1 đơn đăng ký + toàn bộ thông tin thanh toán (cho modal "Xem chi
+     * tiết" — dễ quản lý sau khi confirm). Các field invoice* = null khi đơn chưa
+     * có Invoice (PENDING/PAID chưa confirm).
+     */
+    public record RegistrationDetail(
+            // ── Registration ──
+            Integer id,
+            Integer studentId,
+            String studentName,
+            Integer classId,
+            String className,
+            Integer parentId,
+            String parentName,
+            String parentPhone,
+            RegistrationStatus status,
+            LocalDateTime requestedAt,
+            LocalDateTime paidAt,
+            LocalDateTime confirmedAt,
+            String note,
+            // ── Invoice (thanh toán) ──
+            BigDecimal amount,
+            String invoiceNote,
+            String paymentProofUrl,
+            LocalDateTime paymentUploadedAt,
+            // ── Bank snapshot (tài khoản đã nhận tiền) ──
+            String bankName,
+            String bankAccountNumber,
+            String bankAccountHolder,
+            // ── Xuất hóa đơn VAT ──
+            boolean invoiceRequested,
+            String companyName,
+            String taxCode,
+            String invoiceAddress,
+            String invoiceEmail
+    ) {}
 }

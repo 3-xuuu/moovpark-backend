@@ -108,6 +108,20 @@ public class RegistrationServiceImpl implements RegistrationService {
 
     @Override
     @Transactional(readOnly = true)
+    public RegistrationResponse.RegistrationDetail getRegistrationDetail(Integer requestId, Integer partnerId) {
+        var r = findOwnedRequest(requestId, partnerId);
+        // 1 đơn thường có 1 Invoice; nếu nhiều (re-confirm) lấy bản mới nhất theo
+        //   confirmedAt → createdAt. PENDING/PAID chưa confirm → invoice = null.
+        var invoice = invoiceRepository.findByRegistrationRequestId(requestId).stream()
+                .max(java.util.Comparator.comparing(
+                        (Invoice i) -> i.getConfirmedAt() != null ? i.getConfirmedAt() : i.getCreatedAt(),
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .orElse(null);
+        return toDetail(r, invoice);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Page<RegistrationResponse.RegistrationSummary> pageRequests(
             Integer partnerId, String search, Pageable pageable) {
         // 2-query pattern — tranh in-memory pagination khi co JOIN FETCH.
@@ -400,6 +414,11 @@ public class RegistrationServiceImpl implements RegistrationService {
 
     private Invoice createConfirmedInvoice(ConfirmInvoiceRequest req, Integer partnerId,
                                            String proofUrl, BankAccount bankSnapshot) {
+        // Xuất hóa đơn VAT (MVP): chỉ giữ thông tin pháp nhân khi khách yêu cầu.
+        //   Nếu invoiceRequested=false/null → bỏ qua company/tax dù FE có gửi (tránh
+        //   data rác khi khách bỏ tick checkbox sau khi đã nhập).
+        boolean wantInvoice = Boolean.TRUE.equals(req.invoiceRequested());
+
         return Invoice.builder()
                 .registrationRequestId(req.registrationRequestId())
                 .partnerId(partnerId)
@@ -411,6 +430,11 @@ public class RegistrationServiceImpl implements RegistrationService {
                 .confirmedAt(LocalDateTime.now())
                 .createdAt(LocalDateTime.now())
                 .bankInfoSnapshot(bankSnapshot)
+                .invoiceRequested(wantInvoice)
+                .companyName(wantInvoice ? req.companyName() : null)
+                .taxCode(wantInvoice ? req.taxCode() : null)
+                .invoiceAddress(wantInvoice ? req.invoiceAddress() : null)
+                .invoiceEmail(wantInvoice ? req.invoiceEmail() : null)
                 .build();
     }
 
@@ -468,6 +492,41 @@ public class RegistrationServiceImpl implements RegistrationService {
                 r.getPaidAt(),
                 r.getConfirmedAt(),
                 r.getNote()
+        );
+    }
+
+    /**
+     * Gộp registration + invoice (nếu có) thành 1 detail cho modal quản lý.
+     * invoice null (đơn chưa confirm) → các field thanh toán/hóa đơn = null/false.
+     */
+    private RegistrationResponse.RegistrationDetail toDetail(RegistrationRequest r, Invoice inv) {
+        var bank = inv != null ? inv.getBankInfoSnapshot() : null;
+        return new RegistrationResponse.RegistrationDetail(
+                r.getId(),
+                r.getStudentId(),
+                r.getStudent() != null ? r.getStudent().getFullName() : null,
+                r.getClassId(),
+                r.getClassEntity() != null ? r.getClassEntity().getClassName() : null,
+                r.getParentId(),
+                r.getParent() != null ? r.getParent().getFullName() : null,
+                r.getParent() != null ? r.getParent().getPhone() : null,
+                r.getStatus(),
+                r.getRequestedAt(),
+                r.getPaidAt(),
+                r.getConfirmedAt(),
+                r.getNote(),
+                inv != null ? inv.getAmount() : null,
+                inv != null ? inv.getNote() : null,
+                inv != null ? inv.getPaymentProofUrl() : null,
+                inv != null ? inv.getPaymentUploadedAt() : null,
+                bank != null ? bank.bankName() : null,
+                bank != null ? bank.bankAccountNumber() : null,
+                bank != null ? bank.accountHolder() : null,
+                inv != null && Boolean.TRUE.equals(inv.getInvoiceRequested()),
+                inv != null ? inv.getCompanyName() : null,
+                inv != null ? inv.getTaxCode() : null,
+                inv != null ? inv.getInvoiceAddress() : null,
+                inv != null ? inv.getInvoiceEmail() : null
         );
     }
 

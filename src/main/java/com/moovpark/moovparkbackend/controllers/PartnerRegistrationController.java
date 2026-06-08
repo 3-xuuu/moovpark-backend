@@ -61,6 +61,14 @@ public class PartnerRegistrationController {
         return ResponseEntity.ok(registrationService.getRequest(id, getPartnerId(user)));
     }
 
+    @Operation(summary = "Full detail + payment/invoice info (for management view)")
+    @GetMapping("/{id}/detail")
+    public ResponseEntity<RegistrationResponse.RegistrationDetail> getRegistrationDetail(
+            @PathVariable Integer id,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(registrationService.getRegistrationDetail(id, getPartnerId(user)));
+    }
+
     @Operation(summary = "Save (create) a registration request")
     @PostMapping
     public ResponseEntity<Void> saveRequest(
