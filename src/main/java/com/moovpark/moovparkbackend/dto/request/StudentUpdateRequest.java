@@ -21,5 +21,13 @@ public record StudentUpdateRequest(
         String parentEmail,
         String parentAddress,
 
+        /**
+         * Branch delegation (P5): center nhà của HS — CHỈ root đổi được.
+         *   - null  = đẩy HS lên pool CẤP CHUỖI (học chéo mọi chi nhánh).
+         *   - <id>  = gán về 1 chi nhánh cụ thể (validate là con của root).
+         * Zone caller: BE ép = zone (không đổi được ownership).
+         */
+        Integer branchId,
+
         List<StudentResponse.DescriptionItem> descriptions
 ) {}

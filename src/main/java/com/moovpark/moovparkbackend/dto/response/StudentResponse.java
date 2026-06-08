@@ -57,6 +57,8 @@ public class StudentResponse {
             String parentEmail,
             String parentAddress,
             List<Integer> classIds,
+            /** Branch delegation (P5): center nhà hiện tại (null = cấp chuỗi). Prefill selector khi root sửa. */
+            Integer branchId,
             List<DescriptionItem> descriptions
     ) {}
 

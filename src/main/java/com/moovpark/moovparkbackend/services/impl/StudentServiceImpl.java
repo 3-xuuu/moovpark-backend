@@ -199,6 +199,7 @@ public class StudentServiceImpl implements StudentService {
                 student.getParent() != null ? student.getParent().getEmail() : null,
                 student.getParent() != null ? student.getParent().getAddress() : null,
                 student.getStudentClasses().stream().map(StudentClass::getClassId).toList(),
+                student.getBranchId(),
                 descriptions
         );
     }
@@ -250,6 +251,7 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void updateStudent(StudentUpdateRequest request, Integer partnerId) {
+        var scope = resolveScope(partnerId);
         var student = findWritableStudent(request.id(), partnerId);
 
         student.setFullName(request.fullName());
@@ -258,9 +260,15 @@ public class StudentServiceImpl implements StudentService {
         student.setStatus(request.status());
         student.setDescriptionJson(serializeDescriptions(request.descriptions()));
 
+        // Re-assign "center nhà" — escape hatch của mô hình privacy-first:
+        //   root chọn null → HS lên pool CẤP CHUỖI (mọi chi nhánh đăng ký được = học chéo);
+        //   root chọn <id> → gán về 1 chi nhánh (resolveHomeBranch validate con của root).
+        //   Zone caller: resolveHomeBranch ép = zone → KHÔNG tự ý đẩy HS ra pool / chuyển zone.
+        student.setBranchId(resolveHomeBranch(scope, request.branchId()));
+
         updateParentInfo(student.getParent(), request);
 
-        log.info("Student updated: id={}", request.id());
+        log.info("Student updated: id={}, branchId={}", request.id(), student.getBranchId());
     }
 
     // ──────────────────── Toggle Status ────────────────────
