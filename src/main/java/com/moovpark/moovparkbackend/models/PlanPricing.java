@@ -162,11 +162,25 @@ public class PlanPricing {
 
     private long computeYearly(long monthlyAmount) {
         if (monthlyAmount == 0) return 0;
-        long afterPromo = applyDiscount(monthlyAmount);
+        return toYearly(applyDiscount(monthlyAmount));
+    }
+
+    /**
+     * Quy đổi 1 khoản giá THÁNG (đã trừ promo) sang giá NĂM: ×12 rồi áp
+     * yearlyDiscountPercent.
+     *
+     * WHY public + nhận đầu vào ĐÃ trừ promo?
+     * -> Dùng chung cho 2 nơi: (1) computeYearly (base plan) và (2) top-up
+     *    Partner slot. Cả hai cùng công thức yearly để slot mua thêm không bị
+     *    lệch giá so với mua kèm gói. Input đã-trừ-promo vì caller top-up cầm sẵn
+     *    discountedExtraPartner* (đã promo), tránh trừ promo 2 lần.
+     */
+    public long toYearly(long discountedMonthlyAmount) {
+        if (discountedMonthlyAmount == 0) return 0;
         BigDecimal yearlyMul = yearlyDiscountPercent == null
                 ? BigDecimal.ONE
                 : BigDecimal.ONE.subtract(yearlyDiscountPercent.divide(BigDecimal.valueOf(100)));
-        return BigDecimal.valueOf(afterPromo)
+        return BigDecimal.valueOf(discountedMonthlyAmount)
                 .multiply(BigDecimal.valueOf(12))
                 .multiply(yearlyMul)
                 .longValue();

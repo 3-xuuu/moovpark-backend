@@ -219,11 +219,21 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         //    > 60 ngày → yearly cycle (365 days), ngược lại monthly (30 days).
         //    Edge case: user mới mua yearly, gần expiry → fallback monthly,
         //    giá rẻ cho user → acceptable.
-        long totalDays = daysRemaining > 60 ? 365 : 30;
+        boolean yearly = daysRemaining > 60;
+        long totalDays = yearly ? 365 : 30;
 
-        // Prorate
-        long proratedVnd = extraVnd * additionalPartners * daysRemaining / totalDays;
-        long proratedSgdCents = extraSgdCents * additionalPartners * daysRemaining / totalDays;
+        // WHY quy extra về giá THEO CHU KỲ trước khi prorate?
+        // -> extraVnd/extraSgdCents là đơn giá THÁNG (đã trừ promo). Nếu prorate
+        //    thẳng theo daysRemaining/365 thì thừa số chu kỳ bị TRIỆT TIÊU: slot
+        //    top-up trên gói NĂM chỉ thu bằng ~1 tháng cho cả năm — rẻ hơn ~12 lần
+        //    so với mua kèm gói (calculateTotal nhân extra ×12 + yearly discount).
+        //    Dùng chung PlanPricing.toYearly() để đồng bộ đúng công thức upgrade.
+        long cycleExtraVnd = yearly ? resolved.pricing().toYearly(extraVnd) : extraVnd;
+        long cycleExtraSgdCents = yearly ? resolved.pricing().toYearly(extraSgdCents) : extraSgdCents;
+
+        // Prorate theo phần thời gian còn lại của chu kỳ hiện tại.
+        long proratedVnd = cycleExtraVnd * additionalPartners * daysRemaining / totalDays;
+        long proratedSgdCents = cycleExtraSgdCents * additionalPartners * daysRemaining / totalDays;
 
         int currentQuota = partner.getPartnerQuota() != null
                 ? partner.getPartnerQuota() : resolved.plan().getMinPartners();
