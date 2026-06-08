@@ -208,21 +208,37 @@ public class PaymentServiceImpl implements PaymentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
     }
 
+    /** partnerId pad tối thiểu 6 chữ số để tạo ranh giới vị trí cố định mà không cần ký tự nối. */
+    private static final String PARTNER_ID_PAD = "%06d";
+
     /**
-     * Sinh orderId thống nhất.
+     * Sinh orderId thống nhất — cũng chính là giá trị vnp_TxnRef gửi sang VNPAY.
      *
-     * Format: {prefix}-{partnerId}-{rand}
-     *   prefix: SUB (upgrade) | TOP (top-up)
+     * Format (KHÔNG ký tự nối): {prefix}{partnerIdPad6}{rand8}
+     *   prefix       : SUB (upgrade) | TOP (top-up) — 3 ký tự cố định
+     *   partnerIdPad6: partnerId pad 0 về tối thiểu 6 chữ số (vd 24 -> "000024")
+     *   rand8        : 8 hex đầu của UUID
+     *   => vd: "SUB0000240c88e546" (17 ký tự, thuần [A-Za-z0-9])
+     *
+     * WHY bỏ hẳn delimiter thay vì dùng "_" hay "-"?
+     * -> Spec VNPAY quy định vnp_TxnRef là Alphanumeric THUẦN (chỉ chữ + số). Cả "-"
+     *    lẫn "_" đều nằm ngoài tập hợp này → loại bỏ mọi ký tự nối là cách duy nhất
+     *    đảm bảo tuyệt đối hợp lệ, tránh gateway từ chối hoặc đối soát lệch.
+     *
+     * WHY pad partnerId cố định 6 chữ số?
+     * -> Khi không còn delimiter, ranh giới giữa partnerId và phần random phải suy ra
+     *    bằng VỊ TRÍ. Pad cố định giữ độ dài ổn định để (nếu sau này cần) vẫn tách
+     *    được. %06d chỉ pad THÊM số 0, không cắt bớt nên partnerId > 6 chữ số vẫn an toàn.
      *
      * WHY UUID 8 ký tự thay vì timestamp millis?
      * -> Tránh collision khi 2 request về cùng millisecond (load test, user double-click).
      *    UUID random 8 char = ~10^12 không gian, đủ an toàn cho scope 1 partner.
+     *    substring(0,8) lấy 8 hex đầu của UUID (dấu "-" đầu tiên ở vị trí thứ 9) → sạch.
      */
     private String generateOrderId(String prefix, Integer partnerId, PaymentProvider provider) {
-        // Giữ tương thích ngược với format cũ "SUB-{partnerId}-{ms}" để các invoice
-        // PENDING trong DB vẫn match. Provider hiện không nhúng vào orderId vì
-        // callback đã biết provider qua endpoint route.
-        return prefix + "-" + partnerId + "-" + UUID.randomUUID().toString().substring(0, 8);
+        // Provider hiện không nhúng vào orderId vì callback đã biết provider qua endpoint route.
+        return prefix + String.format(PARTNER_ID_PAD, partnerId)
+                + UUID.randomUUID().toString().substring(0, 8);
     }
 
     private PaymentInitRequest buildGatewayRequest(CheckoutPreparation prep, String clientIp) {
