@@ -39,6 +39,17 @@ public class StaffRequests {
             String phone,
             String position,
             StaffRole role,
-            Boolean isActive
+            Boolean isActive,
+            /**
+             * Chuyển chi nhánh cho nhân viên (branch delegation — đổi sau khi tạo).
+             *
+             * <p>NULL  → ROOT (nhân viên TOÀN CHUỖI — đây là "pool" của staff).<br>
+             * Non-null → 1 zone CON TRỰC TIẾP của root → cô lập trong chi nhánh đó.</p>
+             *
+             * <p>CHỈ root đổi được (resolveTargetBranch validate branchId ∈ {root} ∪
+             * children(root); zone caller không có con → giữ nguyên). FE PHẢI prefill
+             * branchId hiện tại rồi gửi lại, kẻo bỏ trống = vô tình kéo staff về root.</p>
+             */
+            Integer branchId
     ) {}
 }

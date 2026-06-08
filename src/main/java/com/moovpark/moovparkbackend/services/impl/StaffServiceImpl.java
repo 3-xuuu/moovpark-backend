@@ -108,6 +108,11 @@ public class StaffServiceImpl implements StaffService {
         if (request.role() != null) staff.setRole(request.role());
         if (request.isActive() != null) staff.setActive(request.isActive());
 
+        // Chuyển chi nhánh (= staff.partnerId): null → root (toàn chuỗi); <id> → zone.
+        //   TÁI DỤNG resolveTargetBranch (validate branchId ∈ {caller} ∪ con-trực-tiếp):
+        //   root đổi được trong cây mình; zone caller (không có con) → luôn giữ chính nó.
+        staff.setPartnerId(resolveTargetBranch(request.branchId(), partnerId));
+
         return toSummary(staffRepository.save(staff));
     }
 
