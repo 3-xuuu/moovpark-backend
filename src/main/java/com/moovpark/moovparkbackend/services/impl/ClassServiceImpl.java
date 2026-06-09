@@ -211,6 +211,8 @@ public class ClassServiceImpl implements ClassService {
                 c.getCapacity(),
                 c.getNumberOfSessions(),
                 studentCount,
+                // teacherId đọc trực tiếp từ cột FK (không lazy-load entity Teacher).
+                c.getTeacherId(),
                 c.getTeacher() != null ? c.getTeacher().getFullName() : null,
                 c.getClosedAt(),
                 c.getCreatedAt()

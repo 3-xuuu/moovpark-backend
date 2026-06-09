@@ -43,6 +43,34 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final StudentClassRepository studentClassRepository;
     private final PartnerRepository partnerRepository;
 
+    /**
+     * Resolve GV cho 1 buổi học của lớp {@code classId}.
+     *
+     * <p><b>WHY centralize:</b> Quy tắc "GV buổi học = GV chủ nhiệm của lớp" là
+     * invariant nghiệp vụ dùng chung cho cả single & weekly flow → gom 1 chỗ (DRY)
+     * và đảm bảo BE là tầng phán quyết, không tin teacherId tuỳ tiện từ client.</p>
+     *
+     * @param override teacherId do client chỉ định để DẠY THAY (buổi đơn/phụ đạo).
+     *                 {@code null} → dùng GV chủ nhiệm của lớp.
+     * @throws IllegalStateException nếu lớp không tồn tại, hoặc chưa gán chủ nhiệm
+     *         mà client cũng không truyền override (không thể tạo buổi không có GV).
+     */
+    private Integer resolveTeacherForClass(Integer classId, Integer override) {
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Class not found: %d".formatted(classId)));
+
+        if (override != null) {
+            return override; // dạy thay — tôn trọng chỉ định của admin
+        }
+        if (clazz.getTeacherId() == null) {
+            throw new IllegalStateException(
+                    "Class '%s' has no homeroom teacher assigned. Please assign a teacher to the class first."
+                            .formatted(clazz.getClassName()));
+        }
+        return clazz.getTeacherId();
+    }
+
     @Override
     public boolean hasConflict(Integer teacherId, Integer classId,
                                 LocalDate date, LocalTime startTime, LocalTime endTime) {
@@ -56,6 +84,10 @@ public class ScheduleServiceImpl implements ScheduleService {
                                         Integer partnerId, LocalDate date,
                                         LocalTime startTime, LocalTime endTime,
                                         List<Integer> lessonIds) {
+
+        // GV mặc định = chủ nhiệm lớp. teacherId truyền vào chỉ là OVERRIDE (dạy thay
+        // cho buổi học bù/phụ đạo). null → dùng chủ nhiệm. Xem resolveTeacherForClass.
+        teacherId = resolveTeacherForClass(classId, teacherId);
 
         if (hasConflict(teacherId, classId, date, startTime, endTime)) {
             throw new IllegalStateException("Schedule conflict detected!");
@@ -206,14 +238,16 @@ public class ScheduleServiceImpl implements ScheduleService {
         for (var item : request.items()) {
             DayOfWeek itemDay = item.dayOfWeek();
 
+            // GV của mọi buổi sinh ra từ item này = chủ nhiệm của class item đó.
+            // Resolve 1 lần / item (không trong vòng lặp ngày) để tránh N query thừa.
+            final Integer itemTeacherId = resolveTeacherForClass(item.classId(), null);
+
             for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
                 if (date.getDayOfWeek() != itemDay) continue;
 
                 LocalDate currentDate = date;
-//                log.info("Checking conflict for teacher {} and class {} on {} at {} - {}",
-//                        request.teacherId(), item.classId(), currentDate, item.startTime(), item.endTime());
 
-                if (hasConflict(request.teacherId(), item.classId(),
+                if (hasConflict(itemTeacherId, item.classId(),
                         currentDate, item.startTime(), item.endTime())) {
                     throw new IllegalStateException("Schedule conflict detected on %s at %s - %s. It seems the teacher or class is already busy at this time."
                             .formatted(currentDate, item.startTime(), item.endTime()));
@@ -222,7 +256,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 // Internal batch conflict check
                 boolean internalConflict = batch.stream().anyMatch(s ->
                         s.getDate().equals(currentDate)
-                        && (s.getTeacherId().equals(request.teacherId()) || s.getClassId().equals(item.classId()))
+                        && (s.getTeacherId().equals(itemTeacherId) || s.getClassId().equals(item.classId()))
                         && item.startTime().isBefore(s.getEndTime())
                         && item.endTime().isAfter(s.getStartTime())
                 );
@@ -233,7 +267,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 }
 
                 ClassSchedule schedule = ClassSchedule.builder()
-                        .teacherId(request.teacherId())
+                        .teacherId(itemTeacherId)
                         .classId(item.classId())
                         .courseId(item.courseId())
                         .partnerId(request.partnerId())

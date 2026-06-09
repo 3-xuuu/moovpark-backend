@@ -6,7 +6,7 @@ import java.util.List;
 /** Response DTOs cho Class module. Entity NEVER leaks ra controller. */
 public class ClassResponse {
 
-    /** Danh sách lớp — kèm student count + teacher name. */
+    /** Danh sách lớp — kèm student count + teacher (id + name). */
     public record ClassSummary(
             Integer id,
             String className,
@@ -14,6 +14,10 @@ public class ClassResponse {
             Integer capacity,
             Integer numberOfSessions,
             int studentCount,
+            // WHY thêm teacherId: GV chủ nhiệm là single source of truth cho buổi học.
+            // Form tạo lịch derive GV từ class → cần teacherId ngay trong list (tránh
+            // gọi getClass detail từng lớp chỉ để lấy id).
+            Integer teacherId,
             String teacherName,
             LocalDateTime closedAt,
             LocalDateTime createdAt

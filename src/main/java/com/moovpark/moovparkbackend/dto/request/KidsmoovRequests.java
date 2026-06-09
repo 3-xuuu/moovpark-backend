@@ -28,13 +28,16 @@ public class KidsmoovRequests {
             @NotNull @Min(1) Integer partnerId
     ) {}
 
-    // ── Tạo lịch học cho 1 buổi (lịch đơn) ──
+    // ── Tạo lịch học cho 1 buổi (lịch đơn — học bù / phụ đạo) ──
     // WHY courseId NotNull: buổi học PHẢI gắn 1 course để biết đang dạy chương trình nào.
+    // WHY teacherId OPTIONAL (override): GV mặc định derive từ class.teacherId (chủ nhiệm).
+    //   Buổi đơn là học bù/phụ đạo → cho phép truyền teacherId để phân công GV DẠY THAY.
+    //   null → BE dùng GV chủ nhiệm của lớp.
     // WHY lessonIds nullable (optional): admin chọn (các) lesson/giáo án cho buổi học để
     //   phụ huynh + giáo viên biết buổi đó dạy nội dung gì. Cho phép null/empty vì có buổi
     //   chưa chốt giáo án — không ép buộc, tránh block create flow.
     public record CreateScheduleRequest(
-            @NotNull Integer teacherId,
+            Integer teacherId,
             @NotNull Integer classId,
             @NotNull Integer courseId,
             @NotNull Integer partnerId,
@@ -45,8 +48,10 @@ public class KidsmoovRequests {
     ) {}
 
     // ── Tạo lịch lặp theo tuần ──
+    // WHY KHÔNG còn teacherId cấp request: GV được derive theo TỪNG item từ
+    //   class.teacherId của item đó. Nhờ vậy 1 form có thể xếp nhiều lớp do nhiều
+    //   GV chủ nhiệm khác nhau dạy — điều mô hình "1 GV / cả form" cũ không làm được.
     public record CreateWeeklyScheduleRequest(
-            @NotNull Integer teacherId,
             @NotNull Integer partnerId,
             @NotNull LocalDate fromDate,
             @NotNull LocalDate toDate,
