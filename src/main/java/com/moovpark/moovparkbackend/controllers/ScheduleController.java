@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateScheduleRequest;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.ScheduleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -12,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -46,6 +49,7 @@ import java.util.Map;
 public class ScheduleController {
 
     private final ScheduleService scheduleService;
+    private final TeacherRepository teacherRepository;
 
     /**
      * Giới hạn tối đa cho range của các endpoint PUBLIC (không yêu cầu auth).
@@ -59,6 +63,26 @@ public class ScheduleController {
      * state riêng. Strict validation thuộc về endpoint authenticated.</p>
      */
     private static final int MAX_PUBLIC_RANGE_DAYS = 60;
+
+    /**
+     * Resolve teacherId cho [APP] endpoint: nếu caller là TEACHER thì bắt buộc
+     * dùng teacherId của chính họ (từ JWT), bỏ qua param từ client.
+     *
+     * WHY enforce server-side thay vì tin param: client có thể gửi bất kỳ teacherId
+     * nào → Teacher A xem được lịch/lớp của Teacher B. Teacher-web tránh được vì
+     * resolve từ JWT; mobile truyền param nên phải guard ở đây.
+     * WHY admin role vẫn dùng requestedId: CENTER/COMPLEX/ACADEMIC cần xem lịch
+     * của bất kỳ GV nào trong tenant để manage — đây là use-case hợp lệ.
+     */
+    private Integer resolveTeacherIdForApp(User user, Integer requestedId) {
+        if (user == null) return requestedId;
+        boolean isTeacher = user.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_TEACHER"));
+        if (!isTeacher) return requestedId;
+        return teacherRepository.findByUserId(user.getId())
+                .map(t -> t.getId())
+                .orElse(requestedId);
+    }
 
     /**
      * Helper: chuẩn hoá date range cho public endpoint — fallback default,
@@ -265,7 +289,8 @@ public class ScheduleController {
             @RequestParam Integer teacherId,
             @RequestParam Integer partnerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User user) {
 
         // WHY fallback current-week khi ko truyền dates: giữ backward-compat cho caller cũ
         //   chỉ gửi teacherId+partnerId. Mobile mới sẽ gửi fromDate/toDate để điều hướng tuần.
@@ -277,7 +302,8 @@ public class ScheduleController {
             end = start.plusDays(6);
         }
 
-        var schedules = scheduleService.getSchedulesByTeacherAndWeek(teacherId, partnerId, start, end);
+        Integer resolvedTeacherId = resolveTeacherIdForApp(user, teacherId);
+        var schedules = scheduleService.getSchedulesByTeacherAndWeek(resolvedTeacherId, partnerId, start, end);
         return ResponseEntity.ok(schedules);
     }
 
@@ -291,7 +317,8 @@ public class ScheduleController {
             @RequestParam Integer teacherId,
             @RequestParam Integer partnerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User user) {
 
         LocalDate start = fromDate;
         LocalDate end = toDate;
@@ -301,7 +328,8 @@ public class ScheduleController {
             end = start.plusDays(6);
         }
 
-        var classes = scheduleService.getClassesForTeacher(teacherId, partnerId, start, end);
+        Integer resolvedTeacherId = resolveTeacherIdForApp(user, teacherId);
+        var classes = scheduleService.getClassesForTeacher(resolvedTeacherId, partnerId, start, end);
         return ResponseEntity.ok(classes);
     }
 
