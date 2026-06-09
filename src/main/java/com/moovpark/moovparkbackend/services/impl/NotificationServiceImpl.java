@@ -348,10 +348,30 @@ public class NotificationServiceImpl implements NotificationService {
         try {
             Map<String, Object> payload = new HashMap<>();
             payload.put("app_id", target.appId());
-            payload.put("filters", buildFilters(type, partnerId, courseId, classId));
             payload.put("headings", Map.of("en", title));
             payload.put("contents", Map.of("en", message));
             payload.put("data", Map.of("url", url));
+
+            // WHY dùng include_external_user_ids khi classId != null:
+            // Device tags chỉ có role + partnerId (không có classId) → filter theo
+            // classId tag sẽ không match bất kỳ thiết bị nào. Thay vào đó, query DB
+            // lấy đúng set user của lớp đó, map sang userId (= external_id đã đăng
+            // ký qua OneSignal.login() ở push.ts/screen_loading.dart), rồi push
+            // trực tiếp. Nếu không resolve được userId nào thì fallback broadcast.
+            if (classId != null && ("teacher".equalsIgnoreCase(type) || "parent".equalsIgnoreCase(type))) {
+                List<String> externalIds = "teacher".equalsIgnoreCase(type)
+                        ? resolveTeacherExternalIds(classId)
+                        : resolveParentExternalIds(classId, partnerId);
+                if (!externalIds.isEmpty()) {
+                    payload.put("include_external_user_ids", externalIds);
+                    payload.put("channel_for_external_user_ids", "push");
+                } else {
+                    log.warn("No userIds resolved for type={}, classId={} → fallback to partner-scope push", type, classId);
+                    payload.put("filters", buildFilters(type, partnerId, courseId, null));
+                }
+            } else {
+                payload.put("filters", buildFilters(type, partnerId, courseId, classId));
+            }
             // Native-only fields: chỉ app có app Flutter native (channel df7ac559).
             if (target.nativeFields()) {
                 payload.put("android_channel_id", "df7ac559-bbbd-49b8-b089-252d03cb2c27");
@@ -380,6 +400,56 @@ public class NotificationServiceImpl implements NotificationService {
      * field (android_channel_id/ios_sound/content_available) hay không.
      */
     private record PushTarget(String appId, String restKey, boolean nativeFields) {}
+
+    /**
+     * Resolve OneSignal external_ids (= Teacher.userId) cho tất cả GV của lớp:
+     * homeroom (ClassEntity.teacherId) + GV có buổi dạy (ClassSchedule.teacherId).
+     *
+     * WHY 2 nguồn: GV chủ nhiệm (homeroom) không nhất thiết có lịch dạy riêng
+     * trong ClassSchedule; ngược lại GV dạy thuê không có trường homeroom → phải
+     * gộp cả 2 để không bỏ sót ai.
+     */
+    private List<String> resolveTeacherExternalIds(Integer classId) {
+        Set<Integer> teacherIds = new HashSet<>();
+        classRepository.findById(classId)
+                .map(ClassEntity::getTeacherId)
+                .ifPresent(teacherIds::add);
+        classScheduleRepository.findByClassId(classId).forEach(s -> {
+            if (s.getTeacherId() != null) teacherIds.add(s.getTeacherId());
+        });
+        if (teacherIds.isEmpty()) return List.of();
+        return teacherRepository.findAllById(teacherIds).stream()
+                .map(t -> t.getUserId() != null ? String.valueOf(t.getUserId()) : null)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+    }
+
+    /**
+     * Resolve OneSignal external_ids (= Parent.userId) cho tất cả PH của học
+     * sinh trong lớp: StudentClass → studentId → Student.parentId → Parent.userId.
+     *
+     * WHY cần partnerId: dùng findParentIdsByStudentIdsAndRootTenantId để scope
+     * đúng tenant, tránh leak parent của tenant khác khi có studentId trùng id
+     * giữa các schema (PG sequence riêng → về lý thuyết không trùng, nhưng
+     * defensive là cần thiết).
+     */
+    private List<String> resolveParentExternalIds(Integer classId, Integer partnerId) {
+        List<Integer> studentIds = studentClassRepository.findByClassId(classId)
+                .stream()
+                .map(sc -> sc.getStudentId())
+                .distinct()
+                .toList();
+        if (studentIds.isEmpty()) return List.of();
+        List<Integer> parentIds = studentRepository
+                .findParentIdsByStudentIdsAndRootTenantId(studentIds, partnerId);
+        if (parentIds.isEmpty()) return List.of();
+        return parentRepository.findAllById(parentIds).stream()
+                .map(p -> p.getUserId() != null ? String.valueOf(p.getUserId()) : null)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+    }
 
     /**
      * Build OneSignal filter list.
