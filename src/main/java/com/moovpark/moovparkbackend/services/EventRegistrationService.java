@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.request.EventRegistrationRequests.ApproveRegistrationRequest;
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.PublicTicketView;
 import com.moovpark.moovparkbackend.models.EventRegistration;
 import org.springframework.data.domain.Page;
@@ -37,7 +38,7 @@ public interface EventRegistrationService {
      *   → Atomic: update status + increment counter trong cung 1 transaction.
      *     Tranh truong hop status update success nhung counter fail → drift.
      */
-    EventRegistration approveRegistration(Integer registrationId);
+    EventRegistration approveRegistration(Integer registrationId, ApproveRegistrationRequest request);
 
     /** Admin reject voi ly do. KHONG thay doi Event.currentBookings. */
     EventRegistration rejectRegistration(Integer registrationId, String reason);

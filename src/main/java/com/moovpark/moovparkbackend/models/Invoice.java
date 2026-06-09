@@ -26,8 +26,13 @@ public class Invoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
-    @Column(name = "registration_request_id", nullable = false)
+    // nullable sau V20260609 — invoice có thể thuộc registration HOẶC moovpass top-up (XOR).
+    @Column(name = "registration_request_id")
     private Integer registrationRequestId;
+
+    /** FK đến moov_pass_keys — chỉ set khi invoice thuộc top-up MoovPass. */
+    @Column(name = "moov_pass_key_id")
+    private Integer moovPassKeyId;
 
     @Column(name = "partner_id")
     private Integer partnerId;
@@ -88,6 +93,10 @@ public class Invoice {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "registration_request_id", insertable = false, updatable = false)
     private RegistrationRequest registrationRequest;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "moov_pass_key_id", insertable = false, updatable = false)
+    private MoovPassKey moovPassKey;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)

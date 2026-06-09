@@ -225,6 +225,13 @@ public class GuestOrderServiceImpl implements GuestOrderService {
         if (request.note() != null) {
             order.setNote(request.note());
         }
+        if (Boolean.TRUE.equals(request.invoiceRequested())) {
+            order.setInvoiceRequested(true);
+            order.setCompanyName(request.companyName());
+            order.setTaxCode(request.taxCode());
+            order.setInvoiceAddress(request.invoiceAddress());
+            order.setInvoiceEmail(request.invoiceEmail());
+        }
         orderRepository.save(order);
 
         // Generate keys (in-transaction → atomic với status change)

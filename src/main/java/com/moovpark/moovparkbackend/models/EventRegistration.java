@@ -141,6 +141,26 @@ public class EventRegistration extends BaseEntity {
     @Builder.Default
     private Integer checkedInCount = 0;
 
+    // ──── VAT invoice (optional, filled by admin at approve time) ────
+
+    @Column(name = "invoice_requested", nullable = false)
+    @Builder.Default
+    private Boolean invoiceRequested = false;
+
+    @Nationalized
+    @Column(name = "company_name", length = 255)
+    private String companyName;
+
+    @Column(name = "tax_code", length = 50)
+    private String taxCode;
+
+    @Nationalized
+    @Column(name = "invoice_address", length = 500)
+    private String invoiceAddress;
+
+    @Column(name = "invoice_email", length = 255)
+    private String invoiceEmail;
+
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "event_id", insertable = false, updatable = false)

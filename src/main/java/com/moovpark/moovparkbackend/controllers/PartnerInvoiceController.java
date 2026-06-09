@@ -1,0 +1,139 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.response.PartnerInvoiceResponses.*;
+import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
+import com.moovpark.moovparkbackend.services.PartnerService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/**
+ * PartnerInvoiceController — trang /admin/invoices cấp center/partner.
+ *
+ * Khác với AdminInvoiceController (/admin/system/invoices):
+ *   - AdminInvoiceController = subscription invoices (partner mua gói) → SYSTEM_ADMIN quản.
+ *   - PartnerInvoiceController = invoices học phí + top-up MoovPass → center/partner quản.
+ *
+ * Center-awareness: CENTER/COMPLEX thấy invoices của tất cả children.
+ *   PARTNER/RECEPTION chỉ thấy invoices của mình. Logic giống InvoiceRepository.findWithDetailsByPartnerId.
+ */
+@RestController
+@RequestMapping("/api/partner/invoices")
+@RequiredArgsConstructor
+@Tag(name = "Partner - Invoices", description = "Tuition + MoovPass top-up invoice management")
+public class PartnerInvoiceController {
+
+    private final InvoiceRepository invoiceRepository;
+    private final PartnerService partnerService;
+
+    /**
+     * List invoices — center-aware, filter theo sourceType + invoiceRequested.
+     *
+     * WHY dùng findWithDetailsByPartnerId rồi filter in-memory?
+     *   Số invoice per center/complex thường < vài nghìn. Filter đơn giản
+     *   không justify native query phức tạp thêm. Nếu scale cần thêm @Query sau.
+     */
+    @Operation(summary = "List partner invoices (học phí + MoovPass top-up) — center-aware")
+    @GetMapping
+    @Transactional(readOnly = true)
+    public ResponseEntity<PartnerInvoicePage> list(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String sourceType,
+            @RequestParam(required = false) Boolean invoiceRequested,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        int safePage = Math.max(page, 0);
+
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+
+        // Center-aware: load all invoices scoped to this partner (and children).
+        List<Invoice> all = invoiceRepository.findWithDetailsByPartnerId(partnerId);
+
+        // Filter in-memory — sourceType + invoiceRequested toggle.
+        List<Invoice> filtered = all.stream()
+                .filter(inv -> {
+                    if (sourceType != null && !sourceType.isBlank()) {
+                        boolean isRegistration = inv.getRegistrationRequestId() != null;
+                        boolean isTopUp = inv.getMoovPassKeyId() != null;
+                        if ("REGISTRATION".equals(sourceType) && !isRegistration) return false;
+                        if ("MOOVPASS_TOPUP".equals(sourceType) && !isTopUp) return false;
+                    }
+                    if (invoiceRequested != null && !invoiceRequested.equals(inv.getInvoiceRequested())) {
+                        return false;
+                    }
+                    return true;
+                })
+                // Sort createdAt DESC
+                .sorted((a, b) -> {
+                    if (a.getCreatedAt() == null) return 1;
+                    if (b.getCreatedAt() == null) return -1;
+                    return b.getCreatedAt().compareTo(a.getCreatedAt());
+                })
+                .toList();
+
+        long total = filtered.size();
+        int totalPages = (int) Math.ceil((double) total / safeSize);
+
+        List<PartnerInvoiceItem> items = filtered.stream()
+                .skip((long) safePage * safeSize)
+                .limit(safeSize)
+                .map(this::toItem)
+                .toList();
+
+        return ResponseEntity.ok(new PartnerInvoicePage(items, safePage, safeSize, total, totalPages));
+    }
+
+    private PartnerInvoiceItem toItem(Invoice inv) {
+        boolean isRegistration = inv.getRegistrationRequestId() != null;
+        String srcType = isRegistration ? "REGISTRATION" : "MOOVPASS_TOPUP";
+        Integer srcId = isRegistration ? inv.getRegistrationRequestId() : inv.getMoovPassKeyId();
+
+        String studentName = null;
+        String className = null;
+        String keyCode = null;
+
+        if (isRegistration && inv.getRegistrationRequest() != null) {
+            var reg = inv.getRegistrationRequest();
+            if (reg.getStudent() != null) studentName = reg.getStudent().getFullName();
+            if (reg.getClassEntity() != null) className = reg.getClassEntity().getClassName();
+        } else if (!isRegistration && inv.getMoovPassKey() != null) {
+            var key = inv.getMoovPassKey();
+            keyCode = key.getKeyCode();
+            if (key.getStudent() != null) studentName = key.getStudent().getFullName();
+            if (key.getClassEntity() != null) className = key.getClassEntity().getClassName();
+        }
+
+        return new PartnerInvoiceItem(
+                inv.getId(),
+                srcType,
+                srcId,
+                inv.getPartnerId(),
+                inv.getAmount(),
+                inv.getNote(),
+                inv.getStatus() != null ? inv.getStatus().name() : null,
+                inv.getConfirmedAt(),
+                inv.getCreatedAt(),
+                Boolean.TRUE.equals(inv.getInvoiceRequested()),
+                inv.getCompanyName(),
+                inv.getTaxCode(),
+                inv.getInvoiceAddress(),
+                inv.getInvoiceEmail(),
+                studentName,
+                className,
+                keyCode
+        );
+    }
+}

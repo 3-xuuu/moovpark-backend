@@ -41,10 +41,16 @@ public class GuestOrderRequests {
 
     /**
      * Admin: Xác nhận đơn đã thanh toán → CONFIRMED.
+     * Invoice fields tuỳ chọn — chỉ lưu khi invoiceRequested=true.
      */
     @Builder
     public record ConfirmGuestOrderRequest(
-            String note
+            String note,
+            Boolean invoiceRequested,
+            String companyName,
+            String taxCode,
+            String invoiceAddress,
+            String invoiceEmail
     ) {}
 
     /**

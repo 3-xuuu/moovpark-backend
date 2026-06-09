@@ -1,12 +1,12 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
+import com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
-import java.math.BigDecimal;
 import java.util.List;
 
 /** Partner-side MoovPass key management — separate from staff-side MoovPassService. */
@@ -44,9 +44,11 @@ public interface MoovPassKeyService {
      * @param note              ghi chú (vd "Học sinh đăng ký thêm 5 buổi")
      * @param bankAccountIndex  index tài khoản nhận tiền (trong list ROOT) — snapshot vào note
      * @param partnerId         partner của caller (authz center-aware)
+     *
+     * Invoice fields trong request (invoiceRequested/companyName/taxCode/...) — khi
+     * invoiceRequested=true, tạo Invoice record gắn với moovPassKeyId.
      */
-    void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note,
-                       Integer bankAccountIndex, Integer partnerId);
+    void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId);
 
     /**
      * Revoke toàn bộ bundled pass CHƯA SCAN của 1 registration.

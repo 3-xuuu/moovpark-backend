@@ -1,13 +1,16 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
+import com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
@@ -52,6 +55,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final RevenueLedgerService revenueLedgerService;
     private final PlanQuotaValidator quotaValidator;
     private final DelegationGuard delegationGuard;
+    private final InvoiceRepository invoiceRepository;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -392,8 +396,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      */
     @Override
     @Transactional
-    public void topUpSessions(Integer keyId, int additionalSessions, BigDecimal amount, String note,
-                              Integer bankAccountIndex, Integer partnerId) {
+    public void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         var key = keyRepository.findById(keyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Key not found."));
@@ -412,20 +415,66 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             throw new BusinessException("Chỉ Session Pass mới nạp thêm buổi được.");
         }
 
-        key.addSessions(additionalSessions); // Rich Domain: guard >0 + chưa revoke
+        key.addSessions(request.additionalSessions());
         keyRepository.save(key);
 
         // Ghi doanh thu nếu có thu tiền — cùng transaction, atomic với cộng buổi.
-        // recordMoovPassTopUp credit cho ZONE chủ thẻ. Bank nhận tiền snapshot vào
-        // note (ledger không có cột bank) để audit, giống snapshot ở confirmInvoice.
-        if (amount != null && amount.signum() > 0) {
-            String fullNote = buildTopUpNote(key, note, bankAccountIndex);
-            revenueLedgerService.recordMoovPassTopUp(key, amount, fullNote);
+        if (request.amount() != null && request.amount().signum() > 0) {
+            String fullNote = buildTopUpNote(key, request.note(), request.bankAccountIndex());
+            revenueLedgerService.recordMoovPassTopUp(key, request.amount(), fullNote);
         }
 
-        log.info("Topped up {} sessions for key={} (total={}, remaining={}), amount={}, bankIndex={}",
-                additionalSessions, key.getId(), key.getTotalSessions(), key.getRemainingSessions(),
-                amount, bankAccountIndex);
+        // Tạo Invoice record khi khách yêu cầu xuất hóa đơn VAT.
+        // WHY cùng transaction: nếu invoice persist lỗi thì cả top-up rollback.
+        if (Boolean.TRUE.equals(request.invoiceRequested())) {
+            createTopUpInvoice(key, request, partnerId);
+        }
+
+        log.info("Topped up {} sessions for key={} (total={}, remaining={}), amount={}, bankIndex={}, invoice={}",
+                request.additionalSessions(), key.getId(), key.getTotalSessions(), key.getRemainingSessions(),
+                request.amount(), request.bankAccountIndex(), request.invoiceRequested());
+    }
+
+    /**
+     * Tạo Invoice record cho top-up MoovPass — mirror createConfirmedInvoice()
+     * ở RegistrationServiceImpl nhưng gắn moovPassKeyId thay vì registrationRequestId.
+     */
+    private void createTopUpInvoice(MoovPassKey key, TopUpSessionsRequest request, Integer partnerId) {
+        var bankSnapshot = resolveBankSnapshot(key.getPartnerId(), request.bankAccountIndex());
+        var invoice = Invoice.builder()
+                .moovPassKeyId(key.getId())
+                .partnerId(key.getPartnerId())
+                .amount(request.amount())
+                .note(request.note())
+                .status(InvoiceStatus.CONFIRMED)
+                .confirmedAt(java.time.LocalDateTime.now())
+                .createdAt(java.time.LocalDateTime.now())
+                .bankInfoSnapshot(bankSnapshot)
+                .invoiceRequested(true)
+                .companyName(request.companyName())
+                .taxCode(request.taxCode())
+                .invoiceAddress(request.invoiceAddress())
+                .invoiceEmail(request.invoiceEmail())
+                .build();
+        invoiceRepository.save(invoice);
+    }
+
+    /** Resolve BankAccount snapshot từ ROOT tenant theo index. Null-safe. */
+    private com.moovpark.moovparkbackend.models.BankAccount resolveBankSnapshot(
+            Integer keyPartnerId, Integer bankAccountIndex) {
+        if (bankAccountIndex == null || keyPartnerId == null) return null;
+        Integer rootId = partnerRepository.findById(keyPartnerId)
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElse(keyPartnerId);
+        return partnerRepository.findById(rootId)
+                .map(root -> {
+                    var banks = root.getBankAccounts();
+                    if (banks != null && bankAccountIndex >= 0 && bankAccountIndex < banks.size()) {
+                        return banks.get(bankAccountIndex);
+                    }
+                    return null;
+                })
+                .orElse(null);
     }
 
     /**

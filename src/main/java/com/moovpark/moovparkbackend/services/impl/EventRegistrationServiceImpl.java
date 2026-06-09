@@ -136,7 +136,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
      */
     @Override
     @Transactional
-    public EventRegistration approveRegistration(Integer registrationId) {
+    public EventRegistration approveRegistration(Integer registrationId,
+            com.moovpark.moovparkbackend.dto.request.EventRegistrationRequests.ApproveRegistrationRequest request) {
         EventRegistration reg = findRegistration(registrationId);
 
         if (!reg.isPending()) {
@@ -190,6 +191,14 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
             reg.setAmount(unitPrice.multiply(java.math.BigDecimal.valueOf(people)));
         }
         reg.setConfirmedAt(java.time.LocalDateTime.now());
+
+        if (Boolean.TRUE.equals(request.invoiceRequested())) {
+            reg.setInvoiceRequested(true);
+            reg.setCompanyName(request.companyName());
+            reg.setTaxCode(request.taxCode());
+            reg.setInvoiceAddress(request.invoiceAddress());
+            reg.setInvoiceEmail(request.invoiceEmail());
+        }
 
         EventRegistration saved = registrationRepository.save(reg);
 

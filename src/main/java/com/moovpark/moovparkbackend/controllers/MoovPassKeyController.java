@@ -98,8 +98,7 @@ public class MoovPassKeyController {
             @PathVariable Integer id,
             @Valid @RequestBody TopUpSessionsRequest request,
             @AuthenticationPrincipal User user) {
-        keyService.topUpSessions(id, request.additionalSessions(), request.amount(),
-                request.note(), request.bankAccountIndex(), getPartnerId(user));
+        keyService.topUpSessions(id, request, getPartnerId(user));
         return ResponseEntity.noContent().build();
     }
 

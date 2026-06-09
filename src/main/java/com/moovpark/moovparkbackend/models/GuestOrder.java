@@ -101,6 +101,26 @@ public class GuestOrder extends BaseEntity {
     @Column(name = "bank_qr_url")
     private String bankQrUrl;
 
+    // ──── VAT invoice (optional, filled by admin at confirm time) ────
+
+    @Column(name = "invoice_requested", nullable = false)
+    @Builder.Default
+    private Boolean invoiceRequested = false;
+
+    @Nationalized
+    @Column(name = "company_name", length = 255)
+    private String companyName;
+
+    @Column(name = "tax_code", length = 50)
+    private String taxCode;
+
+    @Nationalized
+    @Column(name = "invoice_address", length = 500)
+    private String invoiceAddress;
+
+    @Column(name = "invoice_email", length = 255)
+    private String invoiceEmail;
+
     // â”€â”€â”€â”€ Status & notes â”€â”€â”€â”€
 
     @Enumerated(EnumType.STRING)

@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.EventRegistrationRequests.ApproveRegistrationRequest;
 import com.moovpark.moovparkbackend.models.EventRegistration;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -71,8 +72,11 @@ public class EventRegistrationController {
 
     @Operation(summary = "[ADMIN] Approve registration → tang Event.currentBookings")
     @PostMapping("/event-registrations/{id}/approve")
-    public ResponseEntity<?> approveRegistration(@PathVariable Integer id) {
-        return ResponseEntity.ok(registrationService.approveRegistration(id));
+    public ResponseEntity<?> approveRegistration(
+            @PathVariable Integer id,
+            @RequestBody(required = false) ApproveRegistrationRequest request) {
+        return ResponseEntity.ok(registrationService.approveRegistration(id,
+                request != null ? request : new ApproveRegistrationRequest(null, null, null, null, null)));
     }
 
     @Operation(summary = "[ADMIN] Reject registration voi ly do")
