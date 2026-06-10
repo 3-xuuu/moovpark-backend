@@ -93,9 +93,9 @@ public class RegistrationServiceImpl implements RegistrationService {
                 .filter(c -> c.getClosedAt() == null)
                 .map(c -> new RegistrationResponse.ClassDropdown(c.getId(), c.getClassName())).toList();
 
-        // Bank accounts song o ROOT tenant (Complex/Center) — zone khong co bank
-        // rieng. Resolve len root de zone confirm van thay tai khoan cua trung tam.
-        var bankList = loadBankList(rootTenantId);
+        // Bank accounts (P6): zone đã được uỷ quyền + khai báo STK active riêng →
+        // hiện STK của ZONE (tự thu); chưa có → fallback STK trung tâm (root).
+        var bankList = loadBankList(resolvePaymentBankPartnerId(partnerId));
 
         return new RegistrationResponse.RegisterFormPage(requests, students, classes, bankList);
     }
@@ -390,6 +390,26 @@ public class RegistrationServiceImpl implements RegistrationService {
                 .orElse(partnerId);
     }
 
+    /**
+     * Resolve partner sở hữu STK phục vụ THANH TOÁN (P6 branch delegation):
+     * zone đã khai báo STK active RIÊNG → zone tự thu (dùng STK zone); chưa có →
+     * fallback root. KHỚP {@code BankAccountServiceImpl.listActiveForPayment} để
+     * registration của zone hiện đúng STK zone (tiền về đúng cơ sở thu).
+     *
+     * <p>WHY dùng CHUNG cho cả loadBankList (hiển thị) lẫn snapshotBankInfo (lưu
+     * invoice): bankAccountIndex client gửi là vị trí trong DANH SÁCH đã hiển thị
+     * → snapshot phải đọc đúng MẢNG bank đó thì index mới khớp. Lệch resolver =
+     * snapshot nhầm tài khoản.</p>
+     */
+    private Integer resolvePaymentBankPartnerId(Integer partnerId) {
+        var caller = partnerRepository.findById(partnerId).orElse(null);
+        if (caller == null) return partnerId;
+        boolean hasOwnActive = caller.getBankAccounts() != null
+                && caller.getBankAccounts().stream().anyMatch(BankAccount::active);
+        if (hasOwnActive) return partnerId; // zone tự thu bằng STK riêng
+        return caller.getParentId() != null ? caller.getParentId() : partnerId;
+    }
+
     private String uploadPaymentProof(MultipartFile proof) {
         if (proof == null || proof.isEmpty()) return null;
         return fileService.saveFile(proof, "partner/ImgInvoice");
@@ -401,10 +421,11 @@ public class RegistrationServiceImpl implements RegistrationService {
      */
     private BankAccount snapshotBankInfo(Integer partnerId, Integer bankIndex) {
         if (bankIndex == null) return null;
-        // Bank o ROOT tenant — snapshot phai doc tu cung danh sach da hien thi cho
-        // user (loadBankList(rootTenantId)) thi index moi khop.
-        Integer rootTenantId = resolveRootTenantId(partnerId);
-        var partner = partnerRepository.findById(rootTenantId).orElse(null);
+        // Snapshot phai doc tu CUNG danh sach da hien thi cho user
+        // (loadBankList(resolvePaymentBankPartnerId)) thi index moi khop — P6: zone
+        // co STK rieng -> doc tu zone; chua co -> root.
+        Integer bankPartnerId = resolvePaymentBankPartnerId(partnerId);
+        var partner = partnerRepository.findById(bankPartnerId).orElse(null);
         if (partner == null || partner.getBankAccounts() == null) return null;
 
         var banks = partner.getBankAccounts();
