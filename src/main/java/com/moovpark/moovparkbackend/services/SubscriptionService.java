@@ -1,10 +1,13 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
+import com.moovpark.moovparkbackend.dto.response.PublicInvoiceResponses.InvoiceRequestView;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
+
+import java.util.List;
 
 /**
  * SubscriptionService — business logic về plan, pricing, quota.
@@ -56,4 +59,15 @@ public interface SubscriptionService {
     /** Mark invoice = CANCELLED/FAILED (user huỷ ở gateway hoặc payment fail). */
     CallbackResult markInvoiceTerminal(String orderId, String terminalStatus,
                                         String transactionId, String reason);
+
+    // ──────────────────── CENTER tự xem/quản lý hóa đơn subscription ────────────────────
+
+    /** Lịch sử mua gói (subscription invoices) của chính partner/center đang đăng nhập. */
+    List<InvoiceRequestView> getMySubscriptionInvoices(Integer partnerId);
+
+    /**
+     * Center tự yêu cầu xuất hóa đơn ngay trong dashboard (không cần link email).
+     * Guard ownership: đơn phải thuộc partnerId này. Cùng guard PAID/ISSUED như đường token.
+     */
+    InvoiceRequestView submitInvoiceRequestAsPartner(Integer partnerId, String orderId, InvoiceInfo info);
 }

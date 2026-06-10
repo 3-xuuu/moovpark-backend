@@ -44,8 +44,10 @@ import java.util.Set;
 @RequiredArgsConstructor
 @Slf4j
 @Validated
-@PreAuthorize("hasRole('SYSTEM_ADMIN')")
-@Tag(name = "Admin · Invoices", description = "Subscription invoice management (SYSTEM_ADMIN only)")
+// SYSTEM_ACCOUNTANT = kế toán hệ thống, cùng quyền quản lý hóa đơn subscription
+// (xem + đánh dấu đã xuất HĐ) như SYSTEM_ADMIN nhưng KHÔNG đụng các phần admin khác.
+@PreAuthorize("hasAnyRole('SYSTEM_ADMIN','SYSTEM_ACCOUNTANT')")
+@Tag(name = "Admin · Invoices", description = "Subscription invoice management (SYSTEM_ADMIN + SYSTEM_ACCOUNTANT)")
 public class AdminInvoiceController {
 
     private final InvoiceSubscriptionRepository invoiceRepository;

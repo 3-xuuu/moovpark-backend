@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
 import com.moovpark.moovparkbackend.dto.response.PlanUsageResponse;
+import com.moovpark.moovparkbackend.dto.response.PublicInvoiceResponses.InvoiceRequestView;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -8,10 +10,14 @@ import com.moovpark.moovparkbackend.services.SubscriptionService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 /**
  * SubscriptionController — chỉ còn READ endpoints.
@@ -61,6 +67,38 @@ public class SubscriptionController {
     public ResponseEntity<PlanUsageResponse> getPlanUsage(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(
                 PlanUsageResponse.from(quotaValidator.snapshot(getPartnerId(user))));
+    }
+
+    // ──────────────────── CENTER tự xem/quản lý hóa đơn subscription ────────────────────
+
+    /**
+     * Lịch sử các gói center này đã mua (subscription invoices của chính mình).
+     *
+     * WHY đặt ở /api/subscription (partner-scoped) thay vì /api/admin/subscription/invoices?
+     *   AdminInvoiceController khóa hasRole('SYSTEM_ADMIN') — chỉ admin hệ thống xem
+     *   TẤT CẢ invoice. Endpoint này dành cho CHÍNH center xem đơn của mình:
+     *   partnerId lấy từ token đăng nhập → không thể xem đơn center khác.
+     */
+    @Operation(summary = "Lịch sử gói đã mua của center đang đăng nhập")
+    @GetMapping("/invoices")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACCOUNTANT')")
+    public ResponseEntity<List<InvoiceRequestView>> getMyInvoices(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(subscriptionService.getMySubscriptionInvoices(getPartnerId(user)));
+    }
+
+    /**
+     * Center tự yêu cầu xuất hóa đơn cho 1 đơn đã mua — ngay trong dashboard,
+     * KHÔNG cần link email. Service guard ownership (đơn phải thuộc center này).
+     */
+    @Operation(summary = "Yêu cầu xuất hóa đơn cho 1 đơn của center (in-app)")
+    @PostMapping("/invoices/{orderId}/invoice-request")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACCOUNTANT')")
+    public ResponseEntity<InvoiceRequestView> requestInvoice(
+            @PathVariable String orderId,
+            @Valid @RequestBody InvoiceInfo info,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(
+                subscriptionService.submitInvoiceRequestAsPartner(getPartnerId(user), orderId, info));
     }
 
     private Integer getPartnerId(User user) {

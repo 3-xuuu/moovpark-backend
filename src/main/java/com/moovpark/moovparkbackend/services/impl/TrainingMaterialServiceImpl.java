@@ -67,6 +67,20 @@ public class TrainingMaterialServiceImpl implements TrainingMaterialService {
 
     @Override
     @Transactional
+    public TrainingMaterialResponse setMandatory(Integer id, boolean mandatory) {
+        Attachment attachment = attachmentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Training material not found with ID: " + id));
+
+        if (attachment.getAttachableType() != AttachableType.TRAINING_MATERIAL) {
+            throw new IllegalArgumentException("Attachment is not a training material");
+        }
+
+        attachment.setMandatory(mandatory);
+        return toResponse(attachmentRepository.save(attachment));
+    }
+
+    @Override
+    @Transactional
     public void deleteTrainingMaterial(Integer id) {
         Attachment attachment = attachmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Training material not found with ID: " + id));
@@ -99,6 +113,7 @@ public class TrainingMaterialServiceImpl implements TrainingMaterialService {
                 a.getFileUrl(),
                 a.getCategory(),
                 a.getLanguage() != null ? a.getLanguage() : "all",
+                a.isMandatory(),
                 a.getCreatedAt()
         );
     }

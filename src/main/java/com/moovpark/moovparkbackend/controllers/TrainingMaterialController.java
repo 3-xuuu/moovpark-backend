@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.SetTrainingMandatoryRequest;
 import com.moovpark.moovparkbackend.dto.response.TrainingMaterialResponse;
 import com.moovpark.moovparkbackend.services.TrainingMaterialService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,6 +40,15 @@ public class TrainingMaterialController {
             @RequestParam("files") List<MultipartFile> files) {
         List<TrainingMaterialResponse> uploaded = trainingMaterialService.uploadTrainingMaterials(category, language, files);
         return ResponseEntity.status(HttpStatus.CREATED).body(uploaded);
+    }
+
+    @Operation(summary = "Toggle 'mandatory to read' flag for onboarding gate (SYSTEM_ADMIN only)")
+    @PatchMapping("/{id}/mandatory")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<TrainingMaterialResponse> setMandatory(
+            @PathVariable Integer id,
+            @RequestBody SetTrainingMandatoryRequest request) {
+        return ResponseEntity.ok(trainingMaterialService.setMandatory(id, request.mandatory()));
     }
 
     @Operation(summary = "Delete a training material (SYSTEM_ADMIN only)")

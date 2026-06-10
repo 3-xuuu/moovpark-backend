@@ -43,6 +43,18 @@ public class TokenClaimsBuilder {
             }
         }
 
+        // 0b. SYSTEM_ACCOUNTANT — kế toán hệ thống MoovPark (không phải Partner/Staff).
+        // WHY tách block riêng thay vì nhét chung SYSTEM_ADMIN?
+        //   SYSTEM_ACCOUNTANT là user thuần (giống SystemAdmin: không có Partner/Staff
+        //   profile) nhưng role="SystemAccountant" để FE route về đúng menu hẹp (chỉ
+        //   Invoices) và BE @PreAuthorize phân biệt được với admin toàn quyền.
+        if (user.getRoles().contains(UserRole.SYSTEM_ACCOUNTANT)) {
+            claims.put("role", "SystemAccountant");
+            claims.put("profileId", user.getId());
+            claims.put("partnerId", 0);
+            return claims;
+        }
+
         // 1. Staff (Nhân viên trong Partner)
         Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {

@@ -21,6 +21,17 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
     boolean existsByOrderId(String orderId);
 
     /**
+     * Lịch sử mua gói của 1 partner (center) — cho trang Center tự xem hóa đơn
+     * subscription của mình, KHÔNG phải qua SYSTEM_ADMIN.
+     *
+     * WHY findBy derived + OrderBy thay vì @Query?
+     *   Chỉ 1 filter (partnerId) + sort cố định createdAt DESC → derived method đủ
+     *   diễn đạt, không cần JPQL. Center buy gói nên số invoice/partner nhỏ → list
+     *   không phân trang ở MVP; thêm Pageable sau nếu cần.
+     */
+    List<InvoiceSubscription> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);
+
+    /**
      * Admin search invoice — full filter cho trang /admin/system/invoices.
      *
      * WHY 1 query @Query thay vi nhieu derived methods?

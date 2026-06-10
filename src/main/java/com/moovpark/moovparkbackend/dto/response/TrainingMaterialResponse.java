@@ -10,5 +10,6 @@ public record TrainingMaterialResponse(
         String url,
         String category,
         String language,
+        boolean mandatory,
         LocalDateTime createdAt
 ) {}

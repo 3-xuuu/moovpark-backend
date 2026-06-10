@@ -9,5 +9,6 @@ public enum StaffRole {
     RECEPTION,      // Lễ tân — quản lý học viên, đăng ký, MoovPass
     ACADEMIC,       // Học vụ — quản lý chương trình, khóa học, bài học
     SALES,          // Kinh doanh — quản lý bán hàng, marketplace
+    ACCOUNTANT,     // Kế toán — quản lý hóa đơn (học phí/MoovPass + lịch sử mua gói)
     GATE_SCANNER    // Nhân viên quét cổng — scan MoovPass tại điểm vào
 }

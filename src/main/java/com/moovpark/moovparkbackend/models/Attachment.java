@@ -40,4 +40,17 @@ public class Attachment extends BaseEntity {
 
     @Column(name = "language")
     private String language;
+
+    /**
+     * Cờ "bắt buộc đọc" — CHỈ có nghĩa với row {@code attachableType=TRAINING_MATERIAL}.
+     *
+     * <p>WHY đặt trên Attachment (bảng dùng chung) thay vì entity riêng: training
+     * material KHÔNG có entity riêng — nó là một Attachment với type=TRAINING_MATERIAL.
+     * Cột default=false nên các loại attachment khác (lesson, certificate...) không
+     * bị ảnh hưởng. SYSTEM_ADMIN bật/tắt để quyết định file nào CENTER buộc phải
+     * đọc trước khi vận hành (onboarding gate).</p>
+     */
+    @Builder.Default
+    @Column(name = "mandatory", nullable = false)
+    private boolean mandatory = false;
 }

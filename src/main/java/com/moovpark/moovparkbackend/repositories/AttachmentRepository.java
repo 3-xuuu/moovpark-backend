@@ -16,6 +16,12 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Integer>
     List<Attachment> findByAttachableType(AttachableType attachableType);
 
     /**
+     * File đào tạo "bắt buộc đọc" — phục vụ onboarding gate.
+     * Lọc ngôn ngữ làm ở service layer (partnerLang + 'all') để giữ query đơn giản.
+     */
+    List<Attachment> findByAttachableTypeAndMandatoryTrue(AttachableType attachableType);
+
+    /**
      * Batch fetch attachments cho nhiều attachable IDs cùng type.
      *
      * <p><b>WHY:</b> Tránh N+1 query khi map list domain (vd: nhiều Lesson)

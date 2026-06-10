@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
+import com.moovpark.moovparkbackend.dto.response.PublicInvoiceResponses.InvoiceRequestView;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -15,11 +16,13 @@ import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlanPricingRepository;
 import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
+import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +48,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final SubscriptionPlanRepository planRepository;
     private final PlanPricingRepository pricingRepository;
     private final TenantService tenantService;
+    private final ApplicationEventPublisher eventPublisher;
 
     // Features da move sang DB (subscription_plans.features jsonb) tu migration
     // V20260525_02 — admin edit qua /admin/system/pricing. buildPlanInfo() doc tu
@@ -427,6 +431,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         invoice.setTransactionId(transactionId);
         upgradePartnerPlan(invoice); // mark PAID + upgrade/topup + cascade
+
+        // Publish event -> SubscriptionPaidEmailListener gui email xac nhan.
+        // WHY publish o day (sau khi PAID xac dinh) thay vi trong upgradePartnerPlan?
+        //   applyPaidInvoice la diem hoi tu DUY NHAT cua "PAID thanh cong" (ca callback
+        //   lan reconcile deu vao day). Idempotency check o tren da chan PAID lap →
+        //   event chi fire 1 lan/don. Listener AFTER_COMMIT nen chi gui khi tx commit that su.
+        eventPublisher.publishEvent(new SubscriptionPaidEvent(orderId));
         return CallbackResult.upgraded(orderId, invoice.getPlanName());
     }
 
@@ -453,6 +464,80 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             return CallbackResult.cancelled(orderId);
         }
         return CallbackResult.failed(orderId, reason != null ? reason : "Payment failed");
+    }
+
+    // ──────────────────── CENTER tự xem/quản lý hóa đơn subscription ────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InvoiceRequestView> getMySubscriptionInvoices(Integer partnerId) {
+        return invoiceSubRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId)
+                .stream().map(this::toView).toList();
+    }
+
+    @Override
+    @Transactional
+    public InvoiceRequestView submitInvoiceRequestAsPartner(Integer partnerId, String orderId, InvoiceInfo info) {
+        InvoiceSubscription invoice = invoiceSubRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + orderId));
+
+        // Guard ownership: Center chỉ thao tác đơn của CHÍNH MÌNH. Thiếu check này thì
+        // Center A đoán orderId của Center B là sửa được hóa đơn người khác (IDOR).
+        if (invoice.getPartnerId() == null || !invoice.getPartnerId().equals(partnerId)) {
+            throw new BusinessException("Đơn hàng không thuộc về tài khoản của bạn.");
+        }
+        return doSubmitInvoiceRequest(invoice, info, "in-app partner=" + partnerId);
+    }
+
+    /**
+     * Core logic ghi nhận yêu cầu xuất hóa đơn — DÙNG CHUNG cho cả 2 đường vào
+     * (public token + in-app partner). Guard nghiệp vụ ở 1 chỗ duy nhất.
+     *
+     * WHY tách core? Nếu copy guard sang 2 method, sửa rule (vd cho phép sửa khi
+     * FAILED) dễ quên 1 đường → lệch hành vi = lỗ hổng. Một nguồn sự thật.
+     */
+    private InvoiceRequestView doSubmitInvoiceRequest(InvoiceSubscription invoice, InvoiceInfo info, String source) {
+        // Guard 1: chỉ đơn ĐÃ thanh toán mới xuất hóa đơn (tránh hóa đơn "khống").
+        if (!"PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
+            throw new BusinessException(
+                    "Đơn hàng chưa được thanh toán nên không thể yêu cầu xuất hóa đơn.");
+        }
+        // Guard 2: đã ISSUED thì KHÓA — hóa đơn VAT là chứng từ pháp lý.
+        if ("ISSUED".equalsIgnoreCase(invoice.getEinvoiceStatus())) {
+            throw new BusinessException(
+                    "Hóa đơn cho đơn này đã được xuất, không thể thay đổi thông tin. "
+                  + "Vui lòng liên hệ MoovPark nếu cần điều chỉnh.");
+        }
+
+        // Re-dùng applyInvoiceInfo: chung logic với lúc checkout.
+        applyInvoiceInfo(invoice, info);
+        invoiceSubRepository.save(invoice);
+
+        log.info("Invoice request submitted ({}): orderId={}, taxCode={}",
+                source, invoice.getOrderId(), info.taxCode());
+        return toView(invoice);
+    }
+
+    /** Map entity → view DTO cho trang public. editable = PAID && chưa ISSUED. */
+    private InvoiceRequestView toView(InvoiceSubscription inv) {
+        boolean paid = "PAID".equalsIgnoreCase(inv.getPaymentStatus());
+        boolean issued = "ISSUED".equalsIgnoreCase(inv.getEinvoiceStatus());
+        return new InvoiceRequestView(
+                inv.getOrderId(),
+                inv.getPlanName(),
+                inv.getPurchaseType(),
+                inv.getBillingPeriod() != null ? inv.getBillingPeriod().name() : null,
+                inv.getTotalAmount(),
+                inv.getCurrency(),
+                inv.getPaymentStatus(),
+                inv.getPaymentDate(),
+                Boolean.TRUE.equals(inv.getInvoiceRequested()),
+                inv.getEinvoiceStatus(),
+                paid && !issued,
+                inv.getCompanyName(),
+                inv.getTaxCode(),
+                inv.getBillingAddress(),
+                inv.getInvoiceEmail());
     }
 
     // ===================================================

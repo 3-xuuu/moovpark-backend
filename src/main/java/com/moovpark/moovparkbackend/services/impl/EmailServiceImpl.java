@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.email.SubscriptionPaidEmailData;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.utils.SubscriptionEmailI18n;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
@@ -187,5 +189,137 @@ public class EmailServiceImpl implements EmailService {
                 """.formatted(newPassword, username, toEmail);
 
         sendEmail(toEmail, "Password Reset - Teacher Account", html);
+    }
+
+    /**
+     * Email xac nhan thanh toan subscription thanh cong + (tuy chon) CTA xuat hoa don.
+     *
+     * WHY re-dung sendEmail(@Async) thay vi tu createMimeMessage o day?
+     *   sendEmail da boc try/catch + log fallback + @Async. Goi lai = DRY, dong
+     *   nhat hanh vi loi. Method nay chi lo phan BUILD HTML (trach nhiem template).
+     *
+     * WHY re nhanh CTA theo invoiceRequested?
+     *   • false → khach QUEN yeu cau xuat hoa don luc checkout → hien nut dan ho
+     *     vao trang nhap thong tin (đung kich ban user mo ta).
+     *   • true  → khach da yeu cau roi → khong hien nut (tranh nhap trung), thay
+     *     bang dong xac nhan "dang xu ly" + thong tin phap nhan da ghi nhan.
+     */
+    @Async
+    public void sendSubscriptionPaidEmail(SubscriptionPaidEmailData data) {
+        // Resolve toan bo text theo lang nguoi mua (catalog tu fallback "en" neu lang la).
+        String lang = data.lang();
+        String amount = formatAmount(data.totalAmount(), data.currency());
+        String periodLabel = SubscriptionEmailI18n.t(lang,
+                "YEARLY".equalsIgnoreCase(data.billingPeriod())
+                        ? SubscriptionEmailI18n.Key.PERIOD_YEAR
+                        : SubscriptionEmailI18n.Key.PERIOD_MONTH);
+        String purchaseLabel = SubscriptionEmailI18n.t(lang,
+                "TOP_UP".equalsIgnoreCase(data.purchaseType())
+                        ? SubscriptionEmailI18n.Key.TXN_TOPUP
+                        : SubscriptionEmailI18n.Key.TXN_UPGRADE);
+        String paidAt = data.paymentDate() != null
+                ? data.paymentDate().format(DATE_TIME_FMT) : "—";
+
+        // Khoi hoa don VAT: tuy theo khach da yeu cau hay chua.
+        String invoiceBlockHtml = data.invoiceRequested()
+                ? buildInvoiceRequestedBlock(lang, data)
+                : buildInvoiceHintBlock(lang);
+
+        String html = """
+                <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1f2937">
+                  <h2 style="color:#127BF9">%s</h2>
+                  <p>%s</p>
+                  <p>%s</p>
+                  <table style="width:100%%;border-collapse:collapse;margin:16px 0">
+                    <tr><td style="padding:8px 0;color:#6b7280">%s</td>
+                        <td style="padding:8px 0;text-align:right"><strong>%s</strong></td></tr>
+                    <tr><td style="padding:8px 0;color:#6b7280">%s</td>
+                        <td style="padding:8px 0;text-align:right">%s</td></tr>
+                    <tr><td style="padding:8px 0;color:#6b7280">%s</td>
+                        <td style="padding:8px 0;text-align:right">%s (%s)</td></tr>
+                    <tr><td style="padding:8px 0;color:#6b7280">%s</td>
+                        <td style="padding:8px 0;text-align:right">%s</td></tr>
+                    <tr style="border-top:1px solid #e5e7eb">
+                        <td style="padding:12px 0;color:#6b7280">%s</td>
+                        <td style="padding:12px 0;text-align:right;font-size:18px;color:#127BF9">
+                          <strong>%s</strong></td></tr>
+                  </table>
+                  %s
+                  <p style="color:#9ca3af;font-size:12px;margin-top:24px">%s</p>
+                  <p style="margin-top:16px">%s<br><strong>%s</strong></p>
+                </div>
+                """.formatted(
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.TITLE),
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.GREETING, escape(data.buyerName())),
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.INTRO),
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_ORDER_ID), escape(data.orderId()),
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_TXN_TYPE), purchaseLabel,
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_PLAN),
+                        escape(data.planName()), periodLabel,
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_PAID_AT), paidAt,
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_TOTAL), amount,
+                        invoiceBlockHtml,
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.FOOTER_AUTO),
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.FOOTER_REGARDS),
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.FOOTER_TEAM));
+
+        sendEmail(data.recipientEmail(),
+                SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.SUBJECT, data.orderId()), html);
+    }
+
+    private static final java.time.format.DateTimeFormatter DATE_TIME_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
+
+    /**
+     * Khoi huong dan khi khach CHUA yeu cau xuat hoa don.
+     * WHY khong con nut/link? Yeu cau xuat hoa don gio lam TRONG dashboard (muc Lich
+     * su mua goi). Email chi nhac, khong gan link → tranh be mat token public.
+     */
+    private String buildInvoiceHintBlock(String lang) {
+        return """
+                <div style="background:#f0f7ff;border:1px solid #cfe3ff;border-radius:8px;padding:16px;margin:8px 0">
+                  <p style="margin:0 0 8px"><strong>%s</strong></p>
+                  <p style="margin:0;color:#4b5563">%s</p>
+                </div>
+                """.formatted(
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.CTA_HEADING),
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.CTA_BODY));
+    }
+
+    /** Khoi xac nhan khi khach DA yeu cau xuat hoa don luc checkout. */
+    private String buildInvoiceRequestedBlock(String lang, SubscriptionPaidEmailData data) {
+        String company = data.companyName() != null ? escape(data.companyName()) : "—";
+        String tax = data.taxCode() != null ? escape(data.taxCode()) : "—";
+        return """
+                <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:16px;margin:8px 0">
+                  <p style="margin:0 0 8px"><strong>%s</strong></p>
+                  <p style="margin:0;color:#4b5563">%s: <strong>%s</strong><br>
+                     %s: <strong>%s</strong></p>
+                  <p style="margin:8px 0 0;color:#4b5563">%s</p>
+                </div>
+                """.formatted(
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_HEADING),
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_COMPANY), company,
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_TAX), tax,
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_BODY));
+    }
+
+    /**
+     * Format so tien theo currency.
+     * WHY tach VND vs khac? VND khong co phan le + dung dau cham ngan cach hang nghin
+     * (chuan VN). SGD/USD giu 2 chu so thap phan.
+     */
+    private String formatAmount(java.math.BigDecimal amount, String currency) {
+        if (amount == null) return "—";
+        if ("VND".equalsIgnoreCase(currency)) {
+            return String.format("%,d", amount.longValue()).replace(',', '.') + " ₫";
+        }
+        return String.format("%,.2f %s", amount, currency != null ? currency : "");
+    }
+
+    /** Escape toi thieu chong HTML injection qua field do user nhap (companyName...). */
+    private String escape(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 }

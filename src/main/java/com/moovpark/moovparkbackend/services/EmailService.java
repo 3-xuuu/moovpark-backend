@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.email.SubscriptionPaidEmailData;
+
 import java.util.List;
 import java.util.Map;
 
@@ -22,5 +24,11 @@ public interface EmailService {
     void sendPasswordResetEmail(String toEmail, String role,
                                        String resetUrl, String newPassword);
     void sendTeacherPasswordResetEmail(String toEmail, String username, String newPassword);
+
+    /**
+     * Gui email xac nhan don hang sau khi thanh toan subscription thanh cong,
+     * kem CTA "nhap thong tin xuat hoa don" neu khach quen yeu cau luc checkout.
+     */
+    void sendSubscriptionPaidEmail(SubscriptionPaidEmailData data);
 
 }
