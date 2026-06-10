@@ -217,8 +217,20 @@ public class EmailServiceImpl implements EmailService {
                 "TOP_UP".equalsIgnoreCase(data.purchaseType())
                         ? SubscriptionEmailI18n.Key.TXN_TOPUP
                         : SubscriptionEmailI18n.Key.TXN_UPGRADE);
-        String paidAt = data.paymentDate() != null
-                ? data.paymentDate().format(DATE_TIME_FMT) : "—";
+        
+        String paidAt = "—";
+        if (data.paymentDate() != null) {
+            try {
+                java.time.ZoneId systemZone = java.time.ZoneId.systemDefault();
+                java.time.ZoneId vnZone = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+                paidAt = data.paymentDate().atZone(systemZone)
+                        .withZoneSameInstant(vnZone)
+                        .format(DATE_TIME_FMT);
+            } catch (Exception e) {
+                log.warn("Failed to convert paymentDate timezone, falling back to raw date: {}", e.getMessage());
+                paidAt = data.paymentDate().format(DATE_TIME_FMT);
+            }
+        }
 
         // Khoi hoa don VAT: tuy theo khach da yeu cau hay chua.
         String invoiceBlockHtml = data.invoiceRequested()
@@ -226,27 +238,73 @@ public class EmailServiceImpl implements EmailService {
                 : buildInvoiceHintBlock(lang);
 
         String html = """
-                <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1f2937">
-                  <h2 style="color:#127BF9">%s</h2>
-                  <p>%s</p>
-                  <p>%s</p>
-                  <table style="width:100%%;border-collapse:collapse;margin:16px 0">
-                    <tr><td style="padding:8px 0;color:#6b7280">%s</td>
-                        <td style="padding:8px 0;text-align:right"><strong>%s</strong></td></tr>
-                    <tr><td style="padding:8px 0;color:#6b7280">%s</td>
-                        <td style="padding:8px 0;text-align:right">%s</td></tr>
-                    <tr><td style="padding:8px 0;color:#6b7280">%s</td>
-                        <td style="padding:8px 0;text-align:right">%s (%s)</td></tr>
-                    <tr><td style="padding:8px 0;color:#6b7280">%s</td>
-                        <td style="padding:8px 0;text-align:right">%s</td></tr>
-                    <tr style="border-top:1px solid #e5e7eb">
-                        <td style="padding:12px 0;color:#6b7280">%s</td>
-                        <td style="padding:12px 0;text-align:right;font-size:18px;color:#127BF9">
-                          <strong>%s</strong></td></tr>
-                  </table>
-                  %s
-                  <p style="color:#9ca3af;font-size:12px;margin-top:24px">%s</p>
-                  <p style="margin-top:16px">%s<br><strong>%s</strong></p>
+                <div style="background-color:#f8fafc;padding:40px 16px;font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;min-height:100%%;box-sizing:border-box">
+                  <div style="max-width:580px;margin:0 auto;background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 10px 15px -3px rgba(0,0,0,0.05),0 4px 6px -4px rgba(0,0,0,0.05);border:1px solid #e2e8f0">
+                    
+                    <!-- Top Bar with Logo -->
+                    <div style="padding:32px 32px 24px;text-align:center;border-bottom:1px solid #f1f5f9">
+                      <div style="margin-bottom:16px;display:inline-block">
+                        <img src="https://moovpark.com/images/logo_mg.png" alt="MoovPark Logo" style="width:64px;height:auto;border-radius:12px;box-shadow:0 4px 12px rgba(18,123,249,0.15);border:2px solid #ffffff" onerror="this.src='https://admin.moovpark.com/images/logo_mg.png';">
+                      </div>
+                      <div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#127BF9;margin-bottom:8px">MoovPark System</div>
+                      <h2 style="margin:0;font-size:22px;color:#0f172a;font-weight:700;letter-spacing:-0.5px">%s</h2>
+                    </div>
+
+                    <!-- Main Content Body -->
+                    <div style="padding:32px">
+                      <p style="margin:0 0 12px 0;font-size:16px;line-height:1.5;color:#1e293b;font-weight:600">%s</p>
+                      <p style="margin:0 0 24px 0;font-size:14px;line-height:1.6;color:#64748b">%s</p>
+                      
+                      <!-- Transaction details card -->
+                      <div style="background-color:#f8fafc;border-radius:12px;padding:24px;border:1px solid #e2e8f0;margin-bottom:24px">
+                        <table style="width:100%%;border-collapse:collapse;font-size:14px">
+                          <!-- Order ID -->
+                          <tr>
+                            <td style="padding:8px 0;color:#64748b;font-weight:500">%s</td>
+                            <td style="padding:8px 0;text-align:right;color:#0f172a;font-weight:600;font-family:monospace;font-size:13px">%s</td>
+                          </tr>
+                          <!-- Purchase Type -->
+                          <tr>
+                            <td style="padding:8px 0;color:#64748b;font-weight:500">%s</td>
+                            <td style="padding:8px 0;text-align:right;color:#0f172a;font-weight:500">%s</td>
+                          </tr>
+                          <!-- Plan Name -->
+                          <tr>
+                            <td style="padding:8px 0;color:#64748b;font-weight:500">%s</td>
+                            <td style="padding:8px 0;text-align:right;color:#0f172a;font-weight:600">%s (%s)</td>
+                          </tr>
+                          <!-- Paid At -->
+                          <tr>
+                            <td style="padding:8px 0;color:#64748b;font-weight:500">%s</td>
+                            <td style="padding:8px 0;text-align:right;color:#0f172a;font-weight:500">%s</td>
+                          </tr>
+                          <!-- Divider -->
+                          <tr>
+                            <td colspan="2" style="padding:16px 0 8px"><div style="border-top:1px solid #e2e8f0;width:100%%"></div></td>
+                          </tr>
+                          <!-- Total -->
+                          <tr>
+                            <td style="padding:12px 0 0;color:#475569;font-weight:600;font-size:14px">%s</td>
+                            <td style="padding:12px 0 0;text-align:right;font-size:20px;color:#127BF9;font-weight:700">%s</td>
+                          </tr>
+                        </table>
+                      </div>
+
+                      <!-- Invoice Block -->
+                      %s
+                      
+                      <!-- Auto generated notice -->
+                      <p style="color:#94a3b8;font-size:12px;line-height:1.6;margin:32px 0 0;text-align:center;border-top:1px solid #f1f5f9;padding-top:20px">%s</p>
+                    </div>
+
+                    <!-- Footer regards -->
+                    <div style="background-color:#f8fafc;padding:24px 32px;text-align:center;border-top:1px solid #f1f5f9">
+                      <p style="margin:0;font-size:13px;color:#475569;line-height:1.6">
+                        %s<br>
+                        <strong style="color:#0f172a;font-size:14px">%s</strong>
+                      </p>
+                    </div>
+                  </div>
                 </div>
                 """.formatted(
                         SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.TITLE),
@@ -277,9 +335,11 @@ public class EmailServiceImpl implements EmailService {
      */
     private String buildInvoiceHintBlock(String lang) {
         return """
-                <div style="background:#f0f7ff;border:1px solid #cfe3ff;border-radius:8px;padding:16px;margin:8px 0">
-                  <p style="margin:0 0 8px"><strong>%s</strong></p>
-                  <p style="margin:0;color:#4b5563">%s</p>
+                <div style="background-color:#eff6ff;border:1px solid #dbeafe;border-radius:12px;padding:20px;margin:16px 0">
+                  <p style="margin:0 0 8px 0;color:#1e40af;font-size:14px;font-weight:700">
+                    <span style="margin-right:6px">💡</span>%s
+                  </p>
+                  <p style="margin:0;color:#475569;font-size:13px;line-height:1.6">%s</p>
                 </div>
                 """.formatted(
                         SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.CTA_HEADING),
@@ -291,11 +351,23 @@ public class EmailServiceImpl implements EmailService {
         String company = data.companyName() != null ? escape(data.companyName()) : "—";
         String tax = data.taxCode() != null ? escape(data.taxCode()) : "—";
         return """
-                <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:16px;margin:8px 0">
-                  <p style="margin:0 0 8px"><strong>%s</strong></p>
-                  <p style="margin:0;color:#4b5563">%s: <strong>%s</strong><br>
-                     %s: <strong>%s</strong></p>
-                  <p style="margin:8px 0 0;color:#4b5563">%s</p>
+                <div style="background-color:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:20px;margin:16px 0">
+                  <p style="margin:0 0 12px 0;color:#166534;font-size:14px;font-weight:700">
+                    <span style="margin-right:6px">✅</span>%s
+                  </p>
+                  <div style="background-color:#ffffff;border-radius:8px;padding:12px 16px;border:1px solid #dcfce7;font-size:13px;line-height:1.6;color:#374151">
+                    <table style="width:100%%;border-collapse:collapse">
+                      <tr>
+                        <td style="color:#6b7280;padding:2px 0;width:30%%;vertical-align:top">%s</td>
+                        <td style="color:#1f2937;padding:2px 0;font-weight:600">%s</td>
+                      </tr>
+                      <tr>
+                        <td style="color:#6b7280;padding:2px 0;width:30%%;vertical-align:top">%s</td>
+                        <td style="color:#1f2937;padding:2px 0;font-weight:600">%s</td>
+                      </tr>
+                    </table>
+                  </div>
+                  <p style="margin:12px 0 0 0;color:#166534;font-size:13px;line-height:1.6">%s</p>
                 </div>
                 """.formatted(
                         SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_HEADING),
