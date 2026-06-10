@@ -2,9 +2,14 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,6 +45,7 @@ public class NotificationController {
     private final NotificationService notificationService;
     private final ClassRepository classRepository;
     private final PartnerRepository partnerRepository;
+    private final DelegationGuard delegationGuard;
 
     // ──────────────────── Helper: resolve effective rootTenantId ────────────────────
 
@@ -63,23 +69,67 @@ public class NotificationController {
                 .orElse(fallback);
     }
 
+    /**
+     * Resolve branchId = zoneId NẾU caller là chi nhánh con (zone/sub-partner),
+     * else null (root CENTER/COMPLEX). Mirror pattern data-isolation-fix nhóm B.
+     *
+     * <p>WHY (P7): notif của zone phải tách khỏi list root + zone anh em. branchId
+     * = zone đánh dấu chủ sở hữu notif; null = root broadcast. Dùng cho cả send
+     * (gắn branch) lẫn page (lọc list) — server-authoritative, KHÔNG tin client.</p>
+     */
+    private Integer resolveBranchId(User user) {
+        if (user == null) return null;
+        return partnerRepository.findByUserId(user.getId())
+                .filter(p -> p.getParentId() != null && !p.isCenter() && !p.isComplex())
+                .map(Partner::getId)
+                .orElse(null);
+    }
+
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
     // ══════════════════════════════════════════════════════════════
 
     @Operation(summary = "[WEB] Send push notification to Teacher or Parent group")
-    // WHY chi cho CENTER/COMPLEX/ACADEMIC (V20260516): Notification UI moved
-    // to root. Zone admin (PARTNER) khong duoc send. ACADEMIC (hoc vu) duoc
-    // uy quyen vi la nguoi truc tiep thong bao lich hoc/ket qua/su kien cho
-    // teacher + parent. RECEPTION/SALES khong can quyen nay.
-    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'ACADEMIC')")
+    // WHY CENTER/COMPLEX/ACADEMIC + PARTNER (P7): root admin + học vụ gửi broadcast
+    // toàn tenant như cũ. PARTNER (zone) được uỷ quyền MANAGE_NOTIFICATIONS thì gửi
+    // được NHƯNG BẮT BUỘC nhắm theo LỚP của zone (enforce bên dưới) — tránh tràn
+    // notif sang teacher/parent ngoài zone. RECEPTION/SALES không cần quyền này.
+    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'ACADEMIC', 'PARTNER')")
     @PostMapping("/api/notifications/send")
     public ResponseEntity<SendResult> send(
             @Valid @RequestBody SendNotificationRequest request,
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(notificationService.send(request, rootTenantId));
+        Integer branchId = resolveBranchId(user);
+
+        // Zone caller (P7): phải có quyền + BẮT BUỘC target 1 lớp THUỘC zone.
+        // WHY ép classId: zone-broadcast (classId null) sẽ tràn qua cả tenant
+        //   (topic STOMP + OneSignal tag đều key theo root, chưa có tag zone ở
+        //   2 app mobile). Targeting theo class tự cô lập đúng audience ở cả
+        //   in-app (resolveAudienceClassIds) lẫn push (include_external_user_ids).
+        if (branchId != null) {
+            delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_NOTIFICATIONS);
+            assertClassInZone(request.classId(), branchId);
+        }
+
+        return ResponseEntity.ok(notificationService.send(request, rootTenantId, branchId));
+    }
+
+    /**
+     * Đảm bảo {@code classId} không null VÀ thuộc về zone {@code zoneId}.
+     * WHY validate server-side: chống zone craft classId của zone khác để gửi
+     * notif "mượn" audience lớp ngoài phạm vi (IDOR).
+     */
+    private void assertClassInZone(Integer classId, Integer zoneId) {
+        if (classId == null) {
+            throw new BusinessException("Chi nhánh phải chọn một lớp cụ thể để gửi thông báo.");
+        }
+        ClassEntity clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new BusinessException("Lớp không tồn tại."));
+        if (clazz.getPartnerId() != zoneId) {
+            throw new BusinessException("Lớp được chọn không thuộc chi nhánh của bạn.");
+        }
     }
 
     /** @deprecated Use paginated GET /api/notifications. */
@@ -110,9 +160,11 @@ public class NotificationController {
             @RequestParam(defaultValue = "25") int size,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        // branchId != null = zone → chỉ thấy notif của zone; null = root → thấy hết.
+        Integer branchId = resolveBranchId(user);
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
-        return ResponseEntity.ok(notificationService.pageNotifications(rootTenantId, type, search, pageable));
+        return ResponseEntity.ok(notificationService.pageNotifications(rootTenantId, branchId, type, search, pageable));
     }
 
     /**
@@ -135,8 +187,13 @@ public class NotificationController {
     public ResponseEntity<List<Map<String, Object>>> listClasses(
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        List<Map<String, Object>> result = classRepository.findByPartnerId(rootTenantId)
+        // P7: zone CHỈ thấy lớp của CHÍNH mình (chống chọn lớp zone khác để gửi).
+        //   root vẫn thấy cả chuỗi (broadcast theo class toàn tenant như cũ).
+        //   findByPartnerId(zoneId) = WHERE partnerId=zone OR partner.parentId=zone
+        //   → zone leaf không có con → đúng lớp của zone; root → cascade cả chuỗi.
+        Integer branchId = resolveBranchId(user);
+        Integer scopePartnerId = (branchId != null) ? branchId : resolveRootTenantId(user, partnerId);
+        List<Map<String, Object>> result = classRepository.findByPartnerId(scopePartnerId)
                 .stream()
                 .map(c -> Map.<String, Object>of("id", c.getId(), "className", c.getClassName()))
                 .toList();

@@ -30,7 +30,13 @@ public enum DelegatedCapability {
     MANAGE_REPORTS("Quản lý báo cáo"),
 
     /** Tự quản lý học viên "nhà" của chi nhánh (Phase 5). */
-    MANAGE_STUDENTS("Quản lý học viên");
+    MANAGE_STUDENTS("Quản lý học viên"),
+
+    /** Tự quản lý tài khoản ngân hàng RIÊNG của chi nhánh để thu học phí (Phase 6). */
+    MANAGE_BANK_ACCOUNTS("Quản lý tài khoản ngân hàng"),
+
+    /** Tự gửi thông báo cho LỚP của chi nhánh (Phase 7 — bắt buộc nhắm theo lớp). */
+    MANAGE_NOTIFICATIONS("Quản lý thông báo");
 
     private final String label;
 

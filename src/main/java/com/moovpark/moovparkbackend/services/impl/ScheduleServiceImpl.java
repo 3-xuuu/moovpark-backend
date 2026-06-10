@@ -238,9 +238,10 @@ public class ScheduleServiceImpl implements ScheduleService {
         for (var item : request.items()) {
             DayOfWeek itemDay = item.dayOfWeek();
 
-            // GV của mọi buổi sinh ra từ item này = chủ nhiệm của class item đó.
+            // GV của mọi buổi sinh ra từ item này: ưu tiên teacherId admin chỉ định
+            // riêng cho slot (1 lớp nhiều GV dạy); null → fallback chủ nhiệm của lớp.
             // Resolve 1 lần / item (không trong vòng lặp ngày) để tránh N query thừa.
-            final Integer itemTeacherId = resolveTeacherForClass(item.classId(), null);
+            final Integer itemTeacherId = resolveTeacherForClass(item.classId(), item.teacherId());
 
             for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
                 if (date.getDayOfWeek() != itemDay) continue;

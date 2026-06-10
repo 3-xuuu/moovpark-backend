@@ -76,7 +76,7 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     @Transactional
-    public SendResult send(SendNotificationRequest request, Integer partnerId) {
+    public SendResult send(SendNotificationRequest request, Integer partnerId, Integer branchId) {
         // Feature gate: Trial không được gửi thông báo (tính năng trả phí).
         // partnerId ở đây = rootTenantId → validator tự resolve root, an toàn.
         quotaValidator.assertFeatureAllowed(PlanFeature.NOTIFICATIONS, partnerId);
@@ -84,9 +84,12 @@ public class NotificationServiceImpl implements NotificationService {
         final String type = "teacher".equalsIgnoreCase(request.type()) ? "teacher" : "parent";
         final String url = request.url() != null ? request.url() : "";
 
-        // 1. Persist to DB
+        // 1. Persist to DB. partnerId = root (audience/topic key); branchId = zone
+        //    gửi (null nếu root) — chỉ phục vụ cô lập list quản trị, KHÔNG ảnh
+        //    hưởng push (push vẫn nhắm theo classId/tag root).
         Notification notif = Notification.builder()
                 .partnerId(partnerId)
+                .branchId(branchId)
                 .title(request.title())
                 .message(request.message())
                 .url(request.url())
@@ -244,12 +247,16 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<NotificationSummary> pageNotifications(Integer partnerId, String type, String search, Pageable pageable) {
+    public Page<NotificationSummary> pageNotifications(Integer partnerId, Integer branchId, String type, String search, Pageable pageable) {
         String normalizedType = (type == null) ? "" : type.trim();
         String normalizedSearch = (search == null) ? "" : search.trim();
         // Admin paginated endpoint không quan tâm read state per-user → isRead=false.
-        return notificationRepository.pageByPartner(partnerId, normalizedType, normalizedSearch, pageable)
-                .map(n -> toSummary(n, false));
+        // branchId != null = caller zone → CHỈ notif của zone (branch_id = zone);
+        // null = root → thấy hết (gồm cả zone con gửi). [P7]
+        Page<Notification> page = (branchId != null)
+                ? notificationRepository.pageByPartnerAndBranch(partnerId, branchId, normalizedType, normalizedSearch, pageable)
+                : notificationRepository.pageByPartner(partnerId, normalizedType, normalizedSearch, pageable);
+        return page.map(n -> toSummary(n, false));
     }
 
     @Override

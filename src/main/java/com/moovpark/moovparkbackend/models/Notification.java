@@ -38,6 +38,14 @@ public class Notification extends BaseEntity {
     @Column(name = "class_id")
     private Integer classId;
 
+    /**
+     * Branch delegation (P7): zone gửi → branch_id = zoneId; root gửi → null.
+     * partner_id LUÔN = root_tenant_id (audience/topic key theo root). branch_id
+     * chỉ để CÔ LẬP danh sách phía quản trị (zone chỉ thấy notif của mình).
+     */
+    @Column(name = "branch_id")
+    private Integer branchId;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

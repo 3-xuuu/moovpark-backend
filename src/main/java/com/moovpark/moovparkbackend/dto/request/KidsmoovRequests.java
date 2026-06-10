@@ -48,9 +48,9 @@ public class KidsmoovRequests {
     ) {}
 
     // ── Tạo lịch lặp theo tuần ──
-    // WHY KHÔNG còn teacherId cấp request: GV được derive theo TỪNG item từ
-    //   class.teacherId của item đó. Nhờ vậy 1 form có thể xếp nhiều lớp do nhiều
-    //   GV chủ nhiệm khác nhau dạy — điều mô hình "1 GV / cả form" cũ không làm được.
+    // WHY KHÔNG còn teacherId cấp request: GV được derive/chỉ định theo TỪNG item.
+    //   Nhờ vậy 1 form có thể xếp nhiều lớp do nhiều GV khác nhau dạy — điều mô hình
+    //   "1 GV / cả form" cũ không làm được.
     public record CreateWeeklyScheduleRequest(
             @NotNull Integer partnerId,
             @NotNull LocalDate fromDate,
@@ -59,9 +59,13 @@ public class KidsmoovRequests {
     ) {
         // WHY lessonIds ở cấp item (không phải request): mỗi khung giờ (slot) có thể
         //   dạy course/lesson khác nhau → giáo án phải gắn theo từng item, không gắn chung.
+        // WHY teacherId OPTIONAL ở item: cho phép phân công GV dạy RIÊNG từng buổi
+        //   (1 lớp nhiều GV dạy — vd T2 cô A, T4 thầy B). null → fallback GV chủ nhiệm
+        //   của lớp (resolveTeacherForClass). BE là tầng phán quyết, không tin mù client.
         public record WeeklyItem(
                 @NotNull Integer classId,
                 @NotNull Integer courseId,
+                Integer teacherId,
                 @NotNull DayOfWeek dayOfWeek,
                 @NotNull LocalTime startTime,
                 @NotNull LocalTime endTime,

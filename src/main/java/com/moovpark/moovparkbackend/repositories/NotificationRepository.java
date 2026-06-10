@@ -37,4 +37,29 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
             @Param("type") String type,
             @Param("search") String search,
             Pageable pageable);
+
+    /**
+     * Branch delegation (P7): cô lập danh sách theo zone gửi.
+     *
+     * <p>WHY filter cả partnerId LẪN branchId: partnerId = root (mọi notif của
+     * tenant cùng root); thêm branchId = zone để zone CHỈ thấy notif của CHÍNH
+     * mình, KHÔNG thấy notif root broadcast (branch null) hay zone anh em. Root
+     * caller dùng {@link #pageByPartner} (branch null param) để thấy TẤT CẢ.</p>
+     */
+    @Query("""
+            SELECT n FROM Notification n
+            WHERE n.partnerId = :partnerId
+              AND n.branchId = :branchId
+              AND (:type = '' OR n.type = :type)
+              AND (:search = '' OR
+                   LOWER(n.title)   LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   LOWER(n.message) LIKE LOWER(CONCAT('%', :search, '%')))
+            ORDER BY n.createdAt DESC
+            """)
+    Page<Notification> pageByPartnerAndBranch(
+            @Param("partnerId") Integer partnerId,
+            @Param("branchId") Integer branchId,
+            @Param("type") String type,
+            @Param("search") String search,
+            Pageable pageable);
 }

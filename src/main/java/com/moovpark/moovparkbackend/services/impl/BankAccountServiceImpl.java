@@ -6,8 +6,10 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.BankAccount;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
@@ -32,24 +34,52 @@ public class BankAccountServiceImpl implements BankAccountService {
     private final PartnerRepository partnerRepository;
     private final FileService fileService;
     private final PlanQuotaValidator quotaValidator;
+    private final DelegationGuard delegationGuard;
 
     @Override
     @Transactional(readOnly = true)
     public List<BankAccountDetail> listBankAccounts(Integer partnerId) {
+        // Delegation gate (P6): zone chua duoc uy quyen → 403, tranh leak UI quan
+        // ly. Root no-op. Data von da co lap (moi partner row co cot bankAccounts
+        // rieng) nen day chi la chot phong thu, dong nhat voi staff P1/P2.
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_BANK_ACCOUNTS);
         var partner = findPartner(partnerId);
         return toDetailList(partner.getBankAccounts());
     }
 
+    /**
+     * Tai khoan nhan thanh toan cho 1 chi nhanh — fallback zone → root (P6).
+     *
+     * <p>WHY fallback (mirror cert/report branch_id): khi zone duoc uy quyen va da
+     * khai bao STK active cua RIENG minh → phu huynh dong tien lop zone thay STK
+     * zone (tien chay dung ve zone thu, hop revenue split). Zone chua khai bao →
+     * roi ve STK trung tam (root) de luong thanh toan khong bao gio rong.</p>
+     *
+     * <p>WHY KHONG gate delegation o day: day la READ cho luong THANH TOAN (le tan/
+     * phu huynh chon STK), khong phai man quan ly CRUD. Gate se vo tinh chan thu
+     * tien. Quyen "tu quan STK" chi anh huong CRUD (list/save/delete).</p>
+     */
     @Override
     @Transactional(readOnly = true)
     public List<BankAccountDetail> listActiveForPayment(Integer partnerId) {
-        // Bank song o ROOT tenant — zone resolve len cha. Index giu nguyen vi tri
-        // trong list goc (toDetailList gan i) de snapshot khop, chi loc active.
-        Integer rootId = partnerRepository.findById(partnerId)
-                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
-                .orElse(partnerId);
-        var partner = findPartner(rootId);
-        return toDetailList(partner.getBankAccounts()).stream()
+        // 1) Thu STK active cua chinh caller truoc (zone tu thu). Index giu nguyen
+        //    vi tri trong list goc (toDetailList gan i) de snapshot khop, chi loc active.
+        var own = findPartner(partnerId);
+        var ownActive = toDetailList(own.getBankAccounts()).stream()
+                .filter(BankAccountDetail::active)
+                .toList();
+        if (!ownActive.isEmpty()) {
+            return ownActive;
+        }
+
+        // 2) Fallback: zone chua co STK rieng → dung STK root. Root caller khong co
+        //    parentId → rootId = chinh no → khong lap vo ich.
+        Integer rootId = own.getParentId() != null ? own.getParentId() : own.getId();
+        if (rootId.equals(partnerId)) {
+            return ownActive; // da la root, khong con cap tren → tra rong
+        }
+        var root = findPartner(rootId);
+        return toDetailList(root.getBankAccounts()).stream()
                 .filter(BankAccountDetail::active)
                 .toList();
     }
@@ -57,6 +87,7 @@ public class BankAccountServiceImpl implements BankAccountService {
     @Override
     @Transactional(readOnly = true)
     public BankAccountDetail getBankAccount(Integer partnerId, int index) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_BANK_ACCOUNTS);
         var partner = findPartner(partnerId);
         guardIndex(partner.getBankAccounts(), index);
         return toDetail(partner.getBankAccounts().get(index), index);
@@ -72,6 +103,7 @@ public class BankAccountServiceImpl implements BankAccountService {
     @Override
     @Transactional
     public void saveBankAccount(SaveBankAccountRequest request, MultipartFile qrImage, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_BANK_ACCOUNTS);
         var partner = findPartner(partnerId);
         var banks = new ArrayList<>(partner.getBankAccounts());
 
@@ -117,6 +149,7 @@ public class BankAccountServiceImpl implements BankAccountService {
     @Override
     @Transactional
     public void deleteBankAccount(Integer partnerId, int index) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_BANK_ACCOUNTS);
         var partner = findPartner(partnerId);
         var banks = new ArrayList<>(partner.getBankAccounts());
         guardIndex(banks, index);
