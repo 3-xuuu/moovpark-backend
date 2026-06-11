@@ -1,7 +1,7 @@
 package com.moovpark.moovparkbackend.dto.response;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Response DTO cho luong public "nhap thong tin xuat hoa don qua link email".
@@ -29,7 +29,7 @@ public class PublicInvoiceResponses {
             BigDecimal totalAmount,
             String currency,
             String paymentStatus,   // PENDING | PAID | FAILED | CANCELLED
-            LocalDateTime paymentDate,
+            Instant paymentDate,
             boolean invoiceRequested,
             String einvoiceStatus,
             boolean editable,

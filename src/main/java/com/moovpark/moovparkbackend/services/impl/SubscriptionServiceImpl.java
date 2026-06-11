@@ -27,7 +27,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
@@ -530,7 +532,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 inv.getTotalAmount(),
                 inv.getCurrency(),
                 inv.getPaymentStatus(),
-                inv.getPaymentDate(),
+                toInstantUtc(inv.getPaymentDate()),
                 Boolean.TRUE.equals(inv.getInvoiceRequested()),
                 inv.getEinvoiceStatus(),
                 paid && !issued,
@@ -871,6 +873,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .multiply(java.math.BigDecimal.valueOf(12))
                 .multiply(yearlyMul)
                 .longValue();
+    }
+
+    /** Server chạy UTC → LocalDateTime không có tz info được interpret là UTC. */
+    private static Instant toInstantUtc(LocalDateTime ldt) {
+        return ldt != null ? ldt.toInstant(ZoneOffset.UTC) : null;
     }
 
 }

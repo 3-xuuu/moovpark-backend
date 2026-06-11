@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.dto.response.AdminInvoiceResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import java.time.ZoneOffset;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -184,8 +185,8 @@ public class AdminInvoiceController {
                 i.getBillingPeriod() != null ? i.getBillingPeriod().name() : null,
                 i.getTotalAmount(),
                 i.getCurrency(),
-                i.getCreatedAt(),
-                i.getPaymentDate(),
+                i.getCreatedAt() != null ? i.getCreatedAt().toInstant(ZoneOffset.UTC) : null,
+                i.getPaymentDate() != null ? i.getPaymentDate().toInstant(ZoneOffset.UTC) : null,
                 i.getTransactionId(),
                 i.getPartnerId(),
                 partnerName,

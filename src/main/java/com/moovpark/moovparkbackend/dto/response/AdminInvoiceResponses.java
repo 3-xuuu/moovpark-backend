@@ -1,7 +1,7 @@
 package com.moovpark.moovparkbackend.dto.response;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -39,8 +39,8 @@ public class AdminInvoiceResponses {
             String billingPeriod,
             BigDecimal totalAmount,
             String currency,
-            LocalDateTime createdAt,
-            LocalDateTime paymentDate,
+            Instant createdAt,
+            Instant paymentDate,
             String transactionId,
 
             // Buyer (partner)
