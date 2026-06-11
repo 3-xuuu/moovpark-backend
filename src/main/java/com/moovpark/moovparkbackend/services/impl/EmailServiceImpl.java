@@ -252,9 +252,6 @@ public class EmailServiceImpl implements EmailService {
                     
                     <!-- Top Bar with Logo -->
                     <div style="padding:32px 32px 24px;text-align:center;border-bottom:1px solid #f1f5f9">
-                      <div style="margin-bottom:16px;display:inline-block">
-                        <img src="cid:logo" alt="MoovPark Logo" style="width:64px;height:auto;border-radius:12px;box-shadow:0 4px 12px rgba(18,123,249,0.15);border:2px solid #ffffff">
-                      </div>
                       <div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#127BF9;margin-bottom:8px">MoovPark System</div>
                       <h2 style="margin:0;font-size:22px;color:#0f172a;font-weight:700;letter-spacing:-0.5px">%s</h2>
                     </div>
@@ -395,7 +392,11 @@ public class EmailServiceImpl implements EmailService {
         if ("VND".equalsIgnoreCase(currency)) {
             return String.format("%,d", amount.longValue()).replace(',', '.') + " ₫";
         }
-        return String.format("%,.2f %s", amount, currency != null ? currency : "");
+        java.math.BigDecimal displayAmount = amount;
+        if ("SGD".equalsIgnoreCase(currency)) {
+            displayAmount = amount.divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
+        }
+        return String.format("%,.2f %s", displayAmount, currency != null ? currency : "");
     }
 
     /** Escape toi thieu chong HTML injection qua field do user nhap (companyName...). */
