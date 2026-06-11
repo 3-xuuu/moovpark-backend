@@ -120,11 +120,11 @@ app:
     # ──────────────────────────────────────────────────────────────────────
     tmn-code: ${APP_VNPAY_TMN_CODE:9WYECUG1}
     hash-secret: ${APP_VNPAY_HASH_SECRET}
-    base-url: ${APP_VNPAY_BASE_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+    base-url: ${APP_VNPAY_BASE_URL}
     # WHY return-url phai la full HTTPS prod URL khi deploy?
     #   → VNPAY redirect browser ve URL nay sau khi user thanh toan. Tro localhost
     #     → user thay "site can't be reached". Prod: https://admin.moovpark.com/...
-    payment-return-url: ${APP_VNPAY_RETURN_URL:https://admin.moovpark.com/admin/subscription}
+    payment-return-url: ${APP_VNPAY_RETURN_URL}
     # ──────────────────────────────────────────────────────────────────────
     # IP whitelist cho endpoint IPN — yeu cau go-live VNPAY.
     # WHY default = IP sandbox?
@@ -134,7 +134,7 @@ app:
     #   → Rollout/debug co the tam tat (false) de chi log IP la ma khong chan,
     #     sau khi xac nhan IPN VNPAY toi dung thi bat lai (true).
     # ──────────────────────────────────────────────────────────────────────
-    ipn-allowed-ips: ${APP_VNPAY_IPN_ALLOWED_IPS:113.160.92.202,203.205.17.226,103.220.84.4}
+    ipn-allowed-ips: ${APP_VNPAY_IPN_ALLOWED_IPS}
     ipn-ip-enforce: ${APP_VNPAY_IPN_IP_ENFORCE:true}
     # ──────────────────────────────────────────────────────────────────────
     # Merchant Web API (server-to-server) cho querydr — DOI SOAT chu dong.
@@ -142,7 +142,7 @@ app:
     #   api-url = endpoint API backend goi ngam. Hai cai hoan toan khac nhau.
     #   Prod override: https://vnpayment.vn/merchant_webapi/api/transaction
     # ──────────────────────────────────────────────────────────────────────
-    api-url: ${APP_VNPAY_API_URL:https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+    api-url: ${APP_VNPAY_API_URL}
     # Bat/tat job tu dong doi soat invoice PENDING qua han (bat IPN miss).
     reconcile-enabled: ${APP_VNPAY_RECONCILE_ENABLED:true}
     # WHY khong chan cung khi chu ky response querydr lech?
@@ -159,8 +159,8 @@ app:
   # FE Vercel cache 60s ISR → khong co webhook se stale toi 60s. Co webhook → invalidate ngay. s
   revalidate:
     # Vd: https://moovpark.com/api/revalidate (root domain ALWAYS, khong co subdomain)
-    url: ${APP_REVALIDATE_URL:}
-    secret: ${APP_REVALIDATE_SECRET:}
+    url: ${APP_REVALIDATE_URL}
+    secret: ${APP_REVALIDATE_SECRET}
     # Tat duoc neu chay local → khong spam log loi vi FE chua start.
     enabled: ${APP_REVALIDATE_ENABLED:false}
 
