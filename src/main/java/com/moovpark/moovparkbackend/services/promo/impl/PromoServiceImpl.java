@@ -18,8 +18,13 @@ public class PromoServiceImpl implements PromoService {
 
     private final PromoCodeRepository promoRepository;
 
+    // WHY KHÔNG @Transactional?
+    // -> Method này THROW BusinessException khi mã invalid và caller previewPromo
+    //    BẮT lại để trả valid=false. Nếu để @Transactional, exception vượt ranh giới
+    //    proxy → tx bị mark rollback-only → previewPromo catch xong vẫn vỡ ở commit
+    //    (UnexpectedRollbackException). Chỉ 1 read findByCode → không cần tx riêng;
+    //    khi gọi trong prepareCheckout nó tham gia tx của caller bình thường.
     @Override
-    @Transactional(readOnly = true)
     public PromoApplication validateForCheckout(String code, long baseAmount, boolean isVnd,
                                                 String planCode, String period, boolean isTopup) {
         if (code == null || code.isBlank()) {
