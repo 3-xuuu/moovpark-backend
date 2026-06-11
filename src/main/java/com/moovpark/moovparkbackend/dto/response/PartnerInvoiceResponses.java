@@ -37,7 +37,8 @@ public class PartnerInvoiceResponses {
             /** Từ RegistrationRequest.classEntity.className HOẶC MoovPassKey.classEntity.className */
             String className,
             /** Chỉ có khi sourceType=MOOVPASS_TOPUP — keyCode để nhận dạng thẻ. */
-            String keyCode
+            String keyCode,
+            String currency
     ) {}
 
     public record PartnerInvoicePage(

@@ -40,6 +40,7 @@ public class PartnerInvoiceController {
 
     private final InvoiceRepository invoiceRepository;
     private final PartnerService partnerService;
+    private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
 
     /**
      * List invoices — center-aware, filter theo sourceType + invoiceRequested.
@@ -91,16 +92,17 @@ public class PartnerInvoiceController {
         long total = filtered.size();
         int totalPages = (int) Math.ceil((double) total / safeSize);
 
+        String currency = resolveCurrencyCode(partnerId);
         List<PartnerInvoiceItem> items = filtered.stream()
                 .skip((long) safePage * safeSize)
                 .limit(safeSize)
-                .map(this::toItem)
+                .map(inv -> toItem(inv, currency))
                 .toList();
 
         return ResponseEntity.ok(new PartnerInvoicePage(items, safePage, safeSize, total, totalPages));
     }
 
-    private PartnerInvoiceItem toItem(Invoice inv) {
+    private PartnerInvoiceItem toItem(Invoice inv, String currency) {
         boolean isRegistration = inv.getRegistrationRequestId() != null;
         String srcType = isRegistration ? "REGISTRATION" : "MOOVPASS_TOPUP";
         Integer srcId = isRegistration ? inv.getRegistrationRequestId() : inv.getMoovPassKeyId();
@@ -137,7 +139,20 @@ public class PartnerInvoiceController {
                 inv.getInvoiceEmail(),
                 studentName,
                 className,
-                keyCode
+                keyCode,
+                currency
         );
+    }
+
+    private String resolveCurrencyCode(Integer partnerId) {
+        com.moovpark.moovparkbackend.models.Partner partner = partnerRepository.findById(partnerId).orElse(null);
+        if (partner == null) return "SGD";
+        com.moovpark.moovparkbackend.models.Partner currencyRoot = partner;
+        if (partner.getType() != com.moovpark.moovparkbackend.models.enums.PartnerType.CENTER 
+                && partner.getType() != com.moovpark.moovparkbackend.models.enums.PartnerType.COMPLEX 
+                && partner.getParentId() != null) {
+            currencyRoot = partnerRepository.findById(partner.getParentId()).orElse(partner);
+        }
+        return com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currencyRoot.getCountry());
     }
 }
