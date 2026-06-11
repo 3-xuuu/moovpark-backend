@@ -42,6 +42,15 @@ public class EmailServiceImpl implements EmailService {
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true); // true = isHtml
+
+            if (htmlContent.contains("cid:logo")) {
+                org.springframework.core.io.ClassPathResource logoResource =
+                        new org.springframework.core.io.ClassPathResource("static/images/logos/logo_moovpark_holding.png");
+                if (logoResource.exists()) {
+                    helper.addInline("logo", logoResource, "image/png");
+                }
+            }
+
             mailSender.send(message);
         } catch (Exception ex) {
             log.error("Email sending failed to {} ({}): {}", toEmail, subject, ex.getMessage());
@@ -244,7 +253,7 @@ public class EmailServiceImpl implements EmailService {
                     <!-- Top Bar with Logo -->
                     <div style="padding:32px 32px 24px;text-align:center;border-bottom:1px solid #f1f5f9">
                       <div style="margin-bottom:16px;display:inline-block">
-                        <img src="https://res.cloudinary.com/ducb8konc/image/upload/v1781147692/logo_moovpark_holding_tsl9sn.png" alt="MoovPark Logo" style="width:64px;height:auto;border-radius:12px;box-shadow:0 4px 12px rgba(18,123,249,0.15);border:2px solid #ffffff" onerror="this.src='https://res.cloudinary.com/ducb8konc/image/upload/v1781147692/logo_moovpark_holding_tsl9sn.png';">
+                        <img src="cid:logo" alt="MoovPark Logo" style="width:64px;height:auto;border-radius:12px;box-shadow:0 4px 12px rgba(18,123,249,0.15);border:2px solid #ffffff">
                       </div>
                       <div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#127BF9;margin-bottom:8px">MoovPark System</div>
                       <h2 style="margin:0;font-size:22px;color:#0f172a;font-weight:700;letter-spacing:-0.5px">%s</h2>
