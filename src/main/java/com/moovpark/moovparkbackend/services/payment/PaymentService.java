@@ -39,10 +39,12 @@ public interface PaymentService {
                                              BillingPeriod billingPeriod,
                                              Integer centerCount,
                                              InvoiceInfo invoiceInfo,
+                                             String promoCode,
                                              String clientIp);
 
     /** Tạo checkout TOP-UP Partner slot (proration). Gateway theo country. */
-    CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners, String clientIp);
+    CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners,
+                                     String promoCode, String clientIp);
 
     /**
      * Xử lý callback/IPN từ gateway.

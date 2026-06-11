@@ -69,18 +69,20 @@ public class PaymentController {
         Integer partnerId = getPartnerId(user);
         return ResponseEntity.ok(paymentService.initSubscriptionCheckout(
                 partnerId, request.planName(), request.effectiveBillingPeriod(),
-                request.centerCount(), request.invoice(), extractClientIp(httpRequest)));
+                request.centerCount(), request.invoice(), request.promoCode(),
+                extractClientIp(httpRequest)));
     }
 
     @Operation(summary = "Init checkout for top-up Partner slots (prorated)")
     @PostMapping("/checkout/top-up")
     public ResponseEntity<CheckoutResult> checkoutTopUp(
             @RequestParam int additionalPartners,
+            @RequestParam(required = false) String promoCode,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
         return ResponseEntity.ok(paymentService.initTopUpCheckout(
-                partnerId, additionalPartners, extractClientIp(httpRequest)));
+                partnerId, additionalPartners, promoCode, extractClientIp(httpRequest)));
     }
 
     // ──────────────────────────────────────────────────────────────────────────

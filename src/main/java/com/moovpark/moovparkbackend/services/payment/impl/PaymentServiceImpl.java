@@ -56,6 +56,7 @@ public class PaymentServiceImpl implements PaymentService {
                                                     BillingPeriod billingPeriod,
                                                     Integer centerCount,
                                                     InvoiceInfo invoiceInfo,
+                                                    String promoCode,
                                                     String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
@@ -63,7 +64,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         // Step 1: build invoice + pricing snapshot (business layer)
         CheckoutPreparation prep = subscriptionService.prepareUpgradeCheckout(
-                partner, planName, billingPeriod, centerCount, invoiceInfo, orderId);
+                partner, planName, billingPeriod, centerCount, invoiceInfo, promoCode, orderId);
 
         // Step 2: persist invoice TRƯỚC khi gọi gateway
         // WHY save trước gateway call?
@@ -88,13 +89,14 @@ public class PaymentServiceImpl implements PaymentService {
     // ──────────────────────────────────────────────────────────────────────────
     @Override
     @Transactional
-    public CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners, String clientIp) {
+    public CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners,
+                                            String promoCode, String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
         String orderId = generateOrderId("TOP", partnerId, gateway.provider());
 
         CheckoutPreparation prep = subscriptionService.prepareTopUpCheckout(
-                partner, additionalPartners, orderId);
+                partner, additionalPartners, promoCode, orderId);
 
         invoiceRepository.save(prep.invoice());
 

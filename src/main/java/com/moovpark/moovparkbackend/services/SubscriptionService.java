@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
+import com.moovpark.moovparkbackend.dto.request.PromoRequests.ValidatePromoRequest;
+import com.moovpark.moovparkbackend.dto.response.PromoResponses.PromoValidation;
 import com.moovpark.moovparkbackend.dto.response.PublicInvoiceResponses.InvoiceRequestView;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -45,10 +47,21 @@ public interface SubscriptionService {
                                                 BillingPeriod billingPeriod,
                                                 Integer centerCount,
                                                 InvoiceInfo invoiceInfo,
+                                                String promoCode,
                                                 String orderId);
 
     /** Build invoice + prorated calc cho TOP-UP flow — không save, không gọi gateway. */
-    CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners, String orderId);
+    CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners,
+                                             String promoCode, String orderId);
+
+    /**
+     * Validate + preview mức giảm của 1 mã cho đơn của partner — read-only.
+     *
+     * WHY ở SubscriptionService thay vì PromoService?
+     * -> Cần tính lại base total (logic plan/top-up nằm ở đây) RỒI mới áp promo →
+     *    preview === checkout. PromoService chỉ nhận baseAmount đã tính.
+     */
+    PromoValidation previewPromo(Integer partnerId, ValidatePromoRequest request);
 
     /**
      * Mark invoice = PAID + thực thi business (upgrade plan hoặc top-up quota).

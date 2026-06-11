@@ -69,7 +69,10 @@ public class SubscriptionRequests {
             String planName,
             BillingPeriod billingPeriod,
             Integer centerCount,
-            @Valid InvoiceInfo invoice
+            @Valid InvoiceInfo invoice,
+            // Mã giảm giá (optional). Null/blank = không áp. Server re-validate + re-tính.
+            @Size(max = 40)
+            String promoCode
     ) {
         public BillingPeriod effectiveBillingPeriod() {
             return billingPeriod != null ? billingPeriod : BillingPeriod.MONTHLY;

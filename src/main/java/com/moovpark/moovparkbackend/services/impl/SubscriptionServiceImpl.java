@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.InvoiceInfo;
+import com.moovpark.moovparkbackend.dto.request.PromoRequests.ValidatePromoRequest;
+import com.moovpark.moovparkbackend.dto.response.PromoResponses.PromoValidation;
 import com.moovpark.moovparkbackend.dto.response.PublicInvoiceResponses.InvoiceRequestView;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -20,6 +22,7 @@ import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
+import com.moovpark.moovparkbackend.services.promo.PromoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -51,6 +54,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final PlanPricingRepository pricingRepository;
     private final TenantService tenantService;
     private final ApplicationEventPublisher eventPublisher;
+    private final PromoService promoService;
 
     // Features da move sang DB (subscription_plans.features jsonb) tu migration
     // V20260525_02 — admin edit qua /admin/system/pricing. buildPlanInfo() doc tu
@@ -323,6 +327,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                                                        BillingPeriod billingPeriod,
                                                        Integer centerCount,
                                                        InvoiceInfo invoiceInfo,
+                                                       String promoCode,
                                                        String orderId) {
         PlanType targetType = validateUpgrade(partner, planName);
         ResolvedPlan resolved = resolveActivePlan(targetType);
@@ -343,7 +348,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 resolved.plan().getMinPartners(), billingPeriod,
                 resolved.pricing().getYearlyDiscountPercent());
 
-        long total = isVn ? totalVnd : totalSgdCents;
+        long baseTotal = isVn ? totalVnd : totalSgdCents;
+
+        // Áp promo code (nếu user nhập) — server RE-VALIDATE + RE-TÍNH, không tin FE.
+        // Mã áp lên giá CUỐI (sau promo gói + yearly) → giảm chồng multiplicative.
+        PromoService.PromoApplication promo = applyPromoIfPresent(
+                promoCode, baseTotal, isVn, targetType.name(), billingPeriod.name(), false);
+        long total = promo != null ? promo.finalAmount() : baseTotal;
 
         // WHY build invoice với cả 2 currency snapshot?
         // -> Giữ behavior cũ: pricing snapshot lưu full để audit. Currency
@@ -355,6 +366,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 isVn ? extraVnd : null,
                 isVn ? null : unitSgdCents,
                 isVn ? null : extraSgdCents);
+
+        // Snapshot promo vào invoice (mã + số tiền giảm) cho audit/hoá đơn.
+        stampPromo(invoice, promo);
 
         // Stamp corporate invoice info NEU user yeu cau.
         // WHY o day thay vi tham so cua buildInvoiceSnapshot()?
@@ -384,13 +398,20 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     @Override
     @Transactional(readOnly = true)
-    public CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners, String orderId) {
+    public CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners,
+                                                     String promoCode, String orderId) {
         TopUpContext ctx = buildTopUpContext(additionalPartners, partner.getId());
         boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
         String currency = isVn ? "VND" : "SGD";
-        long total = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
+        long baseTotal = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
+
+        // Promo cho top-up: planCode/period không liên quan (isTopup=true).
+        PromoService.PromoApplication promo = applyPromoIfPresent(
+                promoCode, baseTotal, isVn, null, null, true);
+        long total = promo != null ? promo.finalAmount() : baseTotal;
 
         InvoiceSubscription invoice = buildTopUpInvoice(ctx, orderId, currency, total);
+        stampPromo(invoice, promo);
 
         String description = "MoovPark - " + additionalPartners + " Partner slot ("
                 + ctx.daysRemaining + " days prorated)";
@@ -403,6 +424,74 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         );
 
         return new CheckoutPreparation(invoice, total, currency, description, metadata);
+    }
+
+    // ===================================================
+    // PROMO CODE
+    // ===================================================
+
+    /**
+     * Preview mức giảm của 1 mã cho đơn cụ thể — tính lại base total y hệt checkout
+     * rồi áp promo. valid=false + message khi mã không hợp lệ (KHÔNG throw để FE
+     * hiển thị lỗi inline thay vì toast 4xx).
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public PromoValidation previewPromo(Integer partnerId, ValidatePromoRequest request) {
+        Partner partner = findPartner(partnerId);
+        boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
+        String currency = isVn ? "VND" : "SGD";
+        boolean isTopup = "TOP_UP".equalsIgnoreCase(request.effectivePurchaseType());
+
+        try {
+            long baseAmount;
+            String planCode = null;
+            String period = null;
+
+            if (isTopup) {
+                int add = request.additionalPartners() != null ? request.additionalPartners() : 1;
+                TopUpContext ctx = buildTopUpContext(add, partnerId);
+                baseAmount = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
+            } else {
+                PlanType targetType = validateUpgrade(partner, request.planName());
+                ResolvedPlan resolved = resolveActivePlan(targetType);
+                int effectivePartners = resolvePartnerQuota(resolved, request.centerCount());
+                BillingPeriod bp = request.effectiveBillingPeriod();
+                long unit = isVn ? resolved.pricing().discountedBaseVnd()
+                                 : resolved.pricing().discountedBaseSgdCents();
+                long extra = isVn ? resolved.pricing().discountedExtraPartnerVnd()
+                                  : resolved.pricing().discountedExtraPartnerSgdCents();
+                baseAmount = calculateTotal(unit, extra, effectivePartners,
+                        resolved.plan().getMinPartners(), bp,
+                        resolved.pricing().getYearlyDiscountPercent());
+                planCode = targetType.name();
+                period = bp.name();
+            }
+
+            PromoService.PromoApplication app = promoService.validateForCheckout(
+                    request.code(), baseAmount, isVn, planCode, period, isTopup);
+            return new PromoValidation(true, app.promo().getCode(),
+                    app.promo().getDiscountType().name(), app.discountAmount(),
+                    app.baseAmount(), app.finalAmount(), currency,
+                    "Áp dụng mã thành công");
+        } catch (BusinessException ex) {
+            return PromoValidation.invalid(request.code(), ex.getMessage());
+        }
+    }
+
+    /** Áp promo nếu code có giá trị; null → bỏ qua. Throw nếu mã không hợp lệ. */
+    private PromoService.PromoApplication applyPromoIfPresent(String code, long baseAmount,
+            boolean isVnd, String planCode, String period, boolean isTopup) {
+        if (code == null || code.isBlank()) return null;
+        return promoService.validateForCheckout(code, baseAmount, isVnd, planCode, period, isTopup);
+    }
+
+    /** Snapshot promo (id + code + số tiền giảm) vào invoice. No-op nếu không có promo. */
+    private void stampPromo(InvoiceSubscription invoice, PromoService.PromoApplication promo) {
+        if (promo == null) return;
+        invoice.setPromoCodeId(promo.promo().getId());
+        invoice.setPromoCode(promo.promo().getCode());
+        invoice.setPromoDiscountAmount(promo.discountAmount());
     }
 
     /**
@@ -433,6 +522,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         invoice.setTransactionId(transactionId);
         upgradePartnerPlan(invoice); // mark PAID + upgrade/topup + cascade
+
+        // Promo: chốt lượt dùng KHI đã PAID (atomic). Idempotency đảm bảo bởi check
+        // PAID ở trên → mỗi đơn chỉ tăng counter đúng 1 lần.
+        if (invoice.getPromoCodeId() != null) {
+            promoService.confirmRedemption(invoice.getPromoCodeId());
+        }
 
         // Publish event -> SubscriptionPaidEmailListener gui email xac nhan.
         // WHY publish o day (sau khi PAID xac dinh) thay vi trong upgradePartnerPlan?

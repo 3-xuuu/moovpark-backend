@@ -127,6 +127,27 @@ public class InvoiceSubscription {
     @Column(name = "discount_percent", precision = 5, scale = 2)
     private BigDecimal discountPercent;
 
+    // ────────────────────────────────────────────────────────────────────
+    // Promo / voucher code snapshot — lock mã + số tiền giảm tại lúc checkout.
+    //
+    // WHY snapshot thay vì JOIN promo_codes runtime?
+    //   • totalAmount = giá gốc - promoDiscountAmount. Hoá đơn phải immutable.
+    //   • promoCodeId = "log redemption" gọn: đếm lượt 1 mã đã dùng = COUNT
+    //     invoice PAID có promoCodeId này (không cần bảng redemptions riêng).
+    // ────────────────────────────────────────────────────────────────────
+
+    /** FK đến promo_codes — null nếu đơn không dùng mã. */
+    @Column(name = "promo_code_id")
+    private Long promoCodeId;
+
+    /** Mã (UPPERCASE) đã áp — snapshot để hiển thị hoá đơn. */
+    @Column(name = "promo_code", length = 40)
+    private String promoCode;
+
+    /** Số tiền đã giảm nhờ promo (đơn vị theo currency của đơn). */
+    @Column(name = "promo_discount_amount")
+    private Long promoDiscountAmount;
+
     /**
      * Loại giao dịch: "UPGRADE" (đổi plan + extend expiry) hoặc "TOP_UP"
      * (chỉ tăng quota, giữ nguyên plan và expiry).
