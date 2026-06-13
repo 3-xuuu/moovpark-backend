@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.integration.proguidepass.HybeLiveSessionClie
 import com.moovpark.moovparkbackend.integration.proguidepass.HybeLiveSessionClient.HybeLiveSession;
 import com.moovpark.moovparkbackend.integration.proguidepass.ProGuidePassTokenFactory;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.services.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +36,7 @@ public class HybeLiveController {
 
     private final HybeLiveSessionClient hybeLiveClient;
     private final ProGuidePassTokenFactory tokenFactory;
+    private final NotificationService notificationService;
 
     /** sub gửi sang ProGuidePass — namespace theo userId của MoovPark. */
     private static String subFor(User user) {
@@ -86,9 +89,62 @@ public class HybeLiveController {
                 token, hybeLiveClient.getBaseUrl(), tokenFactory.getAccessTokenMinutes()));
     }
 
+    // TEACHER + PARENT đều có thể là caller của cuộc gọi 1-1.
+    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT')")
+    @Operation(summary = "[APP] Đẩy push 'cuộc gọi đến' để đánh thức app callee khi đang đóng/nền")
+    @PostMapping("/call-push")
+    public ResponseEntity<Void> callPush(
+            @RequestBody CallPushRequest req,
+            @AuthenticationPrincipal User user) {
+
+        if (req == null || req.calleeUserId() == null || req.calleeUserId().isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        // Role callee = NGƯỢC với caller (teacher↔parent). Suy từ principal —
+        // KHÔNG tin client để khỏi bị spoof target app OneSignal.
+        boolean callerIsTeacher = user.getRoles() != null && user.getRoles().contains(UserRole.TEACHER);
+        boolean calleeIsTeacher = !callerIsTeacher;
+
+        notificationService.sendIncomingCallPush(
+                req.calleeUserId().trim(),
+                calleeIsTeacher,
+                displayNameOf(user),
+                req.callId(),
+                req.roomName());
+
+        // 202: đã nhận yêu cầu push; gọi nhỡ/không có device là chuyện bình thường.
+        return ResponseEntity.accepted().build();
+    }
+
+    // Chỉ TEACHER (host) thông báo lớp đang phát trực tiếp.
+    @PreAuthorize("hasRole('TEACHER')")
+    @Operation(summary = "[APP] Thông báo phụ huynh của lớp rằng GV đang phát trực tiếp (join 1 chạm)")
+    @PostMapping("/live-announce")
+    public ResponseEntity<Void> liveAnnounce(
+            @RequestBody LiveAnnounceRequest req,
+            @AuthenticationPrincipal User user) {
+
+        if (req == null || req.classId() == null || req.partnerId() == null
+                || req.code() == null || req.code().isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        notificationService.sendLiveStartedPush(
+                req.classId(), req.partnerId(), req.code(), displayNameOf(user));
+
+        return ResponseEntity.accepted().build();
+    }
+
     // ──────────────────── DTOs ────────────────────
 
     public record CreateSessionRequest(String name, String hostDisplayName) {}
+
+    /** Body app gửi để đánh thức callee. calleeUserId = userId TRẦN (không "moovpark:"). */
+    public record CallPushRequest(String calleeUserId, String callId, String roomName) {}
+
+    /** Body GV gửi để thông báo phụ huynh lớp về phiên live. */
+    public record LiveAnnounceRequest(Integer classId, Integer partnerId, String code, String sessionName) {}
 
     public record CreateSessionResponse(
             HybeLiveSession session,

@@ -312,6 +312,105 @@ public class NotificationServiceImpl implements NotificationService {
                 isRead);
     }
 
+    // ──────────────────── Call push (HybeLive 1-1) ────────────────────
+    @Override
+    public void sendIncomingCallPush(String calleeUserId, boolean calleeIsTeacher,
+                                     String callerName, String callId, String roomName) {
+        // Route đúng OneSignal app nơi device callee đăng ký external_id.
+        // Teacher devices ở app-id-teacher (ed90e53f); Parent ở app-id (608ba0bc).
+        String appId = calleeIsTeacher ? oneSignalAppIdTeacher : oneSignalAppId;
+        String restKey = calleeIsTeacher ? oneSignalRestKeyTeacher : oneSignalRestKey;
+        if (appId == null || appId.isBlank() || restKey == null || restKey.isBlank()) {
+            log.warn("Call-push: thiếu OneSignal credential (calleeIsTeacher={}) → bỏ qua", calleeIsTeacher);
+            return;
+        }
+
+        try {
+            String caller = (callerName == null || callerName.isBlank()) ? "Ai đó" : callerName;
+
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("app_id", appId);
+            payload.put("headings", Map.of("en", "Cuộc gọi đến"));
+            payload.put("contents", Map.of("en", caller + " đang gọi cho bạn"));
+            payload.put("include_external_user_ids", List.of(calleeUserId));
+            payload.put("channel_for_external_user_ids", "push");
+
+            // data → app nhận diện & route sang màn cuộc gọi (CallProvider/CallHost).
+            Map<String, Object> data = new HashMap<>();
+            data.put("type", "incoming_call");
+            data.put("callId", callId);
+            data.put("roomName", roomName);
+            data.put("callerName", caller);
+            payload.put("data", data);
+
+            // Ưu tiên cao + đánh thức + TTL ngắn (quá ~1 phút coi như gọi nhỡ).
+            payload.put("priority", 10);
+            payload.put("content_available", true);
+            payload.put("ios_sound", "default");
+            payload.put("ttl", 60);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("Authorization", "Basic " + restKey);
+            headers.set("Content-Type", "application/json");
+
+            var res = restTemplate.postForEntity(
+                    ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);
+            if (!res.getStatusCode().is2xxSuccessful()) {
+                log.warn("Call-push non-2xx (calleeIsTeacher={}): {}", calleeIsTeacher, res.getStatusCode());
+            }
+        } catch (Exception ex) {
+            // Gọi nhỡ không được làm sập luồng caller — chỉ log.
+            log.error("Call-push failed (callee={}): {}", calleeUserId, ex.getMessage());
+        }
+    }
+
+    @Override
+    public void sendLiveStartedPush(Integer classId, Integer partnerId, String code, String hostName) {
+        // Phụ huynh đều ở OneSignal app family (app-id / 608ba0bc).
+        if (oneSignalAppId == null || oneSignalAppId.isBlank()
+                || oneSignalRestKey == null || oneSignalRestKey.isBlank()) {
+            log.warn("Live-push: thiếu OneSignal family credential → bỏ qua");
+            return;
+        }
+        if (classId == null || partnerId == null) return;
+
+        List<String> externalIds = resolveParentExternalIds(classId, partnerId);
+        if (externalIds.isEmpty()) {
+            log.warn("Live-push: không resolve được phụ huynh cho classId={} → bỏ qua", classId);
+            return;
+        }
+
+        try {
+            String host = (hostName == null || hostName.isBlank()) ? "Giáo viên" : hostName;
+
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("app_id", oneSignalAppId);
+            payload.put("headings", Map.of("en", "Lớp đang phát trực tiếp"));
+            payload.put("contents", Map.of("en", host + " đang phát trực tiếp. Nhấn để xem."));
+            payload.put("include_external_user_ids", externalIds);
+            payload.put("channel_for_external_user_ids", "push");
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("type", "live_started");
+            data.put("code", code);
+            data.put("hostName", host);
+            payload.put("data", data);
+            payload.put("priority", 10);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("Authorization", "Basic " + oneSignalRestKey);
+            headers.set("Content-Type", "application/json");
+
+            var res = restTemplate.postForEntity(
+                    ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);
+            if (!res.getStatusCode().is2xxSuccessful()) {
+                log.warn("Live-push non-2xx (classId={}): {}", classId, res.getStatusCode());
+            }
+        } catch (Exception ex) {
+            log.error("Live-push failed (classId={}): {}", classId, ex.getMessage());
+        }
+    }
+
     // ──────────────────── OneSignal Integration ────────────────────
 
     /**

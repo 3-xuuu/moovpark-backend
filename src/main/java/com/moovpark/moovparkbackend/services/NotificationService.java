@@ -52,4 +52,32 @@ public interface NotificationService {
      * cho user. Trả về số row mới insert (existing reads không count).
      */
     int markAllAsRead(Integer partnerId, Integer userId, String type);
+
+    /**
+     * Đẩy push "cuộc gọi đến" tới ĐÚNG 1 callee qua OneSignal (directed theo
+     * external_id = User.id). Dùng để đánh thức app callee khi đang đóng/nền cho
+     * tính năng gọi 1-1 HybeLive. KHÔNG persist DB (không phải notification
+     * thường) và nuốt lỗi — gọi nhỡ không được làm sập luồng caller.
+     *
+     * @param calleeUserId   external_id (= User.id) người nhận, KHÔNG kèm prefix "moovpark:".
+     * @param calleeIsTeacher true → device callee ở OneSignal app teacher (ed90e53f);
+     *                        false → app family (608ba0bc). Route credential đúng app.
+     * @param callerName     tên người gọi (hiển thị trên notification).
+     * @param callId         id cuộc gọi (để app đối chiếu/accept).
+     * @param roomName       room LiveKit (đi kèm để app dùng nếu cần).
+     */
+    void sendIncomingCallPush(String calleeUserId, boolean calleeIsTeacher,
+                              String callerName, String callId, String roomName);
+
+    /**
+     * Đẩy push "lớp đang phát trực tiếp" tới TẤT CẢ phụ huynh của 1 lớp (qua
+     * resolveParentExternalIds). Dùng khi giáo viên mở phòng live HybeLive để phụ
+     * huynh join 1 chạm. KHÔNG persist DB, nuốt lỗi.
+     *
+     * @param classId   lớp đang phát (resolve ra phụ huynh).
+     * @param partnerId root_tenant_id để scope đúng tenant.
+     * @param code      mã phòng live (app dùng để JoinSession).
+     * @param hostName  tên giáo viên (hiển thị trên notification).
+     */
+    void sendLiveStartedPush(Integer classId, Integer partnerId, String code, String hostName);
 }
