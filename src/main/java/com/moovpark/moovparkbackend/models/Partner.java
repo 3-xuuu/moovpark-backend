@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.ComplexModel;
+import com.moovpark.moovparkbackend.models.enums.CustomDomainStatus;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
@@ -60,6 +61,29 @@ public class Partner extends BaseEntity {
      */
     @Column(unique = true, length = 100, columnDefinition = "VARCHAR(100)")
     private String slug;
+
+    /**
+     * Custom domain rieng cua tenant (vd "kidsacademy.com") — tro toi trang landing
+     * thay cho slug.moovpark.com.
+     *
+     * WHY tach 3 field (domain / status / token) thay vi gop:
+     *   -> domain la SOURCE + unique key (1 domain = 1 tenant). status la state machine
+     *      (xem {@link CustomDomainStatus}). token chi co nghia trong giai doan verify.
+     *      Tach giup query state truc tiep va lock unique o tang DB (partial unique index).
+     *
+     * WHY nullable: phan lon tenant khong dung domain rieng — day la feature tra phi cao cap.
+     */
+    @Column(name = "custom_domain", unique = true, length = 255)
+    private String customDomain;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "custom_domain_status", length = 30)
+    @Builder.Default
+    private CustomDomainStatus customDomainStatus = CustomDomainStatus.NONE;
+
+    /** Random token user phai dat vao TXT record {@code _moovpark-verify.<domain>} de chung minh so huu. */
+    @Column(name = "domain_verify_token", length = 64)
+    private String domainVerifyToken;
 
     @Column(columnDefinition = "VARCHAR(255)")
     private String address;

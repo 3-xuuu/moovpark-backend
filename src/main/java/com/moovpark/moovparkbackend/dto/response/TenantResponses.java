@@ -82,7 +82,10 @@ public class TenantResponses {
             String linkedinUrl,
 
             // Advanced
-            String customCss
+            String customCss,
+
+            // Layout (L1) — thu tu + bat/tat section. Null = thu tu mac dinh template.
+            java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig
     ) {}
 
     /**

@@ -190,6 +190,17 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "custom_css", columnDefinition = "TEXT")
     private String customCss;
 
+    /**
+     * Layout config (L1) — thứ tự + bật/tắt các section landing.
+     * NULL = chưa tuỳ biến → FE dùng thứ tự mặc định của template.
+     *
+     * WHY @JdbcTypeCode JSON: mirror Partner.bankAccounts — list nhỏ, cùng lifecycle,
+     * không query độc lập → JSON column tránh bảng phụ + JOIN.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "layout_config", columnDefinition = "TEXT")
+    private java.util.List<LayoutSection> layoutConfig;
+
     @JsonIgnore
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)

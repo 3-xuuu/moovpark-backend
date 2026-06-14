@@ -155,6 +155,26 @@ app:
     # Base domain dùng để build subdomain URL: {slug}.{base-domain}
     base-domain: ${APP_TENANT_BASE_DOMAIN}
 
+  # ──────────────────────────────────────────────────────────────────────
+  # Vercel — custom domain cho tenant (add domain + cap SSL) + Edge Config
+  # (map custom-domain → slug cho middleware route o edge).
+  #
+  # WHY tat ca optional (default rong)?
+  #   → Dev/CI khong co token Vercel van chay duoc; CustomDomainService.isConfigured()
+  #     false → verify tra loi ro rang thay vi crash. Prod BAT BUOC set 4 bien:
+  #     APP_VERCEL_API_TOKEN / APP_VERCEL_PROJECT_ID / APP_VERCEL_EDGE_CONFIG_ID
+  #     (+ APP_VERCEL_TEAM_ID neu project thuoc Team).
+  # ──────────────────────────────────────────────────────────────────────
+  vercel:
+    api-token: ${APP_VERCEL_API_TOKEN:}
+    project-id: ${APP_VERCEL_PROJECT_ID:}
+    edge-config-id: ${APP_VERCEL_EDGE_CONFIG_ID:}
+    team-id: ${APP_VERCEL_TEAM_ID:}
+    # Record DNS huong dan user tro domain ve Vercel edge. Default = gia tri cong khai
+    # cua Vercel; override neu Vercel doi anycast IP/CNAME target.
+    edge-ip: ${APP_VERCEL_EDGE_IP:216.150.1.1}
+    cname-target: ${APP_VERCEL_CNAME_TARGET:cname.vercel-dns.com}
+
   # Revalidation webhook → goi vao Next.js sau khi commit thay doi tenant data.
   # FE Vercel cache 60s ISR → khong co webhook se stale toi 60s. Co webhook → invalidate ngay. s
   revalidate:

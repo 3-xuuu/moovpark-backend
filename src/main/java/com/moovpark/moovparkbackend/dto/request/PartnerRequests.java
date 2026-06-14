@@ -141,6 +141,12 @@ public class PartnerRequests {
             String customCss,
 
             /**
+             * Layout config (L1) — thứ tự + bật/tắt các section landing.
+             * Null = không đụng (PATCH semantics); gửi mảng = ghi đè toàn bộ config.
+             */
+            java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
+
+            /**
              * Mô hình Complex — chỉ áp dụng khi type=COMPLEX.
              * Giá trị: "STANDARD" | "FLAGSHIP" | "RESORT".
              * Null → giữ nguyên (không ghi đè).

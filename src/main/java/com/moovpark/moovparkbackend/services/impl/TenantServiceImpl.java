@@ -207,7 +207,8 @@ public class TenantServiceImpl implements TenantService {
                     null, null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null
+                    null, null, null, null, null, null, null,
+                    null // layoutConfig
             );
         }
         // Slogan la translatable — pick theo target lang.
@@ -245,7 +246,8 @@ public class TenantServiceImpl implements TenantService {
                 ts.getTiktokUrl(),
                 ts.getZaloUrl(),
                 ts.getLinkedinUrl(),
-                ts.getCustomCss()
+                ts.getCustomCss(),
+                ts.getLayoutConfig()
         );
     }
 

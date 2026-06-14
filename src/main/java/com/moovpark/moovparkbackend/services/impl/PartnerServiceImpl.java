@@ -407,6 +407,9 @@ public class PartnerServiceImpl implements PartnerService {
             // Advanced
             if (req.customCss() != null) setting.setCustomCss(req.customCss());
 
+            // Layout (L1): gửi mảng = ghi đè toàn bộ thứ tự/visibility section.
+            if (req.layoutConfig() != null) setting.setLayoutConfig(req.layoutConfig());
+
             tenantSettingRepository.save(setting);
         }
 

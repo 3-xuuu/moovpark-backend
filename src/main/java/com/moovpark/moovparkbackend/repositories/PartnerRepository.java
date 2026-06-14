@@ -27,6 +27,16 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
 
     boolean existsBySlug(String slug);
 
+    /**
+     * Resolve custom domain (vd "kidsacademy.com") → Partner.
+     * Dung boi endpoint public by-domain + Edge Config sync. Domain da normalize
+     * ve lowercase o tang service truoc khi luu nen match truc tiep.
+     */
+    Optional<Partner> findByCustomDomain(String customDomain);
+
+    /** Chan 2 tenant claim cung 1 domain — kiem tra truoc khi assign. */
+    boolean existsByCustomDomain(String customDomain);
+
     Optional<Partner> findByUserId(Integer userId);
 
     /** Siblings = cùng parent, loại trừ chính mình. */
