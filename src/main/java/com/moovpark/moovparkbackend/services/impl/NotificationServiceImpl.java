@@ -338,14 +338,18 @@ public class NotificationServiceImpl implements NotificationService {
                     "th", "สายเรียกเข้า",
                     "id", "Panggilan masuk",
                     "ms", "Panggilan masuk",
-                    "zh-Hans", "来电"));
+                    "zh", "来电",
+                    "zh-Hans", "来电",
+                    "zh-Hant", "來電"));
             payload.put("contents", Map.of(
                     "en", caller + " is calling you",
                     "vi", caller + " đang gọi cho bạn",
                     "th", caller + " กำลังโทรหาคุณ",
                     "id", caller + " sedang menelepon Anda",
                     "ms", caller + " sedang memanggil anda",
-                    "zh-Hans", caller + " 正在呼叫你"));
+                    "zh", caller + " 正在呼叫你",
+                    "zh-Hans", caller + " 正在呼叫你",
+                    "zh-Hant", caller + " 正在呼叫你"));
             payload.put("include_external_user_ids", List.of(calleeUserId));
             payload.put("channel_for_external_user_ids", "push");
 
@@ -406,14 +410,18 @@ public class NotificationServiceImpl implements NotificationService {
                     "th", "ชั้นเรียนกำลังถ่ายทอดสด",
                     "id", "Kelas sedang siaran langsung",
                     "ms", "Kelas sedang siaran langsung",
-                    "zh-Hans", "课堂正在直播"));
+                    "zh", "课堂正在直播",
+                    "zh-Hans", "课堂正在直播",
+                    "zh-Hant", "課堂正在直播"));
             payload.put("contents", Map.of(
                     "en", host + " is live now. Tap to watch.",
                     "vi", host + " đang phát trực tiếp. Nhấn để xem.",
                     "th", host + " กำลังถ่ายทอดสด แตะเพื่อรับชม",
                     "id", host + " sedang siaran langsung. Ketuk untuk menonton.",
-                    "ms", host + " sedang siaran langsung. Ketik untuk menonton.",
-                    "zh-Hans", host + " 正在直播，点按观看。"));
+                    "ms", host + " sedang siaran langsung. Ketuk untuk menonton.",
+                    "zh", host + " 正在直播，点按观看。",
+                    "zh-Hans", host + " 正在直播，点按观看。",
+                    "zh-Hant", host + " 正在直播，點按觀看。"));
             payload.put("include_external_user_ids", externalIds);
             payload.put("channel_for_external_user_ids", "push");
 

@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.push.CallRingPushService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,7 @@ public class HybeLiveController {
     private final HybeLiveSessionClient hybeLiveClient;
     private final ProGuidePassTokenFactory tokenFactory;
     private final NotificationService notificationService;
+    private final CallRingPushService callRingPushService;
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
 
@@ -131,15 +133,37 @@ public class HybeLiveController {
         // KHÔNG tin client để khỏi bị spoof target app OneSignal.
         boolean callerIsTeacher = user.getRoles() != null && user.getRoles().contains(UserRole.TEACHER);
         boolean calleeIsTeacher = !callerIsTeacher;
+        String caller = displayNameOf(user);
+        String callee = req.calleeUserId().trim();
 
-        notificationService.sendIncomingCallPush(
-                req.calleeUserId().trim(),
-                calleeIsTeacher,
-                displayNameOf(user),
-                req.callId(),
-                req.roomName());
+        // Ưu tiên CHUÔNG killed-state (FCM data + APNs VoIP) → app callee tự bật
+        // CallKit/ConnectionService đổ chuông như cuộc gọi thật.
+        int rang = callRingPushService.sendCallRing(
+                callee, calleeIsTeacher, caller, req.callId(), req.roomName());
+
+        // Fallback OneSignal banner CHỈ khi callee chưa đăng ký thiết bị nào cho
+        // chuông (vd app cũ chưa cập nhật) → tránh hiện 2 lớp thông báo.
+        if (rang == 0) {
+            notificationService.sendIncomingCallPush(
+                    callee, calleeIsTeacher, caller, req.callId(), req.roomName());
+        }
 
         // 202: đã nhận yêu cầu push; gọi nhỡ/không có device là chuyện bình thường.
+        return ResponseEntity.accepted().build();
+    }
+
+    // TEACHER + PARENT: huỷ chuông ở máy callee khi caller cúp lúc đang đổ chuông.
+    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT')")
+    @Operation(summary = "[APP] Tắt chuông CallKit ở máy callee khi caller huỷ trước khi callee nghe")
+    @PostMapping("/call-cancel-push")
+    public ResponseEntity<Void> callCancelPush(
+            @RequestBody CallPushRequest req,
+            @AuthenticationPrincipal User user) {
+
+        if (req == null || req.calleeUserId() == null || req.calleeUserId().isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+        callRingPushService.sendCallEnd(req.calleeUserId().trim(), req.callId());
         return ResponseEntity.accepted().build();
     }
 

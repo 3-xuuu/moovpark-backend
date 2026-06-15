@@ -223,6 +223,25 @@ onesignal:
   rest-key-teacher: ${ONESIGNAL_REST_KEY_TEACHER}
 
 # ──────────────────────────────────────────────────────────────────────
+# Push CHUÔNG GỌI killed-state (CallKit/ConnectionService).
+#   • FCM HTTP v1 (Android): cần project-id + service account JSON (1 dòng).
+#   • APNs VoIP (iOS PushKit): key .p8 (ES256) + key-id + team-id + bundle id
+#     RIÊNG cho 2 app (teacher/parent). topic = <bundle>.voip.
+# Để rỗng ở dev → CallRingPushService tự no-op, callPush fallback OneSignal.
+# ──────────────────────────────────────────────────────────────────────
+push:
+  fcm:
+    project-id: ${FCM_PROJECT_ID:}
+    service-account-json: ${FCM_SERVICE_ACCOUNT_JSON:}
+  apns:
+    key-id: ${APNS_KEY_ID:}
+    team-id: ${APNS_TEAM_ID:}
+    private-key: ${APNS_PRIVATE_KEY:}
+    production: ${APNS_PRODUCTION:false}
+    bundle-id-teacher: ${APNS_BUNDLE_ID_TEACHER:}
+    bundle-id-parent: ${APNS_BUNDLE_ID_PARENT:}
+
+# ──────────────────────────────────────────────────────────────────────
 # Integration: ProGuidePass (project thằng em). Config RIÊNG, KHÔNG dùng chung
 # với application.security.jwt của MoovPark.
 # WHY tách: token gọi sang ProGuidePass phải ký bằng SigningKey + alg HS256 của
