@@ -2,11 +2,13 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.AdminResponses;
 import com.moovpark.moovparkbackend.models.MoovPassScanLog;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassScanLogRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.services.DashboardService;
+import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -14,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -36,13 +38,17 @@ public class DashboardServiceImpl implements DashboardService {
     public AdminResponses.PartnerDashboardData getDashboardData(Integer partnerId,
                                            LocalDateTime fromDate, LocalDateTime toDate,
                                            Integer staffId) {
-        if (fromDate == null) fromDate = LocalDateTime.now().minusDays(7).toLocalDate().atStartOfDay();
-        if (toDate == null) toDate = LocalDate.now().atTime(LocalTime.MAX);
+        // "Hôm nay" theo MÚI GIỜ partner (SG/CN +8, VN/TH +7) — không phải giờ server (UTC).
+        // Scan-side lọc theo scannedDate (ngày local) → robust timezone; nếu controller
+        // truyền datetime tường minh thì lấy phần ngày của nó.
+        ZoneId zone = resolveZoneForPartner(partnerId);
+        LocalDate toDay = (toDate != null) ? toDate.toLocalDate() : LocalDate.now(zone);
+        LocalDate fromDay = (fromDate != null) ? fromDate.toLocalDate() : toDay.minusDays(7);
 
         // WHY: Loại bỏ logic Center rườm rà. Dashboard tập trung vào PartnerId (Aggregate Root).
         List<MoovPassScanLog> scanLogs = staffId != null
-                ? scanLogRepository.findByPartnerIdsAndStaffIdAndDateRange(List.of(partnerId), staffId, fromDate, toDate)
-                : scanLogRepository.findByPartnerIdAndDateRange(partnerId, fromDate, toDate);
+                ? scanLogRepository.findByPartnerIdsAndStaffIdAndDateRange(List.of(partnerId), staffId, fromDay, toDay)
+                : scanLogRepository.findByPartnerIdAndDateRange(partnerId, fromDay, toDay);
 
         // WHY: findActiveWithUserByPartnerId JOIN FETCH User → getFullName() lấy từ User (SSoT)
         List<Map<String, Object>> staffList = staffRepository.findActiveWithUserByPartnerId(partnerId).stream()
@@ -68,7 +74,7 @@ public class DashboardServiceImpl implements DashboardService {
                 ))
                 .toList();
 
-        List<Map<String, Object>> dailyData = buildDailyAggregate(partnerId, staffId, fromDate, toDate);
+        List<Map<String, Object>> dailyData = buildDailyAggregate(partnerId, staffId, fromDay, toDay);
 
         double usageRate = totalKeys > 0
                 ? Math.round((double) totalScannedUnique / totalKeys * 100.0 * 10) / 10.0
@@ -98,7 +104,7 @@ public class DashboardServiceImpl implements DashboardService {
      */
     private List<Map<String, Object>> buildDailyAggregate(
             Integer partnerId, Integer staffId,
-            LocalDateTime fromDate, LocalDateTime toDate) {
+            LocalDate fromDate, LocalDate toDate) {
         // WHY HashMap (mutable) thay vi toMap?
         //   → Fill 0 sau, can put-if-absent. toMap throw IllegalStateException khi duplicate key.
         Map<LocalDate, Long> countByDay = new HashMap<>();
@@ -116,8 +122,8 @@ public class DashboardServiceImpl implements DashboardService {
 
         List<Map<String, Object>> dailyData = new ArrayList<>();
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM");
-        LocalDate cursor = fromDate.toLocalDate();
-        LocalDate end = toDate.toLocalDate();
+        LocalDate cursor = fromDate;
+        LocalDate end = toDate;
         while (!cursor.isAfter(end)) {
             dailyData.add(Map.of(
                     "date", cursor.format(fmt),
@@ -126,6 +132,16 @@ public class DashboardServiceImpl implements DashboardService {
             cursor = cursor.plusDays(1);
         }
         return dailyData;
+    }
+
+    /**
+     * Resolve múi giờ business của partner từ country (mirror MoovPassServiceImpl).
+     * Child zone kế thừa country từ parent; null → TimeZoneResolver fallback Asia/Singapore.
+     */
+    private ZoneId resolveZoneForPartner(Integer partnerId) {
+        String country = partnerId == null ? null
+                : partnerRepository.findById(partnerId).map(Partner::getCountry).orElse(null);
+        return TimeZoneResolver.fromCountry(country);
     }
 
     private LocalDate toLocalDate(Object raw) {

@@ -4,11 +4,13 @@ import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassScanLog;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.MoovPassService;
+import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -21,9 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -65,14 +67,20 @@ public class MoovPassServiceImpl implements MoovPassService {
             return failure("Pass not found.");
         }
 
+        // WHY resolve zone tu partner cua staff: "ngay quet" (scannedDate) phai
+        // theo mui gio noi quet — VN/TH (+7), SG/MY/CN (+8)... Tinh sai zone se
+        // ghi scannedDate lech ngay → count check-in khong nhay + unique-constraint
+        // "1 quet/ngay" sai bien gioi ngay.
+        ZoneId zone = resolveZoneForPartner(effectivePartnerId);
+
         return switch (key.getPassCategory()) {
-            case PASS_TYPE_ENTRY -> handleEntryPassCheckIn(key, effectivePartnerId, staffId);
+            case PASS_TYPE_ENTRY -> handleEntryPassCheckIn(key, effectivePartnerId, staffId, zone);
             // WHY truyen classId truc tiep (khong convert null -> 0):
             //   classId == null co nghia "All Classes" — staff khong restrict class.
             //   Truoc day convert null -> 0 lam check `pass.classId.equals(0)` reject
             //   tat ca pass thuc -> Session Pass khong scan duoc voi "All Classes".
             //   Giu null va xu ly ben trong handleClassPassCheckIn (null = skip check).
-            case PASS_TYPE_CLASS -> handleClassPassCheckIn(key, effectivePartnerId, classId, staffId);
+            case PASS_TYPE_CLASS -> handleClassPassCheckIn(key, effectivePartnerId, classId, staffId, zone);
             default -> failure("Unsupported pass category.");
         };
     }
@@ -209,13 +217,17 @@ public class MoovPassServiceImpl implements MoovPassService {
                 .filter(Staff::isActive)
                 .orElseThrow(() -> new IllegalArgumentException("UNAUTHORIZED"));
 
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
-        LocalDateTime today = now.truncatedTo(ChronoUnit.DAYS); 
-        LocalDateTime tomorrow = today.plusDays(1);
+        // WHY dem theo scannedDate (ngay LOCAL) thay vi window createdAt (UTC):
+        //   createdAt luu UTC, window cu cong +7 cung → so lech 7-8h voi gio thuc
+        //   tai SG/CN (+8) lan VN (+7) o ranh gioi ngay → scan dau ngay bi rot khoi
+        //   "hom nay". scannedDate da la ngay local snapshot luc quet (theo zone
+        //   partner) → today = LocalDate.now(zone) la chuan, robust moi market.
+        ZoneId zone = resolveZoneForPartner(staff.getPartnerId());
+        LocalDate today = LocalDate.now(zone);
 
-        List<MoovPassScanLog> logs = scanLogRepository.findTodayLogsByStaffId(staffId, today, tomorrow);
+        List<MoovPassScanLog> logs = scanLogRepository.findByStaffIdAndScannedDateRange(staffId, today, today);
 
-        long todayCount = scanLogRepository.countByStaffIdAndCreatedAtBetween(staffId, today, tomorrow.minusNanos(1));
+        long todayCount = scanLogRepository.countByStaffIdAndScannedDate(staffId, today);
         long totalCount = scanLogRepository.countByStaffId(staffId);
 
         List<MoovPassResponses.ScanLogDetailDto> logDtos = logs.stream().map(log -> 
@@ -241,24 +253,18 @@ public class MoovPassServiceImpl implements MoovPassService {
                 .filter(Staff::isActive)
                 .orElseThrow(() -> new IllegalArgumentException("UNAUTHORIZED"));
 
-        // Why +7 (giờ Việt Nam) thay vì dùng ZoneId.systemDefault():
-        //   Đồng nhất với cách tính trong getTodayCheckInHistory → "hôm nay" theo
-        //   timezone VN dù server chạy UTC. Tránh lệch ngày khi staff ở VN scan
-        //   lúc 23:30 — query với server UTC sẽ rơi vào ngày khác.
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
-        LocalDateTime endOfToday = now.truncatedTo(ChronoUnit.DAYS).plusDays(1);
+        // "Hôm nay" theo MÚI GIỜ của partner (SG/CN +8, VN/TH +7...) — đếm/lọc
+        // theo scannedDate (ngày local snapshot) thay vì window createdAt (UTC)
+        // để robust timezone. Xem getTodayCheckInHistory để biết lý do chi tiết.
+        ZoneId zone = resolveZoneForPartner(staff.getPartnerId());
+        LocalDate today = LocalDate.now(zone);
         // Bao gồm `days` ngày — ví dụ days=7 lấy hôm nay + 6 ngày trước.
-        LocalDateTime windowStart = endOfToday.minusDays(days);
-        LocalDateTime startOfToday = endOfToday.minusDays(1);
+        LocalDate fromDate = today.minusDays(days - 1L);
 
-        // Repo method tên `findTodayLogsByStaffId` thực chất là date-range query
-        // generic (xem MoovPassScanLogRepository.java:73-82) — chỉ cần truyền
-        // 2 mốc khác nhau là dùng được cho range bất kỳ. Đổi tên là việc khác.
-        List<MoovPassScanLog> logs = scanLogRepository.findTodayLogsByStaffId(staffId, windowStart, endOfToday);
+        List<MoovPassScanLog> logs = scanLogRepository.findByStaffIdAndScannedDateRange(staffId, fromDate, today);
 
         // `todayCount` vẫn đếm riêng cho hôm nay để FE badge dashboard chính xác.
-        long todayCount = scanLogRepository.countByStaffIdAndCreatedAtBetween(
-                staffId, startOfToday, endOfToday.minusNanos(1));
+        long todayCount = scanLogRepository.countByStaffIdAndScannedDate(staffId, today);
         long totalCount = scanLogRepository.countByStaffId(staffId);
 
         List<MoovPassResponses.ScanLogDetailDto> logDtos = logs.stream().map(log ->
@@ -284,16 +290,20 @@ public class MoovPassServiceImpl implements MoovPassService {
             Integer partnerId, LocalDate fromDate, LocalDate toDate, Integer staffId) {
 
         // WHY: Default range = 30 ngày gần nhất (đồng nhất với /api/statistics/admin/dashboard).
-        if (toDate == null) toDate = LocalDate.now();
+        // "Hôm nay" theo MÚI GIỜ partner (SG/CN +8, VN/TH +7) — không phải giờ server (UTC).
+        ZoneId zone = resolveZoneForPartner(partnerId);
+        if (toDate == null) toDate = LocalDate.now(zone);
         if (fromDate == null) fromDate = toDate.minusDays(30);
 
+        // from/to (LocalDateTime) CHỈ còn dùng cho đếm tickets phát hành (MoovPassKey,
+        // theo generatedAt) — scan-side đã chuyển sang lọc theo scannedDate (LocalDate).
         LocalDateTime from = fromDate.atStartOfDay();
         LocalDateTime to = toDate.atTime(LocalTime.MAX);
 
         // ─── 1. Scanned tickets list (limit 50 mới nhất) ───
         List<MoovPassScanLog> rawLogs = (staffId != null)
-                ? scanLogRepository.findByPartnerAndStaffAndDateRange(partnerId, staffId, from, to)
-                : scanLogRepository.findByPartnerIdAndDateRange(partnerId, from, to);
+                ? scanLogRepository.findByPartnerAndStaffAndDateRange(partnerId, staffId, fromDate, toDate)
+                : scanLogRepository.findByPartnerIdAndDateRange(partnerId, fromDate, toDate);
 
         List<MoovPassResponses.ScannedTicketDto> ticketDtos = rawLogs.stream()
                 .limit(50)
@@ -307,8 +317,8 @@ public class MoovPassServiceImpl implements MoovPassService {
 
         // ─── 2. Aggregate counts ───
         long totalScanned = (staffId != null)
-                ? scanLogRepository.countByPartnerAndStaffAndDateRange(partnerId, staffId, from, to)
-                : scanLogRepository.countByPartnerAndDateRange(partnerId, from, to);
+                ? scanLogRepository.countByPartnerAndStaffAndDateRange(partnerId, staffId, fromDate, toDate)
+                : scanLogRepository.countByPartnerAndDateRange(partnerId, fromDate, toDate);
 
         long totalTickets = moovPassKeyRepository.countByPartnerAndDateRange(partnerId, from, to);
 
@@ -320,8 +330,8 @@ public class MoovPassServiceImpl implements MoovPassService {
         // ─── 3. Daily series (fill 0 cho ngày trống để biểu đồ liên tục) ───
         List<Object[]> grouped = (staffId != null)
                 ? scanLogRepository.countDistinctKeysGroupedByDayForStaff(
-                        List.of(partnerId), staffId, from, to)
-                : scanLogRepository.countDistinctKeysGroupedByDay(partnerId, from, to);
+                        List.of(partnerId), staffId, fromDate, toDate)
+                : scanLogRepository.countDistinctKeysGroupedByDay(partnerId, fromDate, toDate);
 
         Map<LocalDate, Long> countByDay = new HashMap<>();
         for (Object[] row : grouped) {
@@ -360,15 +370,14 @@ public class MoovPassServiceImpl implements MoovPassService {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
 
         // WHY default 7 ngày: scan log nhiều, mặc định ngắn để response gọn;
-        // admin có thể widen filter chủ động.
-        if (toDate == null) toDate = LocalDate.now();
+        // admin có thể widen filter chủ động. "Hôm nay" theo múi giờ partner.
+        ZoneId zone = resolveZoneForPartner(partnerId);
+        if (toDate == null) toDate = LocalDate.now(zone);
         if (fromDate == null) fromDate = toDate.minusDays(7);
 
-        LocalDateTime from = fromDate.atStartOfDay();
-        LocalDateTime to = toDate.atTime(LocalTime.MAX);
-
+        // Lọc theo scannedDate (ngày local) — robust timezone, đồng nhất với count.
         return scanLogRepository
-                .findScanHistory(partnerId, from, to, staffId, passType, pageable)
+                .findScanHistory(partnerId, fromDate, toDate, staffId, passType, pageable)
                 .map(log -> new MoovPassResponses.ScanHistoryRow(
                         log.getId(),
                         log.getMoovPassKey() != null ? log.getMoovPassKey().getKeyCode() : null,
@@ -399,7 +408,20 @@ public class MoovPassServiceImpl implements MoovPassService {
                 .orElse(false);
     }
 
-    private MoovPassResponses.CheckInResult handleEntryPassCheckIn(MoovPassKey key, int effectivePartnerId, int staffId) {
+    /**
+     * Resolve mui gio business cua 1 partner tu country code.
+     *
+     * <p>WHY tach helper: dung o ca write (scannedDate) lan read (today-history,
+     * recent-history). Child zone ke thua country tu parent luc tao (PartnerServiceImpl)
+     * → partner.country thuong da set; null → TimeZoneResolver fallback Asia/Singapore.</p>
+     */
+    private ZoneId resolveZoneForPartner(Integer partnerId) {
+        String country = partnerId == null ? null
+                : partnerRepository.findById(partnerId).map(Partner::getCountry).orElse(null);
+        return TimeZoneResolver.fromCountry(country);
+    }
+
+    private MoovPassResponses.CheckInResult handleEntryPassCheckIn(MoovPassKey key, int effectivePartnerId, int staffId, ZoneId zone) {
         if (!isAuthorized(key.getPartnerId(), effectivePartnerId)) {
             return failure("This pass does not belong to this partner or its parent.");
         }
@@ -412,8 +434,14 @@ public class MoovPassServiceImpl implements MoovPassService {
             return failure("This entry pass has already been used.");
         }
 
+        // WHY tach 2 dong ho:
+        //   - `now` (+7) chi de set firstScanAt — giu nguyen de KHONG dung cham
+        //     logic time-expiry (MoovPassKey.isTimeExpired cung dung +7, so theo
+        //     duration 24h nen consistent).
+        //   - `today` = ngay LOCAL theo zone partner → quyet dinh scannedDate +
+        //     unique-constraint "1 quet/ngay". Day la cho fix timezone global.
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
-        LocalDate today = now.toLocalDate();
+        LocalDate today = LocalDate.now(zone);
 
         // WHY defensive check trước save (cùng pattern voi handleClassPassCheckIn):
         //   tranh DataIntegrityViolationException -> transaction rollback-only ->
@@ -467,7 +495,7 @@ public class MoovPassServiceImpl implements MoovPassService {
      *   (success voi dirty state). Defensive check rõ rang hon.
      */
     private MoovPassResponses.CheckInResult handleClassPassCheckIn(MoovPassKey key, int effectivePartnerId,
-                                                    Integer classId, int staffId) {
+                                                    Integer classId, int staffId, ZoneId zone) {
 
         if (!isAuthorized(key.getPartnerId(), effectivePartnerId)) {
             return failure("This pass does not belong to this partner or its parent.");
@@ -492,8 +520,10 @@ public class MoovPassServiceImpl implements MoovPassService {
             return failure("No remaining sessions for this class pass.");
         }
 
+        // `now` (+7) chi set firstScanAt (giu nguyen, khong dung cham time-expiry).
+        // `today` = ngay LOCAL theo zone partner → scannedDate + unique-constraint.
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
-        LocalDate today = now.toLocalDate();
+        LocalDate today = LocalDate.now(zone);
 
         // ─── Defensive check: pass da quet hom nay chua? ──────────────────
         // Thay vi catch DataIntegrityViolationException (gay rollback-only),

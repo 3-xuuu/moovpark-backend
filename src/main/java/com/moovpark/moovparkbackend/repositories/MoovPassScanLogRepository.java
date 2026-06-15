@@ -33,13 +33,13 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
     @Query("""
             SELECT s FROM MoovPassScanLog s
             WHERE (s.partnerId = :partnerId OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
-              AND s.createdAt BETWEEN :from AND :to
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
             ORDER BY s.createdAt DESC
             """)
     List<MoovPassScanLog> findByPartnerIdAndDateRange(
             @Param("partnerId") Integer partnerId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
     );
 
     @EntityGraph(attributePaths = {"moovPassKey", "staff", "staff.user"})
@@ -60,14 +60,14 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             SELECT s FROM MoovPassScanLog s
             WHERE s.partnerId IN :partnerIds
               AND s.staffId = :staffId
-              AND s.createdAt BETWEEN :from AND :to
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
             ORDER BY s.createdAt DESC
             """)
     List<MoovPassScanLog> findByPartnerIdsAndStaffIdAndDateRange(
             @Param("partnerIds") List<Integer> partnerIds,
             @Param("staffId") Integer staffId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
     );
 
     @Query("SELECT s FROM MoovPassScanLog s " +
@@ -82,6 +82,34 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
     );
 
     long countByStaffIdAndCreatedAtBetween(Integer staffId, LocalDateTime startOfDay, LocalDateTime startOfTomorrow);
+
+    /**
+     * Dem scan theo NGAY LOCAL (scannedDate) — robust voi timezone.
+     *
+     * <p>WHY dem theo scannedDate thay vi createdAt: scannedDate la LocalDate
+     * snapshot "ngay lam viec local" tai luc quet (tinh theo mui gio partner,
+     * xem {@link com.moovpark.moovparkbackend.utils.TimeZoneResolver}). createdAt
+     * luu UTC → so voi window gio-VN gay lech 7-8h, lam scan dau ngay local bi
+     * dem nham sang ngay khac (count check-in khong nhay sau khi quet thanh cong).
+     * scannedDate khong dinh timezone o thoi diem doc → dem chinh xac moi market.</p>
+     */
+    long countByStaffIdAndScannedDate(Integer staffId, LocalDate scannedDate);
+
+    /**
+     * Logs theo khoang NGAY LOCAL (scannedDate, inclusive ca 2 dau). Dung cho
+     * today-history (from == to) va recent-history (N ngay). JOIN FETCH key de
+     * tranh N+1 khi map keyCode/passType.
+     */
+    @Query("SELECT s FROM MoovPassScanLog s " +
+            "JOIN FETCH s.moovPassKey " +
+            "WHERE s.staffId = :staffId " +
+            "AND s.scannedDate BETWEEN :fromDate AND :toDate " +
+            "ORDER BY s.createdAt DESC")
+    List<MoovPassScanLog> findByStaffIdAndScannedDateRange(
+            @Param("staffId") Integer staffId,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
 
     long countByStaffId(Integer staffId);
 
@@ -113,8 +141,8 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
      * variant query khác nhau theo combination.</p>
      *
      * @param partnerId  partner đang xem (tự thấy + 1 tầng con)
-     * @param from       lower bound (inclusive)
-     * @param to         upper bound (inclusive)
+     * @param fromDate   ngày local lower bound (inclusive, theo scannedDate)
+     * @param toDate     ngày local upper bound (inclusive, theo scannedDate)
      * @param staffId    optional — filter theo staff thực hiện scan
      * @param passType   optional — 1=Entry, 2=Day, 3=Session
      */
@@ -124,7 +152,7 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             SELECT s FROM MoovPassScanLog s
             WHERE (s.partnerId = :partnerId
                    OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
-              AND s.createdAt BETWEEN :from AND :to
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
               AND (:staffId IS NULL OR s.staffId = :staffId)
               AND (:passType IS NULL OR s.moovPassKey.passType = :passType)
             ORDER BY s.createdAt DESC
@@ -133,14 +161,14 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             SELECT COUNT(s) FROM MoovPassScanLog s
             WHERE (s.partnerId = :partnerId
                    OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
-              AND s.createdAt BETWEEN :from AND :to
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
               AND (:staffId IS NULL OR s.staffId = :staffId)
               AND (:passType IS NULL OR s.moovPassKey.passType = :passType)
             """)
     Page<MoovPassScanLog> findScanHistory(
             @Param("partnerId") Integer partnerId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate,
             @Param("staffId") Integer staffId,
             @Param("passType") Integer passType,
             Pageable pageable);
@@ -157,14 +185,14 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             WHERE (s.partnerId = :partnerId
                    OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND s.staffId = :staffId
-              AND s.createdAt BETWEEN :from AND :to
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
             ORDER BY s.createdAt DESC
             """)
     List<MoovPassScanLog> findByPartnerAndStaffAndDateRange(
             @Param("partnerId") Integer partnerId,
             @Param("staffId") Integer staffId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
     );
 
     /** WHY: Cần con số tổng quét (totalScanned) → COUNT ở DB, không load entity. */
@@ -172,12 +200,12 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             SELECT COUNT(s) FROM MoovPassScanLog s
             WHERE (s.partnerId = :partnerId
                    OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
-              AND s.createdAt BETWEEN :from AND :to
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
             """)
     long countByPartnerAndDateRange(
             @Param("partnerId") Integer partnerId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
     );
 
     @Query("""
@@ -185,39 +213,42 @@ public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog
             WHERE (s.partnerId = :partnerId
                    OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND s.staffId = :staffId
-              AND s.createdAt BETWEEN :from AND :to
+              AND s.scannedDate BETWEEN :fromDate AND :toDate
             """)
     long countByPartnerAndStaffAndDateRange(
             @Param("partnerId") Integer partnerId,
             @Param("staffId") Integer staffId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
     );
 
-    @Query("SELECT CAST(s.createdAt AS LocalDate) AS day, " +
+    // WHY GROUP BY s.scannedDate (LocalDate column) thay vi CAST(createdAt AS LocalDate):
+    //   scannedDate da la ngay LOCAL business day (theo zone partner). CAST createdAt
+    //   gom theo ngay UTC → bucket bieu do lech ngay o moi market non-UTC.
+    @Query("SELECT s.scannedDate AS day, " +
            "COUNT(DISTINCT s.moovPassKeyId) AS cnt " +
            "FROM MoovPassScanLog s " +
            "WHERE (s.partnerId = :partnerId " +
            "       OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)) " +
-           "  AND s.createdAt BETWEEN :from AND :to " +
-           "GROUP BY CAST(s.createdAt AS LocalDate)")
+           "  AND s.scannedDate BETWEEN :fromDate AND :toDate " +
+           "GROUP BY s.scannedDate")
     List<Object[]> countDistinctKeysGroupedByDay(
             @Param("partnerId") Integer partnerId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
     );
 
     /** Variant filter theo staffId — dung khi dashboard pick 1 staff. */
-    @Query("SELECT CAST(s.createdAt AS LocalDate) AS day, " +
+    @Query("SELECT s.scannedDate AS day, " +
            "COUNT(DISTINCT s.moovPassKeyId) AS cnt " +
            "FROM MoovPassScanLog s " +
            "WHERE s.partnerId IN :partnerIds AND s.staffId = :staffId " +
-           "  AND s.createdAt BETWEEN :from AND :to " +
-           "GROUP BY CAST(s.createdAt AS LocalDate)")
+           "  AND s.scannedDate BETWEEN :fromDate AND :toDate " +
+           "GROUP BY s.scannedDate")
     List<Object[]> countDistinctKeysGroupedByDayForStaff(
             @Param("partnerIds") List<Integer> partnerIds,
             @Param("staffId") Integer staffId,
-            @Param("from") LocalDateTime from,
-            @Param("to") LocalDateTime to
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
     );
 }
