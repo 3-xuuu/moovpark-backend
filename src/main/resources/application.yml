@@ -243,7 +243,7 @@ push:
 
 # ──────────────────────────────────────────────────────────────────────
 # Integration: ProGuidePass (project thằng em). Config RIÊNG, KHÔNG dùng chung
-# với application.security.jwt của MoovPark.
+# với application.security.jwt của MoovPark. a
 # WHY tách: token gọi sang ProGuidePass phải ký bằng SigningKey + alg HS256 của
 # NÓ; trộn vào key MoovPark sẽ làm hỏng token nội bộ. signing-key để rỗng ở
 # dev → factory tự no-op nếu chưa cấu hình.
