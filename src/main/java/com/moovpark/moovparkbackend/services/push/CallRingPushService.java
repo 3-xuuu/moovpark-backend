@@ -182,7 +182,13 @@ public class CallRingPushService {
         if (fcmAccessToken != null && Instant.now().isBefore(fcmAccessExpiry.minusSeconds(60))) {
             return fcmAccessToken;
         }
-        JsonNode sa = objectMapper.readTree(fcmServiceAccountJson);
+        String json = fcmServiceAccountJson.trim();
+        if (json.startsWith("'") && json.endsWith("'")) {
+            json = json.substring(1, json.length() - 1);
+        } else if (json.startsWith("\"") && json.endsWith("\"")) {
+            json = json.substring(1, json.length() - 1);
+        }
+        JsonNode sa = objectMapper.readTree(json);
         String clientEmail = sa.get("client_email").asText();
         String tokenUri = sa.has("token_uri") ? sa.get("token_uri").asText() : "https://oauth2.googleapis.com/token";
         PrivateKey rsaKey = loadPrivateKey(sa.get("private_key").asText(), "RSA");
@@ -273,8 +279,10 @@ public class CallRingPushService {
     // ──────────────────── Crypto helpers ────────────────────
     private static PrivateKey loadPrivateKey(String pem, String algo) throws Exception {
         String clean = pem
-                .replace("-----BEGIN PRIVATE KEY-----", "")
-                .replace("-----END PRIVATE KEY-----", "")
+                .replaceAll("-+BEGIN[^-]+-+", "")
+                .replaceAll("-+END[^-]+-+", "")
+                .replace("'", "")
+                .replace("\"", "")
                 .replaceAll("\\s", "");
         byte[] der = Base64.getDecoder().decode(clean);
         return KeyFactory.getInstance(algo).generatePrivate(new PKCS8EncodedKeySpec(der));
