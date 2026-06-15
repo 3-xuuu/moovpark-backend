@@ -5,6 +5,8 @@ import com.moovpark.moovparkbackend.integration.proguidepass.HybeLiveSessionClie
 import com.moovpark.moovparkbackend.integration.proguidepass.ProGuidePassTokenFactory;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,13 +39,37 @@ public class HybeLiveController {
     private final HybeLiveSessionClient hybeLiveClient;
     private final ProGuidePassTokenFactory tokenFactory;
     private final NotificationService notificationService;
+    private final TeacherRepository teacherRepository;
+    private final ParentRepository parentRepository;
 
     /** sub gửi sang ProGuidePass — namespace theo userId của MoovPark. */
     private static String subFor(User user) {
         return "moovpark:" + user.getId();
     }
 
-    private static String displayNameOf(User user) {
+    /**
+     * Tên hiển thị (claim {@code name} của JWT HybeLive → callerName/hostName mà
+     * đầu kia thấy).
+     *
+     * <p><b>WHY ưu tiên hồ sơ Teacher/Parent thay vì {@code User.fullName}:</b>
+     * Tên thật của GV/PH nằm ở entity hồ sơ ({@code Teacher.fullName} /
+     * {@code Parent.fullName}) — {@code User.fullName} thường RỖNG với tài khoản
+     * giáo viên, khiến code cũ rơi xuống fallback {@code username} (vd hiện
+     * "Teacher AB" thay vì "Alim Hussain"). Đây cũng đúng nguồn mà
+     * {@code ChatController} dùng để resolve {@code partnerName} (đang hiển thị
+     * đúng), nên đồng bộ 2 luồng. Thứ tự fallback: hồ sơ → User.fullName → username.</p>
+     */
+    private String displayNameOf(User user) {
+        String profileName = teacherRepository.findByUserId(user.getId())
+                .map(t -> t.getFullName())
+                .filter(s -> s != null && !s.isBlank())
+                .orElseGet(() -> parentRepository.findByUserId(user.getId())
+                        .map(p -> p.getFullName())
+                        .filter(s -> s != null && !s.isBlank())
+                        .orElse(null));
+        if (profileName != null && !profileName.isBlank()) {
+            return profileName;
+        }
         return (user.getFullName() != null && !user.getFullName().isBlank())
                 ? user.getFullName() : user.getUsername();
     }

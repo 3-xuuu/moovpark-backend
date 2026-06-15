@@ -326,12 +326,26 @@ public class NotificationServiceImpl implements NotificationService {
         }
 
         try {
-            String caller = (callerName == null || callerName.isBlank()) ? "Ai đó" : callerName;
+            String caller = (callerName == null || callerName.isBlank()) ? "MoovPark" : callerName;
 
             Map<String, Object> payload = new HashMap<>();
             payload.put("app_id", appId);
-            payload.put("headings", Map.of("en", "Cuộc gọi đến"));
-            payload.put("contents", Map.of("en", caller + " đang gọi cho bạn"));
+            // i18n: OneSignal tự chọn ngôn ngữ theo locale thiết bị, fallback "en".
+            // KHÔNG biết trước ngôn ngữ callee nên gửi đủ 6 thứ tiếng app hỗ trợ.
+            payload.put("headings", Map.of(
+                    "en", "Incoming call",
+                    "vi", "Cuộc gọi đến",
+                    "th", "สายเรียกเข้า",
+                    "id", "Panggilan masuk",
+                    "ms", "Panggilan masuk",
+                    "zh-Hans", "来电"));
+            payload.put("contents", Map.of(
+                    "en", caller + " is calling you",
+                    "vi", caller + " đang gọi cho bạn",
+                    "th", caller + " กำลังโทรหาคุณ",
+                    "id", caller + " sedang menelepon Anda",
+                    "ms", caller + " sedang memanggil anda",
+                    "zh-Hans", caller + " 正在呼叫你"));
             payload.put("include_external_user_ids", List.of(calleeUserId));
             payload.put("channel_for_external_user_ids", "push");
 
@@ -381,12 +395,25 @@ public class NotificationServiceImpl implements NotificationService {
         }
 
         try {
-            String host = (hostName == null || hostName.isBlank()) ? "Giáo viên" : hostName;
+            String host = (hostName == null || hostName.isBlank()) ? "MoovPark" : hostName;
 
             Map<String, Object> payload = new HashMap<>();
             payload.put("app_id", oneSignalAppId);
-            payload.put("headings", Map.of("en", "Lớp đang phát trực tiếp"));
-            payload.put("contents", Map.of("en", host + " đang phát trực tiếp. Nhấn để xem."));
+            // i18n: gửi đủ 6 thứ tiếng; OneSignal chọn theo locale phụ huynh, fallback "en".
+            payload.put("headings", Map.of(
+                    "en", "Class is live",
+                    "vi", "Lớp đang phát trực tiếp",
+                    "th", "ชั้นเรียนกำลังถ่ายทอดสด",
+                    "id", "Kelas sedang siaran langsung",
+                    "ms", "Kelas sedang siaran langsung",
+                    "zh-Hans", "课堂正在直播"));
+            payload.put("contents", Map.of(
+                    "en", host + " is live now. Tap to watch.",
+                    "vi", host + " đang phát trực tiếp. Nhấn để xem.",
+                    "th", host + " กำลังถ่ายทอดสด แตะเพื่อรับชม",
+                    "id", host + " sedang siaran langsung. Ketuk untuk menonton.",
+                    "ms", host + " sedang siaran langsung. Ketik untuk menonton.",
+                    "zh-Hans", host + " 正在直播，点按观看。"));
             payload.put("include_external_user_ids", externalIds);
             payload.put("channel_for_external_user_ids", "push");
 
