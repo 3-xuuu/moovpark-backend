@@ -574,8 +574,17 @@ public class NotificationServiceImpl implements NotificationService {
                 .distinct()
                 .toList();
         if (studentIds.isEmpty()) return List.of();
-        List<Integer> parentIds = studentRepository
-                .findParentIdsByStudentIdsAndRootTenantId(studentIds, partnerId);
+        // Ưu tiên scope theo tenant (defensive). Nếu rỗng → fallback resolve thuần
+        // theo studentIds. WHY: live-announce gửi partnerId = class.partnerId, có
+        // thể KHÁC student.rootTenantId (lớp thuộc zone/branch) → query có lọc
+        // rootTenant trả rỗng khiến phụ huynh KHÔNG nhận push. studentIds đã thuộc
+        // đúng 1 class (1 tenant) nên fallback vẫn an toàn.
+        List<Integer> parentIds = (partnerId != null)
+                ? studentRepository.findParentIdsByStudentIdsAndRootTenantId(studentIds, partnerId)
+                : List.of();
+        if (parentIds.isEmpty()) {
+            parentIds = studentRepository.findParentIdsByStudentIds(studentIds);
+        }
         if (parentIds.isEmpty()) return List.of();
         return parentRepository.findAllById(parentIds).stream()
                 .map(p -> p.getUserId() != null ? String.valueOf(p.getUserId()) : null)

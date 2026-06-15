@@ -180,6 +180,19 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
             @Param("studentIds") List<Integer> studentIds,
             @Param("rootTenantId") Integer rootTenantId);
 
+    /**
+     * Parent ids theo studentIds — KHÔNG lọc tenant. Dùng làm fallback khi caller
+     * truyền partnerId không khớp student.rootTenantId (vd live-announce gửi
+     * class.partnerId của lớp thuộc zone). studentIds vốn đã lấy từ ĐÚNG 1 class
+     * nên scope vẫn an toàn, không leak chéo tenant.
+     */
+    @Query("""
+            SELECT DISTINCT s.parentId FROM Student s
+            WHERE s.id IN :studentIds
+              AND s.parentId IS NOT NULL
+            """)
+    List<Integer> findParentIdsByStudentIds(@Param("studentIds") List<Integer> studentIds);
+
     /** WHY: Student list needs parent + class info — single query prevents N+1. */
     @Query("""
             SELECT s FROM Student s
