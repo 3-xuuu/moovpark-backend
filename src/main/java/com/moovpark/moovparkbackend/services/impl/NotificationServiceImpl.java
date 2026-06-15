@@ -13,6 +13,7 @@ import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationReadRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
@@ -58,6 +59,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final StudentClassRepository studentClassRepository;
     private final ClassScheduleRepository classScheduleRepository;
     private final ClassRepository classRepository;
+    private final PartnerRepository partnerRepository;
 
     @Value("${onesignal.app-id:}")
     private String oneSignalAppId;
@@ -384,23 +386,31 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     public void sendLiveStartedPush(Integer classId, Integer partnerId, String code, String hostName) {
+        if (classId == null || partnerId == null) return;
+
+        String host = (hostName == null || hostName.isBlank()) ? "MoovPark" : hostName;
+
+        // (A) Notification IN-APP (chuông + STOMP realtime) — LUÔN chạy, độc lập
+        // OneSignal. WHY: push OS hay KHÔNG tới (web off-domain, mobile chưa
+        // subscribe, thiếu credential) → in-app là đường ĐẢM BẢO phụ huynh thấy
+        // "lớp đang live" + đếm vào badge chuông.
+        persistLiveStartedInApp(classId, partnerId, code, host);
+
+        // (B) OneSignal push (đánh thức app đóng / native) — best-effort.
         // Phụ huynh đều ở OneSignal app family (app-id / 608ba0bc).
         if (oneSignalAppId == null || oneSignalAppId.isBlank()
                 || oneSignalRestKey == null || oneSignalRestKey.isBlank()) {
-            log.warn("Live-push: thiếu OneSignal family credential → bỏ qua");
+            log.warn("Live-push: thiếu OneSignal family credential → chỉ gửi in-app");
             return;
         }
-        if (classId == null || partnerId == null) return;
 
         List<String> externalIds = resolveParentExternalIds(classId, partnerId);
         if (externalIds.isEmpty()) {
-            log.warn("Live-push: không resolve được phụ huynh cho classId={} → bỏ qua", classId);
+            log.warn("Live-push: không resolve được phụ huynh cho classId={} → bỏ OneSignal", classId);
             return;
         }
 
         try {
-            String host = (hostName == null || hostName.isBlank()) ? "MoovPark" : hostName;
-
             Map<String, Object> payload = new HashMap<>();
             payload.put("app_id", oneSignalAppId);
             // i18n: gửi đủ 6 thứ tiếng; OneSignal chọn theo locale phụ huynh, fallback "en".
@@ -444,6 +454,66 @@ public class NotificationServiceImpl implements NotificationService {
         } catch (Exception ex) {
             log.error("Live-push failed (classId={}): {}", classId, ex.getMessage());
         }
+    }
+
+    /**
+     * Lưu notification "lớp đang live" vào DB + broadcast STOMP cho phụ huynh.
+     *
+     * <p>partnerId của notification PHẢI là rootTenantId (khoá topic + read-model
+     * scope theo root). classId = lớp → audience filter cho đúng phụ huynh lớp đó.
+     * Ngôn ngữ text lấy theo {@code Partner.sourceLang} của root (không hardcode 1
+     * thứ tiếng). Nuốt exception: in-app lỗi KHÔNG chặn OneSignal.</p>
+     */
+    private void persistLiveStartedInApp(Integer classId, Integer partnerId, String code, String host) {
+        try {
+            List<Integer> studentIds = studentClassRepository.findByClassId(classId)
+                    .stream().map(sc -> sc.getStudentId()).distinct().toList();
+            if (studentIds.isEmpty()) return;
+
+            Integer rootTenantId = studentRepository.findAllById(studentIds).stream()
+                    .map(Student::getRootTenantId).filter(rt -> rt != null)
+                    .findFirst().orElse(partnerId);
+
+            String lang = partnerRepository.findById(rootTenantId)
+                    .map(p -> p.getSourceLang())
+                    .filter(s -> s != null && !s.isBlank())
+                    .orElse("vi");
+
+            Notification notif = Notification.builder()
+                    .partnerId(rootTenantId)
+                    .branchId(null)
+                    .title(liveStartedTitle(lang))
+                    .message(liveStartedMessage(lang, host))
+                    .url("?code=" + code)
+                    .type("parent")
+                    .classId(classId)
+                    .build();
+            notificationRepository.save(notif);
+            broadcastInApp(notif, "parent", rootTenantId);
+        } catch (Exception ex) {
+            log.error("Live in-app notification failed (classId={}): {}", classId, ex.getMessage());
+        }
+    }
+
+    private static String liveStartedTitle(String lang) {
+        return switch (lang) {
+            case "en" -> "Class is live";
+            case "th" -> "ชั้นเรียนกำลังถ่ายทอดสด";
+            case "id", "ms" -> "Kelas sedang siaran langsung";
+            case "zh" -> "课堂正在直播";
+            default -> "Lớp đang phát trực tiếp";
+        };
+    }
+
+    private static String liveStartedMessage(String lang, String host) {
+        return switch (lang) {
+            case "en" -> host + " is live now. Tap to watch.";
+            case "th" -> host + " กำลังถ่ายทอดสด แตะเพื่อรับชม";
+            case "id" -> host + " sedang siaran langsung. Ketuk untuk menonton.";
+            case "ms" -> host + " sedang siaran langsung. Ketuk untuk menonton.";
+            case "zh" -> host + " 正在直播，点按观看。";
+            default -> host + " đang phát trực tiếp. Nhấn để xem.";
+        };
     }
 
     // ──────────────────── OneSignal Integration ────────────────────
