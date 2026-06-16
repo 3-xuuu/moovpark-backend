@@ -167,7 +167,18 @@ public class PartnerRequests {
              *     (introduction + slogan + program desc + faq cung 1 lang). Khai bao
              *     1 cho de admin khong phai chon lai mỗi field.
              */
-            String sourceLang
+            String sourceLang,
+
+            /**
+             * Landing copy override — Map<dottedKey, sourceText>. Key = path duoi
+             * dict.standard (vd "flagship.map.heading"). Value rong/blank = xoa
+             * override (revert ve default dictionary). Null = PATCH khong dung field nay.
+             *
+             * WHY 1 map thay vi field rieng tung section?
+             *   → So section heading rat lon (~hang tram, 4 template). 1 map generic
+             *     cho phep them key chi bang cach sua catalog FE, khong dong BE.
+             */
+            java.util.Map<String, String> landingCopy
     ) {}
 
     /**

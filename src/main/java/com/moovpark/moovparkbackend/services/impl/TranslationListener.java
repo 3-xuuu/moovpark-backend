@@ -209,6 +209,20 @@ public class TranslationListener {
                     logUpdated("slogan_i18n", "tenant_setting", event.entityId(), i18n.size());
                 }
             }
+            case "tenant_landing_copy" -> {
+                // fieldName = dotted key (vd "flagship.map.heading"). Merge i18n vao
+                // nested map landingCopyI18n[key], giu cac key khac nguyen ven.
+                TenantSetting ts = tenantSettingRepository.findById(event.entityId()).orElse(null);
+                if (ts == null) { warnNotFound("TenantSetting", event); return; }
+                Map<String, Map<String, String>> all = ts.getLandingCopyI18n() != null
+                        ? new HashMap<>(ts.getLandingCopyI18n())
+                        : new HashMap<>();
+                all.put(event.fieldName(), i18n);
+                ts.setLandingCopyI18n(all);
+                tenantSettingRepository.save(ts);
+                logUpdated("landing_copy_i18n[" + event.fieldName() + "]",
+                        "tenant_setting", event.entityId(), i18n.size());
+            }
             case "event" -> {
                 // WHY partial UPDATE thay vi findById + setter + save?
                 //   → Listener fan-out 2 thread cho title + description song song. Pattern
@@ -349,6 +363,10 @@ public class TranslationListener {
             case "tenant_setting" -> tenantSettingRepository.findById(entityId)
                     .filter(ts -> "slogan".equals(fieldName))
                     .map(TenantSetting::getSloganI18n).orElse(Map.of());
+            case "tenant_landing_copy" -> tenantSettingRepository.findById(entityId)
+                    .map(ts -> ts.getLandingCopyI18n() != null ? ts.getLandingCopyI18n().get(fieldName) : null)
+                    .filter(java.util.Objects::nonNull)
+                    .orElse(Map.of());
             case "event" -> eventRepository.findById(entityId).map(e -> switch (fieldName) {
                 case "title" -> e.getTitleI18n();
                 case "description" -> e.getDescriptionI18n();

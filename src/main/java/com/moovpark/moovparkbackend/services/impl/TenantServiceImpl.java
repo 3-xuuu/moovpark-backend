@@ -171,6 +171,10 @@ public class TenantServiceImpl implements TenantService {
                 sourceLang
         );
 
+        // Landing copy override — localize tung key theo target lang.
+        Map<String, String> landingCopy = buildLandingCopy(
+                partner.getTenantSetting(), targetLang, sourceLang);
+
         return new PublicTenantResponse(
                 partner.getId(),
                 partner.getSlug(),
@@ -189,8 +193,30 @@ public class TenantServiceImpl implements TenantService {
                 signaturePrograms,
                 tickets,
                 teachers,
-                mapBrief
+                mapBrief,
+                landingCopy
         );
+    }
+
+    /**
+     * Resolve landing copy override theo target lang.
+     *
+     * WHY pick tung key qua LocalizationHelper?
+     *   → Moi key co i18n cache rieng (landingCopyI18n[key]). Fallback chain:
+     *     i18n[targetLang] → i18n[sourceLang] → source raw (landingCopy[key]).
+     *     Dong nhat voi cach introduction/slogan localize.
+     */
+    private Map<String, String> buildLandingCopy(TenantSetting ts, String targetLang, String sourceLang) {
+        if (ts == null || ts.getLandingCopy() == null || ts.getLandingCopy().isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Map<String, String>> i18n = ts.getLandingCopyI18n();
+        Map<String, String> out = new java.util.HashMap<>();
+        for (Map.Entry<String, String> e : ts.getLandingCopy().entrySet()) {
+            Map<String, String> perKey = i18n != null ? i18n.get(e.getKey()) : null;
+            out.put(e.getKey(), LocalizationHelper.pick(perKey, e.getValue(), targetLang, sourceLang));
+        }
+        return out;
     }
 
     /**
@@ -320,7 +346,11 @@ public class TenantServiceImpl implements TenantService {
                 isTrial,
                 complexModel,
                 partner.getSourceLang(),
-                partner.getCountry()
+                partner.getCountry(),
+                // Admin form sua o source lang → tra raw source map (khong localize).
+                partner.getTenantSetting() != null && partner.getTenantSetting().getLandingCopy() != null
+                        ? partner.getTenantSetting().getLandingCopy()
+                        : Map.of()
         );
     }
 

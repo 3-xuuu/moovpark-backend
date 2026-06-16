@@ -123,7 +123,13 @@ public class TenantResponses {
              * Null khi: partner chua upload, mode=NONE, hoac type != COMPLEX.
              * FE fallback ve scene 3D auto-generated khi null.
              */
-            TenantMapBrief map
+            TenantMapBrief map,
+            /**
+             * Landing copy override da localize theo target lang. Key = dotted path
+             * duoi dict.standard (vd "flagship.map.heading"). Rong khi tenant chua
+             * override gi → FE dung default dictionary.
+             */
+            Map<String, String> landingCopy
     ) {}
 
     /**
@@ -200,7 +206,12 @@ public class TenantResponses {
              *   2. Xác định payment gateway (VN→VNPay, others→Stripe)
              *   3. Lock currency input trong Pricing Editor (readonly)
              */
-            String country
+            String country,
+            /**
+             * Landing copy override RAW (source lang) — admin form pre-fill. Key =
+             * dotted path duoi dict.standard. Rong khi chua override gi.
+             */
+            Map<String, String> landingCopy
     ) {}
 
     /**

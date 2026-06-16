@@ -48,7 +48,9 @@ public class TranslationReview extends BaseEntity {
     @Column(name = "entity_id", nullable = false)
     private Integer entityId;
 
-    @Column(name = "field_name", nullable = false, length = 40)
+    // length=100: landing_copy dùng dotted key (vd "flagship.testimonials.headingHighlight")
+    // dài hơn field name thường → nới rộng tránh insert overflow khi thêm key catalog mới.
+    @Column(name = "field_name", nullable = false, length = 100)
     private String fieldName;
 
     /** Denorm tu Partner cha â†’ cho phep filter "review cua tenant X" qua 1 query, khong join. */

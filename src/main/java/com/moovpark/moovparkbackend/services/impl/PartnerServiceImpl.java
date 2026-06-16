@@ -313,6 +313,8 @@ public class PartnerServiceImpl implements PartnerService {
         // listener doc i18n chua duoc save). Field se duoc capture truoc khi setter ghi de.
         boolean introChanged = false;
         boolean sloganChanged = false;
+        // Landing copy keys vua thay doi → publish 1 translation event / key sau commit.
+        java.util.Map<String, String> changedCopy = new java.util.HashMap<>();
 
         // JSON fields
         if (req != null) {
@@ -410,6 +412,36 @@ public class PartnerServiceImpl implements PartnerService {
             // Layout (L1): gửi mảng = ghi đè toàn bộ thứ tự/visibility section.
             if (req.layoutConfig() != null) setting.setLayoutConfig(req.layoutConfig());
 
+            // ==========================================
+            // Landing copy override — diff theo key
+            // ==========================================
+            // WHY diff thay vi ghi đè cả map?
+            //   → Chỉ key thay đổi mới cần dịch lại (tiết kiệm Azure quota). Value
+            //     blank = user xoá override → revert về default dictionary FE.
+            if (req.landingCopy() != null) {
+                java.util.Map<String, String> current = setting.getLandingCopy() != null
+                        ? new java.util.HashMap<>(setting.getLandingCopy())
+                        : new java.util.HashMap<>();
+                for (java.util.Map.Entry<String, String> e : req.landingCopy().entrySet()) {
+                    String key = e.getKey();
+                    String val = e.getValue();
+                    if (val == null || val.isBlank()) {
+                        current.remove(key); // xoá override
+                    } else if (!val.equals(current.get(key))) {
+                        current.put(key, val);
+                        changedCopy.put(key, val); // cần dịch lại
+                    }
+                }
+                setting.setLandingCopy(current);
+                // Dọn i18n cache cho key đã bị xoá → không còn override mồ côi.
+                if (setting.getLandingCopyI18n() != null) {
+                    java.util.Map<String, java.util.Map<String, String>> i18n =
+                            new java.util.HashMap<>(setting.getLandingCopyI18n());
+                    i18n.keySet().retainAll(current.keySet());
+                    setting.setLandingCopyI18n(i18n);
+                }
+            }
+
             tenantSettingRepository.save(setting);
         }
 
@@ -458,6 +490,16 @@ public class PartnerServiceImpl implements PartnerService {
                 eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                         "tenant_setting", ts.getId(), "slogan",
                         ts.getSlogan(), saved.getSourceLang(), saved.getId())));
+        }
+        // Fanout dich cho tung landing copy key vua thay doi. fieldName = dotted key.
+        if (!changedCopy.isEmpty()) {
+            tenantSettingRepository.findByPartnerId(partnerId).ifPresent(ts -> {
+                for (java.util.Map.Entry<String, String> e : changedCopy.entrySet()) {
+                    eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                            "tenant_landing_copy", ts.getId(), e.getKey(),
+                            e.getValue(), saved.getSourceLang(), saved.getId()));
+                }
+            });
         }
 
         return toDetail(saved);

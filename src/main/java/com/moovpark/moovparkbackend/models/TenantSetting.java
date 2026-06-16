@@ -201,6 +201,35 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "layout_config", columnDefinition = "TEXT")
     private java.util.List<LayoutSection> layoutConfig;
 
+    // ==========================================
+    // LANDING COPY OVERRIDE (text section header/intro do tenant tu chinh)
+    // ==========================================
+
+    /**
+     * Source override text theo sourceLang cua tenant. Key = dotted path duoi
+     * dict.standard (vd "flagship.map.heading"). NULL/khong co key → FE dung
+     * default cua dictionary.
+     *
+     * WHY tach source khoi i18n cache?
+     *   → Admin sua o sourceLang. Diff source de biet key nao thay doi → chi dich
+     *     lai key do (tiet kiem Azure quota). i18n la cache derive tu source.
+     */
+    @Column(name = "landing_copy", columnDefinition = "TEXT")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> landingCopy;
+
+    /**
+     * i18n cache cho landing copy — Map<dottedKey, Map<lang, text>>. Source =
+     * field {@code landingCopy}. Fill boi TranslationListener (Azure fanout).
+     *
+     * WHY nested map (khong 1 cot/key nhu slogan_i18n)?
+     *   → So key dong (catalog FE quyet dinh), khong the khai bao 1 cot moi cho moi
+     *     section heading. 1 cot JSON nested giu generic — them key chi can sua catalog FE.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "landing_copy_i18n", columnDefinition = "TEXT")
+    private java.util.Map<String, java.util.Map<String, String>> landingCopyI18n;
+
     @JsonIgnore
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
