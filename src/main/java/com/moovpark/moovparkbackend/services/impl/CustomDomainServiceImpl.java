@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.CustomDomainService;
 import com.moovpark.moovparkbackend.utils.DomainValidator;
+import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -99,6 +100,11 @@ public class CustomDomainServiceImpl implements CustomDomainService {
 
         // Neu doi sang domain MOI ma domain cu dang ACTIVE → don dep Vercel/Edge cua domain cu.
         cleanupPreviousDomain(partner, domain);
+
+        // Custom domain co the dung DOC LAP voi subdomain: user khong bat buoc activate
+        // slug truoc. Nhung slug van la KHOA ROUTING noi bo (Edge Config map domain→slug,
+        // middleware rewrite ve /[slug]). Neu chua co slug → tu sinh ngam, khong phinh UI.
+        provisionSlugIfMissing(partner);
 
         partner.setCustomDomain(domain);
         partner.setDomainVerifyToken(generateToken());
@@ -206,18 +212,17 @@ public class CustomDomainServiceImpl implements CustomDomainService {
     }
 
     /**
-     * Guard dieu kien: phai la tenant root (CENTER/COMPLEX), da co slug (co trang public),
-     * va khong phai trial. WHY can slug: Edge Config map domain→slug; khong co slug thi
-     * khong biet route domain ve dau.
+     * Guard dieu kien: phai la tenant root (CENTER/COMPLEX) va khong phai trial.
+     *
+     * <p><b>WHY khong con bat buoc slug:</b> custom domain gio dung DOC LAP voi subdomain
+     * — user co the chi xai domain rieng ma khong activate subdomain. Slug van can lam
+     * khoa routing nhung duoc {@link #provisionSlugIfMissing} tu sinh ngam khi connect,
+     * khong bat user pick truoc.</p>
      */
     private void assertEligible(Partner partner) {
         if (!ALLOWED_TYPES.contains(partner.getType())) {
             throw new BusinessException(
                     "Only Center/Complex accounts with a public page can connect a custom domain.");
-        }
-        if (partner.getSlug() == null || partner.getSlug().isBlank()) {
-            throw new BusinessException(
-                    "Please set up your subdomain (slug) before connecting a custom domain.");
         }
         if (Boolean.TRUE.equals(partner.getIsTrial())) {
             throw new BusinessException(
@@ -232,6 +237,39 @@ public class CustomDomainServiceImpl implements CustomDomainService {
             edgeConfigClient.deleteDomain(old);
             vercelClient.removeDomain(old);
         }
+    }
+
+    /**
+     * Tu sinh slug ngam neu partner chua co — slug la khoa routing noi bo cho
+     * Edge Config (domain→slug). Idempotent: da co slug thi giu nguyen.
+     *
+     * <p>WHY khong goi TenantService.ensureSlug: ensureSlug gioi han COMPLEX-only,
+     * trong khi custom domain cho ca CENTER. Sinh tai cho dung partnerRepository san
+     * co, tranh keo phu thuoc + bypass gioi han type khong lien quan o day.</p>
+     */
+    private void provisionSlugIfMissing(Partner partner) {
+        if (partner.getSlug() != null && !partner.getSlug().isBlank()) {
+            return;
+        }
+        String baseSlug = SlugGenerator.toSlug(partner.getName());
+        if (baseSlug == null || baseSlug.isBlank()) {
+            baseSlug = "tenant-" + partner.getId();
+        }
+        String slug = resolveUniqueSlug(baseSlug);
+        partner.setSlug(slug);
+        // save() goi o connect() sau do — nhung set som de cac buoc tiep doc duoc slug.
+        partnerRepository.save(partner);
+        log.info("Auto-provisioned slug (custom-domain flow) partnerId={}: {}", partner.getId(), slug);
+    }
+
+    /** Them suffix so neu base slug da bi chiem. Mirror logic TenantServiceImpl. */
+    private String resolveUniqueSlug(String baseSlug) {
+        if (!partnerRepository.existsBySlug(baseSlug)) return baseSlug;
+        for (int i = 2; i <= 100; i++) {
+            String candidate = baseSlug + "-" + i;
+            if (!partnerRepository.existsBySlug(candidate)) return candidate;
+        }
+        throw new IllegalStateException("Cannot generate unique slug for: " + baseSlug);
     }
 
     /** Token 32 hex char (128-bit) — du chong doan, ngan gon de user copy vao TXT. */
