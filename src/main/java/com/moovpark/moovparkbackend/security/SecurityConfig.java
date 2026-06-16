@@ -138,7 +138,25 @@ public class SecurityConfig {
         config.setAllowCredentials(true);
         config.setMaxAge(3600L); // pre-flight cache 1h
 
+        // CORS RIENG cho endpoint public — phuc vu trang tenant chay tren CUSTOM DOMAIN.
+        // WHY tach: custom domain (vd orpheogroup.asia) la DONG, moi tenant 1 domain bat ky
+        //   → khong the liet ke vao whitelist tinh ben tren. Cac endpoint /api/public/** la
+        //   du lieu cong khai (stats, gallery, faq, schedule...) → cho phep moi origin doc
+        //   la dung thiet ke, khong ro ri gi.
+        // WHY allowedOriginPatterns("*") thay vi allowedOrigins("*"):
+        //   allowedOrigins("*") + allowCredentials(true) bi spec cam. allowedOriginPatterns
+        //   khien Spring ECHO lai origin that trong header → hoat dong ca khi request kem
+        //   credentials, ma van mo cho domain tuy y.
+        CorsConfiguration publicConfig = new CorsConfiguration();
+        publicConfig.setAllowedOriginPatterns(List.of("*"));
+        publicConfig.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
+        publicConfig.setAllowedHeaders(List.of("Content-Type", "Accept", "Origin", "X-Requested-With"));
+        publicConfig.setAllowCredentials(true);
+        publicConfig.setMaxAge(3600L);
+
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        // Path cu the dang ky TRUOC — UrlBasedCorsConfigurationSource match theo do uu tien path.
+        source.registerCorsConfiguration("/api/public/**", publicConfig);
         source.registerCorsConfiguration("/**", config);
         return source;
     }
