@@ -45,6 +45,33 @@ public class DeviceController {
         return ResponseEntity.accepted().build();
     }
 
+    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT')")
+    @Operation(summary = "[APP] Gỡ token thiết bị khi logout (xoá theo token, scoped 1 thiết bị)")
+    @DeleteMapping
+    public ResponseEntity<Void> unregister(
+            @RequestBody UnregisterDeviceRequest req,
+            @AuthenticationPrincipal User user) {
+
+        if (req == null) return ResponseEntity.badRequest().build();
+
+        // Xoá THEO TOKEN (không theo userId) → logout máy này KHÔNG đụng device
+        // khác cùng user (điện thoại + tablet). filter chủ sở hữu để 1 user không
+        // gỡ được token của user khác (chống spoof body).
+        deleteOwned(req.fcmToken(), user.getId());
+        deleteOwned(req.voipToken(), user.getId());
+
+        // 202: nhận yêu cầu; token không tồn tại/đã đổi chủ là chuyện bình thường.
+        return ResponseEntity.accepted().build();
+    }
+
+    /** Xoá 1 token chỉ khi nó thuộc về userId hiện tại. Bỏ qua nếu rỗng/không khớp. */
+    private void deleteOwned(String token, Integer userId) {
+        if (token == null || token.isBlank()) return;
+        deviceTokenRepository.findByToken(token.trim())
+                .filter(d -> userId.equals(d.getUserId()))
+                .ifPresent(deviceTokenRepository::delete);
+    }
+
     /** Upsert 1 token (UNIQUE). Bỏ qua nếu rỗng. Re-register chỉ cập nhật chủ sở hữu. */
     private void upsert(Integer userId, String platform, String tokenType, String token) {
         if (token == null || token.isBlank()) return;
@@ -64,4 +91,7 @@ public class DeviceController {
 
     /** fcmToken: Android (& iOS-data nếu dùng); voipToken: iOS PushKit. */
     public record RegisterDeviceRequest(String platform, String fcmToken, String voipToken) {}
+
+    /** Token cần gỡ khi logout (gửi token máy đang giữ; BE xoá đúng chủ sở hữu). */
+    public record UnregisterDeviceRequest(String fcmToken, String voipToken) {}
 }
