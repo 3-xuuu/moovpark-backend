@@ -128,11 +128,20 @@ public class CustomDomainServiceImpl implements CustomDomainService {
         if (partner.getCustomDomain() == null) {
             throw new BusinessException("No domain to verify. Please connect a domain first.");
         }
-        if (partner.getCustomDomainStatus() == CustomDomainStatus.ACTIVE) {
-            return toInfo(partner); // idempotent — da xong.
-        }
-
         String domain = partner.getCustomDomain();
+
+        // Da ACTIVE → idempotent. NHUNG van re-upsert Edge Config truoc khi return.
+        // WHY: ghi Edge Config la side-effect ngoai DB (Vercel API). Neu lan activate
+        // truoc no fail (BE chua restart env, Vercel 5xx, team scope sai...) thi DB van
+        // ACTIVE nhung map domain→slug khong ton tai → middleware tra landing chinh.
+        // Re-verify thanh "self-heal": bam lai la ghi lai map. putDomainSlug idempotent
+        // (upsert) + tu skip neu chua configured nen goi lai vo hai.
+        if (partner.getCustomDomainStatus() == CustomDomainStatus.ACTIVE) {
+            edgeConfigClient.putDomainSlug(domain, partner.getSlug());
+            log.info("Custom domain re-synced Edge Config: partnerId={} domain={} slug={}",
+                    partnerId, domain, partner.getSlug());
+            return infoWithMessage(partner, "Your custom domain is live!");
+        }
 
         // BUOC 1: xac minh so huu qua TXT record. Chua co → giu PENDING, bao user.
         boolean owns = dnsTxtVerifier.hasTxtRecord(domain, partner.getDomainVerifyToken());

@@ -16,6 +16,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
 
 /**
@@ -24,6 +25,13 @@ import org.springframework.web.client.RestTemplate;
  * WHY RestTemplate @Bean:
  *   NotificationController cần RestTemplate để gọi OneSignal.
  *   Khai báo @Bean để Spring quản lý lifecycle và dễ mock trong test.
+ *
+ * WHY JdkClientHttpRequestFactory (khong dung default):
+ *   Factory mac dinh (SimpleClientHttpRequestFactory → HttpURLConnection) KHONG
+ *   ho tro HTTP PATCH → nem "Invalid HTTP method: PATCH". Vercel Edge Config API
+ *   bat buoc PATCH → moi lan ghi map domain→slug fail. java.net.http.HttpClient
+ *   (Java 11+) ho tro PATCH + HTTP/2, co san trong JDK 21, khong them dependency.
+ *   Ap dung cho moi caller RestTemplate (OneSignal/Azure/Vercel...) — chi tot hon.
  */
 @Configuration
 @EnableAsync
@@ -34,7 +42,8 @@ public class AppConfig {
 
     @Bean
     public RestTemplate restTemplate() {
-        return new RestTemplate();
+        // JDK HttpClient factory → ho tro PATCH (Vercel Edge Config) + HTTP/2.
+        return new RestTemplate(new JdkClientHttpRequestFactory());
     }
 
     /**
