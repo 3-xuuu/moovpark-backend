@@ -423,15 +423,17 @@ public class NotificationServiceImpl implements NotificationService {
                     "zh", "课堂正在直播",
                     "zh-Hans", "课堂正在直播",
                     "zh-Hant", "課堂正在直播"));
+            // Đính kèm mã phòng vào nội dung để phụ huynh có thể nhập tay nếu deep-link
+            //   không mở được (web off-domain / app chưa cài). Vẫn giữ "Tap to watch".
             payload.put("contents", Map.of(
-                    "en", host + " is live now. Tap to watch.",
-                    "vi", host + " đang phát trực tiếp. Nhấn để xem.",
-                    "th", host + " กำลังถ่ายทอดสด แตะเพื่อรับชม",
-                    "id", host + " sedang siaran langsung. Ketuk untuk menonton.",
-                    "ms", host + " sedang siaran langsung. Ketuk untuk menonton.",
-                    "zh", host + " 正在直播，点按观看。",
-                    "zh-Hans", host + " 正在直播，点按观看。",
-                    "zh-Hant", host + " 正在直播，點按觀看。"));
+                    "en", host + " is live now. Tap to watch. Room code: " + code,
+                    "vi", host + " đang phát trực tiếp. Nhấn để xem. Mã phòng: " + code,
+                    "th", host + " กำลังถ่ายทอดสด แตะเพื่อรับชม รหัสห้อง: " + code,
+                    "id", host + " sedang siaran langsung. Ketuk untuk menonton. Kode ruang: " + code,
+                    "ms", host + " sedang siaran langsung. Ketuk untuk menonton. Kod bilik: " + code,
+                    "zh", host + " 正在直播，点按观看。房间号：" + code,
+                    "zh-Hans", host + " 正在直播，点按观看。房间号：" + code,
+                    "zh-Hant", host + " 正在直播，點按觀看。房間號：" + code));
             payload.put("include_external_user_ids", externalIds);
             payload.put("channel_for_external_user_ids", "push");
 
@@ -483,7 +485,7 @@ public class NotificationServiceImpl implements NotificationService {
                     .partnerId(rootTenantId)
                     .branchId(null)
                     .title(liveStartedTitle(lang))
-                    .message(liveStartedMessage(lang, host))
+                    .message(liveStartedMessage(lang, host, code))
                     .url("?code=" + code)
                     .type("parent")
                     .classId(classId)
@@ -505,14 +507,14 @@ public class NotificationServiceImpl implements NotificationService {
         };
     }
 
-    private static String liveStartedMessage(String lang, String host) {
+    private static String liveStartedMessage(String lang, String host, String code) {
         return switch (lang) {
-            case "en" -> host + " is live now. Tap to watch.";
-            case "th" -> host + " กำลังถ่ายทอดสด แตะเพื่อรับชม";
-            case "id" -> host + " sedang siaran langsung. Ketuk untuk menonton.";
-            case "ms" -> host + " sedang siaran langsung. Ketuk untuk menonton.";
-            case "zh" -> host + " 正在直播，点按观看。";
-            default -> host + " đang phát trực tiếp. Nhấn để xem.";
+            case "en" -> host + " is live now. Tap to watch. Room code: " + code;
+            case "th" -> host + " กำลังถ่ายทอดสด แตะเพื่อรับชม รหัสห้อง: " + code;
+            case "id" -> host + " sedang siaran langsung. Ketuk untuk menonton. Kode ruang: " + code;
+            case "ms" -> host + " sedang siaran langsung. Ketuk untuk menonton. Kod bilik: " + code;
+            case "zh" -> host + " 正在直播，点按观看。房间号：" + code;
+            default -> host + " đang phát trực tiếp. Nhấn để xem. Mã phòng: " + code;
         };
     }
 
