@@ -12,13 +12,22 @@ public enum PlanType {
 
     TRIAL("Trial", 0, 0, 0, 0, 1),
     PROFESSIONAL("Professional", 3_000_000, 11_900, 0, 0, 1),
+    // PROFESSIONAL_PLUS deactivated — merged vào PROFESSIONAL (migration V20260620_01).
+    // Giữ trong enum để: (1) fromDisplayName() backward compat với invoice cũ,
+    // (2) PlanType.valueOf() không throw trên DB legacy data. Ordinal không thay đổi.
     PROFESSIONAL_PLUS("Professional Plus", 4_250_000, 16_900, 1_250_000, 5_000, 2),
-    // WHY ENTERPRISE tách riêng, không bán qua subscription?
+    // WHY ENTERPRISE giữ lại (deprecated)?
+    // -> Một số partners cũ có planName="Enterprise" trước migration V20260620_01.
+    //    fromDisplayName("Enterprise") cần map về đây thay vì fallback TRIAL.
+    //    Không bao giờ xuất hiện trong plan catalog nữa (DB code đã đổi sang HYPER_LICENSING).
+    /** @deprecated Renamed to HYPER_LICENSING via migration V20260620_01. */
+    @Deprecated
+    ENTERPRISE("Enterprise", 0, 0, 0, 0, 1),
+    // WHY HYPER_LICENSING không bán qua subscription?
     // -> Dành cho COMPLEX (hyper-licensing). Không thanh toán qua VNPay/Stripe,
     //    không có expiry, full access. Cấp tự động khi register type=COMPLEX.
-    //    Price = 0 vì không bao giờ được dùng để tính checkout — validateUpgrade()
-    //    sẽ chặn mọi attempt upgrade từ/đến ENTERPRISE.
-    ENTERPRISE("Enterprise", 0, 0, 0, 0, 1);
+    //    Price = 0 — validateUpgrade() chặn mọi attempt upgrade từ/đến plan này.
+    HYPER_LICENSING("Hyper Licensing", 0, 0, 0, 0, 1);
 
     private final String displayName;
     private final long priceVnd;             // Monthly VND
@@ -97,8 +106,9 @@ public enum PlanType {
         return TRIAL;
     }
 
-    /** Plan không bán qua subscription page (currently: ENTERPRISE). */
+    /** Plan không bán qua subscription page. */
+    @SuppressWarnings("deprecation")
     public boolean isPurchasable() {
-        return this != ENTERPRISE;
+        return this != ENTERPRISE && this != HYPER_LICENSING;
     }
 }

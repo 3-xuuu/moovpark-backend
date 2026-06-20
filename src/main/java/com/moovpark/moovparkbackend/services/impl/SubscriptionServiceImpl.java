@@ -140,14 +140,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      */
     private List<PlanInfo> buildPlanInfoList(PlanType currentType, boolean canPurchase) {
         return planRepository.findAllActiveOrdered().stream()
-                // WHY filter ENTERPRISE thay vi !isPurchasable?
-                // -> Trial cung co isPurchasable=false (khong ban — chi cap khi tao
-                //    account) nhung VAN can hien o /admin/subscription de:
-                //      - User Trial thay "current plan" la Trial
-                //      - User Pro/Plus nhin lai Trial features (so sanh)
-                //    Enterprise thi khac: KHONG bao gio public — chi MoovPark cap
-                //    manual cho COMPLEX → an khoi pricing grid.
-                .filter(p -> !"ENTERPRISE".equals(p.getCode()))
+                // WHY filter ENTERPRISE + HYPER_LICENSING + PROFESSIONAL_PLUS?
+                // -> Trial: isPurchasable=false nhưng vẫn cần show (user thấy "current" / so sánh).
+                //    ENTERPRISE (deprecated) + HYPER_LICENSING: không bán public, ẩn khỏi pricing grid.
+                //    PROFESSIONAL_PLUS: đã deactivate (migration V20260620_01, merged vào Pro).
+                .filter(p -> !"ENTERPRISE".equals(p.getCode())
+                          && !"HYPER_LICENSING".equals(p.getCode())
+                          && !"PROFESSIONAL_PLUS".equals(p.getCode()))
                 .map(plan -> {
                     PlanType type = safeResolveType(plan.getCode());
                     PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId())
@@ -713,6 +712,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      *    2. Sub-partner (có parentId) bị block hoàn toàn
      *    3. Không downgrade, không chọn gói hiện tại
      */
+    @SuppressWarnings("deprecation")
     private PlanType validateUpgrade(Partner partner, String targetPlanName) {
         // Rule 1 & 2: Chỉ CENTER được mua; sub-partner kế thừa
         if (partner.getParentId() != null) {
@@ -729,18 +729,17 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         PlanType currentPlan = PlanType.fromDisplayName(partner.getPlanName());
         PlanType targetPlan = PlanType.fromDisplayName(targetPlanName);
 
-        // WHY chặn ENTERPRISE ở cả 2 đầu?
-        // -> Currently ENTERPRISE: tài khoản đã ở mức cao nhất (Complex), không
-        //    có gói nào "cao hơn" để upgrade. Target ENTERPRISE: gói này KHÔNG
-        //    bán public, chỉ MoovPark cấp manual. Cả 2 case đều là tampering →
-        //    fail fast để tránh tạo invoice rác trên VNPay/Stripe.
-        if (currentPlan == PlanType.ENTERPRISE) {
+        // WHY chặn ENTERPRISE + HYPER_LICENSING ở cả 2 đầu?
+        // -> Currently ENTERPRISE/HYPER_LICENSING: tài khoản Complex, hợp đồng riêng.
+        //    Target ENTERPRISE/HYPER_LICENSING: gói không bán public — tampering →
+        //    fail fast tránh tạo invoice rác.
+        if (currentPlan == PlanType.ENTERPRISE || currentPlan == PlanType.HYPER_LICENSING) {
             throw new BusinessException(
-                    "Tài khoản Enterprise không thể upgrade qua subscription page. "
+                    "Tài khoản Hyper Licensing không thể upgrade qua subscription page. "
                     + "Vui lòng liên hệ MoovPark để điều chỉnh hợp đồng.");
         }
-        if (targetPlan == PlanType.ENTERPRISE) {
-            throw new BusinessException("Gói Enterprise không bán qua subscription page.");
+        if (targetPlan == PlanType.ENTERPRISE || targetPlan == PlanType.HYPER_LICENSING) {
+            throw new BusinessException("Gói Hyper Licensing không bán qua subscription page.");
         }
         if (targetPlan == PlanType.TRIAL) {
             throw new BusinessException("Khong the upgrade sang goi Trial.");
