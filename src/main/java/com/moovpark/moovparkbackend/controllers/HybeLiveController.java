@@ -163,7 +163,7 @@ public class HybeLiveController {
         if (req == null || req.calleeUserId() == null || req.calleeUserId().isBlank()) {
             return ResponseEntity.badRequest().build();
         }
-        callRingPushService.sendCallEnd(req.calleeUserId().trim(), req.callId());
+        callRingPushService.sendCallEnd(req.calleeUserId().trim(), req.callId(), displayNameOf(user));
         return ResponseEntity.accepted().build();
     }
 

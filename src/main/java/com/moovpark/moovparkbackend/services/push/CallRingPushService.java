@@ -113,25 +113,29 @@ public class CallRingPushService {
     }
 
     /**
-     * Đẩy "huỷ chuông" tới callee khi caller cúp lúc callee CÒN đang đổ chuông
-     * (callee có thể đang killed → cần push để tắt CallKit, không chờ timeout).
+     * Đẩy "huỷ chuông / cuộc gọi nhỡ" tới callee khi caller cúp.
      *
-     * <p>Chỉ gửi kênh FCM (Android): app nhận data {@code type=call_cancelled} →
-     * {@code FlutterCallkitIncoming.endCall}. KHÔNG gửi VoIP iOS vì 1 VoIP push
-     * BẮT BUỘC report 1 call mới → sẽ hiện chuông MỚI thay vì tắt; iOS dựa ring
-     * timeout + reconciliation in-app khi mở.</p>
+     * <p>Gửi FCM với 2 lớp:
+     * <ul>
+     *   <li><b>data</b>: {@code type=call_cancelled} → app đang chạy tự tắt CallKit.</li>
+     *   <li><b>notification</b>: "Cuộc gọi nhỡ từ callerName" → Android hiện trong
+     *       notification tray khi máy tắt; iOS FCM token cũng nhận (không phải VoIP).</li>
+     * </ul>
+     * KHÔNG gửi VoIP iOS: 1 VoIP push BẮT BUỘC report call mới → sẽ ring thay vì tắt.
+     * </p>
      */
-    public void sendCallEnd(String calleeUserId, String callId) {
+    public void sendCallEnd(String calleeUserId, String callId, String callerName) {
         Integer uid;
         try {
             uid = Integer.valueOf(calleeUserId.trim());
         } catch (Exception e) {
             return;
         }
+        String caller = (callerName == null || callerName.isBlank()) ? "MoovPark" : callerName;
         for (DeviceToken t : deviceTokenRepository.findByUserId(uid)) {
             if ("VOIP".equalsIgnoreCase(t.getTokenType())) continue;
             try {
-                sendFcmData(t.getToken(), Map.of("type", "call_cancelled", "callId", nz(callId)));
+                sendFcmMissedCall(t.getToken(), caller, callId);
             } catch (Exception ex) {
                 log.warn("CallEnd push fail (userId={}): {}", uid, ex.getMessage());
             }
@@ -146,6 +150,49 @@ public class CallRingPushService {
                 "callId", nz(callId),
                 "roomName", nz(roomName),
                 "callerName", caller));
+    }
+
+    /**
+     * FCM "missed call" — notification block (hiện trong tray khi offline) + data block
+     * (app đang chạy tự xử lý endCall). Dùng cho call_cancelled thay data-only.
+     */
+    private boolean sendFcmMissedCall(String deviceToken, String callerName, String callId) throws Exception {
+        String accessToken = fcmAccessToken();
+        if (accessToken == null || fcmProjectId == null || fcmProjectId.isBlank()) return false;
+
+        Map<String, Object> message = Map.of(
+                "message", Map.of(
+                        "token", deviceToken,
+                        "android", Map.of("priority", "high"),
+                        "notification", Map.of(
+                                "title", "Missed call",
+                                "body", callerName + " called you"),
+                        "apns", Map.of(
+                                "payload", Map.of(
+                                        "aps", Map.of(
+                                                "alert", Map.of(
+                                                        "title", "Missed call",
+                                                        "body", callerName + " called you"),
+                                                "sound", "default"))),
+                        "data", Map.of(
+                                "type", "call_cancelled",
+                                "callId", nz(callId),
+                                "callerName", callerName)));
+
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("https://fcm.googleapis.com/v1/projects/" + fcmProjectId + "/messages:send"))
+                .header("Authorization", "Bearer " + accessToken)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(message), StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (res.statusCode() / 100 == 2) return true;
+        if (res.statusCode() == 404 || res.body() != null && res.body().contains("UNREGISTERED")) {
+            deviceTokenRepository.findByToken(deviceToken).ifPresent(deviceTokenRepository::delete);
+        }
+        log.warn("FCM missed-call non-2xx ({}): {}", res.statusCode(), res.body());
+        return false;
     }
 
     /** Gửi 1 FCM data message (priority=high) tới 1 device token. */

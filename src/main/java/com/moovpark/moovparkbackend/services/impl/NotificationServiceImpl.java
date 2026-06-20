@@ -474,7 +474,12 @@ public class NotificationServiceImpl implements NotificationService {
 
             Integer rootTenantId = studentRepository.findAllById(studentIds).stream()
                     .map(Student::getRootTenantId).filter(rt -> rt != null)
-                    .findFirst().orElse(partnerId);
+                    .findFirst().orElseGet(() ->
+                            // Fallback: leo lên root qua partner hierarchy (zone → complex).
+                            // Tránh dùng sourceLang của zone (default "vi") khi root là "en".
+                            partnerRepository.findById(partnerId)
+                                    .map(p -> p.resolveTenantRootId())
+                                    .orElse(partnerId));
 
             String lang = partnerRepository.findById(rootTenantId)
                     .map(p -> p.getSourceLang())
