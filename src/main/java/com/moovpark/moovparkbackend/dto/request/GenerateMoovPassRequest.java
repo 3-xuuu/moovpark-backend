@@ -24,7 +24,13 @@ public record GenerateMoovPassRequest(
 
         @Min(value = 1, message = "Number of keys must be at least 1.")
         @Max(value = 100, message = "Number of keys must be at most 100.")
-        int numberOfKeys
+        int numberOfKeys,
+
+        /** Tên trẻ free-text — Entry/Day Pass bán tại quầy (không bắt buộc khi đã chọn userId). */
+        String childName,
+
+        /** Tên phụ huynh free-text — optional. */
+        String parentName
 ) {
     public GenerateMoovPassRequest {
         if (numberOfKeys <= 0) numberOfKeys = 1;

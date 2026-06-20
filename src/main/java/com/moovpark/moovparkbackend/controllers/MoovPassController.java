@@ -91,8 +91,8 @@ public class MoovPassController {
             m.put("remainingSessions", k.getRemainingSessions());
             m.put("generatedAt", k.getGeneratedAt());
             m.put("firstScanAt", k.getFirstScanAt());
-            m.put("studentName", k.getStudent() != null ? k.getStudent().getFullName() : null);
-            m.put("parentName", k.getParent() != null ? k.getParent().getFullName() : null);
+            m.put("studentName", k.getStudent() != null ? k.getStudent().getFullName() : k.getChildName());
+            m.put("parentName", k.getParent() != null ? k.getParent().getFullName() : k.getParentNameSnapshot());
             m.put("className", k.getClassEntity() != null ? k.getClassEntity().getClassName() : null);
             // FIX (2026-05-17): tra keyCode lam QR payload — KHONG tra base64 PNG.
             //

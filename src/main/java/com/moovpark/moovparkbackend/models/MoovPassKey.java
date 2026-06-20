@@ -54,6 +54,14 @@ public class MoovPassKey extends BaseEntity {
     @Column(name = "registration_request_id")
     private Integer registrationRequestId;
 
+    /** Tên trẻ free-text — Entry/Day Pass bán tại quầy (không có student FK). */
+    @Column(name = "child_name", length = 200)
+    private String childName;
+
+    /** Tên phụ huynh free-text — Entry/Day Pass bán tại quầy. */
+    @Column(name = "parent_name_snapshot", length = 200)
+    private String parentNameSnapshot;
+
     /**
      * WHY: Nguồn phát sinh — phân tách revenue (xem {@link MoovPassSource}).
      * Mặc định STANDALONE_PURCHASE để backward-compat với data cũ (toàn bộ

@@ -132,7 +132,8 @@ public class MoovPassServiceImpl implements MoovPassService {
         // WHY null-safe map: pass co the thuoc Guest (walk-in), khong gan student.
         var student = key.getStudent();
         Integer studentId = student != null ? student.getId() : null;
-        String studentName = student != null ? student.getFullName() : null;
+        String studentName = student != null ? student.getFullName()
+                : key.getChildName(); // fallback free-text (Entry/Day walk-in)
         String studentGender = student != null && student.getGender() != null
                 ? student.getGender().name() : null;
         String studentDob = student != null && student.getDateOfBirth() != null
@@ -146,7 +147,8 @@ public class MoovPassServiceImpl implements MoovPassService {
                 ? key.getParent()
                 : (student != null ? student.getParent() : null);
         Integer parentId = parent != null ? parent.getId() : null;
-        String parentName = parent != null ? parent.getFullName() : null;
+        String parentName = parent != null ? parent.getFullName()
+                : key.getParentNameSnapshot(); // fallback free-text (Entry/Day walk-in)
         String parentPhone = parent != null ? parent.getPhone() : null;
         String parentEmail = parent != null ? parent.getEmail() : null;
 

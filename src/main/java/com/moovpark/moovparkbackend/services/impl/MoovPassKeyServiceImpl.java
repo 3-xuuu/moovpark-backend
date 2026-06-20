@@ -674,11 +674,19 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             }
         }
 
+        // Free-text child/parent name chỉ set khi KHÔNG có FK student (Entry/Day walk-in).
+        String childName = (parsed.studentId() == null && request.childName() != null && !request.childName().isBlank())
+                ? request.childName().trim() : null;
+        String parentNameSnapshot = (resolvedParentId == null && request.parentName() != null && !request.parentName().isBlank())
+                ? request.parentName().trim() : null;
+
         var key = MoovPassKey.builder()
                 .partnerId(partner.getId())
                 .classId(dbPassCategory == 2 ? request.classId() : null)
                 .studentId(parsed.studentId())
                 .parentId(resolvedParentId)
+                .childName(childName)
+                .parentNameSnapshot(parentNameSnapshot)
                 .passCategory(dbPassCategory)
                 .passType(technicalPassType)
                 .durationDays(duration)
@@ -731,8 +739,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 k.getPassType(),
                 k.getTotalSessions(),
                 k.getRemainingSessions(),
-                k.getStudent() != null ? k.getStudent().getFullName() : null,
-                k.getParent() != null ? k.getParent().getFullName() : null,
+                k.getStudent() != null ? k.getStudent().getFullName() : k.getChildName(),
+                k.getParent() != null ? k.getParent().getFullName() : k.getParentNameSnapshot(),
                 k.getClassEntity() != null ? k.getClassEntity().getClassName() : null
         );
     }
@@ -748,8 +756,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 k.getTotalSessions(),
                 k.getRemainingSessions(),
                 k.getDurationDays(),
-                k.getStudent() != null ? k.getStudent().getFullName() : null,
-                k.getParent() != null ? k.getParent().getFullName() : null,
+                k.getStudent() != null ? k.getStudent().getFullName() : k.getChildName(),
+                k.getParent() != null ? k.getParent().getFullName() : k.getParentNameSnapshot(),
                 k.getClassEntity() != null ? k.getClassEntity().getClassName() : null,
                 k.getPartner() != null ? k.getPartner().getName() : null
         );
