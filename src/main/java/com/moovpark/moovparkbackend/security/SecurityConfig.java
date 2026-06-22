@@ -90,7 +90,12 @@ public class SecurityConfig {
 
                         // Role-based endpoints
                         .requestMatchers(Endpoints.SYSTEM_ADMIN_ROUTES).hasRole("SYSTEM_ADMIN")
-                        .requestMatchers(Endpoints.CHAIN_MANAGEMENT_ROUTES).hasAnyRole("COMPLEX","CENTER", "PARTNER")
+                        // WHY +ACADEMIC,RECEPTION: staff cấp root cần đọc danh sách chi nhánh
+                        //   (/api/partners/center/sub-partners) để đổ dropdown "chọn chi nhánh"
+                        //   khi tạo học viên, và xem KPI center (/api/statistics/center/**).
+                        //   Cả 2 path đều read-only + service đã scope theo centerId/rootTenant.
+                        .requestMatchers(Endpoints.CHAIN_MANAGEMENT_ROUTES)
+                        .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "ACADEMIC", "RECEPTION")
                         // WHY mo cho ca staff roles: /api/statistics/partner/** la dashboard KPI
                         //   chung — Partner zone admin, root admin (CENTER/COMPLEX), va staff
                         //   (ACADEMIC/RECEPTION/SALES) deu can xem stat cua tenant. Chi PARTNER
@@ -150,7 +155,10 @@ public class SecurityConfig {
         CorsConfiguration publicConfig = new CorsConfiguration();
         publicConfig.setAllowedOriginPatterns(List.of("*"));
         publicConfig.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
-        publicConfig.setAllowedHeaders(List.of("Content-Type", "Accept", "Origin", "X-Requested-With"));
+        // Authorization cần có: endpoint public nhưng staff đã login (reception) vẫn gửi
+        // kèm Bearer token → preflight liệt kê 'authorization' trong Access-Control-Request-Headers.
+        // Thiếu nó → Spring reject preflight, không trả ACAO header → lỗi CORS.
+        publicConfig.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"));
         publicConfig.setAllowCredentials(true);
         publicConfig.setMaxAge(3600L);
 
