@@ -44,27 +44,30 @@ public class TeacherAssignmentController {
     @GetMapping
     public ResponseEntity<AssignableTeacherPage> listAssignableTeachers(
             @AuthenticationPrincipal User user,
-            @RequestParam(defaultValue = "") String search) {
-        Integer zoneId = resolveZoneId(user);
-        return ResponseEntity.ok(assignmentService.listAssignableTeachers(zoneId, search));
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(required = false) Integer zoneId) {
+        Integer resolved = resolveZoneId(user, zoneId);
+        return ResponseEntity.ok(assignmentService.listAssignableTeachers(resolved, search));
     }
 
     @Operation(summary = "Gan teacher vao zone (idempotent — reactivate neu da INACTIVE)")
     @PostMapping("/{teacherId}")
     public ResponseEntity<AssignmentDetail> assignTeacher(
             @PathVariable Integer teacherId,
-            @AuthenticationPrincipal User user) {
-        Integer zoneId = resolveZoneId(user);
-        return ResponseEntity.ok(assignmentService.assignTeacher(zoneId, teacherId, user.getId()));
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) Integer zoneId) {
+        Integer resolved = resolveZoneId(user, zoneId);
+        return ResponseEntity.ok(assignmentService.assignTeacher(resolved, teacherId, user.getId()));
     }
 
     @Operation(summary = "Bo gan teacher khoi zone (soft — set INACTIVE)")
     @DeleteMapping("/{teacherId}")
     public ResponseEntity<Void> unassignTeacher(
             @PathVariable Integer teacherId,
-            @AuthenticationPrincipal User user) {
-        Integer zoneId = resolveZoneId(user);
-        assignmentService.unassignTeacher(zoneId, teacherId);
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) Integer zoneId) {
+        Integer resolved = resolveZoneId(user, zoneId);
+        assignmentService.unassignTeacher(resolved, teacherId);
         return ResponseEntity.noContent().build();
     }
 
@@ -80,9 +83,11 @@ public class TeacherAssignmentController {
     @Operation(summary = "Teacher dropdown cho Class form — chi ACTIVE-assigned o zone")
     @GetMapping("/active")
     public ResponseEntity<java.util.List<com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherDropdown>>
-            listActiveTeachersForZone(@AuthenticationPrincipal User user) {
-        Integer zoneId = resolveZoneId(user);
-        var teachers = teacherRepository.findAssignedToZone(zoneId);
+            listActiveTeachersForZone(
+                    @AuthenticationPrincipal User user,
+                    @RequestParam(required = false) Integer zoneId) {
+        Integer resolved = resolveZoneId(user, zoneId);
+        var teachers = teacherRepository.findAssignedToZone(resolved);
         var result = teachers.stream()
                 .map(t -> new com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherDropdown(
                         t.getId(), t.getFullName()))
@@ -91,17 +96,44 @@ public class TeacherAssignmentController {
     }
 
     /**
-     * Lay zoneId tu user context — ho tro CA PARTNER lan STAFF (ACADEMIC).
-     *   - PARTNER role: partner record cua ho LA zone.
-     *   - ACADEMIC staff: zone ho thuoc = staff.partnerId (sau branch delegation P1,
-     *     staff co the gan vao 1 zone cu the). Day la "1 chi nhanh cu the" trong yeu cau.
+     * Resolve zone DICH cho thao tac assign — phan biet 2 loai caller:
+     *
+     *   1. PARTNER (zone leaf): partner record cua ho LA zone (parentId != null).
+     *      BO QUA requestedZoneId — zone cua ho la co dinh, khong duoc tro toi zone khac.
+     *
+     *   2. ROOT caller (CENTER/COMPLEX root, hoac ACADEMIC toan chuoi):
+     *      KHONG co 1 zone co dinh → BAT BUOC chi dinh requestedZoneId (chon o header
+     *      zone-selector). Validate zone do la CON TRUC TIEP cua root tenant cua caller
+     *      → chong IDOR (academic chuoi A khong gan duoc vao zone cua chuoi B).
+     *
+     * WHY khong dung loadZone cu (parentId != null) cho root caller?
+     *   -> Chi check "la zone" chua du; phai check "thuoc dung root cua caller".
      */
-    private Integer resolveZoneId(User user) {
-        var partner = partnerRepository.findByUserId(user.getId());
-        if (partner.isPresent()) return partner.get().getId();
-        return staffRepository.findByUserId(user.getId())
+    private Integer resolveZoneId(User user, Integer requestedZoneId) {
+        var partnerOpt = partnerRepository.findByUserId(user.getId());
+        if (partnerOpt.isPresent()) {
+            var partner = partnerOpt.get();
+            // Zone leaf (PARTNER): chinh ho la zone → bo qua param.
+            if (partner.getParentId() != null) return partner.getId();
+            // Root tenant (CENTER/COMPLEX): phai chon zone con.
+            return requireZoneOfRoot(requestedZoneId, partner.getId());
+        }
+        // Staff (ACADEMIC toan chuoi): root = staff.partnerId → chon zone con cua root do.
+        Integer rootId = staffRepository.findByUserId(user.getId())
                 .map(com.moovpark.moovparkbackend.models.Staff::getPartnerId)
                 .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException(
                         "No zone context for user " + user.getId()));
+        return requireZoneOfRoot(requestedZoneId, rootId);
+    }
+
+    /** Bat buoc chon zone + validate la con truc tiep cua root → tra ve zoneId hop le. */
+    private Integer requireZoneOfRoot(Integer zoneId, Integer rootId) {
+        if (zoneId == null) {
+            throw new IllegalArgumentException("Vui long chon chi nhanh truoc khi gan giao vien.");
+        }
+        if (!partnerRepository.existsByIdAndParentId(zoneId, rootId)) {
+            throw new IllegalArgumentException("Chi nhanh khong hop le hoac khong thuoc trung tam cua ban.");
+        }
+        return zoneId;
     }
 }
