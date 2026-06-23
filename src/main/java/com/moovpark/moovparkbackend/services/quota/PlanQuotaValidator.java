@@ -4,7 +4,9 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PlanLimit;
+import com.moovpark.moovparkbackend.models.PlanPricing;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
+import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -88,9 +90,23 @@ public class PlanQuotaValidator {
                     ctx.planDisplayName(), ctx.rootId());
             return new ResolvedQuota(resource, ctx.planDisplayName(), -1, 0);
         }
-        int limit = resource.limitOf(ctx.limit());
+        int limit = effectiveLimit(resource, resource.limitOf(ctx.limit()), ctx.root());
         long current = PlanLimit.isUnlimited(limit) ? 0 : currentUsage(resource, ctx.rootId(), ctx.root());
         return new ResolvedQuota(resource, ctx.planDisplayName(), limit, current);
+    }
+
+    /**
+     * Trần thực tế của 1 resource. STUDENT metered (-2) → tính động theo partner:
+     *   (partnerQuota + extraStudentBlocks) × 500.
+     * partnerQuota null → coi như 1 (1 center gồm sẵn 500 HS). Các resource khác giữ raw.
+     */
+    private int effectiveLimit(QuotaResource resource, int rawLimit, Partner root) {
+        if (resource == QuotaResource.STUDENT && PlanLimit.isMeteredByPartner(rawLimit)) {
+            int partners = root.getPartnerQuota() != null ? root.getPartnerQuota() : 1;
+            int blocks = root.getExtraStudentBlocks() != null ? root.getExtraStudentBlocks() : 0;
+            return (partners + blocks) * PlanPricing.STUDENTS_PER_BLOCK;
+        }
+        return rawLimit;
     }
 
     /**
@@ -134,7 +150,7 @@ public class PlanQuotaValidator {
                 quotas.put(r, new ResolvedQuota(r, ctx.planDisplayName(), -1, 0));
                 continue;
             }
-            int limit = r.limitOf(ctx.limit());
+            int limit = effectiveLimit(r, r.limitOf(ctx.limit()), ctx.root());
             long current = PlanLimit.isUnlimited(limit) ? 0 : currentUsage(r, ctx.rootId(), ctx.root());
             quotas.put(r, new ResolvedQuota(r, ctx.planDisplayName(), limit, current));
         }
@@ -165,7 +181,7 @@ public class PlanQuotaValidator {
     /** Usage hien tai cua 1 resource trong pham vi tenant root. */
     private long currentUsage(QuotaResource resource, Integer rootId, Partner root) {
         return switch (resource) {
-            case STUDENT -> studentRepository.countByRootTenantId(rootId);
+            case STUDENT -> studentRepository.countByRootTenantIdAndStatus(rootId, StudentStatus.CURRENTLY_STUDYING);
             case TEACHER -> teacherRepository.countByRootTenantId(rootId);
             case STAFF -> staffRepository.countByRootScope(rootId);
             case CLASS -> classRepository.countByRootScope(rootId);

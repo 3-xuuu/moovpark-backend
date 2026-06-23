@@ -79,6 +79,9 @@ public class PublicSubscriptionController {
                 pricing.totalYearlySavingsPercent(),
                 pricing.discountedExtraPartnerVnd(),
                 pricing.discountedExtraPartnerSgdCents(),
+                pricing.discountedStudentBlockVnd(),
+                pricing.discountedStudentBlockSgdCents(),
+                PlanPricing.STUDENTS_PER_BLOCK,
                 pricing.getDiscountPercent(),
                 plan.getFeatures() != null ? plan.getFeatures() : List.of(),
                 plan.getFeaturesI18n() != null ? plan.getFeaturesI18n() : Map.of()
@@ -103,6 +106,11 @@ public class PublicSubscriptionController {
             int yearlySavingsPercent,
             long extraPartnerPriceVnd,
             long extraPartnerPriceSgdCents,
+            /** Giá 1 block học viên (đã áp promo). 0 = gói không bán block HS. */
+            long studentBlockPriceVnd,
+            long studentBlockPriceSgdCents,
+            /** Số HS mỗi block + mỗi partner gồm sẵn (=500). */
+            int studentsPerBlock,
             BigDecimal promoDiscountPercent,
             java.util.List<String> features,
             java.util.Map<String, java.util.List<String>> featuresI18n

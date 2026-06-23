@@ -56,6 +56,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final ApplicationEventPublisher eventPublisher;
     private final PromoService promoService;
 
+    /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
+    private static final int MAX_PARTNERS = 10;
+
     // Features da move sang DB (subscription_plans.features jsonb) tu migration
     // V20260525_02 — admin edit qua /admin/system/pricing. buildPlanInfo() doc tu
     // SubscriptionPlan.features.
@@ -247,6 +250,20 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         int currentQuota = partner.getPartnerQuota() != null
                 ? partner.getPartnerQuota() : resolved.plan().getMinPartners();
 
+        // Cap: Professional tối đa MAX_PARTNERS trung tâm. Đang 5 + top-up 10 → chặn,
+        // chỉ cho thêm tối đa (MAX - current). Vượt → fail rõ số còn cho phép.
+        int allowedMore = MAX_PARTNERS - currentQuota;
+        if (allowedMore <= 0) {
+            throw new BusinessException(
+                    "Đã đạt tối đa " + MAX_PARTNERS + " trung tâm — không thể top-up thêm.");
+        }
+        if (additionalPartners > allowedMore) {
+            throw new BusinessException(
+                    "Gói " + currentType.getDisplayName() + " tối đa " + MAX_PARTNERS
+                    + " trung tâm. Hiện có " + currentQuota + ", chỉ có thể thêm tối đa "
+                    + allowedMore + " (bạn chọn " + additionalPartners + ").");
+        }
+
         return new TopUpContext(partner, resolved, additionalPartners, currentQuota,
                 currentQuota + additionalPartners, daysRemaining, totalDays,
                 extraVnd, extraSgdCents, proratedVnd, proratedSgdCents);
@@ -304,6 +321,139 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             int additionalPartners, int currentQuota, int newQuota,
             long daysRemaining, long totalDays,
             long extraVnd, long extraSgdCents,
+            long proratedVnd, long proratedSgdCents) {}
+
+    // ===================================================
+    // TOP-UP BLOCK HỌC VIÊN (mirror partner-slot top-up)
+    // ===================================================
+
+    @Override
+    @Transactional(readOnly = true)
+    public StudentTopUpPreview previewStudentTopUp(int additionalBlocks, Integer partnerId) {
+        StudentTopUpContext ctx = buildStudentTopUpContext(additionalBlocks, partnerId);
+        boolean isVn = "VN".equalsIgnoreCase(ctx.partner.getCountry());
+        return new StudentTopUpPreview(
+                ctx.additionalBlocks, PlanPricing.STUDENTS_PER_BLOCK,
+                ctx.currentBlocks, ctx.newBlocks,
+                ctx.currentLimit, ctx.newLimit,
+                ctx.daysRemaining, ctx.totalDays,
+                ctx.blockVnd, ctx.blockSgdCents,
+                ctx.proratedVnd, ctx.proratedSgdCents,
+                isVn ? "VND" : "SGD",
+                isVn ? ctx.proratedVnd : ctx.proratedSgdCents,
+                ctx.resolved.plan().getDisplayName()
+        );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CheckoutPreparation prepareStudentTopUpCheckout(Partner partner, int additionalBlocks,
+                                                           String promoCode, String orderId) {
+        StudentTopUpContext ctx = buildStudentTopUpContext(additionalBlocks, partner.getId());
+        boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
+        String currency = isVn ? "VND" : "SGD";
+        long baseTotal = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
+
+        PromoService.PromoApplication promo = applyPromoIfPresent(
+                promoCode, baseTotal, isVn, null, null, true);
+        long total = promo != null ? promo.finalAmount() : baseTotal;
+
+        InvoiceSubscription invoice = buildStudentTopUpInvoice(ctx, orderId, currency, total);
+        stampPromo(invoice, promo);
+
+        String description = "MoovPark - " + additionalBlocks + " student block(s) ("
+                + (ctx.additionalBlocks * PlanPricing.STUDENTS_PER_BLOCK) + " students, "
+                + ctx.daysRemaining + " days prorated)";
+
+        Map<String, String> metadata = Map.of(
+                "partnerId", partner.getId().toString(),
+                "purchaseType", "TOP_UP_STUDENT",
+                "additionalStudentBlocks", String.valueOf(additionalBlocks),
+                "orderId", orderId
+        );
+
+        return new CheckoutPreparation(invoice, total, currency, description, metadata);
+    }
+
+    /**
+     * Prorate block HS y hệt partner-slot: quy giá block về chu kỳ rồi nhân
+     * (daysRemaining/totalDays). Dùng chung toYearly() để không lệch giá yearly.
+     */
+    private StudentTopUpContext buildStudentTopUpContext(int additionalBlocks, Integer partnerId) {
+        if (additionalBlocks <= 0) {
+            throw new BusinessException("Số block học viên thêm phải > 0");
+        }
+        Partner partner = findPartner(partnerId);
+        if (partner.getType() != PartnerType.CENTER) {
+            throw new BusinessException("Chỉ Center mới được top-up block học viên");
+        }
+        if (partner.getSubscriptionExpiry() == null || partner.getIsTrial() == Boolean.TRUE) {
+            throw new BusinessException(
+                    "Phải có gói trả phí active mới top-up được. Vui lòng nâng cấp gói trước.");
+        }
+
+        PlanType currentType = PlanType.fromDisplayName(partner.getPlanName());
+        ResolvedPlan resolved = resolveActivePlan(currentType);
+
+        long blockVnd = resolved.pricing().discountedStudentBlockVnd();
+        long blockSgdCents = resolved.pricing().discountedStudentBlockSgdCents();
+        if (blockVnd == 0 && blockSgdCents == 0) {
+            throw new BusinessException(
+                    "Gói " + currentType.getDisplayName() + " không hỗ trợ mua thêm block học viên.");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        long daysRemaining = Math.max(1, java.time.Duration.between(now, partner.getSubscriptionExpiry()).toDays());
+        boolean yearly = daysRemaining > 60;
+        long totalDays = yearly ? 365 : 30;
+
+        long cycleBlockVnd = yearly ? resolved.pricing().toYearly(blockVnd) : blockVnd;
+        long cycleBlockSgdCents = yearly ? resolved.pricing().toYearly(blockSgdCents) : blockSgdCents;
+
+        long proratedVnd = cycleBlockVnd * additionalBlocks * daysRemaining / totalDays;
+        long proratedSgdCents = cycleBlockSgdCents * additionalBlocks * daysRemaining / totalDays;
+
+        int currentBlocks = partner.getExtraStudentBlocks() != null ? partner.getExtraStudentBlocks() : 0;
+        int newBlocks = currentBlocks + additionalBlocks;
+        int partners = partner.getPartnerQuota() != null
+                ? partner.getPartnerQuota() : resolved.plan().getMinPartners();
+        int currentLimit = (partners + currentBlocks) * PlanPricing.STUDENTS_PER_BLOCK;
+        int newLimit = (partners + newBlocks) * PlanPricing.STUDENTS_PER_BLOCK;
+
+        return new StudentTopUpContext(partner, resolved, additionalBlocks, currentBlocks, newBlocks,
+                currentLimit, newLimit, daysRemaining, totalDays, blockVnd, blockSgdCents,
+                proratedVnd, proratedSgdCents);
+    }
+
+    private InvoiceSubscription buildStudentTopUpInvoice(StudentTopUpContext ctx, String orderId,
+                                                         String currency, long totalAmount) {
+        return InvoiceSubscription.builder()
+                .partnerId(ctx.partner.getId())
+                .orderId(orderId)
+                .email(ctx.partner.getUser() != null ? ctx.partner.getUser().getEmail() : "")
+                .fullName(ctx.partner.getName())
+                .totalAmount(BigDecimal.valueOf(totalAmount))
+                .currency(currency)
+                .planName(ctx.resolved.plan().getDisplayName())
+                .billingPeriod(BillingPeriod.MONTHLY) // value không matter, callback ignore
+                .purchaseType("TOP_UP_STUDENT")
+                .paymentStatus("PENDING")
+                .createdAt(LocalDateTime.now())
+                .pricingId(ctx.resolved.pricing().getId())
+                .studentBlocks(ctx.newBlocks)  // absolute new total — callback set partner.extraStudentBlocks = này
+                // Snapshot đơn giá block vào cột extra_partner_price_* (tái dụng, không thêm cột invoice).
+                .extraPartnerPriceVnd("VND".equals(currency) ? ctx.blockVnd : null)
+                .extraPartnerPriceSgdCents("SGD".equals(currency) ? ctx.blockSgdCents : null)
+                .discountPercent(ctx.resolved.pricing().getDiscountPercent())
+                .build();
+    }
+
+    private record StudentTopUpContext(
+            Partner partner, ResolvedPlan resolved,
+            int additionalBlocks, int currentBlocks, int newBlocks,
+            int currentLimit, int newLimit,
+            long daysRemaining, long totalDays,
+            long blockVnd, long blockSgdCents,
             long proratedVnd, long proratedSgdCents) {}
 
 
@@ -661,6 +811,17 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         //    không phải gia hạn / đổi gói.
         boolean isTopUp = "TOP_UP".equalsIgnoreCase(invoice.getPurchaseType());
 
+        // Top-up block HS: chỉ set extraStudentBlocks (absolute). Plan/expiry/quota giữ nguyên.
+        if ("TOP_UP_STUDENT".equalsIgnoreCase(invoice.getPurchaseType())) {
+            if (invoice.getStudentBlocks() != null) {
+                partner.setExtraStudentBlocks(invoice.getStudentBlocks());
+            }
+            partnerRepository.save(partner);
+            log.info("Student blocks topped up: partnerId={}, newBlocks={}, orderId={}",
+                    partner.getId(), invoice.getStudentBlocks(), invoice.getOrderId());
+            return;
+        }
+
         if (isTopUp) {
             // Top-up: chỉ tăng quota. Plan + expiry không đụng đến.
             // WHY dùng partnerQuota từ invoice (absolute new total) thay vì add delta?
@@ -809,6 +970,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 pricing.totalYearlySavingsPercent(),
                 pricing.discountedExtraPartnerVnd(),
                 pricing.discountedExtraPartnerSgdCents(),
+                pricing.discountedStudentBlockVnd(),
+                pricing.discountedStudentBlockSgdCents(),
+                PlanPricing.STUDENTS_PER_BLOCK,
                 plan.getMinPartners(),
                 // WHY plan.getFeatures() thay vi hardcode?
                 // -> Features moved sang DB (migration V20260525_02). Admin co the
@@ -868,6 +1032,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             throw new BusinessException(
                     "Số Partner tối thiểu cho gói " + plan.getDisplayName()
                     + " là " + plan.getMinPartners());
+        }
+        if (effective > MAX_PARTNERS) {
+            throw new BusinessException(
+                    "Gói " + plan.getDisplayName() + " tối đa " + MAX_PARTNERS + " trung tâm.");
         }
         if (requested == null) {
             log.warn("resolvePartnerQuota: plan={} requested=null (FE không gửi centerCount) "

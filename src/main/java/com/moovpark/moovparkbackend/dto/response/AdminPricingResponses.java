@@ -39,8 +39,13 @@ public class AdminPricingResponses {
             long basePriceSgdCents,
             long extraPartnerPriceVnd,
             long extraPartnerPriceSgdCents,
+            long studentBlockPriceVnd,
+            long studentBlockPriceSgdCents,
             BigDecimal discountPercent,
             BigDecimal yearlyDiscountPercent,
+            // Giá năm LIST explicit (trước promo). null = suy theo yearlyDiscountPercent.
+            Long yearlyPriceVnd,
+            Long yearlyPriceSgdCents,
             // Snapshot sau discount để admin verify "giá khách thấy bao nhiêu"
             long discountedBaseVnd,
             long discountedBaseSgdCents,

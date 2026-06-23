@@ -123,6 +123,14 @@ public class InvoiceSubscription {
     @Column(name = "partner_quota")
     private Integer partnerQuota;
 
+    /**
+     * Tổng block HS mua thêm (absolute) — set Partner.extraStudentBlocks khi PAID.
+     * Chỉ có giá trị với purchaseType=TOP_UP_STUDENT. Snapshot giá block ở
+     * extra_partner_price_* (tái dụng cột, không thêm cột giá mới cho invoice).
+     */
+    @Column(name = "student_blocks")
+    private Integer studentBlocks;
+
     /** % discount áp dụng (0-100). Lưu lại để hiển thị hóa đơn / audit. */
     @Column(name = "discount_percent", precision = 5, scale = 2)
     private BigDecimal discountPercent;

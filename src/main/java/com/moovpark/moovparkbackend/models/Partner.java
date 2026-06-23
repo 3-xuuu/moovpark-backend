@@ -182,6 +182,17 @@ public class Partner extends BaseEntity {
     @Column(name = "partner_quota")
     private Integer partnerQuota;
 
+    /**
+     * Số block học viên mua THÊM (mỗi block 500 HS) — ngoài phần gồm sẵn theo partner.
+     *
+     * WHY tách khỏi partnerQuota?
+     * -> Center 1 partner muốn thêm HS mà KHÔNG thêm partner → mua block HS lẻ.
+     *    Tổng trần HS = partnerQuota×500 + extraStudentBlocks×500 (xem PlanQuotaValidator).
+     *    Null/0 = chỉ dùng phần gồm sẵn theo partner.
+     */
+    @Column(name = "extra_student_blocks")
+    private Integer extraStudentBlocks;
+
     // --- Self-referencing hierarchy ---
 
     /**

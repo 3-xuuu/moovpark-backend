@@ -29,6 +29,11 @@ public class SubscriptionResponses {
             /** Phí cộng thêm cho mỗi trung tâm vượt minCenters (0 cho plan không multi-center). */
             long extraCenterPriceVnd,
             long extraCenterPriceSgdCents,
+            /** Giá 1 block học viên mua thêm (đã áp promo). 0 = không bán block HS. */
+            long studentBlockPriceVnd,
+            long studentBlockPriceSgdCents,
+            /** Số HS mỗi block + mỗi partner gồm sẵn (=500). */
+            int studentsPerBlock,
             /** Số trung tâm tối thiểu đã bao gồm trong base price. */
             int minCenters,
             List<String> features,
@@ -91,6 +96,30 @@ public class SubscriptionResponses {
             long proratedTotalSgdCents,
             String currency,          // "VND" | "SGD"
             long totalAmount,         // = proratedTotalVnd nếu VND, ngược lại = proratedTotalSgdCents
+            String currentPlanName
+    ) {}
+
+    /**
+     * Preview top-up block học viên — mỗi block 500 HS, prorate theo ngày còn lại.
+     * Mirror {@link TopUpPreview} nhưng đơn vị là BLOCK HS thay vì partner slot.
+     */
+    public record StudentTopUpPreview(
+            int additionalBlocks,
+            int studentsPerBlock,
+            int currentBlocks,
+            int newBlocks,
+            /** Trần HS hiện tại / sau khi mua thêm (gồm cả phần theo partner). */
+            int currentStudentLimit,
+            int newStudentLimit,
+            long daysRemaining,
+            long totalDaysInPeriod,
+            /** Đơn giá 1 block / period (đã áp promo). */
+            long blockPriceVndPerPeriod,
+            long blockPriceSgdCentsPerPeriod,
+            long proratedTotalVnd,
+            long proratedTotalSgdCents,
+            String currency,
+            long totalAmount,
             String currentPlanName
     ) {}
 

@@ -85,6 +85,18 @@ public class PaymentController {
                 partnerId, additionalPartners, promoCode, extractClientIp(httpRequest)));
     }
 
+    @Operation(summary = "Init checkout for top-up student blocks (500 students each, prorated)")
+    @PostMapping("/checkout/top-up-students")
+    public ResponseEntity<CheckoutResult> checkoutStudentTopUp(
+            @RequestParam int additionalBlocks,
+            @RequestParam(required = false) String promoCode,
+            @AuthenticationPrincipal User user,
+            HttpServletRequest httpRequest) {
+        Integer partnerId = getPartnerId(user);
+        return ResponseEntity.ok(paymentService.initStudentTopUpCheckout(
+                partnerId, additionalBlocks, promoCode, extractClientIp(httpRequest)));
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // VNPAY callbacks
     // ──────────────────────────────────────────────────────────────────────────

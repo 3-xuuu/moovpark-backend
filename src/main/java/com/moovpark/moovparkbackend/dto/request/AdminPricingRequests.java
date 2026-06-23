@@ -40,6 +40,13 @@ public class AdminPricingRequests {
             @PositiveOrZero
             long extraPartnerPriceSgdCents,
 
+            /** Giá 1 block 500 HS mua thêm (LIST, trước promo). 0 = gói không bán block HS. */
+            @PositiveOrZero
+            long studentBlockPriceVnd,
+
+            @PositiveOrZero
+            long studentBlockPriceSgdCents,
+
             @DecimalMin(value = "0.00", message = "discountPercent phải >= 0")
             @DecimalMax(value = "100.00", message = "discountPercent phải <= 100")
             BigDecimal discountPercent,
@@ -54,6 +61,17 @@ public class AdminPricingRequests {
             @DecimalMin(value = "0.00", message = "yearlyDiscountPercent phải >= 0")
             @DecimalMax(value = "100.00", message = "yearlyDiscountPercent phải <= 100")
             BigDecimal yearlyDiscountPercent,
+
+            /**
+             * Giá năm LIST explicit (tổng 12 tháng, TRƯỚC promo). null/0 = suy theo
+             * yearlyDiscountPercent (% cấu trúc). Set > 0 = niêm yết giá năm chốt
+             * (số tròn), discountedYearly() vẫn áp promo discountPercent lên nó.
+             */
+            @PositiveOrZero(message = "yearlyPriceVnd phải >= 0")
+            Long yearlyPriceVnd,
+
+            @PositiveOrZero(message = "yearlyPriceSgdCents phải >= 0")
+            Long yearlyPriceSgdCents,
 
             LocalDateTime validFrom,
             LocalDateTime validTo,

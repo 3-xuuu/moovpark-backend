@@ -110,6 +110,28 @@ public class PaymentServiceImpl implements PaymentService {
         return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
     }
 
+    @Override
+    @Transactional
+    public CheckoutResult initStudentTopUpCheckout(Integer partnerId, int additionalBlocks,
+                                                   String promoCode, String clientIp) {
+        Partner partner = loadPartner(partnerId);
+        PaymentGateway gateway = gatewayResolver.resolveFor(partner);
+        String orderId = generateOrderId("STU", partnerId, gateway.provider());
+
+        CheckoutPreparation prep = subscriptionService.prepareStudentTopUpCheckout(
+                partner, additionalBlocks, promoCode, orderId);
+
+        invoiceRepository.save(prep.invoice());
+
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+
+        auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
+
+        log.info("Student-block top-up checkout initialized: orderId={}, provider={}, blocks={}, amount={} {}",
+                orderId, gateway.provider(), additionalBlocks, prep.amount(), prep.currency());
+        return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // CALLBACK / IPN
     // ──────────────────────────────────────────────────────────────────────────

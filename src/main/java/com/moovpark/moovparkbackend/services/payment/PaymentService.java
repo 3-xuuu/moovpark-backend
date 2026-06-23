@@ -46,6 +46,10 @@ public interface PaymentService {
     CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners,
                                      String promoCode, String clientIp);
 
+    /** Tạo checkout TOP-UP block học viên (mỗi block 500 HS, proration). */
+    CheckoutResult initStudentTopUpCheckout(Integer partnerId, int additionalBlocks,
+                                            String promoCode, String clientIp);
+
     /**
      * Xử lý callback/IPN từ gateway.
      *

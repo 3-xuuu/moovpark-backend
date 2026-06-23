@@ -33,6 +33,9 @@ public interface SubscriptionService {
      */
     TopUpPreview previewTopUp(int additionalPartners, Integer partnerId);
 
+    /** Preview top-up block HS (mỗi block 500 HS) — prorate theo ngày còn lại. */
+    StudentTopUpPreview previewStudentTopUp(int additionalBlocks, Integer partnerId);
+
     // ──────────────────── INTERNAL API cho PaymentService ────────────────────
 
     /**
@@ -53,6 +56,10 @@ public interface SubscriptionService {
     /** Build invoice + prorated calc cho TOP-UP flow — không save, không gọi gateway. */
     CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners,
                                              String promoCode, String orderId);
+
+    /** Build invoice + prorated calc cho TOP-UP block HS — không save, không gọi gateway. */
+    CheckoutPreparation prepareStudentTopUpCheckout(Partner partner, int additionalBlocks,
+                                                    String promoCode, String orderId);
 
     /**
      * Validate + preview mức giảm của 1 mã cho đơn của partner — read-only.

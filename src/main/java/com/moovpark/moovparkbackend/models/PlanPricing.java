@@ -92,6 +92,40 @@ public class PlanPricing {
     @Builder.Default
     private BigDecimal yearlyDiscountPercent = new BigDecimal("16.67");
 
+    /**
+     * Giá YEARLY LIST trực tiếp (tổng 12 tháng, TRƯỚC promo) — VND.
+     *
+     * WHY thêm field này thay vì luôn suy từ yearlyDiscountPercent?
+     * -> Model % không cho số tròn: 2,400,000 × 12 × (1-16.67%) = 23,999,... (lẻ).
+     *    Business muốn niêm yết giá năm CHỐT (vd 24,000,000₫ = 2,000,000/tháng).
+     *    NULL hoặc 0 = fallback computeYearly (% structural). Set > 0 = dùng thẳng.
+     *    Song song với basePrice* (= LIST), discountedYearly() vẫn áp promo discount.
+     */
+    @Column(name = "yearly_price_vnd")
+    private Long yearlyPriceVnd;
+
+    @Column(name = "yearly_price_sgd_cents")
+    private Long yearlyPriceSgdCents;
+
+    /** Số học viên mỗi block mua thêm + mỗi partner gồm sẵn. Business constant. */
+    public static final int STUDENTS_PER_BLOCK = 500;
+
+    /**
+     * Giá 1 block {@value #STUDENTS_PER_BLOCK} học viên mua thêm/tháng (LIST, trước promo) — VND.
+     *
+     * WHY?
+     * -> Mỗi partner gồm sẵn {@value #STUDENTS_PER_BLOCK} HS. Center 1 partner muốn
+     *    thêm HS mà KHÔNG thêm partner → mua block HS lẻ. 0 = gói không bán block HS.
+     *    Promo discountPercent áp lên giá này (song song base/extra).
+     */
+    @Column(name = "student_block_price_vnd", nullable = false)
+    @Builder.Default
+    private Long studentBlockPriceVnd = 0L;
+
+    @Column(name = "student_block_price_sgd_cents", nullable = false)
+    @Builder.Default
+    private Long studentBlockPriceSgdCents = 0L;
+
     @Column(name = "note", length = 255)
     private String note;
 
@@ -121,6 +155,14 @@ public class PlanPricing {
         return applyDiscount(extraPartnerPriceSgdCents);
     }
 
+    public long discountedStudentBlockVnd() {
+        return applyDiscount(studentBlockPriceVnd);
+    }
+
+    public long discountedStudentBlockSgdCents() {
+        return applyDiscount(studentBlockPriceSgdCents);
+    }
+
     /**
      * Áp discount: amount * (1 - discount/100).
      * WHY round HALF_DOWN? Tránh charge user nhiều hơn quảng cáo — banker-friendly.
@@ -144,20 +186,34 @@ public class PlanPricing {
      *    yearly = 3M × 12 × 0.7 × 0.8333 = 21M (đúng business intent)
      */
     public long discountedYearlyVnd() {
+        if (yearlyPriceVnd != null && yearlyPriceVnd > 0) return applyDiscount(yearlyPriceVnd);
         return computeYearly(basePriceVnd);
     }
 
     public long discountedYearlySgdCents() {
+        if (yearlyPriceSgdCents != null && yearlyPriceSgdCents > 0) return applyDiscount(yearlyPriceSgdCents);
         return computeYearly(basePriceSgdCents);
     }
 
     /**
      * % tổng tiết kiệm so với mua 12 tháng monthly liên tiếp.
      * Dùng để display badge "Save X%" trên UI.
+     *
+     * WHY tính từ giá thực thay vì trả thẳng yearlyDiscountPercent?
+     * -> Khi set yearlyPrice* explicit, % cấu trúc không còn là source of truth.
+     *    Suy ngược từ (1 - yearly/(monthly×12)) đúng cho CẢ 2 mode (explicit + %).
+     *    Round về int cho badge gọn.
      */
     public int totalYearlySavingsPercent() {
-        if (yearlyDiscountPercent == null) return 0;
-        return yearlyDiscountPercent.intValue();
+        long yr = discountedYearlyVnd();
+        long mo = discountedBaseVnd();
+        if (mo == 0 || yr == 0) {
+            yr = discountedYearlySgdCents();
+            mo = discountedBaseSgdCents();
+        }
+        long full = mo * 12;
+        if (full <= 0 || yr <= 0) return 0;
+        return (int) Math.round((1.0 - (double) yr / full) * 100);
     }
 
     private long computeYearly(long monthlyAmount) {

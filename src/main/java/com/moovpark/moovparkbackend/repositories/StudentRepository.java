@@ -59,6 +59,9 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
 
     long countByRootTenantId(Integer rootTenantId);
 
+    /** Đếm HS theo status — quota HS chỉ tính 'Currently studying'. */
+    long countByRootTenantIdAndStatus(Integer rootTenantId, String status);
+
     /**
      * Count thuan cho nhieu root tenant — dung o Center dashboard KPI.
      * WHY: thay {@code findByRootTenantIdIn(...).size()} (load het entity chi de

@@ -201,8 +201,12 @@ public class AdminPricingController {
                 .basePriceSgdCents(request.basePriceSgdCents())
                 .extraPartnerPriceVnd(request.extraPartnerPriceVnd())
                 .extraPartnerPriceSgdCents(request.extraPartnerPriceSgdCents())
+                .studentBlockPriceVnd(request.studentBlockPriceVnd())
+                .studentBlockPriceSgdCents(request.studentBlockPriceSgdCents())
                 .discountPercent(request.effectiveDiscount())
                 .yearlyDiscountPercent(request.effectiveYearlyDiscount())
+                .yearlyPriceVnd(request.yearlyPriceVnd())
+                .yearlyPriceSgdCents(request.yearlyPriceSgdCents())
                 .validFrom(validFrom)
                 .validTo(request.validTo())
                 .note(request.note())
@@ -261,8 +265,10 @@ public class AdminPricingController {
                 p.getId(), p.getPlanId(),
                 p.getBasePriceVnd(), p.getBasePriceSgdCents(),
                 p.getExtraPartnerPriceVnd(), p.getExtraPartnerPriceSgdCents(),
+                p.getStudentBlockPriceVnd(), p.getStudentBlockPriceSgdCents(),
                 p.getDiscountPercent(),
                 p.getYearlyDiscountPercent(),
+                p.getYearlyPriceVnd(), p.getYearlyPriceSgdCents(),
                 p.discountedBaseVnd(), p.discountedBaseSgdCents(),
                 p.discountedYearlyVnd(), p.discountedYearlySgdCents(),
                 p.getValidFrom(), p.getValidTo(), p.getNote(),

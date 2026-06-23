@@ -100,8 +100,20 @@ public class PlanLimit {
 
     // ──────────────── Domain helpers ────────────────
 
-    /** true neu cot limit = unlimited (-1, hoac defensive cho <0/null). */
+    /**
+     * Sentinel cho max_students: trần HS tính ĐỘNG theo số partner đã mua
+     * (partnerQuota×500 + extraStudentBlocks×500). Xem PlanQuotaValidator.
+     * Tách khỏi -1 (unlimited) để Professional metered HS mà không bị coi vô hạn.
+     */
+    public static final int METERED_BY_PARTNER = -2;
+
+    /** true neu cot limit = unlimited. CHỈ -1 (hoac null) — -2 là metered, KHÔNG vô hạn. */
     public static boolean isUnlimited(Integer limit) {
-        return limit == null || limit < 0;
+        return limit == null || limit == -1;
+    }
+
+    /** true neu max_students = metered (trần động theo partner + block HS mua thêm). */
+    public static boolean isMeteredByPartner(Integer limit) {
+        return limit != null && limit == METERED_BY_PARTNER;
     }
 }

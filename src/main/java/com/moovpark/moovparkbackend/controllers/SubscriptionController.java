@@ -58,6 +58,15 @@ public class SubscriptionController {
                 subscriptionService.previewTopUp(additionalPartners, getPartnerId(user)));
     }
 
+    @Operation(summary = "Preview prorated cost for adding student blocks (500 students each, read-only)")
+    @GetMapping("/top-up/students/preview")
+    public ResponseEntity<StudentTopUpPreview> previewStudentTopUp(
+            @RequestParam int additionalBlocks,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(
+                subscriptionService.previewStudentTopUp(additionalBlocks, getPartnerId(user)));
+    }
+
     /**
      * Usage + limit hien tai theo goi — FE dung de disable nut "Them" + hien badge
      * gioi han tren cac man student/teacher/staff/class/course/bank/event/moovpass.
