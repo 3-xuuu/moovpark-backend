@@ -897,12 +897,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // -> Currently ENTERPRISE/HYPER_LICENSING: tài khoản Complex, hợp đồng riêng.
         //    Target ENTERPRISE/HYPER_LICENSING: gói không bán public — tampering →
         //    fail fast tránh tạo invoice rác.
-        if (currentPlan == PlanType.ENTERPRISE || currentPlan == PlanType.HYPER_LICENSING) {
+        if (currentPlan == PlanType.ENTERPRISE || currentPlan == PlanType.HYPER_LICENSE) {
             throw new BusinessException(
                     "Tài khoản Hyper Licensing không thể upgrade qua subscription page. "
                     + "Vui lòng liên hệ MoovPark để điều chỉnh hợp đồng.");
         }
-        if (targetPlan == PlanType.ENTERPRISE || targetPlan == PlanType.HYPER_LICENSING) {
+        if (targetPlan == PlanType.ENTERPRISE || targetPlan == PlanType.HYPER_LICENSE) {
             throw new BusinessException("Gói Hyper Licensing không bán qua subscription page.");
         }
         if (targetPlan == PlanType.TRIAL) {

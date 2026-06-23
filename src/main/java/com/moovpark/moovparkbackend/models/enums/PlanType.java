@@ -27,7 +27,7 @@ public enum PlanType {
     // -> Dành cho COMPLEX (hyper-licensing). Không thanh toán qua VNPay/Stripe,
     //    không có expiry, full access. Cấp tự động khi register type=COMPLEX.
     //    Price = 0 — validateUpgrade() chặn mọi attempt upgrade từ/đến plan này.
-    HYPER_LICENSING("Hyper Licensing", 0, 0, 0, 0, 1);
+    HYPER_LICENSE("Hyper License", 0, 0, 0, 0, 1);
 
     private final String displayName;
     private final long priceVnd;             // Monthly VND
@@ -103,12 +103,15 @@ public enum PlanType {
         for (PlanType p : values()) {
             if (p.displayName.equalsIgnoreCase(trimmed)) return p;
         }
+        // 2b. Legacy alias: displayName cu "Hyper Licensing" (truoc khi doi sang "Hyper License").
+        //     Invoice/partner.plan_name cu co the con luu chuoi nay → van resolve dung.
+        if ("Hyper License".equalsIgnoreCase(trimmed)) return HYPER_LICENSE;
         return TRIAL;
     }
 
     /** Plan không bán qua subscription page. */
     @SuppressWarnings("deprecation")
     public boolean isPurchasable() {
-        return this != ENTERPRISE && this != HYPER_LICENSING;
+        return this != ENTERPRISE && this != HYPER_LICENSE;
     }
 }
