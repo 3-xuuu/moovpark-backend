@@ -17,6 +17,8 @@ import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.ReportTemplateRepository;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +35,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
 
     private final ReportTemplateRepository templateRepository;
     private final DelegationGuard delegationGuard;
+    private final PlanQuotaValidator quotaValidator;
 
     // WHY giu ten `partnerId` trong signature: wire-compat caller controller.
     //   Value = rootTenantId sau V20260516. Doi ten service interface =
@@ -96,6 +99,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     @Override
     @Transactional
     public ReportTemplateResponse createTemplate(CreateReportTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        quotaValidator.assertFeatureAllowed(PlanFeature.ADVANCED_REPORTS, rootTenantId);
         if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
         ReportTemplate template = ReportTemplate.builder()
                 .rootTenantId(rootTenantId)
@@ -145,6 +149,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     @Override
     @Transactional
     public ReportTemplateDetail createStructured(SaveReportTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        quotaValidator.assertFeatureAllowed(PlanFeature.ADVANCED_REPORTS, rootTenantId);
         if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
         ReportTemplate template = ReportTemplate.builder()
                 .rootTenantId(rootTenantId)
@@ -157,6 +162,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     @Override
     @Transactional
     public ReportTemplateDetail updateStructured(Integer id, SaveReportTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        quotaValidator.assertFeatureAllowed(PlanFeature.ADVANCED_REPORTS, rootTenantId);
         if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
         // OWN scope: chặn zone sửa mẫu trung tâm (inherited) / mẫu zone anh em.
         ReportTemplate template = templateRepository.findWithSectionsByIdAndOwnScope(id, rootTenantId, branchId)

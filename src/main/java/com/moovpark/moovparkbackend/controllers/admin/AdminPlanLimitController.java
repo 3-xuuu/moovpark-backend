@@ -106,6 +106,11 @@ public class AdminPlanLimitController {
         if (request.allowEvents() != null) limit.setAllowEvents(request.allowEvents());
         if (request.allowRecruitment() != null) limit.setAllowRecruitment(request.allowRecruitment());
         if (request.allowBanners() != null) limit.setAllowBanners(request.allowBanners());
+        if (request.allowNotifications() != null) limit.setAllowNotifications(request.allowNotifications());
+        if (request.allowCertificates() != null) limit.setAllowCertificates(request.allowCertificates());
+        if (request.allowAdvancedReports() != null) limit.setAllowAdvancedReports(request.allowAdvancedReports());
+        if (request.allowLiveSessions() != null) limit.setAllowLiveSessions(request.allowLiveSessions());
+        if (request.allowCustomDomain() != null) limit.setAllowCustomDomain(request.allowCustomDomain());
         limit.setUpdatedAt(LocalDateTime.now());
 
         PlanLimit saved = planLimitRepository.save(limit);

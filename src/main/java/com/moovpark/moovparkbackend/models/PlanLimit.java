@@ -88,6 +88,18 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowCertificates = true;
 
+    @Column(name = "allow_advanced_reports", nullable = false)
+    @Builder.Default
+    private Boolean allowAdvancedReports = true;
+
+    @Column(name = "allow_live_sessions", nullable = false)
+    @Builder.Default
+    private Boolean allowLiveSessions = true;
+
+    @Column(name = "allow_custom_domain", nullable = false)
+    @Builder.Default
+    private Boolean allowCustomDomain = true;
+
     @Column(name = "note", length = 255)
     private String note;
 

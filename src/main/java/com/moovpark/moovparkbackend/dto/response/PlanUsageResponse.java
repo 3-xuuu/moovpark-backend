@@ -26,7 +26,10 @@ public record PlanUsageResponse(
         boolean allowRecruitment,
         boolean allowBanners,
         boolean allowNotifications,
-        boolean allowCertificates
+        boolean allowCertificates,
+        boolean allowAdvancedReports,
+        boolean allowLiveSessions,
+        boolean allowCustomDomain
 ) {
     /**
      * @param limit     tran cua goi (-1 = unlimited).
@@ -54,7 +57,10 @@ public record PlanUsageResponse(
                 s.feature(PlanFeature.RECRUITMENT),
                 s.feature(PlanFeature.BANNERS),
                 s.feature(PlanFeature.NOTIFICATIONS),
-                s.feature(PlanFeature.CERTIFICATES)
+                s.feature(PlanFeature.CERTIFICATES),
+                s.feature(PlanFeature.ADVANCED_REPORTS),
+                s.feature(PlanFeature.LIVE_SESSIONS),
+                s.feature(PlanFeature.CUSTOM_DOMAIN)
         );
     }
 }

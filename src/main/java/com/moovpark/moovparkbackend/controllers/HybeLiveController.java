@@ -9,6 +9,8 @@ import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.push.CallRingPushService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +45,7 @@ public class HybeLiveController {
     private final CallRingPushService callRingPushService;
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
+    private final PlanQuotaValidator quotaValidator;
 
     /** sub gửi sang ProGuidePass — namespace theo userId của MoovPark. */
     private static String subFor(User user) {
@@ -83,6 +86,13 @@ public class HybeLiveController {
     public ResponseEntity<CreateSessionResponse> createSession(
             @RequestBody(required = false) CreateSessionRequest req,
             @AuthenticationPrincipal User user) {
+
+        // Plan gate: chỉ Pro+/Hyper License được host phòng live. Teacher → rootTenantId
+        // (gói tính theo tenant root). Teacher chưa gắn tenant → bỏ qua (fail-open).
+        teacherRepository.findByUserId(user.getId())
+                .map(t -> t.getRootTenantId())
+                .filter(rootId -> rootId != null)
+                .ifPresent(rootId -> quotaValidator.assertFeatureAllowed(PlanFeature.LIVE_SESSIONS, rootId));
 
         String sub = subFor(user);
         String name = displayNameOf(user);

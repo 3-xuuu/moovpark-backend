@@ -13,6 +13,8 @@ import com.moovpark.moovparkbackend.models.enums.CustomDomainStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.CustomDomainService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.utils.DomainValidator;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +49,7 @@ public class CustomDomainServiceImpl implements CustomDomainService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final PartnerRepository partnerRepository;
+    private final PlanQuotaValidator quotaValidator;
     private final DnsTxtVerifier dnsTxtVerifier;
     private final VercelDomainClient vercelClient;
     private final EdgeConfigClient edgeConfigClient;
@@ -233,10 +236,10 @@ public class CustomDomainServiceImpl implements CustomDomainService {
             throw new BusinessException(
                     "Only Center/Complex accounts with a public page can connect a custom domain.");
         }
-        if (Boolean.TRUE.equals(partner.getIsTrial())) {
-            throw new BusinessException(
-                    "Custom domain is a premium feature. Please upgrade your plan to use it.");
-        }
+        // Plan gate: chỉ Hyper License (Complex Enterprise + Center Hyper License) được
+        // gắn domain riêng. Trial/Professional bị chặn qua plan_limits (fail-open cho
+        // gói không có row = Hyper License/Enterprise → cho phép). Thay cho check isTrial cũ.
+        quotaValidator.assertFeatureAllowed(PlanFeature.CUSTOM_DOMAIN, partner.getId());
     }
 
     /** Khi user doi sang domain khac, go domain cu khoi Vercel/Edge tranh ro ri ban ghi. */

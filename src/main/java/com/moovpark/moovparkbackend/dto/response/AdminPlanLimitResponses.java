@@ -38,6 +38,11 @@ public class AdminPlanLimitResponses {
             boolean allowEvents,
             boolean allowRecruitment,
             boolean allowBanners,
+            boolean allowNotifications,
+            boolean allowCertificates,
+            boolean allowAdvancedReports,
+            boolean allowLiveSessions,
+            boolean allowCustomDomain,
             boolean configured
     ) {
         /** Goi DA co row plan_limits → map gia tri thuc. */
@@ -50,6 +55,11 @@ public class AdminPlanLimitResponses {
                     Boolean.TRUE.equals(l.getAllowEvents()),
                     Boolean.TRUE.equals(l.getAllowRecruitment()),
                     Boolean.TRUE.equals(l.getAllowBanners()),
+                    Boolean.TRUE.equals(l.getAllowNotifications()),
+                    Boolean.TRUE.equals(l.getAllowCertificates()),
+                    Boolean.TRUE.equals(l.getAllowAdvancedReports()),
+                    Boolean.TRUE.equals(l.getAllowLiveSessions()),
+                    Boolean.TRUE.equals(l.getAllowCustomDomain()),
                     true
             );
         }
@@ -60,6 +70,7 @@ public class AdminPlanLimitResponses {
                     plan.getId(), plan.getCode(), plan.getDisplayName(), plan.getSortOrder(),
                     -1, -1, -1, -1, -1, -1,
                     true, true, true, true,
+                    true, true, true, true, true,
                     false
             );
         }

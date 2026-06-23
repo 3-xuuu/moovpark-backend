@@ -45,6 +45,11 @@ public class AdminPlanLimitRequests {
             Boolean allowMoovpass,
             Boolean allowEvents,
             Boolean allowRecruitment,
-            Boolean allowBanners
+            Boolean allowBanners,
+            Boolean allowNotifications,
+            Boolean allowCertificates,
+            Boolean allowAdvancedReports,
+            Boolean allowLiveSessions,
+            Boolean allowCustomDomain
     ) {}
 }
