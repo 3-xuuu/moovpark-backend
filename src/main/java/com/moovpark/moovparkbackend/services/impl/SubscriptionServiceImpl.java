@@ -143,12 +143,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      */
     private List<PlanInfo> buildPlanInfoList(PlanType currentType, boolean canPurchase) {
         return planRepository.findAllActiveOrdered().stream()
-                // WHY filter ENTERPRISE + HYPER_LICENSING + PROFESSIONAL_PLUS?
-                // -> Trial: isPurchasable=false nhưng vẫn cần show (user thấy "current" / so sánh).
-                //    ENTERPRISE (deprecated) + HYPER_LICENSING: không bán public, ẩn khỏi pricing grid.
-                //    PROFESSIONAL_PLUS: đã deactivate (migration V20260620_01, merged vào Pro).
+                // WHY filter ENTERPRISE + PROFESSIONAL_PLUS (KHÔNG còn ẩn HYPER_LICENSING)?
+                // -> Trial: isPurchasable=false nhưng vẫn show (user thấy "current"/so sánh).
+                //    ENTERPRISE (deprecated) + PROFESSIONAL_PLUS (merged vào Pro): ẩn.
+                //    HYPER_LICENSING: GIỜ HIỂN THỊ (gói thứ 3) nhưng canUpgrade=false →
+                //    FE render nút "Liên hệ" thay vì mua. Đặc điểm đọc từ DB features_i18n.
                 .filter(p -> !"ENTERPRISE".equals(p.getCode())
-                          && !"HYPER_LICENSING".equals(p.getCode())
                           && !"PROFESSIONAL_PLUS".equals(p.getCode()))
                 .map(plan -> {
                     PlanType type = safeResolveType(plan.getCode());
@@ -164,7 +164,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                     // (khong downgrade ve Trial duoc). isPurchasable cua plan KHONG
                     // anh huong canUpgrade vi BE da filter ENTERPRISE roi; Trial co
                     // isPurchasable=false nhung ordinal=0 → canUpgrade tu nhien false.
-                    boolean canUpgrade = canPurchase && type.ordinal() > currentType.ordinal();
+                    // HYPER_LICENSING không bán qua page → luôn canUpgrade=false (FE → "Liên hệ").
+                    boolean canUpgrade = canPurchase
+                            && !"HYPER_LICENSING".equals(plan.getCode())
+                            && type.ordinal() > currentType.ordinal();
                     return buildPlanInfo(plan, pricing, isCurrent, canUpgrade);
                 })
                 .filter(java.util.Objects::nonNull)

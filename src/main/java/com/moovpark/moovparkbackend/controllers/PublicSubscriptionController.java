@@ -55,7 +55,10 @@ public class PublicSubscriptionController {
     public ResponseEntity<List<PublicPlanInfo>> getPublicPricing() {
         LocalDateTime now = LocalDateTime.now();
         List<PublicPlanInfo> result = planRepository.findAllActiveOrdered().stream()
-                .filter(plan -> plan.getIsPurchasable() || "TRIAL".equals(plan.getCode()))
+                // TRIAL + HYPER_LICENSING không purchasable nhưng vẫn show (so sánh / liên hệ).
+                .filter(plan -> plan.getIsPurchasable()
+                        || "TRIAL".equals(plan.getCode())
+                        || "HYPER_LICENSING".equals(plan.getCode()))
                 .map(plan -> {
                     PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId(), now)
                             .orElse(null);
