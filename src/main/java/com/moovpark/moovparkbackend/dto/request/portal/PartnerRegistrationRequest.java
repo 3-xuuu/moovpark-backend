@@ -14,8 +14,5 @@ public record PartnerRegistrationRequest(
         @NotBlank(message = "Phone is required")
         String phone,
 
-        @NotBlank(message = "Capital range is required")
-        String capitalRange,
-
         String message
 ) {}

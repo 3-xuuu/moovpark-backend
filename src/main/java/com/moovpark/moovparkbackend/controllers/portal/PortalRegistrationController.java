@@ -43,7 +43,7 @@ public class PortalRegistrationController {
                     .fullName(request.fullName())
                     .email(request.email())
                     .phone(request.phone())
-                    .availableCapital(request.capitalRange())
+                    .availableCapital("TBD")
                     .specialRequirements(request.message())
                     .password(encodedPassword)
                     .hasPassword("true")

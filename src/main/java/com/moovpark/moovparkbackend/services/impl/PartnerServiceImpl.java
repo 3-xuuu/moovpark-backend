@@ -178,7 +178,11 @@ public class PartnerServiceImpl implements PartnerService {
         // -> CENTER cũ trước migration V20260519_02 sẽ được backfill, nhưng
         //    nếu có data corruption (null) → fallback minPartners=1 để fail-safe.
         //    Tốt hơn là throw "quota=null" buộc user contact admin.
-        if (parent.getType() == PartnerType.CENTER) {
+        // WHY skip HYPER_LICENSE? -> Center Hyper License = full access (như COMPLEX),
+        //   không giới hạn số Partner con. Chỉ Center mua gói (Trial/Pro/Plus) bị quota.
+        boolean isHyperLicense = parent.getType() == PartnerType.CENTER
+                && PlanType.fromDisplayName(parent.getPlanName()) == PlanType.HYPER_LICENSE;
+        if (parent.getType() == PartnerType.CENTER && !isHyperLicense) {
             Integer quota = parent.getPartnerQuota();
             if (quota == null) {
                 throw new BusinessException(
@@ -777,6 +781,39 @@ public class PartnerServiceImpl implements PartnerService {
                 request.country()
         );
         return register(new RegisterWithFileRequest(data, null));
+    }
+
+    @Override
+    @Transactional
+    public RegistrationResult createCenter(RegisterRequest request) {
+        // WHY không reuse register()? -> register() ép CENTER → Trial (chặn client tự
+        //   gửi plan trả phí bypass thanh toán). Hyper License là gói admin cấp tay,
+        //   nên build trực tiếp ở đây: force CENTER + Hyper License, full access,
+        //   không trial/expiry. Mirror createComplex nhưng type=CENTER.
+        validateRegistrationEmail(request.email());
+
+        User user = createUser(request.fullName(), request.email(), request.phone(), UserRole.CENTER);
+
+        Partner partner = Partner.builder()
+                .userId(user.getId())
+                .name(request.fullName())
+                .email(request.email())
+                .phone(request.phone())
+                .type(PartnerType.CENTER)
+                .status(PartnerStatus.ACTIVATE)
+                .planName(PlanType.HYPER_LICENSE.getDisplayName())
+                .isTrial(false)
+                .subscriptionExpiry(null)
+                // WHY quota null? -> Hyper License = full access, không giới hạn số
+                //   Partner con. addSubPartner exempt HYPER_LICENSE khỏi quota check.
+                .partnerQuota(null)
+                .country(request.country())
+                .sourceLang(LanguageResolver.fromCountry(request.country()))
+                .build();
+        partnerRepository.save(partner);
+
+        log.info("Hyper License center created by admin: {} (#{})", request.email(), partner.getId());
+        return new RegistrationResult(user.getId().toString(), partner.getId());
     }
 
     private String orEmpty(String value) {

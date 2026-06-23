@@ -301,6 +301,12 @@ public class PartnerController {
         return ResponseEntity.ok(partnerService.getSystemCenterDetail(id));
     }
 
+    @Operation(summary = "System Admin: Create a center with Hyper License plan")
+    @PostMapping("/admin/centers")
+    public ResponseEntity<RegistrationResult> createCenter(@RequestBody RegisterRequest request) {
+        return ResponseEntity.ok(partnerService.createCenter(request));
+    }
+
     @Operation(summary = "System Admin: Update center status")
     @PatchMapping("/admin/centers/{id}/status")
     public ResponseEntity<StatusUpdated> updateSystemCenterStatus(

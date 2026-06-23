@@ -80,5 +80,13 @@ public interface PartnerService {
     ComplexSystemOverview getSystemComplexOverview();
 
     RegistrationResult createComplex(RegisterRequest request);
+
+    /**
+     * System Admin tạo CENTER với gói Hyper License.
+     * WHY tách khỏi register()? -> Center thường tự đăng ký = Trial; Hyper License
+     * KHÔNG bán qua subscription page, chỉ admin cấp tay (liên hệ). Force plan +
+     * full access, bỏ trial/expiry.
+     */
+    RegistrationResult createCenter(RegisterRequest request);
 }
 
