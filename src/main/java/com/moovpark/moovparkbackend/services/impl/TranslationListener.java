@@ -100,9 +100,15 @@ public class TranslationListener {
                 event.sourceText(), fromLang, toLangs);
 
         if (translations.isEmpty()) {
-            log.warn("Translate returned empty for {}#{} field={} — marking review FAILED",
+            log.warn("Translate returned empty for {}#{} field={} — fallback to source-only i18n + review FAILED",
                     event.entityType(), event.entityId(), event.fieldName());
-            // Van upsert review row voi status FAILED de admin biet va retry.
+            // WHY van applyI18n voi source-only thay vi return som?
+            //   → Truoc kia: Azure loi/chua cau hinh key → return → field i18n KHONG
+            //     update → admin edit "tang hinh" (FE uu tien i18n[locale], van doc
+            //     ban cu/seed). Ghi it nhat {sourceLang: sourceText} → noi dung vua
+            //     sua hien o source lang, cac lang khac FE fallback ve raw field.
+            //   → Van upsert review FAILED de admin retry dich sau.
+            applyI18n(event, Map.of(fromLang, event.sourceText()));
             upsertReview(event, fromLang, TranslationStatus.FAILED);
             return;
         }
