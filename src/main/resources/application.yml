@@ -194,7 +194,7 @@ app:
     #   → StripeGateway.appendSessionPlaceholder() tu them. Config giu URL "thuan",
     #     khong leak chi tiet Stripe API. Vd APP_STRIPE_SUCCESS_URL co the truyen
     #     "https://admin.moovpark.com/admin/subscription?status=success", gateway
-    #     tu append "&session_id={CHECKOUT_SESSION_ID}".
+    #     tu append "&session_id={CHECKOUT_SESSION_ID}". s
     success-url: ${APP_STRIPE_SUCCESS_URL}
     cancel-url: ${APP_STRIPE_CANCEL_URL}
   azure-translator:
