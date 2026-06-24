@@ -58,6 +58,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
     private static final int MAX_PARTNERS = 10;
+    // Trần tuyệt đối số học viên 1 Center — top-up block không được vượt (10 chi nhánh × 500 × 2).
+    private static final int MAX_STUDENT_LIMIT = 10000;
 
     // Features da move sang DB (subscription_plans.features jsonb) tu migration
     // V20260525_02 — admin edit qua /admin/system/pricing. buildPlanInfo() doc tu
@@ -422,6 +424,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 ? partner.getPartnerQuota() : resolved.plan().getMinPartners();
         int currentLimit = (partners + currentBlocks) * PlanPricing.STUDENTS_PER_BLOCK;
         int newLimit = (partners + newBlocks) * PlanPricing.STUDENTS_PER_BLOCK;
+
+        // Trần tuyệt đối 10.000 HS — không cho mua vượt (chặn cả khi FE bị bypass).
+        if (newLimit > MAX_STUDENT_LIMIT) {
+            int remainingBlocks = Math.max(0, (MAX_STUDENT_LIMIT - currentLimit) / PlanPricing.STUDENTS_PER_BLOCK);
+            throw new BusinessException("Vượt trần " + MAX_STUDENT_LIMIT + " học viên. Tối đa mua thêm "
+                    + remainingBlocks + " block.");
+        }
 
         return new StudentTopUpContext(partner, resolved, additionalBlocks, currentBlocks, newBlocks,
                 currentLimit, newLimit, daysRemaining, totalDays, blockVnd, blockSgdCents,

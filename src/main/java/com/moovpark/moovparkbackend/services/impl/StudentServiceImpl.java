@@ -216,8 +216,13 @@ public class StudentServiceImpl implements StudentService {
     public void createStudent(StudentCreateRequest request, Integer partnerId) {
         var scope = resolveScope(partnerId);
         assertStudentDelegation(scope);
-        // Quota gate (plan_limits): chan khi cham tran HS cua goi truoc khi ghi DB.
-        quotaValidator.assertCanAdd(QuotaResource.STUDENT, partnerId);
+        // Quota gate (plan_limits): tran HS chi dem status "Currently studying".
+        // -> Chi chan khi HS moi VAO trang thai do; tao HS alumni/nghi (status khac)
+        //    khong an quota nen khong block du da day tran.
+        String newStatus = request.status() != null ? request.status() : StudentStatus.CURRENTLY_STUDYING;
+        if (StudentStatus.CURRENTLY_STUDYING.equals(newStatus)) {
+            quotaValidator.assertCanAdd(QuotaResource.STUDENT, partnerId);
+        }
         // WHY resolveScope khi tao moi?
         //   -> PARTNER (zone) tao HS thi rootTenantId phai la PARENT cua zone
         //      (= Complex/Center), KHONG phai zone id. Student luon vao pool root.
@@ -254,6 +259,13 @@ public class StudentServiceImpl implements StudentService {
         var scope = resolveScope(partnerId);
         var student = findWritableStudent(request.id(), partnerId);
 
+        // Recheck quota khi HS chuyen TU trang thai khac VAO "Currently studying"
+        // (nguoc lai khong an quota). Khong recheck o day = bypass tran qua update.
+        if (StudentStatus.CURRENTLY_STUDYING.equals(request.status())
+                && !StudentStatus.CURRENTLY_STUDYING.equals(student.getStatus())) {
+            quotaValidator.assertCanAdd(QuotaResource.STUDENT, partnerId);
+        }
+
         student.setFullName(request.fullName());
         student.setGender(parseGender(request.gender()));
         student.setDateOfBirth(request.dateOfBirth());
@@ -276,7 +288,15 @@ public class StudentServiceImpl implements StudentService {
     @Override
     @Transactional
     public void toggleStatus(Integer studentId, String status, Integer partnerId) {
+        if (!StudentStatus.isValid(status)) {
+            throw new BusinessException("Trạng thái học viên không hợp lệ: " + status);
+        }
         var student = findWritableStudent(studentId, partnerId);
+        // Chuyen VAO "Currently studying" thi an quota -> recheck tran goi.
+        if (StudentStatus.CURRENTLY_STUDYING.equals(status)
+                && !StudentStatus.CURRENTLY_STUDYING.equals(student.getStatus())) {
+            quotaValidator.assertCanAdd(QuotaResource.STUDENT, partnerId);
+        }
         student.setStatus(status);
     }
 
