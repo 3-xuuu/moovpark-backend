@@ -27,7 +27,11 @@ public class PortalRegistrationController {
     @PostMapping("/registration")
     public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request) {
         try {
-            if (investmentRepository.existsByEmail(request.email())) {
+            // Chuẩn hoá email về lowercase: login lookup (findByEmail) phân biệt hoa
+            // thường ở DB → lưu lệch case sẽ khiến đăng nhập sau này không khớp.
+            String email = request.email() != null ? request.email().trim().toLowerCase() : null;
+
+            if (investmentRepository.existsByEmail(email)) {
                 return ResponseEntity.badRequest().body(new PartnerRegistrationResponse(
                         false,
                         "Email is already registered.",
@@ -41,7 +45,7 @@ public class PortalRegistrationController {
 
             Investment investment = Investment.builder()
                     .fullName(request.fullName())
-                    .email(request.email())
+                    .email(email)
                     .phone(request.phone())
                     .availableCapital("TBD")
                     .specialRequirements(request.message())
@@ -55,8 +59,8 @@ public class PortalRegistrationController {
 
             investment = investmentRepository.save(investment);
 
-            log.info("New partner registration submitted: {} ({})", request.fullName(), request.email());
-            emailService.sendNewAccountEmail(request.email(), request.email(), rawPassword, "INVESTOR");
+            log.info("New partner registration submitted: {} ({})", request.fullName(), email);
+            emailService.sendNewAccountEmail(email, email, rawPassword, "INVESTOR");
 
             return ResponseEntity.ok(new PartnerRegistrationResponse(
                     true,
