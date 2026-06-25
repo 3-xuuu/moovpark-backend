@@ -120,6 +120,7 @@ public class Endpoints {
     // ──────────────────── PORTAL ROUTES ────────────────────
     public static final String[] PORTAL_PUBLIC_ENDPOINTS = {
             "/api/portal/auth/login",
+            "/api/portal/auth/forgot-password",
             "/api/portal/registration"
     };
 

@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.portal.PortalLoginResponse;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.security.JwtService;
+import com.moovpark.moovparkbackend.services.EmailService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,8 +16,10 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import java.security.SecureRandom;
 import java.util.Map;
 
 @RestController
@@ -28,6 +31,10 @@ public class PortalAuthController {
     private final AuthenticationManager authenticationManager;
     private final InvestmentRepository investmentRepository;
     private final JwtService jwtService;
+    private final PasswordEncoder passwordEncoder;
+    private final EmailService emailService;
+
+    private static final SecureRandom RNG = new SecureRandom();
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody PortalLoginRequest request) {
@@ -89,6 +96,38 @@ public class PortalAuthController {
             ));
         }
     }
+
+    /**
+     * Quên mật khẩu — sinh mật khẩu mới, lưu (đã encode) + email cho investor.
+     *
+     * <p><b>WHY trả generic response:</b> không tiết lộ email có tồn tại hay không
+     * (chống dò tài khoản). Luôn 200 "nếu email tồn tại, đã gửi mật khẩu mới".</p>
+     */
+    @PostMapping("/forgot-password")
+    public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
+        String email = request.email() != null ? request.email().trim().toLowerCase() : null;
+        if (email == null || email.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Email is required"));
+        }
+
+        investmentRepository.findByEmail(email).ifPresent(investor -> {
+            // 4 chữ số ngẫu nhiên (1000-9999) — đồng bộ style "MoovParkXXXX".
+            String newPassword = "MoovPark" + (1000 + RNG.nextInt(9000));
+            investor.setPassword(passwordEncoder.encode(newPassword));
+            investor.setHasPassword("true");
+            investmentRepository.save(investor);
+            // Tái dùng template "tài khoản đã tạo" — cùng layout credentials.
+            emailService.sendNewAccountEmail(email, email, newPassword, "INVESTOR");
+            log.info("Portal password reset issued for investor: {}", email);
+        });
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "If that email is registered, a new password has been sent."
+        ));
+    }
+
+    public record ForgotPasswordRequest(String email) {}
 
     @PostMapping("/logout")
     public ResponseEntity<?> logout() {
