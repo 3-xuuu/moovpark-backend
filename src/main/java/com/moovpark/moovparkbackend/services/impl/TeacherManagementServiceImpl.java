@@ -347,20 +347,35 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
 
         // 2. Create Teacher — pending application, rootTenantId = NULL
         //    cho den khi admin (Complex/Center) duyet va gan vao tenant cua ho.
+        //    Map theo form "Moov Network": vi tri (chon nhieu) + hinh thuc lam viec ->
+        //    areaOfExpertise; mon the manh + tom tat kinh nghiem -> tellUs.
+        var positions = request.desiredPositions() == null ? List.<String>of() : request.desiredPositions();
+        var areaOfExpertise = String.join(", ", positions);
+        if (request.workType() != null && !request.workType().isBlank()) {
+            areaOfExpertise = areaOfExpertise.isBlank()
+                    ? request.workType().trim()
+                    : areaOfExpertise + " (" + request.workType().trim() + ")";
+        }
+
+        var tellUs = request.experienceSummary() == null ? "" : request.experienceSummary().trim();
+        if (request.strongSubject() != null && !request.strongSubject().isBlank()) {
+            tellUs = "Thế mạnh: " + request.strongSubject().trim()
+                    + (tellUs.isBlank() ? "" : "\n\n" + tellUs);
+        }
+
         var teacher = Teacher.builder()
                 .userId(user.getId())
                 .rootTenantId(null) // pending — admin approve se set
                 .fullName(request.fullName())
                 .email(request.email())
                 .phoneNumber(request.phone())
-                .areaOfExpertise(request.areaOfExpertise())
-                .yearsOfExperience(request.yearsOfExperience())
-                .tellUs(request.tellUs())
+                .areaOfExpertise(areaOfExpertise)
+                .tellUs(tellUs)
                 .isActive(true) // Allow them to be seen by system admins
                 .build();
         teacherRepository.save(teacher);
 
-        // 3. Upload CV
+        // 3. Upload CV / Portfolio (PDF)
         if (cvFile != null && !cvFile.isEmpty()) {
             String fileUrl = fileService.saveFile(cvFile, "certificates");
             certificateRepository.save(Certificate.builder()

@@ -21,9 +21,10 @@ public class PublicTeacherController {
     private final TeacherManagementService teacherService;
 
     /**
-     * Public application for new teachers/coaches.
-     * 
-     * WHY Multipart: We need to receive both JSON metadata and the CV file in one request.
+     * Public application for new teachers/coaches ("Moov Network" talent hub).
+     *
+     * WHY Multipart: nhan ca JSON metadata (part "application") lan file CV/Portfolio PDF
+     * (part "cvFile") trong cung 1 request.
      * WHY TeacherManagementService: Reuses logic for User/Teacher creation and account notification.
      */
     @Operation(summary = "Apply as a teacher/coach (Public)")
