@@ -202,10 +202,14 @@ app:
     endpoint: https://api.cognitive.microsofttranslator.com/
     region: southeastasia
 
-  zoom:
-    client-id: kIQpHnhiRDKlYoZOQWu_qA
-    client-secret: ${APP_ZOOM_CLIENT_SECRET}
-    account-id: pfzUFIFJTN-3Z67UWU3L8Q
+  # Booking lịch hẹn investor — email nội bộ nhận thông báo "có người đặt lịch".
+  # (Đã bỏ tích hợp Zoom — phòng họp dùng HybeLive, xem integration.proguidepass.)
+  booking:
+    notify-email: ${BOOKING_NOTIFY_EMAIL:trantandatt03@gmail.com}
+
+  # Base URL portal investor — build link join trong email "phòng đã mở".
+  portal:
+    url: ${PORTAL_BASE_URL:https://portal.moovpark.com}
 
   cloudinary:
     cloud-name: ${CLOUDINARY_CLOUD_NAME}
