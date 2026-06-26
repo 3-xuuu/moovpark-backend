@@ -115,9 +115,7 @@ public class TenantServiceImpl implements TenantService {
 
         List<SubPartnerBrief> subPartners = buildSubPartnerBriefs(activeChildren, targetLang);
 
-        String complexModel = partner.getType() == PartnerType.COMPLEX && partner.getComplexModel() != null
-                ? partner.getComplexModel().name()
-                : null;
+        String complexModel = resolveTemplateModel(partner);
 
         // Aggregate events: root + cac sub-partners (zones cho COMPLEX, branch cho CENTER).
         // WHY gom?
@@ -316,9 +314,7 @@ public class TenantServiceImpl implements TenantService {
                 ? partnerRepository.findIdsByParentId(partner.getId()).size()
                 : 0;
 
-        String complexModel = partner.getType() == PartnerType.COMPLEX && partner.getComplexModel() != null
-                ? partner.getComplexModel().name()
-                : null;
+        String complexModel = resolveTemplateModel(partner);
 
         // WHY chỉ build subdomainUrl cho tenant root + không trial?
         // -> Partner/MoovPass không có subdomain riêng; Trial chưa trả tiền.
@@ -362,10 +358,10 @@ public class TenantServiceImpl implements TenantService {
     @Transactional(readOnly = true)
     public void assertCanManageTenantPage(Integer partnerId) {
         Partner partner = findPartner(partnerId);
-        if (!TENANT_PAGE_TYPES.contains(partner.getType())) {
+        if (!canHaveTenantPage(partner)) {
             throw new BusinessException(
-                    "Chỉ tài khoản Complex mới được cấu hình trang public (subdomain, FAQ, "
-                    + "testimonial, gallery). Tài khoản Center không hỗ trợ tính năng này.");
+                    "Chỉ tài khoản Complex (hoặc Center gói Hyper License) mới được cấu hình trang "
+                    + "public (subdomain, FAQ, testimonial, gallery).");
         }
     }
 
@@ -384,10 +380,10 @@ public class TenantServiceImpl implements TenantService {
     public String ensureSlug(Integer partnerId) {
         Partner partner = findPartner(partnerId);
 
-        if (!TENANT_PAGE_TYPES.contains(partner.getType())) {
+        if (!canHaveTenantPage(partner)) {
             throw new BusinessException(
-                    "Only COMPLEX accounts can configure a subdomain. "
-                    + "Center plans do not include a public tenant page.");
+                    "Only COMPLEX accounts (or Center on the Hyper License plan) can configure "
+                    + "a subdomain. Standard Center plans do not include a public tenant page.");
         }
 
         if (isTrialPlan(partner)) {
@@ -429,10 +425,10 @@ public class TenantServiceImpl implements TenantService {
     public String assignSlug(Integer partnerId, String requestedSlug) {
         Partner partner = findPartner(partnerId);
 
-        if (!TENANT_PAGE_TYPES.contains(partner.getType())) {
+        if (!canHaveTenantPage(partner)) {
             throw new BusinessException(
-                    "Only COMPLEX accounts can configure a subdomain. "
-                    + "Center plans do not include a public tenant page.");
+                    "Only COMPLEX accounts (or Center on the Hyper License plan) can configure "
+                    + "a subdomain. Standard Center plans do not include a public tenant page.");
         }
         if (isTrialPlan(partner)) {
             throw new BusinessException(
@@ -658,6 +654,38 @@ public class TenantServiceImpl implements TenantService {
         if (Boolean.TRUE.equals(partner.getIsTrial())) return true;
         PlanType plan = PlanType.fromDisplayName(partner.getPlanName());
         return plan == PlanType.TRIAL;
+    }
+
+    /**
+     * CENTER mua gói Hyper License → mở full quyền như COMPLEX (gồm trang public).
+     * WHY tách: TENANT_PAGE_TYPES (type-only) không phân biệt gói. Hyper License là
+     *   hợp đồng cao cấp cấp cho CENTER quyền tương đương COMPLEX nhưng vẫn giữ
+     *   template "center" ở trang public (page.tsx chọn theo complexModel='CENTER').
+     */
+    private boolean isHyperLicenseCenter(Partner partner) {
+        return partner.getType() == PartnerType.CENTER
+                && PlanType.fromDisplayName(partner.getPlanName()) == PlanType.HYPER_LICENSE;
+    }
+
+    /** Type được phép cấu hình trang public: COMPLEX, hoặc CENTER gói Hyper License. */
+    private boolean canHaveTenantPage(Partner partner) {
+        return TENANT_PAGE_TYPES.contains(partner.getType()) || isHyperLicenseCenter(partner);
+    }
+
+    /**
+     * Model template trang public (chuỗi FE dùng chọn Directory component).
+     *   - CENTER → "CENTER" (CenterDirectory, palette Academic Modern). ComplexModel
+     *     enum KHÔNG có CENTER → tổng hợp chuỗi tại đây; page.tsx default 'STANDARD'
+     *     nếu null nên BẮT BUỘC trả "CENTER" cho type CENTER.
+     *   - COMPLEX → STANDARD/FLAGSHIP/RESORT theo complexModel; null nếu chưa set.
+     */
+    private String resolveTemplateModel(Partner partner) {
+        if (partner.getType() == PartnerType.CENTER) {
+            return "CENTER";
+        }
+        return partner.getType() == PartnerType.COMPLEX && partner.getComplexModel() != null
+                ? partner.getComplexModel().name()
+                : null;
     }
 
     private Partner findPartner(Integer partnerId) {
