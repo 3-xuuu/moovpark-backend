@@ -118,12 +118,21 @@ public class TeacherAssignmentController {
             // Root tenant (CENTER/COMPLEX): phai chon zone con.
             return requireZoneOfRoot(requestedZoneId, partner.getId());
         }
-        // Staff (ACADEMIC toan chuoi): root = staff.partnerId → chon zone con cua root do.
-        Integer rootId = staffRepository.findByUserId(user.getId())
+        // Staff (ACADEMIC): partnerId co the la ROOT (academic toan chuoi) HOAC
+        //   ZONE leaf (academic uy quyen cho 1 chi nhanh — branch delegation,
+        //   StaffServiceImpl.resolveTargetBranch gan staff.partnerId = zone).
+        Integer staffPartnerId = staffRepository.findByUserId(user.getId())
                 .map(com.moovpark.moovparkbackend.models.Staff::getPartnerId)
                 .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException(
                         "No zone context for user " + user.getId()));
-        return requireZoneOfRoot(requestedZoneId, rootId);
+        var staffPartner = partnerRepository.findById(staffPartnerId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException(
+                        "No partner for staff context " + staffPartnerId));
+        // Zone-scoped academic: chinh partner cua ho LA zone → fixed, bo qua param
+        //   (mirror PARTNER leaf case o tren). Khong yeu cau chon chi nhanh.
+        if (staffPartner.getParentId() != null) return staffPartner.getId();
+        // Root academic (toan chuoi): bat buoc chon zone con cua root.
+        return requireZoneOfRoot(requestedZoneId, staffPartnerId);
     }
 
     /** Bat buoc chon zone + validate la con truc tiep cua root → tra ve zoneId hop le. */
