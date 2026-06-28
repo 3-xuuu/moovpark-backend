@@ -434,7 +434,7 @@ public class AcademicServiceImpl implements AcademicService {
     }
 
     private LessonSummary toLessonSummary(Lesson l) {
-        return new LessonSummary(l.getId(), l.getTitle(), l.getDescription(), l.getCourseId(), l.getCreatedAt());
+        return new LessonSummary(l.getId(), l.getTitle(), l.getContent(), l.getDescription(), l.getCourseId(), l.getCreatedAt());
     }
 
     private AttachmentResponse toAttachmentResponse(Attachment a) {

@@ -65,6 +65,7 @@ public class AcademicResponses {
     public record LessonSummary(
             Integer id,
             String title,
+            String content,
             String description,
             Integer courseId,
             LocalDateTime createdAt
