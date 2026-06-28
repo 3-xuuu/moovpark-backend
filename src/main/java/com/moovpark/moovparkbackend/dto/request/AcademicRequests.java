@@ -54,12 +54,14 @@ public class AcademicRequests {
     public record CreateLessonRequest(
             @NotBlank(message = "Lesson title is required")
             String title,
-            String content
+            String content,
+            String description
     ) {}
 
     public record UpdateLessonRequest(
             @NotBlank(message = "Lesson title is required")
             String title,
-            String content
+            String content,
+            String description
     ) {}
 }

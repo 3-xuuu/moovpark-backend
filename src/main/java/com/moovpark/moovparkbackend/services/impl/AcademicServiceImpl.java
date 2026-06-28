@@ -314,8 +314,8 @@ public class AcademicServiceImpl implements AcademicService {
                 .map(this::toAttachmentResponse)
                 .toList();
         return new LessonDetail(
-                lesson.getId(), lesson.getTitle(), lesson.getContent(), lesson.getCourseId(),
-                attachments, lesson.getCreatedAt(), lesson.getUpdatedAt()
+                lesson.getId(), lesson.getTitle(), lesson.getContent(), lesson.getDescription(),
+                lesson.getCourseId(), attachments, lesson.getCreatedAt(), lesson.getUpdatedAt()
         );
     }
 
@@ -326,6 +326,7 @@ public class AcademicServiceImpl implements AcademicService {
                 .courseId(courseId)
                 .title(request.title())
                 .content(request.content())
+                .description(request.description())
                 .build();
         return toLessonSummary(lessonRepository.save(lesson));
     }
@@ -336,6 +337,7 @@ public class AcademicServiceImpl implements AcademicService {
         Lesson lesson = findLessonOrThrow(id);
         lesson.setTitle(request.title());
         lesson.setContent(request.content());
+        lesson.setDescription(request.description());
         return toLessonSummary(lessonRepository.save(lesson));
     }
 
@@ -432,7 +434,7 @@ public class AcademicServiceImpl implements AcademicService {
     }
 
     private LessonSummary toLessonSummary(Lesson l) {
-        return new LessonSummary(l.getId(), l.getTitle(), l.getCourseId(), l.getCreatedAt());
+        return new LessonSummary(l.getId(), l.getTitle(), l.getDescription(), l.getCourseId(), l.getCreatedAt());
     }
 
     private AttachmentResponse toAttachmentResponse(Attachment a) {

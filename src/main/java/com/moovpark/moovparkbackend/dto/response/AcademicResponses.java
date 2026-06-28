@@ -65,6 +65,7 @@ public class AcademicResponses {
     public record LessonSummary(
             Integer id,
             String title,
+            String description,
             Integer courseId,
             LocalDateTime createdAt
     ) {}
@@ -73,6 +74,7 @@ public class AcademicResponses {
             Integer id,
             String title,
             String content,
+            String description,
             Integer courseId,
             List<AttachmentResponse> attachments,
             LocalDateTime createdAt,
