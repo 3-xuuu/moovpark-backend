@@ -7,7 +7,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -22,12 +21,12 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/devices")
+// Phân quyền gom về SecurityConfig (Endpoints.MOBILE_DEVICE_ROUTES) — cả 2 endpoint TEACHER/PARENT.
 @Tag(name = "Devices", description = "[APP] Đăng ký token thiết bị cho chuông gọi (FCM/APNs VoIP)")
 public class DeviceController {
 
     private final DeviceTokenRepository deviceTokenRepository;
 
-    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT')")
     @Operation(summary = "[APP] Đăng ký/ cập nhật token push của thiết bị (idempotent theo token)")
     @PostMapping("/register")
     public ResponseEntity<Void> register(
@@ -45,7 +44,6 @@ public class DeviceController {
         return ResponseEntity.accepted().build();
     }
 
-    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT')")
     @Operation(summary = "[APP] Gỡ token thiết bị khi logout (xoá theo token, scoped 1 thiết bị)")
     @DeleteMapping
     public ResponseEntity<Void> unregister(

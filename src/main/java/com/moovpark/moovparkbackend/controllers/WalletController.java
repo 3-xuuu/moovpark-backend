@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -26,6 +27,8 @@ public class WalletController {
         return ResponseEntity.ok(walletService.getOrCreate(partnerId));
     }
 
+    // [D] Đọc ví (GET) mở cho parent (family-web). Thao tác tiền chỉ admin tenant.
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     @Operation(summary = "Deposit to partner wallet")
     @PostMapping("/deposits")
     public ResponseEntity<WalletSummary> deposit(
@@ -35,6 +38,7 @@ public class WalletController {
                 walletService.deposit(partnerId, request.amount(), request.description(), request.referenceId()));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     @Operation(summary = "Withdraw from partner wallet")
     @PostMapping("/withdrawals")
     public ResponseEntity<WalletSummary> withdraw(
@@ -44,6 +48,7 @@ public class WalletController {
                 walletService.withdraw(partnerId, request.amount(), request.description(), request.referenceId()));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     @Operation(summary = "Transfer between partner wallets")
     @PostMapping("/transfers")
     @ResponseStatus(HttpStatus.NO_CONTENT)

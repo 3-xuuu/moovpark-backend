@@ -12,7 +12,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -34,7 +33,7 @@ import java.util.List;
 @RequiredArgsConstructor
 // Tài chính tenant: chỉ admin tenant (CENTER/COMPLEX/PARTNER) + kế toán (ACCOUNTANT)
 // được xem. Các staff role khác (RECEPTION/ACADEMIC/SALES) KHÔNG thấy số liệu tài chính.
-@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACCOUNTANT')")
+// Phân quyền gom về SecurityConfig (Endpoints.INVOICE_VIEW_ROUTES).
 @Tag(name = "Partner - Invoices", description = "Tuition + MoovPass top-up invoice management")
 public class PartnerInvoiceController {
 

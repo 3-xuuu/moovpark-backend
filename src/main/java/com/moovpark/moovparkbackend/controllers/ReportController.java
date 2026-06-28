@@ -19,6 +19,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -104,6 +105,8 @@ public class ReportController {
         return ResponseEntity.ok(reportService.getReport(id));
     }
 
+    // [D] GET report mở cho parent (family-web đọc). Soạn/sửa/xoá: GV (teacher-web) + staff. KHÔNG cho PARENT.
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Create a report with optional file upload")
     @PostMapping(value = "/api/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ReportDetail> createReport(
@@ -116,6 +119,7 @@ public class ReportController {
                 .body(reportService.createReport(request, file, rootTenantId, resolveBranchId(user)));
     }
 
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Update a report")
     @PutMapping(value = "/api/reports/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ReportDetail> updateReport(
@@ -128,6 +132,7 @@ public class ReportController {
         return ResponseEntity.ok(reportService.updateReport(id, request, file, rootTenantId));
     }
 
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Delete a report and its file")
     @DeleteMapping("/api/reports/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

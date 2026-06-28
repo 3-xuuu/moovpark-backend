@@ -13,6 +13,8 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -74,6 +76,31 @@ public class HybeLiveSessionClient {
             log.error("HybeLive createSession thất bại (sub={}): {}", sub, ex.getMessage());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Không tạo được phòng live HybeLive. Thử lại sau.");
+        }
+    }
+
+    /**
+     * Callee từ chối cuộc gọi 1-1 qua REST trên HybeLive (cho app killed-state:
+     * decline trên CallKit khi chưa kết nối hub). Server-to-server: BE biết identity
+     * callee từ JWT MoovPark → đẩy {@code uid} sang HybeLive (auth HybeLive đã gỡ,
+     * định danh qua query). Best-effort — lỗi mạng/4xx KHÔNG được làm hỏng luồng.
+     *
+     * @param sub    định danh callee "moovpark:&lt;userId&gt;".
+     * @param callId id cuộc gọi cần từ chối.
+     */
+    public void rejectCall(String sub, String callId) {
+        String token = tokenFactory.mintToken(sub, sub, sub, null);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+
+        String url = baseUrl + "/api/calls/"
+                + URLEncoder.encode(callId, StandardCharsets.UTF_8)
+                + "/reject?uid=" + URLEncoder.encode(sub, StandardCharsets.UTF_8);
+        try {
+            restTemplate.postForEntity(url, new HttpEntity<>(headers), Void.class);
+        } catch (RestClientException ex) {
+            log.warn("HybeLive rejectCall thất bại (sub={}, callId={}): {}", sub, callId, ex.getMessage());
         }
     }
 

@@ -8,7 +8,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,7 +23,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/me/onboarding")
 @RequiredArgsConstructor
-@PreAuthorize("hasRole('CENTER')")
+// Phân quyền gom về SecurityConfig (Endpoints.CENTER_ONLY_ROUTES).
 @Tag(name = "Onboarding", description = "Training onboarding gate — [WEB] buộc CENTER đọc tài liệu đào tạo")
 public class OnboardingController {
 

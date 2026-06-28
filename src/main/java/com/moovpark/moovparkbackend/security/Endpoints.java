@@ -95,6 +95,98 @@ public class Endpoints {
             "/api/statistics/partner/**"
     };
 
+    // ──────────────────── ROLE GROUPS (reuse trong SecurityConfig) ────────────────────
+    /** Staff cấp Complex/Center — KHÔNG gồm TEACHER/PARENT (mobile) hay admin hệ thống. */
+    public static final String[] STAFF_ROLES =
+            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC"};
+
+    // ──────────────────── CONTROLLER GUARDS GOM VỀ ĐÂY ────────────────────
+    // WHY: các controller dưới có @PreAuthorize ĐỒNG NHẤT (mọi method cùng 1 bộ role,
+    //   không method nào override) → gỡ annotation, enforce path-based tập trung tại đây.
+    //   Controller có biến thể per-method (Academic GET+TEACHER, Notification/Schedule
+    //   PARENT override, HybeLive, Subscription, TrainingMaterial…) vẫn GIỮ @PreAuthorize
+    //   vì path-based không diễn đạt được mức method. Mỗi path liệt kê cả base + "/**" để
+    //   AntMatcher phủ luôn endpoint map ở root controller (vd @DeleteMapping rỗng).
+
+    // Staff group — vận hành center (lớp / học viên / marketing khóa học).
+    public static final String[] STAFF_ROUTES = {
+            "/api/partner/classes", "/api/partner/classes/**",
+            "/api/partner/students", "/api/partner/students/**",
+            "/api/course-data", "/api/course-data/**",
+    };
+
+    // Staff group + SYSTEM_ADMIN — quản lý hồ sơ giáo viên.
+    // Lưu ý thứ tự: /api/partner/teachers/admin/** đã thuộc SYSTEM_ADMIN_ROUTES (match trước).
+    public static final String[] STAFF_OR_ADMIN_ROUTES = {
+            "/api/partner/teachers", "/api/partner/teachers/**",
+    };
+
+    // PARTNER + ACADEMIC — phân công giáo viên vào lớp.
+    public static final String[] PARTNER_ACADEMIC_ROUTES = {
+            "/api/partner/teacher-assignments", "/api/partner/teacher-assignments/**",
+    };
+
+    // CENTER/COMPLEX/PARTNER + ACCOUNTANT — xem hóa đơn học phí của center.
+    public static final String[] INVOICE_VIEW_ROUTES = {
+            "/api/partner/invoices", "/api/partner/invoices/**",
+    };
+
+    // CENTER/COMPLEX/PARTNER — báo cáo doanh thu.
+    public static final String[] REVENUE_ROUTES = {
+            "/api/partner/revenue", "/api/partner/revenue/**",
+    };
+
+    // CENTER only — onboarding/đào tạo bắt buộc.
+    public static final String[] CENTER_ONLY_ROUTES = {
+            "/api/me/onboarding", "/api/me/onboarding/**",
+    };
+
+    // Mobile: TEACHER + PARENT — đăng ký/gỡ device token push.
+    public static final String[] MOBILE_DEVICE_ROUTES = {
+            "/api/devices", "/api/devices/**",
+    };
+
+    // ──────────────────── VÁ LỖ HỔNG: trước đây chỉ authenticated() (mọi role JWT) ────────────────────
+    // Toàn bộ /api/app/** là API cho app mobile → chỉ TEACHER + PARENT. Web staff dùng
+    // /api/partner/*, /api/admin/* nên KHÔNG đụng. Đã verify: moovpark-web không gọi /api/app/*.
+    // Một số path /api/app/teachers|parents|attendance được CẢ teacher-web lẫn family-web gọi
+    // (vd /api/app/teachers/for-parent) nên để chung TEACHER+PARENT, scope chi tiết do service xử lý.
+    public static final String[] MOBILE_APP_ROUTES = {
+            "/api/app/**",
+    };
+
+    // Staff-only — trước đây hở: bất kỳ token JWT nào (kể cả PARENT/TEACHER) gọi được.
+    // Đã verify family-web + teacher-web KHÔNG gọi các path này → siết về STAFF_ROLES an toàn.
+    // CHỪA LẠI (mixed, cần method-level, KHÔNG đưa vào đây):
+    //   /api/partners/*/wallet        → family-web (PARENT) đọc ví → mixed
+    //   /api/report-templates         → teacher-web (TEACHER) đọc template → mixed
+    //   /api/partners/*/banners       → [BOTH] list cho app + [WEB] CRUD
+    //   /api/reports,/certificates,/assignments → [WEB] parent đọc được (family-web)
+    // (faqs/gallery-images/testimonials/stats/safety-pillars: bản đọc public ở /api/public/*,
+    //  bản admin /api/<x>/* đã siết staff bên dưới — KHÔNG còn ở [D].)
+    public static final String[] STAFF_ONLY_ROUTES = {
+            "/api/partner/bank-accounts", "/api/partner/bank-accounts/**",
+            "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
+            "/api/partner/tenant-map", "/api/partner/tenant-map/**",
+            "/api/partner/registrations", "/api/partner/registrations/**",
+            "/api/partner/custom-domain", "/api/partner/custom-domain/**",
+            "/api/reception", "/api/reception/**",
+            "/api/certificate-templates", "/api/certificate-templates/**",
+            "/api/moovpass", "/api/moovpass/**",          // non-app: keys/lookup/scan (cards ở /api/app/moovpass đã thuộc MOBILE_APP_ROUTES)
+            "/api/partners/*/dashboard", "/api/partners/*/dashboard/**",
+            "/api/subscription/promo", "/api/subscription/promo/**",
+            // Tenant-page self-service CRUD. Bản đọc cho website chưa login nằm ở
+            // /api/public/<x>/{partnerId} (đã permitAll trong PUBLIC_GET_ENDPOINTS) nên
+            // KHÔNG đụng. Đây là path admin /api/<x>/* (by-partner + create/update/delete) —
+            // chỉ moovpark-web gọi, family/teacher app không đụng → siết staff.
+            // (Gate chi tiết "tenant page = COMPLEX only" vẫn ở service layer.)
+            "/api/faqs", "/api/faqs/**",
+            "/api/testimonials", "/api/testimonials/**",
+            "/api/gallery-images", "/api/gallery-images/**",
+            "/api/safety-pillars", "/api/safety-pillars/**",
+            "/api/stats", "/api/stats/**",
+    };
+
     // ──────────────────── AUTHENTICATED BASE PATHS (For reference) ────────────────────
     // Những controllers bắt buộc cần JWT Authentication
     public static final String[] AUTHENTICATED_ROUTES = {
@@ -127,4 +219,52 @@ public class Endpoints {
     public static final String[] PORTAL_SECURE_ENDPOINTS = {
             "/api/portal/**"
     };
+
+    // ════════════════════════════════════════════════════════════════════════
+    // BẢN ĐỒ PHÂN QUYỀN API — "ai gọi được gì"
+    // ════════════════════════════════════════════════════════════════════════
+    // Nhóm staff (Complex/Center) = CENTER, COMPLEX, PARTNER, RECEPTION, SALES, ACADEMIC (= STAFF_ROLES).
+    //
+    // ┌─ [A] ENFORCE PATH-BASED tại SecurityConfig (đã gỡ @PreAuthorize ở controller) ─┐
+    //   SYSTEM_ADMIN                       SYSTEM_ADMIN_ROUTES (key-configs, partners/admin, statistics/admin, partner/teachers/admin)
+    //   Staff group                        STAFF_ROUTES         → ClassController, StudentController, CourseDataController
+    //   Staff + SYSTEM_ADMIN               STAFF_OR_ADMIN_ROUTES→ TeacherManagementController
+    //   PARTNER + ACADEMIC                 PARTNER_ACADEMIC_ROUTES → TeacherAssignmentController
+    //   CENTER/COMPLEX/PARTNER + ACCOUNTANT INVOICE_VIEW_ROUTES  → PartnerInvoiceController
+    //   CENTER/COMPLEX/PARTNER             REVENUE_ROUTES       → PartnerRevenueController
+    //   CENTER                             CENTER_ONLY_ROUTES   → OnboardingController
+    //   TEACHER + PARENT                   MOBILE_DEVICE_ROUTES → DeviceController
+    //   TEACHER + PARENT (toàn app)        MOBILE_APP_ROUTES    → mọi /api/app/** (AppTeacher/Parent/Attendance/AppRegistration/app-assignments/app-moovpass)
+    //   Staff group (vá lỗ hổng)           STAFF_ONLY_ROUTES    → BankAccount, MoovPassKey, TenantMap, PartnerRegistration, CustomDomain, Reception, CertificateTemplate, MoovPass(non-app), Dashboard, Promo,
+    //                                                            + tenant-page admin: Faq/Testimonial/GalleryImage/SafetyPillar/Stat (bản đọc public ở /api/public/*)
+    //
+    // ┌─ [B] VẪN @PreAuthorize tại controller/method (có biến thể per-method, KHÔNG gom được) ─┐
+    //   /api/academic/**       AcademicController       staff; GET method nới +TEACHER (app GV)
+    //   /api/notifications/**  NotificationController   staff class-level; 1 method override hasRole('PARENT')
+    //   /api/...schedules      ScheduleController       staff; có permitAll() đọc public + 1 method PARENT
+    //   /api/hybelive/**       HybeLiveController        create/end: TEACHER; join/chat: TEACHER+PARENT
+    //   /api/subscription/**   SubscriptionController   controller hỗn hợp; method xem hóa đơn = +ACCOUNTANT
+    //   /api/training-materials TrainingMaterialController  write: SYSTEM_ADMIN; GET: authenticated
+    //   /api/translate (#82)   TranslationController    1 method admin op = SYSTEM_ADMIN
+    //   /api/payments (#166)   PaymentController        1 method admin op = SYSTEM_ADMIN
+    //   /api/admin/** (toàn bộ Admin*Controller)        SYSTEM_ADMIN; riêng .../subscription/invoices = +SYSTEM_ACCOUNTANT
+    //
+    // ┌─ [C] Chỉ JWT authenticated (scope-based trong service, không khóa role cứng) ─┐
+    //   /api/translation-reviews/** (scope theo getEffectivePartnerId)
+    //
+    // ┌─ [D] MIXED — ĐÃ siết method-level (@PreAuthorize trên endpoint GHI; GET giữ cho parent/teacher đọc) ─┐
+    //   WalletController         deposits/withdrawals/transfers → CENTER/COMPLEX/PARTNER (GET ví: parent đọc)
+    //   ReportTemplateController CRUD (kể cả /structured) → staff (GET: teacher đọc)
+    //   BannerController         POST/PATCH/DELETE → staff (GET list: app/parent đọc)
+    //   ReportController         POST/PUT/DELETE /api/reports → TEACHER+staff (GV soạn; GET: parent đọc)
+    //   CertificateController    create/issue/delete → staff (GET pdf: parent đọc)
+    //   AssignmentController     DELETE /api/assignments/{id} → TEACHER+staff (app endpoints đã ở MOBILE_APP_ROUTES)
+    //   EventController          class-level → staff (đọc public ở /api/public/events/*)
+    //   EventCheckInController   class-level → staff (scan QR tại sự kiện)
+    //   /api/contact = public (PUBLIC_POST_ENDPOINTS) — không cần siết.
+    //   CÒN LẠI cần rà: /api/app/assignments/.../grade hiện TEACHER+PARENT qua path — nên siết TEACHER-only ở method (chấm điểm).
+    //
+    // QUY TẮC SỬA: đổi role nhóm [A] → sửa array tương ứng ở trên (1 chỗ).
+    //              đổi role nhóm [B] → sửa @PreAuthorize trong controller + cập nhật dòng map này.
+    // ════════════════════════════════════════════════════════════════════════
 }

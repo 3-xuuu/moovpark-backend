@@ -106,6 +106,26 @@ public class SecurityConfig {
                         .hasAnyRole("PARTNER", "CENTER", "COMPLEX",
                                         "ACADEMIC", "RECEPTION", "SALES")
 
+                        // ─── Controller guards gom về path-based (xem Endpoints [A]) ───
+                        // WHY đặt SAU SYSTEM_ADMIN_ROUTES: /api/partner/teachers/admin/** phải
+                        //   match SYSTEM_ADMIN trước, phần còn lại /api/partner/teachers/** mới
+                        //   rơi vào staff+admin. requestMatchers xét theo THỨ TỰ, match đầu thắng.
+                        .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
+                        .requestMatchers(Endpoints.STAFF_OR_ADMIN_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "SYSTEM_ADMIN")
+                        .requestMatchers(Endpoints.PARTNER_ACADEMIC_ROUTES).hasAnyRole("PARTNER", "ACADEMIC")
+                        .requestMatchers(Endpoints.INVOICE_VIEW_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
+                        .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        .requestMatchers(Endpoints.CENTER_ONLY_ROUTES).hasRole("CENTER")
+                        .requestMatchers(Endpoints.MOBILE_DEVICE_ROUTES).hasAnyRole("TEACHER", "PARENT")
+
+                        // ─── Vá lỗ hổng: path trước đây chỉ authenticated() (mọi role) ───
+                        // App mobile: /api/app/** chỉ TEACHER + PARENT.
+                        .requestMatchers(Endpoints.MOBILE_APP_ROUTES).hasAnyRole("TEACHER", "PARENT")
+                        // Staff-only: chặn token mobile gọi API quản trị tenant.
+                        .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
+
                         // Everything else requires authentication
                         .anyRequest().authenticated())
 

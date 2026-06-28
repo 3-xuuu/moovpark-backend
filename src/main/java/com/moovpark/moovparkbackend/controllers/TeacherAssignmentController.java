@@ -8,7 +8,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -31,7 +30,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 // WHY +ACADEMIC: học vụ (academic) của 1 chi nhánh được phép gán giáo viên từ pool
 //   complex vào chi nhánh mình (nghiệp vụ học vụ core). resolveZoneId xử lý cả staff.
-@PreAuthorize("hasAnyRole('PARTNER','ACADEMIC')")
+// Phân quyền gom về SecurityConfig (Endpoints.PARTNER_ACADEMIC_ROUTES).
 @Tag(name = "Partner - Teacher Assignments", description = "Zone gan/bo gan teacher tu root pool")
 public class TeacherAssignmentController {
 

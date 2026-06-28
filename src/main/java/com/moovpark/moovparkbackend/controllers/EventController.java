@@ -9,13 +9,16 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+// [D] Quản lý event = staff. Bản đọc public cho website/app ở /api/public/events/*.
 @RestController
 @RequestMapping("/api/events")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
 @Tag(name = "Events", description = "Marketing Events and Celebrations Management")
 public class EventController {
 

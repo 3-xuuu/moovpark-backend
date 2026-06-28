@@ -177,6 +177,23 @@ public class HybeLiveController {
         return ResponseEntity.accepted().build();
     }
 
+    // TEACHER + PARENT: callee từ chối cuộc gọi từ CallKit lúc app killed (chưa có hub).
+    @PreAuthorize("hasAnyRole('TEACHER', 'PARENT')")
+    @Operation(summary = "[APP] Callee từ chối cuộc gọi 1-1 từ killed-state (không qua hub)")
+    @PostMapping("/call-reject")
+    public ResponseEntity<Void> callReject(
+            @RequestBody CallRejectRequest req,
+            @AuthenticationPrincipal User user) {
+
+        if (req == null || req.callId() == null || req.callId().isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+        // Identity callee = user đang đăng nhập (KHÔNG tin client) → đẩy reject sang
+        // HybeLive thay cho callee; HybeLive báo OnCallRejected cho caller.
+        hybeLiveClient.rejectCall(subFor(user), req.callId().trim());
+        return ResponseEntity.accepted().build();
+    }
+
     // Chỉ TEACHER (host) thông báo lớp đang phát trực tiếp.
     @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "[APP] Thông báo phụ huynh của lớp rằng GV đang phát trực tiếp (join 1 chạm)")
@@ -202,6 +219,9 @@ public class HybeLiveController {
 
     /** Body app gửi để đánh thức callee. calleeUserId = userId TRẦN (không "moovpark:"). */
     public record CallPushRequest(String calleeUserId, String callId, String roomName) {}
+
+    /** Body app gửi để callee từ chối cuộc gọi từ killed-state (chỉ cần callId). */
+    public record CallRejectRequest(String callId) {}
 
     /** Body GV gửi để thông báo phụ huynh lớp về phiên live. */
     public record LiveAnnounceRequest(Integer classId, Integer partnerId, String code, String sessionName) {}

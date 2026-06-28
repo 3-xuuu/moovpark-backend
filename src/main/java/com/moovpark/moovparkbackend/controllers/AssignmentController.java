@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -64,6 +65,9 @@ public class AssignmentController {
     /**
      * [WEB] Xoá assignment (cascade cả submissions + attachments).
      */
+    // [D] GET (web) cho GV+staff đọc. Xoá: GV (teacher-web) + staff, KHÔNG cho PARENT.
+    //     Các endpoint /api/app/assignments/* (nộp/chấm bài) đã chặn TEACHER+PARENT ở MOBILE_APP_ROUTES.
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Delete an assignment and all related submissions/attachments")
     @DeleteMapping("/api/assignments/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -150,6 +154,7 @@ public class AssignmentController {
      *   <li><b>files</b>: 0..n file attachments.</li>
      * </ul>
      */
+    @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "[APP] Teacher creates an assignment with optional files")
     @PostMapping(value = "/api/app/assignments",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -173,6 +178,7 @@ public class AssignmentController {
      * <p>{@code assignmentJson} có thể chứa {@code removeAttachmentIds: [1,2,3]}
      * để xoá các attachment cũ. Files mới được thêm.</p>
      */
+    @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "[APP] Teacher updates an assignment")
     @PutMapping(value = "/api/app/assignments/{id}",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -228,6 +234,8 @@ public class AssignmentController {
      * audit là source of truth — không tin client gửi userId của chính nó
      * (anti-spoofing). JWT đã verify identity ở filter chain.</p>
      */
+    // [D] Chấm điểm chỉ GV — siết TEACHER-only (MOBILE_APP_ROUTES vốn cho cả PARENT).
+    @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "[APP] Teacher grades a single submission")
     @PatchMapping("/api/app/assignments/submissions/{id}/grade")
     public ResponseEntity<?> gradeSubmission(

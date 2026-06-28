@@ -14,11 +14,13 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+// [D] GET template mở cho TEACHER (teacher-web đọc để soạn report). Mutation builder chỉ staff.
 @RestController
 @RequestMapping("/api/report-templates")
 @RequiredArgsConstructor
@@ -55,6 +57,7 @@ public class ReportTemplateController {
                         scope.branchIds(), courseId));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "Create a report template")
     @PostMapping
     public ResponseEntity<ReportTemplateResponse> createTemplate(
@@ -66,6 +69,7 @@ public class ReportTemplateController {
                 .body(templateService.createTemplate(request, scope.rootTenantId(), scope.branchId()));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "Update a report template")
     @PutMapping("/{id}")
     public ResponseEntity<ReportTemplateResponse> updateTemplate(
@@ -77,6 +81,7 @@ public class ReportTemplateController {
         return ResponseEntity.ok(templateService.updateTemplate(id, request, scope.rootTenantId(), scope.branchId()));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "Delete a report template")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -102,6 +107,7 @@ public class ReportTemplateController {
         return ResponseEntity.ok(templateService.getTemplateDetail(id, scope.rootTenantId()));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "Create a structured template (full snapshot)")
     @PostMapping("/structured")
     public ResponseEntity<ReportTemplateDetail> createStructured(
@@ -113,6 +119,7 @@ public class ReportTemplateController {
                 .body(templateService.createStructured(request, scope.rootTenantId(), scope.branchId()));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "Update a structured template (replaces sections/criteria)")
     @PutMapping("/{id}/structured")
     public ResponseEntity<ReportTemplateDetail> updateStructured(

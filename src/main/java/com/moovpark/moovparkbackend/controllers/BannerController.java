@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -51,6 +52,8 @@ public class BannerController {
         return ResponseEntity.ok(bannerService.getBanner(id, partnerId));
     }
 
+    // [D] GET [BOTH] mở cho parent app đọc banner. CRUD chỉ staff (web).
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Upload a new banner image")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<BannerResponse> saveBanner(
@@ -61,6 +64,7 @@ public class BannerController {
                 .body(bannerService.saveBanner(partnerId, imageFile, link));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Toggle banner active status (max 3 active)")
     @PatchMapping("/{id}/toggle-active")
     public ResponseEntity<BannerResponse> toggleActive(
@@ -68,6 +72,7 @@ public class BannerController {
         return ResponseEntity.ok(bannerService.toggleActive(id, partnerId));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Delete a banner and its image file")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

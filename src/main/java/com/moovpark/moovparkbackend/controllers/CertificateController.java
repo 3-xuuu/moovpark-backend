@@ -17,6 +17,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -99,6 +100,8 @@ public class CertificateController {
         return ResponseEntity.ok(certificateService.getCertificateDetail(id));
     }
 
+    // [D] GET cert/pdf mở cho parent (family-web đọc). Cấp/xoá chứng chỉ chỉ staff.
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Create a certificate for a student (uploads image, sets status to Finish)")
     @PostMapping(value = "/api/certificates", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<CertificateStudentDetail> createCertificate(
@@ -113,6 +116,7 @@ public class CertificateController {
                         studentId, title, imageFile, scope.rootTenantId(), scope.branchId()));
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Issue a GENERATED certificate from a template (auto PDF, no upload)")
     @PostMapping("/api/certificates/issue")
     public ResponseEntity<CertificateStudentDetail> issueCertificate(
@@ -144,6 +148,7 @@ public class CertificateController {
                 .body(pdf);
     }
 
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
     @Operation(summary = "[WEB] Delete a certificate and its image file")
     @DeleteMapping("/api/certificates/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

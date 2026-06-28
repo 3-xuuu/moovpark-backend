@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,6 +32,8 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping("/api/event-check-in")
 @RequiredArgsConstructor
+// [D] Toàn bộ là thao tác staff tại cửa sự kiện (scan QR + dashboard).
+@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
 @Tag(name = "Event Check-in", description = "Quet ma QR va theo doi check-in tai su kien")
 public class EventCheckInController {
 

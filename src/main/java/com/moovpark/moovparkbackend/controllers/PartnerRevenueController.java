@@ -10,7 +10,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -52,7 +51,7 @@ public class PartnerRevenueController {
      */
     @Operation(summary = "Roll-up doanh thu cua tenant caller (Complex hoac Zone)")
     @GetMapping("/summary")
-    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER')")
+    // Phân quyền gom về SecurityConfig (Endpoints.REVENUE_ROUTES).
     public ResponseEntity<PartnerRevenueSummary> getSummary(
             @AuthenticationPrincipal User user,
             @Parameter(description = "Ngay bat dau (inclusive), format YYYY-MM-DD")
