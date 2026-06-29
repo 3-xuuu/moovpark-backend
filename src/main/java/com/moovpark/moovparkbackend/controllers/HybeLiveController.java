@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -35,6 +36,7 @@ import org.springframework.web.bind.annotation.*;
  */
 @RestController
 @RequiredArgsConstructor
+@Slf4j
 @RequestMapping("/api/hybelive")
 @Tag(name = "HybeLive", description = "[WEB/APP] Tạo & tham gia phòng live HybeLive (ProGuidePass)")
 public class HybeLiveController {
@@ -151,6 +153,8 @@ public class HybeLiveController {
         int rang = callRingPushService.sendCallRing(
                 callee, calleeIsTeacher, caller, req.callId(), req.roomName());
 
+        log.info("call-push: callee={} calleeIsTeacher={} deviceRang={} → {}",
+                callee, calleeIsTeacher, rang, rang == 0 ? "external_id(web+mobile)" : "web-only filter");
         if (rang == 0) {
             // Callee KHÔNG có device-token chuông (web-only, hoặc app cũ) → push
             // external_id phủ mọi sub (web + mobile) → web tab nền/đóng có banner.

@@ -395,8 +395,14 @@ public class NotificationServiceImpl implements NotificationService {
 
             var res = restTemplate.postForEntity(
                     ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);
+            // OneSignal trả 200 KỂ CẢ khi không ai nhận → body chứa {id, recipients,
+            // errors}. recipients=0 / có "errors" = sai external_id/tag/chưa subscribe.
+            // Log body để chẩn đoán "không nhận thông báo".
             if (!res.getStatusCode().is2xxSuccessful()) {
-                log.warn("Call-push non-2xx (calleeIsTeacher={}): {}", calleeIsTeacher, res.getStatusCode());
+                log.warn("Call-push non-2xx (calleeIsTeacher={}): {} | {}",
+                        calleeIsTeacher, res.getStatusCode(), res.getBody());
+            } else {
+                log.info("Call-push OK (calleeIsTeacher={}) resp={}", calleeIsTeacher, res.getBody());
             }
         } catch (Exception ex) {
             // Gọi nhỡ không được làm sập luồng caller — chỉ log.
