@@ -40,6 +40,14 @@ public class Message extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
+    /**
+     * Group chat room key — {@code "class_<classId>"}. NULL cho tin nhắn 1-1
+     * (lịch sử 1-1 vẫn resolve theo cặp sender/receiver). Khi set, đây là tin
+     * nhắn nhóm lớp: {@link #receiverId} = null (không có 1 người nhận duy nhất).
+     */
+    @Column(name = "room_name", length = 64)
+    private String roomName;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

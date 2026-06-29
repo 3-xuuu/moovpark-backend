@@ -2,11 +2,18 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.MessageRequests.*;
 import com.moovpark.moovparkbackend.dto.response.MessageResponses.*;
+import com.moovpark.moovparkbackend.models.ChatRoomRead;
+import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Message;
+import com.moovpark.moovparkbackend.models.ParentClass;
+import com.moovpark.moovparkbackend.repositories.ChatRoomReadRepository;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
+import com.moovpark.moovparkbackend.repositories.ParentClassRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.MessageService;
+import org.springframework.transaction.annotation.Transactional;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -57,7 +64,14 @@ public class ChatController {
     private final MessageRepository messageRepository;
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
+    private final ClassRepository classRepository;
+    private final ParentClassRepository parentClassRepository;
+    private final ChatRoomReadRepository chatRoomReadRepository;
+    private final com.moovpark.moovparkbackend.services.ChatMembershipService membership;
     private final SimpMessagingTemplate messagingTemplate;
+
+    /** Prefix room nhóm lớp — phân biệt với room 1-1 ("teacher_lo_hi"). */
+    private static final String CLASS_ROOM_PREFIX = "class_";
 
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
@@ -132,9 +146,32 @@ public class ChatController {
      * [APP] Lấy lịch sử message trong 1 chat room.
      * <p>Thay thế {@code /api/chat/rooms/{r}/history} .NET cũ.</p>
      */
-    @Operation(summary = "[APP] Get message history in a chat room")
+    @Operation(summary = "[APP] Get message history in a chat room (1-1 or class group)")
     @GetMapping("/api/app/chat/rooms/{roomName}/history")
-    public ResponseEntity<?> getHistory(@PathVariable String roomName) {
+    public ResponseEntity<?> getHistory(@PathVariable String roomName,
+                                        @RequestParam(required = false) Integer userId) {
+        // Group room: "class_<classId>" — history theo room_name, kèm senderName
+        // để UI nhóm hiển thị "ai gửi". Guard membership khi có userId.
+        if (roomName.startsWith(CLASS_ROOM_PREFIX)) {
+            Integer classId = membership.parseClassId(roomName);
+            if (classId == null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Invalid group room."));
+            }
+            if (userId != null && !membership.isClassMember(userId, classId)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
+            }
+            var groupMsgs = messageRepository.findByRoomNameOrderBySentAtAsc(roomName).stream()
+                    .map(m -> Map.<String, Object>of(
+                            "id", m.getId(),
+                            "senderId", m.getSenderId(),
+                            "senderName", resolveUserName(m.getSenderId()),
+                            "messageText", m.getMessageText() != null ? m.getMessageText() : "",
+                            "sentAt", m.getSentAt(),
+                            "isRead", m.getIsRead() != null ? m.getIsRead() : false
+                    )).toList();
+            return ResponseEntity.ok(groupMsgs);
+        }
+
         String[] parts = roomName.split("_", 3);
         if (parts.length != 3 || !"teacher".equals(parts[0])) {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid format."));
@@ -188,6 +225,9 @@ public class ChatController {
                     Integer otherId = entry.getKey();
                     Message msg = entry.getValue();
 
+                    // Unread 1-1: tin từ otherId gửi cho userId chưa đọc.
+                    long unread = messageRepository.countByReceiverIdAndSenderIdAndIsReadFalse(userId, otherId);
+
                     var parentOpt = parents.stream().filter(p -> otherId.equals(p.getUserId())).findFirst();
                     if (parentOpt.isPresent()) {
                         return Map.<String, Object>of(
@@ -196,7 +236,8 @@ public class ChatController {
                                 "partnerUserId", otherId,
                                 "partnerName", parentOpt.get().getFullName(),
                                 "lastMessage", msg.getMessageText(),
-                                "lastAt", msg.getSentAt()
+                                "lastAt", msg.getSentAt(),
+                                "unread", unread
                         );
                     }
                     var teacherOpt = teachers.stream().filter(t -> otherId.equals(t.getUserId())).findFirst();
@@ -206,7 +247,8 @@ public class ChatController {
                             "partnerUserId", otherId,
                             "partnerName", teacherOpt.map(t -> t.getFullName()).orElse("Unknown"),
                             "lastMessage", msg.getMessageText(),
-                            "lastAt", msg.getSentAt()
+                            "lastAt", msg.getSentAt(),
+                            "unread", unread
                     );
                 })
                 .sorted((a, b) -> ((LocalDateTime) b.get("lastAt")).compareTo((LocalDateTime) a.get("lastAt")))
@@ -229,7 +271,33 @@ public class ChatController {
      */
     @MessageMapping("/chat/send")
     public void sendMessageOverWebSocket(@Payload ChatMessageRequest request) {
-        String[] parts = request.roomName().split("_");
+        String room = request.roomName();
+
+        // ── Group lớp: "class_<classId>" — receiverId null, lưu room_name,
+        //    broadcast kèm senderName để mọi thành viên biết ai gửi.
+        if (room.startsWith(CLASS_ROOM_PREFIX)) {
+            Message gm = Message.builder()
+                    .senderId(request.senderId())
+                    .receiverId(null)
+                    .messageText(request.messageText())
+                    .sentAt(LocalDateTime.now())
+                    .isRead(false)
+                    .partnerId(request.partnerId())
+                    .roomName(room)
+                    .build();
+            messageRepository.save(gm);
+
+            messagingTemplate.convertAndSend("/topic/chat/" + room, Map.of(
+                    "senderId", request.senderId(),
+                    "senderName", resolveUserName(request.senderId()),
+                    "messageText", request.messageText(),
+                    "sentAt", gm.getSentAt().toString()
+            ));
+            return;
+        }
+
+        // ── 1-1: "teacher_lo_hi" — logic cũ giữ nguyên.
+        String[] parts = room.split("_");
         Integer u1 = Integer.parseInt(parts[1]);
         Integer u2 = Integer.parseInt(parts[2]);
         Integer receiverId = request.senderId().equals(u1) ? u2 : u1;
@@ -245,13 +313,184 @@ public class ChatController {
 
         messageRepository.save(message);
 
-        messagingTemplate.convertAndSend("/topic/chat/" + request.roomName(), Map.of(
+        messagingTemplate.convertAndSend("/topic/chat/" + room, Map.of(
                 "senderId", request.senderId(),
                 "messageText", request.messageText(),
                 "sentAt", message.getSentAt().toString()
         ));
     }
 
+    // ══════════════════════════════════════════════════════════════
+    //                   [APP] Group chat (class room)
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * [APP] Danh sách group lớp của 1 user (GV dạy lớp HOẶC phụ huynh có con
+     * trong lớp). Mỗi row = 1 lớp → room {@code "class_<id>"} + last message.
+     *
+     * <p>WHY tách khỏi {@code /conversations}: group dựng từ membership lớp
+     * (luôn hiện dù chưa có tin nhắn nào), 1-1 dựng từ bảng messages. Gộp 2
+     * nguồn ở FE đơn giản hơn là nhồi vào 1 query SQL.</p>
+     */
+    @Operation(summary = "[APP] List class group chats for a user (teacher or parent)")
+    @GetMapping("/api/app/chat/groups/{userId}")
+    public ResponseEntity<?> getGroups(@PathVariable Integer userId) {
+        List<ClassEntity> classes = resolveClassesForUser(userId);
+
+        var groups = classes.stream()
+                .distinct()
+                .map(c -> {
+                    String room = CLASS_ROOM_PREFIX + c.getId();
+                    var last = messageRepository.findFirstByRoomNameOrderBySentAtDesc(room).orElse(null);
+                    java.util.Map<String, Object> row = new java.util.HashMap<>();
+                    row.put("classId", c.getId());
+                    row.put("className", c.getClassName() != null ? c.getClassName() : ("Class #" + c.getId()));
+                    row.put("room", room);
+                    row.put("lastMessage", last != null && last.getMessageText() != null ? last.getMessageText() : "");
+                    row.put("lastAt", last != null ? last.getSentAt() : null);
+                    row.put("unread", computeGroupUnread(userId, room));
+                    return row;
+                })
+                .sorted((a, b) -> {
+                    LocalDateTime ta = (LocalDateTime) a.get("lastAt");
+                    LocalDateTime tb = (LocalDateTime) b.get("lastAt");
+                    if (ta == null && tb == null) return 0;
+                    if (ta == null) return 1;       // lớp chưa có tin xuống dưới
+                    if (tb == null) return -1;
+                    return tb.compareTo(ta);
+                })
+                .toList();
+
+        return ResponseEntity.ok(groups);
+    }
+
+    /**
+     * [APP] REST fallback gửi tin nhóm khi WS không kết nối được.
+     * <p>Guard membership trước khi lưu. WS là path chính (xem
+     * {@link #sendMessageOverWebSocket}); endpoint này chỉ là dự phòng.</p>
+     */
+    @Operation(summary = "[APP] Send a message to a class group (REST fallback)")
+    @PostMapping("/api/app/chat/groups/{classId}/messages")
+    public ResponseEntity<?> sendGroupMessage(@PathVariable Integer classId,
+                                              @RequestParam Integer senderId,
+                                              @RequestParam Integer partnerId,
+                                              @Valid @RequestBody SendGroupMessageRequest body) {
+        if (!membership.isClassMember(senderId, classId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
+        }
+        String room = CLASS_ROOM_PREFIX + classId;
+        Message gm = Message.builder()
+                .senderId(senderId)
+                .receiverId(null)
+                .messageText(body.messageText())
+                .sentAt(LocalDateTime.now())
+                .isRead(false)
+                .partnerId(partnerId)
+                .roomName(room)
+                .build();
+        messageRepository.save(gm);
+
+        // Broadcast luôn để client đang subscribe (kể cả người gửi qua REST) thấy ngay.
+        messagingTemplate.convertAndSend("/topic/chat/" + room, Map.of(
+                "senderId", senderId,
+                "senderName", resolveUserName(senderId),
+                "messageText", body.messageText(),
+                "sentAt", gm.getSentAt().toString()
+        ));
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("room", room, "sentAt", gm.getSentAt().toString()));
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //                      [APP] Mark room as read
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * [APP] Đánh dấu đã đọc 1 room (1-1 hoặc group) cho user.
+     * <ul>
+     *   <li>Group "class_x": upsert mốc {@code last_read_at = now}.</li>
+     *   <li>1-1 "teacher_lo_hi": set {@code is_read=true} cho tin của đối phương gửi cho user.</li>
+     * </ul>
+     */
+    @Operation(summary = "[APP] Mark a chat room as read for a user")
+    @PostMapping("/api/app/chat/rooms/{roomName}/read")
+    @Transactional
+    public ResponseEntity<?> markRoomRead(@PathVariable String roomName,
+                                          @RequestParam Integer userId) {
+        if (roomName.startsWith(CLASS_ROOM_PREFIX)) {
+            ChatRoomRead read = chatRoomReadRepository.findByUserIdAndRoomName(userId, roomName)
+                    .orElseGet(() -> ChatRoomRead.builder().userId(userId).roomName(roomName).build());
+            read.setLastReadAt(LocalDateTime.now());
+            chatRoomReadRepository.save(read);
+            return ResponseEntity.ok(Map.of("ok", true));
+        }
+
+        // 1-1: other = phần id trong room khác userId.
+        String[] parts = roomName.split("_", 3);
+        if (parts.length != 3 || !"teacher".equals(parts[0])) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid format."));
+        }
+        try {
+            Integer u1 = Integer.parseInt(parts[1]);
+            Integer u2 = Integer.parseInt(parts[2]);
+            Integer other = userId.equals(u1) ? u2 : u1;
+            int updated = messageRepository.markThreadRead(userId, other);
+            return ResponseEntity.ok(Map.of("ok", true, "updated", updated));
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid room IDs."));
+        }
+    }
+
+    /**
+     * [APP] Tổng số tin chưa đọc (1-1 + group) — badge đỏ trên tab chat.
+     */
+    @Operation(summary = "[APP] Total unread message count for a user (1-1 + groups)")
+    @GetMapping("/api/app/chat/unread-total/{userId}")
+    public ResponseEntity<?> getUnreadTotal(@PathVariable Integer userId) {
+        long oneToOne = messageRepository.countByReceiverIdAndIsReadFalse(userId);
+        long group = resolveClassesForUser(userId).stream()
+                .distinct()
+                .mapToLong(c -> computeGroupUnread(userId, CLASS_ROOM_PREFIX + c.getId()))
+                .sum();
+        return ResponseEntity.ok(Map.of("count", oneToOne + group));
+    }
+
+    /** Group unread của user: tin của người khác gửi sau mốc đã đọc (chưa đọc → tất cả). */
+    private long computeGroupUnread(Integer userId, String room) {
+        return chatRoomReadRepository.findByUserIdAndRoomName(userId, room)
+                .map(r -> messageRepository.countByRoomNameAndSenderIdNotAndSentAtAfter(room, userId, r.getLastReadAt()))
+                .orElseGet(() -> messageRepository.countByRoomNameAndSenderIdNot(room, userId));
+    }
+
+    // ──────────────────────── Group helpers ────────────────────────
+
+    /** Lớp mà user được tham gia group chat: GV dạy lớp + lớp con đang theo (phụ huynh). */
+    private List<ClassEntity> resolveClassesForUser(Integer userId) {
+        List<ClassEntity> result = new java.util.ArrayList<>();
+
+        teacherRepository.findByUserId(userId).ifPresent(t ->
+                result.addAll(classRepository.findByTeacherId(t.getId())));
+
+        parentRepository.findByUserId(userId).ifPresent(p -> {
+            List<Integer> classIds = parentClassRepository.findByParentIdAndIsWithdrawnFalse(p.getId())
+                    .stream().map(ParentClass::getClassId).toList();
+            if (!classIds.isEmpty()) {
+                result.addAll(classRepository.findAllById(classIds));
+            }
+        });
+
+        return result;
+    }
+
+    /** Tên hiển thị của 1 userId (teacher hoặc parent). "Unknown" nếu không tìm thấy. */
+    private String resolveUserName(Integer userId) {
+        return teacherRepository.findByUserId(userId).map(t -> t.getFullName())
+                .or(() -> parentRepository.findByUserId(userId).map(p -> p.getFullName()))
+                .orElse("Unknown");
+    }
+
     /** Inline DTO cho WebSocket payload — không dùng ở REST nên co-locate ở đây. */
     public record ChatMessageRequest(String roomName, Integer senderId, String messageText, Integer partnerId) {}
+
+    /** Body REST fallback gửi tin nhóm. */
+    public record SendGroupMessageRequest(@jakarta.validation.constraints.NotBlank String messageText) {}
 }
