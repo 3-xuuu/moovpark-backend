@@ -5,11 +5,9 @@ import com.moovpark.moovparkbackend.dto.response.MessageResponses.*;
 import com.moovpark.moovparkbackend.models.ChatRoomRead;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Message;
-import com.moovpark.moovparkbackend.models.ParentClass;
 import com.moovpark.moovparkbackend.repositories.ChatRoomReadRepository;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
-import com.moovpark.moovparkbackend.repositories.ParentClassRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.MessageService;
@@ -65,7 +63,6 @@ public class ChatController {
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
     private final ClassRepository classRepository;
-    private final ParentClassRepository parentClassRepository;
     private final ChatRoomReadRepository chatRoomReadRepository;
     private final com.moovpark.moovparkbackend.services.ChatMembershipService membership;
     private final SimpMessagingTemplate messagingTemplate;
@@ -293,6 +290,8 @@ public class ChatController {
                     "messageText", request.messageText(),
                     "sentAt", gm.getSentAt().toString()
             ));
+            Integer gClassId = membership.parseClassId(room);
+            if (gClassId != null) pushGroupUnreadBumps(gClassId, request.senderId());
             return;
         }
 
@@ -318,6 +317,7 @@ public class ChatController {
                 "messageText", request.messageText(),
                 "sentAt", message.getSentAt().toString()
         ));
+        pushUnreadBump(receiverId);
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -397,6 +397,7 @@ public class ChatController {
                 "messageText", body.messageText(),
                 "sentAt", gm.getSentAt().toString()
         ));
+        pushGroupUnreadBumps(classId, senderId);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("room", room, "sentAt", gm.getSentAt().toString()));
     }
 
@@ -471,14 +472,32 @@ public class ChatController {
                 result.addAll(classRepository.findByTeacherId(t.getId())));
 
         parentRepository.findByUserId(userId).ifPresent(p -> {
-            List<Integer> classIds = parentClassRepository.findByParentIdAndIsWithdrawnFalse(p.getId())
-                    .stream().map(ParentClass::getClassId).toList();
+            // Phụ huynh: lớp suy ra qua con (Student.parentId + student_classes),
+            // KHÔNG qua parent_classes (bảng rỗng). Xem ChatMembershipService.
+            List<Integer> classIds = membership.classIdsOfParent(p.getId());
             if (!classIds.isEmpty()) {
                 result.addAll(classRepository.findAllById(classIds));
             }
         });
 
         return result;
+    }
+
+    /**
+     * Push realtime "có tin mới" cho 1 user → FE shell reload badge unread.
+     * Topic {@code /topic/chat/unread-<userId>} (KHÔNG khớp prefix class_ nên
+     * không bị WS interceptor chặn, không cần membership).
+     */
+    private void pushUnreadBump(Integer userId) {
+        if (userId == null) return;
+        messagingTemplate.convertAndSend("/topic/chat/unread-" + userId, Map.of("bump", true));
+    }
+
+    /** Push bump cho mọi thành viên lớp trừ người gửi. */
+    private void pushGroupUnreadBumps(Integer classId, Integer senderId) {
+        for (Integer uid : membership.classMemberUserIds(classId)) {
+            if (!uid.equals(senderId)) pushUnreadBump(uid);
+        }
     }
 
     /** Tên hiển thị của 1 userId (teacher hoặc parent). "Unknown" nếu không tìm thấy. */

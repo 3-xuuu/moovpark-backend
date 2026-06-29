@@ -7,17 +7,20 @@ import com.moovpark.moovparkbackend.models.Message;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
 import com.moovpark.moovparkbackend.services.MessageService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class MessageServiceImpl implements MessageService {
 
     private final MessageRepository messageRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Override
     @Transactional(readOnly = true)
@@ -47,7 +50,12 @@ public class MessageServiceImpl implements MessageService {
                 .isRead(false)
                 .build();
 
-        return toSummary(messageRepository.save(message));
+        MessageSummary saved = toSummary(messageRepository.save(message));
+        // Realtime bump badge unread cho người nhận (REST fallback path).
+        if (request.receiverId() != null) {
+            messagingTemplate.convertAndSend("/topic/chat/unread-" + request.receiverId(), Map.of("bump", true));
+        }
+        return saved;
     }
 
     @Override
