@@ -318,6 +318,27 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     public void sendIncomingCallPush(String calleeUserId, boolean calleeIsTeacher,
                                      String callerName, String callId, String roomName) {
+        // Directed theo external_id → phủ MỌI thiết bị của user (web + mobile cùng app).
+        sendCallPush(calleeIsTeacher, callerName, callId, roomName, p -> {
+            p.put("include_external_user_ids", java.util.List.of(calleeUserId));
+            p.put("channel_for_external_user_ids", "push");
+        });
+    }
+
+    @Override
+    public void sendIncomingCallWebPush(String calleeUserId, boolean calleeIsTeacher,
+                                        String callerName, String callId, String roomName) {
+        // CHỈ web sub của callee: filter tag platform='web' AND uid=calleeUserId
+        // (mobile đi đường device-token CallKit riêng → tránh 2 lớp chuông).
+        sendCallPush(calleeIsTeacher, callerName, callId, roomName, p -> p.put("filters", java.util.List.of(
+                Map.of("field", "tag", "key", "uid", "relation", "=", "value", calleeUserId),
+                Map.of("operator", "AND"),
+                Map.of("field", "tag", "key", "platform", "relation", "=", "value", "web"))));
+    }
+
+    /** Dựng payload call-push chung; [applyTargeting] quyết định nhắm ai (external_id vs filter web). */
+    private void sendCallPush(boolean calleeIsTeacher, String callerName, String callId,
+                              String roomName, java.util.function.Consumer<Map<String, Object>> applyTargeting) {
         // Route đúng OneSignal app nơi device callee đăng ký external_id.
         // Teacher devices ở app-id-teacher (ed90e53f); Parent ở app-id (608ba0bc).
         String appId = calleeIsTeacher ? oneSignalAppIdTeacher : oneSignalAppId;
@@ -352,8 +373,7 @@ public class NotificationServiceImpl implements NotificationService {
                     "zh", caller + " 正在呼叫你",
                     "zh-Hans", caller + " 正在呼叫你",
                     "zh-Hant", caller + " 正在呼叫你"));
-            payload.put("include_external_user_ids", List.of(calleeUserId));
-            payload.put("channel_for_external_user_ids", "push");
+            applyTargeting.accept(payload);
 
             // data → app nhận diện & route sang màn cuộc gọi (CallProvider/CallHost).
             Map<String, Object> data = new HashMap<>();
@@ -380,7 +400,7 @@ public class NotificationServiceImpl implements NotificationService {
             }
         } catch (Exception ex) {
             // Gọi nhỡ không được làm sập luồng caller — chỉ log.
-            log.error("Call-push failed (callee={}): {}", calleeUserId, ex.getMessage());
+            log.error("Call-push failed: {}", ex.getMessage());
         }
     }
 

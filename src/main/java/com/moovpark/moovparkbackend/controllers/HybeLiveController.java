@@ -151,10 +151,16 @@ public class HybeLiveController {
         int rang = callRingPushService.sendCallRing(
                 callee, calleeIsTeacher, caller, req.callId(), req.roomName());
 
-        // Fallback OneSignal banner CHỈ khi callee chưa đăng ký thiết bị nào cho
-        // chuông (vd app cũ chưa cập nhật) → tránh hiện 2 lớp thông báo.
         if (rang == 0) {
+            // Callee KHÔNG có device-token chuông (web-only, hoặc app cũ) → push
+            // external_id phủ mọi sub (web + mobile) → web tab nền/đóng có banner.
             notificationService.sendIncomingCallPush(
+                    callee, calleeIsTeacher, caller, req.callId(), req.roomName());
+        } else {
+            // Mobile đã nhận chuông qua device-token (CallKit). Callee có thể CÒN mở
+            // web ở tab nền/đóng → push riêng nhắm CHỈ web (filter platform=web) để
+            // web vẫn có banner mà KHÔNG gây 2 lớp chuông trên mobile.
+            notificationService.sendIncomingCallWebPush(
                     callee, calleeIsTeacher, caller, req.callId(), req.roomName());
         }
 

@@ -70,6 +70,15 @@ public interface NotificationService {
                               String callerName, String callId, String roomName);
 
     /**
+     * Như {@link #sendIncomingCallPush} nhưng CHỈ nhắm subscription WEB của callee
+     * (filter tag platform='web' AND uid=calleeUserId). Dùng khi callee ĐÃ có mobile
+     * nhận chuông qua device-token (CallKit) nhưng vẫn cần banner ở web tab nền/đóng
+     * — tránh push external_id đụng cả mobile (gây 2 lớp chuông trên mobile).
+     */
+    void sendIncomingCallWebPush(String calleeUserId, boolean calleeIsTeacher,
+                                 String callerName, String callId, String roomName);
+
+    /**
      * Đẩy push "lớp đang phát trực tiếp" tới TẤT CẢ phụ huynh của 1 lớp (qua
      * resolveParentExternalIds). Dùng khi giáo viên mở phòng live HybeLive để phụ
      * huynh join 1 chạm. KHÔNG persist DB, nuốt lỗi.
