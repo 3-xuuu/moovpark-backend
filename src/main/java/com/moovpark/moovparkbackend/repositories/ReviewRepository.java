@@ -1,0 +1,43 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.Review;
+import com.moovpark.moovparkbackend.models.enums.ReviewTargetType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface ReviewRepository extends JpaRepository<Review, Integer> {
+
+    /** Review hien tai cua 1 con cho 1 target (upsert + hien lai khi mo lai). */
+    Optional<Review> findByParentIdAndStudentIdAndTargetTypeAndTargetId(
+            Integer parentId, Integer studentId, ReviewTargetType targetType, Integer targetId);
+
+    /** List review cua 1 target (teacher/admin xem), moi nhat truoc. */
+    List<Review> findByTargetTypeAndTargetIdOrderByCreatedAtDesc(
+            ReviewTargetType targetType, Integer targetId);
+
+    /** List review nhieu target cung loai (vd mọi lớp/buổi của 1 GV). */
+    List<Review> findByTargetTypeAndTargetIdInOrderByCreatedAtDesc(
+            ReviewTargetType targetType, List<Integer> targetIds);
+
+    /** Aggregate: {avg, count} cho 1 target. avg null khi chua co review. */
+    @Query("""
+            SELECT AVG(r.rating) AS avg, COUNT(r) AS cnt
+            FROM Review r WHERE r.targetType = :type AND r.targetId = :targetId
+            """)
+    RatingAgg aggregateForTarget(@Param("type") ReviewTargetType type, @Param("targetId") Integer targetId);
+
+    /** Toan bo review cua 1 root tenant (admin dashboard), moi nhat truoc. */
+    List<Review> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);
+
+    /** Projection cho aggregate avg/count. */
+    interface RatingAgg {
+        Double getAvg();
+        Long getCnt();
+    }
+}

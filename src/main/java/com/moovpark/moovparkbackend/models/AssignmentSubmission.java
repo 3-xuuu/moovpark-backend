@@ -34,6 +34,10 @@ public class AssignmentSubmission extends BaseEntity {
     @Column(name = "grade", length = 8)
     private String grade;
 
+    /** Nhan xet cua giao vien khi cham (kem grade) — free-text, nullable. */
+    @Column(name = "feedback", columnDefinition = "TEXT")
+    private String feedback;
+
     /**
      * Flag tre. Set khi insert/update submission boi service (so sanh
      * {@code submittedAt} vs {@code assignment.dueAt}). KHONG derive luc read

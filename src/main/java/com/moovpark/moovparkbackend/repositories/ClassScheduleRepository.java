@@ -83,6 +83,10 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
                         """)
         List<Integer> findDistinctClassIdsByTeacherId(@Param("teacherId") Integer teacherId);
 
+        /** id cac buoi ma 1 GV day — scope review SESSION cua GV. */
+        @Query("SELECT cs.id FROM ClassSchedule cs WHERE cs.teacherId = :teacherId")
+        List<Integer> findIdsByTeacherId(@Param("teacherId") Integer teacherId);
+
         /**
          * <b>WHY DISTINCT + chỉ 1 collection FETCH (scheduleLessons):</b>
          * Hibernate cấm multi-bag fetch ({@code MultipleBagFetchException}).

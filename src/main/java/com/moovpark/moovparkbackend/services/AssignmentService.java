@@ -86,7 +86,8 @@ public interface AssignmentService {
      *
      * @param submissionId id bai nop can cham
      * @param grade chuoi grade ("A", "A-", "85"); null/blank = un-grade
+     * @param feedback nhan xet GV (kem grade); null/blank = khong co nhan xet
      * @param teacherUserId user id cua teacher dang cham (audit; FK users.id)
      */
-    SubmissionSummary gradeSubmission(Integer submissionId, String grade, Integer teacherUserId);
+    SubmissionSummary gradeSubmission(Integer submissionId, String grade, String feedback, Integer teacherUserId);
 }

@@ -216,6 +216,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                 s.getTextAnswer(),
                 s.getSubmittedAt(),
                 s.getGrade(),
+                s.getFeedback(),
                 s.isLate(),
                 s.getGradedAt(),
                 status,
@@ -314,7 +315,7 @@ public class AssignmentServiceImpl implements AssignmentService {
 
     @Override
     @Transactional
-    public SubmissionSummary gradeSubmission(Integer submissionId, String grade, Integer teacherUserId) {
+    public SubmissionSummary gradeSubmission(Integer submissionId, String grade, String feedback, Integer teacherUserId) {
         AssignmentSubmission s = submissionRepository.findById(submissionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Submission not found: " + submissionId));
 
@@ -323,6 +324,8 @@ public class AssignmentServiceImpl implements AssignmentService {
         // chinh xac (grade IS NULL -> "pending").
         String normalized = (grade == null || grade.isBlank()) ? null : grade.trim();
         s.setGrade(normalized);
+        // Nhan xet: blank -> null. Doc lap voi grade (GV co the chi nhan xet).
+        s.setFeedback((feedback == null || feedback.isBlank()) ? null : feedback.trim());
 
         if (normalized != null) {
             // Cham moi/cham lai: stamp time + actor.

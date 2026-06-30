@@ -118,6 +118,8 @@ public class AssignmentResponses {
              * thong nhat la chuoi tu do, FE/admin renders theo locale.</p>
              */
             String grade,
+            /** Nhan xet cua GV khi cham (kem grade). Null = chua nhap. */
+            String feedback,
             /** True khi {@code submittedAt > assignment.dueAt}. Persisted, see migration. */
             boolean late,
             /** Khi nao bai duoc cham; null neu chua cham. */

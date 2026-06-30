@@ -244,7 +244,7 @@ public class AssignmentController {
             @AuthenticationPrincipal User authUser) {
         try {
             SubmissionSummary updated = assignmentService.gradeSubmission(
-                    id, request.grade(), authUser != null ? authUser.getId() : null);
+                    id, request.grade(), request.feedback(), authUser != null ? authUser.getId() : null);
             return ResponseEntity.ok(Map.of("success", true, "submission", updated));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(404).body(Map.of("success", false, "message", ex.getMessage()));
@@ -265,5 +265,5 @@ public class AssignmentController {
      * Body cho PATCH /grade. {@code grade} bắt buộc; null/blank = un-grade
      * (clear grade + gradedAt/gradedBy) — hỗ trợ undo từ UI.
      */
-    public record GradeSubmissionRequest(String grade) {}
+    public record GradeSubmissionRequest(String grade, String feedback) {}
 }
