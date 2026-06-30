@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.StatisticsService;
@@ -397,9 +398,10 @@ public class StatisticsServiceImpl implements StatisticsService {
         }
 
         /**
-         * Tinh phi nen tang 5% cho TUNG COMPLEX trong khoang [from, to], gop 3 nguon doanh thu:
-         * MoovPass keys (cua chinh complex) + Invoice CONFIRMED (zones con) + Event CONFIRMED
-         * (complex + zones). CENTER bi loai hoan toan (mua goi subscription → khong chiu phi).
+         * Tinh phi nen tang 5% cho TUNG COMPLEX (va CENTER goi Hyper License) trong khoang
+         * [from, to], gop 3 nguon doanh thu: MoovPass keys (cua chinh root) + Invoice CONFIRMED
+         * (sub-partner/zone con) + Event CONFIRMED (root + con). CENTER thuong (Trial/Pro/Plus)
+         * bi loai (mua goi subscription → khong chiu phi); chi CENTER Hyper License moi gach 5%.
          *
          * WHY tach helper (V20260530): la single source of truth cho "platform fee base" — dam bao
          *   con so per-complex o System Admin KHOP TUYET DOI voi Center Revenue page cua chinh
@@ -419,7 +421,13 @@ public class StatisticsServiceImpl implements StatisticsService {
 
                 List<FeeAccrual> out = new ArrayList<>();
                 for (Partner complex : all) {
-                        if (complex.getType() != PartnerType.COMPLEX) continue; // CENTER → mien phi
+                        // COMPLEX luon chiu phi. CENTER thuong (Trial/Pro/Plus) mien phi (mua goi
+                        //   subscription), NHUNG CENTER goi Hyper License = full quyen ngang COMPLEX
+                        //   → cung tinh accrual 5%. Body loop generic theo rootId + children nen
+                        //   center Hyper dung chung 3 nguon (key root + invoice sub-partner + event).
+                        boolean isHyperLicenseCenter = complex.getType() == PartnerType.CENTER
+                                        && PlanType.fromDisplayName(complex.getPlanName()) == PlanType.HYPER_LICENSE;
+                        if (complex.getType() != PartnerType.COMPLEX && !isHyperLicenseCenter) continue;
                         Integer rootId = complex.getId();
                         String cur = com.moovpark.moovparkbackend.utils.CurrencyResolver
                                         .fromCountry(complex.getCountry());
@@ -809,18 +817,22 @@ public class StatisticsServiceImpl implements StatisticsService {
                         partnerBreakdown.sort((a, b) -> b.revenue().compareTo(a.revenue()));
                 }
 
-                // ─────────────────── Platform fee (5%) — CHI cho COMPLEX ───────────────────
-                // WHY dua fee ve BE (truoc day FE hardcode 0.05): chi COMPLEX chiu phi nen
-                //   tang voi MoovPark. CENTER mua goi subscription → mien phi nen tang. ZONE
-                //   (caller = PARTNER con) giu 100% hoc phi → fee=0, phi do Complex cha gach
-                //   o cap tong. Quyet dinh "ai chiu phi" la business rule → thuoc service layer,
-                //   khong leak xuong UI. Rate doi sau nay chi sua 1 cho (PLATFORM_FEE_RATE).
+                // ─────────────── Platform fee (5%) — COMPLEX + CENTER Hyper License ───────────────
+                // WHY dua fee ve BE (truoc day FE hardcode 0.05): COMPLEX chiu phi nen tang
+                //   voi MoovPark. CENTER mua goi subscription thuong (Trial/Pro/Plus) → mien
+                //   phi nen tang. NHUNG CENTER goi Hyper License = full quyen ngang COMPLEX →
+                //   cung gach 5%. ZONE (caller = PARTNER con) giu 100% hoc phi → fee=0, phi do
+                //   Complex cha gach o cap tong. Quyet dinh "ai chiu phi" la business rule →
+                //   thuoc service layer, khong leak xuong UI. Rate doi sau chi sua 1 cho
+                //   (PLATFORM_FEE_RATE). Khop RevenueLedgerServiceImpl.getSummary.
                 String scope = switch (currentAdmin.getType()) {
                         case COMPLEX -> "COMPLEX";
                         case CENTER -> "CENTER";
                         default -> "ZONE";
                 };
-                BigDecimal feeRate = currentAdmin.getType() == PartnerType.COMPLEX
+                boolean isHyperLicenseCenter = currentAdmin.getType() == PartnerType.CENTER
+                                && PlanType.fromDisplayName(currentAdmin.getPlanName()) == PlanType.HYPER_LICENSE;
+                BigDecimal feeRate = (currentAdmin.getType() == PartnerType.COMPLEX || isHyperLicenseCenter)
                                 ? PLATFORM_FEE_RATE
                                 : BigDecimal.ZERO;
                 BigDecimal platformFee = totalRevenue.multiply(feeRate)

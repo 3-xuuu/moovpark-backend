@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.RevenueLedger;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
@@ -310,14 +311,18 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
 
         String currency = CurrencyResolver.fromCountry(partner.getCountry());
 
-        // ─────────────── Platform fee (5%) — CHI cho COMPLEX ───────────────
+        // ─────────────── Platform fee (5%) — COMPLEX + CENTER Hyper License ───────────────
         // WHY theo type chu KHONG theo scope: CENTER co parentId=null nen scope="COMPLEX"
-        //   (de query complex_net), nhung CENTER mua goi subscription → KHONG chiu phi nen
-        //   tang. Chi PartnerType.COMPLEX moi gach 5%. ZONE → 0. Khop voi rule cua
+        //   (de query complex_net). CENTER mua goi subscription thuong (Trial/Pro/Plus)
+        //   → KHONG chiu phi nen tang. NHUNG CENTER goi Hyper License = full quyen ngang
+        //   COMPLEX → cung gach 5% nhu COMPLEX. ZONE → 0. Khop voi rule cua
         //   StatisticsServiceImpl.getCenterRevenueReport de 3 view doanh thu cung 1 con so.
         // WHY tinh tren grossTotal (khong netTotal): netTotal la commission split noi bo
         //   (Complex↜Zone), con phi nen tang la MoovPark↜Complex tren tong dong tien chuoi.
-        BigDecimal platformFeeRate = partner.getType() == PartnerType.COMPLEX
+        boolean isHyperLicenseCenter = partner.getType() == PartnerType.CENTER
+                && PlanType.fromDisplayName(partner.getPlanName()) == PlanType.HYPER_LICENSE;
+        boolean chargesPlatformFee = partner.getType() == PartnerType.COMPLEX || isHyperLicenseCenter;
+        BigDecimal platformFeeRate = chargesPlatformFee
                 ? PLATFORM_FEE_RATE
                 : BigDecimal.ZERO;
         BigDecimal platformFee = grossTotal.multiply(platformFeeRate)
