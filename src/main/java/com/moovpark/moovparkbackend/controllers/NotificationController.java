@@ -5,10 +5,14 @@ import com.moovpark.moovparkbackend.dto.response.NotificationResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,6 +49,9 @@ public class NotificationController {
     private final NotificationService notificationService;
     private final ClassRepository classRepository;
     private final PartnerRepository partnerRepository;
+    private final TeacherRepository teacherRepository;
+    private final ParentRepository parentRepository;
+    private final StudentRepository studentRepository;
     private final DelegationGuard delegationGuard;
 
     // ──────────────────── Helper: resolve effective rootTenantId ────────────────────
@@ -64,9 +71,35 @@ public class NotificationController {
      */
     private Integer resolveRootTenantId(User user, Integer fallback) {
         if (user == null) return fallback;
-        return partnerRepository.findByUserId(user.getId())
-                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
-                .orElse(fallback);
+        // Admin/partner (CENTER/COMPLEX/zone) → leo parentId lên root.
+        var partner = partnerRepository.findByUserId(user.getId());
+        if (partner.isPresent()) {
+            return partner.get().getParentId() != null
+                    ? partner.get().getParentId()
+                    : partner.get().getId();
+        }
+        // Teacher KHÔNG có Partner record → dùng Teacher.rootTenantId. WHY: teacher-web
+        // gắn tag OneSignal partnerId = giá trị này (qua channelRoot=/unread-count).
+        // Nếu fallback về partnerId thô của client, teacher thuộc partner CON (zone /
+        // center con của root) sẽ tag = id con, trong khi admin gửi lọc theo ROOT →
+        // lệch → teacher KHÔNG nhận push. Resolve về rootTenantId mới khớp 1 audience.
+        var teacher = teacherRepository.findByUserId(user.getId());
+        if (teacher.isPresent() && teacher.get().getRootTenantId() != null) {
+            return teacher.get().getRootTenantId();
+        }
+        // Parent cũng KHÔNG có Partner record + Parent KHÔNG có cột rootTenantId →
+        // suy root qua Student.rootTenantId (mỗi student mang sẵn rootTenantId). Cùng
+        // lý do với teacher: family-web tag partnerId = giá trị này; parent thuộc
+        // partner con phải resolve lên root mới khớp broadcast nhóm Phụ huynh.
+        var parent = parentRepository.findByUserId(user.getId());
+        if (parent.isPresent()) {
+            return studentRepository.findByParentId(parent.get().getId()).stream()
+                    .map(Student::getRootTenantId)
+                    .filter(rt -> rt != null)
+                    .findFirst()
+                    .orElse(fallback);
+        }
+        return fallback;
     }
 
     /**
