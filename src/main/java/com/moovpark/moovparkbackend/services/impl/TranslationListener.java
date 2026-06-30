@@ -54,6 +54,8 @@ public class TranslationListener {
     private final CourseRepository courseRepository;
     private final CourseDataRepository courseDataRepository;
     private final FaqRepository faqRepository;
+    private final BlogPostRepository blogPostRepository;
+    private final FranchisePageRepository franchisePageRepository;
     private final TestimonialRepository testimonialRepository;
     private final SafetyPillarRepository safetyPillarRepository;
     private final GalleryImageRepository galleryImageRepository;
@@ -283,6 +285,26 @@ public class TranslationListener {
                 if (rows == 0) warnNotFound("Faq", event);
                 else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "faq", event.entityId(), i18n.size());
             }
+            case "blog" -> {
+                int rows = switch (event.fieldName()) {
+                    case "title" -> blogPostRepository.updateTitleI18n(event.entityId(), i18n);
+                    case "excerpt" -> blogPostRepository.updateExcerptI18n(event.entityId(), i18n);
+                    case "content" -> blogPostRepository.updateContentI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on blog", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("BlogPost", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "blog", event.entityId(), i18n.size());
+            }
+            case "franchise_page" -> {
+                int rows = switch (event.fieldName()) {
+                    case "heroTitle" -> franchisePageRepository.updateHeroTitleI18n(event.entityId(), i18n);
+                    case "heroSubtitle" -> franchisePageRepository.updateHeroSubtitleI18n(event.entityId(), i18n);
+                    case "content" -> franchisePageRepository.updateContentI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on franchise_page", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("FranchisePage", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "franchise_page", event.entityId(), i18n.size());
+            }
             case "testimonial" -> {
                 int rows = switch (event.fieldName()) {
                     case "customerRole" -> testimonialRepository.updateCustomerRoleI18n(event.entityId(), i18n);
@@ -393,6 +415,18 @@ public class TranslationListener {
             case "faq" -> faqRepository.findById(entityId).map(f -> switch (fieldName) {
                 case "question" -> f.getQuestionI18n();
                 case "answer" -> f.getAnswerI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "blog" -> blogPostRepository.findById(entityId).map(b -> switch (fieldName) {
+                case "title" -> b.getTitleI18n();
+                case "excerpt" -> b.getExcerptI18n();
+                case "content" -> b.getContentI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "franchise_page" -> franchisePageRepository.findById(entityId).map(fp -> switch (fieldName) {
+                case "heroTitle" -> fp.getHeroTitleI18n();
+                case "heroSubtitle" -> fp.getHeroSubtitleI18n();
+                case "content" -> fp.getContentI18n();
                 default -> null;
             }).orElse(Map.of());
             case "testimonial" -> testimonialRepository.findById(entityId).map(te -> switch (fieldName) {

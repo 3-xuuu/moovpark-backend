@@ -255,8 +255,31 @@ public class PartnerServiceImpl implements PartnerService {
                 p.getDelegatedCapabilities() == null
                         ? java.util.List.of()
                         : p.getDelegatedCapabilities().stream().map(Enum::name).toList(),
+                p.getLatitude(),
+                p.getLongitude(),
+                orEmpty(p.getMapAddress()),
+                orEmpty(p.getProvince()),
+                orEmpty(p.getDistrict()),
                 p.getCreatedAt() != null ? p.getCreatedAt().toString() : ""
         )).toList();
+    }
+
+    @Override
+    @Transactional
+    public void updateBranchGeo(Integer parentId, Integer zoneId, Double latitude, Double longitude,
+                                String mapAddress, String province, String district) {
+        // Guard quan he cha-con: root chi sua toa do chi nhanh con TRUC TIEP cua minh.
+        if (!partnerRepository.existsByIdAndParentId(zoneId, parentId)) {
+            throw new BusinessException(
+                    "Chi nhánh không hợp lệ hoặc không thuộc quyền quản lý của bạn.");
+        }
+        Partner zone = getPartnerOrThrow(zoneId);
+        zone.setLatitude(latitude);
+        zone.setLongitude(longitude);
+        zone.setMapAddress(mapAddress);
+        zone.setProvince(province);
+        zone.setDistrict(district);
+        partnerRepository.save(zone);
     }
 
     @Override

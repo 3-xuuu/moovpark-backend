@@ -1,0 +1,83 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.request.FranchiseInquiryRequests.CreateFranchiseInquiryRequest;
+import com.moovpark.moovparkbackend.dto.request.FranchiseInquiryRequests.UpdateFranchiseInquiryStatusRequest;
+import com.moovpark.moovparkbackend.dto.response.FranchiseInquiryResponses.FranchiseInquiryResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.FranchiseInquiry;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.FranchiseInquiryStatus;
+import com.moovpark.moovparkbackend.repositories.FranchiseInquiryRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.FranchiseInquiryService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@RequiredArgsConstructor
+public class FranchiseInquiryServiceImpl implements FranchiseInquiryService {
+
+    private final FranchiseInquiryRepository repository;
+    private final PartnerRepository partnerRepository;
+
+    @Override
+    @Transactional
+    public void submitInquiry(String slug, CreateFranchiseInquiryRequest request) {
+        Partner partner = partnerRepository.findBySlug(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found with slug " + slug));
+
+        FranchiseInquiry entity = FranchiseInquiry.builder()
+                .partnerId(partner.getId())
+                .name(request.name())
+                .phone(request.phone())
+                .email(request.email())
+                .province(request.province())
+                .investmentCapital(request.investmentCapital())
+                .message(request.message())
+                .source(request.source())
+                .status(FranchiseInquiryStatus.PENDING)
+                .build();
+
+        repository.save(entity);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<FranchiseInquiryResponse> getInquiries(int partnerId, int page, int size) {
+        Pageable pageable = PageRequest.of(page, size);
+        return repository.findAllByPartnerId(partnerId, pageable).map(f -> FranchiseInquiryResponse.builder()
+                .id(f.getId())
+                .name(f.getName())
+                .phone(f.getPhone())
+                .email(f.getEmail())
+                .province(f.getProvince())
+                .investmentCapital(f.getInvestmentCapital())
+                .message(f.getMessage())
+                .source(f.getSource())
+                .status(f.getStatus().name())
+                .createdAt(f.getCreatedAt() != null ? f.getCreatedAt().toString() : null)
+                .build());
+    }
+
+    @Override
+    @Transactional
+    public void updateStatus(Integer id, int partnerId, UpdateFranchiseInquiryStatusRequest request) {
+        FranchiseInquiry inquiry = repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Franchise inquiry not found"));
+
+        // Cho phep root xu ly ca lead cua zone con → guard theo quan he cha-con.
+        boolean owns = inquiry.getPartnerId().equals(partnerId)
+                || partnerRepository.existsByIdAndParentId(inquiry.getPartnerId(), partnerId);
+        if (!owns) {
+            throw new BusinessException("You do not have permission to update this inquiry");
+        }
+
+        inquiry.setStatus(FranchiseInquiryStatus.valueOf(request.status()));
+        repository.save(inquiry);
+    }
+}

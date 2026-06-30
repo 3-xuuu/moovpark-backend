@@ -187,6 +187,12 @@ public class PartnerResponses {
              * (tên enum: "MANAGE_STAFF"...). Để trang Zones render toggle + lưu lại.
              */
             java.util.List<String> delegatedCapabilities,
+            // Branch map: toa do dia ly de pin marker tren Leaflet. Null = chua set.
+            Double latitude,
+            Double longitude,
+            String mapAddress,
+            String province,
+            String district,
             String createdAt
     ) {}
 

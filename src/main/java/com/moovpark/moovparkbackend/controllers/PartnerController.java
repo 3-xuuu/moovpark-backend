@@ -158,6 +158,17 @@ public class PartnerController {
                 partnerService.updateDelegatedCapabilities(parentId, zoneId, request.capabilities()));
     }
 
+    @Operation(summary = "Root sets geo coordinates for a child branch/zone (branch map)")
+    @PatchMapping("/{parentId}/sub-partners/{zoneId}/geo")
+    public ResponseEntity<Void> updateBranchGeo(
+            @PathVariable Integer parentId,
+            @PathVariable Integer zoneId,
+            @RequestBody UpdateBranchGeoRequest request) {
+        partnerService.updateBranchGeo(parentId, zoneId, request.latitude(), request.longitude(),
+                request.mapAddress(), request.province(), request.district());
+        return ResponseEntity.noContent().build();
+    }
+
     @Operation(summary = "Get sibling partners under the same parent")
     @GetMapping("/siblings")
     public ResponseEntity<List<PartnerSummary>> getSiblings(

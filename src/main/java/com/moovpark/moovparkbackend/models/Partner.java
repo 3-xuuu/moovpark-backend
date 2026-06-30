@@ -90,6 +90,28 @@ public class Partner extends BaseEntity {
     private String phone;
     private String email;
 
+    // ── Geo (branch map) ──
+    // WHY tach lat/lng khoi address: address la text marketing (admin nhap tu do),
+    //   lat/lng la toa do MAY DOC duoc → dung pin marker tren Leaflet map cong khai.
+    //   Nullable: zone chua set toa do → khong hien tren map (FE filter null).
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
+    /** Dia chi hien thi rieng tren map popup (optional, fallback ve {@code address}). */
+    @Column(name = "map_address", columnDefinition = "VARCHAR(500)")
+    private String mapAddress;
+
+    /** Tinh/Thanh — phuc vu filter "Tim trung tam" tren trang he thong chi nhanh. */
+    @Column(name = "province", length = 120)
+    private String province;
+
+    /** Quan/Huyen. */
+    @Column(name = "district", length = 120)
+    private String district;
+
     @Column(name = "avatar_url")
     private String avatarUrl;
 

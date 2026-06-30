@@ -188,4 +188,13 @@ public class PartnerRequests {
     public record UpdateDelegatedCapabilitiesRequest(
             java.util.List<com.moovpark.moovparkbackend.models.enums.DelegatedCapability> capabilities
     ) {}
+
+    /** Branch map: root dat toa do dia ly cho 1 chi nhanh con. */
+    public record UpdateBranchGeoRequest(
+            Double latitude,
+            Double longitude,
+            String mapAddress,
+            String province,
+            String district
+    ) {}
 }
