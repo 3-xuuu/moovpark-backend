@@ -599,58 +599,87 @@ public class NotificationServiceImpl implements NotificationService {
     private void dispatchPush(PushTarget target, String title, String message, String url,
                               String type, Integer partnerId, Integer courseId, Integer classId) {
         try {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("app_id", target.appId());
-            payload.put("headings", Map.of("en", title));
-            payload.put("contents", Map.of("en", message));
-            payload.put("data", Map.of("url", url));
-
-            // WHY dùng include_external_user_ids khi classId != null:
-            // Device tags chỉ có role + partnerId (không có classId) → filter theo
-            // classId tag sẽ không match bất kỳ thiết bị nào. Thay vào đó, query DB
-            // lấy đúng set user của lớp đó, map sang userId (= external_id đã đăng
-            // ký qua OneSignal.login() ở push.ts/screen_loading.dart), rồi push
-            // trực tiếp. Nếu không resolve được userId nào thì fallback broadcast.
-            if (classId != null && ("teacher".equalsIgnoreCase(type) || "parent".equalsIgnoreCase(type))) {
-                List<String> externalIds = "teacher".equalsIgnoreCase(type)
-                        ? resolveTeacherExternalIds(classId)
-                        : resolveParentExternalIds(classId, partnerId);
-                if (!externalIds.isEmpty()) {
-                    payload.put("include_external_user_ids", externalIds);
-                    payload.put("channel_for_external_user_ids", "push");
-                } else {
-                    log.warn("No userIds resolved for type={}, classId={} → fallback to partner-scope push", type, classId);
-                    payload.put("filters", buildFilters(type, partnerId, courseId, null));
-                }
-            } else {
-                payload.put("filters", buildFilters(type, partnerId, courseId, classId));
-            }
+            // Base payload (chung cho mọi cách nhắm audience).
+            Map<String, Object> base = new HashMap<>();
+            base.put("app_id", target.appId());
+            base.put("headings", Map.of("en", title));
+            base.put("contents", Map.of("en", message));
+            base.put("data", Map.of("url", url));
             // Native-only fields: chỉ app có app Flutter native.
             if (target.nativeFields()) {
                 // android_channel_id chỉ gửi khi cấu hình đúng UUID channel của app
                 // family. Trống → bỏ field, tránh 400 "Could not find android_channel_id".
                 if (oneSignalAndroidChannelId != null && !oneSignalAndroidChannelId.isBlank()) {
-                    payload.put("android_channel_id", oneSignalAndroidChannelId);
+                    base.put("android_channel_id", oneSignalAndroidChannelId);
                 }
-                payload.put("ios_sound", "default");
-                payload.put("content_available", true);
+                base.put("ios_sound", "default");
+                base.put("content_available", true);
             }
 
-            HttpHeaders headers = new HttpHeaders();
-            // Key API mới của OneSignal (os_v2_app_...) dùng scheme "Key"; "Basic"
-            // chỉ cho Legacy REST key. Sai scheme → 401.
-            headers.set("Authorization", "Key " + target.restKey());
-            headers.set("Content-Type", "application/json");
+            // WHY ưu tiên include_external_user_ids hơn tag filter:
+            // Device tag (role/partnerId) trên WEB (OneSignal v16) hay rớt/conflict
+            // 409 → filter theo tag match 0 thiết bị → user web KHÔNG nhận. external_id
+            // = userId đăng ký qua OneSignal.login() (push.ts/screen_loading.dart) thì
+            // đáng tin. Nên nhắm trực tiếp theo userId resolve từ DB:
+            //   - có class            → user của lớp đó
+            //   - không class+không course → TOÀN BỘ teacher/parent của tenant
+            //   - còn lại (course-scope)   → tag filter (giữ nguyên)
+            boolean useExternal = false;
+            List<String> externalIds = List.of();
+            if ("teacher".equalsIgnoreCase(type) || "parent".equalsIgnoreCase(type)) {
+                if (classId != null) {
+                    useExternal = true;
+                    externalIds = "teacher".equalsIgnoreCase(type)
+                            ? resolveTeacherExternalIds(classId)
+                            : resolveParentExternalIds(classId, partnerId);
+                } else if (courseId == null && partnerId != null) {
+                    useExternal = true;
+                    externalIds = "teacher".equalsIgnoreCase(type)
+                            ? resolveTeacherExternalIdsByPartner(partnerId)
+                            : resolveParentExternalIdsByPartner(partnerId);
+                }
+            }
 
-            var response = restTemplate.postForEntity(
-                    ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);
-            if (!response.getStatusCode().is2xxSuccessful()) {
-                log.warn("OneSignal non-2xx (appId={}, type={}): {}",
-                        target.appId(), type, response.getStatusCode());
+            if (useExternal && !externalIds.isEmpty()) {
+                // Chunk 2000/req: OneSignal giới hạn ~2000 external_id mỗi request,
+                // tenant lớn (nhiều phụ huynh) vượt sẽ 400 → mất push cả lô.
+                final int MAX = 2000;
+                for (int i = 0; i < externalIds.size(); i += MAX) {
+                    List<String> chunk = externalIds.subList(i, Math.min(i + MAX, externalIds.size()));
+                    Map<String, Object> payload = new HashMap<>(base);
+                    payload.put("include_external_user_ids", chunk);
+                    payload.put("channel_for_external_user_ids", "push");
+                    postOneSignal(target, payload, type);
+                }
+            } else {
+                if (useExternal) {
+                    log.warn("No userIds resolved (type={}, classId={}, partnerId={}) → fallback tag filter",
+                            type, classId, partnerId);
+                }
+                // classId đã đi đường external → fallback KHÔNG kèm classId (tag
+                // classId không tồn tại trên thiết bị, sẽ match rỗng).
+                base.put("filters", buildFilters(type, partnerId, courseId, useExternal ? null : classId));
+                postOneSignal(target, base, type);
             }
         } catch (Exception ex) {
             log.error("OneSignal push failed (appId={}, type={}): {}",
                     target.appId(), type, ex.getMessage());
+        }
+    }
+
+    /** POST 1 payload tới OneSignal. Tách ra để dispatchPush gửi nhiều chunk dùng chung. */
+    private void postOneSignal(PushTarget target, Map<String, Object> payload, String type) {
+        HttpHeaders headers = new HttpHeaders();
+        // Key API mới của OneSignal (os_v2_app_...) dùng scheme "Key"; "Basic"
+        // chỉ cho Legacy REST key. Sai scheme → 401.
+        headers.set("Authorization", "Key " + target.restKey());
+        headers.set("Content-Type", "application/json");
+
+        var response = restTemplate.postForEntity(
+                ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);
+        if (!response.getStatusCode().is2xxSuccessful()) {
+            log.warn("OneSignal non-2xx (appId={}, type={}): {}",
+                    target.appId(), type, response.getStatusCode());
         }
     }
 
@@ -668,6 +697,33 @@ public class NotificationServiceImpl implements NotificationService {
      * trong ClassSchedule; ngược lại GV dạy thuê không có trường homeroom → phải
      * gộp cả 2 để không bỏ sót ai.
      */
+    /**
+     * Resolve external_ids (= Teacher.userId) cho TOÀN BỘ teacher của 1 tenant
+     * (root). Dùng khi gửi notif teacher KHÔNG chọn class+course (broadcast tenant)
+     * — thay tag filter role+partnerId vốn không đáng tin trên web. partnerId LUÔN
+     * = rootTenantId; teacher chỉ link 1 root nên findByRootTenantId là đủ.
+     */
+    private List<String> resolveTeacherExternalIdsByPartner(Integer partnerId) {
+        return teacherRepository.findByRootTenantId(partnerId).stream()
+                .map(t -> t.getUserId() != null ? String.valueOf(t.getUserId()) : null)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+    }
+
+    /**
+     * Resolve external_ids (= Parent.userId) cho TOÀN BỘ phụ huynh của 1 tenant
+     * (root + zone con — findByPartnerId đã gộp). Dùng khi gửi notif parent KHÔNG
+     * chọn class+course (broadcast tenant).
+     */
+    private List<String> resolveParentExternalIdsByPartner(Integer partnerId) {
+        return parentRepository.findByPartnerId(partnerId).stream()
+                .map(p -> p.getUserId() != null ? String.valueOf(p.getUserId()) : null)
+                .filter(id -> id != null)
+                .distinct()
+                .toList();
+    }
+
     private List<String> resolveTeacherExternalIds(Integer classId) {
         Set<Integer> teacherIds = new HashSet<>();
         classRepository.findById(classId)
