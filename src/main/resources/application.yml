@@ -202,7 +202,7 @@ app:
     endpoint: https://api.cognitive.microsofttranslator.com/
     region: southeastasia
 
-  # Booking lịch hẹn investor — email nội bộ nhận thông báo "có người đặt lịch".
+  # Booking lịch hẹn investor — email nội bộ nhận thông báo "có người đặt lịch". a
   # (Đã bỏ tích hợp Zoom — phòng họp dùng HybeLive, xem integration.proguidepass.)
   booking:
     notify-email: ${BOOKING_NOTIFY_EMAIL:trantandatt03@gmail.com}
