@@ -89,4 +89,20 @@ public interface NotificationService {
      * @param hostName  tên giáo viên (hiển thị trên notification).
      */
     void sendLiveStartedPush(Integer classId, Integer partnerId, String code, String hostName);
+
+    /**
+     * Đẩy push "tin nhắn mới" tới các recipient (1-1 hoặc group lớp) qua OneSignal,
+     * nhắm theo external_id (= User.id đã login). Dùng để báo khi app đóng/nền —
+     * realtime STOMP chỉ tới khi app đang mở. KHÔNG persist DB (chat có store riêng),
+     * nuốt lỗi (gửi tin không được vì push lỗi là vô lý).
+     *
+     * <p>Gửi tới CẢ app chính (parent + teacher native) lẫn app teacher web; id
+     * không tồn tại trong 1 app → no-op (userId là global, không đụng namespace).</p>
+     *
+     * @param senderName       tên người gửi (heading notification).
+     * @param preview          nội dung tin (content, nên truncate phía gọi).
+     * @param room             room name (data.room — client route/suppress khi đang xem).
+     * @param recipientUserIds external_id người nhận (đã loại người gửi).
+     */
+    void pushChatMessage(String senderName, String preview, String room, List<Integer> recipientUserIds);
 }

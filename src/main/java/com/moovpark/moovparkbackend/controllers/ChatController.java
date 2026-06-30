@@ -65,6 +65,7 @@ public class ChatController {
     private final ClassRepository classRepository;
     private final ChatRoomReadRepository chatRoomReadRepository;
     private final com.moovpark.moovparkbackend.services.ChatMembershipService membership;
+    private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
     private final SimpMessagingTemplate messagingTemplate;
 
     /** Prefix room nhóm lớp — phân biệt với room 1-1 ("teacher_lo_hi"). */
@@ -291,7 +292,10 @@ public class ChatController {
                     "sentAt", gm.getSentAt().toString()
             ));
             Integer gClassId = membership.parseClassId(room);
-            if (gClassId != null) pushGroupUnreadBumps(gClassId, request.senderId());
+            if (gClassId != null) {
+                pushGroupUnreadBumps(gClassId, request.senderId());
+                pushChatPushGroup(gClassId, request.senderId(), request.messageText(), room);
+            }
             return;
         }
 
@@ -318,6 +322,10 @@ public class ChatController {
                 "sentAt", message.getSentAt().toString()
         ));
         pushUnreadBump(receiverId);
+        // OS push cho người nhận (app đóng/nền). STOMP ở trên chỉ tới khi app mở.
+        notificationService.pushChatMessage(
+                resolveUserName(request.senderId()), preview(request.messageText()),
+                room, List.of(receiverId));
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -399,6 +407,7 @@ public class ChatController {
                 "sentAt", gm.getSentAt().toString()
         ));
         pushGroupUnreadBumps(classId, senderId);
+        pushChatPushGroup(classId, senderId, body.messageText(), room);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("room", room, "sentAt", gm.getSentAt().toString()));
     }
 
@@ -499,6 +508,29 @@ public class ChatController {
         for (Integer uid : membership.classMemberUserIds(classId)) {
             if (!uid.equals(senderId)) pushUnreadBump(uid);
         }
+    }
+
+    /**
+     * OS push (OneSignal) tin nhóm tới mọi thành viên lớp trừ người gửi. Tiêu đề
+     * kèm tên lớp + người gửi để recipient biết ngữ cảnh ngoài app.
+     */
+    private void pushChatPushGroup(Integer classId, Integer senderId, String text, String room) {
+        List<Integer> recipients = membership.classMemberUserIds(classId).stream()
+                .filter(uid -> !uid.equals(senderId))
+                .toList();
+        if (recipients.isEmpty()) return;
+        String className = classRepository.findById(classId)
+                .map(ClassEntity::getClassName).filter(n -> n != null && !n.isBlank())
+                .orElse("Lớp #" + classId);
+        String heading = resolveUserName(senderId) + " · " + className;
+        notificationService.pushChatMessage(heading, preview(text), room, recipients);
+    }
+
+    /** Rút gọn nội dung tin cho notification (tránh body quá dài). */
+    private String preview(String text) {
+        if (text == null) return "";
+        String s = text.strip();
+        return s.length() > 140 ? s.substring(0, 140) + "…" : s;
     }
 
     /** Tên hiển thị của 1 userId (teacher hoặc parent). "Unknown" nếu không tìm thấy. */

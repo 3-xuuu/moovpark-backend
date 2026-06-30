@@ -667,6 +667,61 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
+    @Override
+    public void pushChatMessage(String senderName, String preview, String room,
+                                List<Integer> recipientUserIds) {
+        if (recipientUserIds == null || recipientUserIds.isEmpty()) return;
+        List<String> externalIds = recipientUserIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .map(String::valueOf)
+                .distinct()
+                .toList();
+        if (externalIds.isEmpty()) return;
+
+        String title = (senderName == null || senderName.isBlank()) ? "Tin nhắn mới" : senderName;
+        String body = preview == null ? "" : preview;
+
+        // Recipient chat có thể là teacher (native + web) hoặc parent (native + web
+        // cùng app family). Gửi CẢ 2 app; external_id không khớp trong 1 app → no-op
+        // (userId global, không đụng namespace) nên an toàn.
+        List<PushTarget> targets = new ArrayList<>();
+        targets.add(new PushTarget(oneSignalAppId, oneSignalRestKey, true));        // family + teacher native
+        targets.add(new PushTarget(oneSignalAppIdTeacher, oneSignalRestKeyTeacher, false)); // teacher web
+
+        for (PushTarget target : targets) {
+            if (target.appId() == null || target.appId().isBlank()
+                    || target.restKey() == null || target.restKey().isBlank()) {
+                continue;
+            }
+            try {
+                Map<String, Object> base = new HashMap<>();
+                base.put("app_id", target.appId());
+                base.put("headings", Map.of("en", title));
+                base.put("contents", Map.of("en", body));
+                // data.type='chat' + room → client suppress banner khi đang xem đúng
+                // room (foregroundWillDisplay) và route khi user chạm.
+                base.put("data", Map.of("url", "/chat", "type", "chat", "room", room == null ? "" : room));
+                if (target.nativeFields()) {
+                    if (oneSignalAndroidChannelId != null && !oneSignalAndroidChannelId.isBlank()) {
+                        base.put("android_channel_id", oneSignalAndroidChannelId);
+                    }
+                    base.put("ios_sound", "default");
+                    base.put("content_available", true);
+                }
+                final int MAX = 2000;
+                for (int i = 0; i < externalIds.size(); i += MAX) {
+                    List<String> chunk = externalIds.subList(i, Math.min(i + MAX, externalIds.size()));
+                    Map<String, Object> payload = new HashMap<>(base);
+                    payload.put("include_external_user_ids", chunk);
+                    payload.put("channel_for_external_user_ids", "push");
+                    postOneSignal(target, payload, "chat");
+                }
+            } catch (Exception ex) {
+                log.error("OneSignal chat push failed (appId={}): {}", target.appId(), ex.getMessage());
+            }
+        }
+    }
+
     /** POST 1 payload tới OneSignal. Tách ra để dispatchPush gửi nhiều chunk dùng chung. */
     private void postOneSignal(PushTarget target, Map<String, Object> payload, String type) {
         HttpHeaders headers = new HttpHeaders();
