@@ -657,10 +657,22 @@ public class ScheduleServiceImpl implements ScheduleService {
                 teacherId, rootTenantId, zoneIds, dates[0], dates[1]);
         if (zoneIds.isEmpty()) return List.of();
 
-        List<Integer> classIds = scheduleRepository.findByTeacherIdAndPartnerIdInAndDateRange(
+        // Lớp có lịch trong cửa sổ ngày (giữ nguyên — để class detail/schedule dùng).
+        java.util.LinkedHashSet<Integer> classIds = scheduleRepository.findByTeacherIdAndPartnerIdInAndDateRange(
                         teacherId, zoneIds, dates[0], dates[1])
-                .stream().map(ClassSchedule::getClassId).distinct().toList();
+                .stream().map(ClassSchedule::getClassId)
+                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
         log.info("[APP-Teacher Classes] distinct classIds from schedules: {}", classIds);
+
+        // WHY union thêm lớp gán TRỰC TIẾP cho GV (theo teacherId, trong zone):
+        //   Lớp mới tạo chưa xếp buổi nào → KHÔNG có ClassSchedule → bị thiếu ở
+        //   màn "Lớp" dù GV đã được gán (chat group hiện vì dùng findByTeacherId).
+        //   Gộp vào để màn Lớp = mọi lớp GV phụ trách, không phụ thuộc đã có lịch.
+        classRepository.findByTeacherId(teacherId).stream()
+                .filter(c -> zoneIds.contains(c.getPartnerId()))
+                .map(ClassEntity::getId)
+                .forEach(classIds::add);
+        log.info("[APP-Teacher Classes] classIds after union assigned-classes: {}", classIds);
 
         if (classIds.isEmpty()) return List.of();
 
@@ -668,7 +680,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         //   collection studentClasses KHÔNG có SELECT DISTINCT → trả về 1 row
         //   per (class × student). Tại Java, List<ClassEntity> chứa entity
         //   duplicate. Mobile nhận về list lặp → hiển thị sai số class.
-        List<ClassEntity> classes = classRepository.findByIdInWithStudents(classIds);
+        List<ClassEntity> classes = classRepository.findByIdInWithStudents(new java.util.ArrayList<>(classIds));
         log.info("[APP-Teacher Classes] findByIdInWithStudents returned {} rows (may contain duplicates)",
                 classes.size());
 
