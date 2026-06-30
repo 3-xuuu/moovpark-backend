@@ -74,6 +74,13 @@ public class NotificationServiceImpl implements NotificationService {
     @Value("${onesignal.rest-key-teacher:}")
     private String oneSignalRestKeyTeacher;
 
+    // Android notification channel UUID của app FAMILY (334dbfd5). PHẢI là channel
+    // CÓ THẬT trong đúng app gửi — channel của app khác (vd df7ac559 của app cũ
+    // 608ba0bc) → 400 "Could not find android_channel_id". Để TRỐNG → bỏ field,
+    // OneSignal tự dùng default channel (vẫn gửi được, chỉ mất custom sound/importance).
+    @Value("${onesignal.android-channel-id-family:}")
+    private String oneSignalAndroidChannelId;
+
     private static final String ONESIGNAL_URL = "https://onesignal.com/api/v1/notifications";
 
     @Override
@@ -618,9 +625,13 @@ public class NotificationServiceImpl implements NotificationService {
             } else {
                 payload.put("filters", buildFilters(type, partnerId, courseId, classId));
             }
-            // Native-only fields: chỉ app có app Flutter native (channel df7ac559).
+            // Native-only fields: chỉ app có app Flutter native.
             if (target.nativeFields()) {
-                payload.put("android_channel_id", "df7ac559-bbbd-49b8-b089-252d03cb2c27");
+                // android_channel_id chỉ gửi khi cấu hình đúng UUID channel của app
+                // family. Trống → bỏ field, tránh 400 "Could not find android_channel_id".
+                if (oneSignalAndroidChannelId != null && !oneSignalAndroidChannelId.isBlank()) {
+                    payload.put("android_channel_id", oneSignalAndroidChannelId);
+                }
                 payload.put("ios_sound", "default");
                 payload.put("content_available", true);
             }

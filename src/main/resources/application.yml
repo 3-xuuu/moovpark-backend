@@ -225,6 +225,10 @@ onesignal:
   # key RIÊNG → KHÔNG dùng chung rest-key của family (sẽ 403).
   app-id-teacher: "${ONESIGNAL_APP_ID_TEACHER:ed90e53f-75ef-420e-9b58-9adf960022a4}"
   rest-key-teacher: ${ONESIGNAL_REST_KEY_TEACHER}
+  # Android channel UUID của app FAMILY (334dbfd5). Lấy ở OneSignal dashboard:
+  # app family → Settings → Android → Notification Categories (channel id). PHẢI
+  # thuộc app 334dbfd5, KHÔNG dùng channel app cũ. Trống → bỏ field (default channel).
+  android-channel-id-family: "${ONESIGNAL_ANDROID_CHANNEL_ID_FAMILY:}"
 
 # ──────────────────────────────────────────────────────────────────────
 # Push CHUÔNG GỌI killed-state (CallKit/ConnectionService).
