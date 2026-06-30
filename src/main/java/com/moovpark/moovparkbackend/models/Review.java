@@ -24,9 +24,17 @@ import lombok.experimental.SuperBuilder;
 @AllArgsConstructor
 public class Review extends BaseEntity {
 
-    /** Root tenant (partner) — scope cho admin/center xem review cua minh. */
+    /** Root tenant (partner) — admin root xem TOAN BO review cua cay. */
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
+
+    /**
+     * Partner (zone/leaf) SO HUU target duoc danh gia (class/schedule/teacher
+     * .partnerId). Cho admin ZONE chi thay review cua minh. Null cho target
+     * khong resolve duoc partner → chi root thay (qua partner_id).
+     */
+    @Column(name = "branch_id")
+    private Integer branchId;
 
     @Column(name = "parent_id", nullable = false)
     private Integer parentId;

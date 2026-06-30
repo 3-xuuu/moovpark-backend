@@ -70,6 +70,8 @@ public class ReviewServiceImpl implements ReviewService {
         r.setRating(rating);
         r.setComment(normComment);
         if (r.getPartnerId() == null) r.setPartnerId(partnerId);
+        // branch_id = partner so huu target → admin zone con thay review cua minh.
+        r.setBranchId(resolveBranch(targetType, targetId));
         reviewRepository.save(r);
         return toItem(r, new HashCaches());
     }
@@ -119,10 +121,26 @@ public class ReviewServiceImpl implements ReviewService {
     @Override
     @Transactional(readOnly = true)
     public ReviewList forPartner(Integer partnerId) {
-        return toList(reviewRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId));
+        // Root admin: partner_id = root → thấy hết. Zone admin: branch_id = zone → thấy của mình.
+        return toList(reviewRepository.findVisibleToPartner(partnerId));
     }
 
     // ──────────────────── Guard ────────────────────
+
+    /** Partner sở hữu target (zone/leaf) — null nếu không resolve được. */
+    private Integer resolveBranch(ReviewTargetType type, Integer targetId) {
+        switch (type) {
+            case CLASS:
+                return classRepository.findById(targetId).map(c -> c.getPartnerId()).orElse(null);
+            case SESSION:
+                return scheduleRepository.findById(targetId).map(cs -> cs.getPartnerId()).orElse(null);
+            case TEACHER:
+                // GV chỉ tồn tại ở root (rootTenantId) → review cấp GV thuộc root.
+                return teacherRepository.findById(targetId).map(t -> t.getRootTenantId()).orElse(null);
+            default:
+                return null;
+        }
+    }
 
     private boolean studentLearnsTarget(Integer studentId, ReviewTargetType type, Integer targetId) {
         switch (type) {

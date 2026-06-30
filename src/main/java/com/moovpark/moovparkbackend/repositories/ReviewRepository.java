@@ -35,6 +35,17 @@ public interface ReviewRepository extends JpaRepository<Review, Integer> {
     /** Toan bo review cua 1 root tenant (admin dashboard), moi nhat truoc. */
     List<Review> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId);
 
+    /**
+     * Review admin 1 partner duoc xem: root (partner_id) thay toan bo cay; zone
+     * (branch_id) thay review thuoc lop/buoi/GV cua minh.
+     */
+    @Query("""
+            SELECT r FROM Review r
+            WHERE r.partnerId = :pid OR r.branchId = :pid
+            ORDER BY r.createdAt DESC
+            """)
+    List<Review> findVisibleToPartner(@Param("pid") Integer pid);
+
     /** Projection cho aggregate avg/count. */
     interface RatingAgg {
         Double getAvg();
