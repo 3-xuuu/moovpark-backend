@@ -61,10 +61,10 @@ public class NotificationServiceImpl implements NotificationService {
     private final ClassRepository classRepository;
     private final PartnerRepository partnerRepository;
 
-    @Value("${onesignal.app-id:}")
+    @Value("${onesignal.app-id-family:}")
     private String oneSignalAppId;
 
-    @Value("${onesignal.rest-key:}")
+    @Value("${onesignal.rest-key-family:}")
     private String oneSignalRestKey;
 
     // Cặp credential RIÊNG cho app teacher (origin teacher.moovpark.com).
@@ -473,7 +473,7 @@ public class NotificationServiceImpl implements NotificationService {
             payload.put("priority", 10);
 
             HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Basic " + oneSignalRestKey);
+            headers.set("Authorization", "Key " + oneSignalRestKey);
             headers.set("Content-Type", "application/json");
 
             var res = restTemplate.postForEntity(
