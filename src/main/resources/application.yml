@@ -218,12 +218,12 @@ app:
 
 onesignal:
   # App FAMILY (origin family.moovpark.com). type=parent route vào đây.
-  app-id: "608ba0bc-fb0d-4cc6-8a27-9feed96e9719"
-  rest-key: ${ONESIGNAL_REST_KEY}
+  app-id-family: "334dbfd5-916c-41df-af46-e6ad8ebcae8d"
+  rest-key-family: ${ONESIGNAL_REST_KEY_FAMILY}
   # App TEACHER (origin teacher.moovpark.com) — OneSignal app RIÊNG. type=teacher
   # route vào đây. WHY tách: web push gắn theo origin; mỗi app có app-id + REST
   # key RIÊNG → KHÔNG dùng chung rest-key của family (sẽ 403).
-  app-id-teacher: "ed90e53f-75ef-420e-9b58-9adf960022a4"
+  app-id-teacher: "${ONESIGNAL_APP_ID_TEACHER:ed90e53f-75ef-420e-9b58-9adf960022a4}"
   rest-key-teacher: ${ONESIGNAL_REST_KEY_TEACHER}
 
 # ──────────────────────────────────────────────────────────────────────

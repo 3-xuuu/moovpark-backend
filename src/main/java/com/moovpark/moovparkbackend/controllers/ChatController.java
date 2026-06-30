@@ -375,8 +375,9 @@ public class ChatController {
                                               @RequestParam Integer senderId,
                                               @RequestParam Integer partnerId,
                                               @Valid @RequestBody SendGroupMessageRequest body) {
-        if (!membership.isClassMember(senderId, classId)) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
+        // Chỉ GV phụ trách lớp được gửi tin nhóm; phụ huynh chỉ đọc.
+        if (!membership.isClassTeacher(senderId, classId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Only the class teacher can send group messages."));
         }
         String room = CLASS_ROOM_PREFIX + classId;
         Message gm = Message.builder()

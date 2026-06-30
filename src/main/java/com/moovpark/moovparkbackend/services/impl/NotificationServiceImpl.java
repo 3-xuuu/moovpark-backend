@@ -390,7 +390,9 @@ public class NotificationServiceImpl implements NotificationService {
             payload.put("ttl", 60);
 
             HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Basic " + restKey);
+            // Key API mới của OneSignal (os_v2_app_...) dùng scheme "Key"; "Basic"
+            // chỉ cho Legacy REST key. Sai scheme → 401.
+            headers.set("Authorization", "Key " + restKey);
             headers.set("Content-Type", "application/json");
 
             var res = restTemplate.postForEntity(
@@ -624,7 +626,9 @@ public class NotificationServiceImpl implements NotificationService {
             }
 
             HttpHeaders headers = new HttpHeaders();
-            headers.set("Authorization", "Basic " + target.restKey());
+            // Key API mới của OneSignal (os_v2_app_...) dùng scheme "Key"; "Basic"
+            // chỉ cho Legacy REST key. Sai scheme → 401.
+            headers.set("Authorization", "Key " + target.restKey());
             headers.set("Content-Type", "application/json");
 
             var response = restTemplate.postForEntity(

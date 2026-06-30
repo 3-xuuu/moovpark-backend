@@ -104,8 +104,9 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
 
         Integer classId = membership.parseClassId(room);
         Integer userId = currentUserId(accessor);
-        if (classId == null || !membership.isClassMember(userId, classId)) {
-            throw new MessagingException("Không có quyền gửi vào nhóm lớp này.");
+        // Chỉ GV phụ trách lớp được GỬI tin nhóm; phụ huynh chỉ đọc (subscribe vẫn cho member).
+        if (classId == null || !membership.isClassTeacher(userId, classId)) {
+            throw new MessagingException("Chỉ giáo viên được gửi tin trong nhóm lớp.");
         }
         // Chống giả mạo senderId: phải đúng user đăng nhập.
         if (body.hasNonNull("senderId") && !Integer.valueOf(body.get("senderId").asInt()).equals(userId)) {

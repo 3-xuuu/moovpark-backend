@@ -51,14 +51,25 @@ public class ChatMembershipService {
     public boolean isClassMember(Integer userId, Integer classId) {
         if (userId == null || classId == null) return false;
 
-        boolean isTeacher = teacherRepository.findByUserId(userId)
-                .flatMap(t -> classRepository.findById(classId)
-                        .map(c -> c.getTeacherId() != null && c.getTeacherId().equals(t.getId())))
-                .orElse(false);
-        if (isTeacher) return true;
+        if (isClassTeacher(userId, classId)) return true;
 
         return parentRepository.findByUserId(userId)
                 .map(p -> classIdsOfParent(p.getId()).contains(classId))
+                .orElse(false);
+    }
+
+    /**
+     * userId là GV phụ trách lớp classId.
+     *
+     * <p>WHY tách riêng: group chat lớp chỉ cho GV GỬI tin; phụ huynh chỉ ĐỌC.
+     * Guard send (REST + WS) gọi method này; guard subscribe/đọc vẫn dùng
+     * {@link #isClassMember} để phụ huynh xem được.</p>
+     */
+    public boolean isClassTeacher(Integer userId, Integer classId) {
+        if (userId == null || classId == null) return false;
+        return teacherRepository.findByUserId(userId)
+                .flatMap(t -> classRepository.findById(classId)
+                        .map(c -> c.getTeacherId() != null && c.getTeacherId().equals(t.getId())))
                 .orElse(false);
     }
 
