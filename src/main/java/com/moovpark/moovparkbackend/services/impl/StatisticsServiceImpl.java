@@ -18,6 +18,7 @@ import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
+import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.StatisticsService;
@@ -260,23 +261,23 @@ public class StatisticsServiceImpl implements StatisticsService {
                 long totalStudents = students.size();
                 long studying = students.stream().filter(this::isActiveStudent).count();
 
+                // WHY match qua StudentStatus constant (KHÔNG hardcode chuỗi):
+                //   trạng thái thực trong DB là "No longer studying"/"Temporarily suspended"/
+                //   "Finish" (xem StudentStatus). Bản cũ filter "Dropped out"/"DROPPED_OUT"
+                //   → không status nào khớp → leaved luôn = 0 dù có HS đã nghỉ.
+                //   equalsIgnoreCase(constant) + biến thể ENUM_STYLE để an toàn với data cũ.
                 long reserved = students.stream()
-                                .filter(s -> s.getStatus() != null
-                                                && s.getStatus().equalsIgnoreCase("Temporarily suspended")
-                                                || (s.getStatus() != null && s.getStatus()
-                                                                .equalsIgnoreCase("TEMPORARILY_SUSPENDED")))
+                                .filter(s -> matchesStatus(s, StudentStatus.TEMPORARILY_SUSPENDED,
+                                                "TEMPORARILY_SUSPENDED"))
                                 .count();
 
                 long leaved = students.stream()
-                                .filter(s -> s.getStatus() != null && s.getStatus().equalsIgnoreCase("Dropped out")
-                                                || (s.getStatus() != null
-                                                                && s.getStatus().equalsIgnoreCase("DROPPED_OUT")))
+                                .filter(s -> matchesStatus(s, StudentStatus.NO_LONGER_STUDYING,
+                                                "NO_LONGER_STUDYING"))
                                 .count();
 
-                // Fake graduated and leave requests for now
                 long graduated = students.stream()
-                                .filter(s -> s.getStatus() != null && s.getStatus().equalsIgnoreCase("Finish")
-                                                || (s.getStatus() != null && s.getStatus().equalsIgnoreCase("FINISH")))
+                                .filter(s -> matchesStatus(s, StudentStatus.FINISH, "FINISH"))
                                 .count();
                 // WHY filter qua set student ID da resolve o tren:
                 //   Voi root → students = pool toan bo (root_tenant_id).
@@ -854,6 +855,18 @@ public class StatisticsServiceImpl implements StatisticsService {
          *     1. Tranh duplicate logic giua getPartnerDashboardKpi vs getStudentDistribution.
          *     2. Khi migrate status sang enum, chi sua 1 cho.
          */
+        /**
+         * Khớp status HS với 1 canonical value ("No longer studying") + biến thể ENUM_STYLE
+         * ("NO_LONGER_STUDYING") cho data cũ. Gom về 1 chỗ để 4 hàm phân bổ dùng chung,
+         * tránh lặp lại pattern `!= null && (equalsIgnoreCase || equalsIgnoreCase)` dễ sai
+         * độ ưu tiên toán tử như bản cũ.
+         */
+        private boolean matchesStatus(Student s, String canonical, String enumStyle) {
+                String status = s.getStatus();
+                return status != null
+                                && (status.equalsIgnoreCase(canonical) || status.equalsIgnoreCase(enumStyle));
+        }
+
         private boolean isActiveStudent(Student s) {
                 String status = s.getStatus();
                 if (status == null) return false;
