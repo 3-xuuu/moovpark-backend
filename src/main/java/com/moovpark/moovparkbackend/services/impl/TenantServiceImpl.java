@@ -755,7 +755,9 @@ public class TenantServiceImpl implements TenantService {
                             child.getAddress(), child.getPhone(),
                             courseCounts.getOrDefault(child.getId(), 0L).intValue(),
                             teacherCounts.getOrDefault(child.getId(), 0L).intValue(),
-                            programBriefs
+                            programBriefs,
+                            child.getLatitude(), child.getLongitude(),
+                            child.getProvince(), child.getDistrict(), child.getMapAddress()
                     );
                 })
                 .toList();

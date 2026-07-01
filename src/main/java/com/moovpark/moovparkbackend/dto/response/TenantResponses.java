@@ -162,7 +162,13 @@ public class TenantResponses {
             String phone,
             int courseCount,
             int teacherCount,
-            List<SignatureProgramBrief> programs
+            List<SignatureProgramBrief> programs,
+            // Geo cho bản đồ chi nhánh (CENTER franchise). Null nếu chưa đặt vị trí.
+            Double latitude,
+            Double longitude,
+            String province,
+            String district,
+            String mapAddress
     ) {}
 
     /**
