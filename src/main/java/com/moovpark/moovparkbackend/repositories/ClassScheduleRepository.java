@@ -67,6 +67,8 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
 
         List<ClassSchedule> findByTeacherIdAndDate(Integer teacherId, LocalDate date);
 
+        List<ClassSchedule> findByClassIdAndDate(Integer classId, LocalDate date);
+
         List<ClassSchedule> findByClassId(Integer classId);
 
         List<ClassSchedule> findByTeacherIdAndDateBetween(Integer teacherId, LocalDate fromDate, LocalDate toDate);

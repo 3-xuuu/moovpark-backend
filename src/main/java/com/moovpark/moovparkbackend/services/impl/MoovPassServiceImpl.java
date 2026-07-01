@@ -8,6 +8,12 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.models.Attendance;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.MoovPassService;
 import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
@@ -42,6 +48,9 @@ public class MoovPassServiceImpl implements MoovPassService {
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
     private final ClassRepository classRepository;
+    private final ClassScheduleRepository classScheduleRepository;
+    private final AttendanceRepository attendanceRepository;
+    private final NotificationService notificationService;
     private final DelegationGuard delegationGuard;
 
     private static final int PASS_TYPE_ENTRY = 1;
@@ -569,6 +578,48 @@ public class MoovPassServiceImpl implements MoovPassService {
         moovPassKeyRepository.save(key);
         scanLogRepository.save(scanLog);
 
+        // --- Auto Attendance & Notification ---
+        Integer targetClassId = classId != null ? classId : key.getClassId();
+        Student student = key.getStudent();
+        if (student != null && targetClassId != null) {
+            try {
+                List<ClassSchedule> schedules = classScheduleRepository.findByClassIdAndDate(targetClassId, today);
+                ClassEntity classEntity = key.getClassEntity();
+                if (classEntity == null) {
+                    classEntity = classRepository.findById(targetClassId).orElse(null);
+                }
+                for (ClassSchedule schedule : schedules) {
+                    Attendance attendance = attendanceRepository
+                            .findByClassScheduleIdAndStudentId(schedule.getId(), student.getId())
+                            .orElse(null);
+                    boolean shouldNotify = false;
+                    if (attendance == null) {
+                        attendance = Attendance.builder()
+                                .classScheduleId(schedule.getId())
+                                .studentId(student.getId())
+                                .partnerId(schedule.getPartnerId())
+                                .status(AttendanceStatus.PRESENT)
+                                .note("Automatically checked in via MoovPass scan by staff ID " + staffId)
+                                .build();
+                        attendanceRepository.save(attendance);
+                        shouldNotify = true;
+                    } else if (attendance.getStatus() != AttendanceStatus.PRESENT) {
+                        attendance.setStatus(AttendanceStatus.PRESENT);
+                        attendance.setNote("Automatically updated to PRESENT via MoovPass scan by staff ID " + staffId);
+                        attendanceRepository.save(attendance);
+                        shouldNotify = true;
+                    }
+
+                    if (shouldNotify) {
+                        sendAutoAttendanceNotification(student, classEntity, effectivePartnerId);
+                    }
+                }
+            } catch (Exception e) {
+                log.error("Failed to auto record attendance or notify for studentId={} classId={}: {}",
+                        student.getId(), targetClassId, e.getMessage());
+            }
+        }
+
         return success("Check-in successful.", key);
     }
 
@@ -594,5 +645,56 @@ public class MoovPassServiceImpl implements MoovPassService {
         return new MoovPassResponses.CheckInResult(
                 false, message, null, null, 0, null, null
         );
+    }
+
+    private void sendAutoAttendanceNotification(Student student, ClassEntity classEntity, int effectivePartnerId) {
+        try {
+            String className = classEntity != null ? classEntity.getClassName() : "Class";
+            
+            // Resolve language based on partner settings
+            String lang = partnerRepository.findById(effectivePartnerId)
+                    .map(Partner::getSourceLang)
+                    .filter(s -> s != null && !s.isBlank())
+                    .orElse("vi");
+                    
+            String title = getAutoAttendanceTitle(lang);
+            String message = getAutoAttendanceMessage(lang, student.getFullName(), className);
+            
+            SendNotificationRequest notifRequest =
+                    new SendNotificationRequest(
+                            title,
+                            message,
+                            "", // empty URL
+                            "parent",
+                            null, // courseId
+                            classEntity != null ? classEntity.getId() : null
+                    );
+            
+            notificationService.send(notifRequest, effectivePartnerId, null);
+            log.info("Sent auto attendance notification to family for studentId={} in classId={}",
+                    student.getId(), classEntity != null ? classEntity.getId() : null);
+        } catch (Exception e) {
+            log.error("Failed to send auto attendance notification: {}", e.getMessage());
+        }
+    }
+
+    private String getAutoAttendanceTitle(String lang) {
+        return switch (lang) {
+            case "en" -> "Attendance Checked In";
+            case "th" -> "บันทึกการเข้าเรียนแล้ว";
+            case "id", "ms" -> "Kehadiran Telah Dicatat";
+            case "zh" -> "已签到";
+            default -> "Điểm danh thành công";
+        };
+    }
+
+    private String getAutoAttendanceMessage(String lang, String studentName, String className) {
+        return switch (lang) {
+            case "en" -> studentName + " has been checked in for class " + className + ".";
+            case "th" -> studentName + " ได้รับการเช็คชื่อเข้าเรียนสำหรับชั้นเรียน " + className + " แล้ว";
+            case "id", "ms" -> studentName + " telah dicatat hadir untuk kelas " + className + ".";
+            case "zh" -> studentName + " 已签到进入 " + className + " 班级。";
+            default -> studentName + " đã được điểm danh vào lớp " + className + ".";
+        };
     }
 }
