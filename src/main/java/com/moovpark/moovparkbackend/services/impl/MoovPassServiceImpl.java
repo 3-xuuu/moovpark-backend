@@ -536,6 +536,22 @@ public class MoovPassServiceImpl implements MoovPassService {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).plusHours(7);
         LocalDate today = LocalDate.now(zone);
 
+        // Fetch class schedules for today to verify existence and use for auto attendance
+        Integer targetClassId = classId != null ? classId : key.getClassId();
+        List<ClassSchedule> schedules = targetClassId != null
+                ? classScheduleRepository.findByClassIdAndDate(targetClassId, today)
+                : List.of();
+
+        // Guard: Enforce class schedule existence for Session Pass (Type 3)
+        if (key.getPassType() == 3) {
+            if (targetClassId == null) {
+                return failure("This session pass is not associated with any class.");
+            }
+            if (schedules.isEmpty()) {
+                return failure("No class session scheduled for today.");
+            }
+        }
+
         // ─── Defensive check: pass da quet hom nay chua? ──────────────────
         // Thay vi catch DataIntegrityViolationException (gay rollback-only),
         // check truoc khi save -> transaction clean, mobile nhan dung message.
@@ -579,11 +595,9 @@ public class MoovPassServiceImpl implements MoovPassService {
         scanLogRepository.save(scanLog);
 
         // --- Auto Attendance & Notification ---
-        Integer targetClassId = classId != null ? classId : key.getClassId();
         Student student = key.getStudent();
-        if (student != null && targetClassId != null) {
+        if (student != null && targetClassId != null && !schedules.isEmpty()) {
             try {
-                List<ClassSchedule> schedules = classScheduleRepository.findByClassIdAndDate(targetClassId, today);
                 ClassEntity classEntity = key.getClassEntity();
                 if (classEntity == null) {
                     classEntity = classRepository.findById(targetClassId).orElse(null);
