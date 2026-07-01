@@ -81,6 +81,8 @@ public class MoovPassController {
         var dto = cards.stream().map(k -> {
             Map<String, Object> m = new java.util.LinkedHashMap<>();
             m.put("id", k.getId());
+            m.put("studentId", k.getStudentId());
+            m.put("classId", k.getClassId());
             m.put("keyCode", k.getKeyCode());
             m.put("passCategory", k.getPassCategory());
             m.put("passType", k.getPassType());
