@@ -160,6 +160,7 @@ public class TenantResponses {
             String coverUrl,
             String address,
             String phone,
+            String email,
             int courseCount,
             int teacherCount,
             List<SignatureProgramBrief> programs,

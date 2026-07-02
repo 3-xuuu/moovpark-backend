@@ -752,7 +752,7 @@ public class TenantServiceImpl implements TenantService {
                             LocalizationHelper.pick(child.getIntroductionI18n(), child.getIntroduction(),
                                     targetLang, childSourceLang),
                             child.getAvatarUrl(), child.getCoverUrl(),
-                            child.getAddress(), child.getPhone(),
+                            child.getAddress(), child.getPhone(), child.getEmail(),
                             courseCounts.getOrDefault(child.getId(), 0L).intValue(),
                             teacherCounts.getOrDefault(child.getId(), 0L).intValue(),
                             programBriefs,
