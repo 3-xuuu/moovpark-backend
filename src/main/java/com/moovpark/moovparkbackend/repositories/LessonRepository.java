@@ -10,4 +10,7 @@ import java.util.List;
 public interface LessonRepository extends JpaRepository<Lesson, Integer> {
 
     List<Lesson> findByCourseId(Integer courseId);
+
+    /** Batch cho public landing — lay lesson cua nhieu course 1 query (tranh N+1). */
+    List<Lesson> findByCourseIdIn(List<Integer> courseIds);
 }

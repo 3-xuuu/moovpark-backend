@@ -246,7 +246,9 @@ public class TenantResponses {
             String name,
             String description,
             String imageUrl,
-            List<PublicCourseResponse> courses
+            List<PublicCourseResponse> courses,
+            // Partner so huu program — FE nhom/loc theo chi nhanh (CENTER franchise).
+            Integer partnerId
     ) {}
 
     public record PublicCourseResponse(
@@ -257,7 +259,14 @@ public class TenantResponses {
             String imageUrl,
             List<String> gallery,
             String introduction,
-            Map<String, List<String>> extraFields
+            Map<String, List<String>> extraFields,
+            // Danh sach buoi hoc (lesson) cua course — hien trong modal chi tiet.
+            List<PublicLessonBrief> lessons
+    ) {}
+
+    public record PublicLessonBrief(
+            Integer id,
+            String title
     ) {}
 
     public record PublicTeacherResponse(

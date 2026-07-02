@@ -61,6 +61,7 @@ public class TenantServiceImpl implements TenantService {
     private final AcademicProgramRepository programRepository;
     private final CourseRepository courseRepository;
     private final CourseDataRepository courseDataRepository;
+    private final LessonRepository lessonRepository;
     private final TeacherRepository teacherRepository;
     private final EventRepository eventRepository;
     private final CenterKeyConfigRepository keyConfigRepository;
@@ -530,7 +531,9 @@ public class TenantServiceImpl implements TenantService {
         List<Integer> partnerIds = new ArrayList<>();
         partnerIds.add(partner.getId());
 
-        if (partner.getType() == PartnerType.COMPLEX) {
+        // COMPLEX (zones) va CENTER (chi nhanh nhuong quyen) đều gộp program của con
+        //   → landing hien ca khoa cua chi nhanh; FE loc theo partnerId.
+        if (partner.getType() == PartnerType.COMPLEX || partner.getType() == PartnerType.CENTER) {
             partnerIds.addAll(partnerRepository.findIdsByParentId(partner.getId()));
         }
 
@@ -542,6 +545,17 @@ public class TenantServiceImpl implements TenantService {
 
         Map<Integer, CourseData> courseDataMap = allCourseData.stream()
                 .collect(Collectors.toMap(CourseData::getCourseId, cd -> cd, (a, b) -> a));
+
+        // Batch lesson theo courseId (tranh N+1). Group id+title theo course.
+        List<Integer> courseIds = allCourses.stream().map(Course::getId).toList();
+        Map<Integer, List<PublicLessonBrief>> lessonsByCourse = courseIds.isEmpty()
+                ? Collections.emptyMap()
+                : lessonRepository.findByCourseIdIn(courseIds).stream()
+                        .collect(Collectors.groupingBy(
+                                Lesson::getCourseId,
+                                Collectors.mapping(
+                                        l -> new PublicLessonBrief(l.getId(), l.getTitle()),
+                                        Collectors.toList())));
 
         return programs.stream()
                 .map(program -> {
@@ -558,7 +572,8 @@ public class TenantServiceImpl implements TenantService {
                                         cd != null ? cd.getGallery() : null,
                                         cd != null ? LocalizationHelper.pick(
                                                 cd.getIntroductionI18n(), cd.getIntroduction(), targetLang, sourceLang) : null,
-                                        cd != null ? cd.getExtraFields() : null
+                                        cd != null ? cd.getExtraFields() : null,
+                                        lessonsByCourse.getOrDefault(course.getId(), List.of())
                                 );
                             })
                             .toList();
@@ -567,7 +582,8 @@ public class TenantServiceImpl implements TenantService {
                             LocalizationHelper.pick(program.getNameI18n(), program.getName(), targetLang, sourceLang),
                             LocalizationHelper.pick(program.getDescriptionI18n(), program.getDescription(), targetLang, sourceLang),
                             program.getImageUrl(),
-                            courses
+                            courses,
+                            program.getPartnerId()
                     );
                 })
                 .filter(p -> !p.courses().isEmpty())
