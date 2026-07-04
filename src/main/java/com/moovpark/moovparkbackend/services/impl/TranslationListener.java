@@ -53,6 +53,7 @@ public class TranslationListener {
     private final AcademicProgramRepository programRepository;
     private final CourseRepository courseRepository;
     private final CourseDataRepository courseDataRepository;
+    private final LessonRepository lessonRepository;
     private final FaqRepository faqRepository;
     private final BlogPostRepository blogPostRepository;
     private final FranchisePageRepository franchisePageRepository;
@@ -276,6 +277,17 @@ public class TranslationListener {
                 if (rows == 0) warnNotFound("CourseData", event);
                 else if (rows > 0) logUpdated("introduction_i18n", "course_data", event.entityId(), i18n.size());
             }
+            case "lesson" -> {
+                // 3 field translatable → targeted UPDATE tránh race (như blog).
+                int rows = switch (event.fieldName()) {
+                    case "title" -> lessonRepository.updateTitleI18n(event.entityId(), i18n);
+                    case "content" -> lessonRepository.updateContentI18n(event.entityId(), i18n);
+                    case "description" -> lessonRepository.updateDescriptionI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on lesson", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("Lesson", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "lesson", event.entityId(), i18n.size());
+            }
             case "faq" -> {
                 int rows = switch (event.fieldName()) {
                     case "question" -> faqRepository.updateQuestionI18n(event.entityId(), i18n);
@@ -413,6 +425,12 @@ public class TranslationListener {
             case "course_data" -> courseDataRepository.findById(entityId)
                     .filter(cd -> "introduction".equals(fieldName))
                     .map(CourseData::getIntroductionI18n).orElse(Map.of());
+            case "lesson" -> lessonRepository.findById(entityId).map(l -> switch (fieldName) {
+                case "title" -> l.getTitleI18n();
+                case "content" -> l.getContentI18n();
+                case "description" -> l.getDescriptionI18n();
+                default -> null;
+            }).orElse(Map.of());
             case "faq" -> faqRepository.findById(entityId).map(f -> switch (fieldName) {
                 case "question" -> f.getQuestionI18n();
                 case "answer" -> f.getAnswerI18n();

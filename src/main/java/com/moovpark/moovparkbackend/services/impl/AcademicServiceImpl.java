@@ -328,17 +328,43 @@ public class AcademicServiceImpl implements AcademicService {
                 .content(request.content())
                 .description(request.description())
                 .build();
-        return toLessonSummary(lessonRepository.save(lesson));
+        Lesson saved = lessonRepository.save(lesson);
+
+        // Fire auto-dịch cho 3 field. partnerId resolve qua course (Lesson không giữ trực tiếp).
+        Integer partnerId = resolveCoursePartnerId(courseId);
+        String srcLang = resolveSourceLang(partnerId);
+        publishTranslate("lesson", saved.getId(), "title", saved.getTitle(), srcLang, partnerId);
+        publishTranslate("lesson", saved.getId(), "content", saved.getContent(), srcLang, partnerId);
+        publishTranslate("lesson", saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
+        return toLessonSummary(saved);
     }
 
     @Override
     @Transactional
     public LessonSummary updateLesson(Integer id, UpdateLessonRequest request) {
         Lesson lesson = findLessonOrThrow(id);
+
+        // Chỉ dịch lại field thực sự đổi (tiết kiệm Azure quota + tránh reset review thừa).
+        boolean titleChanged = request.title() != null && !request.title().equals(lesson.getTitle());
+        boolean contentChanged = request.content() != null && !request.content().equals(lesson.getContent());
+        boolean descChanged = request.description() != null && !request.description().equals(lesson.getDescription());
+
         lesson.setTitle(request.title());
         lesson.setContent(request.content());
         lesson.setDescription(request.description());
-        return toLessonSummary(lessonRepository.save(lesson));
+        Lesson saved = lessonRepository.save(lesson);
+
+        Integer partnerId = resolveCoursePartnerId(saved.getCourseId());
+        String srcLang = resolveSourceLang(partnerId);
+        if (titleChanged) publishTranslate("lesson", saved.getId(), "title", saved.getTitle(), srcLang, partnerId);
+        if (contentChanged) publishTranslate("lesson", saved.getId(), "content", saved.getContent(), srcLang, partnerId);
+        if (descChanged) publishTranslate("lesson", saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
+        return toLessonSummary(saved);
+    }
+
+    /** partnerId sở hữu course — cần cho fallback sourceLang + denorm TranslationReview. */
+    private Integer resolveCoursePartnerId(Integer courseId) {
+        return courseRepository.findById(courseId).map(Course::getPartnerId).orElse(null);
     }
 
     @Override

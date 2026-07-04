@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.services.KeyConfigService;
 import com.moovpark.moovparkbackend.services.ReviewService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,7 +79,9 @@ public class AiContextServiceImpl implements AiContextService {
 
         // Lesson kèm nội dung/hoạt động — batch theo courseId (tránh N+1), lấy trực
         // tiếp từ LessonRepository vì landing chỉ trả title (PublicLessonBrief).
-        Map<Integer, List<AiContextResponse.Lesson>> lessonsByCourse = buildLessonsByCourse(landing);
+        // Localize title/content theo lang (i18n cache của Lesson).
+        Map<Integer, List<AiContextResponse.Lesson>> lessonsByCourse =
+                buildLessonsByCourse(landing, resolvedLang, partner.getSourceLang());
 
         return new AiContextResponse(
                 partner.getId(),
@@ -113,8 +116,9 @@ public class AiContextServiceImpl implements AiContextService {
                 .toList();
     }
 
-    /** Gom lesson (title + activities) theo courseId từ toàn bộ course của landing. */
-    private Map<Integer, List<AiContextResponse.Lesson>> buildLessonsByCourse(PublicLandingResponse landing) {
+    /** Gom lesson (title + activities) theo courseId, đã localize theo lang. */
+    private Map<Integer, List<AiContextResponse.Lesson>> buildLessonsByCourse(
+            PublicLandingResponse landing, String targetLang, String sourceLang) {
         if (landing.programs() == null) return Map.of();
         List<Integer> courseIds = landing.programs().stream()
                 .filter(p -> p.courses() != null)
@@ -127,14 +131,17 @@ public class AiContextServiceImpl implements AiContextService {
                 .collect(Collectors.groupingBy(
                         Lesson::getCourseId,
                         Collectors.mapping(
-                                l -> new AiContextResponse.Lesson(l.getTitle(), lessonActivities(l)),
+                                l -> new AiContextResponse.Lesson(
+                                        LocalizationHelper.pick(l.getTitleI18n(), l.getTitle(), targetLang, sourceLang),
+                                        lessonActivities(l, targetLang, sourceLang)),
                                 Collectors.toList())));
     }
 
-    /** Nội dung/hoạt động buổi học: ưu tiên content, fallback description. */
-    private String lessonActivities(Lesson l) {
-        if (l.getContent() != null && !l.getContent().isBlank()) return l.getContent();
-        return l.getDescription();
+    /** Nội dung/hoạt động buổi học đã localize: ưu tiên content, fallback description. */
+    private String lessonActivities(Lesson l, String targetLang, String sourceLang) {
+        String content = LocalizationHelper.pick(l.getContentI18n(), l.getContent(), targetLang, sourceLang);
+        if (content != null && !content.isBlank()) return content;
+        return LocalizationHelper.pick(l.getDescriptionI18n(), l.getDescription(), targetLang, sourceLang);
     }
 
     private List<AiContextResponse.Teacher> mapTeachers(List<PublicTeacherResponse> teachers) {

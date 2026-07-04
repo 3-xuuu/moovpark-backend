@@ -29,6 +29,24 @@ public class Lesson extends BaseEntity {
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
+    // --- i18n cache (JSON {"vi":"...","en":"...",...}) — pattern như BlogPost/Faq.
+    //     Auto-dịch qua TranslationListener khi save; serve localized qua LocalizationHelper.pick.
+
+    /** I18n cache cho title. */
+    @Column(name = "title_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> titleI18n;
+
+    /** I18n cache cho content (nội dung/hoạt động buổi học). */
+    @Column(name = "content_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> contentI18n;
+
+    /** I18n cache cho description. */
+    @Column(name = "description_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> descriptionI18n;
+
     // --- Relationship ---
 
     @ManyToOne(fetch = FetchType.LAZY)

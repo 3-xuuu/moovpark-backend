@@ -554,7 +554,8 @@ public class TenantServiceImpl implements TenantService {
                         .collect(Collectors.groupingBy(
                                 Lesson::getCourseId,
                                 Collectors.mapping(
-                                        l -> new PublicLessonBrief(l.getId(), l.getTitle()),
+                                        l -> new PublicLessonBrief(l.getId(),
+                                                LocalizationHelper.pick(l.getTitleI18n(), l.getTitle(), targetLang, sourceLang)),
                                         Collectors.toList())));
 
         return programs.stream()
