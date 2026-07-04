@@ -32,7 +32,9 @@ public record AiContextResponse(
 ) {
     public record Program(String name, String description, List<Course> courses) {}
 
-    public record Course(String title, String level, Integer totalLessons, String introduction) {}
+    public record Course(String title, String level, Integer totalLessons, String introduction,
+                         /** Tên các buổi học (lesson) trong course. */
+                         List<String> lessons) {}
 
     public record Teacher(String fullName, String degree, String areaOfExpertise, String yearsOfExperience) {}
 

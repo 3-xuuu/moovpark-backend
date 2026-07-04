@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.AiContextResponse;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicLandingResponse;
+import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicLessonBrief;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicProgramResponse;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicTeacherResponse;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -80,7 +81,10 @@ public class AiContextServiceImpl implements AiContextService {
                         p.description(),
                         p.courses() == null ? List.of() : p.courses().stream()
                                 .map(c -> new AiContextResponse.Course(
-                                        c.title(), c.level(), c.totalLessons(), c.introduction()))
+                                        c.title(), c.level(), c.totalLessons(), c.introduction(),
+                                        c.lessons() == null ? List.of() : c.lessons().stream()
+                                                .map(PublicLessonBrief::title)
+                                                .toList()))
                                 .toList()
                 ))
                 .toList();
