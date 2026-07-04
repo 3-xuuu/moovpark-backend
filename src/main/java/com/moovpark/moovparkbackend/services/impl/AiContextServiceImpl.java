@@ -4,13 +4,15 @@ import com.moovpark.moovparkbackend.dto.response.AiContextResponse;
 import com.moovpark.moovparkbackend.dto.response.KeyConfigResponses.KeyConfigSummary;
 import com.moovpark.moovparkbackend.dto.response.ReviewResponses.ReviewItem;
 import com.moovpark.moovparkbackend.dto.response.ReviewResponses.ReviewList;
+import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicCourseResponse;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicLandingResponse;
-import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicLessonBrief;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicProgramResponse;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicTeacherResponse;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Faq;
+import com.moovpark.moovparkbackend.models.Lesson;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.repositories.LessonRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AiContextService;
 import com.moovpark.moovparkbackend.services.FaqService;
@@ -23,6 +25,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * AiContextServiceImpl — assemble gói kiến thức public theo partnerId.
@@ -46,6 +50,7 @@ public class AiContextServiceImpl implements AiContextService {
     private final FaqService faqService;
     private final KeyConfigService keyConfigService;
     private final ReviewService reviewService;
+    private final LessonRepository lessonRepository;
 
     /** Trần số review đưa vào context — đủ đại diện, tránh phình token LLM. */
     private static final int MAX_REVIEWS = 20;
@@ -71,6 +76,10 @@ public class AiContextServiceImpl implements AiContextService {
         List<KeyConfigSummary> pricing = keyConfigService.listByPartnerId(partnerId);
         ReviewList reviews = reviewService.forPartner(partnerId);
 
+        // Lesson kèm nội dung/hoạt động — batch theo courseId (tránh N+1), lấy trực
+        // tiếp từ LessonRepository vì landing chỉ trả title (PublicLessonBrief).
+        Map<Integer, List<AiContextResponse.Lesson>> lessonsByCourse = buildLessonsByCourse(landing);
+
         return new AiContextResponse(
                 partner.getId(),
                 partner.getName(),
@@ -79,7 +88,7 @@ public class AiContextServiceImpl implements AiContextService {
                 partner.getEmail(),
                 partner.getAddress(),
                 resolvedLang,
-                mapPrograms(landing.programs()),
+                mapPrograms(landing.programs(), lessonsByCourse),
                 mapTeachers(landing.teachers()),
                 mapFaqs(faqs),
                 mapPricing(pricing),
@@ -87,7 +96,9 @@ public class AiContextServiceImpl implements AiContextService {
         );
     }
 
-    private List<AiContextResponse.Program> mapPrograms(List<PublicProgramResponse> programs) {
+    private List<AiContextResponse.Program> mapPrograms(
+            List<PublicProgramResponse> programs,
+            Map<Integer, List<AiContextResponse.Lesson>> lessonsByCourse) {
         if (programs == null) return List.of();
         return programs.stream()
                 .map(p -> new AiContextResponse.Program(
@@ -96,12 +107,34 @@ public class AiContextServiceImpl implements AiContextService {
                         p.courses() == null ? List.of() : p.courses().stream()
                                 .map(c -> new AiContextResponse.Course(
                                         c.title(), c.level(), c.totalLessons(), c.introduction(),
-                                        c.lessons() == null ? List.of() : c.lessons().stream()
-                                                .map(PublicLessonBrief::title)
-                                                .toList()))
+                                        lessonsByCourse.getOrDefault(c.id(), List.of())))
                                 .toList()
                 ))
                 .toList();
+    }
+
+    /** Gom lesson (title + activities) theo courseId từ toàn bộ course của landing. */
+    private Map<Integer, List<AiContextResponse.Lesson>> buildLessonsByCourse(PublicLandingResponse landing) {
+        if (landing.programs() == null) return Map.of();
+        List<Integer> courseIds = landing.programs().stream()
+                .filter(p -> p.courses() != null)
+                .flatMap(p -> p.courses().stream())
+                .map(PublicCourseResponse::id)
+                .toList();
+        if (courseIds.isEmpty()) return Map.of();
+
+        return lessonRepository.findByCourseIdIn(courseIds).stream()
+                .collect(Collectors.groupingBy(
+                        Lesson::getCourseId,
+                        Collectors.mapping(
+                                l -> new AiContextResponse.Lesson(l.getTitle(), lessonActivities(l)),
+                                Collectors.toList())));
+    }
+
+    /** Nội dung/hoạt động buổi học: ưu tiên content, fallback description. */
+    private String lessonActivities(Lesson l) {
+        if (l.getContent() != null && !l.getContent().isBlank()) return l.getContent();
+        return l.getDescription();
     }
 
     private List<AiContextResponse.Teacher> mapTeachers(List<PublicTeacherResponse> teachers) {

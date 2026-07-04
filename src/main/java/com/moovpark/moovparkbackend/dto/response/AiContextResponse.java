@@ -38,8 +38,11 @@ public record AiContextResponse(
     public record Program(String name, String description, List<Course> courses) {}
 
     public record Course(String title, String level, Integer totalLessons, String introduction,
-                         /** Tên các buổi học (lesson) trong course. */
-                         List<String> lessons) {}
+                         /** Các buổi học (lesson) trong course, kèm nội dung/hoạt động. */
+                         List<Lesson> lessons) {}
+
+    /** 1 buổi học. `activities` = nội dung/hoạt động (content, fallback description). */
+    public record Lesson(String title, String activities) {}
 
     public record Teacher(String fullName, String degree, String areaOfExpertise, String yearsOfExperience) {}
 
