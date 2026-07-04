@@ -19,6 +19,7 @@ public class Endpoints {
     public static final String[] PUBLIC_GET_ENDPOINTS = {
             "/api/kidsmoov/partners",
             "/api/public/tenants/**",
+            "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
             "/api/public/schedules/**",
             "/api/public/faqs/**",
             "/api/public/blog/**",

@@ -211,6 +211,11 @@ app:
   portal:
     url: ${PORTAL_BASE_URL:https://portal.moovpark.com}
 
+  # Service key chia sẻ với Moov AI service (ai.moovpark.asia). Gate endpoint
+  # /api/public/ai-context/{partnerId}. Rỗng = không bắt buộc (dev/chưa cấu hình).
+  ai:
+    service-key: ${APP_AI_SERVICE_KEY:}
+
   cloudinary:
     cloud-name: ${CLOUDINARY_CLOUD_NAME}
     api-key: ${CLOUDINARY_API_KEY}
