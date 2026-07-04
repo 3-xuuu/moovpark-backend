@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -28,7 +29,11 @@ public record AiContextResponse(
         String lang,
         List<Program> programs,
         List<Teacher> teachers,
-        List<Faq> faqs
+        List<Faq> faqs,
+        /** Học phí / gói MoovPass đang áp dụng (active). */
+        List<Pricing> pricing,
+        /** Đánh giá của phụ huynh — tên đã mask (chống lộ PII qua bot public). */
+        Reviews reviews
 ) {
     public record Program(String name, String description, List<Course> courses) {}
 
@@ -39,4 +44,12 @@ public record AiContextResponse(
     public record Teacher(String fullName, String degree, String areaOfExpertise, String yearsOfExperience) {}
 
     public record Faq(String question, String answer) {}
+
+    /** 1 mức học phí. `unit` = đơn vị (vd "12 buổi", "30 ngày", "1 lượt"). */
+    public record Pricing(String name, BigDecimal price, String currency, String unit) {}
+
+    public record Reviews(double average, long count, List<Review> items) {}
+
+    /** targetLabel = đối tượng được đánh giá (lớp/buổi/giáo viên). */
+    public record Review(int rating, String comment, String author, String targetLabel) {}
 }

@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.AiContextResponse;
+import com.moovpark.moovparkbackend.dto.response.KeyConfigResponses.KeyConfigSummary;
+import com.moovpark.moovparkbackend.dto.response.ReviewResponses.ReviewItem;
+import com.moovpark.moovparkbackend.dto.response.ReviewResponses.ReviewList;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicLandingResponse;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicLessonBrief;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicProgramResponse;
@@ -11,6 +14,8 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AiContextService;
 import com.moovpark.moovparkbackend.services.FaqService;
+import com.moovpark.moovparkbackend.services.KeyConfigService;
+import com.moovpark.moovparkbackend.services.ReviewService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +44,11 @@ public class AiContextServiceImpl implements AiContextService {
     private final PartnerRepository partnerRepository;
     private final TenantService tenantService;
     private final FaqService faqService;
+    private final KeyConfigService keyConfigService;
+    private final ReviewService reviewService;
+
+    /** Trần số review đưa vào context — đủ đại diện, tránh phình token LLM. */
+    private static final int MAX_REVIEWS = 20;
 
     @Override
     @Transactional(readOnly = true)
@@ -58,6 +68,8 @@ public class AiContextServiceImpl implements AiContextService {
 
         PublicLandingResponse landing = tenantService.getPublicLanding(slug, resolvedLang);
         List<Faq> faqs = faqService.getPublicFaqs(partnerId, resolvedLang);
+        List<KeyConfigSummary> pricing = keyConfigService.listByPartnerId(partnerId);
+        ReviewList reviews = reviewService.forPartner(partnerId);
 
         return new AiContextResponse(
                 partner.getId(),
@@ -69,7 +81,9 @@ public class AiContextServiceImpl implements AiContextService {
                 resolvedLang,
                 mapPrograms(landing.programs()),
                 mapTeachers(landing.teachers()),
-                mapFaqs(faqs)
+                mapFaqs(faqs),
+                mapPricing(pricing),
+                mapReviews(reviews)
         );
     }
 
@@ -103,5 +117,63 @@ public class AiContextServiceImpl implements AiContextService {
         return faqs.stream()
                 .map(f -> new AiContextResponse.Faq(f.getQuestion(), f.getAnswer()))
                 .toList();
+    }
+
+    private List<AiContextResponse.Pricing> mapPricing(List<KeyConfigSummary> configs) {
+        if (configs == null) return List.of();
+        return configs.stream()
+                .map(c -> new AiContextResponse.Pricing(
+                        // Tên marketing nếu có, fallback tên loại pass.
+                        (c.marketingName() != null && !c.marketingName().isBlank())
+                                ? c.marketingName() : c.passTypeName(),
+                        c.price(),
+                        c.currencyCode(),
+                        pricingUnit(c)))
+                .toList();
+    }
+
+    /** Đơn vị theo loại pass: 1=Entry (lượt), 2=Day (ngày), 3=Session (buổi). */
+    private String pricingUnit(KeyConfigSummary c) {
+        return switch (c.passType()) {
+            case 1 -> (c.defaultUsageCount() != null ? c.defaultUsageCount() : 1) + " lượt";
+            case 2 -> (c.durationDays() != null ? c.durationDays() : 1) + " ngày";
+            case 3 -> (c.defaultSessions() != null ? c.defaultSessions() : 1) + " buổi";
+            default -> null;
+        };
+    }
+
+    private AiContextResponse.Reviews mapReviews(ReviewList reviews) {
+        if (reviews == null || reviews.summary() == null) {
+            return new AiContextResponse.Reviews(0, 0, List.of());
+        }
+        // Chỉ lấy review có nhận xét, cap MAX_REVIEWS; average/count giữ TOÀN BỘ.
+        List<AiContextResponse.Review> items = (reviews.items() == null ? List.<ReviewItem>of() : reviews.items())
+                .stream()
+                .filter(r -> r.comment() != null && !r.comment().isBlank())
+                .limit(MAX_REVIEWS)
+                .map(r -> new AiContextResponse.Review(
+                        r.rating(),
+                        r.comment(),
+                        maskName(r.parentName()),
+                        r.targetLabel()))
+                .toList();
+        return new AiContextResponse.Reviews(
+                reviews.summary().average(), reviews.summary().count(), items);
+    }
+
+    /**
+     * Mask tên phụ huynh → chống lộ PII qua bot public.
+     * "Nguyễn Văn An" → "Nguyễn V.A" (giữ họ + viết tắt phần còn lại).
+     */
+    private String maskName(String name) {
+        if (name == null || name.isBlank()) return "Phụ huynh";
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 1) return parts[0];
+        StringBuilder sb = new StringBuilder(parts[0]).append(' ');
+        for (int i = 1; i < parts.length; i++) {
+            sb.append(Character.toUpperCase(parts[i].charAt(0)));
+            if (i < parts.length - 1) sb.append('.');
+        }
+        return sb.toString();
     }
 }
