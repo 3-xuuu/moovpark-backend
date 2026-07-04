@@ -30,4 +30,15 @@ public class UploadController {
         String url = fileService.saveImageFile(file, "uploads", 10 * 1024 * 1024); // 10MB limit
         return ResponseEntity.ok(Map.of("url", url));
     }
+
+    /**
+     * Upload ảnh HOẶC video (gallery). saveImageFile đã whitelist cả video
+     * (mp4/webm) — chỉ nới cap lên 50MB cho file video nặng hơn ảnh.
+     */
+    @Operation(summary = "Upload general media (image or video)")
+    @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> uploadMedia(@RequestPart("file") MultipartFile file) {
+        String url = fileService.saveImageFile(file, "uploads", 50 * 1024 * 1024); // 50MB limit
+        return ResponseEntity.ok(Map.of("url", url));
+    }
 }
