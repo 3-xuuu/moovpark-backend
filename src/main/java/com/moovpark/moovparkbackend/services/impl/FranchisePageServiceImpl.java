@@ -49,7 +49,7 @@ public class FranchisePageServiceImpl implements FranchisePageService {
         dto.setHeroSubtitle(LocalizationHelper.pick(p.getHeroSubtitleI18n(), p.getHeroSubtitle(), targetLang, sourceLang));
         dto.setContent(LocalizationHelper.pick(p.getContentI18n(), p.getContent(), targetLang, sourceLang));
         dto.setCoverImageUrl(p.getCoverImageUrl());
-        dto.setCtaHeading(p.getCtaHeading());
+        dto.setCtaHeading(LocalizationHelper.pick(p.getCtaHeadingI18n(), p.getCtaHeading(), targetLang, sourceLang));
         return dto;
     }
 
@@ -65,6 +65,7 @@ public class FranchisePageServiceImpl implements FranchisePageService {
         boolean titleChanged = changed(incoming.getHeroTitle(), existing.getHeroTitle());
         boolean subtitleChanged = changed(incoming.getHeroSubtitle(), existing.getHeroSubtitle());
         boolean contentChanged = changed(incoming.getContent(), existing.getContent());
+        boolean ctaHeadingChanged = changed(incoming.getCtaHeading(), existing.getCtaHeading());
 
         if (incoming.getHeroTitle() != null) existing.setHeroTitle(incoming.getHeroTitle());
         if (incoming.getHeroSubtitle() != null) existing.setHeroSubtitle(incoming.getHeroSubtitle());
@@ -78,6 +79,7 @@ public class FranchisePageServiceImpl implements FranchisePageService {
         if (titleChanged) publishTranslate(saved.getId(), "heroTitle", saved.getHeroTitle(), srcLang, partnerId);
         if (subtitleChanged) publishTranslate(saved.getId(), "heroSubtitle", saved.getHeroSubtitle(), srcLang, partnerId);
         if (contentChanged) publishTranslate(saved.getId(), "content", saved.getContent(), srcLang, partnerId);
+        if (ctaHeadingChanged) publishTranslate(saved.getId(), "ctaHeading", saved.getCtaHeading(), srcLang, partnerId);
         return saved;
     }
 

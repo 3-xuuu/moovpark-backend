@@ -24,4 +24,8 @@ public interface FranchisePageRepository extends JpaRepository<FranchisePage, In
     @Modifying(clearAutomatically = true)
     @Query("UPDATE FranchisePage f SET f.contentI18n = :i18n WHERE f.id = :id")
     int updateContentI18n(@Param("id") Integer id, @Param("i18n") Map<String, String> i18n);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE FranchisePage f SET f.ctaHeadingI18n = :i18n WHERE f.id = :id")
+    int updateCtaHeadingI18n(@Param("id") Integer id, @Param("i18n") Map<String, String> i18n);
 }

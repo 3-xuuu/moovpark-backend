@@ -59,4 +59,8 @@ public class FranchisePage extends BaseEntity {
     /** Tiêu đề khối form đăng ký ở cuối trang. */
     @Column(name = "cta_heading", columnDefinition = "VARCHAR(255)")
     private String ctaHeading;
+
+    @Column(name = "cta_heading_i18n", columnDefinition = "TEXT")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> ctaHeadingI18n;
 }

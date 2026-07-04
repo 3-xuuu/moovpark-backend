@@ -300,6 +300,7 @@ public class TranslationListener {
                     case "heroTitle" -> franchisePageRepository.updateHeroTitleI18n(event.entityId(), i18n);
                     case "heroSubtitle" -> franchisePageRepository.updateHeroSubtitleI18n(event.entityId(), i18n);
                     case "content" -> franchisePageRepository.updateContentI18n(event.entityId(), i18n);
+                    case "ctaHeading" -> franchisePageRepository.updateCtaHeadingI18n(event.entityId(), i18n);
                     default -> { log.warn("Unknown field '{}' on franchise_page", event.fieldName()); yield -1; }
                 };
                 if (rows == 0) warnNotFound("FranchisePage", event);
@@ -427,6 +428,7 @@ public class TranslationListener {
                 case "heroTitle" -> fp.getHeroTitleI18n();
                 case "heroSubtitle" -> fp.getHeroSubtitleI18n();
                 case "content" -> fp.getContentI18n();
+                case "ctaHeading" -> fp.getCtaHeadingI18n();
                 default -> null;
             }).orElse(Map.of());
             case "testimonial" -> testimonialRepository.findById(entityId).map(te -> switch (fieldName) {
