@@ -57,6 +57,7 @@ public class TranslationListener {
     private final FaqRepository faqRepository;
     private final BlogPostRepository blogPostRepository;
     private final FranchisePageRepository franchisePageRepository;
+    private final AboutPageRepository aboutPageRepository;
     private final TestimonialRepository testimonialRepository;
     private final SafetyPillarRepository safetyPillarRepository;
     private final GalleryImageRepository galleryImageRepository;
@@ -318,6 +319,20 @@ public class TranslationListener {
                 if (rows == 0) warnNotFound("FranchisePage", event);
                 else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "franchise_page", event.entityId(), i18n.size());
             }
+            case "about_page" -> {
+                // fieldName = composite "<blockId>.<field>". Merge vao nested map
+                // blocksI18n[key], giu cac key khac nguyen ven (mirror tenant_landing_copy).
+                AboutPage ap = aboutPageRepository.findById(event.entityId()).orElse(null);
+                if (ap == null) { warnNotFound("AboutPage", event); return; }
+                Map<String, Map<String, String>> all = ap.getBlocksI18n() != null
+                        ? new HashMap<>(ap.getBlocksI18n())
+                        : new HashMap<>();
+                all.put(event.fieldName(), i18n);
+                ap.setBlocksI18n(all);
+                aboutPageRepository.save(ap);
+                logUpdated("blocks_i18n[" + event.fieldName() + "]",
+                        "about_page", event.entityId(), i18n.size());
+            }
             case "testimonial" -> {
                 int rows = switch (event.fieldName()) {
                     case "customerRole" -> testimonialRepository.updateCustomerRoleI18n(event.entityId(), i18n);
@@ -406,6 +421,10 @@ public class TranslationListener {
                     .map(TenantSetting::getSloganI18n).orElse(Map.of());
             case "tenant_landing_copy" -> tenantSettingRepository.findById(entityId)
                     .map(ts -> ts.getLandingCopyI18n() != null ? ts.getLandingCopyI18n().get(fieldName) : null)
+                    .filter(java.util.Objects::nonNull)
+                    .orElse(Map.of());
+            case "about_page" -> aboutPageRepository.findById(entityId)
+                    .map(ap -> ap.getBlocksI18n() != null ? ap.getBlocksI18n().get(fieldName) : null)
                     .filter(java.util.Objects::nonNull)
                     .orElse(Map.of());
             case "event" -> eventRepository.findById(entityId).map(e -> switch (fieldName) {

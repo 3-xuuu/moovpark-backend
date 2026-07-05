@@ -456,7 +456,10 @@ public class PartnerServiceImpl implements PartnerService {
                         current.remove(key); // xoá override
                     } else if (!val.equals(current.get(key))) {
                         current.put(key, val);
-                        changedCopy.put(key, val); // cần dịch lại
+                        // Key ".icon" = tên lucide (code token, vd "Heart"/"BookOpen"). KHÔNG
+                        // dịch — Azure sẽ phá token → FE map name→component fail. Lưu raw;
+                        // buildLandingCopy fallback về raw khi thiếu i18n nên render đúng.
+                        if (!key.endsWith(".icon")) changedCopy.put(key, val); // cần dịch lại
                     }
                 }
                 setting.setLandingCopy(current);
