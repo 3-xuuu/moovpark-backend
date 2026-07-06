@@ -48,6 +48,14 @@ public class Message extends BaseEntity {
     @Column(name = "room_name", length = 64)
     private String roomName;
 
+    /**
+     * Card lịch họp nhúng trong chat lớp — trỏ tới {@link ClassMeeting#getId()}.
+     * NULL cho tin nhắn thường. Khi set: FE render card RSVP thay bubble text,
+     * {@link #messageText} chứa tiêu đề lịch để list hội thoại vẫn có preview.
+     */
+    @Column(name = "meeting_id")
+    private Integer meetingId;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

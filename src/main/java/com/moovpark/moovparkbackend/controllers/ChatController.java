@@ -66,6 +66,7 @@ public class ChatController {
     private final ChatRoomReadRepository chatRoomReadRepository;
     private final com.moovpark.moovparkbackend.services.ChatMembershipService membership;
     private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
+    private final com.moovpark.moovparkbackend.services.ClassMeetingService meetingService;
     private final SimpMessagingTemplate messagingTemplate;
 
     /** Prefix room nhóm lớp — phân biệt với room 1-1 ("teacher_lo_hi"). */
@@ -158,15 +159,27 @@ public class ChatController {
             if (userId != null && !membership.isClassMember(userId, classId)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
             }
+            final Integer viewerId = userId;
             var groupMsgs = messageRepository.findByRoomNameOrderBySentAtAsc(roomName).stream()
-                    .map(m -> Map.<String, Object>of(
-                            "id", m.getId(),
-                            "senderId", m.getSenderId(),
-                            "senderName", resolveUserName(m.getSenderId()),
-                            "messageText", m.getMessageText() != null ? m.getMessageText() : "",
-                            "sentAt", m.getSentAt(),
-                            "isRead", m.getIsRead() != null ? m.getIsRead() : false
-                    )).toList();
+                    .map(m -> {
+                        java.util.Map<String, Object> row = new java.util.HashMap<>();
+                        row.put("id", m.getId());
+                        row.put("senderId", m.getSenderId());
+                        row.put("senderName", resolveUserName(m.getSenderId()));
+                        row.put("messageText", m.getMessageText() != null ? m.getMessageText() : "");
+                        row.put("sentAt", m.getSentAt());
+                        row.put("isRead", m.getIsRead() != null ? m.getIsRead() : false);
+                        // Card lịch: nhúng summary (goingCount + iAmGoing của người xem) để
+                        // FE render card RSVP thay bubble text.
+                        if (m.getMeetingId() != null) {
+                            row.put("meetingId", m.getMeetingId());
+                            var meeting = meetingService.find(m.getMeetingId());
+                            if (meeting != null) {
+                                row.put("meeting", meetingService.toSummary(meeting, viewerId));
+                            }
+                        }
+                        return row;
+                    }).toList();
             return ResponseEntity.ok(groupMsgs);
         }
 
@@ -470,6 +483,107 @@ public class ChatController {
         return chatRoomReadRepository.findByUserIdAndRoomName(userId, room)
                 .map(r -> messageRepository.countByRoomNameAndSenderIdNotAndSentAtAfter(room, userId, r.getLastReadAt()))
                 .orElseGet(() -> messageRepository.countByRoomNameAndSenderIdNot(room, userId));
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //                   [APP] Class meetings (lịch họp lớp)
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * [APP] GV tạo lịch họp cho lớp. Chỉ GV phụ trách lớp được tạo (như gửi tin
+     * nhóm). Sau khi tạo: nhúng card lịch vào group chat (1 message row có
+     * meetingId) + broadcast realtime + unread bump + OS push cho phụ huynh.
+     */
+    @Operation(summary = "[APP] Teacher creates a class meeting (posts a card into the class chat)")
+    @PostMapping("/api/app/chat/groups/{classId}/meetings")
+    public ResponseEntity<?> createMeeting(@PathVariable Integer classId,
+                                           @RequestParam Integer senderId,
+                                           @RequestParam Integer partnerId,
+                                           @Valid @RequestBody com.moovpark.moovparkbackend.dto.request.ClassMeetingRequests.CreateMeetingRequest body) {
+        if (!membership.isClassTeacher(senderId, classId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Only the class teacher can create meetings."));
+        }
+        var meeting = meetingService.create(classId, senderId, partnerId, body);
+
+        // Card lịch nhúng chat: message row link meeting, text = tiêu đề (làm preview).
+        String room = CLASS_ROOM_PREFIX + classId;
+        Message card = Message.builder()
+                .senderId(senderId)
+                .receiverId(null)
+                .messageText(meeting.getTitle())
+                .sentAt(LocalDateTime.now())
+                .isRead(false)
+                .partnerId(partnerId)
+                .roomName(room)
+                .meetingId(meeting.getId())
+                .build();
+        messageRepository.save(card);
+
+        var summary = meetingService.toSummary(meeting, senderId);
+        Map<String, Object> broadcast = new java.util.HashMap<>();
+        broadcast.put("senderId", senderId);
+        broadcast.put("senderName", resolveUserName(senderId));
+        broadcast.put("messageText", meeting.getTitle());
+        broadcast.put("sentAt", card.getSentAt().toString());
+        broadcast.put("meetingId", meeting.getId());
+        broadcast.put("meeting", summary);
+        messagingTemplate.convertAndSend("/topic/chat/" + room, broadcast);
+
+        pushGroupUnreadBumps(classId, senderId);
+        pushChatPushGroup(classId, senderId, "📅 " + meeting.getTitle(), room);
+        return ResponseEntity.status(HttpStatus.CREATED).body(summary);
+    }
+
+    /** [APP] Danh sách lịch họp của lớp — tab lịch. Guard membership. */
+    @Operation(summary = "[APP] List meetings of a class")
+    @GetMapping("/api/app/chat/groups/{classId}/meetings")
+    public ResponseEntity<?> listMeetings(@PathVariable Integer classId,
+                                          @RequestParam Integer userId) {
+        if (!membership.isClassMember(userId, classId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
+        }
+        return ResponseEntity.ok(meetingService.list(classId, userId));
+    }
+
+    /** [APP] RSVP "sẽ tham gia". Member của lớp (kể cả GV) được RSVP. */
+    @Operation(summary = "[APP] RSVP going to a meeting")
+    @PostMapping("/api/app/chat/meetings/{meetingId}/rsvp")
+    public ResponseEntity<?> rsvpMeeting(@PathVariable Integer meetingId,
+                                         @RequestParam Integer userId) {
+        var meeting = meetingService.find(meetingId);
+        if (meeting == null) return ResponseEntity.notFound().build();
+        if (!membership.isClassMember(userId, meeting.getClassId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
+        }
+        meetingService.rsvp(meetingId, userId);
+        return ResponseEntity.ok(meetingService.toSummary(meeting, userId));
+    }
+
+    /** [APP] Huỷ RSVP. */
+    @Operation(summary = "[APP] Cancel RSVP for a meeting")
+    @DeleteMapping("/api/app/chat/meetings/{meetingId}/rsvp")
+    public ResponseEntity<?> unrsvpMeeting(@PathVariable Integer meetingId,
+                                           @RequestParam Integer userId) {
+        var meeting = meetingService.find(meetingId);
+        if (meeting == null) return ResponseEntity.notFound().build();
+        if (!membership.isClassMember(userId, meeting.getClassId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
+        }
+        meetingService.unrsvp(meetingId, userId);
+        return ResponseEntity.ok(meetingService.toSummary(meeting, userId));
+    }
+
+    /** [APP] Danh sách ai sẽ đi — chỉ GV phụ trách lớp xem được. */
+    @Operation(summary = "[APP] List attendees who RSVP'd (teacher only)")
+    @GetMapping("/api/app/chat/meetings/{meetingId}/rsvps")
+    public ResponseEntity<?> meetingAttendees(@PathVariable Integer meetingId,
+                                              @RequestParam Integer userId) {
+        var meeting = meetingService.find(meetingId);
+        if (meeting == null) return ResponseEntity.notFound().build();
+        if (!membership.isClassTeacher(userId, meeting.getClassId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Only the class teacher can view attendees."));
+        }
+        return ResponseEntity.ok(meetingService.attendees(meetingId));
     }
 
     // ──────────────────────── Group helpers ────────────────────────
