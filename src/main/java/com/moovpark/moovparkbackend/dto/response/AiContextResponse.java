@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.dto.response;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 
 /**
@@ -35,6 +38,10 @@ public record AiContextResponse(
         /** Đánh giá của phụ huynh — tên đã mask (chống lộ PII qua bot public). */
         Reviews reviews
 ) {
+    /** Thông tin liên hệ + giới thiệu trung tâm — slice độc lập cho AI. */
+    public record Profile(Integer partnerId, String name, String introduction,
+                          String phone, String email, String address, String lang) {}
+
     public record Program(String name, String description, List<Course> courses) {}
 
     public record Course(String title, String level, Integer totalLessons, String introduction,
@@ -51,8 +58,40 @@ public record AiContextResponse(
     /** 1 mức học phí. `unit` = đơn vị (vd "12 buổi", "30 ngày", "1 lượt"). */
     public record Pricing(String name, BigDecimal price, String currency, String unit) {}
 
-    public record Reviews(double average, long count, List<Review> items) {}
+    /**
+     * `average`/`count` CHỈ tính từ review thật (customer submit). Testimonial
+     * (partner tự curate, thường 5★) tách riêng để không thổi phồng điểm.
+     */
+    public record Reviews(double average, long count,
+                          List<Review> items, List<Testimonial> testimonials) {}
 
     /** targetLabel = đối tượng được đánh giá (lớp/buổi/giáo viên). */
     public record Review(int rating, String comment, String author, String targetLabel) {}
+
+    /**
+     * Testimonial marketing (đã localize). `pending` = true khi CHƯA admin duyệt
+     * (isActive=false) → nội dung khách gửi chưa moderate, consumer nên thận trọng.
+     */
+    public record Testimonial(String customerName, String customerRole,
+                              int rating, String content, String program, boolean pending) {}
+
+    /**
+     * 1 sự kiện public (workshop/summer camp…). Chỉ event đang hiển thị (isVisible).
+     * `full` = đã hết chỗ → AI biết không mời khách đăng ký nữa.
+     */
+    public record Event(String title, String description, String tag,
+                        LocalDateTime startDate, LocalDateTime endDate,
+                        String location, BigDecimal price, boolean full) {}
+
+    /**
+     * 1 lớp đang mở nhận HS (đã lọc lớp đóng). `open` luôn true ở slice public
+     * nhưng giữ field cho ngữ nghĩa rõ ràng phía consumer.
+     */
+    public record ClassInfo(String className, String teacherName,
+                            Integer capacity, Integer numberOfSessions, boolean open) {}
+
+    /** 1 buổi trong lịch học (không kèm PII học sinh). */
+    public record ScheduleItem(LocalDate date, LocalTime startTime, LocalTime endTime,
+                               String className, String courseTitle,
+                               String teacherName, String status) {}
 }

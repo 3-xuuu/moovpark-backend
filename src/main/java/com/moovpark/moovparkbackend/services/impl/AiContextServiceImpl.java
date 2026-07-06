@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.AiContextResponse;
+import com.moovpark.moovparkbackend.dto.response.AiContextSlice;
 import com.moovpark.moovparkbackend.dto.response.KeyConfigResponses.KeyConfigSummary;
 import com.moovpark.moovparkbackend.dto.response.ReviewResponses.ReviewItem;
 import com.moovpark.moovparkbackend.dto.response.ReviewResponses.ReviewList;
@@ -8,23 +9,33 @@ import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicCourseRes
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicLandingResponse;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicProgramResponse;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.PublicTeacherResponse;
+import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses.PublicScheduleDto;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.Faq;
 import com.moovpark.moovparkbackend.models.Lesson;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Testimonial;
 import com.moovpark.moovparkbackend.repositories.LessonRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AiContextService;
+import com.moovpark.moovparkbackend.services.ClassService;
+import com.moovpark.moovparkbackend.services.EventService;
 import com.moovpark.moovparkbackend.services.FaqService;
 import com.moovpark.moovparkbackend.services.KeyConfigService;
 import com.moovpark.moovparkbackend.services.ReviewService;
+import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.services.TenantService;
+import com.moovpark.moovparkbackend.services.TestimonialService;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
+import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -52,34 +63,32 @@ public class AiContextServiceImpl implements AiContextService {
     private final KeyConfigService keyConfigService;
     private final ReviewService reviewService;
     private final LessonRepository lessonRepository;
+    private final EventService eventService;
+    private final ClassService classService;
+    private final ScheduleService scheduleService;
+    private final TestimonialService testimonialService;
 
     /** Trần số review đưa vào context — đủ đại diện, tránh phình token LLM. */
     private static final int MAX_REVIEWS = 20;
 
+    /** Trần số lớp trả về slice classes — 1 partner hiếm khi vượt. */
+    private static final int MAX_CLASSES = 200;
+
+    /** Cửa sổ mặc định cho slice schedule khi caller không truyền from/to. */
+    private static final int DEFAULT_SCHEDULE_DAYS = 30;
+
     @Override
     @Transactional(readOnly = true)
     public AiContextResponse getContext(Integer partnerId, String lang) {
-        Partner partner = partnerRepository.findById(partnerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
 
-        String slug = partner.getSlug();
-        if (slug == null || slug.isBlank()) {
-            throw new ResourceNotFoundException("Partner has no public page: " + partnerId);
-        }
-
-        // lang null → suy theo country partner (khớp LanguageResolver dùng lúc tạo account).
-        String resolvedLang = (lang != null && !lang.isBlank())
-                ? lang
-                : LanguageResolver.fromCountry(partner.getCountry());
-
-        PublicLandingResponse landing = tenantService.getPublicLanding(slug, resolvedLang);
+        PublicLandingResponse landing = tenantService.getPublicLanding(partner.getSlug(), resolvedLang);
         List<Faq> faqs = faqService.getPublicFaqs(partnerId, resolvedLang);
         List<KeyConfigSummary> pricing = keyConfigService.listByPartnerId(partnerId);
         ReviewList reviews = reviewService.forPartner(partnerId);
+        List<Testimonial> testimonials = testimonialService.getAdminTestimonials(partnerId);
 
-        // Lesson kèm nội dung/hoạt động — batch theo courseId (tránh N+1), lấy trực
-        // tiếp từ LessonRepository vì landing chỉ trả title (PublicLessonBrief).
-        // Localize title/content theo lang (i18n cache của Lesson).
         Map<Integer, List<AiContextResponse.Lesson>> lessonsByCourse =
                 buildLessonsByCourse(landing, resolvedLang, partner.getSourceLang());
 
@@ -95,8 +104,165 @@ public class AiContextServiceImpl implements AiContextService {
                 mapTeachers(landing.teachers()),
                 mapFaqs(faqs),
                 mapPricing(pricing),
-                mapReviews(reviews)
+                mapReviews(reviews, testimonials, resolvedLang, partner.getSourceLang())
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<AiContextResponse.Profile> getProfile(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        AiContextResponse.Profile profile = new AiContextResponse.Profile(
+                partner.getId(), partner.getName(), partner.getIntroduction(),
+                partner.getPhone(), partner.getEmail(), partner.getAddress(), resolvedLang);
+        return new AiContextSlice<>(partnerId, resolvedLang, profile);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.Program>> getPrograms(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+
+        PublicLandingResponse landing = tenantService.getPublicLanding(partner.getSlug(), resolvedLang);
+        // Lesson kèm nội dung/hoạt động — batch theo courseId (tránh N+1), lấy trực
+        // tiếp từ LessonRepository vì landing chỉ trả title (PublicLessonBrief).
+        Map<Integer, List<AiContextResponse.Lesson>> lessonsByCourse =
+                buildLessonsByCourse(landing, resolvedLang, partner.getSourceLang());
+        return new AiContextSlice<>(partnerId, resolvedLang,
+                mapPrograms(landing.programs(), lessonsByCourse));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.Teacher>> getTeachers(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        PublicLandingResponse landing = tenantService.getPublicLanding(partner.getSlug(), resolvedLang);
+        return new AiContextSlice<>(partnerId, resolvedLang, mapTeachers(landing.teachers()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.Faq>> getFaqs(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        List<Faq> faqs = faqService.getPublicFaqs(partnerId, resolvedLang);
+        return new AiContextSlice<>(partnerId, resolvedLang, mapFaqs(faqs));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.Pricing>> getPricing(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        List<KeyConfigSummary> pricing = keyConfigService.listByPartnerId(partnerId);
+        return new AiContextSlice<>(partnerId, resolvedLang, mapPricing(pricing));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<AiContextResponse.Reviews> getReviews(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        ReviewList reviews = reviewService.forPartner(partnerId);
+        // getAdminTestimonials = TẤT CẢ (kể cả pending isActive=false), raw chưa localize.
+        List<Testimonial> testimonials = testimonialService.getAdminTestimonials(partnerId);
+        return new AiContextSlice<>(partnerId, resolvedLang,
+                mapReviews(reviews, testimonials, resolvedLang, partner.getSourceLang()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.Event>> getEvents(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        // getPartnerEvents trả TẤT CẢ (kể cả tắt/hết hạn) → lọc isVisible cho public.
+        List<AiContextResponse.Event> events = eventService.getPartnerEvents(partnerId).stream()
+                .filter(Event::isVisible)
+                .map(e -> mapEvent(e, resolvedLang, partner.getSourceLang()))
+                .toList();
+        return new AiContextSlice<>(partnerId, resolvedLang, events);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.ClassInfo>> getClasses(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        // Chỉ lớp đang mở (closedAt == null) — lớp đóng không nhận HS mới nên AI
+        // không nên mời đăng ký.
+        List<AiContextResponse.ClassInfo> classes = classService
+                .pageClasses(partnerId, null, PageRequest.of(0, MAX_CLASSES))
+                .getContent().stream()
+                .filter(c -> c.closedAt() == null)
+                .map(c -> new AiContextResponse.ClassInfo(
+                        c.className(), c.teacherName(), c.capacity(), c.numberOfSessions(), true))
+                .toList();
+        return new AiContextSlice<>(partnerId, resolvedLang, classes);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.ScheduleItem>> getSchedule(
+            Integer partnerId, String lang, LocalDate from, LocalDate to) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+
+        // Default window: [hôm nay theo TZ partner, +30 ngày]. TZ theo country để
+        // "hôm nay" khớp giờ địa phương (server chạy UTC).
+        LocalDate start = (from != null) ? from
+                : LocalDate.now(TimeZoneResolver.fromCountry(partner.getCountry()));
+        LocalDate end = (to != null) ? to : start.plusDays(DEFAULT_SCHEDULE_DAYS);
+
+        // getPublicSchedulesByPartner = biến thể KHÔNG kèm PII học sinh (compile-time
+        // guarantee qua PublicScheduleDto).
+        List<AiContextResponse.ScheduleItem> items = scheduleService
+                .getPublicSchedulesByPartner(partnerId, start, end).stream()
+                .map(this::mapSchedule)
+                .toList();
+        return new AiContextSlice<>(partnerId, resolvedLang, items);
+    }
+
+    /** Map Event entity → slice slim, localize title/description theo lang. */
+    private AiContextResponse.Event mapEvent(Event e, String targetLang, String sourceLang) {
+        return new AiContextResponse.Event(
+                LocalizationHelper.pick(e.getTitleI18n(), e.getTitle(), targetLang, sourceLang),
+                LocalizationHelper.pick(e.getDescriptionI18n(), e.getDescription(), targetLang, sourceLang),
+                e.getTag(),
+                e.getStartDate(),
+                e.getEndDate(),
+                e.getLocation(),
+                e.getPrice(),
+                e.isFull());
+    }
+
+    private AiContextResponse.ScheduleItem mapSchedule(PublicScheduleDto s) {
+        return new AiContextResponse.ScheduleItem(
+                s.date(), s.startTime(), s.endTime(),
+                s.className(), s.courseTitle(), s.teacherName(), s.status());
+    }
+
+    /**
+     * Load partner + guard phải có trang public (slug). Dùng chung mọi slice.
+     * WHY yêu cầu slug: không có slug = chưa mở trang public → không có gì cho AI trả lời.
+     */
+    private Partner requirePublicPartner(Integer partnerId) {
+        Partner partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+        String slug = partner.getSlug();
+        if (slug == null || slug.isBlank()) {
+            throw new ResourceNotFoundException("Partner has no public page: " + partnerId);
+        }
+        return partner;
+    }
+
+    /** lang null/blank → suy theo country partner (khớp LanguageResolver lúc tạo account). */
+    private String resolveLang(Partner partner, String lang) {
+        return (lang != null && !lang.isBlank())
+                ? lang
+                : LanguageResolver.fromCountry(partner.getCountry());
     }
 
     private List<AiContextResponse.Program> mapPrograms(
@@ -182,9 +348,12 @@ public class AiContextServiceImpl implements AiContextService {
         };
     }
 
-    private AiContextResponse.Reviews mapReviews(ReviewList reviews) {
+    private AiContextResponse.Reviews mapReviews(ReviewList reviews, List<Testimonial> testimonials,
+                                                 String targetLang, String sourceLang) {
+        List<AiContextResponse.Testimonial> mappedTestimonials =
+                mapTestimonials(testimonials, targetLang, sourceLang);
         if (reviews == null || reviews.summary() == null) {
-            return new AiContextResponse.Reviews(0, 0, List.of());
+            return new AiContextResponse.Reviews(0, 0, List.of(), mappedTestimonials);
         }
         // Chỉ lấy review có nhận xét, cap MAX_REVIEWS; average/count giữ TOÀN BỘ.
         List<AiContextResponse.Review> items = (reviews.items() == null ? List.<ReviewItem>of() : reviews.items())
@@ -198,7 +367,26 @@ public class AiContextServiceImpl implements AiContextService {
                         r.targetLabel()))
                 .toList();
         return new AiContextResponse.Reviews(
-                reviews.summary().average(), reviews.summary().count(), items);
+                reviews.summary().average(), reviews.summary().count(), items, mappedTestimonials);
+    }
+
+    /**
+     * Map testimonial → slim, localize thủ công (getAdminTestimonials trả raw entity).
+     * customerName GIỮ nguyên (không mask): partner tự curate/đồng ý public, khác
+     * review khách submit (mask chống lộ PII). `pending` = chưa admin duyệt.
+     */
+    private List<AiContextResponse.Testimonial> mapTestimonials(
+            List<Testimonial> testimonials, String targetLang, String sourceLang) {
+        if (testimonials == null) return List.of();
+        return testimonials.stream()
+                .map(t -> new AiContextResponse.Testimonial(
+                        t.getCustomerName(),
+                        LocalizationHelper.pick(t.getCustomerRoleI18n(), t.getCustomerRole(), targetLang, sourceLang),
+                        t.getRating() == null ? 5 : t.getRating(),
+                        LocalizationHelper.pick(t.getContentI18n(), t.getContent(), targetLang, sourceLang),
+                        t.getProgram(),
+                        !Boolean.TRUE.equals(t.getIsActive())))
+                .toList();
     }
 
     /**
