@@ -29,11 +29,22 @@ public class SecurityConfig {
     private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
     private final AuthenticationProvider authenticationProvider;
 
+    // Deps để dựng portal JWT filter riêng (resolve investor-only, tách khỏi users).
+    private final JwtService jwtService;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final org.springframework.security.core.userdetails.UserDetailsService investorUserDetailsService;
+
     // ──────────────────── Security Filter Chain ────────────────────
 
     @Bean
     @org.springframework.core.annotation.Order(1)
     public SecurityFilterChain portalSecurityFilterChain(HttpSecurity http) throws Exception {
+        // Filter riêng cho portal: validate token bằng investorUserDetailsService
+        // (bảng investments), KHÔNG dùng global UDS (users). Ngăn token investor bị
+        // resolve nhầm sang User trùng username → 403 ở anyRequest().hasRole("INVESTOR").
+        JwtAuthenticationFilter portalJwtAuthFilter =
+                new JwtAuthenticationFilter(jwtService, investorUserDetailsService, objectMapper);
+
         http.securityMatcher("/api/portal/**")
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -47,8 +58,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, Endpoints.PORTAL_PUBLIC_ENDPOINTS).permitAll()
                         .anyRequest().hasRole("INVESTOR")
                 )
-                .authenticationProvider(authenticationProvider)
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(portalJwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

@@ -10,6 +10,7 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -96,22 +97,33 @@ public class AppConfig {
         return executor;
     }
 
+    /**
+     * MAIN app UserDetailsService — CHỈ resolve User (bảng users) theo username.
+     *
+     * WHY tách investor ra: trước đây bean này lookup users TRƯỚC, nếu miss mới
+     *   tới investments.findByEmail. Khi một User có username == email của
+     *   investor (rất phổ biến vì account đăng ký bằng chính email), login portal
+     *   resolve NHẦM sang User đó — hash password khác + role ≠ INVESTOR — nên
+     *   đăng nhập fail (BadCredentials) hoặc token sai role, không vào được
+     *   dashboard. Portal giờ dùng {@link #investorUserDetailsService} riêng qua
+     *   portalAuthenticationManager + portal JWT filter, tách hẳn 2 namespace.
+     */
     @Bean
-    public UserDetailsService userDetailsService(InvestmentRepository investmentRepository) {
-        return username -> {
-            var user = userRepository.findByUsername(username);
-            if (user.isPresent()) return user.get();
-            
-            var investor = investmentRepository.findByEmail(username);
-            if (investor.isPresent()) {
-                return org.springframework.security.core.userdetails.User.builder()
-                        .username(investor.get().getEmail())
-                        .password(investor.get().getPassword())
+    public UserDetailsService userDetailsService() {
+        return username -> userRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
+    }
+
+    /** Portal investor resolver — CHỈ bảng investments, không đụng users. */
+    @Bean
+    public UserDetailsService investorUserDetailsService(InvestmentRepository investmentRepository) {
+        return email -> investmentRepository.findByEmail(email)
+                .map(investor -> org.springframework.security.core.userdetails.User.builder()
+                        .username(investor.getEmail())
+                        .password(investor.getPassword())
                         .roles("INVESTOR")
-                        .build();
-            }
-            throw new UsernameNotFoundException("User not found: " + username);
-        };
+                        .build())
+                .orElseThrow(() -> new UsernameNotFoundException("Investor not found: " + email));
     }
 
     @Bean
@@ -126,6 +138,22 @@ public class AppConfig {
     public AuthenticationManager authenticationManager(AuthenticationConfiguration config)
             throws Exception {
         return config.getAuthenticationManager();
+    }
+
+    /**
+     * AuthenticationManager RIÊNG cho portal — chỉ chạy investorUserDetailsService.
+     *
+     * WHY không đăng ký như AuthenticationProvider @Bean global: tránh lẫn vào
+     *   AuthenticationManager mặc định mà TokenController (login app chính) dùng.
+     *   Portal login (PortalAuthController) inject bean này theo tên.
+     */
+    @Bean
+    public AuthenticationManager portalAuthenticationManager(
+            UserDetailsService investorUserDetailsService) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
+        provider.setUserDetailsService(investorUserDetailsService);
+        provider.setPasswordEncoder(passwordEncoder());
+        return new ProviderManager(provider);
     }
 
     /**

@@ -15,7 +15,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,7 +27,7 @@ import java.util.Map;
 @Slf4j
 public class PortalAuthController {
 
-    private final AuthenticationManager authenticationManager;
+    private final AuthenticationManager portalAuthenticationManager;
     private final InvestmentRepository investmentRepository;
     private final JwtService jwtService;
     private final PasswordEncoder passwordEncoder;
@@ -38,14 +37,19 @@ public class PortalAuthController {
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody PortalLoginRequest request) {
+        // Chuẩn hoá email về lowercase: register lưu email lowercase, còn Postgres
+        // findByEmail phân biệt hoa/thường → không normalize ở login sẽ khiến user
+        // gõ khác case (John@x.com vs john@x.com) không khớp → đăng nhập fail oan.
+        String email = request.email() == null ? null : request.email().trim().toLowerCase();
         try {
-            // This will use our updated UserDetailsService to check InvestmentRepository
-            Authentication auth = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(request.email(), request.password())
+            // portalAuthenticationManager chỉ resolve investor (bảng investments),
+            // tách hẳn khỏi UserDetailsService của app chính (bảng users).
+            portalAuthenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(email, request.password())
             );
 
             // Fetch the investor to build the response
-            Investment investor = investmentRepository.findByEmail(request.email())
+            Investment investor = investmentRepository.findByEmail(email)
                     .orElseThrow(() -> new RuntimeException("Investor not found after auth"));
 
             // Build custom claims for the portal token
