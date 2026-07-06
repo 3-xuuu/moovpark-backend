@@ -68,6 +68,26 @@ public class FileServiceImpl implements FileService {
         return saveFile(file, folder);
     }
 
+    private static final Set<String> ALLOWED_DOCUMENT_TYPES = Set.of(
+            "application/pdf",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+
+    @Override
+    public String saveDocumentFile(MultipartFile file, String folder, long maxSizeBytes) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Document file is required");
+        }
+        if (file.getSize() > maxSizeBytes) {
+            throw new BusinessException("File size exceeds limit of " + (maxSizeBytes / 1024 / 1024) + "MB");
+        }
+        if (!ALLOWED_DOCUMENT_TYPES.contains(file.getContentType())) {
+            throw new BusinessException("Only PDF, DOC, DOCX documents are allowed");
+        }
+        return saveFile(file, folder);
+    }
+
     @Override
     public void deleteFile(String relativePath) {
         if (relativePath == null || relativePath.isBlank()) return;

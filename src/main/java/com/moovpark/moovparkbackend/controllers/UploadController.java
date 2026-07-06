@@ -41,4 +41,11 @@ public class UploadController {
         String url = fileService.saveImageFile(file, "uploads", 50 * 1024 * 1024); // 50MB limit
         return ResponseEntity.ok(Map.of("url", url));
     }
+
+    @Operation(summary = "Upload general document (PDF/DOC/DOCX)")
+    @PostMapping(value = "/document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> uploadDocument(@RequestPart("file") MultipartFile file) {
+        String url = fileService.saveDocumentFile(file, "uploads", 20 * 1024 * 1024); // 20MB limit
+        return ResponseEntity.ok(Map.of("url", url));
+    }
 }

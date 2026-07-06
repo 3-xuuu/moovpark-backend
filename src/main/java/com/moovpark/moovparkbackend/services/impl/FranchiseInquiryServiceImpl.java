@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.FranchiseInquiry;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.FranchiseInquiryStatus;
 import com.moovpark.moovparkbackend.repositories.FranchiseInquiryRepository;
+import com.moovpark.moovparkbackend.repositories.FranchisePageRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.FranchiseInquiryService;
 import lombok.RequiredArgsConstructor;
@@ -24,10 +25,11 @@ public class FranchiseInquiryServiceImpl implements FranchiseInquiryService {
 
     private final FranchiseInquiryRepository repository;
     private final PartnerRepository partnerRepository;
+    private final FranchisePageRepository franchisePageRepository;
 
     @Override
     @Transactional
-    public void submitInquiry(String slug, CreateFranchiseInquiryRequest request) {
+    public String submitInquiry(String slug, CreateFranchiseInquiryRequest request) {
         Partner partner = partnerRepository.findBySlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Tenant not found with slug " + slug));
 
@@ -44,6 +46,12 @@ public class FranchiseInquiryServiceImpl implements FranchiseInquiryService {
                 .build();
 
         repository.save(entity);
+
+        // Gate download: chỉ trả URL cẩm nang SAU khi đã lưu lead.
+        return franchisePageRepository.findByPartnerId(partner.getId())
+                .map(fp -> fp.getGuideFileUrl())
+                .filter(url -> url != null && !url.isBlank())
+                .orElse(null);
     }
 
     @Override

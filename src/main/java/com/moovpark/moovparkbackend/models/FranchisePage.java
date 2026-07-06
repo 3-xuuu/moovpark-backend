@@ -48,6 +48,21 @@ public class FranchisePage extends BaseEntity {
     @Column(name = "cover_image_url")
     private String coverImageUrl;
 
+    /**
+     * File tài liệu "Franchise Guide" (PDF) cho khách tải sau khi điền form.
+     * WHY: gate tải xuống — URL này KHÔNG lộ trong response public getPublicPage,
+     *      chỉ trả về ở response POST đăng ký lead (sau khi bắt được thông tin).
+     */
+    @Column(name = "guide_file_url", length = 500)
+    private String guideFileUrl;
+
+    /**
+     * Cờ chỉ dùng cho public response (không persist): trang có tài liệu để tải
+     * hay không. Cho FE hiện nút "Tải cẩm nang" mà không lộ URL thật.
+     */
+    @Transient
+    private Boolean hasGuide;
+
     /** Nội dung chính (markdown/HTML — heading, đoạn, ảnh inline). */
     @Column(columnDefinition = "TEXT")
     private String content;

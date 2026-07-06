@@ -25,11 +25,14 @@ public class FranchiseInquiryController {
 
     @Operation(summary = "[PUBLIC] Gửi đăng ký quan tâm nhượng quyền")
     @PostMapping("/api/public/tenants/{slug}/franchise-inquiries")
-    public ResponseEntity<Void> submit(
+    public ResponseEntity<java.util.Map<String, String>> submit(
             @PathVariable String slug,
             @Valid @RequestBody CreateFranchiseInquiryRequest request) {
-        service.submitInquiry(slug, request);
-        return ResponseEntity.ok().build();
+        String guideUrl = service.submitInquiry(slug, request);
+        // guideUrl != null → mở khoá tải cẩm nang cho FE (đã bắt được lead).
+        return ResponseEntity.ok(guideUrl != null
+                ? java.util.Map.of("guideUrl", guideUrl)
+                : java.util.Map.of());
     }
 
     @Operation(summary = "[ADMIN] Danh sách lead nhượng quyền của partner")

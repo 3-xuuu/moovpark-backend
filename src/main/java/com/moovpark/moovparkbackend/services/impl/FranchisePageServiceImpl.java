@@ -50,6 +50,8 @@ public class FranchisePageServiceImpl implements FranchisePageService {
         dto.setContent(LocalizationHelper.pick(p.getContentI18n(), p.getContent(), targetLang, sourceLang));
         dto.setCoverImageUrl(p.getCoverImageUrl());
         dto.setCtaHeading(LocalizationHelper.pick(p.getCtaHeadingI18n(), p.getCtaHeading(), targetLang, sourceLang));
+        // Gate: KHÔNG set guideFileUrl (khỏi lộ URL) — chỉ báo có/không để FE hiện nút.
+        dto.setHasGuide(p.getGuideFileUrl() != null && !p.getGuideFileUrl().isBlank());
         return dto;
     }
 
@@ -71,6 +73,9 @@ public class FranchisePageServiceImpl implements FranchisePageService {
         if (incoming.getHeroSubtitle() != null) existing.setHeroSubtitle(incoming.getHeroSubtitle());
         if (incoming.getContent() != null) existing.setContent(incoming.getContent());
         if (incoming.getCoverImageUrl() != null) existing.setCoverImageUrl(incoming.getCoverImageUrl());
+        // Chuỗi rỗng = gỡ tài liệu (set null); non-null non-empty = cập nhật.
+        if (incoming.getGuideFileUrl() != null)
+            existing.setGuideFileUrl(incoming.getGuideFileUrl().isBlank() ? null : incoming.getGuideFileUrl());
         if (incoming.getCtaHeading() != null) existing.setCtaHeading(incoming.getCtaHeading());
         if (incoming.getIsEnabled() != null) existing.setIsEnabled(incoming.getIsEnabled());
 

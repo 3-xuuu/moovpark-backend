@@ -7,7 +7,11 @@ import org.springframework.data.domain.Page;
 
 public interface FranchiseInquiryService {
 
-    void submitInquiry(String slug, CreateFranchiseInquiryRequest request);
+    /**
+     * Lưu lead, trả về URL tài liệu "Franchise Guide" nếu partner có cấu hình
+     * (null nếu không). Gate: URL chỉ phát ra SAU khi bắt được thông tin khách.
+     */
+    String submitInquiry(String slug, CreateFranchiseInquiryRequest request);
 
     Page<FranchiseInquiryResponse> getInquiries(int partnerId, int page, int size);
 

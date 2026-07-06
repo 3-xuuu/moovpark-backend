@@ -14,6 +14,13 @@ public interface FileService {
      */
     String saveImageFile(MultipartFile file, String folder, long maxSizeBytes);
 
+    /**
+     * Saves a document file (PDF/DOC/DOCX) with validation (max size, allowed content types).
+     * WHY: dùng cho tài liệu tải về như "Franchise Guide" — whitelist RIÊNG khỏi ảnh/video
+     *      để không nới lỏng ALLOWED_MEDIA_TYPES của ảnh.
+     */
+    String saveDocumentFile(MultipartFile file, String folder, long maxSizeBytes);
+
     /** Deletes a file given its relative path. */
     void deleteFile(String path);
 }
