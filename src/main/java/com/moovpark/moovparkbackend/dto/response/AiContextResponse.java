@@ -36,7 +36,9 @@ public record AiContextResponse(
         /** Học phí / gói MoovPass đang áp dụng (active). */
         List<Pricing> pricing,
         /** Đánh giá của phụ huynh — tên đã mask (chống lộ PII qua bot public). */
-        Reviews reviews
+        Reviews reviews,
+        /** Câu hỏi gợi ý center tự thiết lập (đã localize) — AI show cho visitor bấm nhanh. */
+        List<String> suggestedQuestions
 ) {
     /** Thông tin liên hệ + giới thiệu trung tâm — slice độc lập cho AI. */
     public record Profile(Integer partnerId, String name, String introduction,

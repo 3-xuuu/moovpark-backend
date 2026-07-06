@@ -90,6 +90,9 @@ public class AiContextServiceImpl implements AiContextService {
         List<KeyConfigSummary> pricing = keyConfigService.listByPartnerId(partnerId);
         ReviewList reviews = reviewService.forPartner(partnerId);
         List<Testimonial> testimonials = testimonialService.getAdminTestimonials(partnerId);
+        List<String> suggestedQuestions = aiSuggestedQuestionService.getPublic(partnerId, resolvedLang).stream()
+                .map(com.moovpark.moovparkbackend.models.AiSuggestedQuestion::getQuestion)
+                .toList();
 
         Map<Integer, List<AiContextResponse.Lesson>> lessonsByCourse =
                 buildLessonsByCourse(landing, resolvedLang, partner.getSourceLang());
@@ -106,7 +109,8 @@ public class AiContextServiceImpl implements AiContextService {
                 mapTeachers(landing.teachers()),
                 mapFaqs(faqs),
                 mapPricing(pricing),
-                mapReviews(reviews, testimonials, resolvedLang, partner.getSourceLang())
+                mapReviews(reviews, testimonials, resolvedLang, partner.getSourceLang()),
+                suggestedQuestions
         );
     }
 
