@@ -65,6 +65,8 @@ public class FranchisePageServiceImpl implements FranchisePageService {
         Map<String, Map<String, String>> secI18n = p.getSectionsI18n();
         dto.setStats(localizeItems(p.getStats(), secI18n, targetLang, sourceLang));
         dto.setFeatures(localizeItems(p.getFeatures(), secI18n, targetLang, sourceLang));
+        dto.setSteps(localizeItems(p.getSteps(), secI18n, targetLang, sourceLang));
+        dto.setTestimonials(localizeItems(p.getTestimonials(), secI18n, targetLang, sourceLang));
         dto.setVideoUrl(p.getVideoUrl());
         dto.setVideoHeading(LocalizationHelper.pick(
                 secI18n != null ? secI18n.get("video.heading") : null, p.getVideoHeading(), targetLang, sourceLang));
@@ -104,6 +106,8 @@ public class FranchisePageServiceImpl implements FranchisePageService {
 
         boolean statsSent = incoming.getStats() != null;
         boolean featuresSent = incoming.getFeatures() != null;
+        boolean stepsSent = incoming.getSteps() != null;
+        boolean testimonialsSent = incoming.getTestimonials() != null;
         if (statsSent) {
             diffItems(existing.getStats(), incoming.getStats(), sectionChanges, validKeys);
             existing.setStats(incoming.getStats());
@@ -111,6 +115,14 @@ public class FranchisePageServiceImpl implements FranchisePageService {
         if (featuresSent) {
             diffItems(existing.getFeatures(), incoming.getFeatures(), sectionChanges, validKeys);
             existing.setFeatures(incoming.getFeatures());
+        }
+        if (stepsSent) {
+            diffItems(existing.getSteps(), incoming.getSteps(), sectionChanges, validKeys);
+            existing.setSteps(incoming.getSteps());
+        }
+        if (testimonialsSent) {
+            diffItems(existing.getTestimonials(), incoming.getTestimonials(), sectionChanges, validKeys);
+            existing.setTestimonials(incoming.getTestimonials());
         }
         if (incoming.getVideoUrl() != null)
             existing.setVideoUrl(incoming.getVideoUrl().isBlank() ? null : incoming.getVideoUrl());
@@ -128,9 +140,15 @@ public class FranchisePageServiceImpl implements FranchisePageService {
         }
 
         // Prune sections_i18n mồ côi — CHỈ khi ít nhất 1 section thực sự gửi lên
-        //   (tránh xoá sạch khi PUT chỉ toggle isEnabled). Video keys giữ nếu chưa đụng.
-        if ((statsSent || featuresSent) && existing.getSectionsI18n() != null) {
-            // Giữ lại key video nếu không gửi lại field video (không nằm trong validKeys nhưng vẫn còn nội dung).
+        //   (tránh xoá sạch khi PUT chỉ toggle isEnabled).
+        boolean anySent = statsSent || featuresSent || stepsSent || testimonialsSent;
+        if (anySent && existing.getSectionsI18n() != null) {
+            // Giữ key của các list KHÔNG gửi lần này (không nằm validKeys nhưng vẫn còn dùng).
+            if (!statsSent) addItemKeys(existing.getStats(), validKeys);
+            if (!featuresSent) addItemKeys(existing.getFeatures(), validKeys);
+            if (!stepsSent) addItemKeys(existing.getSteps(), validKeys);
+            if (!testimonialsSent) addItemKeys(existing.getTestimonials(), validKeys);
+            // Giữ key video nếu còn nội dung (không gửi lại field video lần này).
             if (existing.getVideoHeading() != null && !existing.getVideoHeading().isBlank()) validKeys.add("video.heading");
             if (existing.getVideoBody() != null && !existing.getVideoBody().isBlank()) validKeys.add("video.body");
             Map<String, Map<String, String>> pruned = new HashMap<>(existing.getSectionsI18n());
@@ -168,6 +186,15 @@ public class FranchisePageServiceImpl implements FranchisePageService {
             out.add(c);
         }
         return out;
+    }
+
+    /** Thêm mọi compositeKey của list vào set (dùng giữ i18n key list không gửi lại). */
+    private void addItemKeys(List<FranchiseSectionItem> items, Set<String> keys) {
+        if (items == null) return;
+        for (FranchiseSectionItem it : items) {
+            if (it.getId() == null) continue;
+            for (String field : it.translatableTexts().keySet()) keys.add(it.getId() + "." + field);
+        }
     }
 
     /** Diff list item theo id/field → thu compositeKey đổi + validKeys (mirror AboutPage). */

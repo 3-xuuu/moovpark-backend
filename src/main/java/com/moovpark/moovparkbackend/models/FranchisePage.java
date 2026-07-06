@@ -96,6 +96,16 @@ public class FranchisePage extends BaseEntity {
     @Column(name = "features", columnDefinition = "TEXT")
     private List<FranchiseSectionItem> features;
 
+    /** Timeline các bước tham gia (value = số thứ tự "01", title, description). */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "steps", columnDefinition = "TEXT")
+    private List<FranchiseSectionItem> steps;
+
+    /** Cảm nhận chủ nhượng quyền (value = tên [ko dịch], label = vai trò/nơi, description = quote). */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "testimonials", columnDefinition = "TEXT")
+    private List<FranchiseSectionItem> testimonials;
+
     /** URL video YouTube/embed (KHÔNG dịch). */
     @Column(name = "video_url", length = 500)
     private String videoUrl;
