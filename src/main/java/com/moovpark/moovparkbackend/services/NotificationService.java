@@ -105,4 +105,21 @@ public interface NotificationService {
      * @param recipientUserIds external_id người nhận (đã loại người gửi).
      */
     void pushChatMessage(String senderName, String preview, String room, List<Integer> recipientUserIds);
+
+    /**
+     * Thông báo lịch họp lớp tới phụ huynh của lớp: persist bell (type=parent,
+     * classId → audience filter cho đúng PH lớp) + STOMP realtime + OneSignal
+     * push (đánh thức app đóng). Dùng cho 2 mốc:
+     * <ul>
+     *   <li>{@code isReminder=false}: GV vừa tạo lịch ("Lịch họp mới").</li>
+     *   <li>{@code isReminder=true}: nhắc 30' trước giờ họp ("Sắp tới giờ họp").</li>
+     * </ul>
+     * Nuốt lỗi — không chặn luồng tạo lịch / job.
+     *
+     * @param partnerId partner của lớp (class.partnerId); impl tự leo lên root tenant.
+     * @param meetingAt thời điểm họp (đưa vào nội dung).
+     * @param hostName  tên GV tạo lịch (có thể null).
+     */
+    void sendMeetingNotification(Integer classId, Integer partnerId, String meetingTitle,
+                                 java.time.LocalDateTime meetingAt, String hostName, boolean isReminder);
 }

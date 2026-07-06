@@ -722,6 +722,141 @@ public class NotificationServiceImpl implements NotificationService {
         }
     }
 
+    // ──────────────────── Class meeting (lịch họp lớp) ────────────────────
+
+    @Override
+    public void sendMeetingNotification(Integer classId, Integer partnerId, String meetingTitle,
+                                        LocalDateTime meetingAt, String hostName, boolean isReminder) {
+        if (classId == null) return;
+        String title = meetingTitle == null ? "" : meetingTitle.strip();
+
+        // (A) In-app bell + STOMP — đường đảm bảo (độc lập OneSignal).
+        Integer rootTenantId = persistMeetingInApp(classId, partnerId, title, meetingAt, isReminder);
+
+        // (B) OneSignal push tới phụ huynh lớp — best-effort.
+        if (oneSignalAppId == null || oneSignalAppId.isBlank()
+                || oneSignalRestKey == null || oneSignalRestKey.isBlank()) return;
+        Integer scopeTenant = rootTenantId != null ? rootTenantId : partnerId;
+        List<String> externalIds = resolveParentExternalIds(classId, scopeTenant);
+        if (externalIds.isEmpty()) return;
+        try {
+            String when = formatMeetingWhen(meetingAt);
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("app_id", oneSignalAppId);
+            payload.put("headings", meetingHeadings(isReminder));
+            payload.put("contents", meetingContents(title, when));
+            payload.put("include_external_user_ids", externalIds);
+            payload.put("channel_for_external_user_ids", "push");
+            Map<String, Object> data = new HashMap<>();
+            data.put("type", "class_meeting");
+            data.put("classId", classId);
+            data.put("url", "/chat");
+            payload.put("data", data);
+            payload.put("priority", 10);
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("Authorization", "Key " + oneSignalRestKey);
+            headers.set("Content-Type", "application/json");
+            var res = restTemplate.postForEntity(
+                    ONESIGNAL_URL, new HttpEntity<>(payload, headers), String.class);
+            if (!res.getStatusCode().is2xxSuccessful()) {
+                log.warn("Meeting-push non-2xx (classId={}): {}", classId, res.getStatusCode());
+            }
+        } catch (Exception ex) {
+            log.error("Meeting-push failed (classId={}): {}", classId, ex.getMessage());
+        }
+    }
+
+    /**
+     * Persist notification lịch họp vào DB (bell) + broadcast STOMP cho phụ huynh
+     * lớp. Mirror {@link #persistLiveStartedInApp}: partnerId của notif = rootTenantId,
+     * classId = lớp (audience filter), text theo {@code Partner.sourceLang} root.
+     * Trả rootTenantId để caller push OneSignal đúng scope. Nuốt lỗi.
+     */
+    private Integer persistMeetingInApp(Integer classId, Integer partnerId, String title,
+                                        LocalDateTime meetingAt, boolean isReminder) {
+        try {
+            List<Integer> studentIds = studentClassRepository.findByClassId(classId)
+                    .stream().map(sc -> sc.getStudentId()).distinct().toList();
+            Integer rootTenantId = studentIds.isEmpty() ? null : studentRepository.findAllById(studentIds).stream()
+                    .map(Student::getRootTenantId).filter(rt -> rt != null).findFirst().orElse(null);
+            if (rootTenantId == null) {
+                rootTenantId = partnerRepository.findById(partnerId)
+                        .map(p -> p.resolveTenantRootId()).orElse(partnerId);
+            }
+            String lang = partnerRepository.findById(rootTenantId)
+                    .map(p -> p.getSourceLang())
+                    .filter(s -> s != null && !s.isBlank())
+                    .orElse("vi");
+            String when = formatMeetingWhen(meetingAt);
+
+            Notification notif = Notification.builder()
+                    .partnerId(rootTenantId)
+                    .branchId(null)
+                    .title(meetingHeading(lang, isReminder))
+                    .message(meetingBody(title, when))
+                    .url("/chat")
+                    .type("parent")
+                    .classId(classId)
+                    .build();
+            notificationRepository.save(notif);
+            broadcastInApp(notif, "parent", rootTenantId);
+            return rootTenantId;
+        } catch (Exception ex) {
+            log.error("Meeting in-app notification failed (classId={}): {}", classId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private static String formatMeetingWhen(LocalDateTime t) {
+        return t == null ? "" : t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM"));
+    }
+
+    /** Body = tiêu đề + giờ (heading đã mang nhãn localized "Lịch họp mới"/"Sắp tới giờ họp"). */
+    private static String meetingBody(String title, String when) {
+        String t = title == null ? "" : title;
+        if (when == null || when.isBlank()) return t;
+        return t.isBlank() ? when : t + " · " + when;
+    }
+
+    private static String meetingHeading(String lang, boolean reminder) {
+        if (reminder) {
+            return switch (lang) {
+                case "en" -> "Meeting starting soon";
+                case "th" -> "ใกล้ถึงเวลาประชุม";
+                case "id" -> "Pertemuan akan segera dimulai";
+                case "ms" -> "Mesyuarat akan bermula";
+                case "zh" -> "会议即将开始";
+                default -> "Sắp tới giờ họp";
+            };
+        }
+        return switch (lang) {
+            case "en" -> "New meeting";
+            case "th" -> "การประชุมใหม่";
+            case "id" -> "Pertemuan baru";
+            case "ms" -> "Mesyuarat baharu";
+            case "zh" -> "新会议";
+            default -> "Lịch họp mới";
+        };
+    }
+
+    /** Headings đa ngữ cho OneSignal (device tự chọn theo locale, fallback "en"). */
+    private Map<String, String> meetingHeadings(boolean reminder) {
+        Map<String, String> m = new HashMap<>();
+        for (String l : List.of("en", "vi", "th", "id", "ms", "zh")) m.put(l, meetingHeading(l, reminder));
+        m.put("zh-Hans", meetingHeading("zh", reminder));
+        m.put("zh-Hant", meetingHeading("zh", reminder));
+        return m;
+    }
+
+    /** Contents đa ngữ — body language-neutral (tiêu đề user + giờ). */
+    private Map<String, String> meetingContents(String title, String when) {
+        String body = meetingBody(title, when);
+        Map<String, String> m = new HashMap<>();
+        for (String l : List.of("en", "vi", "th", "id", "ms", "zh", "zh-Hans", "zh-Hant")) m.put(l, body);
+        return m;
+    }
+
     /** POST 1 payload tới OneSignal. Tách ra để dispatchPush gửi nhiều chunk dùng chung. */
     private void postOneSignal(PushTarget target, Map<String, Object> payload, String type) {
         HttpHeaders headers = new HttpHeaders();

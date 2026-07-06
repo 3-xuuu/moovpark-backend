@@ -530,7 +530,11 @@ public class ChatController {
         messagingTemplate.convertAndSend("/topic/chat/" + room, broadcast);
 
         pushGroupUnreadBumps(classId, senderId);
-        pushChatPushGroup(classId, senderId, "📅 " + meeting.getTitle(), room);
+        // Thông báo lịch mới: bell notification (type=parent, scope theo lớp) +
+        // OneSignal push tới phụ huynh. Thay cho chat-push để tránh 2 lớp OS push
+        // (card đã broadcast realtime + badge unread ở trên).
+        notificationService.sendMeetingNotification(
+                classId, partnerId, meeting.getTitle(), meeting.getMeetingAt(), resolveUserName(senderId), false);
         return ResponseEntity.status(HttpStatus.CREATED).body(summary);
     }
 

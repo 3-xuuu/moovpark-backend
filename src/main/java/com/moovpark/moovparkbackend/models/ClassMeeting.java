@@ -46,4 +46,12 @@ public class ClassMeeting extends BaseEntity {
 
     @Column(name = "meeting_at", nullable = false)
     private LocalDateTime meetingAt;
+
+    /**
+     * Mốc đã bắn thông báo nhắc "sắp tới giờ họp" (30' trước {@link #meetingAt}).
+     * NULL = chưa nhắc. Set 1 lần bởi {@code ClassMeetingReminderJob} để chống
+     * bắn trùng.
+     */
+    @Column(name = "reminder_sent_at")
+    private LocalDateTime reminderSentAt;
 }
