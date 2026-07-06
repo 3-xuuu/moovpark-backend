@@ -64,6 +64,7 @@ public class TranslationListener {
     private final StatRepository statRepository;
     private final CenterKeyConfigRepository centerKeyConfigRepository;
     private final SubscriptionPlanRepository subscriptionPlanRepository;
+    private final AiSuggestedQuestionRepository aiSuggestedQuestionRepository;
 
     /**
      * WHY @TransactionalEventListener(AFTER_COMMIT)?
@@ -298,6 +299,14 @@ public class TranslationListener {
                 if (rows == 0) warnNotFound("Faq", event);
                 else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "faq", event.entityId(), i18n.size());
             }
+            case "ai_suggested_question" -> {
+                int rows = switch (event.fieldName()) {
+                    case "question" -> aiSuggestedQuestionRepository.updateQuestionI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on ai_suggested_question", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("AiSuggestedQuestion", event);
+                else if (rows > 0) logUpdated("question_i18n", "ai_suggested_question", event.entityId(), i18n.size());
+            }
             case "blog" -> {
                 int rows = switch (event.fieldName()) {
                     case "title" -> blogPostRepository.updateTitleI18n(event.entityId(), i18n);
@@ -455,6 +464,10 @@ public class TranslationListener {
                 case "answer" -> f.getAnswerI18n();
                 default -> null;
             }).orElse(Map.of());
+            case "ai_suggested_question" -> aiSuggestedQuestionRepository.findById(entityId)
+                    .filter(q -> "question".equals(fieldName))
+                    .map(com.moovpark.moovparkbackend.models.AiSuggestedQuestion::getQuestionI18n)
+                    .orElse(Map.of());
             case "blog" -> blogPostRepository.findById(entityId).map(b -> switch (fieldName) {
                 case "title" -> b.getTitleI18n();
                 case "excerpt" -> b.getExcerptI18n();

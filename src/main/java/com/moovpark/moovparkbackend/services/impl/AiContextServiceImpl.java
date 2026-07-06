@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.models.Testimonial;
 import com.moovpark.moovparkbackend.repositories.LessonRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AiContextService;
+import com.moovpark.moovparkbackend.services.AiSuggestedQuestionService;
 import com.moovpark.moovparkbackend.services.ClassService;
 import com.moovpark.moovparkbackend.services.EventService;
 import com.moovpark.moovparkbackend.services.FaqService;
@@ -67,6 +68,7 @@ public class AiContextServiceImpl implements AiContextService {
     private final ClassService classService;
     private final ScheduleService scheduleService;
     private final TestimonialService testimonialService;
+    private final AiSuggestedQuestionService aiSuggestedQuestionService;
 
     /** Trần số review đưa vào context — đủ đại diện, tránh phình token LLM. */
     private static final int MAX_REVIEWS = 20;
@@ -223,6 +225,17 @@ public class AiContextServiceImpl implements AiContextService {
                 .map(this::mapSchedule)
                 .toList();
         return new AiContextSlice<>(partnerId, resolvedLang, items);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiContextSlice<List<String>> getSuggestedQuestions(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        List<String> questions = aiSuggestedQuestionService.getPublic(partnerId, resolvedLang).stream()
+                .map(com.moovpark.moovparkbackend.models.AiSuggestedQuestion::getQuestion)
+                .toList();
+        return new AiContextSlice<>(partnerId, resolvedLang, questions);
     }
 
     /** Map Event entity → slice slim, localize title/description theo lang. */

@@ -149,6 +149,16 @@ public class AiContextController {
         return ResponseEntity.ok(aiContextService.getSchedule(partnerId, lang, from, to));
     }
 
+    @Operation(summary = "Câu hỏi gợi ý center tự thiết lập (localized) — AI show cho visitor.")
+    @GetMapping("/{partnerId}/suggested-questions")
+    public ResponseEntity<AiContextSlice<List<String>>> getSuggestedQuestions(
+            @PathVariable Integer partnerId,
+            @RequestParam(required = false) String lang,
+            @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
+        verifyKey(key);
+        return ResponseEntity.ok(aiContextService.getSuggestedQuestions(partnerId, lang));
+    }
+
     /** Chỉ enforce khi key đã cấu hình → tránh vỡ dev/local chưa set env. */
     private void verifyKey(String key) {
         if (serviceKey != null && !serviceKey.isBlank() && !serviceKey.equals(key)) {

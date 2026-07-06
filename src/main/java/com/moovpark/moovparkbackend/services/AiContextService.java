@@ -58,4 +58,7 @@ public interface AiContextService {
      */
     AiContextSlice<List<AiContextResponse.ScheduleItem>> getSchedule(
             Integer partnerId, String lang, LocalDate from, LocalDate to);
+
+    /** Câu hỏi gợi ý center tự thiết lập (đã localize) — AI show cho visitor bấm nhanh. */
+    AiContextSlice<List<String>> getSuggestedQuestions(Integer partnerId, String lang);
 }
