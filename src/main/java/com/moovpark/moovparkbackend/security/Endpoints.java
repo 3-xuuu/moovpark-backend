@@ -217,7 +217,8 @@ public class Endpoints {
     public static final String[] PORTAL_PUBLIC_ENDPOINTS = {
             "/api/portal/auth/login",
             "/api/portal/auth/forgot-password",
-            "/api/portal/registration"
+            "/api/portal/registration",
+            "/api/portal/guest/live-token"
     };
 
     public static final String[] PORTAL_SECURE_ENDPOINTS = {
