@@ -342,6 +342,20 @@ public class TranslationListener {
                 logUpdated("blocks_i18n[" + event.fieldName() + "]",
                         "about_page", event.entityId(), i18n.size());
             }
+            case "franchise_section" -> {
+                // fieldName = composite "<itemId>.<field>" hoac "video.heading|body".
+                // Merge vao sections_i18n (mirror about_page.blocks_i18n).
+                FranchisePage fp = franchisePageRepository.findById(event.entityId()).orElse(null);
+                if (fp == null) { warnNotFound("FranchisePage", event); return; }
+                Map<String, Map<String, String>> all = fp.getSectionsI18n() != null
+                        ? new HashMap<>(fp.getSectionsI18n())
+                        : new HashMap<>();
+                all.put(event.fieldName(), i18n);
+                fp.setSectionsI18n(all);
+                franchisePageRepository.save(fp);
+                logUpdated("sections_i18n[" + event.fieldName() + "]",
+                        "franchise_page", event.entityId(), i18n.size());
+            }
             case "testimonial" -> {
                 int rows = switch (event.fieldName()) {
                     case "customerRole" -> testimonialRepository.updateCustomerRoleI18n(event.entityId(), i18n);
@@ -434,6 +448,10 @@ public class TranslationListener {
                     .orElse(Map.of());
             case "about_page" -> aboutPageRepository.findById(entityId)
                     .map(ap -> ap.getBlocksI18n() != null ? ap.getBlocksI18n().get(fieldName) : null)
+                    .filter(java.util.Objects::nonNull)
+                    .orElse(Map.of());
+            case "franchise_section" -> franchisePageRepository.findById(entityId)
+                    .map(fp -> fp.getSectionsI18n() != null ? fp.getSectionsI18n().get(fieldName) : null)
                     .filter(java.util.Objects::nonNull)
                     .orElse(Map.of());
             case "event" -> eventRepository.findById(entityId).map(e -> switch (fieldName) {

@@ -4,6 +4,11 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.util.List;
+import java.util.Map;
 
 /**
  * FranchisePage — trang "Cơ hội nhượng quyền" của 1 COMPLEX (singleton: 1 partner = 1 trang).
@@ -78,4 +83,37 @@ public class FranchisePage extends BaseEntity {
     @Column(name = "cta_heading_i18n", columnDefinition = "TEXT")
     @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
     private java.util.Map<String, String> ctaHeadingI18n;
+
+    // ── Sections động (mirror thelittlegymfranchise.com) ────────────────────────
+
+    /** Hàng chỉ số (value + label). Thứ tự = thứ tự render. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "stats", columnDefinition = "TEXT")
+    private List<FranchiseSectionItem> stats;
+
+    /** Grid "Why choose" (icon + title + description). */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "features", columnDefinition = "TEXT")
+    private List<FranchiseSectionItem> features;
+
+    /** URL video YouTube/embed (KHÔNG dịch). */
+    @Column(name = "video_url", length = 500)
+    private String videoUrl;
+
+    /** Tiêu đề khối video. */
+    @Column(name = "video_heading", columnDefinition = "VARCHAR(255)")
+    private String videoHeading;
+
+    /** Mô tả cạnh video. */
+    @Column(name = "video_body", columnDefinition = "TEXT")
+    private String videoBody;
+
+    /**
+     * i18n cache cho stats/features/video — Map&lt;compositeKey, Map&lt;lang, text&gt;&gt;.
+     * compositeKey = {@code <itemId>.<field>} (stats/features) hoặc {@code video.heading}/
+     * {@code video.body}. Fill bởi TranslationListener case "franchise_section".
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "sections_i18n", columnDefinition = "TEXT")
+    private Map<String, Map<String, String>> sectionsI18n;
 }
