@@ -31,7 +31,9 @@ import com.moovpark.moovparkbackend.services.TestimonialService;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
+import com.moovpark.moovparkbackend.models.enums.CustomDomainStatus;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -69,6 +71,10 @@ public class AiContextServiceImpl implements AiContextService {
     private final ScheduleService scheduleService;
     private final TestimonialService testimonialService;
     private final AiSuggestedQuestionService aiSuggestedQuestionService;
+
+    /** Base domain build subdomain URL: {slug}.{base-domain}. Blank khi chưa cấu hình env. */
+    @Value("${app.tenant.base-domain:}")
+    private String tenantBaseDomain;
 
     /** Trần số review đưa vào context — đủ đại diện, tránh phình token LLM. */
     private static final int MAX_REVIEWS = 20;
@@ -121,7 +127,8 @@ public class AiContextServiceImpl implements AiContextService {
         String resolvedLang = resolveLang(partner, lang);
         AiContextResponse.Profile profile = new AiContextResponse.Profile(
                 partner.getId(), partner.getName(), partner.getIntroduction(),
-                partner.getPhone(), partner.getEmail(), partner.getAddress(), resolvedLang);
+                partner.getPhone(), partner.getEmail(), partner.getAddress(), resolvedLang,
+                partner.getSlug(), buildSubdomain(partner.getSlug()), activeCustomDomain(partner));
         return new AiContextSlice<>(partnerId, resolvedLang, profile);
     }
 
@@ -275,6 +282,24 @@ public class AiContextServiceImpl implements AiContextService {
         return partner;
     }
 
+    /**
+     * Build host subdomain {slug}.{base-domain}. Null khi thiếu slug hoặc chưa cấu
+     * hình base-domain (dev/local) → consumer không dựng link sai.
+     */
+    private String buildSubdomain(String slug) {
+        if (slug == null || slug.isBlank() || tenantBaseDomain == null || tenantBaseDomain.isBlank()) {
+            return null;
+        }
+        return slug + "." + tenantBaseDomain;
+    }
+
+    /** Chỉ trả customDomain khi đã ACTIVE (verify + Edge Config xong) → tránh chỉ link chưa phục vụ. */
+    private String activeCustomDomain(Partner partner) {
+        return partner.getCustomDomainStatus() == CustomDomainStatus.ACTIVE
+                ? partner.getCustomDomain()
+                : null;
+    }
+
     /** lang null/blank → suy theo country partner (khớp LanguageResolver lúc tạo account). */
     private String resolveLang(Partner partner, String lang) {
         return (lang != null && !lang.isBlank())
@@ -288,6 +313,7 @@ public class AiContextServiceImpl implements AiContextService {
         if (programs == null) return List.of();
         return programs.stream()
                 .map(p -> new AiContextResponse.Program(
+                        p.id(),
                         p.name(),
                         p.description(),
                         p.courses() == null ? List.of() : p.courses().stream()

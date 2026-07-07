@@ -40,11 +40,17 @@ public record AiContextResponse(
         /** Câu hỏi gợi ý center tự thiết lập (đã localize) — AI show cho visitor bấm nhanh. */
         List<String> suggestedQuestions
 ) {
-    /** Thông tin liên hệ + giới thiệu trung tâm — slice độc lập cho AI. */
+    /**
+     * Thông tin liên hệ + giới thiệu trung tâm — slice độc lập cho AI.
+     * `slug` = định danh trang public. `subdomain` = host đầy đủ {slug}.{base-domain}
+     * (luôn có khi đã mở trang). `customDomain` = domain riêng đã verify (ACTIVE),
+     * null nếu chưa gắn / chưa xác thực → AI chỉ dẫn link khi thật sự phục vụ.
+     */
     public record Profile(Integer partnerId, String name, String introduction,
-                          String phone, String email, String address, String lang) {}
+                          String phone, String email, String address, String lang,
+                          String slug, String subdomain, String customDomain) {}
 
-    public record Program(String name, String description, List<Course> courses) {}
+    public record Program(Integer id, String name, String description, List<Course> courses) {}
 
     public record Course(String title, String level, Integer totalLessons, String introduction,
                          /** Các buổi học (lesson) trong course, kèm nội dung/hoạt động. */
