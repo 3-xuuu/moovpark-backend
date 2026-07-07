@@ -24,6 +24,7 @@ public class Endpoints {
             "/api/public/faqs/**",
             "/api/public/blog/**",
             "/api/public/franchise/**",
+            "/api/public/about/**",
             "/api/public/testimonials/**",
             "/api/public/stats/**",
             "/api/public/gallery-images/**",
