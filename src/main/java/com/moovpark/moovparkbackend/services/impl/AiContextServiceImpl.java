@@ -318,7 +318,7 @@ public class AiContextServiceImpl implements AiContextService {
                         p.description(),
                         p.courses() == null ? List.of() : p.courses().stream()
                                 .map(c -> new AiContextResponse.Course(
-                                        c.title(), c.level(), c.totalLessons(), c.introduction(),
+                                        c.id(), c.title(), c.level(), c.totalLessons(), c.introduction(),
                                         lessonsByCourse.getOrDefault(c.id(), List.of())))
                                 .toList()
                 ))
@@ -341,6 +341,7 @@ public class AiContextServiceImpl implements AiContextService {
                         Lesson::getCourseId,
                         Collectors.mapping(
                                 l -> new AiContextResponse.Lesson(
+                                        l.getId(),
                                         LocalizationHelper.pick(l.getTitleI18n(), l.getTitle(), targetLang, sourceLang),
                                         lessonActivities(l, targetLang, sourceLang)),
                                 Collectors.toList())));
