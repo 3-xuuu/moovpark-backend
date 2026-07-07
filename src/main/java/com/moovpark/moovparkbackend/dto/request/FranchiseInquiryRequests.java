@@ -12,6 +12,7 @@ public class FranchiseInquiryRequests {
             @NotBlank(message = "Phone is required")
             String phone,
             String email,
+            String country,
             String province,
             String investmentCapital,
             String message,

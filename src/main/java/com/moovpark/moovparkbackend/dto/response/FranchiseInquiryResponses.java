@@ -10,6 +10,7 @@ public class FranchiseInquiryResponses {
             String name,
             String phone,
             String email,
+            String country,
             String province,
             String investmentCapital,
             String message,

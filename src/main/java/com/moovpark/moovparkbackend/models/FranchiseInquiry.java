@@ -37,6 +37,10 @@ public class FranchiseInquiry {
     @Column(length = 100)
     private String email;
 
+    @Nationalized
+    @Column(length = 120)
+    private String country;
+
     /** Tỉnh/Thành khách muốn mở nhượng quyền. */
     @Nationalized
     @Column(length = 120)
