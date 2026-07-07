@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.AboutPage;
 import com.moovpark.moovparkbackend.repositories.AboutPageRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AboutPageService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
@@ -35,6 +36,7 @@ public class AboutPageServiceImpl implements AboutPageService {
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantService tenantService;
+    private final RevalidationService revalidationService;
 
     @Override
     @Transactional
@@ -127,6 +129,10 @@ public class AboutPageServiceImpl implements AboutPageService {
         if (incoming.getIsEnabled() != null) existing.setIsEnabled(incoming.getIsEnabled());
 
         AboutPage saved = repository.save(existing);
+
+        // Purge cache Next tuc thi (tag tenant:{slug}) → admin save xong thay ngay,
+        //   khong doi ISR 300s. Mirror EventServiceImpl.
+        revalidationService.invalidateByPartnerId(partnerId);
 
         String srcLang = resolveSourceLang(partnerId);
         for (Map.Entry<String, String> e : changed.entrySet()) {
