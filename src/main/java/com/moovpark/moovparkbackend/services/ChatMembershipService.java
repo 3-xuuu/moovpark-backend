@@ -1,34 +1,90 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Staff;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.MessageRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
- * ChatMembershipService — nguồn chân lý kiểm tra quyền vào group chat lớp.
+ * ChatMembershipService — nguồn chân lý kiểm tra quyền vào mọi room chat NHÓM.
+ *
  * <p>Dùng chung bởi {@code ChatController} (guard REST) và
  * {@code ChatChannelInterceptor} (guard WS subscribe/send) để không lệch logic.</p>
+ *
+ * <h3>Ba loại room nhóm</h3>
+ * <ul>
+ *   <li>{@code class_<classId>} — nhóm lớp. GV gửi, phụ huynh đọc.</li>
+ *   <li>{@code dept_<partnerId>_<ROLE>} — kênh nội bộ một phòng ban. Staff cùng
+ *       phòng ở node đó, cộng chủ trường. Ai cũng gửi được.</li>
+ *   <li>{@code desk_<rootId>_<userId>} — hàng đợi "Nhà trường": một phụ huynh hoặc
+ *       giáo viên nhắn tới trường, mọi lễ tân của trường nhìn thấy và trả lời.</li>
+ * </ul>
+ *
+ * <p>WHY {@code desk_} là room nhóm chứ không phải 1-1: phụ huynh không biết lễ tân
+ * nào đang trực, và lễ tân nghỉ phép thì tin nhắn không được rơi vào hố đen. Hàng
+ * đợi thuộc về TRƯỜNG, không thuộc về một nhân viên.</p>
  */
 @Service
 @RequiredArgsConstructor
 public class ChatMembershipService {
 
     public static final String CLASS_ROOM_PREFIX = "class_";
+    public static final String DEPT_ROOM_PREFIX = "dept_";
+    public static final String DESK_ROOM_PREFIX = "desk_";
+
+    /** Phòng ban trực hàng đợi "Nhà trường". */
+    public static final StaffRole FRONT_DESK_ROLE = StaffRole.RECEPTION;
 
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
     private final ClassRepository classRepository;
     private final StudentRepository studentRepository;
     private final StudentClassRepository studentClassRepository;
+    private final StaffRepository staffRepository;
+    private final PartnerRepository partnerRepository;
+    private final MessageRepository messageRepository;
+
+    // ═══════════════════════ Nhận diện room ═══════════════════════
 
     public boolean isClassRoom(String room) {
         return room != null && room.startsWith(CLASS_ROOM_PREFIX);
+    }
+
+    public boolean isDeptRoom(String room) {
+        return room != null && room.startsWith(DEPT_ROOM_PREFIX);
+    }
+
+    public boolean isDeskRoom(String room) {
+        return room != null && room.startsWith(DESK_ROOM_PREFIX);
+    }
+
+    /** Room nhóm lưu {@code messages.room_name} và {@code receiver_id = null}. Còn lại là 1-1. */
+    public boolean isGroupRoom(String room) {
+        return isClassRoom(room) || isDeptRoom(room) || isDeskRoom(room);
+    }
+
+    public static String deptRoom(Integer partnerId, StaffRole role) {
+        return DEPT_ROOM_PREFIX + partnerId + "_" + role.name();
+    }
+
+    public static String deskRoom(Integer rootId, Integer userId) {
+        return DESK_ROOM_PREFIX + rootId + "_" + userId;
     }
 
     /** Parse classId từ room "class_<id>". Null nếu sai format. */
@@ -40,6 +96,126 @@ public class ChatMembershipService {
             return null;
         }
     }
+
+    /** {@code dept_<partnerId>_<ROLE>}. Null nếu sai format hoặc role không tồn tại. */
+    public DeptRoom parseDeptRoom(String room) {
+        if (!isDeptRoom(room)) return null;
+        String[] parts = room.split("_", 3);
+        if (parts.length != 3) return null;
+        try {
+            return new DeptRoom(Integer.parseInt(parts[1]), StaffRole.valueOf(parts[2]));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** {@code desk_<rootId>_<userId>}. Null nếu sai format. */
+    public DeskRoom parseDeskRoom(String room) {
+        if (!isDeskRoom(room)) return null;
+        String[] parts = room.split("_", 3);
+        if (parts.length != 3) return null;
+        try {
+            return new DeskRoom(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    public record DeptRoom(Integer partnerId, StaffRole role) {}
+
+    public record DeskRoom(Integer rootId, Integer askerUserId) {}
+
+    // ═══════════════════════ Quyền ═══════════════════════
+
+    /**
+     * Được ĐỌC / subscribe room nhóm này không.
+     *
+     * <p>Fail closed: room sai format, userId null, hoặc không phải room nhóm → false.
+     * Người gọi phải tự xử lý room 1-1 (kiểm tra hai đầu trong tên room).</p>
+     */
+    public boolean isRoomMember(Integer userId, String room) {
+        if (userId == null || room == null) return false;
+
+        if (isClassRoom(room)) {
+            Integer classId = parseClassId(room);
+            return classId != null && isClassMember(userId, classId);
+        }
+        if (isDeptRoom(room)) {
+            DeptRoom d = parseDeptRoom(room);
+            return d != null && isDeptMember(userId, d);
+        }
+        if (isDeskRoom(room)) {
+            DeskRoom d = parseDeskRoom(room);
+            return d != null && isDeskMember(userId, d);
+        }
+        return false;
+    }
+
+    /**
+     * Được GỬI vào room nhóm này không.
+     *
+     * <p>Chỉ nhóm lớp mới bất đối xứng: GV gửi, phụ huynh đọc. Kênh phòng ban là hội
+     * thoại nội bộ, hàng đợi lễ tân là hội thoại hai chiều — đọc được thì gửi được.</p>
+     */
+    public boolean canSendToRoom(Integer userId, String room) {
+        if (isClassRoom(room)) {
+            Integer classId = parseClassId(room);
+            return classId != null && isClassTeacher(userId, classId);
+        }
+        return isRoomMember(userId, room);
+    }
+
+    /**
+     * Staff đúng phòng ban ở đúng node, hoặc chủ sở hữu node đó.
+     *
+     * <p>Chủ trường vào được mọi kênh phòng ban của node mình: họ chịu trách nhiệm về
+     * những gì nhân viên nói với nhau nhân danh trường.</p>
+     */
+    private boolean isDeptMember(Integer userId, DeptRoom room) {
+        Optional<Staff> staff = staffRepository.findByUserId(userId);
+        if (staff.isPresent()) {
+            Staff s = staff.get();
+            return room.partnerId().equals(s.getPartnerId()) && room.role() == s.getRole();
+        }
+        return ownsNodeOrChild(userId, room.partnerId());
+    }
+
+    /**
+     * Người hỏi, HOẶC lễ tân của trường, HOẶC chủ trường.
+     *
+     * <p>Lễ tân chi nhánh cũng thấy hàng đợi của root: với phụ huynh, một trường nhiều
+     * chi nhánh vẫn là một trường, và tin nhắn không nên chết vì hôm đó lễ tân ở root
+     * nghỉ phép.</p>
+     */
+    private boolean isDeskMember(Integer userId, DeskRoom room) {
+        if (userId.equals(room.askerUserId())) return true;
+
+        Optional<Staff> staff = staffRepository.findByUserId(userId);
+        if (staff.isPresent()) {
+            Staff s = staff.get();
+            return s.getRole() == FRONT_DESK_ROLE && nodeInRootScope(s.getPartnerId(), room.rootId());
+        }
+        return ownsNodeOrChild(userId, room.rootId());
+    }
+
+    /** {@code nodeId} chính là root, hoặc là chi nhánh con trực tiếp của root. */
+    private boolean nodeInRootScope(Integer nodeId, Integer rootId) {
+        if (nodeId == null || rootId == null) return false;
+        if (rootId.equals(nodeId)) return true;
+        return partnerRepository.findById(nodeId)
+                .map(Partner::getParentId)
+                .map(rootId::equals)
+                .orElse(false);
+    }
+
+    /** Tài khoản Partner của caller sở hữu {@code nodeId}, hoặc nodeId là chi nhánh con của nó. */
+    private boolean ownsNodeOrChild(Integer userId, Integer nodeId) {
+        return partnerRepository.findByUserId(userId)
+                .map(owner -> owner.getId().equals(nodeId) || nodeInRootScope(nodeId, owner.getId()))
+                .orElse(false);
+    }
+
+    // ═══════════════════════ Nhóm lớp ═══════════════════════
 
     /**
      * GV của lớp HOẶC phụ huynh có con đang học trong lớp → được vào group.
@@ -87,7 +263,7 @@ public class ChatMembershipService {
      * Dùng để push realtime "có tin mới" cho từng thành viên group.
      */
     public List<Integer> classMemberUserIds(Integer classId) {
-        java.util.LinkedHashSet<Integer> userIds = new java.util.LinkedHashSet<>();
+        LinkedHashSet<Integer> userIds = new LinkedHashSet<>();
 
         classRepository.findById(classId).ifPresent(c -> {
             if (c.getTeacherId() != null) {
@@ -103,7 +279,7 @@ public class ChatMembershipService {
         if (!studentIds.isEmpty()) {
             List<Integer> parentIds = studentRepository.findAllById(studentIds).stream()
                     .map(s -> s.getParentId())
-                    .filter(java.util.Objects::nonNull)
+                    .filter(Objects::nonNull)
                     .distinct()
                     .toList();
             parentRepository.findAllById(parentIds).forEach(p -> {
@@ -111,5 +287,117 @@ public class ChatMembershipService {
             });
         }
         return List.copyOf(userIds);
+    }
+
+    // ═══════════════════════ Thành viên & room của user ═══════════════════════
+
+    /** Mọi userId cần được đánh thức khi có tin mới trong một room nhóm bất kỳ. */
+    public List<Integer> roomMemberUserIds(String room) {
+        if (isClassRoom(room)) {
+            Integer classId = parseClassId(room);
+            return classId != null ? classMemberUserIds(classId) : List.of();
+        }
+        if (isDeptRoom(room)) {
+            DeptRoom d = parseDeptRoom(room);
+            if (d == null) return List.of();
+            return staffRepository.findWithUserByPartnerIdAndRole(d.partnerId(), d.role()).stream()
+                    .map(Staff::getUserId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+        }
+        if (isDeskRoom(room)) {
+            DeskRoom d = parseDeskRoom(room);
+            if (d == null) return List.of();
+            LinkedHashSet<Integer> ids = new LinkedHashSet<>();
+            ids.add(d.askerUserId());
+            staffRepository.findWithUserByPartnerIdAndRole(d.rootId(), FRONT_DESK_ROLE).stream()
+                    .map(Staff::getUserId)
+                    .filter(Objects::nonNull)
+                    .forEach(ids::add);
+            return List.copyOf(ids);
+        }
+        return List.of();
+    }
+
+    /**
+     * Mọi room nhóm user thuộc về — nguồn cho badge tổng chưa đọc.
+     *
+     * <p>Hàng đợi lễ tân chỉ liệt kê room ĐÃ có tin nhắn: một trường 2000 phụ huynh có
+     * 2000 room tiềm năng, và 1997 trong số đó trống rỗng.</p>
+     */
+    public List<String> groupRoomsOf(Integer userId) {
+        if (userId == null) return List.of();
+        List<String> rooms = new ArrayList<>();
+
+        Optional<Staff> staff = staffRepository.findByUserId(userId);
+        if (staff.isPresent()) {
+            Staff s = staff.get();
+            if (s.getRole() != null) rooms.add(deptRoom(s.getPartnerId(), s.getRole()));
+            if (s.getRole() == FRONT_DESK_ROLE) {
+                rooms.addAll(openDeskRooms(rootOf(s.getPartnerId())));
+            }
+            return rooms;
+        }
+
+        Optional<Partner> owner = partnerRepository.findByUserId(userId);
+        if (owner.isPresent()) {
+            Integer nodeId = owner.get().getId();
+            for (StaffRole role : StaffRole.values()) {
+                rooms.add(deptRoom(nodeId, role));
+            }
+            rooms.addAll(openDeskRooms(rootOf(nodeId)));
+            return rooms;
+        }
+
+        // Phụ huynh / giáo viên: nhóm lớp + hàng đợi "Nhà trường" của chính họ.
+        rooms.addAll(classRoomsOf(userId));
+        String desk = deskRoomFor(userId);
+        if (desk != null) rooms.add(desk);
+        return rooms;
+    }
+
+    /**
+     * Room hàng đợi "Nhà trường" của chính user này — dành cho phụ huynh / giáo viên.
+     * Null với staff và chủ trường: họ là phía TRẢ LỜI hàng đợi, không phải phía hỏi.
+     *
+     * <p>Phụ huynh neo ở node (có thể là chi nhánh) nên phải quy về root; giáo viên đã
+     * mang sẵn {@code rootTenantId}.</p>
+     */
+    public String deskRoomFor(Integer userId) {
+        if (userId == null) return null;
+
+        Optional<String> viaParent = parentRepository.findByUserId(userId)
+                .map(p -> deskRoom(rootOf(p.getPartnerId()), userId));
+        if (viaParent.isPresent()) return viaParent.get();
+
+        return teacherRepository.findByUserId(userId)
+                .map(t -> t.getRootTenantId() != null ? deskRoom(t.getRootTenantId(), userId) : null)
+                .orElse(null);
+    }
+
+    /** Room hàng đợi đã có ít nhất một tin, thuộc một trường. */
+    public List<String> openDeskRooms(Integer rootId) {
+        if (rootId == null) return List.of();
+        return messageRepository.findDistinctRoomNamesByPrefix(DESK_ROOM_PREFIX + rootId + "_");
+    }
+
+    /** Root của một node: chính nó nếu là root, ngược lại là cha. */
+    public Integer rootOf(Integer nodeId) {
+        if (nodeId == null) return null;
+        return partnerRepository.findById(nodeId)
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElse(nodeId);
+    }
+
+    private List<String> classRoomsOf(Integer userId) {
+        List<Integer> classIds = new ArrayList<>();
+        teacherRepository.findByUserId(userId).ifPresent(t ->
+                classRepository.findByTeacherId(t.getId()).stream()
+                        .map(ClassEntity::getId)
+                        .forEach(classIds::add));
+        parentRepository.findByUserId(userId)
+                .ifPresent(p -> classIds.addAll(classIdsOfParent(p.getId())));
+        return classIds.stream().distinct().map(id -> CLASS_ROOM_PREFIX + id).toList();
     }
 }

@@ -16,6 +16,12 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
 
     List<Invoice> findByRegistrationRequestId(Integer registrationRequestId);
 
+    /**
+     * Hoá đơn của nhiều đơn đăng ký cùng lúc. Hồ sơ 360° gom mọi học viên của một
+     * phụ huynh rồi mọi đơn của họ — hỏi từng đơn một là N+1 ngay trên đường render.
+     */
+    List<Invoice> findByRegistrationRequestIdIn(List<Integer> registrationRequestIds);
+
     List<Invoice> findByPartnerIdAndStatus(Integer partnerId, InvoiceStatus status);
 
     @EntityGraph(attributePaths = {"registrationRequest"})

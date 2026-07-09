@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
@@ -16,5 +18,19 @@ public class KpiRequests {
             String metric,
             @NotNull(message = "Target is required")
             BigDecimal target
+    ) {}
+
+    /**
+     * Chủ trường đặt ngưỡng phản hồi (SLA).
+     *
+     * <p>Chặn trên 7 ngày: một ngưỡng lớn hơn thế không còn là lời hứa phản hồi, và
+     * để ngỏ thì cột "vi phạm" sẽ vĩnh viễn bằng 0 — bảng xếp hạng trông đẹp mà vô
+     * dụng. Chặn dưới 5 phút vì dưới đó không ai đạt được và cả bảng thành đỏ.</p>
+     */
+    public record SetSlaRequest(
+            @NotNull(message = "Minutes is required")
+            @Min(value = 5, message = "SLA must be at least 5 minutes")
+            @Max(value = 10080, message = "SLA must be at most 7 days")
+            Integer minutes
     ) {}
 }

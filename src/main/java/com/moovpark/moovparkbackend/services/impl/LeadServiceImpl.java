@@ -3,22 +3,30 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.AssignRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.PublicLeadRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.SetFollowUpRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.ActivityResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.StageEventResponse;
+import com.moovpark.moovparkbackend.dto.response.ParentProfileResponses.ParentProfileResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Lead;
+import com.moovpark.moovparkbackend.models.LeadActivity;
 import com.moovpark.moovparkbackend.models.LeadStageEvent;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.CallOutcome;
+import com.moovpark.moovparkbackend.models.enums.LeadActivityType;
 import com.moovpark.moovparkbackend.models.enums.LeadSource;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
+import com.moovpark.moovparkbackend.repositories.LeadActivityRepository;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
 import com.moovpark.moovparkbackend.repositories.LeadStageEventRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
@@ -26,6 +34,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.LeadParentProfileService;
 import com.moovpark.moovparkbackend.services.LeadService;
 import com.moovpark.moovparkbackend.services.StudentService;
 import lombok.RequiredArgsConstructor;
@@ -49,11 +58,13 @@ public class LeadServiceImpl implements LeadService {
 
     private final LeadRepository leadRepository;
     private final LeadStageEventRepository stageEventRepository;
+    private final LeadActivityRepository activityRepository;
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
     private final ParentRepository parentRepository;
     private final CallerContextService callerContextService;
     private final StudentService studentService;
+    private final LeadParentProfileService parentProfileService;
 
     // ─────────────────────────── Queries ───────────────────────────
 
@@ -90,11 +101,34 @@ public class LeadServiceImpl implements LeadService {
                 .stream().map(this::toResponse).toList();
     }
 
+    /**
+     * Lead của một staff cụ thể — công cụ giám sát của chủ trường, không phải cách
+     * staff xem lead của đồng nghiệp. Hai cửa: phải là chủ sở hữu, và staff phải
+     * thuộc phạm vi tenant mình.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<LeadResponse> listLeadsOfStaff(User user, Integer staffId) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isOwner()) {
+            throw new ForbiddenException("Only the school owner can view another staff member's leads.");
+        }
+        if (!callerContextService.staffInScope(ctx, staffId)) {
+            throw new ForbiddenException("Staff is not a member of your school.");
+        }
+        return leadRepository.findAllByRootScopeAndStaff(ctx.partnerId(), staffId)
+                .stream().map(this::toResponse).toList();
+    }
+
     @Override
     @Transactional(readOnly = true)
     public LeadDetailResponse getLead(User user, Integer id) {
         CallerContext ctx = callerContextService.resolve(user);
         Lead lead = loadAccessible(ctx, id);
+        return buildDetail(lead);
+    }
+
+    private LeadDetailResponse buildDetail(Lead lead) {
         List<StageEventResponse> timeline = stageEventRepository
                 .findByLeadIdOrderByCreatedAtAsc(lead.getId())
                 .stream()
@@ -106,7 +140,28 @@ public class LeadServiceImpl implements LeadService {
                         .createdAt(fmt(e.getCreatedAt()))
                         .build())
                 .toList();
-        return LeadDetailResponse.builder().lead(toResponse(lead)).timeline(timeline).build();
+
+        List<ActivityResponse> activities = activityRepository
+                .findByLeadIdOrderByOccurredAtDesc(lead.getId())
+                .stream()
+                .map(a -> ActivityResponse.builder()
+                        .id(a.getId())
+                        .type(a.getType().name())
+                        .outcome(a.getOutcome() != null ? a.getOutcome().name() : null)
+                        .content(a.getContent())
+                        .durationSeconds(a.getDurationSeconds())
+                        .actorStaffId(a.getActorStaffId())
+                        .actorStaffName(staffName(a.getActorStaffId()))
+                        .occurredAt(fmt(a.getOccurredAt()))
+                        .createdAt(fmt(a.getCreatedAt()))
+                        .build())
+                .toList();
+
+        return LeadDetailResponse.builder()
+                .lead(toResponse(lead))
+                .timeline(timeline)
+                .activities(activities)
+                .build();
     }
 
     // ─────────────────────────── Mutations ───────────────────────────
@@ -346,6 +401,128 @@ public class LeadServiceImpl implements LeadService {
         recordEvent(lead, null, LeadStage.NEW, null);
     }
 
+    // ─────────────────────────── Nhật ký chăm sóc ───────────────────────────
+
+    /**
+     * Ghi một việc đã làm với lead, và (tuỳ chọn) đặt luôn hẹn liên hệ lại.
+     *
+     * <p>Hai tác dụng phụ có chủ đích:</p>
+     * <ol>
+     *   <li><b>Tự đẩy NEW → CONTACTED</b> khi việc vừa ghi là một lần CHẠM thật
+     *       (gọi/Zalo/email/gặp). WHY: response-time KPI đo khoảng NEW→liên hệ đầu.
+     *       Nếu chờ SALES nhớ kéo thẻ thì con số đó đo trí nhớ, không đo tốc độ
+     *       phản hồi. Ghi chú nội bộ (NOTE) không đẩy — nó không chạm phụ huynh.</li>
+     *   <li><b>Cập nhật {@code lastActivityAt}</b> để kanban biết thẻ nào đang nguội
+     *       mà không phải quét bảng nhật ký cho từng thẻ.</li>
+     * </ol>
+     */
+    @Override
+    @Transactional
+    public LeadDetailResponse logActivity(User user, Integer id, LogActivityRequest request) {
+        CallerContext ctx = callerContextService.resolve(user);
+        Lead lead = loadAccessible(ctx, id);
+
+        LeadActivityType type = parseActivityType(request.type());
+        LocalDateTime occurredAt = request.occurredAt() != null ? request.occurredAt() : LocalDateTime.now();
+        if (occurredAt.isAfter(LocalDateTime.now().plusMinutes(5))) {
+            // Cho lệch 5 phút vì đồng hồ máy client, nhưng ghi việc ở tương lai thì
+            // response-time và activityCount của tháng đó đều sai.
+            throw new BusinessException("Activity cannot be logged in the future.");
+        }
+
+        activityRepository.save(LeadActivity.builder()
+                .leadId(lead.getId())
+                .actorStaffId(ctx.staffId())
+                .type(type)
+                .outcome(parseOutcome(request.outcome()))
+                .content(request.content())
+                .durationSeconds(request.durationSeconds())
+                .occurredAt(occurredAt)
+                .build());
+
+        // Mốc chăm sóc gần nhất chỉ tiến, không lùi — ghi bù một cuộc gọi cũ không
+        // được làm lead trông "vừa mới đụng tới".
+        if (lead.getLastActivityAt() == null || occurredAt.isAfter(lead.getLastActivityAt())) {
+            lead.setLastActivityAt(occurredAt);
+        }
+
+        if (request.nextFollowUpAt() != null) {
+            lead.setNextFollowUpAt(request.nextFollowUpAt());
+        }
+
+        if (type.isContact() && lead.getStage() == LeadStage.NEW) {
+            lead.setStage(LeadStage.CONTACTED);
+            leadRepository.save(lead);
+            recordEvent(lead, LeadStage.NEW, LeadStage.CONTACTED, ctx.staffId());
+        } else {
+            leadRepository.save(lead);
+        }
+
+        return buildDetail(lead);
+    }
+
+    /** Đặt / xoá hẹn liên hệ lại. {@code at} null = xoá. */
+    @Override
+    @Transactional
+    public LeadResponse setFollowUp(User user, Integer id, SetFollowUpRequest request) {
+        CallerContext ctx = callerContextService.resolve(user);
+        Lead lead = loadAccessible(ctx, id);
+        lead.setNextFollowUpAt(request.at());
+        leadRepository.save(lead);
+        return toResponse(lead);
+    }
+
+    /**
+     * Việc cần làm hôm nay. Staff thấy lead của mình; chủ sở hữu thấy cả phạm vi
+     * (để biết chi nhánh nào đang bỏ rơi phụ huynh).
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<LeadResponse> listFollowUps(User user, int days) {
+        CallerContext ctx = callerContextService.resolve(user);
+        // Chặn quét vô hạn; 0 ngày = chỉ quá hạn + hết hôm nay.
+        int span = Math.min(Math.max(days, 0), 90);
+        LocalDateTime until = LocalDateTime.now().toLocalDate().plusDays(span).atTime(23, 59, 59);
+
+        List<Lead> due = ctx.isOwner()
+                ? leadRepository.findDueFollowUps(ctx.partnerId(), until)
+                : leadRepository.findDueFollowUpsForStaff(ctx.partnerId(), ctx.staffId(), until);
+
+        return due.stream().map(this::toResponse).toList();
+    }
+
+    /**
+     * Lead nguội — không ai hẹn, không ai đụng tới quá {@code days} ngày.
+     *
+     * <p>Chốt chặn ngưỡng ≥ 1 ngày: {@code days = 0} sẽ gọi mọi lead vừa tạo sáng nay
+     * là "nguội", biến cảnh báo thành tiếng ồn và người dùng sẽ học cách phớt lờ nó.</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<LeadResponse> listStaleLeads(User user, int days) {
+        CallerContext ctx = callerContextService.resolve(user);
+        int span = Math.min(Math.max(days, 1), 90);
+        LocalDateTime since = LocalDateTime.now().minusDays(span);
+
+        List<Lead> stale = ctx.isOwner()
+                ? leadRepository.findStaleLeads(ctx.partnerId(), since)
+                : leadRepository.findStaleLeadsForStaff(ctx.partnerId(), ctx.staffId(), since);
+
+        return stale.stream().map(this::toResponse).toList();
+    }
+
+    /**
+     * Hồ sơ 360°. Phạm vi kiểm ở đây (một chỗ duy nhất), lắp dữ liệu giao cho
+     * {@link LeadParentProfileService} — nó cần bảy repository và không nên sống ở đây.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public ParentProfileResponse parentProfile(User user, Integer id) {
+        CallerContext ctx = callerContextService.resolve(user);
+        Lead lead = loadAccessible(ctx, id);
+        return parentProfileService.build(lead, ctx);
+    }
+
     // ─────────────────────────── Helpers ───────────────────────────
 
     /** Load lead + enforce scope (tenant + gán cho SALES). */
@@ -380,13 +557,16 @@ public class LeadServiceImpl implements LeadService {
                 .build());
     }
 
+    /** Tên staff theo id. Null-safe cả hai đầu (staff hệ thống / staff đã xoá). */
+    private String staffName(Integer staffId) {
+        if (staffId == null) return null;
+        return staffRepository.findById(staffId)
+                .map(s -> s.getUser() != null ? s.getUser().getFullName() : null)
+                .orElse(null);
+    }
+
     private LeadResponse toResponse(Lead l) {
-        String staffName = null;
-        if (l.getAssignedStaffId() != null) {
-            staffName = staffRepository.findById(l.getAssignedStaffId())
-                    .map(s -> s.getUser() != null ? s.getUser().getFullName() : null)
-                    .orElse(null);
-        }
+        String staffName = staffName(l.getAssignedStaffId());
         String partnerName = partnerRepository.findById(l.getPartnerId())
                 .map(Partner::getName)
                 .orElse(null);
@@ -406,6 +586,8 @@ public class LeadServiceImpl implements LeadService {
                 .expectedValue(l.getExpectedValue())
                 .note(l.getNote())
                 .convertedStudentId(l.getConvertedStudentId())
+                .nextFollowUpAt(fmt(l.getNextFollowUpAt()))
+                .lastActivityAt(fmt(l.getLastActivityAt()))
                 .createdAt(fmt(l.getCreatedAt()))
                 .updatedAt(fmt(l.getUpdatedAt()))
                 .build();
@@ -429,6 +611,28 @@ public class LeadServiceImpl implements LeadService {
             return LeadSource.valueOf(raw.trim().toUpperCase());
         } catch (IllegalArgumentException e) {
             return fallback;
+        }
+    }
+
+    private static LeadActivityType parseActivityType(String raw) {
+        try {
+            return LeadActivityType.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new BusinessException("Invalid activity type: " + raw);
+        }
+    }
+
+    /**
+     * Kết quả liên hệ. Rỗng = không ghi nhận (hợp lệ với ZALO/EMAIL/NOTE). Sai giá
+     * trị thì ném lỗi thay vì nuốt — khác {@code parseSource}, vì ở đây không có
+     * mặc định nào đúng và một outcome sai âm thầm sẽ bóp méo báo cáo cuộc gọi.
+     */
+    private static CallOutcome parseOutcome(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return CallOutcome.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("Invalid call outcome: " + raw);
         }
     }
 }

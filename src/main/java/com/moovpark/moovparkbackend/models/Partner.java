@@ -224,6 +224,16 @@ public class Partner extends BaseEntity {
     @Column(name = "intake_token", length = 64)
     private String intakeToken;
 
+    /**
+     * Ngưỡng phản hồi (SLA), phút — lời hứa của trường với phụ huynh: lead mới phải
+     * được liên hệ, và tin nhắn phải được trả lời, trong khoảng thời gian này.
+     *
+     * <p>NULL = chưa đặt → dùng mặc định trong {@code KpiServiceImpl}. Cố ý không
+     * backfill: "chưa đặt" khác "đặt đúng bằng con số mặc định".</p>
+     */
+    @Column(name = "sla_response_minutes")
+    private Integer slaResponseMinutes;
+
     // --- Self-referencing hierarchy ---
 
     /**

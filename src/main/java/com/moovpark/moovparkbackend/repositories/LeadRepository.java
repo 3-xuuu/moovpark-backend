@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface LeadRepository extends JpaRepository<Lead, Integer> {
@@ -48,6 +49,109 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
             ORDER BY l.createdAt DESC
             """)
     List<Lead> findUnassignedByRootScope(@Param("partnerId") Integer partnerId);
+
+    /**
+     * Lead đến hạn liên hệ trong cả phạm vi tenant, tính cả lead đã quá hạn — chủ
+     * sở hữu xem việc của cả phòng.
+     *
+     * <p>Loại WON/LOST: lead đã đóng thì lịch hẹn còn sót lại chỉ là rác. Sắp theo
+     * hạn tăng dần → quá hạn lâu nhất nằm trên cùng.</p>
+     *
+     * <p>WHY hai method thay vì một {@code (:staffId IS NULL OR ...)}: PostgreSQL
+     * không suy được kiểu của tham số bind đứng một mình trong {@code IS NULL} và
+     * ném {@code could not determine data type of parameter}.</p>
+     */
+    @Query("""
+            SELECT l FROM Lead l
+            WHERE (l.partnerId = :partnerId
+                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND l.nextFollowUpAt IS NOT NULL
+              AND l.nextFollowUpAt <= :until
+              AND l.stage NOT IN (com.moovpark.moovparkbackend.models.enums.LeadStage.WON,
+                                  com.moovpark.moovparkbackend.models.enums.LeadStage.LOST)
+            ORDER BY l.nextFollowUpAt ASC
+            """)
+    List<Lead> findDueFollowUps(@Param("partnerId") Integer partnerId,
+                                @Param("until") LocalDateTime until);
+
+    /** Như trên nhưng chỉ lead của một staff — SALES không thấy việc của đồng nghiệp. */
+    @Query("""
+            SELECT l FROM Lead l
+            WHERE (l.partnerId = :partnerId
+                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND l.assignedStaffId = :staffId
+              AND l.nextFollowUpAt IS NOT NULL
+              AND l.nextFollowUpAt <= :until
+              AND l.stage NOT IN (com.moovpark.moovparkbackend.models.enums.LeadStage.WON,
+                                  com.moovpark.moovparkbackend.models.enums.LeadStage.LOST)
+            ORDER BY l.nextFollowUpAt ASC
+            """)
+    List<Lead> findDueFollowUpsForStaff(@Param("partnerId") Integer partnerId,
+                                        @Param("staffId") Integer staffId,
+                                        @Param("until") LocalDateTime until);
+
+    /**
+     * Lead NGUỘI: còn sống, KHÔNG ai hẹn liên hệ lại, và im lặng đã lâu.
+     *
+     * <p>Khác {@link #findDueFollowUps}: ở đó lead có hẹn và hẹn đã tới. Ở đây lead
+     * rơi khỏi radar — không hẹn, không ai đụng tới. Đó mới là cách phễu chảy máu:
+     * không phải vì SALES lỡ hẹn, mà vì chẳng ai từng đặt hẹn.</p>
+     *
+     * <p>{@code COALESCE(lastActivityAt, createdAt)} — lead chưa từng được chăm sóc
+     * thì tính tuổi từ lúc vào phễu, nếu không nó vĩnh viễn không nguội.</p>
+     */
+    @Query("""
+            SELECT l FROM Lead l
+            WHERE (l.partnerId = :partnerId
+                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND l.nextFollowUpAt IS NULL
+              AND COALESCE(l.lastActivityAt, l.createdAt) < :since
+              AND l.stage NOT IN (com.moovpark.moovparkbackend.models.enums.LeadStage.WON,
+                                  com.moovpark.moovparkbackend.models.enums.LeadStage.LOST)
+            ORDER BY COALESCE(l.lastActivityAt, l.createdAt) ASC
+            """)
+    List<Lead> findStaleLeads(@Param("partnerId") Integer partnerId,
+                              @Param("since") LocalDateTime since);
+
+    /** Như trên nhưng chỉ lead của một staff. Xem ghi chú kiểu tham số ở {@link #findDueFollowUps}. */
+    @Query("""
+            SELECT l FROM Lead l
+            WHERE (l.partnerId = :partnerId
+                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND l.assignedStaffId = :staffId
+              AND l.nextFollowUpAt IS NULL
+              AND COALESCE(l.lastActivityAt, l.createdAt) < :since
+              AND l.stage NOT IN (com.moovpark.moovparkbackend.models.enums.LeadStage.WON,
+                                  com.moovpark.moovparkbackend.models.enums.LeadStage.LOST)
+            ORDER BY COALESCE(l.lastActivityAt, l.createdAt) ASC
+            """)
+    List<Lead> findStaleLeadsForStaff(@Param("partnerId") Integer partnerId,
+                                      @Param("staffId") Integer staffId,
+                                      @Param("since") LocalDateTime since);
+
+    /**
+     * Lead khác của cùng một phụ huynh, khớp theo email HOẶC số điện thoại.
+     *
+     * <p>Một phụ huynh hỏi hai lần cách nhau ba tháng sẽ tạo hai lead. SALES cần thấy
+     * lần trước đã tư vấn gì rồi, kẻo hỏi lại từ đầu.</p>
+     *
+     * <p>Cả hai khoá đều nullable trên {@link Lead}, nên phải chặn NULL tường minh —
+     * `NULL = NULL` là UNKNOWN chứ không phải true, nhưng để hở thì một lead thiếu cả
+     * hai trường sẽ khớp với mọi lead khác cũng thiếu.</p>
+     */
+    @Query("""
+            SELECT l FROM Lead l
+            WHERE (l.partnerId = :partnerId
+                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND l.id <> :excludeLeadId
+              AND ((:email <> '' AND LOWER(l.parentEmail) = LOWER(:email))
+                OR (:phone <> '' AND l.parentPhone = :phone))
+            ORDER BY l.createdAt DESC
+            """)
+    List<Lead> findSiblingLeads(@Param("partnerId") Integer partnerId,
+                                @Param("excludeLeadId") Integer excludeLeadId,
+                                @Param("email") String email,
+                                @Param("phone") String phone);
 
     /** Đếm theo stage cho 1 SALES — nguồn convert-rate KPI (Phase 3). */
     long countByAssignedStaffIdAndStage(Integer assignedStaffId, LeadStage stage);

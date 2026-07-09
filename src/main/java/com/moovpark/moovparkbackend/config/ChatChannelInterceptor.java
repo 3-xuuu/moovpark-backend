@@ -20,16 +20,20 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
- * ChatChannelInterceptor — guard membership cho group chat lớp ở tầng WebSocket.
+ * ChatChannelInterceptor — guard membership cho MỌI group chat ở tầng WebSocket.
  *
  * <h3>Vì sao cần:</h3>
- * Topic STOMP {@code /topic/chat/class_<id>} không tự bảo vệ — bất kỳ ai biết
- * room đều subscribe/đọc được. Interceptor này CHẶN subscribe + send vào room
- * nhóm nếu user không phải thành viên lớp.
+ * Topic STOMP {@code /topic/chat/<room>} không tự bảo vệ — bất kỳ ai biết tên room
+ * đều subscribe/đọc được. Interceptor này CHẶN subscribe + send vào room nhóm nếu
+ * user không phải thành viên.
  *
  * <h3>Phạm vi:</h3>
- * CHỈ áp room {@code class_*}. Room 1-1 {@code teacher_lo_hi} giữ nguyên hành vi
- * cũ (không đụng) để tránh regression luồng đang chạy.
+ * Mọi room nhóm: {@code class_*} (lớp), {@code dept_*} (phòng ban), {@code desk_*}
+ * (hàng đợi Nhà trường). Room 1-1 {@code teacher_lo_hi} chỉ chịu check chống giả mạo
+ * {@code senderId}: hai đầu đã mã hoá trong tên room và REST tự kiểm.
+ *
+ * <p>Luật membership KHÔNG nằm ở đây — nó nằm ở {@link ChatMembershipService}, dùng
+ * chung với guard REST. Hai bản sao luật là hai bản sao để lệch nhau.</p>
  *
  * <h3>Cách xác thực:</h3>
  * FE gửi {@code Authorization: Bearer <jwt>} trong frame CONNECT. Ta resolve
@@ -42,7 +46,7 @@ import java.util.Map;
 public class ChatChannelInterceptor implements ChannelInterceptor {
 
     private static final String SESSION_USER_ID = "chatUserId";
-    private static final String CLASS_TOPIC_PREFIX = "/topic/chat/" + ChatMembershipService.CLASS_ROOM_PREFIX;
+    private static final String TOPIC_PREFIX = "/topic/chat/";
     private static final String SEND_DESTINATION = "/app/chat/send";
 
     private final JwtService jwtService;
@@ -80,16 +84,21 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
         }
     }
 
-    /** SUBSCRIBE: chỉ chặn room nhóm class_* nếu user không phải thành viên. */
+    /**
+     * SUBSCRIBE: chặn mọi room NHÓM nếu user không phải thành viên.
+     *
+     * <p>Topic không phải room nhóm (1-1, unread bump) đi qua: chúng mang userId của
+     * chính người nghe trong tên topic và không lộ nội dung của người khác.</p>
+     */
     private void guardSubscribe(StompHeaderAccessor accessor) {
         String dest = accessor.getDestination();
-        if (dest == null || !dest.startsWith(CLASS_TOPIC_PREFIX)) return;
+        if (dest == null || !dest.startsWith(TOPIC_PREFIX)) return;
 
-        String room = dest.substring("/topic/chat/".length());
-        Integer classId = membership.parseClassId(room);
-        Integer userId = currentUserId(accessor);
-        if (classId == null || !membership.isClassMember(userId, classId)) {
-            throw new MessagingException("Không có quyền vào nhóm lớp này.");
+        String room = dest.substring(TOPIC_PREFIX.length());
+        if (!membership.isGroupRoom(room)) return;
+
+        if (!membership.isRoomMember(currentUserId(accessor), room)) {
+            throw new MessagingException("Không có quyền vào phòng chat này.");
         }
     }
 
@@ -101,8 +110,9 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
      * danh người khác — chỉ cần đổi {@code senderId} trong payload. Check phải đứng
      * TRƯỚC nhánh rẽ theo loại room.</p>
      *
-     * <p>Room nhóm {@code class_*} chịu thêm ràng buộc: chỉ GV phụ trách lớp được
-     * gửi; phụ huynh chỉ đọc (subscribe vẫn cho member).</p>
+     * <p>Room nhóm chịu thêm ràng buộc riêng theo loại — nhóm lớp chỉ GV được gửi,
+     * kênh phòng ban và hàng đợi lễ tân thì thành viên nào cũng gửi. Luật nằm ở
+     * {@code ChatMembershipService.canSendToRoom}.</p>
      */
     private void guardSend(StompHeaderAccessor accessor, Message<?> message) {
         if (!SEND_DESTINATION.equals(accessor.getDestination())) return;
@@ -119,12 +129,10 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
         }
 
         String room = body.path("roomName").asText(null);
-        if (room == null || !membership.isClassRoom(room)) return; // 1-1: đã check senderId ở trên
+        if (room == null || !membership.isGroupRoom(room)) return; // 1-1: đã check senderId ở trên
 
-        Integer classId = membership.parseClassId(room);
-        // Chỉ GV phụ trách lớp được GỬI tin nhóm; phụ huynh chỉ đọc.
-        if (classId == null || !membership.isClassTeacher(userId, classId)) {
-            throw new MessagingException("Chỉ giáo viên được gửi tin trong nhóm lớp.");
+        if (!membership.canSendToRoom(userId, room)) {
+            throw new MessagingException("Không có quyền gửi tin vào phòng chat này.");
         }
     }
 

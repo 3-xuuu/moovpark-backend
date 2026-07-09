@@ -138,7 +138,7 @@ public class SecurityConfig {
                         //   ràng mọi userId/senderId vào principal (trước đó là IDOR).
                         .requestMatchers(Endpoints.CHAT_ROUTES)
                         .hasAnyRole("TEACHER", "PARENT", "CENTER", "COMPLEX", "PARTNER",
-                                    "RECEPTION", "SALES", "ACADEMIC")
+                                    "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT")
                         // App mobile: /api/app/** còn lại chỉ TEACHER + PARENT.
                         .requestMatchers(Endpoints.MOBILE_APP_ROUTES).hasAnyRole("TEACHER", "PARENT")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.

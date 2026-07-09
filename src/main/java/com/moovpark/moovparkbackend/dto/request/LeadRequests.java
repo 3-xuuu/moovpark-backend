@@ -5,6 +5,7 @@ import lombok.Builder;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 public class LeadRequests {
 
@@ -87,5 +88,33 @@ public class LeadRequests {
             String gender,
             /** Dùng phụ huynh có sẵn. Rỗng → dedupe theo email của lead, không có thì tạo mới. */
             Integer parentId
+    ) {}
+
+    /**
+     * Ghi một việc đã làm với lead (gọi / Zalo / gặp / ghi chú).
+     *
+     * <p>{@code nextFollowUpAt} gộp chung vào đây có chủ đích: lúc SALES vừa dập máy
+     * là lúc duy nhất họ biết chắc bao giờ nên gọi lại. Bắt họ mở thêm một màn nữa
+     * để đặt lịch nghĩa là lịch sẽ không bao giờ được đặt.</p>
+     */
+    @Builder
+    public record LogActivityRequest(
+            @NotBlank(message = "Activity type is required")
+            String type,                  // LeadActivityType
+            /** CallOutcome. Chỉ có nghĩa với CALL / MEETING; loại khác bỏ qua. */
+            String outcome,
+            /** Nội dung tư vấn / tóm tắt cuộc gọi. */
+            String content,
+            /** Thời lượng cuộc gọi (giây). */
+            Integer durationSeconds,
+            /** Thời điểm việc thực sự xảy ra. Null → bây giờ. Cho phép ghi bù. */
+            LocalDateTime occurredAt,
+            /** Đặt luôn lịch liên hệ lại. Null → giữ nguyên lịch cũ trên lead. */
+            LocalDateTime nextFollowUpAt
+    ) {}
+
+    /** Đặt / xoá lịch liên hệ lại. {@code at} null = xoá lịch. */
+    public record SetFollowUpRequest(
+            LocalDateTime at
     ) {}
 }

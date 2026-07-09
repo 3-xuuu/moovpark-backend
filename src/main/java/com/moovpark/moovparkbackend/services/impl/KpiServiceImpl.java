@@ -1,28 +1,40 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.KpiRequests.SetSlaRequest;
 import com.moovpark.moovparkbackend.dto.request.KpiRequests.SetTargetRequest;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiPoint;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSeries;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSummary;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.Leaderboard;
+import com.moovpark.moovparkbackend.dto.response.KpiResponses.SlaSetting;
+import com.moovpark.moovparkbackend.dto.response.KpiResponses.StaffActivityRow;
+import com.moovpark.moovparkbackend.dto.response.KpiResponses.StaffDetail;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.TargetVsActual;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.Lead;
+import com.moovpark.moovparkbackend.models.LeadActivity;
 import com.moovpark.moovparkbackend.models.LeadStageEvent;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
+import com.moovpark.moovparkbackend.repositories.LeadActivityRepository;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
 import com.moovpark.moovparkbackend.repositories.LeadStageEventRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.KpiService;
+import com.moovpark.moovparkbackend.services.LeadService;
+import com.moovpark.moovparkbackend.services.StaffCommsMetricsService;
+import com.moovpark.moovparkbackend.services.StaffCommsMetricsService.CommsMetrics;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,17 +48,31 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class KpiServiceImpl implements KpiService {
 
+    /**
+     * Ngưỡng phản hồi mặc định khi tenant chưa đặt. Hai tiếng: đủ dài để không biến
+     * mọi trường thành đỏ ngay ngày đầu, đủ ngắn để một phụ huynh còn nhớ mình đã hỏi.
+     */
+    private static final int DEFAULT_SLA_MINUTES = 120;
+
+    /** Trần số dòng nhật ký trả về ở màn chi tiết staff — đủ để thấy nhịp làm việc. */
+    private static final int RECENT_ACTIVITY_LIMIT = 50;
+
     private final LeadRepository leadRepository;
     private final LeadStageEventRepository stageEventRepository;
+    private final LeadActivityRepository activityRepository;
     private final KpiTargetRepository targetRepository;
     private final StaffRepository staffRepository;
+    private final PartnerRepository partnerRepository;
     private final CallerContextService callerContextService;
+    private final StaffCommsMetricsService commsMetricsService;
+    private final LeadService leadService;
 
     // ─────────────────────────── Public API ───────────────────────────
 
@@ -55,25 +81,43 @@ public class KpiServiceImpl implements KpiService {
     public KpiSummary myKpi(User user, String period) {
         CallerContext ctx = callerContextService.resolve(user);
         YearMonth ym = parsePeriod(period);
-        // Chủ sở hữu không có staffId → staffId null = tổng hợp cả node (và chi nhánh con).
-        String name = ctx.staffId() != null ? staffName(ctx.staffId()) : ctx.partnerName();
-        return computeSummary(ctx.partnerId(), ctx.staffId(), name, ym);
+        int sla = resolveSla(ctx);
+
+        if (ctx.staffId() != null) {
+            Staff staff = staffRepository.findById(ctx.staffId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + ctx.staffId()));
+            return summaryFor(ctx.partnerId(), staff, ym, sla);
+        }
+
+        // Chủ trường: staffId null = tổng hợp cả node (và chi nhánh con). Chỉ số hội
+        // thoại gộp từ mọi staff — bản thân tài khoản chủ trường không có luồng chat.
+        List<Integer> staffUserIds = staffRepository.findWithUserByPartnerId(ctx.partnerId()).stream()
+                .map(Staff::getUserId)
+                .filter(Objects::nonNull)
+                .toList();
+        CommsMetrics comms = commsMetricsService.computeAll(staffUserIds, startOf(ym), endOf(ym), sla);
+
+        return buildSummary(ctx.partnerId(), null, ctx.partnerName(), null, ym, sla, comms);
     }
 
     /**
-     * Xếp hạng SALES. Chủ trung tâm thấy toàn cây (query staff đã root-scope), chủ
-     * chi nhánh chỉ thấy staff chi nhánh mình — cùng một query, khác gốc phạm vi.
+     * Xếp hạng một nhóm role. Chủ trung tâm thấy toàn cây (query staff đã root-scope),
+     * chủ chi nhánh chỉ thấy staff chi nhánh mình — cùng một query, khác gốc phạm vi.
+     *
+     * <p>{@code role} mở rộng từ Phase 3: trước đây hằng số SALES, nên lễ tân và học vụ
+     * vô hình dù công việc của họ là thứ phụ huynh cảm nhận rõ nhất.</p>
      *
      * @param branchId chỉ chủ trung tâm dùng: thu hẹp về một chi nhánh con.
      */
     @Override
     @Transactional(readOnly = true)
-    public Leaderboard leaderboard(User user, String period, Integer branchId) {
+    public Leaderboard leaderboard(User user, String period, Integer branchId, String role) {
         CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isOwner()) {
             throw new ForbiddenException("Only the school owner can view the leaderboard.");
         }
         YearMonth ym = parsePeriod(period);
+        StaffRole target = parseRole(role);
 
         Integer scopeId = ctx.partnerId();
         if (branchId != null) {
@@ -87,15 +131,19 @@ public class KpiServiceImpl implements KpiService {
         }
 
         final Integer scope = scopeId;
-        List<Staff> sales = staffRepository.findWithUserByPartnerIdAndRole(scope, StaffRole.SALES);
-        List<KpiSummary> rows = sales.stream()
-                .map(s -> computeSummary(scope, s.getId(),
-                        s.getUser() != null ? s.getUser().getFullName() : "—", ym))
-                // Xếp hạng: doanh thu giảm dần.
-                .sorted((a, b) -> b.revenue().compareTo(a.revenue()))
+        final int sla = resolveSla(ctx);
+
+        List<KpiSummary> rows = staffRepository.findWithUserByPartnerIdAndRole(scope, target).stream()
+                .map(s -> summaryFor(scope, s, ym, sla))
+                .sorted(rankingFor(target))
                 .toList();
 
-        return Leaderboard.builder().period(ym.toString()).rows(rows).build();
+        return Leaderboard.builder()
+                .period(ym.toString())
+                .role(target.name())
+                .slaMinutes(sla)
+                .rows(rows)
+                .build();
     }
 
     @Override
@@ -104,16 +152,19 @@ public class KpiServiceImpl implements KpiService {
         CallerContext ctx = callerContextService.resolve(user);
         int span = Math.min(Math.max(months, 1), 24); // chặn quét vô hạn
         YearMonth now = YearMonth.now();
+        int sla = resolveSla(ctx);
 
         List<KpiPoint> points = new ArrayList<>(span);
         for (int i = span - 1; i >= 0; i--) {
             YearMonth ym = now.minusMonths(i);
-            KpiSummary s = computeSummary(ctx.partnerId(), ctx.staffId(), ctx.partnerName(), ym);
+            // Biểu đồ chỉ vẽ doanh thu/convert. Không gọi chỉ số hội thoại ở đây: mỗi
+            // tháng sẽ là một lượt quét bảng messages cho một con số không ai nhìn.
+            LeadStats s = computeLeadStats(ctx.partnerId(), ctx.staffId(), ym, sla);
             points.add(KpiPoint.builder()
                     .period(ym.toString())
                     .revenue(s.revenue())
-                    .wonCount(s.wonCount())
-                    .totalLeads(s.totalLeads())
+                    .wonCount(s.won())
+                    .totalLeads(s.total())
                     .convertRate(s.convertRate())
                     .build());
         }
@@ -145,9 +196,132 @@ public class KpiServiceImpl implements KpiService {
         targetRepository.save(target);
     }
 
+    /**
+     * Chi tiết một staff. Bảng xếp hạng nói ai đứng cuối; màn này nói vì sao — 40 cuộc
+     * gọi không ai bắt máy trông giống hệt 0 cuộc gọi nếu chỉ nhìn convert-rate.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public StaffDetail staffDetail(User user, Integer staffId, String period) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isOwner()) {
+            throw new ForbiddenException("Only the school owner can view staff detail.");
+        }
+        if (!callerContextService.staffInScope(ctx, staffId)) {
+            throw new ForbiddenException("Staff is not a member of your school.");
+        }
+        Staff staff = staffRepository.findById(staffId)
+                .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + staffId));
+
+        YearMonth ym = parsePeriod(period);
+        int sla = resolveSla(ctx);
+
+        List<LeadActivity> activities = activityRepository
+                .findByActorStaffIdAndOccurredAtBetweenOrderByOccurredAtDesc(staffId, startOf(ym), endOf(ym))
+                .stream()
+                .limit(RECENT_ACTIVITY_LIMIT)
+                .toList();
+
+        // Một query cho tên phụ huynh của mọi lead xuất hiện trong nhật ký, không phải
+        // một query mỗi dòng.
+        List<Integer> leadIds = activities.stream().map(LeadActivity::getLeadId).distinct().toList();
+        Map<Integer, String> parentNames = leadIds.isEmpty()
+                ? Map.of()
+                : leadRepository.findAllById(leadIds).stream()
+                        .collect(Collectors.toMap(Lead::getId, Lead::getParentName, (a, b) -> a));
+
+        return StaffDetail.builder()
+                .summary(summaryFor(ctx.partnerId(), staff, ym, sla))
+                .slaMinutes(sla)
+                .leads(leadService.listLeadsOfStaff(user, staffId))
+                .recentActivities(activities.stream()
+                        .map(a -> StaffActivityRow.builder()
+                                .id(a.getId())
+                                .leadId(a.getLeadId())
+                                .leadParentName(parentNames.get(a.getLeadId()))
+                                .type(a.getType().name())
+                                .outcome(a.getOutcome() != null ? a.getOutcome().name() : null)
+                                .content(a.getContent())
+                                .durationSeconds(a.getDurationSeconds())
+                                .occurredAt(a.getOccurredAt() != null ? a.getOccurredAt().toString() : null)
+                                .build())
+                        .toList())
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SlaSetting getSla(User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer stored = rootPartner(ctx).getSlaResponseMinutes();
+        return SlaSetting.builder()
+                .minutes(stored != null ? stored : DEFAULT_SLA_MINUTES)
+                .isDefault(stored == null)
+                .build();
+    }
+
+    /**
+     * Ghi vào node ROOT, kể cả khi người đặt là chủ chi nhánh: SLA là lời hứa của cả
+     * trường với phụ huynh. Để mỗi chi nhánh tự đặt ngưỡng nghĩa là bảng xếp hạng
+     * giữa các chi nhánh không còn so sánh được với nhau.
+     */
+    @Override
+    @Transactional
+    public SlaSetting setSla(User user, SetSlaRequest request) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isRootOwner()) {
+            throw new ForbiddenException("Only the head-office owner can set the response SLA.");
+        }
+        Partner root = rootPartner(ctx);
+        root.setSlaResponseMinutes(request.minutes());
+        partnerRepository.save(root);
+        return SlaSetting.builder().minutes(request.minutes()).isDefault(false).build();
+    }
+
     // ─────────────────────────── Compute ───────────────────────────
 
-    private KpiSummary computeSummary(Integer rootPartnerId, Integer staffId, String staffName, YearMonth ym) {
+    /** Chỉ số rút từ phễu lead. Tách khỏi chỉ số hội thoại để biểu đồ không phải quét messages. */
+    private record LeadStats(
+            int total, int won, int lost, int convertRate, BigDecimal revenue,
+            Integer avgResponseMinutes, int slaBreaches, long activityCount
+    ) {}
+
+    private KpiSummary summaryFor(Integer scopePartnerId, Staff staff, YearMonth ym, int slaMinutes) {
+        CommsMetrics comms = commsMetricsService.compute(staff.getUserId(), startOf(ym), endOf(ym), slaMinutes);
+        String name = staff.getUser() != null ? staff.getUser().getFullName() : "—";
+        String role = staff.getRole() != null ? staff.getRole().name() : null;
+        return buildSummary(scopePartnerId, staff.getId(), name, role, ym, slaMinutes, comms);
+    }
+
+    private KpiSummary buildSummary(Integer scopePartnerId, Integer staffId, String staffName, String role,
+                                    YearMonth ym, int slaMinutes, CommsMetrics comms) {
+        LeadStats s = computeLeadStats(scopePartnerId, staffId, ym, slaMinutes);
+
+        List<TargetVsActual> targets = buildTargets(scopePartnerId, staffId, ym.atDay(1),
+                s.won(), s.revenue(), s.convertRate());
+
+        return KpiSummary.builder()
+                .staffId(staffId)
+                .staffName(staffName)
+                .role(role)
+                .period(ym.toString())
+                .totalLeads(s.total())
+                .wonCount(s.won())
+                .lostCount(s.lost())
+                .convertRate(s.convertRate())
+                .revenue(s.revenue())
+                .avgResponseMinutes(s.avgResponseMinutes())
+                .leadSlaBreaches(s.slaBreaches())
+                .activityCount(s.activityCount())
+                .messagesSent(comms.messagesSent())
+                .avgReplyMinutes(comms.avgReplyMinutes())
+                .replySlaBreaches(comms.slaBreaches())
+                .awaitingReply(comms.awaitingReply())
+                .targets(targets)
+                .build();
+    }
+
+    private LeadStats computeLeadStats(Integer rootPartnerId, Integer staffId, YearMonth ym, int slaMinutes) {
         List<Lead> all = staffId != null
                 ? leadRepository.findAllByRootScopeAndStaff(rootPartnerId, staffId)
                 : leadRepository.findAllByRootScope(rootPartnerId);
@@ -170,54 +344,74 @@ public class KpiServiceImpl implements KpiService {
         }
         int convertRate = total > 0 ? Math.round(won * 100f / total) : 0;
 
-        // Response time + activity từ stage events của cohort.
         List<Integer> leadIds = cohort.stream().map(Lead::getId).toList();
-        List<LeadStageEvent> events = leadIds.isEmpty()
-                ? List.of()
-                : stageEventRepository.findByLeadIdIn(leadIds);
+        List<LeadStageEvent> events = leadIds.isEmpty() ? List.of() : stageEventRepository.findByLeadIdIn(leadIds);
+        List<LeadActivity> activities = leadIds.isEmpty() ? List.of() : activityRepository.findByLeadIdIn(leadIds);
 
-        Integer avgResponse = averageResponseMinutes(events);
+        List<Long> latencies = responseLatencies(cohort, activities, events);
+        Integer avgResponse = latencies.isEmpty()
+                ? null
+                : (int) Math.round(latencies.stream().mapToLong(Long::longValue).average().orElse(0));
+        int breaches = (int) latencies.stream().filter(l -> l > slaMinutes).count();
 
+        // Hoạt động = việc CHĂM SÓC đã ghi, không phải số lần kéo thẻ đổi stage.
+        // Đếm theo stage event thì một SALES gọi 20 cuộc mà lead chưa nhúc nhích
+        // vẫn hiện 0; ngược lại người chỉ kéo thẻ tới lui lại trông rất năng suất.
         long activity = staffId != null
-                ? events.stream().filter(e -> staffId.equals(e.getActorStaffId())).count()
-                : events.size();
+                ? activities.stream().filter(a -> staffId.equals(a.getActorStaffId())).count()
+                : activities.size();
 
-        List<TargetVsActual> targets = buildTargets(rootPartnerId, staffId, ym.atDay(1),
-                won, revenue, convertRate);
-
-        return KpiSummary.builder()
-                .staffId(staffId)
-                .staffName(staffName)
-                .period(ym.toString())
-                .totalLeads(total)
-                .wonCount(won)
-                .lostCount(lost)
-                .convertRate(convertRate)
-                .revenue(revenue)
-                .avgResponseMinutes(avgResponse)
-                .activityCount(activity)
-                .targets(targets)
-                .build();
+        return new LeadStats(total, won, lost, convertRate, revenue, avgResponse, breaches, activity);
     }
 
-    /** TB phút NEW→CONTACTED trên các lead có đủ 2 mốc. */
-    private Integer averageResponseMinutes(List<LeadStageEvent> events) {
-        Map<Integer, List<LeadStageEvent>> byLead = events.stream()
+    /**
+     * Phút từ lúc mỗi lead vào phễu đến lần CHẠM đầu tiên tới phụ huynh.
+     *
+     * <p>Mốc kết thúc lấy từ {@code lead_activities} (activity đầu tiên có
+     * {@code type.isContact()}), không lấy từ stage event NEW→CONTACTED. WHY: stage
+     * chỉ đổi khi có người nhớ kéo thẻ, nên chỉ số cũ đo trí nhớ của SALES chứ không
+     * đo tốc độ phản hồi. Ghi một cuộc gọi thì stage tự nhảy — mốc đó mới là thật.</p>
+     *
+     * <p>Fallback về stage event cho lead cũ (tạo trước khi có bảng nhật ký): bỏ hẳn
+     * sẽ làm KPI của các tháng trước đột ngột rỗng.</p>
+     */
+    private List<Long> responseLatencies(List<Lead> cohort,
+                                         List<LeadActivity> activities,
+                                         List<LeadStageEvent> events) {
+        Map<Integer, List<LeadActivity>> actByLead = activities.stream()
+                .collect(Collectors.groupingBy(LeadActivity::getLeadId));
+        Map<Integer, List<LeadStageEvent>> evByLead = events.stream()
                 .collect(Collectors.groupingBy(LeadStageEvent::getLeadId));
 
         List<Long> diffs = new ArrayList<>();
-        for (List<LeadStageEvent> group : byLead.values()) {
-            LocalDateTime newAt = firstStageTime(group, LeadStage.NEW);
-            LocalDateTime contactedAt = firstStageTime(group, LeadStage.CONTACTED);
-            if (newAt != null && contactedAt != null && !contactedAt.isBefore(newAt)) {
-                diffs.add(ChronoUnit.MINUTES.between(newAt, contactedAt));
+        for (Lead lead : cohort) {
+            LocalDateTime createdAt = lead.getCreatedAt();
+            if (createdAt == null) continue;
+
+            LocalDateTime touchedAt = firstContactTime(actByLead.get(lead.getId()));
+            if (touchedAt == null) {
+                touchedAt = firstStageTime(evByLead.get(lead.getId()), LeadStage.CONTACTED);
+            }
+            if (touchedAt != null && !touchedAt.isBefore(createdAt)) {
+                diffs.add(ChronoUnit.MINUTES.between(createdAt, touchedAt));
             }
         }
-        if (diffs.isEmpty()) return null;
-        return (int) Math.round(diffs.stream().mapToLong(Long::longValue).average().orElse(0));
+        return diffs;
+    }
+
+    /** Mốc sớm nhất của một activity thực sự chạm tới phụ huynh (NOTE không tính). */
+    private LocalDateTime firstContactTime(List<LeadActivity> group) {
+        if (group == null) return null;
+        return group.stream()
+                .filter(a -> a.getType() != null && a.getType().isContact())
+                .map(LeadActivity::getOccurredAt)
+                .filter(Objects::nonNull)
+                .min(LocalDateTime::compareTo)
+                .orElse(null);
     }
 
     private LocalDateTime firstStageTime(List<LeadStageEvent> group, LeadStage stage) {
+        if (group == null) return null;
         return group.stream()
                 .filter(e -> e.getToStage() == stage && e.getCreatedAt() != null)
                 .map(LeadStageEvent::getCreatedAt)
@@ -257,10 +451,36 @@ public class KpiServiceImpl implements KpiService {
 
     // ─────────────────────────── Helpers ───────────────────────────
 
-    private String staffName(Integer staffId) {
-        return staffRepository.findById(staffId)
-                .map(s -> s.getUser() != null ? s.getUser().getFullName() : null)
-                .orElse("—");
+    /**
+     * Xếp hạng theo thước đo của chính role đó. Sắp lễ tân theo doanh thu là bảo họ
+     * xếp cuối vì một việc họ không được giao.
+     */
+    private static java.util.Comparator<KpiSummary> rankingFor(StaffRole role) {
+        if (role == StaffRole.SALES) {
+            return (a, b) -> b.revenue().compareTo(a.revenue());
+        }
+        // Role khác: trả lời nhiều tin nhất lên trước; hoà thì ai đáp nhanh hơn thắng.
+        return java.util.Comparator
+                .comparingLong(KpiSummary::messagesSent).reversed()
+                .thenComparing(s -> s.avgReplyMinutes() == null ? Integer.MAX_VALUE : s.avgReplyMinutes());
+    }
+
+    private Partner rootPartner(CallerContext ctx) {
+        return partnerRepository.findById(ctx.rootId())
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + ctx.rootId()));
+    }
+
+    private int resolveSla(CallerContext ctx) {
+        Integer stored = rootPartner(ctx).getSlaResponseMinutes();
+        return stored != null ? stored : DEFAULT_SLA_MINUTES;
+    }
+
+    private static LocalDateTime startOf(YearMonth ym) {
+        return ym.atDay(1).atStartOfDay();
+    }
+
+    private static LocalDateTime endOf(YearMonth ym) {
+        return ym.atEndOfMonth().atTime(23, 59, 59);
     }
 
     private static YearMonth parsePeriod(String period) {
@@ -277,6 +497,16 @@ public class KpiServiceImpl implements KpiService {
             return KpiMetric.valueOf(raw.trim().toUpperCase());
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new BusinessException("Invalid KPI metric: " + raw);
+        }
+    }
+
+    /** Rỗng → SALES, giữ nguyên hành vi của client cũ chưa biết tham số này. */
+    private static StaffRole parseRole(String raw) {
+        if (raw == null || raw.isBlank()) return StaffRole.SALES;
+        try {
+            return StaffRole.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("Invalid staff role: " + raw);
         }
     }
 }

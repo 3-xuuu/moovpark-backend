@@ -17,11 +17,20 @@ public class KpiResponses {
             Integer attainmentPct
     ) {}
 
-    /** Bảng KPI của 1 SALES trong 1 tháng. */
+    /**
+     * Bảng KPI của 1 staff trong 1 tháng.
+     *
+     * <p>Hai họ chỉ số sống cạnh nhau vì hai nhóm role được đánh giá bằng hai thước
+     * đo khác nhau. SALES sở hữu lead → convert / doanh thu / response-time. Lễ tân
+     * và học vụ không sở hữu lead nào → thước đo của họ nằm ở tin nhắn. Trả cả hai và
+     * để client chọn cột hiển thị, thay vì đẻ ra hai endpoint gần giống nhau.</p>
+     */
     @Builder
     public record KpiSummary(
             Integer staffId,
             String staffName,
+            /** StaffRole; null với chủ trường (không có Staff row). */
+            String role,
             String period,            // yyyy-MM
             int totalLeads,
             int wonCount,
@@ -29,18 +38,56 @@ public class KpiResponses {
             /** WON / tổng lead cohort, %. */
             int convertRate,
             BigDecimal revenue,
-            /** TB thời gian NEW→CONTACTED, phút; null nếu chưa có lead nào được liên hệ. */
+            /** TB phút từ lúc lead vào đến lần chạm đầu tiên; null nếu chưa lead nào được liên hệ. */
             Integer avgResponseMinutes,
-            /** Số hành động chuyển stage (đo effort). */
+            /** Số lead bị liên hệ chậm hơn ngưỡng SLA của trường. */
+            int leadSlaBreaches,
+            /** Số việc chăm sóc đã ghi (gọi/Zalo/gặp/ghi chú) — đo công sức thật. */
             long activityCount,
+
+            // ── Chỉ số hội thoại: thước đo của RECEPTION / ACADEMIC ──
+            long messagesSent,
+            /** TB phút phụ huynh phải chờ được trả lời; null nếu kỳ này không có lượt nào. */
+            Integer avgReplyMinutes,
+            /** Số lượt trả lời chậm hơn ngưỡng SLA. */
+            int replySlaBreaches,
+            /** Luồng phụ huynh nhắn xong mà chưa ai đáp — số phụ huynh đang bị bỏ rơi. */
+            int awaitingReply,
+
             List<TargetVsActual> targets
     ) {}
 
-    /** Bảng xếp hạng phòng — nhiều SALES. */
+    /** Bảng xếp hạng phòng — nhiều staff cùng một role. */
     @Builder
     public record Leaderboard(
             String period,
+            /** Role đang xếp hạng (SALES / RECEPTION / ACADEMIC / ACCOUNTANT). */
+            String role,
+            /** Ngưỡng SLA đang áp dụng, phút — client cần nó để giải thích cột vi phạm. */
+            int slaMinutes,
             List<KpiSummary> rows
+    ) {}
+
+    /** Một dòng nhật ký của staff — chủ trường xem họ THỰC SỰ làm gì. */
+    @Builder
+    public record StaffActivityRow(
+            Integer id,
+            Integer leadId,
+            String leadParentName,
+            String type,
+            String outcome,
+            String content,
+            Integer durationSeconds,
+            String occurredAt
+    ) {}
+
+    /** Trang chi tiết một staff: KPI + lead đang phụ trách + việc gần đây. */
+    @Builder
+    public record StaffDetail(
+            KpiSummary summary,
+            int slaMinutes,
+            List<LeadResponses.LeadResponse> leads,
+            List<StaffActivityRow> recentActivities
     ) {}
 
     /** Một điểm trên biểu đồ theo tháng. */
@@ -57,5 +104,12 @@ public class KpiResponses {
     @Builder
     public record KpiSeries(
             List<KpiPoint> points
+    ) {}
+
+    /** Ngưỡng SLA hiện tại của trường. {@code isDefault} = tenant chưa từng đặt. */
+    @Builder
+    public record SlaSetting(
+            int minutes,
+            boolean isDefault
     ) {}
 }

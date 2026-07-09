@@ -78,6 +78,20 @@ public class Lead {
     @Column(name = "converted_student_id")
     private Integer convertedStudentId;
 
+    /**
+     * Hẹn liên hệ lại. Ở quá khứ = quá hạn. Nguồn cho màn "Cần liên hệ".
+     * NULL = chưa đặt lịch — lead im lặng, không ai được nhắc.
+     */
+    @Column(name = "next_follow_up_at")
+    private LocalDateTime nextFollowUpAt;
+
+    /**
+     * Mốc {@code occurredAt} của activity gần nhất. Denormalize từ
+     * {@link LeadActivity} để thẻ kanban không phải quét bảng nhật ký.
+     */
+    @Column(name = "last_activity_at")
+    private LocalDateTime lastActivityAt;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 

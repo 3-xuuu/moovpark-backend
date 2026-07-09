@@ -18,6 +18,38 @@ public interface MessageRepository extends JpaRepository<Message, Integer> {
     /** Tin mới nhất của 1 room nhóm — dựng dòng "last message" ở list hội thoại. */
     Optional<Message> findFirstByRoomNameOrderBySentAtDesc(String roomName);
 
+    /**
+     * Tên các room nhóm đã có ít nhất một tin, khớp tiền tố.
+     *
+     * <p>Nguồn cho hàng đợi "Nhà trường": một trường 2000 phụ huynh có 2000 room
+     * {@code desk_} tiềm năng, nhưng lễ tân chỉ cần thấy những room thực sự có người
+     * nhắn. Room chỉ tồn tại kể từ tin đầu tiên.</p>
+     */
+    @Query("SELECT DISTINCT m.roomName FROM Message m WHERE m.roomName LIKE CONCAT(:prefix, '%')")
+    List<String> findDistinctRoomNamesByPrefix(@Param("prefix") String prefix);
+
+    /**
+     * Mọi tin nhắn 1-1 mà {@code userId} tham gia trong một khoảng thời gian, cũ → mới.
+     *
+     * <p>Nguồn tính thời gian trả lời của staff: đi tuần tự từng luồng, mỗi lần phụ
+     * huynh nhắn thì bấm giờ, staff đáp thì dừng giờ. Cần thứ tự tăng dần và cần cả
+     * hai chiều gửi/nhận, nên không tái dụng được {@code findThreadBetween} (một cặp)
+     * hay {@code findConversationByUserId} (không lọc thời gian).</p>
+     *
+     * <p>{@code roomName IS NULL} loại chat nhóm lớp: ở đó không có "người phải trả
+     * lời", nên đo thời gian đáp là vô nghĩa.</p>
+     */
+    @Query("""
+            SELECT m FROM Message m
+            WHERE (m.senderId = :userId OR m.receiverId = :userId)
+              AND m.roomName IS NULL
+              AND m.sentAt BETWEEN :from AND :to
+            ORDER BY m.sentAt ASC
+            """)
+    List<Message> findDirectMessagesInWindow(@Param("userId") Integer userId,
+                                             @Param("from") java.time.LocalDateTime from,
+                                             @Param("to") java.time.LocalDateTime to);
+
     @Query("""
             SELECT m FROM Message m
             WHERE m.senderId = :userId OR m.receiverId = :userId

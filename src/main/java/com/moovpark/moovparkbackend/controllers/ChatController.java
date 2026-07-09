@@ -198,15 +198,11 @@ public class ChatController {
         }
         final Integer viewerId = principal.getId();
 
-        // Group room: "class_<classId>" — history theo room_name, kèm senderName
-        // để UI nhóm hiển thị "ai gửi".
-        if (roomName.startsWith(CLASS_ROOM_PREFIX)) {
-            Integer classId = membership.parseClassId(roomName);
-            if (classId == null) {
-                return ResponseEntity.badRequest().body(Map.of("error", "Invalid group room."));
-            }
-            if (!membership.isClassMember(viewerId, classId)) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
+        // Mọi room nhóm (class_ / dept_ / desk_) — history theo room_name, kèm senderName
+        // để UI nhóm hiển thị "ai gửi". Luật membership nằm ở ChatMembershipService.
+        if (membership.isGroupRoom(roomName)) {
+            if (!membership.isRoomMember(viewerId, roomName)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this room."));
             }
             var groupMsgs = messageRepository.findByRoomNameOrderBySentAtAsc(roomName).stream()
                     .map(m -> {
@@ -340,9 +336,10 @@ public class ChatController {
     public void sendMessageOverWebSocket(@Payload ChatMessageRequest request) {
         String room = request.roomName();
 
-        // ── Group lớp: "class_<classId>" — receiverId null, lưu room_name,
+        // ── Mọi room nhóm (class_ / dept_ / desk_): receiverId null, lưu room_name,
         //    broadcast kèm senderName để mọi thành viên biết ai gửi.
-        if (room.startsWith(CLASS_ROOM_PREFIX)) {
+        //    Guard đã chạy ở ChatChannelInterceptor.guardSend — handler này không có principal.
+        if (membership.isGroupRoom(room)) {
             Message gm = Message.builder()
                     .senderId(request.senderId())
                     .receiverId(null)
@@ -360,11 +357,7 @@ public class ChatController {
                     "messageText", request.messageText(),
                     "sentAt", gm.getSentAt().toString()
             ));
-            Integer gClassId = membership.parseClassId(room);
-            if (gClassId != null) {
-                pushGroupUnreadBumps(gClassId, request.senderId());
-                pushChatPushGroup(gClassId, request.senderId(), request.messageText(), room);
-            }
+            notifyRoomMembers(room, request.senderId(), request.messageText());
             return;
         }
 
@@ -484,6 +477,82 @@ public class ChatController {
     }
 
     // ══════════════════════════════════════════════════════════════
+    //          [BOTH] Room nhóm tổng quát (phòng ban + Nhà trường)
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * [BOTH] Phụ huynh / giáo viên mở hàng đợi "Nhà trường" của mình.
+     *
+     * <p>Trả về tên room, KHÔNG tạo gì trong DB — room tồn tại kể từ tin đầu tiên.
+     * Tạo sẵn một row rỗng cho mỗi phụ huynh nghĩa là lễ tân mở app ra thấy hai nghìn
+     * hội thoại trống.</p>
+     */
+    @Operation(summary = "[BOTH] Room hàng đợi 'Nhà trường' của người dùng hiện tại")
+    @GetMapping("/api/app/chat/school-desk")
+    public ResponseEntity<?> schoolDesk(@AuthenticationPrincipal User principal) {
+        if (principal == null) throw new ForbiddenException("Authentication required.");
+
+        String room = membership.deskRoomFor(principal.getId());
+        if (room == null) {
+            // Staff và chủ trường là phía TRẢ LỜI hàng đợi, không phải phía hỏi.
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Only parents and teachers have a school desk thread."));
+        }
+        var last = messageRepository.findFirstByRoomNameOrderBySentAtDesc(room).orElse(null);
+        java.util.Map<String, Object> body = new java.util.HashMap<>();
+        body.put("room", room);
+        body.put("lastMessage", last != null && last.getMessageText() != null ? last.getMessageText() : "");
+        body.put("lastAt", last != null ? last.getSentAt() : null);
+        body.put("unread", computeGroupUnread(principal.getId(), room));
+        return ResponseEntity.ok(body);
+    }
+
+    /**
+     * [BOTH] REST fallback gửi tin vào một room NHÓM bất kỳ (lớp / phòng ban / Nhà trường).
+     *
+     * <p>WS là đường chính (xem {@link #sendMessageOverWebSocket}); endpoint này cho
+     * client chưa kết nối được socket. Guard {@code canSendToRoom} là cùng một luật
+     * mà interceptor WS dùng — nhóm lớp vẫn chỉ GV được gửi.</p>
+     */
+    @Operation(summary = "[BOTH] Gửi tin vào room nhóm (REST fallback)")
+    @PostMapping("/api/app/chat/rooms/{roomName}/messages")
+    public ResponseEntity<?> sendRoomMessage(@AuthenticationPrincipal User principal,
+                                             @PathVariable String roomName,
+                                             @RequestParam Integer partnerId,
+                                             @Valid @RequestBody SendGroupMessageRequest body) {
+        if (principal == null) throw new ForbiddenException("Authentication required.");
+        if (!membership.isGroupRoom(roomName)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Not a group room."));
+        }
+        Integer senderId = principal.getId();
+        if (!membership.canSendToRoom(senderId, roomName)) {
+            throw new ForbiddenException("You may not post in this room.");
+        }
+
+        Message gm = Message.builder()
+                .senderId(senderId)
+                .receiverId(null)
+                .messageText(body.messageText())
+                .sentAt(LocalDateTime.now())
+                .isRead(false)
+                .partnerId(partnerId)
+                .roomName(roomName)
+                .build();
+        messageRepository.save(gm);
+
+        // Broadcast luôn để client đang subscribe (kể cả người gửi qua REST) thấy ngay.
+        messagingTemplate.convertAndSend("/topic/chat/" + roomName, Map.of(
+                "senderId", senderId,
+                "senderName", resolveUserName(senderId),
+                "messageText", body.messageText(),
+                "sentAt", gm.getSentAt().toString()
+        ));
+        notifyRoomMembers(roomName, senderId, body.messageText());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(Map.of("room", roomName, "sentAt", gm.getSentAt().toString()));
+    }
+
+    // ══════════════════════════════════════════════════════════════
     //                      [APP] Mark room as read
     // ══════════════════════════════════════════════════════════════
 
@@ -501,7 +570,8 @@ public class ChatController {
                                           @PathVariable String roomName,
                                           @RequestParam Integer userId) {
         assertSelf(principal, userId);
-        if (roomName.startsWith(CLASS_ROOM_PREFIX)) {
+        // Mọi room nhóm dùng chung mốc last_read_at; chỉ 1-1 mới có cờ is_read trên từng tin.
+        if (membership.isGroupRoom(roomName)) {
             ChatRoomRead read = chatRoomReadRepository.findByUserIdAndRoomName(userId, roomName)
                     .orElseGet(() -> ChatRoomRead.builder().userId(userId).roomName(roomName).build());
             read.setLastReadAt(LocalDateTime.now());
@@ -534,9 +604,11 @@ public class ChatController {
                                            @PathVariable Integer userId) {
         assertSelf(principal, userId);
         long oneToOne = messageRepository.countByReceiverIdAndIsReadFalse(userId);
-        long group = resolveClassesForUser(userId).stream()
+        // groupRoomsOf() gom cả nhóm lớp, kênh phòng ban và hàng đợi lễ tân — badge phải
+        // đếm hết, nếu không staff sẽ thấy chấm đỏ biến mất mà tin vẫn nằm đó.
+        long group = membership.groupRoomsOf(userId).stream()
                 .distinct()
-                .mapToLong(c -> computeGroupUnread(userId, CLASS_ROOM_PREFIX + c.getId()))
+                .mapToLong(room -> computeGroupUnread(userId, room))
                 .sum();
         return ResponseEntity.ok(Map.of("count", oneToOne + group));
     }
@@ -714,6 +786,44 @@ public class ChatController {
                 .orElse("Lớp #" + classId);
         String heading = resolveUserName(senderId) + " · " + className;
         notificationService.pushChatMessage(heading, preview(text), room, recipients);
+    }
+
+    /**
+     * Bump unread + OS push cho mọi thành viên room nhóm trừ người gửi.
+     *
+     * <p>Tiêu đề mang ngữ cảnh của room, vì ngoài app người nhận chỉ thấy dòng đó:
+     * nhóm lớp thì kèm tên lớp, kênh phòng ban kèm tên phòng, hàng đợi lễ tân thì
+     * nói rõ đây là tin gửi tới trường.</p>
+     */
+    private void notifyRoomMembers(String room, Integer senderId, String text) {
+        List<Integer> recipients = membership.roomMemberUserIds(room).stream()
+                .filter(uid -> !uid.equals(senderId))
+                .toList();
+        if (recipients.isEmpty()) return;
+
+        recipients.forEach(this::pushUnreadBump);
+        notificationService.pushChatMessage(roomHeading(room, senderId), preview(text), room, recipients);
+    }
+
+    /** Dòng tiêu đề notification cho một room nhóm. */
+    private String roomHeading(String room, Integer senderId) {
+        String sender = resolveUserName(senderId);
+
+        Integer classId = membership.parseClassId(room);
+        if (classId != null) {
+            String className = classRepository.findById(classId)
+                    .map(ClassEntity::getClassName).filter(n -> n != null && !n.isBlank())
+                    .orElse("Lớp #" + classId);
+            return sender + " · " + className;
+        }
+        var dept = membership.parseDeptRoom(room);
+        if (dept != null) {
+            return sender + " · " + dept.role().name();
+        }
+        if (membership.isDeskRoom(room)) {
+            return sender + " · Nhà trường";
+        }
+        return sender;
     }
 
     /** Rút gọn nội dung tin cho notification (tránh body quá dài). */

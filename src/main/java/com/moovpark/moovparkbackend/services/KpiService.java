@@ -1,32 +1,50 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.request.KpiRequests.SetSlaRequest;
 import com.moovpark.moovparkbackend.dto.request.KpiRequests.SetTargetRequest;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSeries;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSummary;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.Leaderboard;
+import com.moovpark.moovparkbackend.dto.response.KpiResponses.SlaSetting;
+import com.moovpark.moovparkbackend.dto.response.KpiResponses.StaffDetail;
 import com.moovpark.moovparkbackend.models.User;
 
 /**
- * Sales KPI roll-up. Numbers derive from leads + lead_stage_events; nothing is
- * stored except targets. Month-scoped (yyyy-MM; default = current month).
+ * KPI roll-up. Số liệu rút ra từ {@code leads} + {@code lead_activities} +
+ * {@code messages}; không lưu gì ngoài chỉ tiêu và ngưỡng SLA. Theo tháng
+ * (yyyy-MM; mặc định tháng hiện tại).
  */
 public interface KpiService {
 
-    /** KPI của người đăng nhập (SALES: của mình; chủ trường: cả phòng). */
+    /** KPI của người đăng nhập (staff: của mình; chủ trường: cả phòng). */
     KpiSummary myKpi(User user, String period);
 
     /**
-     * Bảng xếp hạng SALES — chỉ chủ sở hữu.
+     * Bảng xếp hạng một nhóm role — chỉ chủ sở hữu.
+     *
      * @param branchId chỉ chủ trung tâm dùng: thu hẹp về một chi nhánh con.
+     * @param role     StaffRole cần xếp hạng; null → SALES (giữ hành vi cũ).
      */
-    Leaderboard leaderboard(User user, String period, Integer branchId);
+    Leaderboard leaderboard(User user, String period, Integer branchId, String role);
 
     /**
      * Chuỗi KPI {@code months} tháng gần nhất cho biểu đồ, cùng phạm vi với
-     * {@link #myKpi} (SALES: của mình; chủ sở hữu: cả node + chi nhánh con).
+     * {@link #myKpi} (staff: của mình; chủ sở hữu: cả node + chi nhánh con).
      */
     KpiSeries series(User user, int months);
 
     /** Chủ trường đặt/cập nhật chỉ tiêu. */
     void setTarget(User user, SetTargetRequest request);
+
+    /**
+     * Chi tiết một staff: KPI + lead đang phụ trách + việc gần đây. Chỉ chủ sở hữu.
+     * Bảng xếp hạng nói ai đứng cuối; màn này nói vì sao.
+     */
+    StaffDetail staffDetail(User user, Integer staffId, String period);
+
+    /** Ngưỡng phản hồi (SLA) đang áp dụng cho tenant của caller. */
+    SlaSetting getSla(User user);
+
+    /** Chủ trường đặt ngưỡng phản hồi. Ghi vào node ROOT — SLA là lời hứa của cả trường. */
+    SlaSetting setSla(User user, SetSlaRequest request);
 }

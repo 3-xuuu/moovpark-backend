@@ -111,8 +111,11 @@ public class Endpoints {
 
     // ──────────────────── ROLE GROUPS (reuse trong SecurityConfig) ────────────────────
     /** Staff cấp Complex/Center — KHÔNG gồm TEACHER/PARENT (mobile) hay admin hệ thống. */
+    // ACCOUNTANT là StaffRole hợp lệ (xem enum + staff-client badge) nhưng từng bị bỏ
+    // sót ở đây, nên mọi tài khoản kế toán đăng nhập school-web đều ăn 403 ở mọi
+    // endpoint staff. Không cần migration: giá trị enum đã tồn tại trong DB.
     public static final String[] STAFF_ROLES =
-            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC"};
+            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT"};
 
     // ──────────────────── CONTROLLER GUARDS GOM VỀ ĐÂY ────────────────────
     // WHY: các controller dưới có @PreAuthorize ĐỒNG NHẤT (mọi method cùng 1 bộ role,
@@ -132,6 +135,12 @@ public class Endpoints {
             "/api/partner/leads", "/api/partner/leads/**",
             // school-web Phase 3: KPI sale. leaderboard/target owner-only ở KpiService.
             "/api/partner/kpi", "/api/partner/kpi/**",
+            // school-web: kịch bản trả lời. Staff ĐỌC được; chỉ chủ trường sửa
+            // (gate owner nằm trong MessageTemplateService, không diễn đạt được theo path).
+            "/api/partner/message-templates", "/api/partner/message-templates/**",
+            // school-web: kênh phòng ban + hàng đợi Nhà trường + danh bạ phụ huynh.
+            // Hàng đợi chỉ lễ tân/chủ trường — gate ở SchoolChatService.
+            "/api/partner/chat", "/api/partner/chat/**",
             // school-web: ngữ cảnh tenant (tôi ở trung tâm hay chi nhánh) + list chi nhánh.
             "/api/partner/me/context",
             "/api/partner/branches",

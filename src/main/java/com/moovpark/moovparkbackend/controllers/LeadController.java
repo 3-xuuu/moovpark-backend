@@ -3,9 +3,12 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.AssignRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.SetFollowUpRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
+import com.moovpark.moovparkbackend.dto.response.ParentProfileResponses.ParentProfileResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.LeadService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,7 +48,28 @@ public class LeadController {
         return ResponseEntity.ok(service.listUnassigned(user));
     }
 
-    @Operation(summary = "[STAFF] Chi tiết lead + dòng thời gian stage")
+    /**
+     * Đặt TRƯỚC {@code /{id}} một cách có chủ đích: Spring ưu tiên path literal hơn
+     * template, nhưng để cạnh nhau thì người đọc mới thấy được vì sao "follow-ups"
+     * không bị nuốt vào {@code @PathVariable Integer id}.
+     */
+    @Operation(summary = "[STAFF] Lead đến hạn liên hệ (gồm cả quá hạn) trong N ngày tới")
+    @GetMapping("/follow-ups")
+    public ResponseEntity<List<LeadResponse>> followUps(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "0") int days) {
+        return ResponseEntity.ok(service.listFollowUps(user, days));
+    }
+
+    @Operation(summary = "[STAFF] Lead nguội — còn sống, chưa ai hẹn, im lặng quá N ngày")
+    @GetMapping("/stale")
+    public ResponseEntity<List<LeadResponse>> stale(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "7") int days) {
+        return ResponseEntity.ok(service.listStaleLeads(user, days));
+    }
+
+    @Operation(summary = "[STAFF] Chi tiết lead + dòng thời gian stage + nhật ký chăm sóc")
     @GetMapping("/{id}")
     public ResponseEntity<LeadDetailResponse> detail(
             @AuthenticationPrincipal User user,
@@ -94,5 +118,35 @@ public class LeadController {
             @PathVariable Integer id,
             @RequestBody ConvertRequest request) {
         return ResponseEntity.ok(service.convert(user, id, request));
+    }
+
+    /**
+     * Trả về cả chi tiết lead: ghi một lần liên hệ có thể tự đẩy stage NEW→CONTACTED
+     * và đặt hẹn mới, nên client cần trạng thái mới chứ không chỉ dòng vừa tạo.
+     */
+    @Operation(summary = "[STAFF] Ghi nhật ký chăm sóc (gọi/Zalo/gặp/ghi chú) + hẹn liên hệ lại")
+    @PostMapping("/{id}/activities")
+    public ResponseEntity<LeadDetailResponse> logActivity(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id,
+            @Valid @RequestBody LogActivityRequest request) {
+        return ResponseEntity.ok(service.logActivity(user, id, request));
+    }
+
+    @Operation(summary = "[STAFF] Đặt / xoá hẹn liên hệ lại (at = null để xoá)")
+    @PatchMapping("/{id}/follow-up")
+    public ResponseEntity<LeadResponse> setFollowUp(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id,
+            @RequestBody SetFollowUpRequest request) {
+        return ResponseEntity.ok(service.setFollowUp(user, id, request));
+    }
+
+    @Operation(summary = "[STAFF] Hồ sơ 360° phụ huynh: học viên, lớp, hoá đơn, lần hỏi trước")
+    @GetMapping("/{id}/parent-profile")
+    public ResponseEntity<ParentProfileResponse> parentProfile(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id) {
+        return ResponseEntity.ok(service.parentProfile(user, id));
     }
 }
