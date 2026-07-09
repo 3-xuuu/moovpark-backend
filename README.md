@@ -2,7 +2,7 @@
 
 Moovpark là một nền tảng SaaS (Software as a Service) quản lý trung tâm giáo dục đa tiền thuê (multi-tenant). Nền tảng Spring Boot Backend đóng vai trò như trái tim của toàn bộ hệ thống, xử lý business logic cốt lõi, Authentication/Authorization, tương tác cơ sở dữ liệu (PostgreSQL) và phục vụ các Front-end app thông qua các RESTful API chuẩn mực.
 
-Đây là phiên bản backend kiến trúc hiện đại (Java 21/Spring Boot 3.x), được chuyển đổi và tái thiết kế (refactor) từ hệ thống .NET 8.0 sang nền tảng an toàn, dễ bảo trì và mở rộng hơn. 
+Đây là phiên bản backend kiến trúc hiện đại (Java 21/Spring Boot 3.x), được chuyển đổi và tái thiết kế (refactor) từ hệ thống .NET 8.0 sang nền tảng an toàn, dễ bảo trì và mở rộng hơn.  
 
 ## 🛠 Tech Stack
 
