@@ -12,12 +12,19 @@ import com.moovpark.moovparkbackend.models.User;
 import java.util.List;
 
 /**
- * Sales lead pipeline. SALES sees only leads assigned to them; the school
- * owner (Partner owner) sees every lead in the tenant (root + zones).
+ * Phễu tư vấn tuyển sinh.
+ *
+ * <p>Phạm vi theo {@link CallerContext}: chủ trung tâm thấy cả cây, chủ chi nhánh
+ * thấy chi nhánh mình, staff thấy lead được gán cho mình cộng lead chưa gán trong
+ * phạm vi (để claim).</p>
  */
 public interface LeadService {
 
-    List<LeadResponse> listLeads(User user);
+    /** @param branchId lọc theo chi nhánh (chỉ có nghĩa với chủ trung tâm); null = không lọc. */
+    List<LeadResponse> listLeads(User user, Integer branchId);
+
+    /** Lead chưa ai nhận trong phạm vi caller — nguồn cho cột "Chưa gán". */
+    List<LeadResponse> listUnassigned(User user);
 
     LeadDetailResponse getLead(User user, Integer id);
 
@@ -25,12 +32,15 @@ public interface LeadService {
 
     LeadResponse updateStage(User user, Integer id, UpdateStageRequest request);
 
-    /** Chủ trường gán/đổi SALES phụ trách. */
+    /** Chủ sở hữu gán/gỡ SALES phụ trách. */
     LeadResponse assign(User user, Integer id, AssignRequest request);
 
-    /** Chốt WON: set stage=WON + snapshot doanh thu + link student (tuỳ chọn). */
+    /** Staff tự nhận lead chưa gán trong phạm vi mình. */
+    LeadResponse claim(User user, Integer id);
+
+    /** Chốt WON: snapshot doanh thu + link student (tuỳ chọn). */
     LeadResponse convert(User user, Integer id, ConvertRequest request);
 
-    /** Public intake (form/fanpage/Zalo) theo slug tenant — không auth. */
+    /** Intake public (form/fanpage/Zalo) theo slug tenant — không auth. */
     void submitPublic(String slug, PublicLeadRequest request);
 }

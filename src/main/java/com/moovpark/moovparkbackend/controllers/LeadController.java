@@ -31,10 +31,18 @@ public class LeadController {
 
     private final LeadService service;
 
-    @Operation(summary = "[STAFF] Danh sách lead (SALES: của mình; chủ trường: cả phòng)")
+    @Operation(summary = "[STAFF] Danh sách lead (staff: lead của mình + lead chưa gán; chủ sở hữu: cả phạm vi)")
     @GetMapping
-    public ResponseEntity<List<LeadResponse>> list(@AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(service.listLeads(user));
+    public ResponseEntity<List<LeadResponse>> list(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) Integer branchId) {
+        return ResponseEntity.ok(service.listLeads(user, branchId));
+    }
+
+    @Operation(summary = "[STAFF] Lead chưa ai nhận trong phạm vi")
+    @GetMapping("/unassigned")
+    public ResponseEntity<List<LeadResponse>> unassigned(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.listUnassigned(user));
     }
 
     @Operation(summary = "[STAFF] Chi tiết lead + dòng thời gian stage")
@@ -69,6 +77,14 @@ public class LeadController {
             @PathVariable Integer id,
             @RequestBody AssignRequest request) {
         return ResponseEntity.ok(service.assign(user, id, request));
+    }
+
+    @Operation(summary = "[STAFF] Tự nhận một lead chưa gán")
+    @PostMapping("/{id}/claim")
+    public ResponseEntity<LeadResponse> claim(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id) {
+        return ResponseEntity.ok(service.claim(user, id));
     }
 
     @Operation(summary = "[STAFF] Chốt WON — snapshot doanh thu + link học viên (tuỳ chọn)")

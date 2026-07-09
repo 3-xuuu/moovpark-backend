@@ -19,7 +19,13 @@ public class LeadRequests {
             String note,
             BigDecimal expectedValue,
             /** Gán ngay cho SALES (staffId). Null → tự gán người tạo nếu là SALES. */
-            Integer assignedStaffId
+            Integer assignedStaffId,
+            /**
+             * Node sở hữu lead. Null → node của người tạo. Cho phép người ở root
+             * tạo lead hộ một chi nhánh; service validate phải là chính node đó
+             * hoặc một chi nhánh con của nó.
+             */
+            Integer ownerPartnerId
     ) {}
 
     /** Public intake (form/fanpage/Zalo) — không auth, không gán SALES. */
@@ -31,7 +37,12 @@ public class LeadRequests {
             String parentEmail,
             String childName,
             String source,          // LeadSource; null → WEB_FORM
-            String note
+            String note,
+            /**
+             * Chi nhánh nhận lead. Null → về node của slug (root). Service validate
+             * branch là con trực tiếp của tenant theo slug.
+             */
+            Integer branchId
     ) {}
 
     /** Kéo-thả đổi stage. */

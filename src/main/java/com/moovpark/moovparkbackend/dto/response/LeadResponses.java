@@ -11,8 +11,10 @@ public class LeadResponses {
     @Builder
     public record LeadResponse(
             Integer id,
+            /** Node sở hữu lead — root tenant hoặc chi nhánh. */
             Integer partnerId,
-            Integer branchId,
+            /** Tên node sở hữu — chủ trung tâm cần để biết lead thuộc chi nhánh nào. */
+            String partnerName,
             Integer assignedStaffId,
             String assignedStaffName,
             String parentName,

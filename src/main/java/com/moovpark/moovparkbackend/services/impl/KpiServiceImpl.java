@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.KpiRequests.SetTargetRequest;
+import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiPoint;
+import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSeries;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSummary;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.Leaderboard;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.TargetVsActual;
@@ -17,8 +19,9 @@ import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
 import com.moovpark.moovparkbackend.repositories.LeadStageEventRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.KpiService;
-import com.moovpark.moovparkbackend.services.PartnerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,42 +45,50 @@ public class KpiServiceImpl implements KpiService {
     private final LeadStageEventRepository stageEventRepository;
     private final KpiTargetRepository targetRepository;
     private final StaffRepository staffRepository;
-    private final PartnerService partnerService;
-
-    private record CallerCtx(Integer partnerId, Integer staffId, StaffRole role, boolean isOwner) {}
-
-    private CallerCtx resolveCaller(User user) {
-        Staff staff = staffRepository.findByUserId(user.getId()).orElse(null);
-        if (staff != null) {
-            return new CallerCtx(staff.getPartnerId(), staff.getId(), staff.getRole(), false);
-        }
-        Integer partnerId = partnerService.findByUserId(user.getId()).id();
-        return new CallerCtx(partnerId, null, null, true);
-    }
+    private final CallerContextService callerContextService;
 
     // ─────────────────────────── Public API ───────────────────────────
 
     @Override
     @Transactional(readOnly = true)
     public KpiSummary myKpi(User user, String period) {
-        CallerCtx ctx = resolveCaller(user);
+        CallerContext ctx = callerContextService.resolve(user);
         YearMonth ym = parsePeriod(period);
-        String name = ctx.staffId() != null ? staffName(ctx.staffId()) : "—";
+        // Chủ sở hữu không có staffId → staffId null = tổng hợp cả node (và chi nhánh con).
+        String name = ctx.staffId() != null ? staffName(ctx.staffId()) : ctx.partnerName();
         return computeSummary(ctx.partnerId(), ctx.staffId(), name, ym);
     }
 
+    /**
+     * Xếp hạng SALES. Chủ trung tâm thấy toàn cây (query staff đã root-scope), chủ
+     * chi nhánh chỉ thấy staff chi nhánh mình — cùng một query, khác gốc phạm vi.
+     *
+     * @param branchId chỉ chủ trung tâm dùng: thu hẹp về một chi nhánh con.
+     */
     @Override
     @Transactional(readOnly = true)
-    public Leaderboard leaderboard(User user, String period) {
-        CallerCtx ctx = resolveCaller(user);
+    public Leaderboard leaderboard(User user, String period, Integer branchId) {
+        CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isOwner()) {
             throw new BusinessException("Only the school owner can view the leaderboard.");
         }
         YearMonth ym = parsePeriod(period);
 
-        List<Staff> sales = staffRepository.findWithUserByPartnerIdAndRole(ctx.partnerId(), StaffRole.SALES);
+        Integer scopeId = ctx.partnerId();
+        if (branchId != null) {
+            if (!ctx.isRootOwner()) {
+                throw new BusinessException("Only the school owner can filter by branch.");
+            }
+            if (!callerContextService.ownsNode(ctx, branchId)) {
+                throw new BusinessException("Branch does not belong to your school.");
+            }
+            scopeId = branchId;
+        }
+
+        final Integer scope = scopeId;
+        List<Staff> sales = staffRepository.findWithUserByPartnerIdAndRole(scope, StaffRole.SALES);
         List<KpiSummary> rows = sales.stream()
-                .map(s -> computeSummary(ctx.partnerId(), s.getId(),
+                .map(s -> computeSummary(scope, s.getId(),
                         s.getUser() != null ? s.getUser().getFullName() : "—", ym))
                 // Xếp hạng: doanh thu giảm dần.
                 .sorted((a, b) -> b.revenue().compareTo(a.revenue()))
@@ -87,11 +98,36 @@ public class KpiServiceImpl implements KpiService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public KpiSeries series(User user, int months) {
+        CallerContext ctx = callerContextService.resolve(user);
+        int span = Math.min(Math.max(months, 1), 24); // chặn quét vô hạn
+        YearMonth now = YearMonth.now();
+
+        List<KpiPoint> points = new ArrayList<>(span);
+        for (int i = span - 1; i >= 0; i--) {
+            YearMonth ym = now.minusMonths(i);
+            KpiSummary s = computeSummary(ctx.partnerId(), ctx.staffId(), ctx.partnerName(), ym);
+            points.add(KpiPoint.builder()
+                    .period(ym.toString())
+                    .revenue(s.revenue())
+                    .wonCount(s.wonCount())
+                    .totalLeads(s.totalLeads())
+                    .convertRate(s.convertRate())
+                    .build());
+        }
+        return KpiSeries.builder().points(points).build();
+    }
+
+    @Override
     @Transactional
     public void setTarget(User user, SetTargetRequest request) {
-        CallerCtx ctx = resolveCaller(user);
+        CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isOwner()) {
             throw new BusinessException("Only the school owner can set targets.");
+        }
+        if (!callerContextService.staffInScope(ctx, request.staffId())) {
+            throw new BusinessException("Staff is not a member of your school.");
         }
         LocalDate period = parsePeriod(request.period()).atDay(1);
         KpiMetric metric = parseMetric(request.metric());

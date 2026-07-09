@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.KpiRequests.SetTargetRequest;
+import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSeries;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSummary;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.Leaderboard;
 import com.moovpark.moovparkbackend.models.User;
@@ -34,12 +35,21 @@ public class KpiController {
         return ResponseEntity.ok(service.myKpi(user, period));
     }
 
-    @Operation(summary = "[OWNER] Bảng xếp hạng SALES trong phòng")
+    @Operation(summary = "[OWNER] Bảng xếp hạng SALES (chủ trung tâm lọc được theo chi nhánh)")
     @GetMapping("/leaderboard")
     public ResponseEntity<Leaderboard> leaderboard(
             @AuthenticationPrincipal User user,
-            @RequestParam(required = false) String period) {
-        return ResponseEntity.ok(service.leaderboard(user, period));
+            @RequestParam(required = false) String period,
+            @RequestParam(required = false) Integer branchId) {
+        return ResponseEntity.ok(service.leaderboard(user, period, branchId));
+    }
+
+    @Operation(summary = "[STAFF] Chuỗi KPI N tháng gần nhất — nguồn biểu đồ doanh thu")
+    @GetMapping("/series")
+    public ResponseEntity<KpiSeries> series(
+            @AuthenticationPrincipal User user,
+            @RequestParam(defaultValue = "6") int months) {
+        return ResponseEntity.ok(service.series(user, months));
     }
 
     @Operation(summary = "[OWNER] Đặt / cập nhật chỉ tiêu tháng")

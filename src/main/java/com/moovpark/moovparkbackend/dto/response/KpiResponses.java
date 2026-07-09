@@ -42,4 +42,20 @@ public class KpiResponses {
             String period,
             List<KpiSummary> rows
     ) {}
+
+    /** Một điểm trên biểu đồ theo tháng. */
+    @Builder
+    public record KpiPoint(
+            String period,        // yyyy-MM
+            BigDecimal revenue,
+            int wonCount,
+            int totalLeads,
+            int convertRate
+    ) {}
+
+    /** Chuỗi KPI N tháng gần nhất — nguồn cho biểu đồ doanh thu. */
+    @Builder
+    public record KpiSeries(
+            List<KpiPoint> points
+    ) {}
 }

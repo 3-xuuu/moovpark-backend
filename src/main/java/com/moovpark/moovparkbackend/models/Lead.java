@@ -29,14 +29,15 @@ public class Lead {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Integer id;
 
+    /**
+     * Node SỞ HỮU lead: root tenant (CENTER/COMPLEX) hoặc chi nhánh (PARTNER con).
+     * Root roll-up nhờ query {@code partnerId = :id OR partnerId IN (con của :id)}.
+     * KHÔNG có cột branch_id riêng — một nguồn sự thật duy nhất.
+     */
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
-    /** Zone (branch delegation). NULL = root tenant. */
-    @Column(name = "branch_id")
-    private Integer branchId;
-
-    /** SALES phụ trách. NULL = chưa gán (lead public mới vào). */
+    /** SALES phụ trách. NULL = chưa gán (lead public mới vào) → chờ claim/assign. */
     @Column(name = "assigned_staff_id")
     private Integer assignedStaffId;
 

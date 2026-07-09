@@ -124,6 +124,9 @@ public class Endpoints {
             "/api/partner/leads", "/api/partner/leads/**",
             // school-web Phase 3: KPI sale. leaderboard/target owner-only ở KpiService.
             "/api/partner/kpi", "/api/partner/kpi/**",
+            // school-web: ngữ cảnh tenant (tôi ở trung tâm hay chi nhánh) + list chi nhánh.
+            "/api/partner/me/context",
+            "/api/partner/branches",
     };
 
     // Staff group + SYSTEM_ADMIN — quản lý hồ sơ giáo viên.

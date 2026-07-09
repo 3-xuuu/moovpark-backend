@@ -33,6 +33,22 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
     List<Lead> findAllByRootScopeAndStaff(@Param("partnerId") Integer partnerId,
                                           @Param("staffId") Integer staffId);
 
+    /**
+     * Lead CHƯA GÁN trong phạm vi tenant — nguồn cho cột "Chưa gán" ở kanban.
+     *
+     * <p>WHY: lead từ intake public có {@code assignedStaffId = null} nên không lọt
+     * vào {@link #findAllByRootScopeAndStaff} → SALES không bao giờ thấy. Thiếu query
+     * này thì lead public nằm chết chờ chủ trường gán tay.</p>
+     */
+    @Query("""
+            SELECT l FROM Lead l
+            WHERE (l.partnerId = :partnerId
+                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+              AND l.assignedStaffId IS NULL
+            ORDER BY l.createdAt DESC
+            """)
+    List<Lead> findUnassignedByRootScope(@Param("partnerId") Integer partnerId);
+
     /** Đếm theo stage cho 1 SALES — nguồn convert-rate KPI (Phase 3). */
     long countByAssignedStaffIdAndStage(Integer assignedStaffId, LeadStage stage);
 }
