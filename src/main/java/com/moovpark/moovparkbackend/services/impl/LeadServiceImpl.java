@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.PublicLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
+import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.StageEventResponse;
@@ -16,13 +17,16 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.LeadSource;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
+import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
 import com.moovpark.moovparkbackend.repositories.LeadStageEventRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.LeadService;
+import com.moovpark.moovparkbackend.services.StudentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,11 +40,19 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class LeadServiceImpl implements LeadService {
 
+    /**
+     * Mật khẩu mặc định cho tài khoản phụ huynh sinh ra từ convert — khớp luồng
+     * import Excel. Phụ huynh đổi qua "quên mật khẩu".
+     */
+    private static final String DEFAULT_PARENT_PASSWORD = "Moovpark@123";
+
     private final LeadRepository leadRepository;
     private final LeadStageEventRepository stageEventRepository;
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
+    private final ParentRepository parentRepository;
     private final CallerContextService callerContextService;
+    private final StudentService studentService;
 
     // ─────────────────────────── Queries ───────────────────────────
 
@@ -203,6 +215,14 @@ public class LeadServiceImpl implements LeadService {
         return toResponse(lead);
     }
 
+    /**
+     * Chốt WON. Nếu yêu cầu, tạo luôn học viên từ dữ liệu lead.
+     *
+     * <p>Tạo học viên đi qua {@link StudentService#createStudent} chứ không save
+     * thẳng entity: ở đó mới có gate quota {@code plan_limits}, {@code resolveScope}
+     * (học viên luôn neo pool ở root) và validate chi nhánh. Bỏ qua nó là tạo được
+     * học viên vượt trần gói.</p>
+     */
     @Override
     @Transactional
     public LeadResponse convert(User user, Integer id, ConvertRequest request) {
@@ -210,18 +230,85 @@ public class LeadServiceImpl implements LeadService {
         Lead lead = loadAccessible(ctx, id);
         LeadStage from = lead.getStage();
 
+        if (lead.getConvertedStudentId() != null) {
+            throw new BusinessException("This lead is already linked to a student.");
+        }
+
         if (request.expectedValue() != null) {
             lead.setExpectedValue(request.expectedValue());
         }
+
         if (request.studentId() != null) {
             lead.setConvertedStudentId(request.studentId());
+        } else if (Boolean.TRUE.equals(request.createStudent())) {
+            lead.setConvertedStudentId(createStudentFromLead(ctx, lead, request));
         }
+
         lead.setStage(LeadStage.WON);
         leadRepository.save(lead);
         if (from != LeadStage.WON) {
             recordEvent(lead, from, LeadStage.WON, ctx.staffId());
         }
         return toResponse(lead);
+    }
+
+    private Integer createStudentFromLead(CallerContext ctx, Lead lead, ConvertRequest request) {
+        String studentName = request.studentFullName() != null && !request.studentFullName().isBlank()
+                ? request.studentFullName()
+                : lead.getChildName();
+        if (studentName == null || studentName.isBlank()) {
+            throw new BusinessException("Student name is required to convert this lead.");
+        }
+
+        // Nhà của học viên = node sở hữu lead. Lead của root → học viên cấp chuỗi (branch null).
+        Integer branchId = ctx.rootId().equals(lead.getPartnerId()) ? null : lead.getPartnerId();
+
+        Integer parentId = resolveParentForLead(ctx, lead, request.parentId());
+
+        StudentCreateRequest req = new StudentCreateRequest(
+                studentName,
+                request.gender(),
+                request.dateOfBirth(),
+                StudentStatus.CURRENTLY_STUDYING,
+                parentId,
+                // New-parent mode chỉ dùng khi parentId null (xem resolveParentForLead).
+                lead.getParentName(),
+                lead.getParentPhone(),
+                lead.getParentEmail(),
+                null,
+                parentId == null ? lead.getParentEmail() : null,
+                parentId == null ? DEFAULT_PARENT_PASSWORD : null,
+                branchId,
+                List.of());
+
+        return studentService.createStudent(req, ctx.partnerId());
+    }
+
+    /**
+     * Phụ huynh: ưu tiên id truyền vào, rồi dedupe theo EMAIL, cuối cùng mới tạo mới.
+     *
+     * <p>Dedupe theo email (không theo tên) khớp luồng import Excel — username của
+     * phụ huynh CHÍNH LÀ email và unique toàn hệ thống. Không dedupe thì convert
+     * hai lead cùng một phụ huynh sẽ đẻ ra hai User trùng email và vỡ ở tầng DB.</p>
+     *
+     * @return id phụ huynh có sẵn, hoặc null để {@code createStudent} tự tạo.
+     */
+    private Integer resolveParentForLead(CallerContext ctx, Lead lead, Integer requestedParentId) {
+        if (requestedParentId != null) {
+            return requestedParentId;
+        }
+        String email = lead.getParentEmail();
+        if (email == null || email.isBlank()) {
+            throw new BusinessException(
+                    "Parent email is required to create a student from this lead.");
+        }
+        // Phụ huynh neo ở root; chấp nhận cả legacy neo ở chi nhánh con.
+        return parentRepository.findByEmail(email)
+                .filter(p -> p.getPartnerId() == ctx.rootId()
+                        || (p.getPartner() != null
+                            && ctx.rootId().equals(p.getPartner().getParentId())))
+                .map(p -> p.getId())
+                .orElse(null);
     }
 
     /**

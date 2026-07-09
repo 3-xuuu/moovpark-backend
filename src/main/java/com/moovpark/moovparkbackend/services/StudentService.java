@@ -29,7 +29,8 @@ public interface StudentService {
 
     StudentResponse.StudentDetail getStudent(Integer studentId, Integer partnerId);
 
-    void createStudent(StudentCreateRequest request, Integer partnerId);
+    /** @return id học viên vừa tạo — luồng convert lead cần để gán converted_student_id. */
+    Integer createStudent(StudentCreateRequest request, Integer partnerId);
 
     void updateStudent(StudentUpdateRequest request, Integer partnerId);
 

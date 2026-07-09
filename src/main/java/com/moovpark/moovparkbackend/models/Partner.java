@@ -215,6 +215,15 @@ public class Partner extends BaseEntity {
     @Column(name = "extra_student_blocks")
     private Integer extraStudentBlocks;
 
+    /**
+     * Bí mật ký webhook intake lead (fanpage / Zalo) của RIÊNG tenant này.
+     * Null = tenant chưa bật webhook → mọi request kèm chữ ký đều bị từ chối.
+     * {@code @JsonIgnore} để không bao giờ lọt ra response.
+     */
+    @JsonIgnore
+    @Column(name = "intake_token", length = 64)
+    private String intakeToken;
+
     // --- Self-referencing hierarchy ---
 
     /**

@@ -73,6 +73,9 @@ public class Endpoints {
             "/api/public/tenants/{slug}/consultations",
             "/api/public/tenants/{slug}/franchise-inquiries",
             "/api/public/tenants/{slug}/leads",
+            // Webhook fanpage/Zalo: permitAll ở Security, xác thực bằng HMAC-SHA256
+            //   với partners.intake_token trong controller (giống VNPAY IPN).
+            "/api/public/tenants/{slug}/leads/webhook",
             "/api/public/tenants/{slug}/orders",
             "/api/public/testimonials/{partnerId}/submit",
             "/api/public/events/{eventId}/register",

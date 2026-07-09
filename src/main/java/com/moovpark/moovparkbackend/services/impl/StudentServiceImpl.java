@@ -213,7 +213,7 @@ public class StudentServiceImpl implements StudentService {
      */
     @Override
     @Transactional
-    public void createStudent(StudentCreateRequest request, Integer partnerId) {
+    public Integer createStudent(StudentCreateRequest request, Integer partnerId) {
         var scope = resolveScope(partnerId);
         assertStudentDelegation(scope);
         // Quota gate (plan_limits): tran HS chi dem status "Currently studying".
@@ -234,6 +234,7 @@ public class StudentServiceImpl implements StudentService {
         studentRepository.save(student);
         log.info("Student created: name={}, rootTenantId={}, branchId={}",
                 request.fullName(), scope.rootTenantId(), branchId);
+        return student.getId();
     }
 
     /**
