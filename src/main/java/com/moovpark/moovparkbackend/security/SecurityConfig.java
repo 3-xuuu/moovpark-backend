@@ -131,7 +131,15 @@ public class SecurityConfig {
                         .requestMatchers(Endpoints.MOBILE_DEVICE_ROUTES).hasAnyRole("TEACHER", "PARENT")
 
                         // ─── Vá lỗ hổng: path trước đây chỉ authenticated() (mọi role) ───
-                        // App mobile: /api/app/** chỉ TEACHER + PARENT.
+                        // Chat: teacher + parent + staff trường (school-web comms hub).
+                        //   PHẢI đứng TRƯỚC MOBILE_APP_ROUTES — requestMatchers xét theo
+                        //   thứ tự, "/api/app/**" sẽ nuốt "/api/app/chat/**" nếu để sau.
+                        //   Chỉ an toàn mở rộng audience vì ChatController.assertSelf() đã
+                        //   ràng mọi userId/senderId vào principal (trước đó là IDOR).
+                        .requestMatchers(Endpoints.CHAT_ROUTES)
+                        .hasAnyRole("TEACHER", "PARENT", "CENTER", "COMPLEX", "PARTNER",
+                                    "RECEPTION", "SALES", "ACADEMIC")
+                        // App mobile: /api/app/** còn lại chỉ TEACHER + PARENT.
                         .requestMatchers(Endpoints.MOBILE_APP_ROUTES).hasAnyRole("TEACHER", "PARENT")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.
                         .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)

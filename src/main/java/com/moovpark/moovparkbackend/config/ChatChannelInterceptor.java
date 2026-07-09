@@ -93,24 +93,38 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
         }
     }
 
-    /** SEND tới /app/chat/send: nếu room là class_*, bắt buộc member + senderId khớp user đăng nhập. */
+    /**
+     * SEND tới /app/chat/send.
+     *
+     * <p>Chống giả mạo {@code senderId} áp cho MỌI room, kể cả 1-1. Trước đây hàm
+     * thoát sớm ở room 1-1 nên bất kỳ client nào đã CONNECT cũng gửi được tin mang
+     * danh người khác — chỉ cần đổi {@code senderId} trong payload. Check phải đứng
+     * TRƯỚC nhánh rẽ theo loại room.</p>
+     *
+     * <p>Room nhóm {@code class_*} chịu thêm ràng buộc: chỉ GV phụ trách lớp được
+     * gửi; phụ huynh chỉ đọc (subscribe vẫn cho member).</p>
+     */
     private void guardSend(StompHeaderAccessor accessor, Message<?> message) {
         if (!SEND_DESTINATION.equals(accessor.getDestination())) return;
 
         JsonNode body = parseBody(message);
         if (body == null) return;
+
+        Integer userId = currentUserId(accessor);
+
+        // Fail closed: token hỏng/thiếu → userId null → mọi senderId đều lệch → chặn.
+        if (body.hasNonNull("senderId")
+                && !Integer.valueOf(body.get("senderId").asInt()).equals(userId)) {
+            throw new MessagingException("senderId không khớp người dùng đăng nhập.");
+        }
+
         String room = body.path("roomName").asText(null);
-        if (room == null || !membership.isClassRoom(room)) return; // 1-1: không đụng
+        if (room == null || !membership.isClassRoom(room)) return; // 1-1: đã check senderId ở trên
 
         Integer classId = membership.parseClassId(room);
-        Integer userId = currentUserId(accessor);
-        // Chỉ GV phụ trách lớp được GỬI tin nhóm; phụ huynh chỉ đọc (subscribe vẫn cho member).
+        // Chỉ GV phụ trách lớp được GỬI tin nhóm; phụ huynh chỉ đọc.
         if (classId == null || !membership.isClassTeacher(userId, classId)) {
             throw new MessagingException("Chỉ giáo viên được gửi tin trong nhóm lớp.");
-        }
-        // Chống giả mạo senderId: phải đúng user đăng nhập.
-        if (body.hasNonNull("senderId") && !Integer.valueOf(body.get("senderId").asInt()).equals(userId)) {
-            throw new MessagingException("senderId không khớp người dùng đăng nhập.");
         }
     }
 

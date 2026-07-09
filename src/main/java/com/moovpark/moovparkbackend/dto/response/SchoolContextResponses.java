@@ -11,6 +11,11 @@ public class SchoolContextResponses {
      */
     @Builder
     public record SchoolContext(
+            /**
+             * users.id của người đang đăng nhập. Chat lưu {@code messages.sender_id}
+             * theo id NÀY, không phải staffId — client bắt buộc dùng nó làm senderId.
+             */
+            Integer userId,
             Integer partnerId,
             String partnerName,
             Integer rootId,

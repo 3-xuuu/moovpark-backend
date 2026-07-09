@@ -2,9 +2,11 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.MessageRequests.*;
 import com.moovpark.moovparkbackend.dto.response.MessageResponses.*;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.ChatRoomRead;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Message;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.ChatRoomReadRepository;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
@@ -22,6 +24,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -73,6 +76,28 @@ public class ChatController {
     private static final String CLASS_ROOM_PREFIX = "class_";
 
     // ══════════════════════════════════════════════════════════════
+    //                      Identity guard
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * Mọi endpoint chat nhận id "của tôi" qua path/query đều PHẢI đi qua đây.
+     *
+     * <p>WHY: trước đây controller tin thẳng {@code userId}/{@code senderId} từ
+     * client. Ai có token hợp lệ cũng đọc được hội thoại của user khác chỉ bằng
+     * cách đổi số trong URL (IDOR). Ràng id vào principal là chốt chặn duy nhất
+     * — service layer không biết ai đang gọi.</p>
+     *
+     * <p>Không dùng {@code AccessDeniedException} của Spring: exception ném từ
+     * controller không qua filter chain nên sẽ rơi vào handler chung → 500.</p>
+     */
+    private void assertSelf(User principal, Integer claimedUserId) {
+        if (principal == null || claimedUserId == null
+                || !claimedUserId.equals(principal.getId())) {
+            throw new ForbiddenException("You may only access your own conversations.");
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
     // ══════════════════════════════════════════════════════════════
 
@@ -85,24 +110,35 @@ public class ChatController {
     @Operation(summary = "[WEB] Get conversation thread between two users")
     @GetMapping("/api/messages/thread")
     public ResponseEntity<List<MessageSummary>> getThread(
+            @AuthenticationPrincipal User principal,
             @RequestParam Integer userId1,
             @RequestParam Integer userId2) {
+        // Caller phải là một trong hai đầu của thread, không được đọc thread của người khác.
+        if (principal == null
+                || (!userId1.equals(principal.getId()) && !userId2.equals(principal.getId()))) {
+            throw new ForbiddenException("You may only read a thread you take part in.");
+        }
         return ResponseEntity.ok(messageService.getThread(userId1, userId2));
     }
 
     @Operation(summary = "[WEB] Send a message")
     @PostMapping("/api/messages")
     public ResponseEntity<MessageSummary> sendWebMessage(
+            @AuthenticationPrincipal User principal,
             @Valid @RequestBody SendMessageRequest request,
             @RequestParam Integer senderId,
             @RequestParam Integer partnerId) {
+        assertSelf(principal, senderId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(messageService.sendMessage(request, senderId, partnerId));
     }
 
     @Operation(summary = "[WEB] Get unread message count for a user")
     @GetMapping("/api/messages/unread-count")
-    public ResponseEntity<UnreadCount> getUnreadCount(@RequestParam Integer userId) {
+    public ResponseEntity<UnreadCount> getUnreadCount(
+            @AuthenticationPrincipal User principal,
+            @RequestParam Integer userId) {
+        assertSelf(principal, userId);
         return ResponseEntity.ok(messageService.getUnreadCount(userId));
     }
 
@@ -116,9 +152,11 @@ public class ChatController {
      */
     @Operation(summary = "[APP] Get or create chat room info between Teacher and Parent")
     @GetMapping("/api/app/chat/room/{senderId}/{parentId}/{teacherId}")
-    public ResponseEntity<?> getChatRoom(@PathVariable Integer senderId,
+    public ResponseEntity<?> getChatRoom(@AuthenticationPrincipal User principal,
+                                         @PathVariable Integer senderId,
                                          @PathVariable Integer parentId,
                                          @PathVariable Integer teacherId) {
+        assertSelf(principal, senderId);
 
         var teacher = teacherRepository.findById(teacherId).orElse(null);
         var parent = parentRepository.findById(parentId).orElse(null);
@@ -147,19 +185,29 @@ public class ChatController {
      */
     @Operation(summary = "[APP] Get message history in a chat room (1-1 or class group)")
     @GetMapping("/api/app/chat/rooms/{roomName}/history")
-    public ResponseEntity<?> getHistory(@PathVariable String roomName,
+    public ResponseEntity<?> getHistory(@AuthenticationPrincipal User principal,
+                                        @PathVariable String roomName,
                                         @RequestParam(required = false) Integer userId) {
+        if (principal == null) {
+            throw new ForbiddenException("Authentication required.");
+        }
+        // Param userId chỉ còn là gợi ý của client; người xem LUÔN là principal.
+        // Trước đây guard bị bỏ qua hoàn toàn khi client không gửi userId.
+        if (userId != null) {
+            assertSelf(principal, userId);
+        }
+        final Integer viewerId = principal.getId();
+
         // Group room: "class_<classId>" — history theo room_name, kèm senderName
-        // để UI nhóm hiển thị "ai gửi". Guard membership khi có userId.
+        // để UI nhóm hiển thị "ai gửi".
         if (roomName.startsWith(CLASS_ROOM_PREFIX)) {
             Integer classId = membership.parseClassId(roomName);
             if (classId == null) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Invalid group room."));
             }
-            if (userId != null && !membership.isClassMember(userId, classId)) {
+            if (!membership.isClassMember(viewerId, classId)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
             }
-            final Integer viewerId = userId;
             var groupMsgs = messageRepository.findByRoomNameOrderBySentAtAsc(roomName).stream()
                     .map(m -> {
                         java.util.Map<String, Object> row = new java.util.HashMap<>();
@@ -192,6 +240,12 @@ public class ChatController {
             Integer userId1 = Integer.parseInt(parts[1]);
             Integer userId2 = Integer.parseInt(parts[2]);
 
+            // Room 1-1 mã hoá hai đầu ngay trong tên. Không kiểm tra thì bịa
+            // "teacher_<a>_<b>" là đọc được thread của người khác.
+            if (!viewerId.equals(userId1) && !viewerId.equals(userId2)) {
+                throw new ForbiddenException("You are not part of this conversation.");
+            }
+
             List<Message> messages = messageRepository.findThreadBetween(userId1, userId2);
 
             var result = messages.stream().map(m -> Map.<String, Object>of(
@@ -215,7 +269,9 @@ public class ChatController {
      */
     @Operation(summary = "[APP] Get conversation list for a user")
     @GetMapping("/api/app/chat/conversations/{userId}")
-    public ResponseEntity<?> getConversations(@PathVariable Integer userId) {
+    public ResponseEntity<?> getConversations(@AuthenticationPrincipal User principal,
+                                             @PathVariable Integer userId) {
+        assertSelf(principal, userId);
         List<Message> allMsgs = messageRepository.findConversationByUserId(userId);
 
         // WHY group by "đối phương" rồi lấy message mới nhất: mobile UI hiển thị
@@ -355,7 +411,9 @@ public class ChatController {
      */
     @Operation(summary = "[APP] List class group chats for a user (teacher or parent)")
     @GetMapping("/api/app/chat/groups/{userId}")
-    public ResponseEntity<?> getGroups(@PathVariable Integer userId) {
+    public ResponseEntity<?> getGroups(@AuthenticationPrincipal User principal,
+                                      @PathVariable Integer userId) {
+        assertSelf(principal, userId);
         List<ClassEntity> classes = resolveClassesForUser(userId);
 
         var groups = classes.stream()
@@ -392,7 +450,8 @@ public class ChatController {
      */
     @Operation(summary = "[APP] Send a message to a class group (REST fallback)")
     @PostMapping("/api/app/chat/groups/{classId}/messages")
-    public ResponseEntity<?> sendGroupMessage(@PathVariable Integer classId,
+    public ResponseEntity<?> sendGroupMessage(@AuthenticationPrincipal User principal,
+                                              @PathVariable Integer classId,
                                               @RequestParam Integer senderId,
                                               @RequestParam Integer partnerId,
                                               @Valid @RequestBody SendGroupMessageRequest body) {
@@ -438,8 +497,10 @@ public class ChatController {
     @Operation(summary = "[APP] Mark a chat room as read for a user")
     @PostMapping("/api/app/chat/rooms/{roomName}/read")
     @Transactional
-    public ResponseEntity<?> markRoomRead(@PathVariable String roomName,
+    public ResponseEntity<?> markRoomRead(@AuthenticationPrincipal User principal,
+                                          @PathVariable String roomName,
                                           @RequestParam Integer userId) {
+        assertSelf(principal, userId);
         if (roomName.startsWith(CLASS_ROOM_PREFIX)) {
             ChatRoomRead read = chatRoomReadRepository.findByUserIdAndRoomName(userId, roomName)
                     .orElseGet(() -> ChatRoomRead.builder().userId(userId).roomName(roomName).build());
@@ -469,7 +530,9 @@ public class ChatController {
      */
     @Operation(summary = "[APP] Total unread message count for a user (1-1 + groups)")
     @GetMapping("/api/app/chat/unread-total/{userId}")
-    public ResponseEntity<?> getUnreadTotal(@PathVariable Integer userId) {
+    public ResponseEntity<?> getUnreadTotal(@AuthenticationPrincipal User principal,
+                                           @PathVariable Integer userId) {
+        assertSelf(principal, userId);
         long oneToOne = messageRepository.countByReceiverIdAndIsReadFalse(userId);
         long group = resolveClassesForUser(userId).stream()
                 .distinct()
@@ -496,7 +559,8 @@ public class ChatController {
      */
     @Operation(summary = "[APP] Teacher creates a class meeting (posts a card into the class chat)")
     @PostMapping("/api/app/chat/groups/{classId}/meetings")
-    public ResponseEntity<?> createMeeting(@PathVariable Integer classId,
+    public ResponseEntity<?> createMeeting(@AuthenticationPrincipal User principal,
+                                           @PathVariable Integer classId,
                                            @RequestParam Integer senderId,
                                            @RequestParam Integer partnerId,
                                            @Valid @RequestBody com.moovpark.moovparkbackend.dto.request.ClassMeetingRequests.CreateMeetingRequest body) {
@@ -541,8 +605,10 @@ public class ChatController {
     /** [APP] Danh sách lịch họp của lớp — tab lịch. Guard membership. */
     @Operation(summary = "[APP] List meetings of a class")
     @GetMapping("/api/app/chat/groups/{classId}/meetings")
-    public ResponseEntity<?> listMeetings(@PathVariable Integer classId,
+    public ResponseEntity<?> listMeetings(@AuthenticationPrincipal User principal,
+                                          @PathVariable Integer classId,
                                           @RequestParam Integer userId) {
+        assertSelf(principal, userId);
         if (!membership.isClassMember(userId, classId)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Not a member of this class."));
         }
@@ -552,8 +618,10 @@ public class ChatController {
     /** [APP] RSVP "sẽ tham gia". Member của lớp (kể cả GV) được RSVP. */
     @Operation(summary = "[APP] RSVP going to a meeting")
     @PostMapping("/api/app/chat/meetings/{meetingId}/rsvp")
-    public ResponseEntity<?> rsvpMeeting(@PathVariable Integer meetingId,
+    public ResponseEntity<?> rsvpMeeting(@AuthenticationPrincipal User principal,
+                                         @PathVariable Integer meetingId,
                                          @RequestParam Integer userId) {
+        assertSelf(principal, userId);
         var meeting = meetingService.find(meetingId);
         if (meeting == null) return ResponseEntity.notFound().build();
         if (!membership.isClassMember(userId, meeting.getClassId())) {
@@ -566,8 +634,10 @@ public class ChatController {
     /** [APP] Huỷ RSVP. */
     @Operation(summary = "[APP] Cancel RSVP for a meeting")
     @DeleteMapping("/api/app/chat/meetings/{meetingId}/rsvp")
-    public ResponseEntity<?> unrsvpMeeting(@PathVariable Integer meetingId,
+    public ResponseEntity<?> unrsvpMeeting(@AuthenticationPrincipal User principal,
+                                           @PathVariable Integer meetingId,
                                            @RequestParam Integer userId) {
+        assertSelf(principal, userId);
         var meeting = meetingService.find(meetingId);
         if (meeting == null) return ResponseEntity.notFound().build();
         if (!membership.isClassMember(userId, meeting.getClassId())) {
@@ -580,8 +650,10 @@ public class ChatController {
     /** [APP] Danh sách ai sẽ đi — chỉ GV phụ trách lớp xem được. */
     @Operation(summary = "[APP] List attendees who RSVP'd (teacher only)")
     @GetMapping("/api/app/chat/meetings/{meetingId}/rsvps")
-    public ResponseEntity<?> meetingAttendees(@PathVariable Integer meetingId,
+    public ResponseEntity<?> meetingAttendees(@AuthenticationPrincipal User principal,
+                                              @PathVariable Integer meetingId,
                                               @RequestParam Integer userId) {
+        assertSelf(principal, userId);
         var meeting = meetingService.find(meetingId);
         if (meeting == null) return ResponseEntity.notFound().build();
         if (!membership.isClassTeacher(userId, meeting.getClassId())) {

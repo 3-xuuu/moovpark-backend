@@ -38,6 +38,7 @@ public class SchoolContextController {
     public ResponseEntity<SchoolContext> me(@AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
         return ResponseEntity.ok(SchoolContext.builder()
+                .userId(user.getId())
                 .partnerId(ctx.partnerId())
                 .partnerName(ctx.partnerName())
                 .rootId(ctx.rootId())

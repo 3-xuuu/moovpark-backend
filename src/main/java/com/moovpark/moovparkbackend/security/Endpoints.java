@@ -165,6 +165,19 @@ public class Endpoints {
     // /api/partner/*, /api/admin/* nên KHÔNG đụng. Đã verify: moovpark-web không gọi /api/app/*.
     // Một số path /api/app/teachers|parents|attendance được CẢ teacher-web lẫn family-web gọi
     // (vd /api/app/teachers/for-parent) nên để chung TEACHER+PARENT, scope chi tiết do service xử lý.
+    /**
+     * Chat dùng chung cho MỌI audience: giáo viên, phụ huynh và nhân viên trường
+     * (school-web comms hub). Phải đứng TRƯỚC {@link #MOBILE_APP_ROUTES} vì
+     * requestMatchers xét theo thứ tự — "/api/app/**" sẽ nuốt mất nếu để sau.
+     *
+     * <p>An toàn để mở rộng audience VÌ ChatController đã ràng mọi id
+     * ({@code userId}/{@code senderId}) vào principal (xem {@code assertSelf}).
+     * Trước khi có guard đó, mở thêm role = mở rộng phạm vi khai thác IDOR.</p>
+     */
+    public static final String[] CHAT_ROUTES = {
+            "/api/app/chat/**",
+    };
+
     public static final String[] MOBILE_APP_ROUTES = {
             "/api/app/**",
     };
