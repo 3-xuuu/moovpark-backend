@@ -6,6 +6,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
 import java.time.Instant;
@@ -27,6 +28,30 @@ public class GlobalExceptionHandler {
         problemDetail.setType(URI.create("https://moovpark.com/errors/not-found"));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", ex.getMessage());
+        return problemDetail;
+    }
+
+    /**
+     * URL không khớp handler nào.
+     *
+     * <p>WHY tồn tại: không có handler riêng thì {@code NoResourceFoundException}
+     * rơi xuống bộ bắt-tất-cả {@code Exception.class} và MỌI url gõ sai trong toàn
+     * app trả về 500. Hậu quả: client không phân biệt được "sai đường dẫn" với
+     * "server sập", tỷ lệ 5xx bị bơm bởi mỗi con bot quét url, và log ghi
+     * "Unhandled System Exception" cho một sự việc hoàn toàn bình thường.</p>
+     *
+     * <p>Log mức DEBUG, không WARN/ERROR: 404 là chuyện thường ngày.</p>
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ProblemDetail handleNoResourceFound(NoResourceFoundException ex) {
+        log.debug("No handler for path: {}", ex.getResourcePath());
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND, "No endpoint matches this path.");
+        problemDetail.setTitle("Endpoint Not Found");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/not-found"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        // Không echo lại nguyên path do client gửi — tránh reflected content trong body lỗi.
+        problemDetail.setProperty("message", "No endpoint matches this path.");
         return problemDetail;
     }
 

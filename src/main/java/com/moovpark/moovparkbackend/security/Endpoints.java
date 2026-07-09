@@ -17,7 +17,9 @@ public class Endpoints {
 
     // ──────────────────── PUBLIC GET ROUTES ────────────────────
     public static final String[] PUBLIC_GET_ENDPOINTS = {
-            "/api/kidsmoov/partners",
+            // ĐÃ GỠ "/api/kidsmoov/partners": endpoint chết từ commit 75056b7 (tách
+            //   KidsmoovController). Chức năng chuyển sang GET /api/partners/active.
+            //   Whitelist trỏ vào path không còn handler → chỉ gây nhiễu.
             "/api/public/tenants/**",
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
             "/api/public/schedules/**",
@@ -38,7 +40,10 @@ public class Endpoints {
             "/api/payments/ipn/vnpay",
             "/v3/api-docs/**",
             "/swagger-ui/**",
-            "swagger-ui.html/",
+            // Thiếu dấu "/" đầu thì Spring Security log WARN mỗi lần khởi động và
+            //   bản sau sẽ ném exception. Đuôi "/" thừa cũng khiến pattern không
+            //   khớp chính "/swagger-ui.html".
+            "/swagger-ui.html",
             "/actuator/health",
             "/api/public/passes/**",
             "/api/public/event-tickets/**",  // Khach mo link tu email → xem QR ve su kien
