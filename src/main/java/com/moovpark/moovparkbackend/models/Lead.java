@@ -1,0 +1,96 @@
+package com.moovpark.moovparkbackend.models;
+
+import com.moovpark.moovparkbackend.models.enums.LeadSource;
+import com.moovpark.moovparkbackend.models.enums.LeadStage;
+import jakarta.persistence.*;
+import lombok.*;
+import org.hibernate.annotations.Nationalized;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+/**
+ * Lead — phụ huynh tiềm năng CHƯA đăng ký học. Theo dõi từ lúc quan tâm đến
+ * khi chốt (WON → thành {@link Student}) hoặc mất (LOST).
+ *
+ * <p>Khác {@link FranchiseInquiry} (lead nhượng quyền): lead này gắn phễu bán
+ * hàng + gán SALES phụ trách + snapshot doanh thu để tính KPI.</p>
+ */
+@Entity
+@Table(name = "leads")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class Lead {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
+
+    @Column(name = "partner_id", nullable = false)
+    private Integer partnerId;
+
+    /** Zone (branch delegation). NULL = root tenant. */
+    @Column(name = "branch_id")
+    private Integer branchId;
+
+    /** SALES phụ trách. NULL = chưa gán (lead public mới vào). */
+    @Column(name = "assigned_staff_id")
+    private Integer assignedStaffId;
+
+    @Nationalized
+    @Column(name = "parent_name", nullable = false)
+    private String parentName;
+
+    @Column(name = "parent_phone", length = 50)
+    private String parentPhone;
+
+    @Column(name = "parent_email", length = 100)
+    private String parentEmail;
+
+    @Nationalized
+    @Column(name = "child_name")
+    private String childName;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    @Builder.Default
+    private LeadSource source = LeadSource.MANUAL;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    @Builder.Default
+    private LeadStage stage = LeadStage.NEW;
+
+    /** Doanh thu dự kiến / thực. Snapshot lúc WON để KPI không đổi khi bảng giá thay đổi. */
+    @Column(name = "expected_value", nullable = false, precision = 14, scale = 2)
+    @Builder.Default
+    private BigDecimal expectedValue = BigDecimal.ZERO;
+
+    @Nationalized
+    @Column(columnDefinition = "TEXT")
+    private String note;
+
+    /** Học viên tạo ra khi WON (nullable — luồng ghi danh set sau). */
+    @Column(name = "converted_student_id")
+    private Integer convertedStudentId;
+
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        this.createdAt = LocalDateTime.now();
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
+}

@@ -72,6 +72,7 @@ public class Endpoints {
             "/api/payments/webhook/stripe",
             "/api/public/tenants/{slug}/consultations",
             "/api/public/tenants/{slug}/franchise-inquiries",
+            "/api/public/tenants/{slug}/leads",
             "/api/public/tenants/{slug}/orders",
             "/api/public/testimonials/{partnerId}/submit",
             "/api/public/events/{eventId}/register",
@@ -113,11 +114,16 @@ public class Endpoints {
     //   vì path-based không diễn đạt được mức method. Mỗi path liệt kê cả base + "/**" để
     //   AntMatcher phủ luôn endpoint map ở root controller (vd @DeleteMapping rỗng).
 
-    // Staff group — vận hành center (lớp / học viên / marketing khóa học).
+    // Staff group — vận hành center (lớp / học viên / marketing khóa học / lead pipeline).
     public static final String[] STAFF_ROUTES = {
             "/api/partner/classes", "/api/partner/classes/**",
             "/api/partner/students", "/api/partner/students/**",
             "/api/course-data", "/api/course-data/**",
+            // school-web Phase 2: phễu tư vấn. SALES + owner (STAFF_ROLES); scope
+            // chi tiết (SALES chỉ thấy lead mình) enforce ở LeadService.
+            "/api/partner/leads", "/api/partner/leads/**",
+            // school-web Phase 3: KPI sale. leaderboard/target owner-only ở KpiService.
+            "/api/partner/kpi", "/api/partner/kpi/**",
     };
 
     // Staff group + SYSTEM_ADMIN — quản lý hồ sơ giáo viên.
