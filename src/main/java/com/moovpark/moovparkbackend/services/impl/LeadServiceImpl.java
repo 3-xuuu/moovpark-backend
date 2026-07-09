@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailRespons
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.StageEventResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Lead;
 import com.moovpark.moovparkbackend.models.LeadStageEvent;
@@ -121,7 +122,7 @@ public class LeadServiceImpl implements LeadService {
                 ? request.ownerPartnerId()
                 : ctx.partnerId();
         if (!callerContextService.ownsNode(ctx, ownerPartnerId)) {
-            throw new BusinessException("Branch does not belong to your school.");
+            throw new ForbiddenException("Branch does not belong to your school.");
         }
 
         // SALES tạo lead không gán → tự gán mình; role khác để trống chờ gán/claim.
@@ -130,7 +131,7 @@ public class LeadServiceImpl implements LeadService {
             assignee = ctx.staffId();
         }
         if (!callerContextService.staffInScope(ctx, assignee)) {
-            throw new BusinessException("Assignee is not a staff member of your school.");
+            throw new ForbiddenException("Assignee is not a staff member of your school.");
         }
 
         Lead lead = Lead.builder()
@@ -174,14 +175,14 @@ public class LeadServiceImpl implements LeadService {
     public LeadResponse assign(User user, Integer id, AssignRequest request) {
         CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isOwner()) {
-            throw new BusinessException("Only the school owner can reassign leads.");
+            throw new ForbiddenException("Only the school owner can reassign leads.");
         }
         Lead lead = loadAccessible(ctx, id);
 
         // Không validate ở đây thì lead bị gán cho staff ngoài phạm vi → không SALES
         // nào query ra được nữa, KPI cũng không đếm. Lead thành mồ côi.
         if (!callerContextService.staffInScope(ctx, request.staffId())) {
-            throw new BusinessException("Assignee is not a staff member of your school.");
+            throw new ForbiddenException("Assignee is not a staff member of your school.");
         }
 
         lead.setAssignedStaffId(request.staffId());
@@ -200,12 +201,12 @@ public class LeadServiceImpl implements LeadService {
     public LeadResponse claim(User user, Integer id) {
         CallerContext ctx = callerContextService.resolve(user);
         if (ctx.staffId() == null) {
-            throw new BusinessException("Only staff can claim a lead.");
+            throw new ForbiddenException("Only staff can claim a lead.");
         }
         Lead lead = leadRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Lead not found: " + id));
         if (!inScope(ctx, lead)) {
-            throw new BusinessException("Lead does not belong to your school.");
+            throw new ForbiddenException("Lead does not belong to your school.");
         }
         if (lead.getAssignedStaffId() != null) {
             throw new BusinessException("This lead is already assigned.");
@@ -352,11 +353,11 @@ public class LeadServiceImpl implements LeadService {
         Lead lead = leadRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Lead not found: " + id));
         if (!inScope(ctx, lead)) {
-            throw new BusinessException("Lead does not belong to your school.");
+            throw new ForbiddenException("Lead does not belong to your school.");
         }
         // Staff chỉ thao tác lead của mình. Lead chưa gán thì phải claim trước.
         if (!ctx.isOwner() && !Objects.equals(lead.getAssignedStaffId(), ctx.staffId())) {
-            throw new BusinessException("This lead is not assigned to you.");
+            throw new ForbiddenException("This lead is not assigned to you.");
         }
         return lead;
     }

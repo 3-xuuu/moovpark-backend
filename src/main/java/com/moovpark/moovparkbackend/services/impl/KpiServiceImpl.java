@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSummary;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.Leaderboard;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.TargetVsActual;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.KpiTarget;
 import com.moovpark.moovparkbackend.models.Lead;
 import com.moovpark.moovparkbackend.models.LeadStageEvent;
@@ -70,17 +71,17 @@ public class KpiServiceImpl implements KpiService {
     public Leaderboard leaderboard(User user, String period, Integer branchId) {
         CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isOwner()) {
-            throw new BusinessException("Only the school owner can view the leaderboard.");
+            throw new ForbiddenException("Only the school owner can view the leaderboard.");
         }
         YearMonth ym = parsePeriod(period);
 
         Integer scopeId = ctx.partnerId();
         if (branchId != null) {
             if (!ctx.isRootOwner()) {
-                throw new BusinessException("Only the school owner can filter by branch.");
+                throw new ForbiddenException("Only the school owner can filter by branch.");
             }
             if (!callerContextService.ownsNode(ctx, branchId)) {
-                throw new BusinessException("Branch does not belong to your school.");
+                throw new ForbiddenException("Branch does not belong to your school.");
             }
             scopeId = branchId;
         }
@@ -124,10 +125,10 @@ public class KpiServiceImpl implements KpiService {
     public void setTarget(User user, SetTargetRequest request) {
         CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isOwner()) {
-            throw new BusinessException("Only the school owner can set targets.");
+            throw new ForbiddenException("Only the school owner can set targets.");
         }
         if (!callerContextService.staffInScope(ctx, request.staffId())) {
-            throw new BusinessException("Staff is not a member of your school.");
+            throw new ForbiddenException("Staff is not a member of your school.");
         }
         LocalDate period = parsePeriod(request.period()).atDay(1);
         KpiMetric metric = parseMetric(request.metric());
