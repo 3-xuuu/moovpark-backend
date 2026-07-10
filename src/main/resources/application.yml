@@ -242,6 +242,11 @@ onesignal:
   # phụ thành một sự cố toàn hệ thống.
   app-id-school: "${ONESIGNAL_APP_ID_SCHOOL:e9b161a8-ddca-411c-a566-be805dd96c6a}"
   rest-key-school: "${ONESIGNAL_REST_KEY_SCHOOL:}"
+  # Origin của school-web. Trên web, notificationclick do service worker của SDK xử lý
+  # chứ không phải code mình, và nó chỉ mở được URL TUYỆT ĐỐI ở field `url` của payload.
+  # `data.url` tương đối mà app native đọc được thì trên web không ai đọc → bấm banner
+  # rơi về trang chủ. Để trống nếu muốn giữ hành vi đó.
+  school-web-origin: "${ONESIGNAL_SCHOOL_WEB_ORIGIN:https://school.moovpark.com}"
   # Android channel UUID của app FAMILY (334dbfd5). Lấy ở OneSignal dashboard:
   # app family → Settings → Android → Notification Categories (channel id). PHẢI
   # thuộc app 334dbfd5, KHÔNG dùng channel app cũ. Trống → bỏ field (default channel).

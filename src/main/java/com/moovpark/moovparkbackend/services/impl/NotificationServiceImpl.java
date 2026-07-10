@@ -91,6 +91,11 @@ public class NotificationServiceImpl implements NotificationService {
     @Value("${onesignal.rest-key-school:}")
     private String oneSignalRestKeySchool;
 
+    // Origin school-web, để dựng URL tuyệt đối cho field `url` của payload. Xem
+    // schoolLaunchUrl().
+    @Value("${onesignal.school-web-origin:}")
+    private String schoolWebOrigin;
+
     // Android notification channel UUID của app FAMILY (334dbfd5). PHẢI là channel
     // CÓ THẬT trong đúng app gửi — channel của app khác (vd df7ac559 của app cũ
     // 608ba0bc) → 400 "Could not find android_channel_id". Để TRỐNG → bỏ field,
@@ -865,12 +870,36 @@ public class NotificationServiceImpl implements NotificationService {
             payload.put("headings", Map.of("en", title));
             payload.put("contents", Map.of("en", message == null ? "" : message));
             payload.put("data", Map.of("url", url));
+            // Đường dẫn tuyệt đối để cú bấm vào banner mở đúng màn, không phải trang chủ.
+            String launch = schoolLaunchUrl(url);
+            if (launch != null) payload.put("url", launch);
             payload.put("include_external_user_ids", externalIds);
             payload.put("channel_for_external_user_ids", "push");
             postOneSignal(target, payload, STAFF_AUDIENCE);
         } catch (Exception ex) {
             log.error("OneSignal staff push failed ({} recipients): {}", externalIds.size(), ex.getMessage());
         }
+    }
+
+    /**
+     * URL tuyệt đối cho field {@code url} của payload OneSignal, dựng từ đường dẫn nội
+     * bộ ({@code "/pipeline"}, {@code "/leads/12"}).
+     *
+     * <p>Trên web, {@code notificationclick} do service worker của SDK xử lý — code của
+     * mình không chạy ở đó, nên {@code data.url} tương đối (thứ app native đọc được)
+     * không ai đọc. Không có field này thì bấm banner mở trang chủ.</p>
+     *
+     * <p>Trả {@code null} khi chưa cấu hình origin: caller bỏ field, giữ nguyên hành vi cũ.</p>
+     */
+    private String schoolLaunchUrl(String path) {
+        if (schoolWebOrigin == null || schoolWebOrigin.isBlank()) return null;
+        // Đường dẫn đã tuyệt đối thì để yên — nối origin vào sẽ ra rác.
+        if (path != null && (path.startsWith("http://") || path.startsWith("https://"))) return path;
+        String origin = schoolWebOrigin.endsWith("/")
+                ? schoolWebOrigin.substring(0, schoolWebOrigin.length() - 1)
+                : schoolWebOrigin;
+        if (path == null || path.isBlank()) return origin;
+        return origin + (path.startsWith("/") ? path : "/" + path);
     }
 
     /**
@@ -909,18 +938,28 @@ public class NotificationServiceImpl implements NotificationService {
         String title = (senderName == null || senderName.isBlank()) ? "Tin nhắn mới" : senderName;
         String body = preview == null ? "" : preview;
 
-        // Recipient chat có thể là teacher (native + web) hoặc parent (native + web
-        // cùng app family). Gửi CẢ 2 app; external_id không khớp trong 1 app → no-op
-        // (userId global, không đụng namespace) nên an toàn.
+        // Recipient chat có thể là teacher (native + web), parent (native + web cùng app
+        // family), hoặc NHÂN VIÊN TRƯỜNG: phụ huynh nhắn vào hàng đợi lễ tân và kênh
+        // phòng ban đổ về school-web. Bỏ app school ra khỏi danh sách này là nhân viên
+        // không bao giờ nhận push tin nhắn, dù chuông lead vẫn chạy — hai đường khác nhau.
+        //
+        // Gửi CẢ 3 app; external_id không khớp trong 1 app → no-op (userId global, không
+        // đụng namespace) nên an toàn.
         List<PushTarget> targets = new ArrayList<>();
         targets.add(new PushTarget(oneSignalAppId, oneSignalRestKey, true));        // family + teacher native
         targets.add(new PushTarget(oneSignalAppIdTeacher, oneSignalRestKeyTeacher, false)); // teacher web
+        targets.add(new PushTarget(oneSignalAppIdSchool, oneSignalRestKeySchool, false));   // school web (staff)
 
         for (PushTarget target : targets) {
             if (target.appId() == null || target.appId().isBlank()
                     || target.restKey() == null || target.restKey().isBlank()) {
                 continue;
             }
+            // Hộp thư nhân viên nằm ở `/inbox`, của phụ huynh/giáo viên ở `/chat`. Cùng
+            // một sự kiện, hai đường dẫn — quyết theo app đang gửi tới.
+            boolean isSchool = target.appId().equals(oneSignalAppIdSchool);
+            String inboxPath = isSchool ? "/inbox" : "/chat";
+
             try {
                 Map<String, Object> base = new HashMap<>();
                 base.put("app_id", target.appId());
@@ -928,7 +967,11 @@ public class NotificationServiceImpl implements NotificationService {
                 base.put("contents", Map.of("en", body));
                 // data.type='chat' + room → client suppress banner khi đang xem đúng
                 // room (foregroundWillDisplay) và route khi user chạm.
-                base.put("data", Map.of("url", "/chat", "type", "chat", "room", room == null ? "" : room));
+                base.put("data", Map.of("url", inboxPath, "type", "chat", "room", room == null ? "" : room));
+                if (isSchool) {
+                    String launch = schoolLaunchUrl(inboxPath);
+                    if (launch != null) base.put("url", launch);
+                }
                 if (target.nativeFields()) {
                     if (oneSignalAndroidChannelId != null && !oneSignalAndroidChannelId.isBlank()) {
                         base.put("android_channel_id", oneSignalAndroidChannelId);
