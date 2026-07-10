@@ -39,6 +39,8 @@ import java.util.Map;
  *       giả mạo {@code senderId}: hai đầu đã mã hoá trong tên room và REST tự kiểm.</li>
  *   <li>{@code /topic/notifications/user/<userId>} — thông báo nhắm đích một người.
  *       Chỉ chính chủ được nghe.</li>
+ *   <li>{@code /topic/chat/unread-<userId>} — cú đánh thức badge chưa đọc. Không mang
+ *       nội dung tin, nhưng lộ việc người đó đang nhận tin lúc nào.</li>
  * </ul>
  *
  * <p>Topic thông báo theo tenant ({@code /topic/notifications/<rootId>/<audience>})
@@ -70,6 +72,16 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
      * được.</p>
      */
     private static final String NOTIFICATION_USER_PREFIX = "/topic/notifications/user/";
+
+    /**
+     * Topic đánh thức badge chưa đọc: {@code /topic/chat/unread-<userId>}.
+     *
+     * <p>Payload chỉ là một cú "có tin mới", không mang nội dung tin. Nhưng ai đoán
+     * được userId thì biết người đó đang nhận tin nhắn vào lúc nào — metadata vẫn là
+     * thứ đáng giấu. Nó không phải room nhóm nên {@code isGroupRoom} không bắt được,
+     * phải nhận diện riêng.</p>
+     */
+    private static final String UNREAD_ROOM_PREFIX = "unread-";
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
@@ -118,12 +130,22 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
         if (dest == null) return;
 
         if (dest.startsWith(NOTIFICATION_USER_PREFIX)) {
-            guardNotificationTopic(dest, currentUserId(accessor));
+            requireSelf(dest.substring(NOTIFICATION_USER_PREFIX.length()),
+                    currentUserId(accessor),
+                    "Không có quyền nghe thông báo của người khác.");
             return;
         }
         if (!dest.startsWith(TOPIC_PREFIX)) return;
 
         String room = dest.substring(TOPIC_PREFIX.length());
+
+        if (room.startsWith(UNREAD_ROOM_PREFIX)) {
+            requireSelf(room.substring(UNREAD_ROOM_PREFIX.length()),
+                    currentUserId(accessor),
+                    "Không có quyền theo dõi tin chưa đọc của người khác.");
+            return;
+        }
+
         if (!membership.isGroupRoom(room)) return;
 
         if (!membership.isRoomMember(currentUserId(accessor), room)) {
@@ -132,25 +154,26 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
     }
 
     /**
-     * Chỉ chính chủ được nghe topic thông báo của mình.
+     * Topic mang userId trong tên thì chỉ chính chủ được nghe.
      *
-     * <p>Fail closed ở cả hai hướng: token hỏng → {@code userId} null → chặn; tên topic
-     * không parse ra số → chặn. Một destination lạ mang đúng tiền tố này mà lọt qua thì
-     * lỗ vẫn còn nguyên.</p>
+     * <p>Fail closed ở cả hai hướng: token hỏng → {@code userId} null → chặn; hậu tố
+     * không parse ra số → chặn. Chỉ kiểm hướng thứ nhất thì một destination lạ mang
+     * đúng tiền tố vẫn lọt qua, và lỗ còn nguyên.</p>
+     *
+     * @param suffix phần sau tiền tố — phải là {@code users.id} dạng số.
      */
-    private void guardNotificationTopic(String dest, Integer userId) {
+    private void requireSelf(String suffix, Integer userId, String denyMessage) {
         if (userId == null) {
             throw new MessagingException("Chưa xác thực.");
         }
-        String suffix = dest.substring(NOTIFICATION_USER_PREFIX.length());
         Integer target;
         try {
             target = Integer.valueOf(suffix);
         } catch (NumberFormatException e) {
-            throw new MessagingException("Topic thông báo không hợp lệ.");
+            throw new MessagingException("Destination không hợp lệ.");
         }
         if (!userId.equals(target)) {
-            throw new MessagingException("Không có quyền nghe thông báo của người khác.");
+            throw new MessagingException(denyMessage);
         }
     }
 

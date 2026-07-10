@@ -787,8 +787,11 @@ public class ChatController {
 
     /**
      * Push realtime "có tin mới" cho 1 user → FE shell reload badge unread.
-     * Topic {@code /topic/chat/unread-<userId>} (KHÔNG khớp prefix class_ nên
-     * không bị WS interceptor chặn, không cần membership).
+     *
+     * <p>Topic {@code /topic/chat/unread-<userId>}. Payload chỉ là một cú đánh thức,
+     * không mang nội dung tin. {@code ChatChannelInterceptor} bắt {@code userId} trong
+     * tên topic phải trùng người đang subscribe — mọi client đều nghe topic của chính
+     * mình, nên đừng đổi sang một định danh khác {@code users.id}.</p>
      */
     private void pushUnreadBump(Integer userId) {
         if (userId == null) return;
