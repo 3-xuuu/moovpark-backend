@@ -240,7 +240,7 @@ onesignal:
   # Cả hai PHẢI có `:` (default rỗng). Thiếu nó, Spring không resolve được
   # placeholder khi env vắng mặt và ứng dụng CHẾT NGAY LÚC BOOT — đổi một tính năng
   # phụ thành một sự cố toàn hệ thống.
-  app-id-school: "${ONESIGNAL_APP_ID_SCHOOL:608ba0bc-fb0d-4cc6-8a27-9feed96e9719}"
+  app-id-school: "${ONESIGNAL_APP_ID_SCHOOL:e9b161a8-ddca-411c-a566-be805dd96c6a}"
   rest-key-school: "${ONESIGNAL_REST_KEY_SCHOOL:}"
   # Android channel UUID của app FAMILY (334dbfd5). Lấy ở OneSignal dashboard:
   # app family → Settings → Android → Notification Categories (channel id). PHẢI

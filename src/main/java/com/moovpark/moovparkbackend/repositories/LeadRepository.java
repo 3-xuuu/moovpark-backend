@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.Lead;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -155,4 +156,29 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
 
     /** Đếm theo stage cho 1 SALES — nguồn convert-rate KPI (Phase 3). */
     long countByAssignedStaffIdAndStage(Integer assignedStaffId, LeadStage stage);
+
+    /**
+     * Nhận một lead CHƯA GÁN. Trả về số dòng đã đổi: {@code 1} = nhận được,
+     * {@code 0} = người khác vừa nhận trước.
+     *
+     * <p>WHY một câu UPDATE có điều kiện, thay vì đọc-rồi-kiểm-rồi-ghi: hai SALES bấm
+     * "Nhận lead" cùng lúc thì cả hai đều đọc thấy {@code NULL}, cả hai đều đi qua phép
+     * kiểm trong Java, và cả hai đều ghi. Người ghi sau đè lên người ghi trước, nhưng
+     * CẢ HAI đều nhận 200 và tin lead là của mình — rồi cùng gọi cho một phụ huynh.
+     * Chỉ database mới phân xử được cuộc đua này: {@code WHERE assigned_staff_id IS
+     * NULL} khoá dòng, nên đúng một câu UPDATE thấy điều kiện còn đúng.</p>
+     */
+    /*
+     * clearAutomatically: câu UPDATE đi thẳng xuống DB, không qua persistence context.
+     * Không dọn context thì `findById` ngay sau đó trả về thực thể cũ trong cache cấp
+     * một — vẫn mang `assignedStaffId = null` — và response nói lead chưa ai nhận.
+     * flushAutomatically: đẩy mọi thay đổi đang chờ xuống trước, kẻo chúng ghi đè lại
+     * sau khi UPDATE chạy.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE Lead l SET l.assignedStaffId = :staffId
+            WHERE l.id = :leadId AND l.assignedStaffId IS NULL
+            """)
+    int claimIfUnassigned(@Param("leadId") Integer leadId, @Param("staffId") Integer staffId);
 }

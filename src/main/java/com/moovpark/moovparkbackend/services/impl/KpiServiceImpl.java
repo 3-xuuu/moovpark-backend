@@ -46,10 +46,15 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -86,7 +91,7 @@ public class KpiServiceImpl implements KpiService {
         if (ctx.staffId() != null) {
             Staff staff = staffRepository.findById(ctx.staffId())
                     .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + ctx.staffId()));
-            return summaryFor(ctx.partnerId(), staff, ym, sla);
+            return summaryFor(ctx.partnerId(), ctx.rootId(), staff, ym, sla);
         }
 
         // Chủ trường: staffId null = tổng hợp cả node (và chi nhánh con). Chỉ số hội
@@ -97,7 +102,8 @@ public class KpiServiceImpl implements KpiService {
                 .toList();
         CommsMetrics comms = commsMetricsService.computeAll(staffUserIds, startOf(ym), endOf(ym), sla);
 
-        return buildSummary(ctx.partnerId(), null, ctx.partnerName(), null, ym, sla, comms);
+        return buildSummary(ctx.partnerId(), ctx.rootId(), ctx.partnerId(), null,
+                ctx.partnerName(), null, ym, sla, comms);
     }
 
     /**
@@ -132,9 +138,10 @@ public class KpiServiceImpl implements KpiService {
 
         final Integer scope = scopeId;
         final int sla = resolveSla(ctx);
+        final Integer rootId = ctx.rootId();
 
         List<KpiSummary> rows = staffRepository.findWithUserByPartnerIdAndRole(scope, target).stream()
-                .map(s -> summaryFor(scope, s, ym, sla))
+                .map(s -> summaryFor(scope, rootId, s, ym, sla))
                 .sorted(rankingFor(target))
                 .toList();
 
@@ -231,7 +238,7 @@ public class KpiServiceImpl implements KpiService {
                         .collect(Collectors.toMap(Lead::getId, Lead::getParentName, (a, b) -> a));
 
         return StaffDetail.builder()
-                .summary(summaryFor(ctx.partnerId(), staff, ym, sla))
+                .summary(summaryFor(ctx.partnerId(), ctx.rootId(), staff, ym, sla))
                 .slaMinutes(sla)
                 .leads(leadService.listLeadsOfStaff(user, staffId))
                 .recentActivities(activities.stream()
@@ -286,18 +293,25 @@ public class KpiServiceImpl implements KpiService {
             Integer avgResponseMinutes, int slaBreaches, long activityCount
     ) {}
 
-    private KpiSummary summaryFor(Integer scopePartnerId, Staff staff, YearMonth ym, int slaMinutes) {
+    private KpiSummary summaryFor(Integer scopePartnerId, Integer rootId, Staff staff, YearMonth ym, int slaMinutes) {
         CommsMetrics comms = commsMetricsService.compute(staff.getUserId(), startOf(ym), endOf(ym), slaMinutes);
         String name = staff.getUser() != null ? staff.getUser().getFullName() : "—";
         String role = staff.getRole() != null ? staff.getRole().name() : null;
-        return buildSummary(scopePartnerId, staff.getId(), name, role, ym, slaMinutes, comms);
+        return buildSummary(scopePartnerId, rootId, staff.getPartnerId(), staff.getId(),
+                name, role, ym, slaMinutes, comms);
     }
 
-    private KpiSummary buildSummary(Integer scopePartnerId, Integer staffId, String staffName, String role,
+    /**
+     * @param staffNodeId node mà staff thực sự thuộc về. Khác {@code scopePartnerId} khi
+     *                    chủ trung tâm xem một staff của chi nhánh — chỉ tiêu cả phòng của
+     *                    chi nhánh đó phải tìm theo node của staff, không theo node người xem.
+     */
+    private KpiSummary buildSummary(Integer scopePartnerId, Integer rootId, Integer staffNodeId, Integer staffId,
+                                    String staffName, String role,
                                     YearMonth ym, int slaMinutes, CommsMetrics comms) {
         LeadStats s = computeLeadStats(scopePartnerId, staffId, ym, slaMinutes);
 
-        List<TargetVsActual> targets = buildTargets(scopePartnerId, staffId, ym.atDay(1),
+        List<TargetVsActual> targets = buildTargets(rootId, staffNodeId, staffId, ym.atDay(1),
                 s.won(), s.revenue(), s.convertRate());
 
         return KpiSummary.builder()
@@ -419,14 +433,40 @@ public class KpiServiceImpl implements KpiService {
                 .orElse(null);
     }
 
-    private List<TargetVsActual> buildTargets(Integer partnerId, Integer staffId, LocalDate period,
+    /**
+     * Chỉ tiêu áp lên một người (hoặc lên cả node khi {@code staffId} null).
+     *
+     * <p>Ba nguồn chồng lên nhau, cụ thể đè tổng quát:</p>
+     * <pre>
+     *   chỉ tiêu cả phòng đặt ở root  →  áp cho mọi chi nhánh
+     *   chỉ tiêu cả phòng đặt ở nhánh →  đè bản của root, trong nhánh đó
+     *   chỉ tiêu riêng của staff      →  đè cả hai
+     * </pre>
+     *
+     * <p>WHY: form đặt chỉ tiêu để sẵn "cả phòng" ở lựa chọn đầu, nên phần lớn chỉ tiêu
+     * được lưu với {@code staffId} null. Bản cũ chỉ tra theo {@code staffId} khi người
+     * xem là staff, nên mọi chỉ tiêu cả phòng rơi vào hư không — chủ trường đặt xong
+     * không ai nhìn thấy.</p>
+     */
+    private List<TargetVsActual> buildTargets(Integer rootId, Integer nodeId, Integer staffId, LocalDate period,
                                               int won, BigDecimal revenue, int convertRate) {
-        List<KpiTarget> rows = staffId != null
-                ? targetRepository.findByStaffIdAndPeriod(staffId, period)
-                : targetRepository.findByPartnerIdAndPeriod(partnerId, period).stream()
-                        .filter(t -> t.getStaffId() == null).toList();
+        // Node được phép đọc chỉ tiêu: root của cây và node của chính người/phòng đang xét.
+        Set<Integer> nodes = Stream.of(rootId, nodeId).filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (nodes.isEmpty()) return List.of();
 
-        List<TargetVsActual> out = new ArrayList<>();
+        List<KpiTarget> rows = new ArrayList<>(
+                targetRepository.findByPartnerIdInAndPeriodAndStaffIdIsNull(nodes, period));
+        if (staffId != null) {
+            rows.addAll(targetRepository.findByStaffIdAndPeriodAndPartnerIdIn(staffId, period, nodes));
+        }
+
+        // Sắp từ tổng quát tới cụ thể rồi ghi đè theo metric: bản cuối cùng thắng.
+        rows.sort(Comparator
+                .comparingInt((KpiTarget t) -> t.getStaffId() == null ? 0 : 1)
+                .thenComparingInt(t -> Objects.equals(t.getPartnerId(), rootId) ? 0 : 1));
+
+        Map<KpiMetric, TargetVsActual> bestPerMetric = new LinkedHashMap<>();
         for (KpiTarget t : rows) {
             BigDecimal actual = switch (t.getMetric()) {
                 case WON_COUNT -> BigDecimal.valueOf(won);
@@ -439,14 +479,14 @@ public class KpiServiceImpl implements KpiService {
                         .divide(t.getTarget(), 0, RoundingMode.HALF_UP)
                         .intValue();
             }
-            out.add(TargetVsActual.builder()
+            bestPerMetric.put(t.getMetric(), TargetVsActual.builder()
                     .metric(t.getMetric().name())
                     .target(t.getTarget())
                     .actual(actual)
                     .attainmentPct(pct)
                     .build());
         }
-        return out;
+        return List.copyOf(bestPerMetric.values());
     }
 
     // ─────────────────────────── Helpers ───────────────────────────

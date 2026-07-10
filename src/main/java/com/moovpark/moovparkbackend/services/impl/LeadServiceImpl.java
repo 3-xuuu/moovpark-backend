@@ -303,12 +303,23 @@ public class LeadServiceImpl implements LeadService {
         if (!inScope(ctx, lead)) {
             throw new ForbiddenException("Lead does not belong to your school.");
         }
+        // Phép kiểm sớm để trả lỗi tử tế trong trường hợp thường gặp: lead đã có người
+        // phụ trách từ lâu. Nó KHÔNG phải thứ chống cuộc đua — chuyện đó ở câu UPDATE.
         if (lead.getAssignedStaffId() != null) {
             throw new BusinessException("This lead is already assigned.");
         }
-        lead.setAssignedStaffId(ctx.staffId());
-        leadRepository.save(lead);
-        return toResponse(lead);
+
+        // Người thua cuộc đua nhận đúng thông báo này, thay vì âm thầm tin lead là của
+        // mình rồi gọi cho một phụ huynh mà đồng nghiệp vừa gọi xong.
+        if (leadRepository.claimIfUnassigned(id, ctx.staffId()) == 0) {
+            throw new BusinessException("Someone just claimed this lead.");
+        }
+
+        // `@Modifying` đi thẳng xuống DB, không qua persistence context, nên thực thể
+        // `lead` đang cầm vẫn mang giá trị cũ. Đọc lại để trả về đúng trạng thái.
+        Lead claimed = leadRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Lead not found: " + id));
+        return toResponse(claimed);
     }
 
     /**
