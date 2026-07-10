@@ -20,17 +20,29 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 /**
- * ChatChannelInterceptor — guard membership cho MỌI group chat ở tầng WebSocket.
+ * ChatChannelInterceptor — guard cho MỌI destination STOMP nhạy cảm.
+ *
+ * <p>Tên class nói "Chat" vì đó là việc đầu tiên nó làm; nay nó còn gác cả topic
+ * thông báo riêng của từng người. Đổi tên sẽ động vào cấu hình WebSocket, nên nó ở
+ * lại như một cái tên riêng — nhưng <b>mọi topic mới mang nội dung riêng tư đều phải
+ * được khai báo ở đây</b>, không có nơi nào khác chặn giúp.</p>
  *
  * <h3>Vì sao cần:</h3>
- * Topic STOMP {@code /topic/chat/<room>} không tự bảo vệ — bất kỳ ai biết tên room
- * đều subscribe/đọc được. Interceptor này CHẶN subscribe + send vào room nhóm nếu
- * user không phải thành viên.
+ * {@code SimpleBroker} không authorize theo destination. Topic STOMP không tự bảo vệ
+ * — bất kỳ ai biết (hoặc đoán ra) tên topic đều subscribe được. Interceptor này CHẶN
+ * subscribe + send nếu user không có quyền.
  *
  * <h3>Phạm vi:</h3>
- * Mọi room nhóm: {@code class_*} (lớp), {@code dept_*} (phòng ban), {@code desk_*}
- * (hàng đợi Nhà trường). Room 1-1 {@code teacher_lo_hi} chỉ chịu check chống giả mạo
- * {@code senderId}: hai đầu đã mã hoá trong tên room và REST tự kiểm.
+ * <ul>
+ *   <li>Room nhóm: {@code class_*} (lớp), {@code dept_*} (phòng ban), {@code desk_*}
+ *       (hàng đợi Nhà trường). Room 1-1 {@code teacher_lo_hi} chỉ chịu check chống
+ *       giả mạo {@code senderId}: hai đầu đã mã hoá trong tên room và REST tự kiểm.</li>
+ *   <li>{@code /topic/notifications/user/<userId>} — thông báo nhắm đích một người.
+ *       Chỉ chính chủ được nghe.</li>
+ * </ul>
+ *
+ * <p>Topic thông báo theo tenant ({@code /topic/notifications/<rootId>/<audience>})
+ * KHÔNG gác: nội dung ở đó vốn đã phát cho cả nhóm.</p>
  *
  * <p>Luật membership KHÔNG nằm ở đây — nó nằm ở {@link ChatMembershipService}, dùng
  * chung với guard REST. Hai bản sao luật là hai bản sao để lệch nhau.</p>
@@ -48,6 +60,16 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
     private static final String SESSION_USER_ID = "chatUserId";
     private static final String TOPIC_PREFIX = "/topic/chat/";
     private static final String SEND_DESTINATION = "/app/chat/send";
+
+    /**
+     * Topic thông báo nhắm đích một người: {@code /topic/notifications/user/<userId>}.
+     *
+     * <p>Khác các topic notification theo tenant ({@code .../<rootId>/<audience>}),
+     * topic này mang nội dung CHỈ dành cho một người — tên phụ huynh trong "Bạn có
+     * lead mới" chẳng hạn. Tên topic là thứ duy nhất phân biệt, và tên topic thì đoán
+     * được.</p>
+     */
+    private static final String NOTIFICATION_USER_PREFIX = "/topic/notifications/user/";
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
@@ -85,20 +107,50 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
     }
 
     /**
-     * SUBSCRIBE: chặn mọi room NHÓM nếu user không phải thành viên.
+     * SUBSCRIBE: chặn mọi room NHÓM nếu user không phải thành viên, và chặn topic
+     * thông báo riêng của người khác.
      *
      * <p>Topic không phải room nhóm (1-1, unread bump) đi qua: chúng mang userId của
      * chính người nghe trong tên topic và không lộ nội dung của người khác.</p>
      */
     private void guardSubscribe(StompHeaderAccessor accessor) {
         String dest = accessor.getDestination();
-        if (dest == null || !dest.startsWith(TOPIC_PREFIX)) return;
+        if (dest == null) return;
+
+        if (dest.startsWith(NOTIFICATION_USER_PREFIX)) {
+            guardNotificationTopic(dest, currentUserId(accessor));
+            return;
+        }
+        if (!dest.startsWith(TOPIC_PREFIX)) return;
 
         String room = dest.substring(TOPIC_PREFIX.length());
         if (!membership.isGroupRoom(room)) return;
 
         if (!membership.isRoomMember(currentUserId(accessor), room)) {
             throw new MessagingException("Không có quyền vào phòng chat này.");
+        }
+    }
+
+    /**
+     * Chỉ chính chủ được nghe topic thông báo của mình.
+     *
+     * <p>Fail closed ở cả hai hướng: token hỏng → {@code userId} null → chặn; tên topic
+     * không parse ra số → chặn. Một destination lạ mang đúng tiền tố này mà lọt qua thì
+     * lỗ vẫn còn nguyên.</p>
+     */
+    private void guardNotificationTopic(String dest, Integer userId) {
+        if (userId == null) {
+            throw new MessagingException("Chưa xác thực.");
+        }
+        String suffix = dest.substring(NOTIFICATION_USER_PREFIX.length());
+        Integer target;
+        try {
+            target = Integer.valueOf(suffix);
+        } catch (NumberFormatException e) {
+            throw new MessagingException("Topic thông báo không hợp lệ.");
+        }
+        if (!userId.equals(target)) {
+            throw new MessagingException("Không có quyền nghe thông báo của người khác.");
         }
     }
 
