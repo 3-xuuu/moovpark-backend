@@ -1,77 +1,43 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateTemplateDetail;
-import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder.FontStyle;
-import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.io.ByteArrayOutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
 /**
  * Render mẫu chứng chỉ -> PDF (landscape diploma).
  *
- * <p>Tái dụng kỹ thuật của {@link ReportTemplatePdfService} (memory
- * project_report_template_builder yêu cầu): nhúng font Unicode DejaVu (để tên
- * tiếng Việt không vỡ thành "#") + {@code resolveImageSrc} đổi path tương đối
- * thành {@code file:} URI tuyệt đối (renderer gọi {@code withHtmlContent(html, null)}
- * nên không resolve được path tương đối → ảnh trắng).</p>
+ * <p>Font Unicode + resolve ảnh nằm ở {@link PdfRenderSupport}: font DejaVu để tên
+ * tiếng Việt không vỡ thành "#", {@code resolveImageSrc} đổi path tương đối thành
+ * {@code file:} URI tuyệt đối (renderer không có base URI → ảnh trắng).</p>
  *
  * <p><b>XHTML strict:</b> OpenHTMLtoPDF parse bằng XML parser → self-close thẻ
  * rỗng (img/br), escape text qua {@link #esc}. Không hỗ trợ flexbox → dùng
  * table cho layout chữ ký 2 cột.</p>
  */
-@Slf4j
 @Service
+@RequiredArgsConstructor
 public class CertificateTemplatePdfService {
 
-    @Value("${app.upload.base-dir:wwwroot}")
-    private String uploadBaseDir;
+    private final PdfRenderSupport pdf;
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd MMMM yyyy");
 
     /** Preview mẫu trống với dữ liệu mẫu (builder bấm "Xem PDF"). */
     public byte[] renderPreview(CertificateTemplateDetail t) {
-        return toPdf(buildHtml(t, "Student Name", "Sample Class", "Sample Course", LocalDate.now()),
+        return pdf.toPdf(buildHtml(t, "Student Name", "Sample Class", "Sample Course", LocalDate.now()),
                 "certificate preview", t.id());
     }
 
     /** Render chứng chỉ đã cấp cho 1 học sinh (dữ liệu thật). */
     public byte[] renderCertificate(CertificateTemplateDetail t, String studentName,
                                     String className, String courseName, LocalDate awardDate) {
-        return toPdf(buildHtml(t, blankToDefault(studentName, "—"), className, courseName,
+        return pdf.toPdf(buildHtml(t, blankToDefault(studentName, "—"), className, courseName,
                 awardDate != null ? awardDate : LocalDate.now()), "certificate", t.id());
-    }
-
-    // ──────────────────────── PDF plumbing ────────────────────────
-
-    private byte[] toPdf(String html, String what, Integer id) {
-        try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
-            PdfRendererBuilder builder = new PdfRendererBuilder();
-            builder.useFastMode();
-            registerFonts(builder);
-            builder.withHtmlContent(html, null);
-            builder.toStream(os);
-            builder.run();
-            return os.toByteArray();
-        } catch (Exception e) {
-            log.error("Failed to render {} PDF (id={})", what, id, e);
-            throw new IllegalStateException("Could not render " + what + " PDF", e);
-        }
-    }
-
-    /** Font Unicode bắt buộc (xem ReportTemplatePdfService#registerFonts). */
-    private void registerFonts(PdfRendererBuilder builder) {
-        builder.useFont(() -> getClass().getResourceAsStream("/fonts/DejaVuSans.ttf"),
-                "DejaVu Sans", 400, FontStyle.NORMAL, true);
-        builder.useFont(() -> getClass().getResourceAsStream("/fonts/DejaVuSans-Bold.ttf"),
-                "DejaVu Sans", 700, FontStyle.NORMAL, true);
     }
 
     // ──────────────────────── HTML builder ────────────────────────
@@ -89,7 +55,7 @@ public class CertificateTemplatePdfService {
           .append("</style></head><body>");
 
         // Ảnh nền full-bleed (absolute) — nội dung nằm trên (frame position:relative).
-        String bg = resolveImageSrc(t.backgroundImageUrl());
+        String bg = pdf.resolveImageSrc(t.backgroundImageUrl());
         if (bg != null) {
             sb.append("<img class=\"bg\" src=\"").append(esc(bg)).append("\" />");
         }
@@ -97,7 +63,7 @@ public class CertificateTemplatePdfService {
         sb.append("<div class=\"frame\">");
 
         // Logo trung tâm (đầu chứng chỉ).
-        String logo = resolveImageSrc(t.logoUrl());
+        String logo = pdf.resolveImageSrc(t.logoUrl());
         if (logo != null) {
             sb.append("<img class=\"logo\" src=\"").append(esc(logo)).append("\" />");
         }
@@ -125,7 +91,7 @@ public class CertificateTemplatePdfService {
         sb.append("<div class=\"date\">").append(esc(dateStr)).append("</div>");
 
         // Con dấu (giữa khối chữ ký).
-        String seal = resolveImageSrc(t.sealImageUrl());
+        String seal = pdf.resolveImageSrc(t.sealImageUrl());
 
         // Chữ ký 2 cột (table — không flex).
         appendSignatures(sb, t, seal, accent);
@@ -161,7 +127,7 @@ public class CertificateTemplatePdfService {
     }
 
     private void appendSignatureCell(StringBuilder sb, String name, String title, String imageUrl) {
-        String sigImg = resolveImageSrc(imageUrl);
+        String sigImg = pdf.resolveImageSrc(imageUrl);
         if (sigImg != null) {
             sb.append("<img class=\"sig-img\" src=\"").append(esc(sigImg)).append("\" />");
         }
@@ -227,27 +193,7 @@ public class CertificateTemplatePdfService {
         };
     }
 
-    // ──────────────────────── helpers (clone từ ReportTemplatePdfService) ────────────────────────
-
-    private String resolveImageSrc(String stored) {
-        if (!notBlank(stored)) return null;
-        String s = stored.trim();
-        if (s.startsWith("http://") || s.startsWith("https://") || s.startsWith("file:")) {
-            return s;
-        }
-        String rel = s.startsWith("/") ? s.substring(1) : s;
-        try {
-            Path p = Paths.get(uploadBaseDir, rel).toAbsolutePath().normalize();
-            if (!Files.exists(p)) {
-                log.warn("Image not found for certificate PDF render: {}", p);
-                return null;
-            }
-            return p.toUri().toString();
-        } catch (Exception e) {
-            log.warn("Cannot resolve image src [{}]: {}", stored, e.getMessage());
-            return null;
-        }
-    }
+    // ──────────────────────── helpers ────────────────────────
 
     private boolean notBlank(String s) {
         return s != null && !s.isBlank();
@@ -258,10 +204,6 @@ public class CertificateTemplatePdfService {
     }
 
     private String esc(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;");
+        return PdfRenderSupport.esc(s);
     }
 }

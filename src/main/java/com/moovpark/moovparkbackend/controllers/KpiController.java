@@ -13,9 +13,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.time.YearMonth;
 
 /**
  * KPI (school-web). Path prefix {@code /api/partner/kpi} → gated to STAFF_ROLES;
@@ -86,5 +90,29 @@ public class KpiController {
             @AuthenticationPrincipal User user,
             @Valid @RequestBody SetSlaRequest request) {
         return ResponseEntity.ok(service.setSla(user, request));
+    }
+
+    @Operation(summary = "[OWNER] Báo cáo tháng của cả trường — PDF")
+    @GetMapping(value = "/report.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> monthlyReport(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String period) {
+        byte[] pdf = service.monthlyReportPdf(user, period);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"school-report-" + safeFileLabel(period) + ".pdf\"")
+                .body(pdf);
+    }
+
+    /**
+     * {@code period} đi thẳng từ query string vào một response header, nên phải lọc
+     * trước: chỉ giữ chữ số và dấu gạch nối. Không lọc thì một giá trị chứa xuống dòng
+     * hoặc dấu nháy sẽ bẻ được header Content-Disposition.
+     */
+    private static String safeFileLabel(String period) {
+        if (period == null || period.isBlank()) return YearMonth.now().toString();
+        String cleaned = period.trim().replaceAll("[^0-9-]", "");
+        return cleaned.isEmpty() ? YearMonth.now().toString() : cleaned;
     }
 }

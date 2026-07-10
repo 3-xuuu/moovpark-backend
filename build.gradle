@@ -69,6 +69,11 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
+    // WHY test-only: pdfbox den qua openhtmltopdf-pdfbox, nhung la transitive cua mot
+    //   `implementation` -> khong len compileClasspath cua test. Test PDF phai BOC CHU
+    //   ra khoi file de bat loi font (tieng Viet hoa "#"); chi dem byte thi test van xanh.
+    //   Ghim dung version transitive (2.0.24): pdfbox 3 doi API (Loader.loadPDF).
+    testImplementation 'org.apache.pdfbox:pdfbox:2.0.24'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

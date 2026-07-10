@@ -5,16 +5,10 @@ import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.SectionResponse;
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
-import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder.FontStyle;
-import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.io.ByteArrayOutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -34,18 +28,18 @@ import java.util.Optional;
  *
  * <p>Branding (orientation/pageSize/màu/logo) lấy từ template → tuỳ biến theo
  * trung tâm (white-label).</p>
+ *
+ * <p>Font Unicode + resolve ảnh nằm ở {@link PdfRenderSupport} — dùng chung với
+ * certificate và báo cáo tháng.</p>
  */
-@Slf4j
 @Service
+@RequiredArgsConstructor
 public class ReportTemplatePdfService {
 
-    // Cùng base-dir với FileService — để đổi path tương đối (/uploads/x.png) thành
-    // file: URI tuyệt đối cho renderer (xem resolveImageSrc).
-    @Value("${app.upload.base-dir:wwwroot}")
-    private String uploadBaseDir;
+    private final PdfRenderSupport pdf;
 
     public byte[] renderPreview(ReportTemplateDetail t) {
-        return toPdf(buildHtml(t), "template preview", t.id());
+        return pdf.toPdf(buildHtml(t), "template preview", t.id());
     }
 
     /**
@@ -53,40 +47,7 @@ public class ReportTemplatePdfService {
      * (report free-text legacy / template đã xoá) → fallback render flat results.
      */
     public byte[] renderReport(ReportDetail report, ReportTemplateDetail template) {
-        return toPdf(buildReportHtml(report, template), "report", report.id());
-    }
-
-    /** Common: HTML -> PDF bytes, bọc lỗi để advice trả 500 chuẩn. */
-    private byte[] toPdf(String html, String what, Integer id) {
-        try (ByteArrayOutputStream os = new ByteArrayOutputStream()) {
-            PdfRendererBuilder builder = new PdfRendererBuilder();
-            builder.useFastMode();
-            registerFonts(builder);
-            builder.withHtmlContent(html, null);
-            builder.toStream(os);
-            builder.run();
-            return os.toByteArray();
-        } catch (Exception e) {
-            log.error("Failed to render {} PDF (id={})", what, id, e);
-            throw new IllegalStateException("Could not render " + what + " PDF", e);
-        }
-    }
-
-    /**
-     * Nhúng font Unicode (DejaVu Sans) cho PDF.
-     *
-     * <p>WHY BẮT BUỘC: 14 font chuẩn của PDF (Helvetica...) chỉ có Latin-1 → ký tự
-     * tiếng Việt ("ũ", "ầ"...) và dấu ✓ bị render thành ".notdef" (hiện "#"). Đây là
-     * nguyên nhân "Vũ"→"V#" và checkbox ✓→"#". DejaVu Sans phủ tiếng Việt + ✓.</p>
-     *
-     * <p>subset=true → chỉ nhúng glyph thực dùng → PDF nhẹ. Load từ classpath để
-     * chạy được cả trong jar (Docker/Linux), không phụ thuộc font hệ điều hành.</p>
-     */
-    private void registerFonts(PdfRendererBuilder builder) {
-        builder.useFont(() -> getClass().getResourceAsStream("/fonts/DejaVuSans.ttf"),
-                "DejaVu Sans", 400, FontStyle.NORMAL, true);
-        builder.useFont(() -> getClass().getResourceAsStream("/fonts/DejaVuSans-Bold.ttf"),
-                "DejaVu Sans", 700, FontStyle.NORMAL, true);
+        return pdf.toPdf(buildReportHtml(report, template), "report", report.id());
     }
 
     // ──────────────────────── HTML builder ────────────────────────
@@ -187,8 +148,8 @@ public class ReportTemplatePdfService {
      * bám theo layout mẫu. Tối đa 2 ảnh; bỏ qua nếu không có.
      */
     private void appendIllustrations(StringBuilder sb, ReportTemplateDetail t) {
-        String i1 = resolveImageSrc(t.illustration1Url());
-        String i2 = resolveImageSrc(t.illustration2Url());
+        String i1 = pdf.resolveImageSrc(t.illustration1Url());
+        String i2 = pdf.resolveImageSrc(t.illustration2Url());
         if (i1 == null && i2 == null) return;
         sb.append("<div class=\"illus\">");
         if (i1 != null) sb.append("<img class=\"illus-img\" src=\"").append(esc(i1)).append("\" />");
@@ -258,7 +219,7 @@ public class ReportTemplatePdfService {
     private void appendBrandFooter(StringBuilder sb, ReportTemplateDetail t) {
         boolean hasText = notBlank(t.footerText());
         boolean hasSocial = notBlank(t.websiteUrl()) || notBlank(t.facebookUrl()) || notBlank(t.instagramUrl());
-        String footerLogo = resolveImageSrc(t.footerLogoUrl());
+        String footerLogo = pdf.resolveImageSrc(t.footerLogoUrl());
         if (!hasText && !hasSocial && footerLogo == null) return;
 
         sb.append("<table class=\"footer\"><tr><td class=\"footer-info\">");
@@ -286,39 +247,6 @@ public class ReportTemplatePdfService {
         if (!notBlank(value)) return;
         sb.append("<span class=\"social\"><span class=\"ic\" style=\"background:").append(bg).append(";\">")
           .append(esc(label)).append("</span>").append(esc(value)).append("</span>");
-    }
-
-    /**
-     * Đổi giá trị ảnh đã lưu thành src dùng được trong OpenHTMLtoPDF.
-     *
-     * <p>WHY: FileService trả PATH TƯƠNG ĐỐI ("/uploads/x.png"); renderer gọi
-     * {@code withHtmlContent(html, null)} (không base URI) nên không resolve được
-     * path tương đối → ảnh trắng (đây là bug "logo không hiện"). Ở đây:
-     * <ul>
-     *   <li>http/https/file: → giữ nguyên (vd cloudinary).</li>
-     *   <li>path tương đối → file: URI tuyệt đối trỏ thẳng vào đĩa (không qua HTTP,
-     *       không cần token).</li>
-     *   <li>file không tồn tại → null (bỏ qua ảnh, không làm vỡ cả PDF).</li>
-     * </ul>
-     */
-    private String resolveImageSrc(String stored) {
-        if (!notBlank(stored)) return null;
-        String s = stored.trim();
-        if (s.startsWith("http://") || s.startsWith("https://") || s.startsWith("file:")) {
-            return s;
-        }
-        String rel = s.startsWith("/") ? s.substring(1) : s;
-        try {
-            Path p = Paths.get(uploadBaseDir, rel).toAbsolutePath().normalize();
-            if (!Files.exists(p)) {
-                log.warn("Image not found for PDF render: {}", p);
-                return null;
-            }
-            return p.toUri().toString();
-        } catch (Exception e) {
-            log.warn("Cannot resolve image src [{}]: {}", stored, e.getMessage());
-            return null;
-        }
     }
 
     /**
@@ -450,10 +378,6 @@ public class ReportTemplatePdfService {
 
     /** Escape cho XHTML well-formed. */
     private String esc(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;");
+        return PdfRenderSupport.esc(s);
     }
 }

@@ -69,6 +69,9 @@ public class KpiServiceImpl implements KpiService {
     /** Trần số dòng nhật ký trả về ở màn chi tiết staff — đủ để thấy nhịp làm việc. */
     private static final int RECENT_ACTIVITY_LIMIT = 50;
 
+    /** Số tháng vẽ trong biểu đồ của bản báo cáo PDF — khớp với chart trên dashboard. */
+    private static final int REPORT_TREND_MONTHS = 6;
+
     private final LeadRepository leadRepository;
     private final LeadStageEventRepository stageEventRepository;
     private final LeadActivityRepository activityRepository;
@@ -78,6 +81,7 @@ public class KpiServiceImpl implements KpiService {
     private final CallerContextService callerContextService;
     private final StaffCommsMetricsService commsMetricsService;
     private final LeadService leadService;
+    private final SchoolReportPdfService schoolReportPdfService;
 
     // ─────────────────────────── Public API ───────────────────────────
 
@@ -93,9 +97,16 @@ public class KpiServiceImpl implements KpiService {
                     .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + ctx.staffId()));
             return summaryFor(ctx.partnerId(), ctx.rootId(), staff, ym, sla);
         }
+        return ownerSummary(ctx, ym, sla);
+    }
 
-        // Chủ trường: staffId null = tổng hợp cả node (và chi nhánh con). Chỉ số hội
-        // thoại gộp từ mọi staff — bản thân tài khoản chủ trường không có luồng chat.
+    /**
+     * Tổng hợp cả node (và chi nhánh con) cho chủ trường: {@code staffId} null.
+     *
+     * <p>Chỉ số hội thoại gộp từ mọi staff — bản thân tài khoản chủ trường không có
+     * luồng chat nào, nên đo trên userId của họ sẽ luôn ra 0.</p>
+     */
+    private KpiSummary ownerSummary(CallerContext ctx, YearMonth ym, int sla) {
         List<Integer> staffUserIds = staffRepository.findWithUserByPartnerId(ctx.partnerId()).stream()
                 .map(Staff::getUserId)
                 .filter(Objects::nonNull)
@@ -158,14 +169,25 @@ public class KpiServiceImpl implements KpiService {
     public KpiSeries series(User user, int months) {
         CallerContext ctx = callerContextService.resolve(user);
         int span = Math.min(Math.max(months, 1), 24); // chặn quét vô hạn
-        YearMonth now = YearMonth.now();
         int sla = resolveSla(ctx);
+        return KpiSeries.builder()
+                .points(trendEndingAt(ctx, YearMonth.now(), span, sla))
+                .build();
+    }
 
-        List<KpiPoint> points = new ArrayList<>(span);
-        for (int i = span - 1; i >= 0; i--) {
-            YearMonth ym = now.minusMonths(i);
-            // Biểu đồ chỉ vẽ doanh thu/convert. Không gọi chỉ số hội thoại ở đây: mỗi
-            // tháng sẽ là một lượt quét bảng messages cho một con số không ai nhìn.
+    /**
+     * {@code months} điểm liên tiếp, điểm cuối là {@code last}.
+     *
+     * <p>Bản báo cáo PDF của một tháng cũ phải vẽ được biểu đồ tính tới tháng ĐÓ, chứ
+     * không phải tới hôm nay — nên mốc kết thúc là tham số, không phải {@code now()}.</p>
+     *
+     * <p>Chỉ vẽ doanh thu/convert, KHÔNG gọi chỉ số hội thoại: mỗi tháng sẽ là một lượt
+     * quét bảng messages cho một con số không ai nhìn.</p>
+     */
+    private List<KpiPoint> trendEndingAt(CallerContext ctx, YearMonth last, int months, int sla) {
+        List<KpiPoint> points = new ArrayList<>(months);
+        for (int i = months - 1; i >= 0; i--) {
+            YearMonth ym = last.minusMonths(i);
             LeadStats s = computeLeadStats(ctx.partnerId(), ctx.staffId(), ym, sla);
             points.add(KpiPoint.builder()
                     .period(ym.toString())
@@ -175,7 +197,7 @@ public class KpiServiceImpl implements KpiService {
                     .convertRate(s.convertRate())
                     .build());
         }
-        return KpiSeries.builder().points(points).build();
+        return points;
     }
 
     @Override
@@ -283,6 +305,39 @@ public class KpiServiceImpl implements KpiService {
         root.setSlaResponseMinutes(request.minutes());
         partnerRepository.save(root);
         return SlaSetting.builder().minutes(request.minutes()).isDefault(false).build();
+    }
+
+    /**
+     * Gom lại đúng những gì màn hình đã hiển thị rồi giao cho lớp render.
+     *
+     * <p>Chủ chi nhánh xuất được báo cáo của chi nhánh mình: phạm vi đi theo
+     * {@code ctx.partnerId()} y như mọi màn khác, nên không cần chặn riêng ở đây —
+     * chỉ cần chặn người không phải chủ.</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] monthlyReportPdf(User user, String period) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isOwner()) {
+            throw new ForbiddenException("Only the school owner can export the monthly report.");
+        }
+        YearMonth ym = parsePeriod(period);
+        int sla = resolveSla(ctx);
+
+        List<KpiSummary> salesRows = staffRepository
+                .findWithUserByPartnerIdAndRole(ctx.partnerId(), StaffRole.SALES).stream()
+                .map(s -> summaryFor(ctx.partnerId(), ctx.rootId(), s, ym, sla))
+                .sorted(rankingFor(StaffRole.SALES))
+                .toList();
+
+        return schoolReportPdfService.render(SchoolReportPdfService.MonthlyReportData.builder()
+                .schoolName(ctx.partnerName())
+                .period(ym.toString())
+                .slaMinutes(sla)
+                .overall(ownerSummary(ctx, ym, sla))
+                .salesRows(salesRows)
+                .trend(trendEndingAt(ctx, ym, REPORT_TREND_MONTHS, sla))
+                .build());
     }
 
     // ─────────────────────────── Compute ───────────────────────────

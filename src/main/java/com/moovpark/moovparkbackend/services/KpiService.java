@@ -47,4 +47,13 @@ public interface KpiService {
 
     /** Chủ trường đặt ngưỡng phản hồi. Ghi vào node ROOT — SLA là lời hứa của cả trường. */
     SlaSetting setSla(User user, SetSlaRequest request);
+
+    /**
+     * Báo cáo tháng của cả trường, dạng PDF. Chỉ chủ sở hữu.
+     *
+     * <p>Gói lại đúng những gì màn hình đã hiển thị (KPI tổng, xếp hạng tư vấn viên,
+     * chỉ tiêu, doanh thu 6 tháng) để mang vào cuộc họp. Không có chỉ số nào chỉ tồn
+     * tại trong bản PDF — thứ không đáng hiện trên dashboard cũng không đáng in.</p>
+     */
+    byte[] monthlyReportPdf(User user, String period);
 }
