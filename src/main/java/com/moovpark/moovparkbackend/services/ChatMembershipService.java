@@ -291,7 +291,15 @@ public class ChatMembershipService {
 
     // ═══════════════════════ Thành viên & room của user ═══════════════════════
 
-    /** Mọi userId cần được đánh thức khi có tin mới trong một room nhóm bất kỳ. */
+    /**
+     * Mọi userId cần được đánh thức khi có tin mới trong một room nhóm bất kỳ.
+     *
+     * <p>Danh sách này PHẢI phủ đúng tập người mà {@link #isRoomMember} cho vào. Ai đọc
+     * được room mà không nằm ở đây thì badge đỏ của họ chỉ cập nhật khi tải lại trang:
+     * {@code unread-total} đếm qua {@link #groupRoomsOf} nên vẫn ra số đúng, nhưng cú
+     * đẩy realtime không bao giờ tới. Đó là hai đường đi khác nhau tới cùng một con số,
+     * và chúng từng lệch nhau — chủ trường và lễ tân chi nhánh bị bỏ sót ở đây.</p>
+     */
     public List<Integer> roomMemberUserIds(String room) {
         if (isClassRoom(room)) {
             Integer classId = parseClassId(room);
@@ -300,24 +308,59 @@ public class ChatMembershipService {
         if (isDeptRoom(room)) {
             DeptRoom d = parseDeptRoom(room);
             if (d == null) return List.of();
-            return staffRepository.findWithUserByPartnerIdAndRole(d.partnerId(), d.role()).stream()
+            LinkedHashSet<Integer> ids = new LinkedHashSet<>();
+            staffRepository.findWithUserByPartnerIdAndRole(d.partnerId(), d.role()).stream()
                     .map(Staff::getUserId)
                     .filter(Objects::nonNull)
-                    .distinct()
-                    .toList();
+                    .forEach(ids::add);
+            // Chủ node và chủ root đều vào được kênh phòng ban (xem isDeptMember).
+            ids.addAll(ownerUserIdsOf(d.partnerId()));
+            return List.copyOf(ids);
         }
         if (isDeskRoom(room)) {
             DeskRoom d = parseDeskRoom(room);
             if (d == null) return List.of();
             LinkedHashSet<Integer> ids = new LinkedHashSet<>();
             ids.add(d.askerUserId());
-            staffRepository.findWithUserByPartnerIdAndRole(d.rootId(), FRONT_DESK_ROLE).stream()
-                    .map(Staff::getUserId)
-                    .filter(Objects::nonNull)
-                    .forEach(ids::add);
+            // Lễ tân của MỌI node trong phạm vi root, không riêng root: isDeskMember cho
+            // lễ tân chi nhánh vào, nên họ cũng phải được đánh thức.
+            for (Integer nodeId : rootScopeNodeIds(d.rootId())) {
+                staffRepository.findWithUserByPartnerIdAndRole(nodeId, FRONT_DESK_ROLE).stream()
+                        .map(Staff::getUserId)
+                        .filter(Objects::nonNull)
+                        .forEach(ids::add);
+            }
+            ids.addAll(ownerUserIdsOf(d.rootId()));
             return List.copyOf(ids);
         }
         return List.of();
+    }
+
+    /** Root + mọi chi nhánh con trực tiếp — cùng phạm vi mà {@link #nodeInRootScope} chấp nhận. */
+    private List<Integer> rootScopeNodeIds(Integer rootId) {
+        if (rootId == null) return List.of();
+        LinkedHashSet<Integer> ids = new LinkedHashSet<>();
+        ids.add(rootId);
+        partnerRepository.findByParentId(rootId).forEach(p -> ids.add(p.getId()));
+        return List.copyOf(ids);
+    }
+
+    /**
+     * userId của chủ node và của chủ root — hai người cùng đọc được room của node này
+     * ({@link #ownsNodeOrChild}). Bỏ qua Partner chưa gắn tài khoản đăng nhập.
+     */
+    private List<Integer> ownerUserIdsOf(Integer nodeId) {
+        if (nodeId == null) return List.of();
+        LinkedHashSet<Integer> ids = new LinkedHashSet<>();
+        partnerRepository.findById(nodeId).ifPresent(node -> {
+            if (node.getUserId() != null) ids.add(node.getUserId());
+            if (node.getParentId() != null) {
+                partnerRepository.findById(node.getParentId()).ifPresent(root -> {
+                    if (root.getUserId() != null) ids.add(root.getUserId());
+                });
+            }
+        });
+        return List.copyOf(ids);
     }
 
     /**
