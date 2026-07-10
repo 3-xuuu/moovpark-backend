@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.repositories.ChatRoomReadRepository;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.MessageService;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,8 +67,11 @@ public class ChatController {
     private final MessageRepository messageRepository;
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
+    private final StaffRepository staffRepository;
+    private final PartnerRepository partnerRepository;
     private final ClassRepository classRepository;
     private final ChatRoomReadRepository chatRoomReadRepository;
+    private final com.moovpark.moovparkbackend.services.ChatUserNameResolver userNameResolver;
     private final com.moovpark.moovparkbackend.services.ChatMembershipService membership;
     private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
     private final com.moovpark.moovparkbackend.services.ClassMeetingService meetingService;
@@ -304,11 +309,28 @@ public class ChatController {
                         );
                     }
                     var teacherOpt = teachers.stream().filter(t -> otherId.equals(t.getUserId())).findFirst();
+                    if (teacherOpt.isPresent()) {
+                        return Map.<String, Object>of(
+                                "partnerType", "Teacher",
+                                "partnerId", teacherOpt.get().getId(),
+                                "partnerUserId", otherId,
+                                "partnerName", teacherOpt.get().getFullName(),
+                                "lastMessage", msg.getMessageText(),
+                                "lastAt", msg.getSentAt(),
+                                "unread", unread
+                        );
+                    }
+
+                    // Nhân viên trường (hoặc chủ trường) nhắn thẳng cho phụ huynh từ danh bạ
+                    // school-web — đối phương không nằm ở bảng Teacher lẫn Parent. Rơi vào
+                    // nhánh "Teacher" như trước là phụ huynh thấy một "Giáo viên" tên "Unknown".
+                    var staffOpt = staffRepository.findByUserId(otherId);
+                    boolean schoolSide = staffOpt.isPresent() || partnerRepository.findByUserId(otherId).isPresent();
                     return Map.<String, Object>of(
-                            "partnerType", "Teacher",
-                            "partnerId", teacherOpt.map(t -> (Object) t.getId()).orElse(0),
+                            "partnerType", schoolSide ? "Staff" : "Teacher",
+                            "partnerId", staffOpt.map(s -> (Object) s.getId()).orElse(0),
                             "partnerUserId", otherId,
-                            "partnerName", teacherOpt.map(t -> t.getFullName()).orElse("Unknown"),
+                            "partnerName", resolveUserName(otherId),
                             "lastMessage", msg.getMessageText(),
                             "lastAt", msg.getSentAt(),
                             "unread", unread
@@ -501,6 +523,14 @@ public class ChatController {
         var last = messageRepository.findFirstByRoomNameOrderBySentAtDesc(room).orElse(null);
         java.util.Map<String, Object> body = new java.util.HashMap<>();
         body.put("room", room);
+        // Tên trường để client đặt lên hàng hội thoại. Không có nó, client chỉ còn cách
+        // hiện một nhãn i18n cứng ("Nhà trường") — phụ huynh học hai trường thì thấy hai
+        // hàng trùng tên.
+        var deskRoom = membership.parseDeskRoom(room);
+        if (deskRoom != null) {
+            partnerRepository.findById(deskRoom.rootId())
+                    .ifPresent(p -> body.put("schoolName", p.getName()));
+        }
         body.put("lastMessage", last != null && last.getMessageText() != null ? last.getMessageText() : "");
         body.put("lastAt", last != null ? last.getSentAt() : null);
         body.put("unread", computeGroupUnread(principal.getId(), room));
@@ -835,9 +865,7 @@ public class ChatController {
 
     /** Tên hiển thị của 1 userId (teacher hoặc parent). "Unknown" nếu không tìm thấy. */
     private String resolveUserName(Integer userId) {
-        return teacherRepository.findByUserId(userId).map(t -> t.getFullName())
-                .or(() -> parentRepository.findByUserId(userId).map(p -> p.getFullName()))
-                .orElse("Unknown");
+        return userNameResolver.resolve(userId);
     }
 
     /** Inline DTO cho WebSocket payload — không dùng ở REST nên co-locate ở đây. */

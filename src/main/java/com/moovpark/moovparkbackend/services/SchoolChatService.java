@@ -7,15 +7,12 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Message;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
-import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.ChatRoomReadRepository;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
-import com.moovpark.moovparkbackend.repositories.StaffRepository;
-import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -24,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Mặt tiền chat của school-web: kênh phòng ban, hàng đợi "Nhà trường", danh bạ phụ huynh.
@@ -37,13 +33,12 @@ import java.util.Optional;
 public class SchoolChatService {
 
     private final ChatMembershipService membership;
+    private final ChatUserNameResolver userNameResolver;
     private final CallerContextService callerContextService;
     private final MessageRepository messageRepository;
     private final ChatRoomReadRepository chatRoomReadRepository;
-    private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
     private final ParentRepository parentRepository;
-    private final UserRepository userRepository;
 
     /** Trần kết quả danh bạ — dropdown, không phải trang duyệt. */
     private static final int CONTACT_LIMIT = 20;
@@ -107,7 +102,7 @@ public class SchoolChatService {
             out.add(DeskThread.builder()
                     .room(room)
                     .askerUserId(parsed.askerUserId())
-                    .askerName(resolveUserName(parsed.askerUserId()))
+                    .askerName(userNameResolver.resolve(parsed.askerUserId()))
                     .lastMessage(last != null && last.getMessageText() != null ? last.getMessageText() : "")
                     .lastAt(fmt(last != null ? last.getSentAt() : null))
                     .unread(unreadFor(userId, room))
@@ -180,17 +175,6 @@ public class SchoolChatService {
         return chatRoomReadRepository.findByUserIdAndRoomName(userId, room)
                 .map(r -> messageRepository.countByRoomNameAndSenderIdNotAndSentAtAfter(room, userId, r.getLastReadAt()))
                 .orElseGet(() -> messageRepository.countByRoomNameAndSenderIdNot(room, userId));
-    }
-
-    private String resolveUserName(Integer userId) {
-        if (userId == null) return "—";
-        Optional<Staff> staff = staffRepository.findByUserId(userId);
-        if (staff.isPresent() && staff.get().getUser() != null) {
-            return staff.get().getUser().getFullName();
-        }
-        return userRepository.findById(userId)
-                .map(User::getFullName)
-                .orElse("#" + userId);
     }
 
     private static String fmt(LocalDateTime t) {
