@@ -75,8 +75,9 @@ public class Endpoints {
             "/api/payments/callback/vnpay",
             "/api/payments/callback/stripe",
             "/api/payments/webhook/stripe",
-            "/api/public/tenants/{slug}/consultations",
             "/api/public/tenants/{slug}/franchise-inquiries",
+            // Form tư vấn trên trang tenant đẩy thẳng vào phễu (trước 2026-07-10 là
+            // /consultations, một bảng riêng không gán được SALES — đã gộp vào leads).
             "/api/public/tenants/{slug}/leads",
             // Webhook fanpage/Zalo: permitAll ở Security, xác thực bằng HMAC-SHA256
             //   với partners.intake_token trong controller (giống VNPAY IPN).

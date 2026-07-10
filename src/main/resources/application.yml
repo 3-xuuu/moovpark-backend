@@ -223,13 +223,25 @@ app:
 
 onesignal:
   # App FAMILY (origin family.moovpark.com). type=parent route vào đây.
-  app-id-family: "334dbfd5-916c-41df-af46-e6ad8ebcae8d"
+  app-id-family: "${ONESIGNAL_APP_ID_FAMILY:334dbfd5-916c-41df-af46-e6ad8ebcae8d}"
   rest-key-family: ${ONESIGNAL_REST_KEY_FAMILY}
   # App TEACHER (origin teacher.moovpark.com) — OneSignal app RIÊNG. type=teacher
   # route vào đây. WHY tách: web push gắn theo origin; mỗi app có app-id + REST
   # key RIÊNG → KHÔNG dùng chung rest-key của family (sẽ 403).
   app-id-teacher: "${ONESIGNAL_APP_ID_TEACHER:ed90e53f-75ef-420e-9b58-9adf960022a4}"
   rest-key-teacher: ${ONESIGNAL_REST_KEY_TEACHER}
+  # App SCHOOL (origin school.moovpark.com) — audience type=staff. Tách vì cùng lý do
+  # như app teacher: web push gắn theo origin.
+  #
+  # KHÔNG đặt default là app-id của family/teacher: web push gắn theo origin, nên
+  # bắn push staff vào app family là bắn vào hư không. Chưa tạo app school thì để
+  # trống — pushStaffOneSignal thoát sớm, in-app (STOMP + chuông) vẫn chạy đủ.
+  #
+  # Cả hai PHẢI có `:` (default rỗng). Thiếu nó, Spring không resolve được
+  # placeholder khi env vắng mặt và ứng dụng CHẾT NGAY LÚC BOOT — đổi một tính năng
+  # phụ thành một sự cố toàn hệ thống.
+  app-id-school: "${ONESIGNAL_APP_ID_SCHOOL:608ba0bc-fb0d-4cc6-8a27-9feed96e9719}"
+  rest-key-school: "${ONESIGNAL_REST_KEY_SCHOOL:}"
   # Android channel UUID của app FAMILY (334dbfd5). Lấy ở OneSignal dashboard:
   # app family → Settings → Android → Notification Categories (channel id). PHẢI
   # thuộc app 334dbfd5, KHÔNG dùng channel app cũ. Trống → bỏ field (default channel).

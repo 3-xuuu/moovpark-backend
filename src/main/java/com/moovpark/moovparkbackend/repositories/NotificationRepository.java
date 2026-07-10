@@ -26,6 +26,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
     @Query("""
             SELECT n FROM Notification n
             WHERE n.partnerId = :partnerId
+              AND n.recipientUserId IS NULL
               AND (:type = '' OR n.type = :type)
               AND (:search = '' OR
                    LOWER(n.title)   LIKE LOWER(CONCAT('%', :search, '%')) OR
@@ -50,6 +51,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
             SELECT n FROM Notification n
             WHERE n.partnerId = :partnerId
               AND n.branchId = :branchId
+              AND n.recipientUserId IS NULL
               AND (:type = '' OR n.type = :type)
               AND (:search = '' OR
                    LOWER(n.title)   LIKE LOWER(CONCAT('%', :search, '%')) OR

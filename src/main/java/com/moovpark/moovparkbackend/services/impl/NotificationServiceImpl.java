@@ -17,9 +17,12 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.StaffNotice;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,9 +32,11 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
@@ -60,6 +65,10 @@ public class NotificationServiceImpl implements NotificationService {
     private final ClassScheduleRepository classScheduleRepository;
     private final ClassRepository classRepository;
     private final PartnerRepository partnerRepository;
+    // Audience "staff": nhân viên của root + chi nhánh, cộng chủ trường.
+    private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
+    // Ghi thông báo sau commit cần transaction riêng — xem deliverStaffNotice().
+    private final org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @Value("${onesignal.app-id-family:}")
     private String oneSignalAppId;
@@ -74,6 +83,14 @@ public class NotificationServiceImpl implements NotificationService {
     @Value("${onesignal.rest-key-teacher:}")
     private String oneSignalRestKeyTeacher;
 
+    // Cặp credential RIÊNG cho app school (origin school.moovpark.com). Web push gắn
+    // theo origin, nên không thể dùng lại app teacher.
+    @Value("${onesignal.app-id-school:}")
+    private String oneSignalAppIdSchool;
+
+    @Value("${onesignal.rest-key-school:}")
+    private String oneSignalRestKeySchool;
+
     // Android notification channel UUID của app FAMILY (334dbfd5). PHẢI là channel
     // CÓ THẬT trong đúng app gửi — channel của app khác (vd df7ac559 của app cũ
     // 608ba0bc) → 400 "Could not find android_channel_id". Để TRỐNG → bỏ field,
@@ -83,6 +100,9 @@ public class NotificationServiceImpl implements NotificationService {
 
     private static final String ONESIGNAL_URL = "https://onesignal.com/api/v1/notifications";
 
+    /** Audience thứ ba, cạnh "teacher" và "parent". Nhân viên trường (school-web). */
+    public static final String STAFF_AUDIENCE = "staff";
+
     @Override
     @Transactional
     public SendResult send(SendNotificationRequest request, Integer partnerId, Integer branchId) {
@@ -90,7 +110,7 @@ public class NotificationServiceImpl implements NotificationService {
         // partnerId ở đây = rootTenantId → validator tự resolve root, an toàn.
         quotaValidator.assertFeatureAllowed(PlanFeature.NOTIFICATIONS, partnerId);
 
-        final String type = "teacher".equalsIgnoreCase(request.type()) ? "teacher" : "parent";
+        final String type = normalizeAudience(request.type());
         final String url = request.url() != null ? request.url() : "";
 
         // 1. Persist to DB. partnerId = root (audience/topic key); branchId = zone
@@ -124,6 +144,21 @@ public class NotificationServiceImpl implements NotificationService {
         });
 
         return new SendResult(true, url);
+    }
+
+    /**
+     * Ba audience hợp lệ: {@code teacher}, {@code parent}, {@code staff}. Bất kỳ giá
+     * trị nào khác rơi về {@code parent} — hành vi cũ, giữ nguyên cho client cũ chưa
+     * gửi field này.
+     *
+     * <p>WHY một chỗ duy nhất: chuỗi audience đi vào tên topic STOMP, vào filter của
+     * mọi query đếm/đọc, và vào lựa chọn app OneSignal. Ba nơi tự chuẩn hoá riêng là
+     * ba cơ hội lệch nhau.</p>
+     */
+    private static String normalizeAudience(String raw) {
+        if ("teacher".equalsIgnoreCase(raw)) return "teacher";
+        if (STAFF_AUDIENCE.equalsIgnoreCase(raw)) return STAFF_AUDIENCE;
+        return "parent";
     }
 
     /**
@@ -168,8 +203,13 @@ public class NotificationServiceImpl implements NotificationService {
             NotificationEvent event = new NotificationEvent(
                     notif.getId(), notif.getTitle(), notif.getMessage(),
                     notif.getUrl(), type, notif.getCreatedAt());
-            messagingTemplate.convertAndSend(
-                    "/topic/notifications/" + rootTenantId + "/" + type, event);
+            // Nhắm đích một người → topic riêng của người đó. Đẩy lên topic tenant rồi
+            // trông chờ client tự bỏ qua là gửi nội dung riêng tư cho mọi subscriber:
+            // SimpleBroker không authorize theo destination (xem ghi chú bảo mật trên).
+            String destination = notif.getRecipientUserId() != null
+                    ? "/topic/notifications/user/" + notif.getRecipientUserId()
+                    : "/topic/notifications/" + rootTenantId + "/" + type;
+            messagingTemplate.convertAndSend(destination, event);
         } catch (Exception ex) {
             log.error("STOMP notification broadcast failed for rootTenantId={}: {}",
                     rootTenantId, ex.getMessage());
@@ -198,6 +238,12 @@ public class NotificationServiceImpl implements NotificationService {
                     .filter(n -> n.getClassId() == null || scopeClassIds.contains(n.getClassId()))
                     .toList();
         }
+
+        // Notif nhắm đích: chỉ đúng người nhận. Caller ẩn danh (userId null) không
+        // được thấy bất kỳ notif nhắm đích nào — fail closed.
+        notifications = notifications.stream()
+                .filter(n -> n.getRecipientUserId() == null || n.getRecipientUserId().equals(userId))
+                .toList();
 
         // WHY load read-set 1 phát (KHÔNG query per-row): N+1 sẽ kill latency
         //   khi user mở sheet có 50+ notifications. Lấy hết notificationId →
@@ -567,6 +613,13 @@ public class NotificationServiceImpl implements NotificationService {
     private void pushToOneSignal(String title, String message, String url,
                                   String type, Integer partnerId,
                                   Integer courseId, Integer classId) {
+        // staff chỉ tồn tại trên school-web — không có app native, không nằm ở app
+        // family. Đường push riêng, nhắm external_id thay vì tag.
+        if (STAFF_AUDIENCE.equalsIgnoreCase(type)) {
+            pushStaffBroadcast(title, message, url, partnerId);
+            return;
+        }
+
         // Fan-out theo nền tảng: subscriber của 1 "type" có thể nằm ở NHIỀU
         // OneSignal app (mỗi app = 1 cặp app_id/rest_key RIÊNG).
         //   - parent : family native + family web đều ở app 608ba0bc.
@@ -665,6 +718,181 @@ public class NotificationServiceImpl implements NotificationService {
             log.error("OneSignal push failed (appId={}, type={}): {}",
                     target.appId(), type, ex.getMessage());
         }
+    }
+
+    // KHÔNG @Transactional: method này không ghi gì inline. Việc ghi nằm trong
+    // transaction riêng, chạy sau khi transaction của caller commit.
+    @Override
+    public void notifyStaffUser(Integer rootTenantId, Integer recipientUserId,
+                                StaffNotice notice, String subject, String url) {
+        if (rootTenantId == null || recipientUserId == null || notice == null) return;
+        deliverStaffNotice(rootTenantId, List.of(recipientUserId), notice, subject, url);
+    }
+
+    @Override
+    public void notifyStaffRole(Integer rootTenantId, StaffRole role,
+                                StaffNotice notice, String subject, String url) {
+        if (rootTenantId == null || role == null || notice == null) return;
+        List<Integer> recipients = staffUserIdsWithRole(rootTenantId, role);
+        if (recipients.isEmpty()) return;
+        deliverStaffNotice(rootTenantId, recipients, notice, subject, url);
+    }
+
+    /**
+     * Ghi + phát một thông báo staff cho từng người nhận.
+     *
+     * <p>TOÀN BỘ việc — kể cả ghi DB — chạy SAU khi transaction nghiệp vụ commit, trong
+     * một transaction riêng.</p>
+     *
+     * <p>WHY không {@code save()} thẳng: caller (tạo lead, gán lead) đang ở trong một
+     * {@code @Transactional}. Một lỗi khi ghi {@code notifications} sẽ đánh dấu
+     * transaction đó rollback-only, và LEAD VỪA TẠO BIẾN MẤT. Bọc try/catch quanh
+     * {@code save()} cũng không cứu được: cờ rollback-only đã bật trước khi ta bắt
+     * được exception.</p>
+     *
+     * <p>WHY không {@code REQUIRES_NEW} ngay lúc gọi: nó commit thông báo TRƯỚC lead.
+     * Lead rollback sau đó thì còn lại một thông báo trỏ tới lead không tồn tại.</p>
+     *
+     * <p>Chạy sau commit thì lead chắc chắn đã nằm trong DB, và mất thông báo là hệ quả
+     * tệ nhất có thể xảy ra — đúng như hợp đồng ghi ở interface.</p>
+     */
+    private void deliverStaffNotice(Integer rootTenantId, List<Integer> recipientUserIds,
+                                    StaffNotice notice, String subject, String url) {
+        runAfterCommit(() -> {
+            try {
+                // Ngôn ngữ nguồn của tenant: mọi nhân viên của một trường đọc cùng một
+                // thứ tiếng, nên resolve một lần cho cả lô.
+                String lang = partnerRepository.findById(rootTenantId)
+                        .map(p -> p.getSourceLang())
+                        .filter(s -> s != null && !s.isBlank())
+                        .orElse(LanguageResolver.DEFAULT_LANG);
+
+                String title = notice.title(lang);
+                String message = (subject != null && !subject.isBlank())
+                        ? subject
+                        : notice.fallbackSubject(lang);
+
+                // `.<Notification>map`: @SuperBuilder trả về một capture-of-? extends
+                // Notification, nên nếu không nói rõ thì stream mang kiểu bắt được đó.
+                List<Notification> rows = recipientUserIds.stream()
+                        .<Notification>map(uid -> Notification.builder()
+                                .partnerId(rootTenantId)
+                                .title(title)
+                                .message(message)
+                                .url(url)
+                                .type(STAFF_AUDIENCE)
+                                .recipientUserId(uid)
+                                .build())
+                        .toList();
+
+                // Kiểu tường minh: `saveAll` trả `List<S>` và trình biên dịch không suy
+                // được S qua TransactionCallback nếu không nói rõ.
+                List<Notification> saved = newTransaction().<List<Notification>>execute(
+                        status -> notificationRepository.saveAll(rows));
+                if (saved == null || saved.isEmpty()) return;
+
+                saved.forEach(n -> broadcastInApp(n, STAFF_AUDIENCE, rootTenantId));
+                pushStaffNotice(title, message, url == null ? "" : url, recipientUserIds);
+            } catch (Exception ex) {
+                log.error("Staff notice thất bại (rootTenantId={}, notice={}): {}",
+                        rootTenantId, notice, ex.getMessage());
+            }
+        });
+    }
+
+    /**
+     * userId của mọi nhân viên giữ {@code role} trong tenant (root + chi nhánh), cộng
+     * chủ node. Chủ trường không có row {@code staffs} — bỏ họ ra là bỏ đúng người
+     * chịu trách nhiệm khi trường chưa tuyển ai vào vai trò đó.
+     */
+    private List<Integer> staffUserIdsWithRole(Integer rootTenantId, StaffRole role) {
+        List<Integer> nodeIds = new ArrayList<>();
+        nodeIds.add(rootTenantId);
+        partnerRepository.findByParentId(rootTenantId).forEach(p -> nodeIds.add(p.getId()));
+
+        Set<Integer> ids = new java.util.LinkedHashSet<>();
+        for (Integer nodeId : nodeIds) {
+            staffRepository.findWithUserByPartnerIdAndRole(nodeId, role).stream()
+                    .map(s -> s.getUserId())
+                    .filter(java.util.Objects::nonNull)
+                    .forEach(ids::add);
+        }
+        partnerRepository.findById(rootTenantId)
+                .map(p -> p.getUserId())
+                .filter(java.util.Objects::nonNull)
+                .ifPresent(ids::add);
+        return List.copyOf(ids);
+    }
+
+    /** Transaction độc lập cho việc ghi thông báo sau commit — xem {@link #deliverStaffNotice}. */
+    private TransactionTemplate newTransaction() {
+        TransactionTemplate tpl = new TransactionTemplate(transactionManager);
+        tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tpl;
+    }
+
+    /**
+     * Web push cho school-web. Luôn nhắm theo {@code external_id} (= users.id) chứ
+     * không theo tag: tag trên web (OneSignal v16) hay rớt/conflict và filter match 0
+     * thiết bị — cùng lý do đã ghi ở {@link #dispatchPush}.
+     */
+    private void pushStaffBroadcast(String title, String message, String url, Integer rootTenantId) {
+        postStaffPush(title, message, url, resolveStaffExternalIds(rootTenantId));
+    }
+
+    /** Web push tới một danh sách người nhận đã biết trước (fan-out theo vai trò). */
+    private void pushStaffNotice(String title, String message, String url,
+                                 List<Integer> recipientUserIds) {
+        postStaffPush(title, message, url, recipientUserIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .map(String::valueOf)
+                .distinct()
+                .toList());
+    }
+
+    private void postStaffPush(String title, String message, String url, List<String> externalIds) {
+        if (oneSignalAppIdSchool == null || oneSignalAppIdSchool.isBlank()
+                || oneSignalRestKeySchool == null || oneSignalRestKeySchool.isBlank()) {
+            log.debug("OneSignal school chưa cấu hình → bỏ qua web push staff");
+            return;
+        }
+        if (externalIds.isEmpty()) return;
+
+        PushTarget target = new PushTarget(oneSignalAppIdSchool, oneSignalRestKeySchool, false);
+        try {
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("app_id", target.appId());
+            payload.put("headings", Map.of("en", title));
+            payload.put("contents", Map.of("en", message == null ? "" : message));
+            payload.put("data", Map.of("url", url));
+            payload.put("include_external_user_ids", externalIds);
+            payload.put("channel_for_external_user_ids", "push");
+            postOneSignal(target, payload, STAFF_AUDIENCE);
+        } catch (Exception ex) {
+            log.error("OneSignal staff push failed ({} recipients): {}", externalIds.size(), ex.getMessage());
+        }
+    }
+
+    /**
+     * external_id của mọi nhân viên trong tenant + chủ node.
+     *
+     * <p>Chủ trường không có row {@code staffs} — chỉ có {@code partners.user_id}. Bỏ
+     * họ ra là bỏ đúng người chịu trách nhiệm về những gì nhân viên làm.</p>
+     */
+    private List<String> resolveStaffExternalIds(Integer rootTenantId) {
+        List<Integer> nodeIds = new ArrayList<>();
+        nodeIds.add(rootTenantId);
+        partnerRepository.findByParentId(rootTenantId).forEach(p -> nodeIds.add(p.getId()));
+
+        Set<String> ids = new HashSet<>();
+        staffRepository.findActiveWithUserByPartnerIds(nodeIds).stream()
+                .map(s -> s.getUserId())
+                .filter(java.util.Objects::nonNull)
+                .forEach(uid -> ids.add(String.valueOf(uid)));
+        nodeIds.forEach(nodeId -> partnerRepository.findById(nodeId)
+                .filter(p -> p.getUserId() != null)
+                .ifPresent(p -> ids.add(String.valueOf(p.getUserId()))));
+        return List.copyOf(ids);
     }
 
     @Override

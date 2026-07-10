@@ -46,6 +46,7 @@ public interface NotificationReadRepository
             SELECT COUNT(n) FROM Notification n
             WHERE n.partnerId = :partnerId
               AND (:type = '' OR n.type = :type)
+              AND (n.recipientUserId IS NULL OR n.recipientUserId = :userId)
               AND NOT EXISTS (
                   SELECT 1 FROM NotificationRead nr
                   WHERE nr.notificationId = n.id AND nr.userId = :userId
@@ -69,6 +70,7 @@ public interface NotificationReadRepository
             WHERE n.partnerId = :partnerId
               AND (:type = '' OR n.type = :type)
               AND (n.classId IS NULL OR n.classId IN :classIds)
+              AND (n.recipientUserId IS NULL OR n.recipientUserId = :userId)
               AND NOT EXISTS (
                   SELECT 1 FROM NotificationRead nr
                   WHERE nr.notificationId = n.id AND nr.userId = :userId
@@ -97,6 +99,7 @@ public interface NotificationReadRepository
             FROM notifications n
             WHERE n.partner_id = :partnerId
               AND (:type = '' OR n.type = :type)
+              AND (n.recipient_user_id IS NULL OR n.recipient_user_id = :userId)
               AND NOT EXISTS (
                   SELECT 1 FROM notification_reads nr
                   WHERE nr.notification_id = n.id AND nr.user_id = :userId

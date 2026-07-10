@@ -46,6 +46,16 @@ public class Notification extends BaseEntity {
     @Column(name = "branch_id")
     private Integer branchId;
 
+    /**
+     * Nhắm đích một người, thay vì cả audience {@link #type}.
+     *
+     * <p>null = broadcast như cũ. Có giá trị = chỉ user đó đọc được, và bản tin đi
+     * qua topic riêng của user chứ không qua topic tenant — "lead vừa giao cho bạn"
+     * mà phát ra cho cả phòng thì vừa ồn vừa hở.</p>
+     */
+    @Column(name = "recipient_user_id")
+    private Integer recipientUserId;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

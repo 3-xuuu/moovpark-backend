@@ -74,6 +74,19 @@ public class Lead {
     @Column(columnDefinition = "TEXT")
     private String note;
 
+    /** Phụ huynh quan tâm cái gì (khoá học / trại hè / tham quan). Chuỗi tự do từ form public. */
+    @Nationalized
+    @Column(length = 255)
+    private String interests;
+
+    /**
+     * Ngày phụ huynh muốn ghé thăm. String chứ không phải LocalDate: form public
+     * nhận cả ngày ISO lẫn chữ ("cuối tuần này"), và giữ nguyên chuỗi khách gõ
+     * vẫn hơn ném 400 vì không parse được.
+     */
+    @Column(name = "preferred_visit_date", length = 50)
+    private String preferredVisitDate;
+
     /** Học viên tạo ra khi WON (nullable — luồng ghi danh set sau). */
     @Column(name = "converted_student_id")
     private Integer convertedStudentId;

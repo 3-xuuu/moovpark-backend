@@ -43,7 +43,8 @@ import java.util.Map;
 @Tag(name = "Public Leads", description = "Lead intake công khai")
 public class PublicLeadController {
 
-    private static final String SIGNATURE_HEADER = "X-Moovpark-Signature";
+    /** Nguồn chân lý ở {@link LeadService} — service dạy tenant đặt header nào. */
+    private static final String SIGNATURE_HEADER = LeadService.SIGNATURE_HEADER;
     private static final String HMAC_ALGO = "HmacSHA256";
 
     private final LeadService service;
@@ -60,12 +61,17 @@ public class PublicLeadController {
             @PathVariable String slug,
             @Valid @RequestBody PublicLeadRequest request) {
 
-        guardRate(http, slug);
-
-        // Honeypot: trả 200 y như thành công. Báo lỗi sẽ dạy bot biết field nào cần bỏ trống.
+        // Honeypot TRƯỚC rate-limit. Một bot sau NAT văn phòng sẽ đốt sạch bucket của
+        // IP đó và chặn luôn người thật cùng mạng; bot đã tự lộ rồi thì không cần tính
+        // nó vào hạn mức. Vẫn trả 200 y như thành công — báo lỗi là dạy bot biết field
+        // nào cần bỏ trống.
         if (request.website() != null && !request.website().isBlank()) {
             log.info("Lead intake honeypot tripped: tenant={} ip={}", slug, clientIp(http));
             return ResponseEntity.ok(Map.of("success", true));
+        }
+
+        if (!rateLimiter.tryAcquireForm(clientIp(http), slug)) {
+            throw new RateLimitedException("Too many submissions. Please try again later.");
         }
 
         service.submitPublic(slug, request);
@@ -77,6 +83,12 @@ public class PublicLeadController {
      *
      * <p>Nhận body THÔ để ký đúng byte đã truyền — parse rồi serialize lại sẽ đổi
      * thứ tự field/khoảng trắng và chữ ký không bao giờ khớp.</p>
+     *
+     * <p><b>Thứ tự kiểm rất quan trọng.</b> Chữ ký xét TRƯỚC hạn mức lưu lượng: bên
+     * gọi hợp lệ là một server đẩy theo cụm, và hạn mức 5-request-mỗi-IP dành cho
+     * người dùng form sẽ giết webhook của một trường chạy quảng cáo tốt. Còn kẻ không
+     * ký được thì bị chặn bằng bucket theo IP ngay trên đường thất bại, nên vẫn không
+     * hammer được endpoint này.</p>
      */
     @Operation(summary = "[PUBLIC] Webhook intake lead — cần chữ ký HMAC-SHA256")
     @PostMapping("/api/public/tenants/{slug}/leads/webhook")
@@ -86,18 +98,22 @@ public class PublicLeadController {
             @RequestHeader(value = SIGNATURE_HEADER, required = false) String signature,
             @RequestBody String rawBody) throws Exception {
 
-        guardRate(http, slug);
-
         Partner partner = partnerRepository.findBySlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Tenant not found with slug " + slug));
 
         String secret = partner.getIntakeToken();
         if (secret == null || secret.isBlank()) {
-            throw new ForbiddenException("Webhook intake is not enabled for this school.");
+            throw rejectUnsigned(http, slug, new ForbiddenException("Webhook intake is not enabled for this school."));
         }
         if (signature == null || !constantTimeEquals(signature, hmacHex(rawBody, secret))) {
             log.warn("Lead webhook bad signature: tenant={} ip={}", slug, clientIp(http));
-            throw new ForbiddenException("Invalid webhook signature.");
+            throw rejectUnsigned(http, slug, new ForbiddenException("Invalid webhook signature."));
+        }
+
+        // Đã ký hợp lệ. Hạn mức còn lại chỉ để một tích hợp hỏng vòng lặp không kéo
+        // sập hệ thống — khoá theo tenant, rộng hơn hẳn hạn mức của form.
+        if (!rateLimiter.tryAcquireWebhook(slug)) {
+            throw new RateLimitedException("Webhook rate limit exceeded for this school.");
         }
 
         PublicLeadRequest request = objectMapper.readValue(rawBody, PublicLeadRequest.class);
@@ -113,10 +129,21 @@ public class PublicLeadController {
 
     // ─────────────────────────── Helpers ───────────────────────────
 
-    private void guardRate(HttpServletRequest http, String slug) {
-        if (!rateLimiter.tryAcquire(clientIp(http), slug)) {
-            throw new RateLimitedException("Too many submissions. Please try again later.");
+    /**
+     * Một cú gọi webhook KHÔNG ký được. Tính nó vào bucket theo IP rồi ném.
+     *
+     * <p>Đây là thứ giữ cho việc "kiểm chữ ký trước hạn mức" không biến endpoint thành
+     * bao cát: kẻ lạ chỉ hammer được đúng vài lần trước khi ăn 429. Bên gọi hợp lệ
+     * không bao giờ đi qua đây nên không tốn gì.</p>
+     *
+     * @return chính exception truyền vào, để người gọi viết {@code throw rejectUnsigned(...)}
+     *         và trình biên dịch thấy luồng kết thúc tại đó.
+     */
+    private RuntimeException rejectUnsigned(HttpServletRequest http, String slug, RuntimeException toThrow) {
+        if (!rateLimiter.tryAcquireForm(clientIp(http), slug)) {
+            return new RateLimitedException("Too many failed webhook attempts. Please try again later.");
         }
+        return toThrow;
     }
 
     /** Sau reverse proxy, {@code getRemoteAddr()} là IP của proxy — lấy hop đầu của XFF. */

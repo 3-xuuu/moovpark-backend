@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.*;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -105,6 +106,40 @@ public interface NotificationService {
      * @param recipientUserIds external_id người nhận (đã loại người gửi).
      */
     void pushChatMessage(String senderName, String preview, String room, List<Integer> recipientUserIds);
+
+    /**
+     * Thông báo hệ thống cho nhân viên trường (audience {@code staff}).
+     *
+     * <p>Khác {@code send()}: đây không phải bản tin do người quản trị soạn, mà là hệ
+     * quả của một sự kiện nghiệp vụ ("lead vừa giao cho bạn"). Persist DB → chuông
+     * school-web đọc như mọi notification khác, cộng STOMP + OneSignal.</p>
+     *
+     * <p>Nuốt mọi lỗi: hỏng thông báo không được làm hỏng nghiệp vụ đã xảy ra. Gán
+     * lead xong rồi rollback vì OneSignal trả 500 là một đánh đổi sai.</p>
+     *
+     * @param rootTenantId    node root của tenant — khoá của audience và của topic.
+     * @param recipientUserId {@code users.id} người nhận. Bắt buộc.
+     * @param subject         phần thay đổi theo sự kiện (vd. tên phụ huynh). Không dịch.
+     * @param url             đường dẫn tương đối client mở khi bấm (có thể null).
+     */
+    void notifyStaffUser(Integer rootTenantId, Integer recipientUserId,
+                         StaffNotice notice, String subject, String url);
+
+    /**
+     * Cùng thông báo đó, gửi cho MỌI nhân viên giữ một vai trò trong tenant, cộng chủ
+     * trường.
+     *
+     * <p>WHY fan-out từng người thay vì một row broadcast: lễ tân, học vụ và kế toán
+     * không cần biết có lead mới, mà một row broadcast thì không có cách nào loại họ
+     * ra — audience của notification chỉ có một trục duy nhất là {@code type}. Fan-out
+     * còn khiến mỗi row mang {@code recipient_user_id}, nên chúng tự động không lọt
+     * vào danh sách "thông báo trường đã gửi" phía quản trị.</p>
+     *
+     * <p>Chủ trường luôn nhận: một trường chưa tuyển SALES nào vẫn phải biết có lead
+     * đang nằm chờ.</p>
+     */
+    void notifyStaffRole(Integer rootTenantId, StaffRole role,
+                         StaffNotice notice, String subject, String url);
 
     /**
      * Thông báo lịch họp lớp tới phụ huynh của lớp: persist bell (type=parent,

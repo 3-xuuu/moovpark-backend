@@ -25,8 +25,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Component
 public class LeadIntakeRateLimiter {
 
-    /** Số request tối đa trong một cửa sổ, cho mỗi (IP, tenant). */
-    private static final int MAX_PER_WINDOW = 5;
+    /** Form công khai: một con người, một tay. Số request tối đa mỗi (IP, tenant). */
+    private static final int MAX_FORM_PER_WINDOW = 5;
+
+    /**
+     * Webhook: bên gọi là server đã tự xác thực bằng chữ ký HMAC, và nó đẩy theo cụm.
+     * Hạn mức ở đây không còn để chống bot — chữ ký làm việc đó — mà chỉ để một tích
+     * hợp hỏng vòng lặp không kéo sập cả hệ thống. Vì thế nới rộng hẳn.
+     */
+    private static final int MAX_WEBHOOK_PER_WINDOW = 300;
+
     private static final Duration WINDOW = Duration.ofMinutes(10);
     /** Quét dọn khi bảng vượt ngưỡng này. */
     private static final int SWEEP_THRESHOLD = 1_000;
@@ -35,9 +43,26 @@ public class LeadIntakeRateLimiter {
 
     private final Map<String, Counter> counters = new ConcurrentHashMap<>();
 
-    /** @return true nếu request được phép đi tiếp. */
-    public boolean tryAcquire(String clientIp, String tenantSlug) {
-        String key = clientIp + "|" + tenantSlug;
+    /** Form công khai trên trang tenant. @return true nếu request được phép đi tiếp. */
+    public boolean tryAcquireForm(String clientIp, String tenantSlug) {
+        return tryAcquire("form|" + clientIp + "|" + tenantSlug, MAX_FORM_PER_WINDOW,
+                () -> log.warn("Lead form rate limit hit: ip={} tenant={}", clientIp, tenantSlug));
+    }
+
+    /**
+     * Webhook fanpage/Zalo.
+     *
+     * <p>Khoá theo TENANT chứ không theo IP: Facebook và Zalo đẩy từ một dải IP dùng
+     * chung và xoay vòng. Khoá theo IP nghĩa là hai trường cùng nhận webhook qua một
+     * IP của Facebook sẽ ăn hạn mức của nhau, còn một tích hợp hỏng thì né được chỉ
+     * bằng cách đổi IP nguồn.</p>
+     */
+    public boolean tryAcquireWebhook(String tenantSlug) {
+        return tryAcquire("hook|" + tenantSlug, MAX_WEBHOOK_PER_WINDOW,
+                () -> log.warn("Lead webhook rate limit hit: tenant={}", tenantSlug));
+    }
+
+    private boolean tryAcquire(String key, int maxPerWindow, Runnable onReject) {
         Instant now = Instant.now();
 
         if (counters.size() > SWEEP_THRESHOLD) {
@@ -49,9 +74,8 @@ public class LeadIntakeRateLimiter {
                         ? new Counter(now, new AtomicInteger(0))
                         : existing);
 
-        int hits = counter.hits().incrementAndGet();
-        if (hits > MAX_PER_WINDOW) {
-            log.warn("Lead intake rate limit hit: ip={} tenant={}", clientIp, tenantSlug);
+        if (counter.hits().incrementAndGet() > maxPerWindow) {
+            onReject.run();
             return false;
         }
         return true;

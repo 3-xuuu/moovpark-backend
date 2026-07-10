@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.SetFollowUpRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenSecret;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenStatus;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
 import com.moovpark.moovparkbackend.dto.response.ParentProfileResponses.ParentProfileResponse;
@@ -67,6 +69,34 @@ public class LeadController {
             @AuthenticationPrincipal User user,
             @RequestParam(defaultValue = "7") int days) {
         return ResponseEntity.ok(service.listStaleLeads(user, days));
+    }
+
+    /**
+     * Ba endpoint webhook đứng TRƯỚC {@code /{id}} cùng lý do với "follow-ups":
+     * để người đọc thấy vì sao "intake-token" không bị nuốt vào {@code @PathVariable}.
+     */
+    @Operation(summary = "[ROOT OWNER] Webhook intake đã bật chưa + đường dẫn dán vào fanpage/Zalo")
+    @GetMapping("/intake-token")
+    public ResponseEntity<IntakeTokenStatus> getIntakeToken(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.getIntakeToken(user));
+    }
+
+    /**
+     * Trả token PLAINTEXT — lần duy nhất nó rời khỏi server. Không có endpoint đọc lại:
+     * token là khoá ký HMAC, một đường đọc nghĩa là bất kỳ session staff nào bị chiếm
+     * cũng giả mạo được lead từ fanpage. Mất token thì gọi lại endpoint này.
+     */
+    @Operation(summary = "[ROOT OWNER] Sinh / xoay token webhook — trả bí mật ĐÚNG MỘT LẦN")
+    @PostMapping("/intake-token")
+    public ResponseEntity<IntakeTokenSecret> rotateIntakeToken(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.rotateIntakeToken(user));
+    }
+
+    @Operation(summary = "[ROOT OWNER] Tắt webhook intake")
+    @DeleteMapping("/intake-token")
+    public ResponseEntity<Void> revokeIntakeToken(@AuthenticationPrincipal User user) {
+        service.revokeIntakeToken(user);
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "[STAFF] Chi tiết lead + dòng thời gian stage + nhật ký chăm sóc")

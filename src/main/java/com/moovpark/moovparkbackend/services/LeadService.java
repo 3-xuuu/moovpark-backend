@@ -7,6 +7,8 @@ import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.PublicLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.SetFollowUpRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenSecret;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenStatus;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
 import com.moovpark.moovparkbackend.dto.response.ParentProfileResponses.ParentProfileResponse;
@@ -50,8 +52,27 @@ public interface LeadService {
     /** Chốt WON: snapshot doanh thu + link student (tuỳ chọn). */
     LeadResponse convert(User user, Integer id, ConvertRequest request);
 
+    /**
+     * Header mang chữ ký HMAC-SHA256 của webhook intake. Hằng dùng chung giữa
+     * controller (kiểm chữ ký) và service (dạy tenant phải đặt header nào) — hai bản
+     * sao rời nhau là cách chắc chắn để chúng lệch nhau.
+     */
+    String SIGNATURE_HEADER = "X-Moovpark-Signature";
+
     /** Intake public (form/fanpage/Zalo) theo slug tenant — không auth. */
     void submitPublic(String slug, PublicLeadRequest request);
+
+    /** Webhook intake đã bật chưa + đường dẫn để dán vào fanpage/Zalo. Không lộ token. */
+    IntakeTokenStatus getIntakeToken(User user);
+
+    /**
+     * Sinh token webhook mới (hoặc xoay token cũ). Trả bí mật ĐÚNG MỘT LẦN.
+     * Xoay làm token cũ chết ngay — mọi webhook đang dùng nó sẽ ăn 403.
+     */
+    IntakeTokenSecret rotateIntakeToken(User user);
+
+    /** Tắt webhook intake. Sau lệnh này mọi request kèm chữ ký đều bị từ chối. */
+    void revokeIntakeToken(User user);
 
     /**
      * Ghi một việc đã làm với lead (gọi / Zalo / gặp / ghi chú).

@@ -1,24 +1,56 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Builder;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
+/**
+ * Mọi giới hạn {@code @Size} dưới đây PHẢI khớp {@code length} của cột tương ứng
+ * trong {@link com.moovpark.moovparkbackend.models.Lead}.
+ *
+ * <p>Không có chúng, một chuỗi dài hơn cột sẽ đi hết đường validate rồi vỡ ở tầng
+ * JDBC thành {@code DataIntegrityViolationException} → 500. Với {@code PublicLeadRequest}
+ * thì đó là 500 phát ra từ một endpoint KHÔNG AUTH mà bất kỳ ai biết slug của trường
+ * đều gọi được. Chặn ở validate thì client nhận 400 kèm lý do.</p>
+ */
 public class LeadRequests {
+
+    /** Trần độ dài của các cột text trong `leads`. Xem javadoc class. */
+    private static final int MAX_NAME = 255;
+    private static final int MAX_PHONE = 50;
+    private static final int MAX_EMAIL = 100;
+    private static final int MAX_INTERESTS = 255;
+    private static final int MAX_VISIT_DATE = 50;
+    /** `note` là TEXT (không trần ở DB) — trần ở đây để form public không bơm rác. */
+    private static final int MAX_NOTE = 2_000;
 
     /** Staff nhập tay 1 lead. */
     @Builder
     public record CreateLeadRequest(
             @NotBlank(message = "Parent name is required")
+            @Size(max = MAX_NAME, message = "Parent name is too long")
             String parentName,
+            @Size(max = MAX_PHONE, message = "Phone number is too long")
             String parentPhone,
+            @Email(message = "Invalid email address")
+            @Size(max = MAX_EMAIL, message = "Email is too long")
             String parentEmail,
+            @Size(max = MAX_NAME, message = "Child name is too long")
             String childName,
             String source,          // LeadSource; null → MANUAL
+            @Size(max = MAX_NOTE, message = "Note is too long")
             String note,
+            /** Quan tâm gì (khoá học / trại hè). Chuỗi tự do. */
+            @Size(max = MAX_INTERESTS, message = "Interests is too long")
+            String interests,
+            /** Ngày muốn ghé thăm. Chuỗi tự do — xem {@code Lead.preferredVisitDate}. */
+            @Size(max = MAX_VISIT_DATE, message = "Preferred visit date is too long")
+            String checkInDate,
             BigDecimal expectedValue,
             /** Gán ngay cho SALES (staffId). Null → tự gán người tạo nếu là SALES. */
             Integer assignedStaffId,
@@ -34,12 +66,29 @@ public class LeadRequests {
     @Builder
     public record PublicLeadRequest(
             @NotBlank(message = "Parent name is required")
+            @Size(max = MAX_NAME, message = "Parent name is too long")
             String parentName,
+            @Size(max = MAX_PHONE, message = "Phone number is too long")
             String parentPhone,
+            /**
+             * Luồng convert dedupe phụ huynh THEO EMAIL. Một chuỗi rác lọt vào đây sẽ
+             * thành username của một tài khoản phụ huynh thật. {@code @Email} bỏ qua
+             * null và chuỗi rỗng, nên form không bắt buộc điền vẫn qua.
+             */
+            @Email(message = "Invalid email address")
+            @Size(max = MAX_EMAIL, message = "Email is too long")
             String parentEmail,
+            @Size(max = MAX_NAME, message = "Child name is too long")
             String childName,
             String source,          // LeadSource; null → WEB_FORM
+            @Size(max = MAX_NOTE, message = "Note is too long")
             String note,
+            /** Quan tâm gì (khoá học / trại hè). Chuỗi tự do từ form. */
+            @Size(max = MAX_INTERESTS, message = "Interests is too long")
+            String interests,
+            /** Ngày muốn ghé thăm. Chuỗi tự do — xem {@code Lead.preferredVisitDate}. */
+            @Size(max = MAX_VISIT_DATE, message = "Preferred visit date is too long")
+            String checkInDate,
             /**
              * Chi nhánh nhận lead. Null → về node của slug (root). Service validate
              * branch là con trực tiếp của tenant theo slug.

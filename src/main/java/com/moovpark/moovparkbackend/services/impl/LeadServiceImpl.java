@@ -9,6 +9,8 @@ import com.moovpark.moovparkbackend.dto.request.LeadRequests.SetFollowUpRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.ActivityResponse;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenSecret;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenStatus;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.StageEventResponse;
@@ -25,6 +27,7 @@ import com.moovpark.moovparkbackend.models.enums.CallOutcome;
 import com.moovpark.moovparkbackend.models.enums.LeadActivityType;
 import com.moovpark.moovparkbackend.models.enums.LeadSource;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.LeadActivityRepository;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
@@ -36,13 +39,16 @@ import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.LeadParentProfileService;
 import com.moovpark.moovparkbackend.services.LeadService;
+import com.moovpark.moovparkbackend.services.StaffNotice;
 import com.moovpark.moovparkbackend.services.StudentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 
@@ -56,6 +62,9 @@ public class LeadServiceImpl implements LeadService {
      */
     private static final String DEFAULT_PARENT_PASSWORD = "Moovpark@123";
 
+    /** Sinh token webhook. Thread-safe; giữ một instance để không seed lại mỗi lần gọi. */
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     private final LeadRepository leadRepository;
     private final LeadStageEventRepository stageEventRepository;
     private final LeadActivityRepository activityRepository;
@@ -65,6 +74,7 @@ public class LeadServiceImpl implements LeadService {
     private final CallerContextService callerContextService;
     private final StudentService studentService;
     private final LeadParentProfileService parentProfileService;
+    private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
 
     // ─────────────────────────── Queries ───────────────────────────
 
@@ -200,6 +210,8 @@ public class LeadServiceImpl implements LeadService {
                 .stage(LeadStage.NEW)
                 .expectedValue(request.expectedValue() != null ? request.expectedValue() : BigDecimal.ZERO)
                 .note(request.note())
+                .interests(request.interests())
+                .preferredVisitDate(request.checkInDate())
                 .build();
         leadRepository.save(lead);
         recordEvent(lead, null, LeadStage.NEW, ctx.staffId());
@@ -242,7 +254,35 @@ public class LeadServiceImpl implements LeadService {
 
         lead.setAssignedStaffId(request.staffId());
         leadRepository.save(lead);
+        notifyAssignee(lead, request.staffId());
         return toResponse(lead);
+    }
+
+    /**
+     * Báo cho người vừa được giao lead. Nhắm đích một người: "lead giao cho bạn" phát
+     * ra cả phòng thì vừa ồn vừa vô nghĩa với những người còn lại.
+     *
+     * <p>Chủ trường tự gán cho chính mình thì không tự báo mình — họ vừa bấm nút.</p>
+     */
+    private void notifyAssignee(Lead lead, Integer staffId) {
+        if (staffId == null) return;
+        staffRepository.findById(staffId)
+                .map(s -> s.getUserId())
+                .filter(Objects::nonNull)
+                .ifPresent(assigneeUserId -> notificationService.notifyStaffUser(
+                        rootOf(lead.getPartnerId()),
+                        assigneeUserId,
+                        StaffNotice.LEAD_ASSIGNED,
+                        lead.getParentName(),
+                        "/leads/" + lead.getId()));
+    }
+
+    /** Root của node sở hữu lead — khoá audience/topic của notification. */
+    private Integer rootOf(Integer nodeId) {
+        if (nodeId == null) return null;
+        return partnerRepository.findById(nodeId)
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElse(nodeId);
     }
 
     /**
@@ -396,9 +436,86 @@ public class LeadServiceImpl implements LeadService {
                 .source(parseSource(request.source(), LeadSource.WEB_FORM))
                 .stage(LeadStage.NEW)
                 .note(request.note())
+                .interests(request.interests())
+                .preferredVisitDate(request.checkInDate())
                 .build();
         leadRepository.save(lead);
         recordEvent(lead, null, LeadStage.NEW, null);
+
+        // Lead từ form/fanpage chưa gán cho ai — báo cho MỌI SALES (và chủ trường), vì
+        // chưa biết ai sẽ nhận. Im lặng ở đây nghĩa là lead nằm chờ tới khi có người
+        // tình cờ mở pipeline. Lễ tân và kế toán không cần biết, nên không gửi họ.
+        notificationService.notifyStaffRole(
+                rootOf(ownerPartnerId),
+                StaffRole.SALES,
+                StaffNotice.LEAD_UNCLAIMED,
+                lead.getParentName(),
+                "/pipeline");
+    }
+
+    // ─────────────────────── Webhook intake (fanpage / Zalo) ───────────────────────
+
+    /**
+     * Chỉ chủ TRUNG TÂM đụng được token, giống SLA: webhook gắn với slug của root,
+     * nên một chi nhánh xoay token sẽ làm chết webhook của cả trường.
+     */
+    private Partner rootPartnerFor(User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isRootOwner()) {
+            throw new ForbiddenException("Only the head-office owner can manage the intake webhook.");
+        }
+        return partnerRepository.findById(ctx.rootId())
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + ctx.rootId()));
+    }
+
+    /** Đường dẫn TUYỆT ĐỐI tính từ gốc host (kèm {@code /api}) — client chỉ việc nối base URL. */
+    private static String webhookPathFor(Partner root) {
+        return "/api/public/tenants/" + root.getSlug() + "/leads/webhook";
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public IntakeTokenStatus getIntakeToken(User user) {
+        Partner root = rootPartnerFor(user);
+        String token = root.getIntakeToken();
+        return IntakeTokenStatus.builder()
+                .enabled(token != null && !token.isBlank())
+                .webhookPath(webhookPathFor(root))
+                .signatureHeader(SIGNATURE_HEADER)
+                .build();
+    }
+
+    /**
+     * 32 byte ngẫu nhiên → 64 ký tự hex, vừa khít {@code partners.intake_token}.
+     * {@link SecureRandom} chứ không phải {@code Math.random()}: token này là khoá ký
+     * HMAC, đoán được nó nghĩa là giả mạo được lead từ fanpage.
+     */
+    @Override
+    @Transactional
+    public IntakeTokenSecret rotateIntakeToken(User user) {
+        Partner root = rootPartnerFor(user);
+
+        byte[] raw = new byte[32];
+        SECURE_RANDOM.nextBytes(raw);
+        String token = HexFormat.of().formatHex(raw);
+
+        root.setIntakeToken(token);
+        partnerRepository.save(root);
+
+        // Lần duy nhất token rời khỏi server. Không có endpoint đọc lại — mất thì xoay.
+        return IntakeTokenSecret.builder()
+                .token(token)
+                .webhookPath(webhookPathFor(root))
+                .signatureHeader(SIGNATURE_HEADER)
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public void revokeIntakeToken(User user) {
+        Partner root = rootPartnerFor(user);
+        root.setIntakeToken(null);
+        partnerRepository.save(root);
     }
 
     // ─────────────────────────── Nhật ký chăm sóc ───────────────────────────
@@ -585,6 +702,8 @@ public class LeadServiceImpl implements LeadService {
                 .stage(l.getStage().name())
                 .expectedValue(l.getExpectedValue())
                 .note(l.getNote())
+                .interests(l.getInterests())
+                .preferredVisitDate(l.getPreferredVisitDate())
                 .convertedStudentId(l.getConvertedStudentId())
                 .nextFollowUpAt(fmt(l.getNextFollowUpAt()))
                 .lastActivityAt(fmt(l.getLastActivityAt()))
