@@ -56,6 +56,22 @@ public class Message extends BaseEntity {
     @Column(name = "meeting_id")
     private Integer meetingId;
 
+    /**
+     * Tệp đính kèm (ảnh / tài liệu) — key tương đối hoặc URL tuyệt đối; FE chạy
+     * qua resolveAssetUrl. NULL cho tin text thuần. {@link #messageText} được phép
+     * rỗng khi có đính kèm (gửi mỗi ảnh không kèm chữ).
+     */
+    @Column(name = "attachment_url", columnDefinition = "TEXT")
+    private String attachmentUrl;
+
+    /** {@code "image"} → render thumbnail; {@code "file"} → chip tải kèm tên. */
+    @Column(name = "attachment_type", length = 16)
+    private String attachmentType;
+
+    /** Tên gốc của tệp — hiển thị + đặt tên khi tải. Chỉ có nghĩa với type {@code "file"}. */
+    @Column(name = "attachment_name", length = 255)
+    private String attachmentName;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

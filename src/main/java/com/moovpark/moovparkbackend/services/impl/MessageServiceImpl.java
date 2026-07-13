@@ -45,6 +45,9 @@ public class MessageServiceImpl implements MessageService {
                 .senderId(senderId)
                 .receiverId(request.receiverId())
                 .messageText(request.messageText())
+                .attachmentUrl(request.attachmentUrl())
+                .attachmentType(request.attachmentType())
+                .attachmentName(request.attachmentName())
                 .partnerId(partnerId)
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
@@ -70,7 +73,8 @@ public class MessageServiceImpl implements MessageService {
         return new MessageSummary(
                 m.getId(), m.getSenderId(), senderName,
                 m.getReceiverId(), receiverName,
-                m.getMessageText(), m.getSentAt(), m.getIsRead()
+                m.getMessageText(), m.getSentAt(), m.getIsRead(),
+                m.getAttachmentUrl(), m.getAttachmentType(), m.getAttachmentName()
         );
     }
 }

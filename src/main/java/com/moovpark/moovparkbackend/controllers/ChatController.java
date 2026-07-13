@@ -218,6 +218,7 @@ public class ChatController {
                         row.put("messageText", m.getMessageText() != null ? m.getMessageText() : "");
                         row.put("sentAt", m.getSentAt());
                         row.put("isRead", m.getIsRead() != null ? m.getIsRead() : false);
+                        putAttachment(row, m);
                         // Card lịch: nhúng summary (goingCount + iAmGoing của người xem) để
                         // FE render card RSVP thay bubble text.
                         if (m.getMeetingId() != null) {
@@ -249,14 +250,18 @@ public class ChatController {
 
             List<Message> messages = messageRepository.findThreadBetween(userId1, userId2);
 
-            var result = messages.stream().map(m -> Map.<String, Object>of(
-                    "id", m.getId(),
-                    "senderId", m.getSenderId(),
-                    "receiverId", m.getReceiverId(),
-                    "messageText", m.getMessageText() != null ? m.getMessageText() : "",
-                    "sentAt", m.getSentAt(),
-                    "isRead", m.getIsRead() != null ? m.getIsRead() : false
-            )).toList();
+            // HashMap (không Map.of): attachment* có thể null → Map.of ném NPE.
+            var result = messages.stream().map(m -> {
+                Map<String, Object> row = new java.util.HashMap<>();
+                row.put("id", m.getId());
+                row.put("senderId", m.getSenderId());
+                row.put("receiverId", m.getReceiverId());
+                row.put("messageText", m.getMessageText() != null ? m.getMessageText() : "");
+                row.put("sentAt", m.getSentAt());
+                row.put("isRead", m.getIsRead() != null ? m.getIsRead() : false);
+                putAttachment(row, m);
+                return row;
+            }).toList();
 
             return ResponseEntity.ok(result);
         } catch (NumberFormatException e) {
@@ -303,7 +308,7 @@ public class ChatController {
                                 "partnerId", parentOpt.get().getId(),
                                 "partnerUserId", otherId,
                                 "partnerName", parentOpt.get().getFullName(),
-                                "lastMessage", msg.getMessageText(),
+                                "lastMessage", previewFor(msg.getMessageText(), msg),
                                 "lastAt", msg.getSentAt(),
                                 "unread", unread
                         );
@@ -315,7 +320,7 @@ public class ChatController {
                                 "partnerId", teacherOpt.get().getId(),
                                 "partnerUserId", otherId,
                                 "partnerName", teacherOpt.get().getFullName(),
-                                "lastMessage", msg.getMessageText(),
+                                "lastMessage", previewFor(msg.getMessageText(), msg),
                                 "lastAt", msg.getSentAt(),
                                 "unread", unread
                         );
@@ -331,7 +336,7 @@ public class ChatController {
                             "partnerId", staffOpt.map(s -> (Object) s.getId()).orElse(0),
                             "partnerUserId", otherId,
                             "partnerName", resolveUserName(otherId),
-                            "lastMessage", msg.getMessageText(),
+                            "lastMessage", previewFor(msg.getMessageText(), msg),
                             "lastAt", msg.getSentAt(),
                             "unread", unread
                     );
@@ -366,6 +371,9 @@ public class ChatController {
                     .senderId(request.senderId())
                     .receiverId(null)
                     .messageText(request.messageText())
+                    .attachmentUrl(request.attachmentUrl())
+                    .attachmentType(request.attachmentType())
+                    .attachmentName(request.attachmentName())
                     .sentAt(LocalDateTime.now())
                     .isRead(false)
                     .partnerId(request.partnerId())
@@ -373,13 +381,9 @@ public class ChatController {
                     .build();
             messageRepository.save(gm);
 
-            messagingTemplate.convertAndSend("/topic/chat/" + room, Map.of(
-                    "senderId", request.senderId(),
-                    "senderName", resolveUserName(request.senderId()),
-                    "messageText", request.messageText(),
-                    "sentAt", gm.getSentAt().toString()
-            ));
-            notifyRoomMembers(room, request.senderId(), request.messageText());
+            messagingTemplate.convertAndSend("/topic/chat/" + room,
+                    broadcastBody(request.senderId(), resolveUserName(request.senderId()), request.messageText(), gm));
+            notifyRoomMembers(room, request.senderId(), previewFor(request.messageText(), gm));
             return;
         }
 
@@ -393,6 +397,9 @@ public class ChatController {
                 .senderId(request.senderId())
                 .receiverId(receiverId)
                 .messageText(request.messageText())
+                .attachmentUrl(request.attachmentUrl())
+                .attachmentType(request.attachmentType())
+                .attachmentName(request.attachmentName())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
                 .partnerId(request.partnerId())
@@ -400,15 +407,13 @@ public class ChatController {
 
         messageRepository.save(message);
 
-        messagingTemplate.convertAndSend("/topic/chat/" + room, Map.of(
-                "senderId", request.senderId(),
-                "messageText", request.messageText(),
-                "sentAt", message.getSentAt().toString()
-        ));
+        // senderName null cho 1-1 (client tự biết đối phương) → broadcastBody bỏ khỏi payload.
+        messagingTemplate.convertAndSend("/topic/chat/" + room,
+                broadcastBody(request.senderId(), null, request.messageText(), message));
         pushUnreadBump(receiverId);
         // OS push cho người nhận (app đóng/nền). STOMP ở trên chỉ tới khi app mở.
         notificationService.pushChatMessage(
-                resolveUserName(request.senderId()), preview(request.messageText()),
+                resolveUserName(request.senderId()), previewFor(request.messageText(), message),
                 room, List.of(receiverId));
     }
 
@@ -440,7 +445,7 @@ public class ChatController {
                     row.put("classId", c.getId());
                     row.put("className", c.getClassName() != null ? c.getClassName() : ("Class #" + c.getId()));
                     row.put("room", room);
-                    row.put("lastMessage", last != null && last.getMessageText() != null ? last.getMessageText() : "");
+                    row.put("lastMessage", last != null ? previewFor(last.getMessageText(), last) : "");
                     row.put("lastAt", last != null ? last.getSentAt() : null);
                     row.put("unread", computeGroupUnread(userId, room));
                     return row;
@@ -479,6 +484,9 @@ public class ChatController {
                 .senderId(senderId)
                 .receiverId(null)
                 .messageText(body.messageText())
+                .attachmentUrl(body.attachmentUrl())
+                .attachmentType(body.attachmentType())
+                .attachmentName(body.attachmentName())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
                 .partnerId(partnerId)
@@ -487,14 +495,10 @@ public class ChatController {
         messageRepository.save(gm);
 
         // Broadcast luôn để client đang subscribe (kể cả người gửi qua REST) thấy ngay.
-        messagingTemplate.convertAndSend("/topic/chat/" + room, Map.of(
-                "senderId", senderId,
-                "senderName", resolveUserName(senderId),
-                "messageText", body.messageText(),
-                "sentAt", gm.getSentAt().toString()
-        ));
+        messagingTemplate.convertAndSend("/topic/chat/" + room,
+                broadcastBody(senderId, resolveUserName(senderId), body.messageText(), gm));
         pushGroupUnreadBumps(classId, senderId);
-        pushChatPushGroup(classId, senderId, body.messageText(), room);
+        pushChatPushGroup(classId, senderId, previewFor(body.messageText(), gm), room);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("room", room, "sentAt", gm.getSentAt().toString()));
     }
 
@@ -531,7 +535,7 @@ public class ChatController {
             partnerRepository.findById(deskRoom.rootId())
                     .ifPresent(p -> body.put("schoolName", p.getName()));
         }
-        body.put("lastMessage", last != null && last.getMessageText() != null ? last.getMessageText() : "");
+        body.put("lastMessage", last != null ? previewFor(last.getMessageText(), last) : "");
         body.put("lastAt", last != null ? last.getSentAt() : null);
         body.put("unread", computeGroupUnread(principal.getId(), room));
         return ResponseEntity.ok(body);
@@ -563,6 +567,9 @@ public class ChatController {
                 .senderId(senderId)
                 .receiverId(null)
                 .messageText(body.messageText())
+                .attachmentUrl(body.attachmentUrl())
+                .attachmentType(body.attachmentType())
+                .attachmentName(body.attachmentName())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
                 .partnerId(partnerId)
@@ -571,13 +578,9 @@ public class ChatController {
         messageRepository.save(gm);
 
         // Broadcast luôn để client đang subscribe (kể cả người gửi qua REST) thấy ngay.
-        messagingTemplate.convertAndSend("/topic/chat/" + roomName, Map.of(
-                "senderId", senderId,
-                "senderName", resolveUserName(senderId),
-                "messageText", body.messageText(),
-                "sentAt", gm.getSentAt().toString()
-        ));
-        notifyRoomMembers(roomName, senderId, body.messageText());
+        messagingTemplate.convertAndSend("/topic/chat/" + roomName,
+                broadcastBody(senderId, resolveUserName(senderId), body.messageText(), gm));
+        notifyRoomMembers(roomName, senderId, previewFor(body.messageText(), gm));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(Map.of("room", roomName, "sentAt", gm.getSentAt().toString()));
     }
@@ -809,7 +812,7 @@ public class ChatController {
      * OS push (OneSignal) tin nhóm tới mọi thành viên lớp trừ người gửi. Tiêu đề
      * kèm tên lớp + người gửi để recipient biết ngữ cảnh ngoài app.
      */
-    private void pushChatPushGroup(Integer classId, Integer senderId, String text, String room) {
+    private void pushChatPushGroup(Integer classId, Integer senderId, String previewBody, String room) {
         List<Integer> recipients = membership.classMemberUserIds(classId).stream()
                 .filter(uid -> !uid.equals(senderId))
                 .toList();
@@ -818,7 +821,7 @@ public class ChatController {
                 .map(ClassEntity::getClassName).filter(n -> n != null && !n.isBlank())
                 .orElse("Lớp #" + classId);
         String heading = resolveUserName(senderId) + " · " + className;
-        notificationService.pushChatMessage(heading, preview(text), room, recipients);
+        notificationService.pushChatMessage(heading, previewBody, room, recipients);
     }
 
     /**
@@ -828,14 +831,14 @@ public class ChatController {
      * nhóm lớp thì kèm tên lớp, kênh phòng ban kèm tên phòng, hàng đợi lễ tân thì
      * nói rõ đây là tin gửi tới trường.</p>
      */
-    private void notifyRoomMembers(String room, Integer senderId, String text) {
+    private void notifyRoomMembers(String room, Integer senderId, String previewBody) {
         List<Integer> recipients = membership.roomMemberUserIds(room).stream()
                 .filter(uid -> !uid.equals(senderId))
                 .toList();
         if (recipients.isEmpty()) return;
 
         recipients.forEach(this::pushUnreadBump);
-        notificationService.pushChatMessage(roomHeading(room, senderId), preview(text), room, recipients);
+        notificationService.pushChatMessage(roomHeading(room, senderId), previewBody, room, recipients);
     }
 
     /** Dòng tiêu đề notification cho một room nhóm. */
@@ -871,9 +874,65 @@ public class ChatController {
         return userNameResolver.resolve(userId);
     }
 
-    /** Inline DTO cho WebSocket payload — không dùng ở REST nên co-locate ở đây. */
-    public record ChatMessageRequest(String roomName, Integer senderId, String messageText, Integer partnerId) {}
+    /**
+     * Inline DTO cho WebSocket payload — không dùng ở REST nên co-locate ở đây.
+     * attachment* nullable: tin có thể chỉ mang text (đính kèm null) hoặc chỉ ảnh
+     * (text null). {@code "image"}/{@code "file"} ở attachmentType quyết định render.
+     */
+    public record ChatMessageRequest(String roomName, Integer senderId, String messageText,
+                                     Integer partnerId,
+                                     String attachmentUrl, String attachmentType, String attachmentName) {}
 
-    /** Body REST fallback gửi tin nhóm. */
-    public record SendGroupMessageRequest(@jakarta.validation.constraints.NotBlank String messageText) {}
+    /**
+     * Body REST fallback gửi tin nhóm. messageText KHÔNG còn bắt buộc — một tin có
+     * thể chỉ mang đính kèm. Ràng buộc "text HOẶC đính kèm" ở {@link #hasContent()}.
+     */
+    public record SendGroupMessageRequest(String messageText,
+                                          String attachmentUrl, String attachmentType, String attachmentName) {
+        @jakarta.validation.constraints.AssertTrue(message = "A message needs text or an attachment")
+        public boolean hasContent() {
+            return (messageText != null && !messageText.isBlank())
+                    || (attachmentUrl != null && !attachmentUrl.isBlank());
+        }
+    }
+
+    // ──────────────────────── Attachment helpers ────────────────────────
+
+    /**
+     * Payload broadcast cho một tin. Dùng {@link java.util.HashMap} chứ KHÔNG
+     * {@code Map.of} vì {@code Map.of} ném NPE khi value null — mà attachment và
+     * senderName đều có thể null. senderName null (1-1) thì bỏ hẳn khỏi payload.
+     */
+    private Map<String, Object> broadcastBody(Integer senderId, String senderName, String text, Message m) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("senderId", senderId);
+        if (senderName != null) body.put("senderName", senderName);
+        body.put("messageText", text != null ? text : "");
+        body.put("sentAt", m.getSentAt().toString());
+        putAttachment(body, m);
+        return body;
+    }
+
+    /** Nhét attachment* vào một row/payload khi tin có đính kèm. */
+    private void putAttachment(Map<String, Object> body, Message m) {
+        if (m.getAttachmentUrl() != null) {
+            body.put("attachmentUrl", m.getAttachmentUrl());
+            body.put("attachmentType", m.getAttachmentType());
+            body.put("attachmentName", m.getAttachmentName());
+        }
+    }
+
+    /**
+     * Dòng preview cho notification/last-message: ưu tiên text; nếu chỉ có đính kèm
+     * thì mô tả tệp (📷 ảnh / 📎 tên) — ngoài app người nhận chỉ thấy dòng này.
+     */
+    private String previewFor(String text, Message m) {
+        if (text != null && !text.isBlank()) return preview(text);
+        if (m.getAttachmentUrl() != null) {
+            return "image".equals(m.getAttachmentType())
+                    ? "📷 Ảnh"
+                    : "📎 " + (m.getAttachmentName() != null ? m.getAttachmentName() : "Tệp");
+        }
+        return preview(text);
+    }
 }

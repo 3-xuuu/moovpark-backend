@@ -15,7 +15,10 @@ public class MessageResponses {
             String receiverName,
             String messageText,
             LocalDateTime sentAt,
-            Boolean isRead
+            Boolean isRead,
+            String attachmentUrl,
+            String attachmentType,
+            String attachmentName
     ) {}
 
     public record UnreadCount(long count) {}
