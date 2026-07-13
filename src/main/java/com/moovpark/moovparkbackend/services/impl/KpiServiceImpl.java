@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.KpiMetric;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
+import com.moovpark.moovparkbackend.models.enums.SeriesBucket;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.KpiTargetRepository;
 import com.moovpark.moovparkbackend.repositories.LeadActivityRepository;
@@ -41,6 +42,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
@@ -166,12 +168,97 @@ public class KpiServiceImpl implements KpiService {
 
     @Override
     @Transactional(readOnly = true)
-    public KpiSeries series(User user, int months) {
+    public KpiSeries series(User user, SeriesBucket bucket, Integer count) {
         CallerContext ctx = callerContextService.resolve(user);
-        int span = Math.min(Math.max(months, 1), 24); // chặn quét vô hạn
-        int sla = resolveSla(ctx);
+        int span = bucket.clampCount(count); // mỗi bucket tự chặn quét vô hạn
         return KpiSeries.builder()
-                .points(trendEndingAt(ctx, YearMonth.now(), span, sla))
+                .points(revenueSeries(ctx, bucket, span))
+                .build();
+    }
+
+    /** Cửa sổ thời gian của một điểm trên biểu đồ: [start, end) + nhãn hiển thị. */
+    private record Bucket(String label, LocalDateTime startInclusive, LocalDateTime endExclusive) {}
+
+    /**
+     * {@code span} điểm gần nhất theo độ chia {@code bucket}, điểm cuối chứa hôm nay.
+     *
+     * <p>Chỉ vẽ doanh thu/won/convert nên KHÔNG đụng latency/activity/messages — khác
+     * {@link #trendEndingAt} vốn đi qua {@code computeLeadStats} nặng cho từng THÁNG.
+     * Ở độ chia ngày (30 điểm) mà mỗi điểm quét lại toàn bộ lead + activity thì quá
+     * phí; ở đây lead lấy MỘT lần rồi chia bucket trong bộ nhớ.</p>
+     */
+    private List<KpiPoint> revenueSeries(CallerContext ctx, SeriesBucket bucket, int span) {
+        List<Lead> all = ctx.staffId() != null
+                ? leadRepository.findAllByRootScopeAndStaff(ctx.partnerId(), ctx.staffId())
+                : leadRepository.findAllByRootScope(ctx.partnerId());
+
+        List<KpiPoint> points = new ArrayList<>(span);
+        LocalDate today = LocalDate.now(); // server chạy UTC — nhất quán với phần còn lại của KPI
+        for (int i = span - 1; i >= 0; i--) {
+            points.add(aggregateWindow(all, bucketAt(bucket, today, i)));
+        }
+        return points;
+    }
+
+    /** Cửa sổ thứ {@code back} lùi về từ hôm nay theo độ chia đã chọn. */
+    private static Bucket bucketAt(SeriesBucket bucket, LocalDate today, int back) {
+        switch (bucket) {
+            case DAY -> {
+                LocalDate d = today.minusDays(back);
+                return new Bucket(d.toString(), d.atStartOfDay(), d.plusDays(1).atStartOfDay());
+            }
+            case WEEK -> {
+                // Tuần ISO: mốc đầu tuần là Thứ Hai của tuần chứa hôm nay, lùi `back` tuần.
+                LocalDate monday = today.with(DayOfWeek.MONDAY).minusWeeks(back);
+                return new Bucket(monday.toString(), monday.atStartOfDay(), monday.plusWeeks(1).atStartOfDay());
+            }
+            case MONTH -> {
+                YearMonth ym = YearMonth.from(today).minusMonths(back);
+                return new Bucket(ym.toString(), ym.atDay(1).atStartOfDay(),
+                        ym.plusMonths(1).atDay(1).atStartOfDay());
+            }
+            case QUARTER -> {
+                YearMonth cur = YearMonth.from(today);
+                int qIndex0 = (cur.getMonthValue() - 1) / 3;                       // 0..3
+                YearMonth qStart = YearMonth.of(cur.getYear(), qIndex0 * 3 + 1)
+                        .minusMonths(back * 3L);
+                int q = (qStart.getMonthValue() - 1) / 3 + 1;                       // 1..4
+                return new Bucket(qStart.getYear() + "-Q" + q,
+                        qStart.atDay(1).atStartOfDay(), qStart.plusMonths(3).atDay(1).atStartOfDay());
+            }
+            case YEAR -> {
+                int y = today.getYear() - back;
+                LocalDate jan1 = LocalDate.of(y, 1, 1);
+                return new Bucket(String.valueOf(y), jan1.atStartOfDay(), jan1.plusYears(1).atStartOfDay());
+            }
+            default -> throw new BusinessException("Unsupported series bucket: " + bucket);
+        }
+    }
+
+    /**
+     * Gộp doanh thu/won/convert của các lead TẠO trong cửa sổ. Cohort dựa trên
+     * {@code createdAt} (giống {@code computeLeadStats}): doanh thu tính vào kỳ lead
+     * vào phễu, không phải kỳ chốt — để so được với chỉ tiêu của chính kỳ đó.
+     */
+    private static KpiPoint aggregateWindow(List<Lead> all, Bucket win) {
+        int total = 0, won = 0;
+        BigDecimal revenue = BigDecimal.ZERO;
+        for (Lead l : all) {
+            LocalDateTime c = l.getCreatedAt();
+            if (c == null || c.isBefore(win.startInclusive()) || !c.isBefore(win.endExclusive())) continue;
+            total++;
+            if (l.getStage() == LeadStage.WON) {
+                won++;
+                revenue = revenue.add(l.getExpectedValue() != null ? l.getExpectedValue() : BigDecimal.ZERO);
+            }
+        }
+        int convertRate = total > 0 ? Math.round(won * 100f / total) : 0;
+        return KpiPoint.builder()
+                .period(win.label())
+                .revenue(revenue)
+                .wonCount(won)
+                .totalLeads(total)
+                .convertRate(convertRate)
                 .build();
     }
 

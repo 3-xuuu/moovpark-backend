@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.response.KpiResponses.Leaderboard;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.SlaSetting;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.StaffDetail;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.SeriesBucket;
 
 /**
  * KPI roll-up. Số liệu rút ra từ {@code leads} + {@code lead_activities} +
@@ -28,10 +29,12 @@ public interface KpiService {
     Leaderboard leaderboard(User user, String period, Integer branchId, String role);
 
     /**
-     * Chuỗi KPI {@code months} tháng gần nhất cho biểu đồ, cùng phạm vi với
-     * {@link #myKpi} (staff: của mình; chủ sở hữu: cả node + chi nhánh con).
+     * Chuỗi doanh thu cho biểu đồ, cùng phạm vi với {@link #myKpi} (staff: của mình;
+     * chủ sở hữu: cả node + chi nhánh con). {@code bucket} = độ chia trục thời gian
+     * (ngày/tuần/tháng/quý/năm); {@code count} = số điểm gần nhất, null → mặc định của
+     * bucket. Client cũ vẫn gọi được với bucket=MONTH.
      */
-    KpiSeries series(User user, int months);
+    KpiSeries series(User user, SeriesBucket bucket, Integer count);
 
     /** Chủ trường đặt/cập nhật chỉ tiêu. */
     void setTarget(User user, SetTargetRequest request);

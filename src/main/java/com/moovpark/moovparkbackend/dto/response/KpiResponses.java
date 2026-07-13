@@ -90,10 +90,11 @@ public class KpiResponses {
             List<StaffActivityRow> recentActivities
     ) {}
 
-    /** Một điểm trên biểu đồ theo tháng. */
+    /** Một điểm trên biểu đồ. */
     @Builder
     public record KpiPoint(
-            String period,        // yyyy-MM
+            // Nhãn kỳ theo độ chia: yyyy-MM-dd (ngày/đầu tuần) · yyyy-MM (tháng) · yyyy-Qn (quý) · yyyy (năm)
+            String period,
             BigDecimal revenue,
             int wonCount,
             int totalLeads,

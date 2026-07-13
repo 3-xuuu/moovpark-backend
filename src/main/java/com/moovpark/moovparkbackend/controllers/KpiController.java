@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.response.KpiResponses.Leaderboard;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.SlaSetting;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.StaffDetail;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.SeriesBucket;
 import com.moovpark.moovparkbackend.services.KpiService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -61,12 +62,17 @@ public class KpiController {
         return ResponseEntity.ok(service.staffDetail(user, staffId, period));
     }
 
-    @Operation(summary = "[STAFF] Chuỗi KPI N tháng gần nhất — nguồn biểu đồ doanh thu")
+    @Operation(summary = "[STAFF] Chuỗi doanh thu theo ngày/tuần/tháng/quý/năm — nguồn biểu đồ")
     @GetMapping("/series")
     public ResponseEntity<KpiSeries> series(
             @AuthenticationPrincipal User user,
-            @RequestParam(defaultValue = "6") int months) {
-        return ResponseEntity.ok(service.series(user, months));
+            @RequestParam(required = false) String bucket,
+            @RequestParam(required = false) Integer count,
+            // Giữ tương thích client cũ: chỉ truyền ?months=N → chuỗi tháng, count=months.
+            @RequestParam(required = false) Integer months) {
+        SeriesBucket b = SeriesBucket.parse(bucket);
+        Integer n = count != null ? count : months;
+        return ResponseEntity.ok(service.series(user, b, n));
     }
 
     @Operation(summary = "[OWNER] Đặt / cập nhật chỉ tiêu tháng")
