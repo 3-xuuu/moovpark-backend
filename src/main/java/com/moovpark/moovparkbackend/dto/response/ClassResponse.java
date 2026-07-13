@@ -19,6 +19,11 @@ public class ClassResponse {
             // gọi getClass detail từng lớp chỉ để lấy id).
             Integer teacherId,
             String teacherName,
+            // WHY thêm partner: cross-zone read (root/complex) trả lớp của nhiều chi
+            // nhánh trộn lẫn. Không có nhãn chi nhánh, sales/owner không biết lớp ở
+            // địa điểm nào để tư vấn (2 cơ sở xa nhau). List phải tự mang branch.
+            Integer partnerId,
+            String partnerName,
             LocalDateTime closedAt,
             LocalDateTime createdAt
     ) {}

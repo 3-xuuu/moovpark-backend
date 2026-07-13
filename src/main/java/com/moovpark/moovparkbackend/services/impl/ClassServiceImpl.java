@@ -214,6 +214,11 @@ public class ClassServiceImpl implements ClassService {
                 // teacherId đọc trực tiếp từ cột FK (không lazy-load entity Teacher).
                 c.getTeacherId(),
                 c.getTeacher() != null ? c.getTeacher().getFullName() : null,
+                // partner được JOIN FETCH ở query list/page (findByPartnerIdWithTeacher /
+                // findByIdInWithTeacher) → getName() không gây N+1. Create/update single-row
+                // dùng lazy load 1 query, chấp nhận được.
+                c.getPartnerId(),
+                c.getPartner() != null ? c.getPartner().getName() : null,
                 c.getClosedAt(),
                 c.getCreatedAt()
         );

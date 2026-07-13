@@ -37,6 +37,7 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
     @Query("""
             SELECT c FROM ClassEntity c
             LEFT JOIN FETCH c.teacher
+            LEFT JOIN FETCH c.partner
             WHERE c.partnerId = :partnerId
                OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
             ORDER BY c.className ASC
@@ -79,6 +80,7 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
     @Query("""
             SELECT DISTINCT c FROM ClassEntity c
             LEFT JOIN FETCH c.teacher
+            LEFT JOIN FETCH c.partner
             WHERE c.id IN :ids
             ORDER BY c.className ASC
             """)
