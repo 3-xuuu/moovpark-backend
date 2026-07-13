@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.AssignRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
@@ -14,6 +15,8 @@ import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenStatus
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.StageEventResponse;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.StaffWorkload;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.WorkloadResponse;
 import com.moovpark.moovparkbackend.dto.response.ParentProfileResponses.ParentProfileResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
@@ -22,6 +25,7 @@ import com.moovpark.moovparkbackend.models.Lead;
 import com.moovpark.moovparkbackend.models.LeadActivity;
 import com.moovpark.moovparkbackend.models.LeadStageEvent;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CallOutcome;
 import com.moovpark.moovparkbackend.models.enums.LeadActivityType;
@@ -48,8 +52,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 @Service
@@ -283,6 +290,119 @@ public class LeadServiceImpl implements LeadService {
         return partnerRepository.findById(nodeId)
                 .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
                 .orElse(nodeId);
+    }
+
+    /**
+     * Tải lead hiện tại của từng SALES + pool chưa gán. Chỉ chủ sở hữu.
+     *
+     * <p>Số đo là lead CÒN SỐNG đang ôm, KHÁC {@code totalLeads} của bảng xếp hạng
+     * (cohort tháng): người tháng trước chốt hết vẫn "rảnh tay" tháng này. Fetch lead
+     * một lần rồi gom theo người phụ trách — không quét lại cho từng SALES.</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public WorkloadResponse workload(User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isOwner()) {
+            throw new ForbiddenException("Only the school owner can view lead workload.");
+        }
+
+        // Roster gồm cả SALES 0 lead — chủ trường cần thấy chỗ trống để chia bớt sang.
+        List<Staff> salesStaff = staffRepository.findWithUserByPartnerIdAndRole(ctx.partnerId(), StaffRole.SALES);
+
+        // WON/LOST đã rời tay người phụ trách nên không tính vào "tải".
+        List<Lead> active = leadRepository.findAllByRootScope(ctx.partnerId()).stream()
+                .filter(l -> l.getStage() != LeadStage.WON && l.getStage() != LeadStage.LOST)
+                .toList();
+
+        Map<Integer, List<Lead>> byStaff = new LinkedHashMap<>();
+        int unassigned = 0;
+        for (Lead l : active) {
+            Integer sid = l.getAssignedStaffId();
+            if (sid == null) {
+                unassigned++;
+            } else {
+                byStaff.computeIfAbsent(sid, k -> new ArrayList<>()).add(l);
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        List<StaffWorkload> rows = salesStaff.stream()
+                .map(s -> buildWorkload(s, byStaff.getOrDefault(s.getId(), List.of()), now))
+                .sorted(java.util.Comparator.comparingInt(StaffWorkload::activeLeads).reversed())
+                .toList();
+
+        return WorkloadResponse.builder().rows(rows).unassigned(unassigned).build();
+    }
+
+    private StaffWorkload buildWorkload(Staff staff, List<Lead> leads, LocalDateTime now) {
+        int newUnhandled = 0, overdue = 0;
+        BigDecimal openValue = BigDecimal.ZERO;
+        for (Lead l : leads) {
+            if (l.getStage() == LeadStage.NEW) newUnhandled++;
+            if (l.getNextFollowUpAt() != null && l.getNextFollowUpAt().isBefore(now)) overdue++;
+            if (l.getExpectedValue() != null) openValue = openValue.add(l.getExpectedValue());
+        }
+        return StaffWorkload.builder()
+                .staffId(staff.getId())
+                .staffName(staff.getUser() != null ? staff.getUser().getFullName() : "—")
+                .activeLeads(leads.size())
+                .newUnhandled(newUnhandled)
+                .overdueFollowUps(overdue)
+                .openValue(openValue)
+                .build();
+    }
+
+    /**
+     * Dời nhiều lead sang một SALES (hoặc trả về pool) trong một lượt. Chỉ chủ sở hữu.
+     *
+     * <p>Atomic: một lead ngoài phạm vi làm cả lượt rollback — thà báo lỗi còn hơn
+     * dời được nửa rồi để chủ trường đoán cái nào trượt. Notify GỘP một lần cho người
+     * nhận: dời 30 lead không nên nổ 30 chuông.</p>
+     */
+    @Override
+    @Transactional
+    public List<LeadResponse> bulkAssign(User user, BulkAssignRequest request) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isOwner()) {
+            throw new ForbiddenException("Only the school owner can reassign leads.");
+        }
+        Integer toStaffId = request.toStaffId();
+        // null = trả về pool chưa gán; ngược lại người nhận phải thuộc phạm vi.
+        if (toStaffId != null && !callerContextService.staffInScope(ctx, toStaffId)) {
+            throw new ForbiddenException("Assignee is not a staff member of your school.");
+        }
+
+        // Bỏ trùng nhưng giữ thứ tự client gửi — id lặp không được ghi hai lần.
+        List<Integer> ids = request.leadIds().stream().filter(Objects::nonNull).distinct().toList();
+
+        List<LeadResponse> changed = new ArrayList<>(ids.size());
+        Lead sample = null;
+        for (Integer id : ids) {
+            Lead lead = loadAccessible(ctx, id); // enforce scope từng lead
+            lead.setAssignedStaffId(toStaffId);
+            leadRepository.save(lead);
+            changed.add(toResponse(lead));
+            sample = lead;
+        }
+
+        if (toStaffId != null && sample != null) {
+            notifyBulkAssignee(toStaffId, ids.size(), sample);
+        }
+        return changed;
+    }
+
+    /** Một thông báo gộp cho người vừa được giao nhiều lead — link về phễu để xem hết. */
+    private void notifyBulkAssignee(Integer staffId, int count, Lead sample) {
+        staffRepository.findById(staffId)
+                .map(Staff::getUserId)
+                .filter(Objects::nonNull)
+                .ifPresent(assigneeUserId -> notificationService.notifyStaffUser(
+                        rootOf(sample.getPartnerId()),
+                        assigneeUserId,
+                        StaffNotice.LEAD_ASSIGNED,
+                        count > 1 ? sample.getParentName() + " +" + (count - 1) : sample.getParentName(),
+                        "/pipeline"));
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.AssignRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
@@ -11,6 +12,7 @@ import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenSecret
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenStatus;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.WorkloadResponse;
 import com.moovpark.moovparkbackend.dto.response.ParentProfileResponses.ParentProfileResponse;
 import com.moovpark.moovparkbackend.models.User;
 
@@ -45,6 +47,18 @@ public interface LeadService {
 
     /** Chủ sở hữu gán/gỡ SALES phụ trách. */
     LeadResponse assign(User user, Integer id, AssignRequest request);
+
+    /**
+     * Tải lead hiện tại của từng SALES + pool chưa gán — chủ sở hữu dùng để cân người
+     * quá tải. Số đo là lead CÒN SỐNG đang ôm, không phải cohort tháng.
+     */
+    WorkloadResponse workload(User user);
+
+    /**
+     * Dời nhiều lead sang một SALES (hoặc trả về pool) trong một lượt. Chỉ chủ sở hữu.
+     * Trả về các lead đã đổi để client cập nhật tại chỗ.
+     */
+    List<LeadResponse> bulkAssign(User user, BulkAssignRequest request);
 
     /** Staff tự nhận lead chưa gán trong phạm vi mình. */
     LeadResponse claim(User user, Integer id);

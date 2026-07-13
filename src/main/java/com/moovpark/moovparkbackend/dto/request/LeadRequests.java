@@ -2,8 +2,11 @@ package com.moovpark.moovparkbackend.dto.request;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
+
+import java.util.List;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -111,6 +114,16 @@ public class LeadRequests {
     /** Gán / đổi SALES phụ trách (chủ trường). */
     public record AssignRequest(
             Integer staffId
+    ) {}
+
+    /**
+     * Dời nhiều lead sang một SALES trong một lượt — công cụ cân tải khi một người
+     * ôm quá nhiều. {@code toStaffId = null} nghĩa là trả về pool chưa gán.
+     */
+    public record BulkAssignRequest(
+            @NotEmpty(message = "leadIds must not be empty")
+            List<Integer> leadIds,
+            Integer toStaffId
     ) {}
 
     /**

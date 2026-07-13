@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.AssignRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
@@ -10,6 +11,7 @@ import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenSecret
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenStatus;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadDetailResponse;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.LeadResponse;
+import com.moovpark.moovparkbackend.dto.response.LeadResponses.WorkloadResponse;
 import com.moovpark.moovparkbackend.dto.response.ParentProfileResponses.ParentProfileResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.LeadService;
@@ -69,6 +71,13 @@ public class LeadController {
             @AuthenticationPrincipal User user,
             @RequestParam(defaultValue = "7") int days) {
         return ResponseEntity.ok(service.listStaleLeads(user, days));
+    }
+
+    /** Literal đứng trước {@code /{id}} để không bị nuốt vào {@code @PathVariable}. */
+    @Operation(summary = "[OWNER] Tải lead hiện tại của từng SALES + pool chưa gán — màn phân bổ")
+    @GetMapping("/workload")
+    public ResponseEntity<WorkloadResponse> workload(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.workload(user));
     }
 
     /**
@@ -131,6 +140,14 @@ public class LeadController {
             @PathVariable Integer id,
             @RequestBody AssignRequest request) {
         return ResponseEntity.ok(service.assign(user, id, request));
+    }
+
+    @Operation(summary = "[OWNER] Dời nhiều lead sang một SALES (hoặc trả về pool) trong một lượt")
+    @PatchMapping("/assign-bulk")
+    public ResponseEntity<List<LeadResponse>> assignBulk(
+            @AuthenticationPrincipal User user,
+            @Valid @RequestBody BulkAssignRequest request) {
+        return ResponseEntity.ok(service.bulkAssign(user, request));
     }
 
     @Operation(summary = "[STAFF] Tự nhận một lead chưa gán")

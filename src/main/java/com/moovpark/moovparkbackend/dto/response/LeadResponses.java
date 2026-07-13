@@ -102,4 +102,33 @@ public class LeadResponses {
             /** Mới nhất trước. */
             List<ActivityResponse> activities
     ) {}
+
+    /**
+     * Tải hiện tại của một SALES — số đo "đang ôm bao nhiêu việc còn sống", không phải
+     * cohort tháng như bảng xếp hạng. Dùng cho màn phân bổ lead của chủ trường.
+     */
+    @Builder
+    public record StaffWorkload(
+            Integer staffId,
+            String staffName,
+            /** Lead còn sống (stage khác WON/LOST) đang gán cho người này. */
+            int activeLeads,
+            /** Lead NEW chưa chạm lần nào — phần dễ rơi nhất trong tải. */
+            int newUnhandled,
+            /** Lead có hẹn liên hệ lại đã quá giờ. */
+            int overdueFollowUps,
+            /** Tổng giá trị kỳ vọng của các lead còn sống — cân theo tiền, không chỉ theo đầu lead. */
+            BigDecimal openValue
+    ) {}
+
+    /**
+     * Bức tranh phân bổ toàn phễu: mỗi SALES một dòng (kể cả người 0 lead) + hồ nước
+     * lead chưa ai nhận. Nguồn cho thanh tải + hành động dời lead sang người khác.
+     */
+    @Builder
+    public record WorkloadResponse(
+            List<StaffWorkload> rows,
+            /** Lead còn sống chưa gán cho ai — pool để chia. */
+            int unassigned
+    ) {}
 }
