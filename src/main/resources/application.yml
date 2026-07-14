@@ -232,7 +232,7 @@ app:
   #     JWT nội bộ MoovPark. Trộn chung là lẫn hai hệ ký khác domain.
   # verify-token: chuỗi TỰ CHỌN (không phải Meta cấp) — khai y hệt khi add
   #   Webhook product trên Meta App dashboard, dùng để Meta xác minh endpoint.
-  # redirect-uri: PHẢI khớp tuyệt đối "Valid OAuth Redirect URIs" của Facebook
+  # redirect-uri: PHẢI khớp tuyệt đối "Valid OAuth Redirect URIs" của Facebook s
   #   Login product trên Meta, kể cả dấu "/" cuối.
   # ──────────────────────────────────────────────────────────────────────
   meta:
