@@ -145,8 +145,12 @@ public class MetaGraphClient {
     /** Trang mà người dùng quản lý + Page Access Token + IG account gắn kèm (nếu có). */
     public List<Page> listManagedPages(String userToken) {
         ensureConfigured();
+        // KHÔNG dùng field-expansion "instagram_business_account{id,username}": Graph cần
+        // dấu { } nguyên bản nhưng UriComponentsBuilder mã hoá thành %7B/%7D → 400 syntax
+        // error. Field trơn trả về id (đủ để nhận diện Page có nối IG); username bỏ qua
+        // vì chỉ để hiển thị.
         String url = UriComponentsBuilder.fromHttpUrl(graph() + "/me/accounts")
-                .queryParam("fields", "id,name,access_token,instagram_business_account{id,username}")
+                .queryParam("fields", "id,name,access_token,instagram_business_account")
                 .queryParam("access_token", userToken)
                 .toUriString();
         JsonNode data = getJson(url).path("data");
