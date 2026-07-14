@@ -102,9 +102,22 @@ public class SocialConnectionServiceImpl implements SocialConnectionService {
             throw new BusinessException("Trang này đã được một trung tâm khác kết nối.");
         }
 
-        // Bật webhook cho Page. Lỗi ở đây (mất quyền / token sai) không được lưu kết nối
-        // "sống" giả — để ném ra ngoài, transaction rollback.
-        meta.subscribePage(request.pageId(), pageToken, LEADGEN_FIELDS);
+        // Bật webhook leadgen cho Page. Cú này cần quyền leads_retrieval — quyền Meta
+        // CHỈ cấp sau App Review + Business Verification, KHÔNG có ở Standard Access.
+        // Trước khi được duyệt, subscribe sẽ 403; nhưng Page + token vẫn hợp lệ, nên ta
+        // LƯU kết nối ở trạng thái PENDING_PERMISSION thay vì rollback cả luồng (500).
+        // Người dùng thấy "chờ Meta duyệt" thay vì lỗi vỡ; kết nối lại sau khi duyệt sẽ
+        // subscribe thành công và tự lên ACTIVE.
+        SocialConnection.Status status = SocialConnection.Status.ACTIVE;
+        String lastError = null;
+        try {
+            meta.subscribePage(request.pageId(), pageToken, LEADGEN_FIELDS);
+        } catch (Exception e) {
+            status = SocialConnection.Status.PENDING_PERMISSION;
+            lastError = truncate(e.getMessage());
+            log.warn("Social: subscribe leadgen page {} chưa được (lưu PENDING): {}",
+                    request.pageId(), e.getMessage());
+        }
 
         conn.setPartnerId(targetPartnerId);
         conn.setProvider(SocialProvider.FACEBOOK); // Page FB; IG hứng qua cùng Page nếu có
@@ -113,11 +126,12 @@ public class SocialConnectionServiceImpl implements SocialConnectionService {
         conn.setIgAccountId(request.igAccountId());
         conn.setPageAccessToken(request.encryptedToken()); // đã là ciphertext, lưu nguyên
         conn.setSubscribedFields(LEADGEN_FIELDS);
-        conn.setStatus(SocialConnection.Status.ACTIVE);
-        conn.setLastError(null);
+        conn.setStatus(status);
+        conn.setLastError(lastError);
         connectionRepository.save(conn);
 
-        log.info("Social: connected page {} → partner {}", request.pageId(), targetPartnerId);
+        log.info("Social: connected page {} → partner {} (status={})",
+                request.pageId(), targetPartnerId, status);
         return toResponse(conn, request.igUsername());
     }
 
@@ -175,6 +189,12 @@ public class SocialConnectionServiceImpl implements SocialConnectionService {
 
     private boolean belongsToTree(Integer nodePartnerId, Integer rootId) {
         return treeIds(rootId).contains(nodePartnerId);
+    }
+
+    /** Cắt cho vừa cột last_error (VARCHAR 500) — lỗi Graph có thể dài. */
+    private static String truncate(String s) {
+        if (s == null) return null;
+        return s.length() <= 500 ? s : s.substring(0, 500);
     }
 
     /** rootId + id các chi nhánh con trực tiếp. */

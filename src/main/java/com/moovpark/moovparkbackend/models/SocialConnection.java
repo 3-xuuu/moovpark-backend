@@ -82,8 +82,11 @@ public class SocialConnection {
     }
 
     public enum Status {
-        ACTIVE,   // Đang subscribe, token còn dùng được
-        ERROR,    // Token hỏng / mất quyền — cần kết nối lại
-        REVOKED   // Người dùng chủ động ngắt
+        ACTIVE,             // Đang subscribe leadgen, token còn dùng được
+        PENDING_PERMISSION, // Page đã gắn + token đã lưu, nhưng CHƯA subscribe được
+                            // webhook leadgen (thiếu quyền leads_retrieval — chờ Meta
+                            // App Review). Tự lên ACTIVE khi kết nối lại sau khi được duyệt.
+        ERROR,              // Token hỏng / mất quyền — cần kết nối lại
+        REVOKED             // Người dùng chủ động ngắt
     }
 }
