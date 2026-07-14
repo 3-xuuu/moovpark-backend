@@ -46,6 +46,10 @@ public class Endpoints {
             "/swagger-ui.html",
             "/actuator/health",
             "/api/public/passes/**",
+            // Meta webhook GET verify challenge (Facebook/Instagram). POST event ở
+            // PUBLIC_POST_ENDPOINTS. Bao mat = verify-token (GET) + X-Hub-Signature-256
+            // App Secret (POST) trong MetaWebhookService, giong VNPAY IPN.
+            "/api/public/meta/webhook",
             "/api/public/event-tickets/**",  // Khach mo link tu email → xem QR ve su kien
             "/api/public/subscription/**",   // Pricing public cho landing page (/try-platform)
             "/ws/chat/**",
@@ -82,6 +86,9 @@ public class Endpoints {
             // Webhook fanpage/Zalo: permitAll ở Security, xác thực bằng HMAC-SHA256
             //   với partners.intake_token trong controller (giống VNPAY IPN).
             "/api/public/tenants/{slug}/leads/webhook",
+            // Meta webhook POST event (Facebook/Instagram Lead Ads). Chu ky
+            //   X-Hub-Signature-256 bang App Secret verify trong service.
+            "/api/public/meta/webhook",
             "/api/public/tenants/{slug}/orders",
             "/api/public/testimonials/{partnerId}/submit",
             "/api/public/events/{eventId}/register",
@@ -145,6 +152,9 @@ public class Endpoints {
             // school-web: ngữ cảnh tenant (tôi ở trung tâm hay chi nhánh) + list chi nhánh.
             "/api/partner/me/context",
             "/api/partner/branches",
+            // school-web: kết nối Facebook/Instagram để hứng lead. Gate root-owner
+            // (chủ trung tâm) nằm trong SocialConnectionService, không diễn đạt theo path.
+            "/api/partner/social", "/api/partner/social/**",
     };
 
     // Staff group + SYSTEM_ADMIN — quản lý hồ sơ giáo viên.

@@ -1,0 +1,251 @@
+package com.moovpark.moovparkbackend.integration.meta;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpMethod;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+
+/**
+ * Client gọi Meta Graph API (Facebook + Instagram) — server-to-server.
+ *
+ * <p><b>Mô hình một App:</b> MoovPark sở hữu đúng một Meta App. App Secret + verify
+ * token là bí mật GLOBAL nằm ở server, KHÔNG phải token của từng trung tâm. Mỗi trung
+ * tâm chỉ cấp quyền một (hoặc vài) Page qua OAuth; đổi lại ta nhận Page Access Token
+ * riêng cho Page đó — đó mới là thứ per-tenant.</p>
+ *
+ * <p>IG business account gắn vào một FB Page nên một lượt OAuth phủ cả hai bề mặt.</p>
+ *
+ * <p>Tham chiếu:
+ *   <ul>
+ *     <li>OAuth code → user token: {@code GET /oauth/access_token}</li>
+ *     <li>User token → long-lived: {@code grant_type=fb_exchange_token}</li>
+ *     <li>Danh sách Page: {@code GET /me/accounts}</li>
+ *     <li>Subscribe webhook: {@code POST /{page-id}/subscribed_apps}</li>
+ *     <li>Lấy dữ liệu Lead Ads: {@code GET /{leadgen-id}}</li>
+ *   </ul>
+ * </p>
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class MetaGraphClient {
+
+    private final RestTemplate restTemplate;
+
+    @Value("${app.meta.app-id:}")
+    private String appId;
+
+    @Value("${app.meta.app-secret:}")
+    private String appSecret;
+
+    /** Chuỗi tự chọn, khớp với cấu hình ở Meta App webhook — dùng cho GET verify challenge. */
+    @Value("${app.meta.verify-token:}")
+    private String verifyToken;
+
+    @Value("${app.meta.graph-version:v19.0}")
+    private String graphVersion;
+
+    /** Phải khớp URI đã whitelist trong Meta App (Facebook Login settings). */
+    @Value("${app.meta.redirect-uri:}")
+    private String redirectUri;
+
+    public boolean isConfigured() {
+        return notBlank(appId) && notBlank(appSecret) && notBlank(redirectUri);
+    }
+
+    public String verifyToken() {
+        return verifyToken;
+    }
+
+    private String graph() {
+        return "https://graph.facebook.com/" + graphVersion;
+    }
+
+    // ─────────────────────────── OAuth ───────────────────────────
+
+    /**
+     * URL mở hộp thoại đăng nhập Facebook cho chủ trung tâm. {@code state} phải là
+     * chuỗi đã ký/gắn phiên để chống CSRF khi Meta redirect trả về.
+     */
+    public String buildLoginUrl(String state) {
+        ensureConfigured();
+        // Quyền tối thiểu cho luồng Lead Ads: đọc danh sách trang, quản subscription
+        // webhook, và lấy dữ liệu form quảng cáo. IG lead cùng bộ quyền qua Page.
+        String scope = "pages_show_list,pages_manage_metadata,leads_retrieval,pages_read_engagement";
+        return UriComponentsBuilder
+                .fromHttpUrl("https://www.facebook.com/" + graphVersion + "/dialog/oauth")
+                .queryParam("client_id", appId)
+                .queryParam("redirect_uri", redirectUri)
+                .queryParam("state", state)
+                .queryParam("response_type", "code")
+                .queryParam("scope", scope)
+                .toUriString();
+    }
+
+    /** Đổi authorization code lấy user access token (ngắn hạn). */
+    public String exchangeCodeForUserToken(String code) {
+        ensureConfigured();
+        String url = UriComponentsBuilder.fromHttpUrl(graph() + "/oauth/access_token")
+                .queryParam("client_id", appId)
+                .queryParam("client_secret", appSecret)
+                .queryParam("redirect_uri", redirectUri)
+                .queryParam("code", code)
+                .toUriString();
+        JsonNode body = getJson(url);
+        String token = body.path("access_token").asText(null);
+        if (token == null) {
+            throw new IllegalStateException("Meta không trả access_token khi đổi code.");
+        }
+        return token;
+    }
+
+    /**
+     * Đổi user token ngắn hạn lấy token dài hạn (~60 ngày). Page token lấy TỪ user
+     * token dài hạn sẽ không hết hạn cứng (long-lived) — đó là lý do phải đổi trước
+     * khi liệt kê Page.
+     */
+    public String exchangeForLongLivedUserToken(String shortToken) {
+        ensureConfigured();
+        String url = UriComponentsBuilder.fromHttpUrl(graph() + "/oauth/access_token")
+                .queryParam("grant_type", "fb_exchange_token")
+                .queryParam("client_id", appId)
+                .queryParam("client_secret", appSecret)
+                .queryParam("fb_exchange_token", shortToken)
+                .toUriString();
+        return getJson(url).path("access_token").asText(shortToken);
+    }
+
+    /** Trang mà người dùng quản lý + Page Access Token + IG account gắn kèm (nếu có). */
+    public List<Page> listManagedPages(String userToken) {
+        ensureConfigured();
+        String url = UriComponentsBuilder.fromHttpUrl(graph() + "/me/accounts")
+                .queryParam("fields", "id,name,access_token,instagram_business_account{id,username}")
+                .queryParam("access_token", userToken)
+                .toUriString();
+        JsonNode data = getJson(url).path("data");
+        List<Page> pages = new ArrayList<>();
+        if (data.isArray()) {
+            for (JsonNode p : data) {
+                JsonNode ig = p.path("instagram_business_account");
+                pages.add(new Page(
+                        p.path("id").asText(),
+                        p.path("name").asText(),
+                        p.path("access_token").asText(),
+                        ig.hasNonNull("id") ? ig.path("id").asText() : null,
+                        ig.hasNonNull("username") ? ig.path("username").asText() : null));
+            }
+        }
+        return pages;
+    }
+
+    // ─────────────────────────── Webhook subscription ───────────────────────────
+
+    /** Đăng ký nhận webhook (field leadgen) cho Page. Idempotent phía Meta. */
+    public void subscribePage(String pageId, String pageToken, String fields) {
+        ensureConfigured();
+        String url = UriComponentsBuilder.fromHttpUrl(graph() + "/" + pageId + "/subscribed_apps")
+                .queryParam("subscribed_fields", fields)
+                .queryParam("access_token", pageToken)
+                .toUriString();
+        restTemplate.exchange(url, HttpMethod.POST, null, JsonNode.class);
+        log.info("Meta: subscribed page {} fields={}", pageId, fields);
+    }
+
+    /** Gỡ subscription khi trung tâm ngắt kết nối. Best-effort. */
+    public void unsubscribePage(String pageId, String pageToken) {
+        if (!isConfigured()) return;
+        try {
+            String url = UriComponentsBuilder.fromHttpUrl(graph() + "/" + pageId + "/subscribed_apps")
+                    .queryParam("access_token", pageToken)
+                    .toUriString();
+            restTemplate.exchange(url, HttpMethod.DELETE, null, JsonNode.class);
+            log.info("Meta: unsubscribed page {}", pageId);
+        } catch (Exception e) {
+            log.warn("Meta: unsubscribe page {} thất bại: {}", pageId, e.getMessage());
+        }
+    }
+
+    // ─────────────────────────── Lead Ads ───────────────────────────
+
+    /**
+     * Lấy dữ liệu một lead từ Lead Ads. Payload webhook chỉ mang {@code leadgen_id};
+     * thông tin phụ huynh (tên/sđt/email) phải fetch bằng Page token.
+     */
+    public JsonNode fetchLead(String leadgenId, String pageToken) {
+        ensureConfigured();
+        String url = UriComponentsBuilder.fromHttpUrl(graph() + "/" + leadgenId)
+                .queryParam("fields", "field_data,created_time,form_id,ad_id,campaign_name")
+                .queryParam("access_token", pageToken)
+                .toUriString();
+        return getJson(url);
+    }
+
+    // ─────────────────────────── Chữ ký webhook ───────────────────────────
+
+    /**
+     * Kiểm chữ ký {@code X-Hub-Signature-256} của Meta trên body THÔ.
+     *
+     * <p>Meta ký bằng App Secret (bí mật global), header dạng {@code sha256=<hex>}.
+     * Phải ký đúng byte đã truyền — parse rồi serialize lại là chữ ký vỡ.</p>
+     */
+    public boolean verifySignature(String rawBody, String headerValue) {
+        if (headerValue == null || !headerValue.startsWith("sha256=") || appSecret.isBlank()) {
+            return false;
+        }
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(appSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            String expected = HexFormat.of().formatHex(mac.doFinal(rawBody.getBytes(StandardCharsets.UTF_8)));
+            String provided = headerValue.substring("sha256=".length());
+            return MessageDigest.isEqual(
+                    expected.getBytes(StandardCharsets.UTF_8),
+                    provided.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            log.warn("Meta: verifySignature lỗi: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    // ─────────────────────────── Helpers ───────────────────────────
+
+    private JsonNode getJson(String url) {
+        JsonNode body = restTemplate.getForObject(url, JsonNode.class);
+        if (body == null) {
+            throw new IllegalStateException("Meta trả body rỗng.");
+        }
+        if (body.has("error")) {
+            String msg = body.path("error").path("message").asText("Unknown Meta error");
+            throw new IllegalStateException("Meta API error: " + msg);
+        }
+        return body;
+    }
+
+    private void ensureConfigured() {
+        if (!isConfigured()) {
+            throw new IllegalStateException(
+                    "Meta chưa cấu hình — cần app.meta.app-id + app.meta.app-secret + app.meta.redirect-uri");
+        }
+    }
+
+    private static boolean notBlank(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    /**
+     * @param igAccountId id IG business account gắn với Page (null nếu Page không nối IG)
+     * @param igUsername  username IG để hiển thị cho người dùng chọn đúng trang
+     */
+    public record Page(String id, String name, String accessToken, String igAccountId, String igUsername) {}
+}
