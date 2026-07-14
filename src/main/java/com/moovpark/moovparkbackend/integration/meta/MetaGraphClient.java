@@ -61,6 +61,15 @@ public class MetaGraphClient {
     @Value("${app.meta.redirect-uri:}")
     private String redirectUri;
 
+    /**
+     * ID của một Login Configuration (Facebook Login FOR BUSINESS). Khi có giá trị,
+     * quyền do configuration định nghĩa nên URL truyền {@code config_id} và KHÔNG truyền
+     * {@code scope} (Meta bỏ qua scope khi có config_id). Rỗng = App kiểu consumer
+     * Facebook Login, liệt kê scope trực tiếp.
+     */
+    @Value("${app.meta.login-config-id:}")
+    private String loginConfigId;
+
     public boolean isConfigured() {
         return notBlank(appId) && notBlank(appSecret) && notBlank(redirectUri);
     }
@@ -81,17 +90,23 @@ public class MetaGraphClient {
      */
     public String buildLoginUrl(String state) {
         ensureConfigured();
-        // Quyền tối thiểu cho luồng Lead Ads: đọc danh sách trang, quản subscription
-        // webhook, và lấy dữ liệu form quảng cáo. IG lead cùng bộ quyền qua Page.
-        String scope = "pages_show_list,pages_manage_metadata,leads_retrieval,pages_read_engagement";
-        return UriComponentsBuilder
+        UriComponentsBuilder url = UriComponentsBuilder
                 .fromHttpUrl("https://www.facebook.com/" + graphVersion + "/dialog/oauth")
                 .queryParam("client_id", appId)
                 .queryParam("redirect_uri", redirectUri)
                 .queryParam("state", state)
-                .queryParam("response_type", "code")
-                .queryParam("scope", scope)
-                .toUriString();
+                .queryParam("response_type", "code");
+        if (notBlank(loginConfigId)) {
+            // Facebook Login for Business: quyền nằm trong Login Configuration.
+            // KHÔNG kèm scope — Meta lấy quyền từ config_id.
+            url.queryParam("config_id", loginConfigId);
+        } else {
+            // Consumer Facebook Login: liệt kê scope trực tiếp. ads_management (không phải
+            // leads_retrieval) là quyền đọc lead qua webhook cho luồng Lead Ads hiện tại.
+            url.queryParam("scope",
+                    "pages_show_list,pages_manage_metadata,ads_management,pages_read_engagement");
+        }
+        return url.toUriString();
     }
 
     /** Đổi authorization code lấy user access token (ngắn hạn). */

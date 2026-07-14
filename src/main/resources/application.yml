@@ -241,6 +241,10 @@ app:
     verify-token: ${META_VERIFY_TOKEN:}
     graph-version: ${META_GRAPH_VERSION:v21.0}
     redirect-uri: ${META_REDIRECT_URI:}
+    # ID Login Configuration (Facebook Login FOR BUSINESS). Có giá trị → OAuth dùng
+    # config_id, quyền lấy từ config (không truyền scope). Rỗng → consumer Facebook
+    # Login, dùng scope trực tiếp. App hiện tại là Login for Business nên PHẢI set.
+    login-config-id: ${META_LOGIN_CONFIG_ID:}
 
   # Khoá AES-256 (Base64 của đúng 32 byte) mã hoá Page Access Token at rest.
   # Sinh 1 lần: `openssl rand -base64 32`. KHÔNG commit, KHÔNG log. Đổi khoá này
