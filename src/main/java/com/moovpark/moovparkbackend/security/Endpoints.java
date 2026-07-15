@@ -125,6 +125,13 @@ public class Endpoints {
     public static final String[] STAFF_ROLES =
             {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT"};
 
+    // STAFF_ROLES + GATE_SCANNER — dùng riêng cho các endpoint quét cổng (read-only)
+    // mà nhân viên GATE_SCANNER phải gọi được. GATE_SCANNER KHÔNG nằm trong STAFF_ROLES
+    // (không được đụng quản trị tenant: phát hành vé, bank, tenant page...) nên phải
+    // liệt kê tách bạch cho đúng phạm vi tối thiểu.
+    public static final String[] SCANNER_ROLES =
+            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "GATE_SCANNER"};
+
     // ──────────────────── CONTROLLER GUARDS GOM VỀ ĐÂY ────────────────────
     // WHY: các controller dưới có @PreAuthorize ĐỒNG NHẤT (mọi method cùng 1 bộ role,
     //   không method nào override) → gỡ annotation, enforce path-based tập trung tại đây.
@@ -219,6 +226,16 @@ public class Endpoints {
     //   /api/reports,/certificates,/assignments → [WEB] parent đọc được (family-web)
     // (faqs/gallery-images/testimonials/stats/safety-pillars: bản đọc public ở /api/public/*,
     //  bản admin /api/<x>/* đã siết staff bên dưới — KHÔNG còn ở [D].)
+    // Quét cổng (read-only) cho GATE_SCANNER + staff group: dashboard thống kê +
+    // lookup tra cứu pass. PHẢI đứng TRƯỚC "/api/moovpass/**" trong STAFF_ONLY_ROUTES
+    // (requestMatchers xét theo thứ tự) — nếu để sau sẽ bị nhóm STAFF_ROLES nuốt và
+    // GATE_SCANNER ăn 403 (bug: dashboard tổng vé/tỉ lệ/biểu đồ trống). KHÔNG mở
+    // /api/moovpass/keys|scan-history cho GATE_SCANNER — đó là quản trị/audit.
+    public static final String[] SCANNER_READ_ROUTES = {
+            "/api/moovpass/scan-dashboard", "/api/moovpass/scan-dashboard/**",
+            "/api/moovpass/lookup", "/api/moovpass/lookup/**",
+    };
+
     public static final String[] STAFF_ONLY_ROUTES = {
             "/api/partner/bank-accounts", "/api/partner/bank-accounts/**",
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
