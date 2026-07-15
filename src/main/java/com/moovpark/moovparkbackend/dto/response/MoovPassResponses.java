@@ -56,8 +56,18 @@ public class MoovPassResponses {
             String studentName,
             String className,
             Integer remainingSessions,
-            String passCategory, // MoovPass | ClassPass
-            String passType      // Daily | Monthly (if Daily then show sessions)
+            String passCategory,   // MoovPass | ClassPass
+            String passTypeName,   // display text: "Entry Pass (single-use)" | "Day Pass (24h unlimited)" | "Session Pass"
+            // ── Raw fields cho staff-web result modal (badge loại vé + mã vé + remaining) ──
+            Integer moovPassKeyId,
+            String keyCode,
+            Integer passType,       // numeric 1=Entry, 2=Day, 3=Session — dùng cho passTypeKey() FE
+            Integer scansUsed,
+            Integer maxScans,
+            String partnerName,
+            LocalDateTime scannedAt,
+            LocalDateTime firstScanAt,
+            LocalDateTime expirationAt
     ) {}
 
     public record ClassDto(

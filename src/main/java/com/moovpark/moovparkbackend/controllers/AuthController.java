@@ -216,9 +216,33 @@ public class AuthController {
             MoovPassResponses.CheckInResult result = moovPassService.checkIn(
                     request.keyCode(), request.staffId(), request.classId());
 
+            if (!result.success()) {
+                return ResponseEntity.ok(Map.of(
+                        "success", false,
+                        "message", result.message()
+                ));
+            }
+
+            // WHY map đầy đủ "data": staff-web result modal cần passType (numeric,
+            // để hiện đúng badge Entry/Day/Session thay vì fallback Entry mặc định)
+            // + keyCode (mã vé) + scansUsed/maxScans (remaining) — trước đây bị
+            // rớt hết vì response chỉ có success/message.
+            Map<String, Object> data = new java.util.HashMap<>();
+            data.put("moovPassKeyId", result.moovPassKeyId());
+            data.put("keyCode", result.keyCode());
+            data.put("passType", result.passType());
+            data.put("staffId", request.staffId());
+            data.put("partnerName", result.partnerName());
+            data.put("scannedAt", result.scannedAt());
+            data.put("scansUsed", result.scansUsed());
+            data.put("maxScans", result.maxScans());
+            data.put("firstScanAt", result.firstScanAt());
+            data.put("expirationAt", result.expirationAt());
+
             return ResponseEntity.ok(Map.of(
-                    "success", result.success(),
-                    "message", result.message()
+                    "success", true,
+                    "message", result.message(),
+                    "data", data
             ));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.status(401).body(Map.of(

@@ -28,7 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -306,11 +305,6 @@ public class MoovPassServiceImpl implements MoovPassService {
         if (toDate == null) toDate = LocalDate.now(zone);
         if (fromDate == null) fromDate = toDate.minusDays(30);
 
-        // from/to (LocalDateTime) CHỈ còn dùng cho đếm tickets phát hành (MoovPassKey,
-        // theo generatedAt) — scan-side đã chuyển sang lọc theo scannedDate (LocalDate).
-        LocalDateTime from = fromDate.atStartOfDay();
-        LocalDateTime to = toDate.atTime(LocalTime.MAX);
-
         // ─── 1. Scanned tickets list (limit 50 mới nhất) ───
         List<MoovPassScanLog> rawLogs = (staffId != null)
                 ? scanLogRepository.findByPartnerAndStaffAndDateRange(partnerId, staffId, fromDate, toDate)
@@ -331,9 +325,15 @@ public class MoovPassServiceImpl implements MoovPassService {
                 ? scanLogRepository.countByPartnerAndStaffAndDateRange(partnerId, staffId, fromDate, toDate)
                 : scanLogRepository.countByPartnerAndDateRange(partnerId, fromDate, toDate);
 
-        long totalTickets = moovPassKeyRepository.countByPartnerAndDateRange(partnerId, from, to);
+        // WHY totalTickets KHÔNG lọc theo fromDate/toDate (khác totalScanned):
+        //   Vé Session/Day thường phát hành từ lâu rồi mới quét dần nhiều tuần
+        //   sau. Đếm "vé phát hành trong window" (countByPartnerAndDateRange)
+        //   làm totalTickets = 0 trong đa số tuần → usageRate luôn 0% dù có scan
+        //   thật. Đổi sang tổng vé phát hành TOÀN THỜI GIAN của partner để tỉ lệ
+        //   phản ánh đúng "bao nhiêu % kho vé đã được dùng trong kỳ này".
+        long totalTickets = moovPassKeyRepository.countByPartnerId(partnerId);
 
-        // WHY: usageRate = scans / tickets — guard divide-by-zero.
+        // WHY: usageRate = scans (trong window) / tổng vé (toàn thời gian) — guard divide-by-zero.
         double usageRate = totalTickets > 0
                 ? (double) totalScanned / (double) totalTickets * 100.0
                 : 0.0;
@@ -651,13 +651,23 @@ public class MoovPassServiceImpl implements MoovPassService {
                 key.getClassEntity() != null ? key.getClassEntity().getClassName() : "General",
                 key.getRemainingSessions(),
                 key.getPassCategory() == 1 ? "MoovPass (Play)" : "ClassPass (Study)",
-                passTypeName
+                passTypeName,
+                key.getId(),
+                key.getKeyCode(),
+                key.getPassType(),
+                key.getTotalSessions() - key.getRemainingSessions(),
+                key.getTotalSessions(),
+                key.getPartner() != null ? key.getPartner().getName() : null,
+                LocalDateTime.now(ZoneOffset.UTC).plusHours(7),
+                key.getFirstScanAt(),
+                key.getExpirationAtByTime()
         );
     }
 
     private MoovPassResponses.CheckInResult failure(String message) {
         return new MoovPassResponses.CheckInResult(
-                false, message, null, null, 0, null, null
+                false, message, null, null, 0, null, null,
+                null, null, null, null, null, null, null, null, null
         );
     }
 
