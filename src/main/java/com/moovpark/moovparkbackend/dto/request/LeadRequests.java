@@ -149,7 +149,13 @@ public class LeadRequests {
             /** MALE | FEMALE. Rỗng → MALE (mặc định của entity). */
             String gender,
             /** Dùng phụ huynh có sẵn. Rỗng → dedupe theo email của lead, không có thì tạo mới. */
-            Integer parentId
+            Integer parentId,
+            /**
+             * Ghi danh thẳng vào lớp khi chốt WON: sinh một {@code RegistrationRequest}
+             * PENDING để lễ tân/kế toán xác nhận thanh toán ở web quản trị. Rỗng → chỉ
+             * chốt WON, ghi danh làm sau. Đòi hỏi có học viên (studentId hoặc createStudent).
+             */
+            Integer classId
     ) {}
 
     /**

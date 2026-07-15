@@ -82,6 +82,9 @@ public class LeadServiceImpl implements LeadService {
     private final StudentService studentService;
     private final LeadParentProfileService parentProfileService;
     private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
+    private final com.moovpark.moovparkbackend.services.RegistrationService registrationService;
+    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository registrationRequestRepository;
 
     // ─────────────────────────── Queries ───────────────────────────
 
@@ -476,7 +479,39 @@ public class LeadServiceImpl implements LeadService {
         if (from != LeadStage.WON) {
             recordEvent(lead, from, LeadStage.WON, ctx.staffId());
         }
+
+        // Cầu nối sang luồng ghi danh: chốt WON không phải là doanh thu. Nếu SALES đã
+        // biết lớp, sinh một RegistrationRequest PENDING để lễ tân/kế toán xác nhận
+        // THANH TOÁN THẬT (proof + bank) ở web quản trị — nơi mới cấp MoovPass, xuất
+        // hoá đơn và ghi revenue_ledger. expectedValue ở đây chỉ là số của SALES (KPI),
+        // KHÔNG chạm sổ doanh thu để tránh đếm trùng deal chưa trả tiền.
+        if (request.classId() != null) {
+            enrollFromConvert(lead, request.classId());
+        }
         return toResponse(lead);
+    }
+
+    /**
+     * Sinh đơn ghi danh PENDING từ lead vừa WON.
+     *
+     * <p>Tái dụng {@link RegistrationService#registerClass} để đi qua đúng validate
+     * (học viên đang học, lớp còn mở, khớp partner) và notify chủ trường — không dựng
+     * entity tay. Đơn trùng (đã có ghi danh cùng lớp) được bỏ qua êm: chốt WON không
+     * nên vỡ chỉ vì SALES bấm lại lớp đã ghi danh. Các lỗi khác (lớp đóng, HV nghỉ) vẫn
+     * ném ra cho SALES thấy.</p>
+     */
+    private void enrollFromConvert(Lead lead, Integer classId) {
+        Integer studentId = lead.getConvertedStudentId();
+        if (studentId == null) {
+            throw new BusinessException("A student is required to enroll into a class on convert.");
+        }
+        if (registrationRequestRepository.existsByStudentIdAndClassId(studentId, classId)) {
+            return;
+        }
+        Integer parentId = studentRepository.findById(studentId)
+                .map(s -> s.getParentId())
+                .orElse(null);
+        registrationService.registerClass(studentId, classId, parentId);
     }
 
     private Integer createStudentFromLead(CallerContext ctx, Lead lead, ConvertRequest request) {
