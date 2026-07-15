@@ -102,8 +102,9 @@ public class KpiController {
     @GetMapping(value = "/report.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> monthlyReport(
             @AuthenticationPrincipal User user,
-            @RequestParam(required = false) String period) {
-        byte[] pdf = service.monthlyReportPdf(user, period);
+            @RequestParam(required = false) String period,
+            @RequestParam(required = false) String lang) {
+        byte[] pdf = service.monthlyReportPdf(user, period, lang);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION,

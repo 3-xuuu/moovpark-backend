@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiPoint;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.KpiSummary;
 import com.moovpark.moovparkbackend.dto.response.KpiResponses.TargetVsActual;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import com.moovpark.moovparkbackend.utils.SchoolReportI18n;
+import com.moovpark.moovparkbackend.utils.SchoolReportI18n.Key;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -63,48 +65,54 @@ public class SchoolReportPdfService {
     ) {}
 
     public byte[] render(MonthlyReportData d) {
-        return pdf.toPdf(buildHtml(d), "school monthly report", null);
+        return render(d, null);
+    }
+
+    /** @param lang mã ngôn ngữ (vi/en/zh/th/id/ms) — theo locale người xem bấm xuất; null → vi. */
+    public byte[] render(MonthlyReportData d, String lang) {
+        return pdf.toPdf(buildHtml(d, lang), "school monthly report", null);
     }
 
     // ──────────────────────── HTML ────────────────────────
 
-    private String buildHtml(MonthlyReportData d) {
+    private String buildHtml(MonthlyReportData d, String lang) {
         StringBuilder sb = new StringBuilder(8192);
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><meta charset=\"UTF-8\"/>");
         sb.append("<style>").append(styleCss()).append("</style></head><body>");
 
-        appendHeader(sb, d);
-        appendKpiTiles(sb, d.overall());
-        appendAttention(sb, d);
-        appendTargets(sb, d.overall().targets());
-        appendSalesTable(sb, d.salesRows());
-        appendTrend(sb, d.trend());
-        appendFooter(sb);
+        appendHeader(sb, d, lang);
+        appendKpiTiles(sb, d.overall(), lang);
+        appendAttention(sb, d, lang);
+        appendTargets(sb, d.overall().targets(), lang);
+        appendSalesTable(sb, d.salesRows(), lang);
+        appendTrend(sb, d.trend(), lang);
+        appendFooter(sb, lang);
 
         sb.append("</body></html>");
         return sb.toString();
     }
 
-    private void appendHeader(StringBuilder sb, MonthlyReportData d) {
+    private void appendHeader(StringBuilder sb, MonthlyReportData d, String lang) {
         sb.append("<table class=\"hdr\"><tr>");
-        sb.append("<td class=\"hdr-left\"><div class=\"banner\">BÁO CÁO THÁNG</div></td>");
+        sb.append("<td class=\"hdr-left\"><div class=\"banner\">").append(esc(t(lang, Key.BANNER))).append("</div></td>");
         sb.append("<td class=\"hdr-right\">");
         sb.append("<div class=\"school\">").append(esc(d.schoolName())).append("</div>");
-        sb.append("<div class=\"period\">Kỳ ").append(esc(monthLabel(d.period()))).append("</div>");
+        sb.append("<div class=\"period\">").append(esc(t(lang, Key.PERIOD))).append(" ")
+          .append(esc(monthLabel(d.period()))).append("</div>");
         sb.append("</td></tr></table>");
     }
 
     /** Bốn ô chỉ số chính — đúng bộ đang hiện trên dashboard chủ trường. */
-    private void appendKpiTiles(StringBuilder sb, KpiSummary s) {
+    private void appendKpiTiles(StringBuilder sb, KpiSummary s, String lang) {
         sb.append("<table class=\"tiles\"><tr>");
-        appendTile(sb, "Tỉ lệ chuyển đổi", s.convertRate() + "%",
-                s.wonCount() + "/" + s.totalLeads() + " lead chốt");
-        appendTile(sb, "Doanh thu", NUM.format(nz(s.revenue())), "từ lead chốt trong kỳ");
-        appendTile(sb, "Phản hồi trung bình", minutes(s.avgResponseMinutes()),
-                "từ lúc lead vào đến lần chạm đầu");
-        appendTile(sb, "Việc chăm sóc", NUM.format(s.activityCount()),
-                "gọi / nhắn / gặp đã ghi");
+        appendTile(sb, t(lang, Key.LBL_CONVERT_RATE), s.convertRate() + "%",
+                t(lang, Key.HINT_CONVERT, s.wonCount(), s.totalLeads()));
+        appendTile(sb, t(lang, Key.LBL_REVENUE), NUM.format(nz(s.revenue())), t(lang, Key.HINT_REVENUE));
+        appendTile(sb, t(lang, Key.LBL_RESPONSE), minutes(lang, s.avgResponseMinutes()),
+                t(lang, Key.HINT_RESPONSE));
+        appendTile(sb, t(lang, Key.LBL_ACTIVITY), NUM.format(s.activityCount()),
+                t(lang, Key.HINT_ACTIVITY));
         sb.append("</tr></table>");
     }
 
@@ -120,15 +128,15 @@ public class SchoolReportPdfService {
      * Ba con số nói "chỗ nào đang hỏng". Số 0 vẫn in ra chứ không ẩn: một bảng trống
      * và một bảng toàn số 0 trông giống nhau, nhưng chỉ cái sau là tin tốt.
      */
-    private void appendAttention(StringBuilder sb, MonthlyReportData d) {
+    private void appendAttention(StringBuilder sb, MonthlyReportData d, String lang) {
         KpiSummary s = d.overall();
-        sb.append("<div class=\"sec-h\">Cần chú ý</div>");
-        sb.append("<div class=\"sla-note\">Ngưỡng phản hồi của trường: ")
-          .append(esc(minutes(d.slaMinutes()))).append("</div>");
+        sb.append("<div class=\"sec-h\">").append(esc(t(lang, Key.SEC_ATTENTION))).append("</div>");
+        sb.append("<div class=\"sla-note\">")
+          .append(esc(t(lang, Key.SLA_NOTE, minutes(lang, d.slaMinutes())))).append("</div>");
         sb.append("<table class=\"tiles\"><tr>");
-        appendAlertTile(sb, "Lead phản hồi trễ", s.leadSlaBreaches());
-        appendAlertTile(sb, "Tin nhắn trả lời trễ", s.replySlaBreaches());
-        appendAlertTile(sb, "Phụ huynh đang chờ", s.awaitingReply());
+        appendAlertTile(sb, t(lang, Key.ALERT_LEAD_LATE), s.leadSlaBreaches());
+        appendAlertTile(sb, t(lang, Key.ALERT_MSG_LATE), s.replySlaBreaches());
+        appendAlertTile(sb, t(lang, Key.ALERT_AWAITING), s.awaitingReply());
         sb.append("<td class=\"tile empty\"></td>");
         sb.append("</tr></table>");
     }
@@ -142,19 +150,21 @@ public class SchoolReportPdfService {
     }
 
     /** Chỉ tiêu vs thực đạt. Không có chỉ tiêu nào thì bỏ hẳn khối, không in bảng rỗng. */
-    private void appendTargets(StringBuilder sb, List<TargetVsActual> targets) {
+    private void appendTargets(StringBuilder sb, List<TargetVsActual> targets, String lang) {
         if (targets == null || targets.isEmpty()) return;
-        sb.append("<div class=\"sec-h\">Chỉ tiêu</div>");
+        sb.append("<div class=\"sec-h\">").append(esc(t(lang, Key.SEC_TARGETS))).append("</div>");
         sb.append("<table class=\"tbl\">");
-        sb.append("<tr><th class=\"l\">Chỉ tiêu</th><th class=\"r\">Thực đạt</th>")
-          .append("<th class=\"r\">Mục tiêu</th><th class=\"l bar-col\">Tiến độ</th></tr>");
-        for (TargetVsActual t : targets) {
-            Integer pct = t.attainmentPct();
+        sb.append("<tr><th class=\"l\">").append(esc(t(lang, Key.SEC_TARGETS))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_ACTUAL))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_TARGET))).append("</th>")
+          .append("<th class=\"l bar-col\">").append(esc(t(lang, Key.COL_PROGRESS))).append("</th></tr>");
+        for (TargetVsActual tv : targets) {
+            Integer pct = tv.attainmentPct();
             sb.append("<tr>");
-            sb.append("<td class=\"l\">").append(esc(metricLabel(t.metric()))).append("</td>");
-            sb.append("<td class=\"r\">").append(esc(formatMetric(t.metric(), t.actual()))).append("</td>");
-            sb.append("<td class=\"r\">").append(esc(formatMetric(t.metric(), t.target()))).append("</td>");
-            sb.append("<td class=\"l bar-col\">").append(bar(pct)).append("</td>");
+            sb.append("<td class=\"l\">").append(esc(metricLabel(lang, tv.metric()))).append("</td>");
+            sb.append("<td class=\"r\">").append(esc(formatMetric(tv.metric(), tv.actual()))).append("</td>");
+            sb.append("<td class=\"r\">").append(esc(formatMetric(tv.metric(), tv.target()))).append("</td>");
+            sb.append("<td class=\"l bar-col\">").append(bar(lang, pct)).append("</td>");
             sb.append("</tr>");
         }
         sb.append("</table>");
@@ -165,24 +175,28 @@ public class SchoolReportPdfService {
      * không biết phần tử đó. Cắt bề rộng ở 100% để người vượt chỉ tiêu không đẩy vỡ
      * cột, nhưng con số phần trăm bên cạnh vẫn in đúng giá trị thật.
      */
-    private String bar(Integer pct) {
-        if (pct == null) return "<span class=\"muted\">chưa đặt</span>";
+    private String bar(String lang, Integer pct) {
+        if (pct == null) return "<span class=\"muted\">" + esc(t(lang, Key.BAR_NOT_SET)) + "</span>";
         int w = Math.max(0, Math.min(pct, 100));
         String fill = pct >= 100 ? ACCENT : NAVY;
         return "<div class=\"bar\"><div class=\"bar-fill\" style=\"width:" + w + "%;background:" + fill + ";\"></div></div>"
                 + "<span class=\"bar-pct\">" + pct + "%</span>";
     }
 
-    private void appendSalesTable(StringBuilder sb, List<KpiSummary> rows) {
-        sb.append("<div class=\"sec-h\">Xếp hạng tư vấn viên</div>");
+    private void appendSalesTable(StringBuilder sb, List<KpiSummary> rows, String lang) {
+        sb.append("<div class=\"sec-h\">").append(esc(t(lang, Key.SEC_SALES))).append("</div>");
         if (rows == null || rows.isEmpty()) {
-            sb.append("<div class=\"muted\">Chưa có nhân viên tư vấn nào trong kỳ này.</div>");
+            sb.append("<div class=\"muted\">").append(esc(t(lang, Key.SALES_EMPTY))).append("</div>");
             return;
         }
         sb.append("<table class=\"tbl\">");
-        sb.append("<tr><th class=\"c\">#</th><th class=\"l\">Nhân viên</th><th class=\"r\">Doanh thu</th>")
-          .append("<th class=\"r\">Chốt</th><th class=\"r\">Chuyển đổi</th>")
-          .append("<th class=\"r\">Phản hồi</th><th class=\"r\">Trễ SLA</th></tr>");
+        sb.append("<tr><th class=\"c\">#</th>")
+          .append("<th class=\"l\">").append(esc(t(lang, Key.COL_STAFF))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.LBL_REVENUE))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_WON))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_CONVERT))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_RESPONSE))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_SLA_LATE))).append("</th></tr>");
         int rank = 1;
         for (KpiSummary s : rows) {
             sb.append("<tr>");
@@ -191,7 +205,7 @@ public class SchoolReportPdfService {
             sb.append("<td class=\"r b\">").append(NUM.format(nz(s.revenue()))).append("</td>");
             sb.append("<td class=\"r\">").append(s.wonCount()).append("/").append(s.totalLeads()).append("</td>");
             sb.append("<td class=\"r\">").append(s.convertRate()).append("%</td>");
-            sb.append("<td class=\"r\">").append(esc(minutes(s.avgResponseMinutes()))).append("</td>");
+            sb.append("<td class=\"r\">").append(esc(minutes(lang, s.avgResponseMinutes()))).append("</td>");
             sb.append("<td class=\"r ").append(s.leadSlaBreaches() > 0 ? "alert" : "").append("\">")
               .append(s.leadSlaBreaches()).append("</td>");
             sb.append("</tr>");
@@ -204,17 +218,20 @@ public class SchoolReportPdfService {
      * Không dùng ảnh chart: sinh PNG server-side kéo theo cả một thư viện đồ hoạ cho
      * sáu con số.
      */
-    private void appendTrend(StringBuilder sb, List<KpiPoint> trend) {
+    private void appendTrend(StringBuilder sb, List<KpiPoint> trend, String lang) {
         if (trend == null || trend.isEmpty()) return;
         BigDecimal max = trend.stream()
                 .map(p -> nz(p.revenue()))
                 .max(BigDecimal::compareTo)
                 .orElse(BigDecimal.ZERO);
 
-        sb.append("<div class=\"sec-h\">Doanh thu ").append(trend.size()).append(" tháng gần nhất</div>");
+        sb.append("<div class=\"sec-h\">").append(esc(t(lang, Key.SEC_TREND, trend.size()))).append("</div>");
         sb.append("<table class=\"tbl\">");
-        sb.append("<tr><th class=\"l\">Tháng</th><th class=\"l bar-col\">Doanh thu</th>")
-          .append("<th class=\"r\">Chốt</th><th class=\"r\">Lead</th><th class=\"r\">Chuyển đổi</th></tr>");
+        sb.append("<tr><th class=\"l\">").append(esc(t(lang, Key.COL_MONTH))).append("</th>")
+          .append("<th class=\"l bar-col\">").append(esc(t(lang, Key.LBL_REVENUE))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_WON))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_LEAD))).append("</th>")
+          .append("<th class=\"r\">").append(esc(t(lang, Key.COL_CONVERT))).append("</th></tr>");
         for (KpiPoint p : trend) {
             BigDecimal rev = nz(p.revenue());
             // max=0 (chưa có doanh thu tháng nào) → mọi thanh bằng 0, không chia cho 0.
@@ -235,10 +252,14 @@ public class SchoolReportPdfService {
         sb.append("</table>");
     }
 
-    private void appendFooter(StringBuilder sb) {
-        sb.append("<div class=\"foot\">Sinh tự động bởi MoovPark · ")
-          .append(esc(LocalDateTime.now().format(GENERATED_FMT)))
+    private void appendFooter(StringBuilder sb, String lang) {
+        sb.append("<div class=\"foot\">")
+          .append(esc(t(lang, Key.FOOTER, LocalDateTime.now().format(GENERATED_FMT))))
           .append("</div>");
+    }
+
+    private static String t(String lang, Key key, Object... args) {
+        return SchoolReportI18n.t(lang, key, args);
     }
 
     // ──────────────────────── format ────────────────────────
@@ -255,17 +276,17 @@ public class SchoolReportPdfService {
     }
 
     /** null = kỳ này chưa có lượt nào để đo, KHÁC với 0 phút. */
-    private static String minutes(Integer m) {
+    private static String minutes(String lang, Integer m) {
         if (m == null) return "—";
-        if (m < 60) return m + " phút";
+        if (m < 60) return m + " " + t(lang, Key.MIN_SUFFIX);
         return (m / 60) + "h" + (m % 60 > 0 ? String.format("%02d", m % 60) : "");
     }
 
-    private static String metricLabel(String metric) {
+    private static String metricLabel(String lang, String metric) {
         return switch (metric == null ? "" : metric) {
-            case "WON_COUNT" -> "Số lead chốt";
-            case "REVENUE" -> "Doanh thu";
-            case "CONVERT_RATE" -> "Tỉ lệ chuyển đổi";
+            case "WON_COUNT" -> t(lang, Key.METRIC_WON);
+            case "REVENUE" -> t(lang, Key.LBL_REVENUE);
+            case "CONVERT_RATE" -> t(lang, Key.LBL_CONVERT_RATE);
             default -> metric;
         };
     }

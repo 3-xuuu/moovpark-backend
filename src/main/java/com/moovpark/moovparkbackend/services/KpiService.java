@@ -58,5 +58,5 @@ public interface KpiService {
      * chỉ tiêu, doanh thu 6 tháng) để mang vào cuộc họp. Không có chỉ số nào chỉ tồn
      * tại trong bản PDF — thứ không đáng hiện trên dashboard cũng không đáng in.</p>
      */
-    byte[] monthlyReportPdf(User user, String period);
+    byte[] monthlyReportPdf(User user, String period, String lang);
 }

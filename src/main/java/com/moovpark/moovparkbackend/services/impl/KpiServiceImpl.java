@@ -404,7 +404,7 @@ public class KpiServiceImpl implements KpiService {
      */
     @Override
     @Transactional(readOnly = true)
-    public byte[] monthlyReportPdf(User user, String period) {
+    public byte[] monthlyReportPdf(User user, String period, String lang) {
         CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isOwner()) {
             throw new ForbiddenException("Only the school owner can export the monthly report.");
@@ -425,7 +425,7 @@ public class KpiServiceImpl implements KpiService {
                 .overall(ownerSummary(ctx, ym, sla))
                 .salesRows(salesRows)
                 .trend(trendEndingAt(ctx, ym, REPORT_TREND_MONTHS, sla))
-                .build());
+                .build(), lang);
     }
 
     // ─────────────────────────── Compute ───────────────────────────
