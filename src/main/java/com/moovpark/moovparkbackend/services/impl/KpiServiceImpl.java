@@ -77,6 +77,7 @@ public class KpiServiceImpl implements KpiService {
     private final LeadRepository leadRepository;
     private final LeadStageEventRepository stageEventRepository;
     private final LeadActivityRepository activityRepository;
+    private final com.moovpark.moovparkbackend.repositories.InvoiceRepository invoiceRepository;
     private final KpiTargetRepository targetRepository;
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
@@ -432,7 +433,9 @@ public class KpiServiceImpl implements KpiService {
     /** Chỉ số rút từ phễu lead. Tách khỏi chỉ số hội thoại để biểu đồ không phải quét messages. */
     private record LeadStats(
             int total, int won, int lost, int convertRate, BigDecimal revenue,
-            Integer avgResponseMinutes, int slaBreaches, long activityCount
+            Integer avgResponseMinutes, int slaBreaches, long activityCount,
+            /** Tiền THẬT đã thu (invoice CONFIRMED) của cohort — đối chứng với revenue (expectedValue). */
+            BigDecimal confirmedRevenue
     ) {}
 
     private KpiSummary summaryFor(Integer scopePartnerId, Integer rootId, Staff staff, YearMonth ym, int slaMinutes) {
@@ -466,6 +469,7 @@ public class KpiServiceImpl implements KpiService {
                 .lostCount(s.lost())
                 .convertRate(s.convertRate())
                 .revenue(s.revenue())
+                .confirmedRevenue(s.confirmedRevenue())
                 .avgResponseMinutes(s.avgResponseMinutes())
                 .leadSlaBreaches(s.slaBreaches())
                 .activityCount(s.activityCount())
@@ -517,7 +521,14 @@ public class KpiServiceImpl implements KpiService {
                 ? activities.stream().filter(a -> staffId.equals(a.getActorStaffId())).count()
                 : activities.size();
 
-        return new LeadStats(total, won, lost, convertRate, revenue, avgResponse, breaches, activity);
+        // Doanh thu THẬT của cohort = tổng invoice CONFIRMED của các đơn neo về lead trong
+        // cohort. Cùng cửa sổ cohort với revenue(expectedValue) → so được "hứa vs thu".
+        BigDecimal confirmedRevenue = leadIds.isEmpty()
+                ? BigDecimal.ZERO
+                : invoiceRepository.sumConfirmedByLeadIds(
+                        leadIds, com.moovpark.moovparkbackend.models.enums.InvoiceStatus.CONFIRMED);
+
+        return new LeadStats(total, won, lost, convertRate, revenue, avgResponse, breaches, activity, confirmedRevenue);
     }
 
     /**

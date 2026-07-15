@@ -155,7 +155,16 @@ public class LeadRequests {
              * PENDING để lễ tân/kế toán xác nhận thanh toán ở web quản trị. Rỗng → chỉ
              * chốt WON, ghi danh làm sau. Đòi hỏi có học viên (studentId hoặc createStudent).
              */
-            Integer classId
+            Integer classId,
+            /**
+             * Bổ khuyết thông tin phụ huynh còn thiếu ngay lúc chốt (lead từ fanpage/hotline
+             * hay có mỗi SĐT). Rỗng thì giữ giá trị sẵn trên lead. Được ghi đè vào lead để
+             * hồ sơ đầy đủ TRƯỚC khi tạo học viên. Email BẮT BUỘC phải có (lead hoặc đây)
+             * mới tạo được tài khoản — username phụ huynh chính là email.
+             */
+            String parentFullName,
+            String parentEmail,
+            String parentPhone
     ) {}
 
     /**

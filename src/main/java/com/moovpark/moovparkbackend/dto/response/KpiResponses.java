@@ -37,7 +37,10 @@ public class KpiResponses {
             int lostCount,
             /** WON / tổng lead cohort, %. */
             int convertRate,
+            /** Doanh thu KỲ VỌNG = tổng expectedValue lead WON (số SALES tự khai, KHÔNG phải tiền). */
             BigDecimal revenue,
+            /** Doanh thu THẬT đã thu = tổng invoice CONFIRMED của cohort. So với revenue để lộ thổi số. */
+            BigDecimal confirmedRevenue,
             /** TB phút từ lúc lead vào đến lần chạm đầu tiên; null nếu chưa lead nào được liên hệ. */
             Integer avgResponseMinutes,
             /** Số lead bị liên hệ chậm hơn ngưỡng SLA của trường. */

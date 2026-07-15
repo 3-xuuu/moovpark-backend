@@ -39,6 +39,17 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
      *   → Caller da resolve sn partnerIds (zones can to report) — pass vao truc tiep
      *     tranh subquery cost. Index tren (partner_id, status, confirmed_at) la du.
      */
+    /**
+     * Tổng tiền THẬT đã thu, gom theo lead nguồn của đơn đăng ký. Nền cho KPI SALES:
+     * đối chiếu doanh thu thu được vs expectedValue (số sale hứa lúc chốt) → lộ thổi số.
+     * COALESCE để trả 0 thay vì null khi cohort chưa đơn nào CONFIRMED.
+     */
+    @Query("SELECT COALESCE(SUM(i.amount), 0) FROM Invoice i JOIN i.registrationRequest r "
+            + "WHERE r.leadId IN :leadIds AND i.status = :status AND i.confirmedAt IS NOT NULL")
+    java.math.BigDecimal sumConfirmedByLeadIds(
+            @org.springframework.data.repository.query.Param("leadIds") List<Integer> leadIds,
+            @org.springframework.data.repository.query.Param("status") InvoiceStatus status);
+
     @Query("SELECT i FROM Invoice i WHERE i.partnerId IN :partnerIds AND i.status = :status "
             + "AND i.confirmedAt IS NOT NULL AND i.confirmedAt BETWEEN :from AND :to")
     List<Invoice> findConfirmedInRange(

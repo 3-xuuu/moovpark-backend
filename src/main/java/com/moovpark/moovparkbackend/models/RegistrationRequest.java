@@ -38,6 +38,10 @@ public class RegistrationRequest {
     @Column(name = "partner_id")
     private Integer partnerId;
 
+    /** Lead nguồn (nếu đơn sinh từ convert của SALES). Null với đơn phụ huynh tự đăng ký. */
+    @Column(name = "lead_id")
+    private Integer leadId;
+
     @Column(name = "requested_at")
     private LocalDateTime requestedAt;
 

@@ -3,7 +3,9 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.dto.request.RegistrationRequest;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,6 +31,7 @@ public class PartnerRegistrationController {
 
     private final RegistrationService registrationService;
     private final PartnerService partnerService;
+    private final CallerContextService callerContextService;
 
     /**
      * @deprecated Tra ve TOAN BO requests + dropdown data. FE migrate sang
@@ -92,6 +95,7 @@ public class PartnerRegistrationController {
     public ResponseEntity<Void> approve(
             @PathVariable Integer id,
             @AuthenticationPrincipal User user) {
+        assertCanSettlePayments(user);
         registrationService.approve(id, getPartnerId(user));
         return ResponseEntity.ok().build();
     }
@@ -102,6 +106,7 @@ public class PartnerRegistrationController {
             @PathVariable Integer id,
             @RequestParam String reason,
             @AuthenticationPrincipal User user) {
+        assertCanSettlePayments(user);
         registrationService.reject(id, getPartnerId(user), reason);
         return ResponseEntity.ok().build();
     }
@@ -117,6 +122,7 @@ public class PartnerRegistrationController {
             @PathVariable Integer id,
             @RequestParam String reason,
             @AuthenticationPrincipal User user) {
+        assertCanSettlePayments(user);
         registrationService.cancelConfirmed(id, getPartnerId(user), reason);
         return ResponseEntity.ok().build();
     }
@@ -127,12 +133,29 @@ public class PartnerRegistrationController {
             @Valid @RequestPart("invoice") ConfirmInvoiceRequest request,
             @RequestPart(value = "proof", required = false) MultipartFile proof,
             @AuthenticationPrincipal User user) {
+        assertCanSettlePayments(user);
         registrationService.confirmInvoice(request, proof, getPartnerId(user));
         return ResponseEntity.ok().build();
     }
 
     private Integer getPartnerId(User user) {
         return partnerService.findByUserId(user.getId()).id();
+    }
+
+    /**
+     * Tách vai (separation of duties): SALES chốt deal (WON + sinh đơn PENDING) nhưng
+     * KHÔNG được tự xác nhận vòng đời thanh toán của chính đơn đó — nếu không, một người
+     * vừa tạo doanh thu vừa xác nhận tiền = tự thu cho mình, không ai đối chứng.
+     *
+     * <p>Chủ trường + các role khác (ACCOUNTANT / RECEPTION / ACADEMIC) không bị chặn:
+     * lỗ hổng cần bịt là người sinh deal xác nhận chính deal đó, không phải phân quyền
+     * kế toán chi tiết.</p>
+     */
+    private void assertCanSettlePayments(User user) {
+        if (callerContextService.resolve(user).isSales()) {
+            throw new ForbiddenException(
+                    "SALES staff cannot settle registration payments (separation of duties).");
+        }
     }
 }
 

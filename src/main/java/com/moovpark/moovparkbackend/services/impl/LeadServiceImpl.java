@@ -36,9 +36,11 @@ import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.LeadActivityRepository;
 import com.moovpark.moovparkbackend.repositories.LeadRepository;
 import com.moovpark.moovparkbackend.repositories.LeadStageEventRepository;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.LeadParentProfileService;
@@ -85,6 +87,7 @@ public class LeadServiceImpl implements LeadService {
     private final com.moovpark.moovparkbackend.services.RegistrationService registrationService;
     private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
     private final com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository registrationRequestRepository;
+    private final UserRepository userRepository;
 
     // ─────────────────────────── Queries ───────────────────────────
 
@@ -236,6 +239,15 @@ public class LeadServiceImpl implements LeadService {
         LeadStage target = parseStage(request.stage());
         LeadStage from = lead.getStage();
         if (target == from) return toResponse(lead);
+
+        // SALES không được chốt WON bằng đổi-stage trơn: WON của sale BẮT BUỘC đi qua
+        // convert (đính học viên + lớp → sinh đơn PENDING cho lễ tân/kế toán thu tiền).
+        // Nếu không, sale bấm WON ở đây là tạo một deal tàng hình, không ai đi thu.
+        // Chủ trường/admin vẫn đổi WON tự do (họ quản đơn đăng ký trực tiếp).
+        if (target == LeadStage.WON && ctx.isSales()) {
+            throw new BusinessException(
+                    "Mark a lead won through the convert flow (attach a student and class), not a plain stage change.");
+        }
 
         lead.setStage(target);
         leadRepository.save(lead);
@@ -461,8 +473,41 @@ public class LeadServiceImpl implements LeadService {
         LeadStage from = lead.getStage();
 
         if (lead.getConvertedStudentId() != null) {
+            // Đã WON + có học viên. Không link/tạo lại được, NHƯNG cho ghi danh bổ sung
+            // vào lớp (idempotent — enrollFromConvert dedupe đơn trùng). Ngoài classId ra
+            // thì convert lại chỉ là no-op → giữ báo lỗi như cũ.
+            if (request.classId() != null) {
+                enrollFromConvert(lead, request.classId());
+                return toResponse(lead);
+            }
             throw new BusinessException("This lead is already linked to a student.");
         }
+
+        // Chốt WON = phải có người học THẬT và biết vào lớp nào. Ép cả hai để không đẻ ra
+        // WON tàng hình (không học viên → chỉ là số pipeline ảo; không lớp → không sinh
+        // được đơn PENDING nên bên thu tiền không bao giờ thấy). Chưa biết lớp thì lead
+        // hãy còn ở TRIAL/CONSULTED, chưa phải WON.
+        boolean willAttachStudent =
+                request.studentId() != null || Boolean.TRUE.equals(request.createStudent());
+        if (!willAttachStudent) {
+            throw new BusinessException(
+                    "A student is required to mark this lead won — link an existing one or create from the lead.");
+        }
+        if (request.classId() == null) {
+            throw new BusinessException("A class is required to mark this lead won.");
+        }
+
+        // Chống WON rác (bơm tỉ lệ chuyển đổi): SALES không được chốt một lead chưa từng
+        // liên hệ. Phải có ≥1 nhật ký chăm sóc (gọi/nhắn/gặp/ghi chú) mới cho WON. Chủ
+        // trường không bị chặn — họ chốt walk-in tại quầy, không phải nguồn gaming.
+        if (ctx.isSales() && !activityRepository.existsByLeadId(id)) {
+            throw new BusinessException(
+                    "Log at least one contact activity before marking this lead won.");
+        }
+
+        // Bổ khuyết thông tin phụ huynh còn thiếu (lead fanpage/hotline có mỗi SĐT) — ghi
+        // đè vào lead để vừa hoàn thiện hồ sơ vừa để createStudentFromLead đọc ra giá trị mới.
+        applyParentOverrides(lead, request);
 
         if (request.expectedValue() != null) {
             lead.setExpectedValue(request.expectedValue());
@@ -500,6 +545,19 @@ public class LeadServiceImpl implements LeadService {
      * nên vỡ chỉ vì SALES bấm lại lớp đã ghi danh. Các lỗi khác (lớp đóng, HV nghỉ) vẫn
      * ném ra cho SALES thấy.</p>
      */
+    /** Ghi đè field phụ huynh trên lead bằng giá trị nhập tay lúc chốt; chỉ khi có (non-blank). */
+    private void applyParentOverrides(Lead lead, ConvertRequest request) {
+        if (request.parentFullName() != null && !request.parentFullName().isBlank()) {
+            lead.setParentName(request.parentFullName().trim());
+        }
+        if (request.parentEmail() != null && !request.parentEmail().isBlank()) {
+            lead.setParentEmail(request.parentEmail().trim());
+        }
+        if (request.parentPhone() != null && !request.parentPhone().isBlank()) {
+            lead.setParentPhone(request.parentPhone().trim());
+        }
+    }
+
     private void enrollFromConvert(Lead lead, Integer classId) {
         Integer studentId = lead.getConvertedStudentId();
         if (studentId == null) {
@@ -511,7 +569,11 @@ public class LeadServiceImpl implements LeadService {
         Integer parentId = studentRepository.findById(studentId)
                 .map(s -> s.getParentId())
                 .orElse(null);
-        registrationService.registerClass(studentId, classId, parentId);
+        RegistrationRequest reg = registrationService.registerClass(studentId, classId, parentId);
+        // Neo về lead nguồn → lúc CONFIRMED quy được hoa hồng cho SALES sở hữu lead
+        // (lead.assignedStaffId) và đối chiếu expectedValue vs tiền thu thật.
+        reg.setLeadId(lead.getId());
+        registrationRequestRepository.save(reg);
     }
 
     private Integer createStudentFromLead(CallerContext ctx, Lead lead, ConvertRequest request) {
@@ -526,6 +588,16 @@ public class LeadServiceImpl implements LeadService {
         Integer branchId = ctx.rootId().equals(lead.getPartnerId()) ? null : lead.getPartnerId();
 
         Integer parentId = resolveParentForLead(ctx, lead, request.parentId());
+
+        // Sẽ tạo phụ huynh mới (parentId null) nhưng email đã là username của tài khoản
+        // KHÁC (trường khác / role khác) → StudentService sẽ ném lỗi kỹ thuật và rollback
+        // CẢ cụm convert. Bắt sớm ở đây, báo rõ ràng để SALES đổi email hoặc xử lý tay.
+        if (parentId == null && lead.getParentEmail() != null
+                && userRepository.existsByUsername(lead.getParentEmail())) {
+            throw new BusinessException(
+                    "Email '%s' is already registered to another account. Use a different email or link the existing student."
+                            .formatted(lead.getParentEmail()));
+        }
 
         StudentCreateRequest req = new StudentCreateRequest(
                 studentName,

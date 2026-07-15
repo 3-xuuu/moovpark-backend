@@ -11,6 +11,9 @@ public interface LeadActivityRepository extends JpaRepository<LeadActivity, Inte
     /** Nhật ký của một lead — mới nhất trước (dòng thời gian trong màn chi tiết). */
     List<LeadActivity> findByLeadIdOrderByOccurredAtDesc(Integer leadId);
 
+    /** Lead đã có ít nhất một lần chăm sóc — chặn chốt WON khi chưa từng liên hệ. */
+    boolean existsByLeadId(Integer leadId);
+
     /**
      * Nhật ký của nhiều lead cùng lúc — nguồn tính activityCount + response-time
      * cho KPI. Một query cho cả cohort tháng, tránh N+1.
