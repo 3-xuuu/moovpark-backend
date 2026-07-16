@@ -31,8 +31,10 @@ services:
     #   - mem_reservation = soft floor. Khi RAM khan hiem, Docker uu tien giu cho
     #     container nay it nhat 400MB truoc khi reclaim.
     #   - Postgres nhe hon MSSQL nhieu nen co the cap thap hon (truoc day 1100m).
-    mem_limit: 700m
-    mem_reservation: 400m
+    #   - Ha 700m -> 600m (2026-07-16): nhuong RAM cho backend da phinh to hon gia dinh
+    #     cu (xem comment o backend-app). Postgres steady-state chi ~40MB, 600m van du du.
+    mem_limit: 600m
+    mem_reservation: 350m
     # WHY healthcheck:
     #   - 'depends_on: condition: service_healthy' o backend chi nhan tin hieu khi
     #     Postgres CHAP NHAN duoc connection — khong phai khi container start.
@@ -72,12 +74,17 @@ services:
       #   - Kem -XX:+ExitOnOutOfMemoryError: khi OOM, JVM thoat ngay thay vi treo.
       #     Docker se restart container -> heal tu dong, khong de orphan trong RAM.
       - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC
-    # WHY mem_limit 500m:
-    #   - Spring Boot startup peak ~350MB, steady-state ~250MB.
-    #   - 500m cho phep heap toi 350m + metaspace + thread stacks ma khong vuot.
-    #   - Tong RAM container: 700m (db) + 500m (be) = 1200m -> con 700m cho OS.
-    mem_limit: 500m
-    mem_reservation: 300m
+    # WHY mem_limit 900m (tang tu 500m, 2026-07-16):
+    #   - App da phinh to hon gia dinh cu (350MB): 81 JPA repo + WS-Addressing +
+    #     Stripe/VNPAY + Security stack. Do thuc te: container cham tran 500m luc
+    #     boot (496.8/500MB, CPU 370% GC vat lon) -> treo cung o buoc build
+    #     EntityManagerFactory, khong bao gio bind duoc port 8080.
+    #   - 900m cho heap toi 630m (MaxRAMPercentage=70) + metaspace + thread stacks.
+    #   - Tong RAM container: 600m (db) + 900m (be) = 1500m -> con ~400m cho OS
+    #     tren VM e2-small (1.9GB thuc te kha dung). Sat nhung du cho hien tai;
+    #     neu phinh them, nang VM len e2-medium (4GB) thay vi vat mem_limit tiep.
+    mem_limit: 900m
+    mem_reservation: 500m
 
 volumes:
   postgres_data:
