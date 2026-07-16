@@ -22,8 +22,12 @@ management:
 spring:
   servlet:
     multipart:
+      # WHY max-request-size > max-file-size:
+      #   1 request multipart = file + boundary + headers. Neu request-size == file-size,
+      #   file dung 50MB bi chan TRUOC khi vao code (overhead day request qua nguong).
+      #   Cho request rong hon ~10MB de file 50MB thuc su qua duoc.
       max-file-size: 50MB
-      max-request-size: 50MB
+      max-request-size: 60MB
   application:
     name: moovpark-backend
 
@@ -52,7 +56,7 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
   flyway:
-    enabled: true
+    enabled: false
     locations: classpath:db/migration
     # WHY baseline-on-migrate=true?
     #   - DB hien tai da co schema (tao tu ddl-auto: update truoc khi co Flyway).
@@ -69,17 +73,24 @@ spring:
     #   - Migration MOI (V20260517+) van run binh thuong nhu cu.
     #   - Khi can lay lai V20260418..V20260516 history (vd setup CI fresh):
     #     ha baseline-version xuong "0" + tat ddl-auto. Khong can lam vay trong dev flow.
-    baseline-version: "20260519.03"
+    baseline-version: "20260715.02"
     baseline-description: "Baseline after MSSQL->PostgreSQL migration (fresh DB, Hibernate creates schema)"
     # WHY validate-on-migrate=false ban dau?
     #   - Cac file cu chua chac da chay 100% giong nhau giua dev/staging/prod
     #     (vi truoc do Hibernate ddl-auto tu sinh). Bat validate gat se fail.
     #   - Sau khi production on dinh ~1 tuan voi Flyway → bat lai = true de strict.
     validate-on-migrate: false
+  # ──────────────────────────────────────────────────────────────────────
+  # SMTP gui mail (invoice/notification). Env-driven de doi provider khong sua code.
+  #   Resend: host=smtp.resend.com, port=465, username=resend, password=<API key>.
+  #   emailserver.vn (cu): host=pro207.emailserver.vn, username=contact@moovpark.com.
+  # app.mail.from PHAI la dia chi @moovpark.com da verify tren provider (Resend yeu cau
+  #   domain verified). KHONG dung username lam From vi Resend username = "resend".
+  # ──────────────────────────────────────────────────────────────────────
   mail:
-    host: pro207.emailserver.vn
-    port: 465
-    username: contact@moovpark.com
+    host: ${SPRING_MAIL_HOST:pro207.emailserver.vn}
+    port: ${SPRING_MAIL_PORT:465}
+    username: ${SPRING_MAIL_USERNAME:contact@moovpark.com}
     password: ${SPRING_MAIL_PASSWORD}
     properties:
       mail:
@@ -100,6 +111,11 @@ application:
         expiration: 604800000         # 7 ngày (milliseconds)
 
 app:
+  # Dia chi From cua mail gui di. Default = spring.mail.username (giu hanh vi cu voi
+  # emailserver.vn). Voi Resend PHAI set = dia chi @moovpark.com da verify.
+  mail:
+    from: ${APP_MAIL_FROM:${spring.mail.username}}
+
   jwt:
     secret: ${APP_JWT_TOKEN}
     static-token: ${APP_JWT_STATIC_TOKEN}
@@ -216,10 +232,18 @@ app:
   ai:
     service-key: ${APP_AI_SERVICE_KEY:}
 
-  cloudinary:
-    cloud-name: ${CLOUDINARY_CLOUD_NAME}
-    api-key: ${CLOUDINARY_API_KEY}
-    api-secret: ${CLOUDINARY_API_SECRET}
+  # ──────────────────────────────────────────────────────────────────────
+  # Google Cloud Storage — luu file (anh/video/tai lieu). Phuc vu qua Cloudflare CDN.
+  #   bucket-name: ten bucket GCS (vd moovpark-media hoac cdn.moovpark.com).
+  #   public-base-url: URL CDN Cloudflare, KHONG dau "/" cuoi (vd https://cdn.moovpark.com).
+  #   project-id + credentials-json: service-account (JSON 1 dong). Rong o dev ->
+  #     dua vao Application Default Credentials (gcloud auth), khong chet luc boot.
+  # ──────────────────────────────────────────────────────────────────────
+  gcs:
+    bucket-name: ${GCS_BUCKET_NAME}
+    public-base-url: ${GCS_PUBLIC_BASE_URL}
+    project-id: ${GCS_PROJECT_ID:}
+    credentials-json: ${GCS_CREDENTIALS_JSON:}
 
   # ──────────────────────────────────────────────────────────────────────
   # Meta (Facebook + Instagram) — school-web kết nối Page để hứng Lead Ads.

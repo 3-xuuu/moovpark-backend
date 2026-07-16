@@ -1,0 +1,211 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.google.cloud.storage.BlobId;
+import com.google.cloud.storage.BlobInfo;
+import com.google.cloud.storage.Storage;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.services.FileService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import net.coobird.thumbnailator.Thumbnails;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Primary;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * GcsFileServiceImpl — luu file (anh/video/tai lieu) tren Google Cloud Storage,
+ * phuc vu qua Cloudflare CDN (SSL + cache free).
+ *
+ * WHY thay Cloudinary:
+ *   - Cloudinary free tier nhay thang len ~$89/mo khi vuot 25GB. GCS ~$0.02/GB/mo,
+ *     Cloudflare CDN free -> re hon nhieu khi scale.
+ *   - Doi khong dung controller/service khac vi giu nguyen interface {@link FileService}.
+ *
+ * WHY resize luc upload (khong transform on-the-fly nhu Cloudinary):
+ *   - GCS chi luu byte, khong bien doi. Anh JPEG/PNG duoc thu nho ve MAX_DIM +
+ *     re-encode -> giam dung luong luu + bang thong. GIF/WebP/HEIC/video giu nguyen
+ *     (ImageIO khong doc duoc / de vo animation) -> fallback upload goc.
+ *
+ * WHY cache-control immutable:
+ *   - Ten object = UUID -> noi dung KHONG BAO GIO doi. Cache vinh vien o browser + Cloudflare,
+ *     doi anh = ten moi -> khong lo cache cu.
+ */
+@Service
+@Primary
+@RequiredArgsConstructor
+@Slf4j
+public class GcsFileServiceImpl implements FileService {
+
+    private final Storage storage;
+
+    @Value("${app.gcs.bucket-name}")
+    private String bucket;
+
+    /** URL cong khai qua Cloudflare, vd https://cdn.moovpark.com (KHONG dau "/" cuoi). */
+    @Value("${app.gcs.public-base-url}")
+    private String publicBaseUrl;
+
+    /** Canh dai nhat (px) sau resize cho anh JPEG/PNG. 1600 phu banner/gallery/avatar. */
+    private static final int MAX_DIM = 1600;
+    private static final double JPEG_QUALITY = 0.82;
+
+    private static final Set<String> ALLOWED_MEDIA_TYPES = Set.of(
+            "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif",
+            "video/mp4", "video/webm", "video/ogg", "video/quicktime"
+    );
+
+    private static final Set<String> ALLOWED_DOCUMENT_TYPES = Set.of(
+            "application/pdf",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+
+    @Override
+    public String saveFile(MultipartFile file, String folder) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("File is empty or null");
+        }
+        try {
+            return upload(file.getBytes(), folder, extOf(file.getOriginalFilename()), file.getContentType());
+        } catch (IOException e) {
+            log.error("GCS read bytes failed for folder [{}]: {}", folder, e.getMessage());
+            throw new BusinessException("File upload failed");
+        }
+    }
+
+    @Override
+    public String saveImageFile(MultipartFile file, String folder, long maxSizeBytes) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Image file is required");
+        }
+        if (file.getSize() > maxSizeBytes) {
+            throw new BusinessException("File size exceeds limit of " + (maxSizeBytes / 1024 / 1024) + "MB");
+        }
+        if (!ALLOWED_MEDIA_TYPES.contains(file.getContentType())) {
+            throw new BusinessException("Only JPG, PNG, GIF, WebP, HEIC images and MP4, WebM videos are allowed");
+        }
+        Encoded enc = encodeImage(file);
+        return upload(enc.bytes(), folder, enc.ext(), enc.contentType());
+    }
+
+    @Override
+    public String saveDocumentFile(MultipartFile file, String folder, long maxSizeBytes) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("Document file is required");
+        }
+        if (file.getSize() > maxSizeBytes) {
+            throw new BusinessException("File size exceeds limit of " + (maxSizeBytes / 1024 / 1024) + "MB");
+        }
+        if (!ALLOWED_DOCUMENT_TYPES.contains(file.getContentType())) {
+            throw new BusinessException("Only PDF, DOC, DOCX documents are allowed");
+        }
+        try {
+            return upload(file.getBytes(), folder, extOf(file.getOriginalFilename()), file.getContentType());
+        } catch (IOException e) {
+            log.error("GCS read bytes failed for folder [{}]: {}", folder, e.getMessage());
+            throw new BusinessException("Document upload failed");
+        }
+    }
+
+    @Override
+    public void deleteFile(String url) {
+        if (url == null || url.isBlank() || !url.startsWith(publicBaseUrl)) return;
+        try {
+            // objectName = phan sau publicBaseUrl + "/". Vd https://cdn.moovpark.com/avatars/x.jpg
+            //   -> avatars/x.jpg
+            String objectName = url.substring(publicBaseUrl.length());
+            if (objectName.startsWith("/")) objectName = objectName.substring(1);
+            boolean deleted = storage.delete(BlobId.of(bucket, objectName));
+            log.info("GCS delete [{}]: {}", objectName, deleted ? "ok" : "not found");
+        } catch (Exception e) {
+            log.warn("Could not delete GCS file [{}]: {}", url, e.getMessage());
+        }
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────
+
+    /** Upload bytes len GCS, tra URL CDN cong khai. */
+    private String upload(byte[] bytes, String folder, String ext, String contentType) {
+        String objectName = folder + "/" + UUID.randomUUID() + ext;
+        BlobInfo info = BlobInfo.newBuilder(BlobId.of(bucket, objectName))
+                .setContentType(contentType)
+                // 1 nam, immutable — an toan vi ten la UUID (noi dung khong doi).
+                .setCacheControl("public, max-age=31536000, immutable")
+                // WHY content-disposition theo type:
+                //   File served tu cdn.moovpark.com. SVG/HTML/XML chua JS -> render inline
+                //   = XSS. Ep "attachment" cho MOI type khong chac an toan (browser tai ve,
+                //   khong chay script), CHI cho anh/pdf/video an toan render "inline" de site
+                //   hien thi binh thuong. saveFile tho (unvalidated) nho do van bi chan.
+                .setContentDisposition(isInlineSafe(contentType) ? "inline" : "attachment")
+                .build();
+        try {
+            storage.create(info, bytes);
+        } catch (Exception e) {
+            log.error("GCS upload failed for [{}]: {}", objectName, e.getMessage());
+            throw new BusinessException("File upload failed");
+        }
+        return publicBaseUrl + "/" + objectName;
+    }
+
+    /**
+     * Type nao duoc render "inline" (an toan). SVG bi loai du la image/* vi mang JS.
+     * null/unknown -> false -> "attachment" (tai ve, khong chay script).
+     */
+    private boolean isInlineSafe(String contentType) {
+        if (contentType == null) return false;
+        if ("image/svg+xml".equals(contentType)) return false;
+        return contentType.startsWith("image/")
+                || contentType.startsWith("video/")
+                || "application/pdf".equals(contentType);
+    }
+
+    private record Encoded(byte[] bytes, String ext, String contentType) {}
+
+    /**
+     * Resize + re-encode anh JPEG/PNG ve MAX_DIM. GIF/WebP/HEIC/video giu nguyen byte goc.
+     * WHY chi JPEG/PNG: ImageIO doc chac 2 loai nay; GIF de vo animation, WebP/HEIC can
+     *   plugin native. Fallback upload goc an toan hon la resize sai/hong file.
+     */
+    private Encoded encodeImage(MultipartFile file) {
+        String ct = file.getContentType();
+        try {
+            if ("image/jpeg".equals(ct)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                Thumbnails.of(file.getInputStream())
+                        .size(MAX_DIM, MAX_DIM).keepAspectRatio(true)
+                        .outputFormat("jpg").outputQuality(JPEG_QUALITY)
+                        .toOutputStream(out);
+                return new Encoded(out.toByteArray(), ".jpg", "image/jpeg");
+            }
+            if ("image/png".equals(ct)) {
+                // PNG giu format de bao toan alpha (chuyen jpg se lam nen den).
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                Thumbnails.of(file.getInputStream())
+                        .size(MAX_DIM, MAX_DIM).keepAspectRatio(true)
+                        .outputFormat("png")
+                        .toOutputStream(out);
+                return new Encoded(out.toByteArray(), ".png", "image/png");
+            }
+            // GIF/WebP/HEIC/video -> upload goc.
+            return new Encoded(file.getBytes(), extOf(file.getOriginalFilename()), ct);
+        } catch (IOException e) {
+            log.warn("Resize failed ({}), upload goc: {}", ct, e.getMessage());
+            try {
+                return new Encoded(file.getBytes(), extOf(file.getOriginalFilename()), ct);
+            } catch (IOException e2) {
+                throw new BusinessException("Image upload failed");
+            }
+        }
+    }
+
+    private String extOf(String filename) {
+        if (filename == null || !filename.contains(".")) return "";
+        return filename.substring(filename.lastIndexOf('.')).toLowerCase();
+    }
+}

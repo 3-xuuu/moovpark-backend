@@ -51,8 +51,13 @@ dependencies {
     implementation 'io.jsonwebtoken:jjwt-jackson:0.12.6'
     // Stripe — International payment gateway for subscription upgrades
     implementation 'com.stripe:stripe-java:28.2.0'
-    // Cloudinary — Media management for images/videos
-    implementation 'com.cloudinary:cloudinary-http44:1.39.0'
+    // Google Cloud Storage — blob store cho anh/video/tai lieu (thay Cloudinary).
+    // WHY: chi phi luu tru re hon nhieu khi scale; phuc vu qua Cloudflare CDN (SSL + cache free).
+    //   Pin version thay vi libraries-bom -> chi keo dung 1 artifact, build nhe.
+    implementation 'com.google.cloud:google-cloud-storage:2.40.1'
+    // Thumbnailator — resize + re-encode anh truoc khi upload (GCS khong transform on-the-fly
+    //   nhu Cloudinary). Pure-Java, khong native dep -> build container linux khong lo binary.
+    implementation 'net.coobird:thumbnailator:0.4.20'
     // Dotenv — Read .env files for local development
     implementation 'io.github.cdimascio:dotenv-java:3.1.0'
     // Apache POI — doc/ghi file Excel (.xlsx) cho chuc nang import hoc vien hang loat.

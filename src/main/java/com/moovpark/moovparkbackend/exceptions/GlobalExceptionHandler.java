@@ -6,6 +6,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
@@ -102,6 +103,25 @@ public class GlobalExceptionHandler {
         problemDetail.setType(URI.create("https://moovpark.com/errors/conflict"));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", ex.getMessage());
+        return problemDetail;
+    }
+
+    /**
+     * File upload vuot gioi han multipart (spring.servlet.multipart.max-*).
+     *
+     * <p>WHY handler rieng: khong co no thi exception nay roi xuong bo bat-tat-ca
+     * {@code Exception.class} -> tra 500 "unexpected error" khien user tuong server sap.
+     * Dung nghia la 413 Payload Too Large + message ro "file qua lon", client hien
+     * duoc thong bao dang hoang thay vi loi he thong.</p>
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ProblemDetail handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        String msg = "File is too large. Maximum upload size exceeded.";
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, msg);
+        problemDetail.setTitle("Payload Too Large");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/payload-too-large"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", msg);
         return problemDetail;
     }
 

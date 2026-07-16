@@ -25,8 +25,13 @@ public class EmailServiceImpl implements EmailService {
 
     private final JavaMailSender mailSender;
 
-    @Value("${spring.mail.username}")
-    private String smtpUsername;
+    // WHY tach From khoi spring.mail.username:
+    //   Provider nhu Resend dung username SMTP = chuoi "resend" (khong phai email) ->
+    //   setFrom("resend") = dia chi From sai, mail bi tu choi. From phai la 1 dia chi
+    //   @moovpark.com da verify. Default = spring.mail.username de giu hanh vi cu (khi
+    //   van dung emailserver.vn co username chinh la contact@moovpark.com).
+    @Value("${app.mail.from:${spring.mail.username}}")
+    private String fromAddress;
 
 
     public EmailServiceImpl(JavaMailSender mailSender) {
@@ -38,7 +43,7 @@ public class EmailServiceImpl implements EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(smtpUsername, "MoovPark System");
+            helper.setFrom(fromAddress, "MoovPark System");
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true); // true = isHtml
@@ -63,7 +68,7 @@ public class EmailServiceImpl implements EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(smtpUsername, "MoovPark System");
+            helper.setFrom(fromAddress, "MoovPark System");
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true);
@@ -87,7 +92,7 @@ public class EmailServiceImpl implements EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_RELATED, "UTF-8");
-            helper.setFrom(smtpUsername, "MoovPark System");
+            helper.setFrom(fromAddress, "MoovPark System");
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true);
