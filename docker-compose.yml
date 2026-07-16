@@ -17,6 +17,14 @@ services:
       - PGDATA=/var/lib/postgresql/data/pgdata
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # WHY bind 127.0.0.1:5432 (KHONG phai 0.0.0.0):
+    #   - Publish postgres CHI ra localhost cua VM -> KHONG lo internet (firewall +
+    #     bind localhost = an toan, khong ai brute-force tu ngoai).
+    #   - Muc dich: SSH tunnel tu may dev vao xem DB bang GUI (HeidiSQL/DBeaver):
+    #     gcloud ... -L 5433:localhost:5432 -N  ->  connect 127.0.0.1:5433.
+    #   - TUYET DOI khong doi thanh "5432:5432" (bo 127.0.0.1) -> se lo DB ra internet.
+    ports:
+      - "127.0.0.1:5432:5432"
     # WHY mem_limit / mem_reservation:
     #   - mem_limit = hard cap cua cgroup. Container vuot -> kernel OOM-kill process
     #     trong container, KHONG anh huong container khac (cach ly RAM o tang OS).
