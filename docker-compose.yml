@@ -39,7 +39,7 @@ services:
     #   - 'depends_on: condition: service_healthy' o backend chi nhan tin hieu khi
     #     Postgres CHAP NHAN duoc connection — khong phai khi container start.
     #   - pg_isready la utility built-in cua image postgres, exit 0 khi server san
-    #     sang accept connections.
+    #     sang accept connections.s
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -t 3 || exit 1"]
       interval: 10s
