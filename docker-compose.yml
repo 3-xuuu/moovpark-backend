@@ -15,8 +15,6 @@ services:
       #   - Tach data ra subdir cua mount point -> tranh PG keu "data directory
       #     has wrong ownership" khi volume duoc reuse cross-host.
       - PGDATA=/var/lib/postgresql/data/pgdata
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     # WHY mem_limit / mem_reservation:
@@ -72,8 +70,6 @@ services:
     #   - Tong RAM container: 700m (db) + 500m (be) = 1200m -> con 700m cho OS.
     mem_limit: 500m
     mem_reservation: 300m
-    volumes:
-      - .env:/app/.env
 
 volumes:
   postgres_data:
