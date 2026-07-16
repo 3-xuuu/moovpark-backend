@@ -188,7 +188,13 @@ public class StudentImportServiceImpl implements StudentImportService {
     // ══════════════════════════════ IMPORT ══════════════════════════════
 
     @Override
-    @Transactional
+    // ATOMIC all-or-nothing: ca me import (User+Parent+Student cua 500 dong) nam trong 1
+    // transaction. Bat ky loi nao giua chung -> rollback SACH, khong de lai rac dang dở.
+    // rollbackFor = Exception.class de rollback ca checked exception (mac dinh Spring chi
+    // rollback RuntimeException/Error). Ket hop voi chuan hoa email o pha classify: dong
+    // trung email bi bat thanh loi-dong TRUOC khi INSERT nen khong con nem 23505 -> import
+    // hoac thanh cong tron, hoac tra bao loi tung dong, khong bao gio commit nua voi.
+    @Transactional(rollbackFor = Exception.class)
     public StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang, Integer branchId) {
         String lng = LocalizationHelper.resolveLangCode(lang); // chuan hoa 1 lan, dung xuyen suot method
         validateFile(file, lng);
@@ -258,7 +264,12 @@ public class StudentImportServiceImpl implements StudentImportService {
                             StudentImportI18n.t(lng, Key.ERR_INVALID_DOB))); errors++; continue;
                 }
 
-                String emailKey = parentEmail.toLowerCase();
+                // Chuan hoa email 1 lan: trim + lowercase. Dung CHUNG cho khoa dedupe,
+                // check ton tai (existsBy), VA gia tri luu (User.username/email). Truoc day
+                // dedupe dung lowercase nhung existsBy + gia tri INSERT dung raw-case ->
+                // preview lot (existsBy raw khong thay) nhung commit dung unique users.email
+                // (23505). Chuan hoa dong bo -> preview == commit == unique index.
+                String emailKey = normEmail(parentEmail);
 
                 // ── Phan loai phu huynh: LINK san co / LINK trong-file / CREATE ──
                 boolean linkExisting = tenantParentByEmail.containsKey(emailKey);
@@ -267,7 +278,7 @@ public class StudentImportServiceImpl implements StudentImportService {
 
                 if (createNew) {
                     // Email moi voi tenant -> phai tao tai khoan. Chan xung dot username/email toan he thong.
-                    if (userRepository.existsByUsername(parentEmail) || userRepository.existsByEmail(parentEmail)) {
+                    if (userRepository.existsByUsername(emailKey) || userRepository.existsByEmail(emailKey)) {
                         results.add(error(excelRowNo, studentName, parentEmail,
                                 StudentImportI18n.t(lng, Key.ERR_EMAIL_TAKEN))); errors++; continue;
                     }
@@ -315,7 +326,7 @@ public class StudentImportServiceImpl implements StudentImportService {
 
                 if (commit) {
                     Integer parentId = resolveParentIdForCommit(
-                            createNew, emailKey, parentName, parentPhone, parentEmail, parentAddr,
+                            createNew, emailKey, parentName, parentPhone, parentAddr,
                             rootTenantId, tenantParentByEmail, createdParentIdByEmail);
                     studentRepository.save(buildStudent(studentName, genderRaw, dob, rootTenantId, parentId, homeBranch));
                     // Sau khi tao, khoa hoc vien moi gia nhap pool -> chong trung cho dong sau cung file.
@@ -384,12 +395,20 @@ public class StudentImportServiceImpl implements StudentImportService {
         return requestedBranchId;
     }
 
+    /** Chuan hoa email = trim + lowercase. Nguon chan ly duy nhat cho khoa dedupe,
+     *  check existsBy, va gia tri luu -> ba noi luon nhat quan voi unique index users.email. */
+    private static String normEmail(String raw) {
+        return raw == null ? "" : raw.trim().toLowerCase();
+    }
+
     private Map<String, Integer> loadTenantParentsByEmail(int rootTenantId) {
         Map<String, Integer> map = new HashMap<>();
         for (Parent p : parentRepository.findByPartnerId(rootTenantId)) {
             if (p.getEmail() != null && !p.getEmail().isBlank()) {
                 // putIfAbsent: neu legacy co 2 parent trung email, giu ban gap dau (id nho hon thuong cu hon).
-                map.putIfAbsent(p.getEmail().toLowerCase(), p.getId());
+                // normEmail (trim+lowercase) dong bo voi khoa emailKey ben pha classify ->
+                // parent da co duoc nhan dien LINK dung, khong bi phan loai nham thanh CREATE.
+                map.putIfAbsent(normEmail(p.getEmail()), p.getId());
             }
         }
         return map;
@@ -414,7 +433,7 @@ public class StudentImportServiceImpl implements StudentImportService {
      */
     private Integer resolveParentIdForCommit(
             boolean createNew, String emailKey,
-            String parentName, String parentPhone, String parentEmail, String parentAddr,
+            String parentName, String parentPhone, String parentAddr,
             int rootTenantId,
             Map<String, Integer> tenantParentByEmail,
             Map<String, Integer> createdParentIdByEmail) {
@@ -424,10 +443,12 @@ public class StudentImportServiceImpl implements StudentImportService {
             return existing != null ? existing : createdParentIdByEmail.get(emailKey);
         }
 
+        // emailKey = email da chuan hoa (trim+lowercase). Luu username/email theo dung gia
+        // tri nay de trung khop voi check existsBy o pha classify + unique index users.email.
         User user = userRepository.save(User.builder()
-                .username(parentEmail)
+                .username(emailKey)
                 .password(passwordEncoder.encode(DEFAULT_PARENT_PASSWORD))
-                .email(parentEmail)
+                .email(emailKey)
                 .fullName(parentName)
                 .roles(Set.of(UserRole.PARENT))
                 .build());
@@ -437,7 +458,7 @@ public class StudentImportServiceImpl implements StudentImportService {
                 .partnerId(rootTenantId)
                 .fullName(parentName)
                 .phone(parentPhone)
-                .email(parentEmail)
+                .email(emailKey)
                 .address(parentAddr.isBlank() ? null : parentAddr)
                 .build());
 
