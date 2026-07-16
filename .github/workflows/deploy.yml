@@ -105,17 +105,18 @@ jobs:
             '
 
             echo "═══ 4. Smoke test backend /actuator/health ═══"
-            # WHY warm-up sleep 30s truoc khi bat dau probe:
-            #   - Backend tren EC2 1.9GB can ~55-65s de start (Flyway + Hibernate
-            #     + Spring Security + Tomcat). Probe som chi ton CPU/IO khong giup ich.
-            #   - 30s warm-up = thoi gian Flyway xong + Hibernate bat dau load entity.
-            #   - Sau warm-up, probe moi 10s, max 15 lan = 150s -> tong cap 180s.
-            echo "[$(date +%H:%M:%S)] Cho 30s warm-up truoc khi probe..."
-            sleep 30
+            # WHY warm-up sleep 60s truoc khi bat dau probe:
+            #   - Backend tren e2-small (2 vCPU shared, 1.9GB) can ~250-350s de start
+            #     (Spring Data scan + Hibernate load 81 entity + Security + Tomcat).
+            #     Chip shared yeu hon EC2 truoc -> boot cham hon nhieu.
+            #   - 60s warm-up = qua khoi giai doan Flyway + init entity manager.
+            #   - Sau warm-up, probe moi 10s, max 40 lan = 400s -> tong cap 460s (~7.5p).
+            echo "[$(date +%H:%M:%S)] Cho 60s warm-up truoc khi probe..."
+            sleep 60
 
-            # WHY 15 lan thay 6: total wait = 30s warm-up + 15*10s = 180s.
-            # Du an toan ke ca khi EC2 dang load nang (vd backup running).
-            for i in $(seq 1 15); do
+            # WHY 40 lan: total wait = 60s warm-up + 40*10s = 460s.
+            # Du an toan cho e2-small boot ~350s ke ca khi may dang load.
+            for i in $(seq 1 40); do
               if curl -fsS --max-time 5 http://localhost:8080/actuator/health > /dev/null 2>&1; then
                 echo "[$(date +%H:%M:%S)] Backend OK (lan thu $i)."
                 # WHY in ra response de verify Flyway migrate xong + DB connectivity:
@@ -123,12 +124,12 @@ jobs:
                 echo
                 break
               fi
-              if [ $i -eq 15 ]; then
-                echo "[$(date +%H:%M:%S)] Backend KHONG response sau 15 lan thu (180s). Lay log..."
+              if [ $i -eq 40 ]; then
+                echo "[$(date +%H:%M:%S)] Backend KHONG response sau 40 lan thu (460s). Lay log..."
                 sudo docker compose logs --tail 150 backend-app
                 exit 1
               fi
-              echo "[$(date +%H:%M:%S)] Backend chua ready (lan $i/15), doi 10s..."
+              echo "[$(date +%H:%M:%S)] Backend chua ready (lan $i/40), doi 10s..."
               sleep 10
             done
 
