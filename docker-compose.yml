@@ -33,13 +33,21 @@ services:
     #   - Postgres nhe hon MSSQL nhieu nen co the cap thap hon (truoc day 1100m).
     #   - Ha 700m -> 600m (2026-07-16): nhuong RAM cho backend da phinh to hon gia dinh
     #     cu (xem comment o backend-app). Postgres steady-state chi ~40MB, 600m van du du.
-    mem_limit: 600m
-    mem_reservation: 350m
+    #   - Nang 600m -> 800m (e2-medium 4GB): con dư RAM, cho PG headroom cache/sort.
+    mem_limit: 800m
+    mem_reservation: 400m
+    # WHY logging json-file max-size: mac dinh Docker KHONG gioi han log ->
+    #   phinh day disk -> VM chet cam. Cap 10m x 3 file = toi da 30MB/container.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # WHY healthcheck:
     #   - 'depends_on: condition: service_healthy' o backend chi nhan tin hieu khi
     #     Postgres CHAP NHAN duoc connection — khong phai khi container start.
     #   - pg_isready la utility built-in cua image postgres, exit 0 khi server san
-    #     sang accept connections.ss
+    #     sang accept connections.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -t 3 || exit 1"]
       interval: 10s
@@ -74,17 +82,24 @@ services:
       #   - Kem -XX:+ExitOnOutOfMemoryError: khi OOM, JVM thoat ngay thay vi treo.
       #     Docker se restart container -> heal tu dong, khong de orphan trong RAM.
       - JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -XX:+UseG1GC
-    # WHY mem_limit 900m (tang tu 500m, 2026-07-16):
-    #   - App da phinh to hon gia dinh cu (350MB): 81 JPA repo + WS-Addressing +
-    #     Stripe/VNPAY + Security stack. Do thuc te: container cham tran 500m luc
-    #     boot (496.8/500MB, CPU 370% GC vat lon) -> treo cung o buoc build
-    #     EntityManagerFactory, khong bao gio bind duoc port 8080.
-    #   - 900m cho heap toi 630m (MaxRAMPercentage=70) + metaspace + thread stacks.
-    #   - Tong RAM container: 600m (db) + 900m (be) = 1500m -> con ~400m cho OS
-    #     tren VM e2-small (1.9GB thuc te kha dung). Sat nhung du cho hien tai;
-    #     neu phinh them, nang VM len e2-medium (4GB) thay vi vat mem_limit tiep.
-    mem_limit: 900m
-    mem_reservation: 500m
+    # WHY mem_limit 2000m (tang tu 900m, e2-medium 4GB):
+    #   - App phinh to (350MB gia dinh cu sai): 81 JPA repo + WS-Addressing +
+    #     Stripe/VNPAY + Security stack. Truoc o e2-small, 500m cham tran luc boot
+    #     (496.8/500MB, CPU 370% GC vat lon) -> treo build EntityManagerFactory,
+    #     khong bind duoc port 8080. Nang 900m van sat.
+    #   - VM gio e2-medium (2 vCPU, 4GB). Cho backend 2000m -> heap toi ~1400m
+    #     (MaxRAMPercentage=70) + metaspace + thread stacks. Het GC thrash luc boot,
+    #     boot nhanh hon, steady-state thoai mai.
+    #   - Tong RAM container: 800m (db) + 2000m (be) = 2800m -> con ~1.2GB cho OS
+    #     tren e2-medium (4GB). Thoai mai, khong con sat tran.
+    mem_limit: 2000m
+    mem_reservation: 800m
+    # WHY logging (giong postgres-db): cap log 10m x 3 -> khong phinh day disk VM.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   postgres_data:
