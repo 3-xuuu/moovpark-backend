@@ -237,7 +237,7 @@ app:
   #   bucket-name: ten bucket GCS (vd moovpark-media hoac cdn.moovpark.com).
   #   public-base-url: URL CDN Cloudflare, KHONG dau "/" cuoi (vd https://cdn.moovpark.com).
   #   project-id + credentials-json: service-account (JSON 1 dong). Rong o dev ->
-  #     dua vao Application Default Credentials (gcloud auth), khong chet luc boot.
+  #     dua vao Application Default Credentials (gcloud auth), khong chet luc boot. 
   # ──────────────────────────────────────────────────────────────────────
   gcs:
     bucket-name: ${GCS_BUCKET_NAME}
