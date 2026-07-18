@@ -23,11 +23,15 @@
 -- ────────────────────────────────────────────────────────────────────────────
 -- 1. subscription_plans — 3 gói (bỏ Plus)
 -- ────────────────────────────────────────────────────────────────────────────
-INSERT INTO subscription_plans (code, display_name, min_partners, is_purchasable, is_active, sort_order, created_at)
+-- WHY set features/features_i18n = '[]'/'{}' ngay trong INSERT (không dựa DEFAULT):
+--   Trên DB fresh, cột do Hibernate ddl-auto tạo là NOT NULL NHƯNG KHÔNG có DB
+--   DEFAULT → INSERT bỏ trống = null = vỡ constraint. Set rỗng ở đây, các UPDATE
+--   bên dưới (guard rỗng) sẽ fill nội dung thật. ON CONFLICT KHÔNG đè features.
+INSERT INTO subscription_plans (code, display_name, min_partners, is_purchasable, is_active, sort_order, features, features_i18n, created_at)
 VALUES
-    ('TRIAL',           'Trial',         1, false, true,  0, NOW()),
-    ('PROFESSIONAL',    'Professional',  1, true,  true,  1, NOW()),
-    ('HYPER_LICENSING', 'Hyper License', 1, false, true, 99, NOW())
+    ('TRIAL',           'Trial',         1, false, true,  0, '[]'::jsonb, '{}'::jsonb, NOW()),
+    ('PROFESSIONAL',    'Professional',  1, true,  true,  1, '[]'::jsonb, '{}'::jsonb, NOW()),
+    ('HYPER_LICENSING', 'Hyper License', 1, false, true, 99, '[]'::jsonb, '{}'::jsonb, NOW())
 ON CONFLICT (code) DO UPDATE SET
     display_name   = EXCLUDED.display_name,
     min_partners   = EXCLUDED.min_partners,
