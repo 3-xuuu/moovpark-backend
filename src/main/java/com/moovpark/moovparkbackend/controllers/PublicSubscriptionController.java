@@ -62,7 +62,10 @@ public class PublicSubscriptionController {
                 .map(plan -> {
                     PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId(), now)
                             .orElse(null);
-                    if (pricing == null) return null;
+                    // Gói BÁN (isPurchasable) BẮT BUỘC có pricing active — thiếu giá = không
+                    // bán được → ẩn. TRIAL (miễn phí) + HYPER_LICENSING (liên hệ) hiển thị
+                    // KHÔNG cần pricing row: FE chỉ đọc features/displayName, không show giá.
+                    if (pricing == null && plan.getIsPurchasable()) return null;
                     return toPublic(plan, pricing);
                 })
                 .filter(java.util.Objects::nonNull)
@@ -71,6 +74,21 @@ public class PublicSubscriptionController {
     }
 
     private PublicPlanInfo toPublic(SubscriptionPlan plan, PlanPricing pricing) {
+        List<String> features = plan.getFeatures() != null ? plan.getFeatures() : List.of();
+        Map<String, List<String>> featuresI18n =
+                plan.getFeaturesI18n() != null ? plan.getFeaturesI18n() : Map.of();
+
+        // TRIAL / HYPER_LICENSING không có pricing row → trả giá 0 (FE không show giá,
+        // chỉ dùng features + displayName). Gói bán luôn có pricing (đã guard ở caller).
+        if (pricing == null) {
+            return new PublicPlanInfo(
+                    plan.getCode(), plan.getDisplayName(), plan.getMinPartners(),
+                    0L, 0L, 0L, 0L, 0, 0L, 0L, 0L, 0L,
+                    PlanPricing.STUDENTS_PER_BLOCK, BigDecimal.ZERO,
+                    features, featuresI18n
+            );
+        }
+
         return new PublicPlanInfo(
                 plan.getCode(),
                 plan.getDisplayName(),
@@ -86,8 +104,8 @@ public class PublicSubscriptionController {
                 pricing.discountedStudentBlockSgdCents(),
                 PlanPricing.STUDENTS_PER_BLOCK,
                 pricing.getDiscountPercent(),
-                plan.getFeatures() != null ? plan.getFeatures() : List.of(),
-                plan.getFeaturesI18n() != null ? plan.getFeaturesI18n() : Map.of()
+                features,
+                featuresI18n
         );
     }
 
