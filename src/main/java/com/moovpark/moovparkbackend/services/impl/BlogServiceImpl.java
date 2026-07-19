@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.BlogPost;
 import com.moovpark.moovparkbackend.repositories.BlogPostRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.BlogService;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
@@ -30,6 +31,7 @@ public class BlogServiceImpl implements BlogService {
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantService tenantService;
+    private final RevalidationService revalidationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -77,6 +79,7 @@ public class BlogServiceImpl implements BlogService {
         publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, saved.getPartnerId());
         publishTranslate(saved.getId(), "excerpt", saved.getExcerpt(), srcLang, saved.getPartnerId());
         publishTranslate(saved.getId(), "content", saved.getContent(), srcLang, saved.getPartnerId());
+        invalidateBlogCache(saved.getPartnerId());
         return saved;
     }
 
@@ -113,6 +116,7 @@ public class BlogServiceImpl implements BlogService {
         if (titleChanged) publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, saved.getPartnerId());
         if (excerptChanged) publishTranslate(saved.getId(), "excerpt", saved.getExcerpt(), srcLang, saved.getPartnerId());
         if (contentChanged) publishTranslate(saved.getId(), "content", saved.getContent(), srcLang, saved.getPartnerId());
+        invalidateBlogCache(saved.getPartnerId());
         return saved;
     }
 
@@ -123,9 +127,26 @@ public class BlogServiceImpl implements BlogService {
                 .orElseThrow(() -> new RuntimeException("Blog post not found"));
         tenantService.assertCanManageTenantPage(existing.getPartnerId());
         blogPostRepository.delete(existing);
+        invalidateBlogCache(existing.getPartnerId());
     }
 
     // ──────────────────── helpers ────────────────────
+
+    /**
+     * Xa cache FE sau khi ghi blog.
+     *
+     * WHY can ham nay: fetch blog o FE gan tag "tenant:{slug}" + "blog:{partnerId}".
+     * Truoc day BlogServiceImpl khong he goi RevalidationService, nen bai viet sua
+     * xong van phai cho het TTL 300s moi doi tren trang cong khai — nguoi dung tuong
+     * la luu that bai. invalidateByPartnerId tu walk len tenant root de lay slug.
+     *
+     * Tag "blog:{partnerId}" dung partnerId GOC (khong walk len root) vi FE tag theo
+     * dung partnerId ma no fetch.
+     */
+    private void invalidateBlogCache(Integer partnerId) {
+        if (partnerId == null) return;
+        revalidationService.invalidateByPartnerId(partnerId, List.of("blog:" + partnerId));
+    }
 
     /**
      * Clone detached + localize. WHY clone (xem FaqServiceImpl): mutate entity

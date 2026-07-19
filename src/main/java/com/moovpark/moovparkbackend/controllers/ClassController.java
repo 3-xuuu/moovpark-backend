@@ -1,10 +1,13 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.ClassCreateRequest;
+import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
 import com.moovpark.moovparkbackend.dto.response.ClassResponse;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.ClassImportService;
 import com.moovpark.moovparkbackend.services.ClassService;
 import com.moovpark.moovparkbackend.services.ZoneScopeResolver;
+import com.moovpark.moovparkbackend.utils.ExcelImportSupport;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -12,10 +15,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -36,6 +42,40 @@ public class ClassController {
 
     private final ClassService classService;
     private final ZoneScopeResolver zoneScopeResolver;
+    private final ClassImportService classImportService;
+
+    // ──────────────────── Bulk Import (Excel) ────────────────────
+
+    @Operation(summary = "Download .xlsx template for bulk class import")
+    @GetMapping("/import/template")
+    public ResponseEntity<byte[]> downloadImportTemplate(@RequestParam(required = false) String lang) {
+        // lang den tu language.store cua FE (?lang=...) vi apiClient KHONG forward Accept-Language.
+        byte[] body = classImportService.buildTemplate(lang);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"moovpark-class-template.xlsx\"")
+                .contentType(MediaType.parseMediaType(ExcelImportSupport.XLSX_CONTENT_TYPE))
+                .body(body);
+    }
+
+    /**
+     * Import lop tu Excel. commit=false = PREVIEW dry-run; commit=true = ghi that.
+     *
+     * WHY resolveForWrite (khong phai resolveForRead)?
+     *   -> Import LA ghi du lieu. Root caller BAT BUOC chi ro zoneId de biet lop thuoc chi nhanh
+     *      nao — giong het rang buoc cua POST tao lop le. Ap dung cho CA pha preview de bao cao
+     *      xem truoc phan anh dung zone se ghi.
+     */
+    @Operation(summary = "Import classes from Excel (commit=false = preview, true = apply)")
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<BulkImportResult> importClasses(
+            @RequestPart("file") MultipartFile file,
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) Integer zoneId,
+            @RequestParam(defaultValue = "false") boolean commit,
+            @RequestParam(required = false) String lang) {
+        return ResponseEntity.ok(classImportService.importClasses(
+                file, zoneScopeResolver.resolveForWrite(user, zoneId), commit, lang));
+    }
 
     /** @deprecated Use {@link #pageClasses}. */
     @Deprecated

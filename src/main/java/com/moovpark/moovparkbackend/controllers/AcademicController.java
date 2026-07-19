@@ -2,13 +2,17 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.AcademicRequests.*;
 import com.moovpark.moovparkbackend.dto.response.AcademicResponses.*;
+import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.AcademicImportService;
 import com.moovpark.moovparkbackend.services.AcademicScopeResolver;
 import com.moovpark.moovparkbackend.services.AcademicService;
+import com.moovpark.moovparkbackend.utils.ExcelImportSupport;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +32,43 @@ public class AcademicController {
 
     private final AcademicService academicService;
     private final AcademicScopeResolver scopeResolver;
+    private final AcademicImportService academicImportService;
+
+    // ==================== BULK IMPORT (EXCEL) ====================
+
+    @Operation(summary = "Download .xlsx template for bulk academic import (programs/courses/lessons)")
+    @GetMapping("/import/template")
+    public ResponseEntity<byte[]> downloadImportTemplate(@RequestParam(required = false) String lang) {
+        // lang den tu language.store cua FE (?lang=vi|en|zh|th|id|ms) vi apiClient KHONG
+        // forward Accept-Language. null/khong ho tro -> service fallback vi.
+        byte[] body = academicImportService.buildTemplate(lang);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"moovpark-academic-template.xlsx\"")
+                .contentType(MediaType.parseMediaType(ExcelImportSupport.XLSX_CONTENT_TYPE))
+                .body(body);
+    }
+
+    /**
+     * Import cay hoc thuat tu Excel — 2 pha dung chung 1 endpoint:
+     *   - commit=false (mac dinh): PREVIEW dry-run, KHONG ghi DB -> tra bao cao tung dong.
+     *   - commit=true            : ghi that nhung dong hop le (all-or-nothing trong 1 transaction).
+     *
+     * WHY 1 endpoint + flag thay vi 2 endpoint?
+     *   -> Cung pipeline parse+validate, chi khac buoc persist. Tach 2 endpoint se duplicate
+     *      ca contract; flag commit dien dat dung ban chat "dry-run vs apply".
+     * WHY re-upload o pha commit (khong cache server-side)?
+     *   -> Stateless, khong ton temp-file + TTL. Re-validate luc commit con la diem CONG:
+     *      bat duoc thay doi du lieu giua 2 pha (vd admin khac vua tao trung chuong trinh).
+     */
+    @Operation(summary = "Import academic tree from Excel (commit=false = preview, true = apply)")
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<BulkImportResult> importAcademic(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam Integer partnerId,
+            @RequestParam(defaultValue = "false") boolean commit,
+            @RequestParam(required = false) String lang) {
+        return ResponseEntity.ok(academicImportService.importAcademic(file, partnerId, commit, lang));
+    }
 
     // ==================== PROGRAMS ====================
 

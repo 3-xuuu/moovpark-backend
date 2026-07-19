@@ -19,6 +19,16 @@ public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
 
     List<ClassEntity> findByPartnerIdIn(List<Integer> partnerIds);
 
+    /**
+     * Lop cua DUNG partner nay (KHONG cascade sang zone con) — khac han
+     * {@link #findByPartnerId} o tren.
+     *
+     * WHY can ban khong cascade: dedupe ten lop khi import phai khop pham vi cua
+     * {@link #existsByClassNameAndPartnerId} (luong tao le) — 2 zone khac nhau duoc phep
+     * co lop trung ten. Dung ban cascade se bao trung oan giua cac zone.
+     */
+    List<ClassEntity> findAllByPartnerId(Integer partnerId);
+
     List<ClassEntity> findByTeacherId(Integer teacherId);
 
     @Query("""
