@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -8,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -23,6 +26,7 @@ import java.util.Map;
 public class UploadController {
 
     private final FileService fileService;
+    private final PlanQuotaValidator planQuotaValidator;
 
     @Operation(summary = "Upload general image")
     @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -54,19 +58,30 @@ public class UploadController {
      * website tenant). WHY tách: lifecycle policy (Nearline/Coldline/Archive theo tuổi
      * file) chỉ áp được cho tệp chat — ảnh website luôn "nóng" (site public gọi liên
      * tục), gộp chung sẽ đẩy nhầm ảnh website xuống tier lạnh → chậm + phí truy xuất.
+     *
+     * WHY enforce quota (plan_limits.max_storage_mb) NGAY ĐÂY, không phải lúc soạn
+     * tin: đường gửi chính là WebSocket — handler đó không có cách trả lỗi cho
+     * client (không phải HTTP, client không parse ERROR frame), enforce ở đó sẽ
+     * chặn tin nhắn TRONG IM LẶNG. Endpoint upload luôn là REST bất kể tin gửi qua
+     * WS hay REST fallback, nên đây là điểm duy nhất vừa chặn được vừa báo lỗi
+     * thật cho người dùng (mọi client đã có sẵn catch hiển thị ApiError.message).
      */
     @Operation(summary = "Upload chat image attachment")
     @PostMapping(value = "/chat-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, String>> uploadChatImage(@RequestPart("file") MultipartFile file) {
+    public ResponseEntity<Map<String, Object>> uploadChatImage(@RequestPart("file") MultipartFile file,
+                                                               @RequestParam Integer partnerId) {
+        planQuotaValidator.assertCanAdd(QuotaResource.ATTACHMENT_STORAGE_MB, partnerId);
         String url = fileService.saveImageFile(file, "chat", 10 * 1024 * 1024); // 10MB limit
-        return ResponseEntity.ok(Map.of("url", url));
+        return ResponseEntity.ok(Map.of("url", url, "sizeBytes", file.getSize()));
     }
 
-    /** Đính kèm tài liệu chat (PDF/DOC/DOCX) — cùng lý do tách folder như trên. */
+    /** Đính kèm tài liệu chat (PDF/DOC/DOCX) — cùng lý do tách folder + enforce quota như trên. */
     @Operation(summary = "Upload chat document attachment")
     @PostMapping(value = "/chat-document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Map<String, String>> uploadChatDocument(@RequestPart("file") MultipartFile file) {
+    public ResponseEntity<Map<String, Object>> uploadChatDocument(@RequestPart("file") MultipartFile file,
+                                                                  @RequestParam Integer partnerId) {
+        planQuotaValidator.assertCanAdd(QuotaResource.ATTACHMENT_STORAGE_MB, partnerId);
         String url = fileService.saveDocumentFile(file, "chat", 20 * 1024 * 1024); // 20MB limit
-        return ResponseEntity.ok(Map.of("url", url));
+        return ResponseEntity.ok(Map.of("url", url, "sizeBytes", file.getSize()));
     }
 }

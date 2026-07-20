@@ -18,6 +18,9 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
 
     Optional<Partner> findByEmail(String email);
 
+    /** Mọi tenant ROOT (Center/Complex gốc, không phải zone con) — cho AttachmentRetentionJob quét theo plan. */
+    java.util.List<Partner> findByParentIdIsNull();
+
     boolean existsByEmail(String email);
 
     // ──────────────────── Public Tenant (Subdomain) Queries ────────────────────

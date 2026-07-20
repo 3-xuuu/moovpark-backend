@@ -18,7 +18,9 @@ public enum QuotaResource {
     STAFF("nhân sự", PlanLimit::getMaxStaff),
     CLASS("lớp học", PlanLimit::getMaxClasses),
     PROGRAM("chương trình", PlanLimit::getMaxPrograms),
-    BANK_ACCOUNT("tài khoản ngân hàng", PlanLimit::getMaxBankAccounts);
+    BANK_ACCOUNT("tài khoản ngân hàng", PlanLimit::getMaxBankAccounts),
+    /** current = MB dung lượng đính kèm chat đang dùng (SUM, không phải COUNT). */
+    ATTACHMENT_STORAGE_MB("dung lượng đính kèm chat (MB)", PlanLimit::getMaxStorageMb);
 
     private final String label;
     private final Function<PlanLimit, Integer> limitExtractor;

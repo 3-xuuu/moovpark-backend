@@ -100,6 +100,15 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowCustomDomain = true;
 
+    /** Trần dung lượng đính kèm chat (MB). -1 = unlimited. Xem QuotaResource.ATTACHMENT_STORAGE_MB. */
+    @Column(name = "max_storage_mb", nullable = false)
+    @Builder.Default
+    private Integer maxStorageMb = -1;
+
+    /** Đính kèm chat cũ hơn N ngày bị xoá tự động (giữ text tin nhắn). NULL = giữ vĩnh viễn. */
+    @Column(name = "attachment_retention_days")
+    private Integer attachmentRetentionDays;
+
     @Column(name = "note", length = 255)
     private String note;
 

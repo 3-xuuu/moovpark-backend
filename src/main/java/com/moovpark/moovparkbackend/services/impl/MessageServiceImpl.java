@@ -48,6 +48,7 @@ public class MessageServiceImpl implements MessageService {
                 .attachmentUrl(request.attachmentUrl())
                 .attachmentType(request.attachmentType())
                 .attachmentName(request.attachmentName())
+                .attachmentSizeBytes(request.attachmentSizeBytes())
                 .partnerId(partnerId)
                 .sentAt(LocalDateTime.now())
                 .isRead(false)

@@ -44,6 +44,7 @@ public class PlanQuotaValidator {
     private final StaffRepository staffRepository;
     private final ClassRepository classRepository;
     private final AcademicProgramRepository programRepository;
+    private final MessageRepository messageRepository;
 
     /**
      * Chan tao moi 1 resource neu da cham tran cua goi.
@@ -134,6 +135,18 @@ public class PlanQuotaValidator {
     private record PlanContext(String planDisplayName, Integer rootId, Partner root, PlanLimit limit) {}
 
     /**
+     * Số ngày giữ đính kèm chat của gói {@code root} đang dùng — cho AttachmentRetentionJob.
+     * NULL = giữ vĩnh viễn (không tự xoá) HOẶC thiếu config plan_limits (fail-open,
+     * giống mọi resolve() khác trong class này).
+     */
+    public Integer resolveAttachmentRetentionDays(Partner root) {
+        PlanType plan = PlanType.fromDisplayName(root.getPlanName());
+        return planLimitRepository.findByPlanCode(plan.name())
+                .map(PlanLimit::getAttachmentRetentionDays)
+                .orElse(null);
+    }
+
+    /**
      * Snapshot TOAN BO quota + feature cho 1 partner — phuc vu endpoint
      * /plan-usage de FE mirror (disable nut + badge gioi han).
      *
@@ -187,6 +200,7 @@ public class PlanQuotaValidator {
             case CLASS -> classRepository.countByRootScope(rootId);
             case PROGRAM -> programRepository.countByRootScope(rootId);
             case BANK_ACCOUNT -> root.getBankAccounts() == null ? 0 : root.getBankAccounts().size();
+            case ATTACHMENT_STORAGE_MB -> messageRepository.sumAttachmentBytesByRootScope(rootId) / 1024 / 1024;
         };
     }
 

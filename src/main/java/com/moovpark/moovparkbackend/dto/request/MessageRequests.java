@@ -16,7 +16,8 @@ public class MessageRequests {
             String messageText,
             String attachmentUrl,
             String attachmentType,
-            String attachmentName
+            String attachmentName,
+            Long attachmentSizeBytes
     ) {
         /** Tin rỗng hoàn toàn (không text, không tệp) là vô nghĩa — chặn từ lớp DTO. */
         @AssertTrue(message = "A message needs text or an attachment")

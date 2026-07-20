@@ -374,6 +374,7 @@ public class ChatController {
                     .attachmentUrl(request.attachmentUrl())
                     .attachmentType(request.attachmentType())
                     .attachmentName(request.attachmentName())
+                    .attachmentSizeBytes(request.attachmentSizeBytes())
                     .sentAt(LocalDateTime.now())
                     .isRead(false)
                     .partnerId(request.partnerId())
@@ -400,6 +401,7 @@ public class ChatController {
                 .attachmentUrl(request.attachmentUrl())
                 .attachmentType(request.attachmentType())
                 .attachmentName(request.attachmentName())
+                .attachmentSizeBytes(request.attachmentSizeBytes())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
                 .partnerId(request.partnerId())
@@ -487,6 +489,7 @@ public class ChatController {
                 .attachmentUrl(body.attachmentUrl())
                 .attachmentType(body.attachmentType())
                 .attachmentName(body.attachmentName())
+                .attachmentSizeBytes(body.attachmentSizeBytes())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
                 .partnerId(partnerId)
@@ -570,6 +573,7 @@ public class ChatController {
                 .attachmentUrl(body.attachmentUrl())
                 .attachmentType(body.attachmentType())
                 .attachmentName(body.attachmentName())
+                .attachmentSizeBytes(body.attachmentSizeBytes())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
                 .partnerId(partnerId)
@@ -881,14 +885,16 @@ public class ChatController {
      */
     public record ChatMessageRequest(String roomName, Integer senderId, String messageText,
                                      Integer partnerId,
-                                     String attachmentUrl, String attachmentType, String attachmentName) {}
+                                     String attachmentUrl, String attachmentType, String attachmentName,
+                                     Long attachmentSizeBytes) {}
 
     /**
      * Body REST fallback gửi tin nhóm. messageText KHÔNG còn bắt buộc — một tin có
      * thể chỉ mang đính kèm. Ràng buộc "text HOẶC đính kèm" ở {@link #hasContent()}.
      */
     public record SendGroupMessageRequest(String messageText,
-                                          String attachmentUrl, String attachmentType, String attachmentName) {
+                                          String attachmentUrl, String attachmentType, String attachmentName,
+                                          Long attachmentSizeBytes) {
         @jakarta.validation.constraints.AssertTrue(message = "A message needs text or an attachment")
         public boolean hasContent() {
             return (messageText != null && !messageText.isBlank())

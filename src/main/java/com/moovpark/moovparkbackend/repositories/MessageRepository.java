@@ -92,4 +92,32 @@ public interface MessageRepository extends JpaRepository<Message, Integer> {
             ORDER BY m.sentAt DESC
             """)
     List<Message> findWithUsersByPartnerId(@Param("partnerId") Integer partnerId);
+
+    /**
+     * Tổng dung lượng đính kèm (byte) trong phạm vi root tenant — cho
+     * PlanQuotaValidator.ATTACHMENT_STORAGE_MB. Mirror scope của
+     * StaffRepository.countByRootScope: root HOẶC mọi zone con.
+     */
+    @Query("""
+            SELECT COALESCE(SUM(m.attachmentSizeBytes), 0) FROM Message m
+            WHERE m.attachmentSizeBytes IS NOT NULL
+              AND (m.partnerId = :rootId
+                   OR m.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+            """)
+    long sumAttachmentBytesByRootScope(@Param("rootId") Integer rootId);
+
+    /**
+     * Tin có đính kèm gửi TRƯỚC mốc {@code before} — nguồn cho job xoá đính kèm
+     * hết hạn theo attachment_retention_days (xem AttachmentRetentionJob). Chỉ
+     * lấy tin còn attachmentUrl (job đã xử lý thì null rồi, không quét lại).
+     */
+    @Query("""
+            SELECT m FROM Message m
+            WHERE m.attachmentUrl IS NOT NULL
+              AND (m.partnerId = :rootId
+                   OR m.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+              AND m.sentAt < :before
+            """)
+    List<Message> findExpiredAttachmentsInRootScope(@Param("rootId") Integer rootId,
+                                                     @Param("before") java.time.LocalDateTime before);
 }

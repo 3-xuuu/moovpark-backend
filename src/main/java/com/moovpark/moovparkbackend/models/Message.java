@@ -72,6 +72,16 @@ public class Message extends BaseEntity {
     @Column(name = "attachment_name", length = 255)
     private String attachmentName;
 
+    /**
+     * Kích thước file gốc người dùng chọn (byte) — dùng để PlanQuotaValidator SUM
+     * dung lượng đang dùng theo root tenant (xem QuotaResource.ATTACHMENT_STORAGE_MB).
+     * NULL cho tin không có đính kèm. Ghi kích thước GỐC (trước resize/re-encode
+     * trên GCS) — đơn giản hoá, chấp nhận quota hơi conservative so với dung
+     * lượng thật đã lưu.
+     */
+    @Column(name = "attachment_size_bytes")
+    private Long attachmentSizeBytes;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
