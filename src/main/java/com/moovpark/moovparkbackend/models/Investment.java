@@ -113,6 +113,22 @@ public class Investment {
     @Column(name = "premises_status", length = 24)
     private String premisesStatus; // HAS_SITE | SEEKING_SITE — chỉ dùng cho nhánh Licensing
 
+    /* ====== FRANCHISE BUSINESS PROFILE (Trang 4, chỉ MOOVOS_FRANCHISE) ====== */
+    @Column(name = "business_license_no", length = 64)
+    private String businessLicenseNo;
+
+    @Column(name = "bank_account_info", columnDefinition = "TEXT")
+    private String bankAccountInfo;
+
+    @Column(name = "active_branch_count")
+    private Integer activeBranchCount;
+
+    @Column(name = "training_programs", columnDefinition = "TEXT")
+    private String trainingPrograms; // JSON: string[]
+
+    @Column(name = "expansion_roadmap", columnDefinition = "TEXT")
+    private String expansionRoadmap; // JSON: [{year, targetBranches, market}]
+
     // --- Relationships ---
 
     @OneToMany(mappedBy = "investment", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

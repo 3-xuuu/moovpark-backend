@@ -15,5 +15,10 @@ public record UpdateProfileRequest(
         String premisesImages,
         String desiredAreas,
         String specialRequirements,
-        String premisesStatus
+        String premisesStatus,
+        String businessLicenseNo,
+        String bankAccountInfo,
+        Integer activeBranchCount,
+        String trainingPrograms,
+        String expansionRoadmap
 ) {}

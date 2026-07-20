@@ -59,7 +59,12 @@ public class PortalProfileController {
                 investor.getCurrentStage(),
                 canEdit,
                 investor.getProductLine(),
-                investor.getPremisesStatus()
+                investor.getPremisesStatus(),
+                investor.getBusinessLicenseNo(),
+                investor.getBankAccountInfo(),
+                investor.getActiveBranchCount(),
+                investor.getTrainingPrograms(),
+                investor.getExpansionRoadmap()
         ));
     }
 
@@ -97,6 +102,11 @@ public class PortalProfileController {
         if (request.desiredAreas() != null) investor.setDesiredAreas(request.desiredAreas());
         if (request.specialRequirements() != null) investor.setSpecialRequirements(request.specialRequirements());
         if (request.premisesStatus() != null) investor.setPremisesStatus(request.premisesStatus());
+        if (request.businessLicenseNo() != null) investor.setBusinessLicenseNo(request.businessLicenseNo());
+        if (request.bankAccountInfo() != null) investor.setBankAccountInfo(request.bankAccountInfo());
+        if (request.activeBranchCount() != null) investor.setActiveBranchCount(request.activeBranchCount());
+        if (request.trainingPrograms() != null) investor.setTrainingPrograms(request.trainingPrograms());
+        if (request.expansionRoadmap() != null) investor.setExpansionRoadmap(request.expansionRoadmap());
 
         investmentRepository.save(investor);
         return ResponseEntity.ok(Map.of("success", true, "message", "Profile updated successfully"));
