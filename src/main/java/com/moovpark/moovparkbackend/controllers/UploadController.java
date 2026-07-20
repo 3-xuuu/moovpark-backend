@@ -48,4 +48,25 @@ public class UploadController {
         String url = fileService.saveDocumentFile(file, "uploads", 20 * 1024 * 1024); // 20MB limit
         return ResponseEntity.ok(Map.of("url", url));
     }
+
+    /**
+     * Đính kèm ảnh chat — folder RIÊNG ("chat") khỏi "uploads" (banner/gallery/showcase
+     * website tenant). WHY tách: lifecycle policy (Nearline/Coldline/Archive theo tuổi
+     * file) chỉ áp được cho tệp chat — ảnh website luôn "nóng" (site public gọi liên
+     * tục), gộp chung sẽ đẩy nhầm ảnh website xuống tier lạnh → chậm + phí truy xuất.
+     */
+    @Operation(summary = "Upload chat image attachment")
+    @PostMapping(value = "/chat-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> uploadChatImage(@RequestPart("file") MultipartFile file) {
+        String url = fileService.saveImageFile(file, "chat", 10 * 1024 * 1024); // 10MB limit
+        return ResponseEntity.ok(Map.of("url", url));
+    }
+
+    /** Đính kèm tài liệu chat (PDF/DOC/DOCX) — cùng lý do tách folder như trên. */
+    @Operation(summary = "Upload chat document attachment")
+    @PostMapping(value = "/chat-document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> uploadChatDocument(@RequestPart("file") MultipartFile file) {
+        String url = fileService.saveDocumentFile(file, "chat", 20 * 1024 * 1024); // 20MB limit
+        return ResponseEntity.ok(Map.of("url", url));
+    }
 }

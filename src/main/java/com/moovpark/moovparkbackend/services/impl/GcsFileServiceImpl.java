@@ -57,6 +57,7 @@ public class GcsFileServiceImpl implements FileService {
 
     private static final Set<String> ALLOWED_MEDIA_TYPES = Set.of(
             "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif",
+            "image/avif", "image/bmp", "image/tiff",
             "video/mp4", "video/webm", "video/ogg", "video/quicktime"
     );
 
@@ -79,18 +80,33 @@ public class GcsFileServiceImpl implements FileService {
         }
     }
 
+    /**
+     * Trần cứng trên FILE GỐC trước khi resize — chỉ để chặn xử lý ảnh khổng lồ tốn
+     * CPU/RAM (DoS), KHÔNG phải giới hạn nghiệp vụ. Giới hạn nghiệp vụ thật
+     * ({@code maxSizeBytes}) áp SAU resize — xem lý do ở {@link #saveImageFile}.
+     */
+    private static final long RAW_IMAGE_CEILING_BYTES = 25L * 1024 * 1024;
+
     @Override
     public String saveImageFile(MultipartFile file, String folder, long maxSizeBytes) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException("Image file is required");
         }
-        if (file.getSize() > maxSizeBytes) {
-            throw new BusinessException("File size exceeds limit of " + (maxSizeBytes / 1024 / 1024) + "MB");
+        if (file.getSize() > RAW_IMAGE_CEILING_BYTES) {
+            throw new BusinessException("File size exceeds limit of " + (RAW_IMAGE_CEILING_BYTES / 1024 / 1024) + "MB");
         }
         if (!ALLOWED_MEDIA_TYPES.contains(file.getContentType())) {
             throw new BusinessException("Only JPG, PNG, GIF, WebP, HEIC images and MP4, WebM videos are allowed");
         }
+        // WHY check size SAU resize: JPEG/PNG được resize+re-encode ở encodeImage —
+        // 1 ảnh gốc 12MB (HEIC/JPEG chụp từ điện thoại) có thể resize xuống còn vài
+        // trăm KB. Check trước resize (như code cũ) từ chối oan những ảnh này dù
+        // kết quả cuối cùng hoàn toàn nằm trong hạn mức. GIF/WebP/HEIC/video không
+        // resize (encodeImage giữ nguyên byte) nên check sau vẫn tương đương check trước.
         Encoded enc = encodeImage(file);
+        if (enc.bytes().length > maxSizeBytes) {
+            throw new BusinessException("File size exceeds limit of " + (maxSizeBytes / 1024 / 1024) + "MB");
+        }
         return upload(enc.bytes(), folder, enc.ext(), enc.contentType());
     }
 
