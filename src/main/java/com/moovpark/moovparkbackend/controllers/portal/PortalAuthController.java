@@ -72,7 +72,8 @@ public class PortalAuthController {
                     investor.getStatus(),
                     investor.getCurrentStage(),
                     null, // avatarUrl
-                    investor.getAvailableCapital()
+                    investor.getAvailableCapital(),
+                    investor.getProductLine()
             );
 
             PortalLoginResponse response = new PortalLoginResponse(

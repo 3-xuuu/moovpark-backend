@@ -3,7 +3,11 @@ package com.moovpark.moovparkbackend.controllers.portal;
 import com.moovpark.moovparkbackend.dto.response.portal.DocumentStatusResponse;
 import com.moovpark.moovparkbackend.dto.response.portal.JourneyDocumentsResponse;
 import com.moovpark.moovparkbackend.dto.response.portal.JourneyStatusResponse;
+import com.moovpark.moovparkbackend.dto.response.portal.JourneyStepResponse;
 import com.moovpark.moovparkbackend.dto.response.portal.PhysicalContractUploadResponse;
+
+import java.util.ArrayList;
+import java.util.List;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentJourney;
 import com.moovpark.moovparkbackend.models.InvestmentDocumentAcceptance;
@@ -96,7 +100,35 @@ public class PortalJourneyController {
                 allAccepted,
                 docs,
                 physicalRes,
-                "127.0.0.1"
+                "127.0.0.1",
+                investor.getProductLine(),
+                buildSteps(investor.getProductLine(), currentStage)
         ));
+    }
+
+    /** Khoá bước cho từng nhánh — phải khớp config/portal-tracks.ts phía FE. */
+    private static final String[] LICENSING_STEP_KEYS = {
+            "profile_review", "financial_alignment", "contract_negotiation", "design_construction"
+    };
+    private static final String[] FRANCHISE_STEP_KEYS = {
+            "capability_review", "signing", "training_handover", "data_website_setup", "go_live"
+    };
+
+    /**
+     * currentStage (1..5, nội bộ gate NDA/contract/upload) → step hành trình cấp cao (4 hoặc 5 mốc,
+     * hiển thị ở JourneyTracker/sidebar). Ánh xạ tỉ lệ v1 — sẽ tinh chỉnh khi có model dữ liệu
+     * riêng cho "thống nhất tài chính"/"đào tạo" (GĐ3/4 kế hoạch portal).
+     */
+    private List<JourneyStepResponse> buildSteps(String productLine, int currentStage) {
+        String[] keys = "MOOVOS_FRANCHISE".equals(productLine) ? FRANCHISE_STEP_KEYS : LICENSING_STEP_KEYS;
+        int total = keys.length;
+        int currentIndex = Math.min(total, Math.max(1, (int) Math.ceil(currentStage * total / 5.0)));
+
+        List<JourneyStepResponse> steps = new ArrayList<>(total);
+        for (int i = 1; i <= total; i++) {
+            String status = i < currentIndex ? "done" : i == currentIndex ? "current" : "upcoming";
+            steps.add(new JourneyStepResponse(i, keys[i - 1], status));
+        }
+        return steps;
     }
 }

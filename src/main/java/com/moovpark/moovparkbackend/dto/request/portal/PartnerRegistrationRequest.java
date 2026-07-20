@@ -14,5 +14,11 @@ public record PartnerRegistrationRequest(
         @NotBlank(message = "Phone is required")
         String phone,
 
-        String message
+        String message,
+
+        /** MOOVPARK_LICENSING | MOOVOS_FRANCHISE — null/blank → mặc định Licensing (controller xử lý). */
+        String productLine,
+
+        /** HAS_SITE | SEEKING_SITE — chỉ nhánh Licensing gửi. */
+        String premisesStatus
 ) {}

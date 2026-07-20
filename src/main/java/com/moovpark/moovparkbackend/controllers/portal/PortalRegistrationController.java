@@ -43,6 +43,14 @@ public class PortalRegistrationController {
             String rawPassword = "MoovPark" + System.currentTimeMillis() % 10000;
             String encodedPassword = passwordEncoder.encode(rawPassword);
 
+            // Whitelist: giá trị lạ từ client không được ghi thẳng vào cột lái menu/journey.
+            String productLine = "MOOVOS_FRANCHISE".equalsIgnoreCase(request.productLine())
+                    ? "MOOVOS_FRANCHISE"
+                    : "MOOVPARK_LICENSING";
+            String premisesStatus = "HAS_SITE".equalsIgnoreCase(request.premisesStatus())
+                    ? "HAS_SITE"
+                    : "SEEKING_SITE".equalsIgnoreCase(request.premisesStatus()) ? "SEEKING_SITE" : null;
+
             Investment investment = Investment.builder()
                     .fullName(request.fullName())
                     .email(email)
@@ -54,6 +62,8 @@ public class PortalRegistrationController {
                     .proposedLocation("TBD")
                     .status("DRAFT")
                     .currentStage(1)
+                    .productLine(productLine)
+                    .premisesStatus(premisesStatus)
                     .createdAt(LocalDateTime.now())
                     .build();
 

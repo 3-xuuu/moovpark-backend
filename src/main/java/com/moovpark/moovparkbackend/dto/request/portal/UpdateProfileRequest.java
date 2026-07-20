@@ -14,5 +14,6 @@ public record UpdateProfileRequest(
         String address,
         String premisesImages,
         String desiredAreas,
-        String specialRequirements
+        String specialRequirements,
+        String premisesStatus
 ) {}

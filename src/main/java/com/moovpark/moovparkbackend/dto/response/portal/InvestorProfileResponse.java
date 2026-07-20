@@ -8,5 +8,6 @@ public record InvestorProfileResponse(
         String status,
         Integer currentStage,
         String avatarUrl,
-        String capitalRange
+        String capitalRange,
+        String productLine
 ) {}

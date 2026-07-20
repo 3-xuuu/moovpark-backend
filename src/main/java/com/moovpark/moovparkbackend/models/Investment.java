@@ -105,6 +105,14 @@ public class Investment {
     @Builder.Default
     private boolean isJourneyCompleted = false;
 
+    /* ====== PRODUCT LINE (portal hai nhánh) ====== */
+    @Column(name = "product_line", length = 32, nullable = false)
+    @Builder.Default
+    private String productLine = "MOOVPARK_LICENSING"; // MOOVPARK_LICENSING | MOOVOS_FRANCHISE
+
+    @Column(name = "premises_status", length = 24)
+    private String premisesStatus; // HAS_SITE | SEEKING_SITE — chỉ dùng cho nhánh Licensing
+
     // --- Relationships ---
 
     @OneToMany(mappedBy = "investment", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

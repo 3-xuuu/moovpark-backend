@@ -19,5 +19,7 @@ public record InvestorProfileFullResponse(
         String specialRequirements,
         String status,
         int currentStage,
-        boolean canEdit
+        boolean canEdit,
+        String productLine,
+        String premisesStatus
 ) {}

@@ -57,7 +57,9 @@ public class PortalProfileController {
                 investor.getSpecialRequirements(),
                 investor.getStatus(),
                 investor.getCurrentStage(),
-                canEdit
+                canEdit,
+                investor.getProductLine(),
+                investor.getPremisesStatus()
         ));
     }
 
@@ -94,6 +96,7 @@ public class PortalProfileController {
         if (request.premisesImages() != null) investor.setPremisesImages(request.premisesImages());
         if (request.desiredAreas() != null) investor.setDesiredAreas(request.desiredAreas());
         if (request.specialRequirements() != null) investor.setSpecialRequirements(request.specialRequirements());
+        if (request.premisesStatus() != null) investor.setPremisesStatus(request.premisesStatus());
 
         investmentRepository.save(investor);
         return ResponseEntity.ok(Map.of("success", true, "message", "Profile updated successfully"));
