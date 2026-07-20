@@ -117,6 +117,16 @@ public class AcademicController {
         return ResponseEntity.ok(academicService.updateProgram(id, request, image, partnerId));
     }
 
+    @Operation(summary = "Clone a program with all its courses and lessons")
+    @PostMapping("/programs/{id}/clone")
+    public ResponseEntity<ProgramSummary> cloneProgram(
+            @PathVariable Integer id,
+            @Valid @RequestBody CloneProgramRequest request,
+            @RequestParam Integer partnerId) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(academicService.cloneProgram(id, request, partnerId));
+    }
+
     @Operation(summary = "Delete a program")
     @DeleteMapping("/programs/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -181,6 +191,16 @@ public class AcademicController {
             @RequestPart(value = "file", required = false) MultipartFile file,
             @RequestParam Integer partnerId) {
         return ResponseEntity.ok(academicService.updateCourse(id, request, file, partnerId));
+    }
+
+    @Operation(summary = "Clone a course with all its lessons (optionally into another program)")
+    @PostMapping("/courses/{id}/clone")
+    public ResponseEntity<CourseSummary> cloneCourse(
+            @PathVariable Integer id,
+            @Valid @RequestBody CloneCourseRequest request,
+            @RequestParam Integer partnerId) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(academicService.cloneCourse(id, request, partnerId));
     }
 
     @Operation(summary = "Delete a course")

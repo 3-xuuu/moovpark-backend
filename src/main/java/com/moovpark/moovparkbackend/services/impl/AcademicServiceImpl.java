@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.AcademicRequests.*;
 import com.moovpark.moovparkbackend.dto.response.AcademicResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
@@ -171,6 +172,42 @@ public class AcademicServiceImpl implements AcademicService {
         revalidationService.invalidateByPartnerId(partnerId);
     }
 
+    @Override
+    @Transactional
+    public ProgramSummary cloneProgram(Integer id, CloneProgramRequest request, Integer partnerId) {
+        AcademicProgram source = findProgramOrThrow(id, partnerId);
+        String newName = request.name().trim();
+        guardDuplicateProgramName(newName, partnerId);
+
+        // Bản sao là 1 chương trình MỚI → ăn quota như tạo tay. Chặn trước khi ghi bất cứ thứ gì.
+        quotaValidator.assertCanAdd(QuotaResource.PROGRAM, partnerId);
+
+        // Chương trình sao chép thuộc về partner ĐANG THAO TÁC, không phải partner của bản
+        // gốc: root xem được chương trình của zone con (query có nhánh cascade), nhân bản
+        // phải rơi vào đúng nơi người dùng đang đứng.
+        AcademicProgram cloned = programRepository.save(AcademicProgram.builder()
+                .partnerId(partnerId)
+                .name(newName)
+                .description(source.getDescription())
+                // imageUrl chỉ là URL hiển thị (không phải file riêng của entity) → chia sẻ an toàn.
+                .imageUrl(source.getImageUrl())
+                .build());
+
+        int courseCount = 0;
+        for (Course sourceCourse : courseRepository.findByProgramId(source.getId())) {
+            cloneCourseInto(sourceCourse, cloned.getId(), sourceCourse.getTitle(), partnerId);
+            courseCount++;
+        }
+
+        String srcLang = resolveSourceLang(partnerId);
+        publishTranslate("academic_program", cloned.getId(), "name", cloned.getName(), srcLang, partnerId);
+        publishTranslate("academic_program", cloned.getId(), "description", cloned.getDescription(), srcLang, partnerId);
+        revalidationService.invalidateByPartnerId(partnerId);
+
+        log.info("Cloned program {} -> {} ({} courses) for partner {}", id, cloned.getId(), courseCount, partnerId);
+        return toProgramSummary(cloned);
+    }
+
     // ==================== COURSES ====================
 
     @Override
@@ -295,6 +332,35 @@ public class AcademicServiceImpl implements AcademicService {
         revalidationService.invalidateByPartnerId(partnerId);
     }
 
+    @Override
+    @Transactional
+    public CourseSummary cloneCourse(Integer id, CloneCourseRequest request, Integer partnerId) {
+        Course source = findCourseOrThrow(id, partnerId);
+        String newTitle = request.title().trim();
+
+        // null = nhân bản tại chỗ. Khác null thì phải verify chương trình đích thuộc scope
+        // của caller, nếu không sẽ là đường ghi chéo sang tenant khác.
+        Integer targetProgramId = request.targetProgramId() != null
+                ? findProgramOrThrow(request.targetProgramId(), partnerId).getId()
+                : source.getProgramId();
+
+        // Trùng tên khóa TRONG CÙNG chương trình gây đúng vấn đề như trùng tên chương
+        // trình: sheet Bài học của file import chỉ tham chiếu theo tên khóa.
+        boolean titleTaken = courseRepository.findByProgramId(targetProgramId).stream()
+                .anyMatch(c -> c.getTitle() != null && c.getTitle().trim().equalsIgnoreCase(newTitle));
+        if (titleTaken) {
+            throw new BusinessException("Chương trình đích đã có khóa học tên '%s'. Vui lòng đặt tên khác.".formatted(newTitle));
+        }
+
+        // WHY không quota gate: gói giới hạn ở cấp PROGRAM, Course là unlimited
+        // (xem createCourse + QuotaResource.PROGRAM).
+        Course cloned = cloneCourseInto(source, targetProgramId, newTitle, partnerId);
+        revalidationService.invalidateByPartnerId(partnerId);
+
+        log.info("Cloned course {} -> {} (program {}) for partner {}", id, cloned.getId(), targetProgramId, partnerId);
+        return toCourseSummary(cloned);
+    }
+
     // ==================== LESSONS ====================
 
     @Override
@@ -416,6 +482,58 @@ public class AcademicServiceImpl implements AcademicService {
     }
 
     // ==================== PRIVATE HELPERS ====================
+
+    /**
+     * Chặn trùng tên chương trình trong scope partner.
+     *
+     * WHY chặn: tên chương trình là KHÓA nối sheet khi import Excel
+     * ({@code AcademicImportService}). Hai chương trình trùng tên khiến file import không
+     * xác định được khóa học thuộc chương trình nào — lỗi phát sinh ở tận màn hình khác,
+     * rất khó truy. Chặn ngay lúc tạo bản sao rẻ hơn nhiều.
+     */
+    private void guardDuplicateProgramName(String name, Integer partnerId) {
+        String key = name.trim().toLowerCase();
+        boolean taken = programRepository.findByPartnerId(partnerId).stream()
+                .anyMatch(p -> p.getName() != null && p.getName().trim().toLowerCase().equals(key));
+        if (taken) {
+            throw new BusinessException("Đã có chương trình tên '%s'. Vui lòng đặt tên khác.".formatted(name));
+        }
+    }
+
+    /**
+     * Sao chép 1 khóa học (kèm mọi bài học) sang chương trình đích. Dùng chung bởi
+     * {@link #cloneProgram} (sao cả cây) và {@link #cloneCourse} (sao 1 khóa).
+     *
+     * <p>KHÔNG sao {@code fileUrl}: hai khóa trỏ chung 1 file trên đĩa thì xoá khóa này
+     * sẽ làm hỏng file của khóa kia ({@code deleteCourse} có gọi {@code fileService.deleteFile}).
+     * Bài học cũng không sao attachment vì lý do y hệt.</p>
+     */
+    private Course cloneCourseInto(Course source, Integer targetProgramId, String newTitle, Integer partnerId) {
+        Course cloned = courseRepository.save(Course.builder()
+                .partnerId(partnerId)
+                .programId(targetProgramId)
+                .title(newTitle)
+                .level(source.getLevel())
+                .totalLessons(source.getTotalLessons())
+                .activities(source.getActivities())
+                .build());
+
+        String srcLang = resolveSourceLang(partnerId);
+        publishTranslate("course", cloned.getId(), "title", cloned.getTitle(), srcLang, partnerId);
+
+        for (Lesson sourceLesson : lessonRepository.findByCourseId(source.getId())) {
+            Lesson clonedLesson = lessonRepository.save(Lesson.builder()
+                    .courseId(cloned.getId())
+                    .title(sourceLesson.getTitle())
+                    .content(sourceLesson.getContent())
+                    .description(sourceLesson.getDescription())
+                    .build());
+            publishTranslate("lesson", clonedLesson.getId(), "title", clonedLesson.getTitle(), srcLang, partnerId);
+            publishTranslate("lesson", clonedLesson.getId(), "content", clonedLesson.getContent(), srcLang, partnerId);
+            publishTranslate("lesson", clonedLesson.getId(), "description", clonedLesson.getDescription(), srcLang, partnerId);
+        }
+        return cloned;
+    }
 
     private AcademicProgram findProgramOrThrow(Integer id, Integer partnerId) {
         return programRepository.findByIdAndPartnerId(id, partnerId)

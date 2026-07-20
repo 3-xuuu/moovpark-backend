@@ -27,7 +27,31 @@ public class AcademicRequests {
             String imageUrl
     ) {}
 
+    /**
+     * Nhan ban 1 chuong trinh KEM toan bo khoa hoc + bai hoc ben duoi.
+     *
+     * WHY bat buoc dat ten moi (khong tu them hau to "copy")?
+     *   -> Ten chuong trinh la KHOA noi sheet khi import Excel (xem AcademicImportService).
+     *      Sinh tu dong "X (copy)" se de lai ten rac ma user hiem khi doi lai, lam nguoi
+     *      nhap lieu sau nay khong biet go ten nao. Bat dat ten ngay tai cho re hon nhieu.
+     */
+    public record CloneProgramRequest(
+            @NotBlank(message = "New program name is required")
+            String name
+    ) {}
+
     // --- Course ---
+
+    /**
+     * Nhan ban 1 khoa hoc KEM toan bo bai hoc.
+     *
+     * @param targetProgramId chuong trinh dich; null = nhan ban tai cho (cung chuong trinh goc).
+     */
+    public record CloneCourseRequest(
+            @NotBlank(message = "New course title is required")
+            String title,
+            Integer targetProgramId
+    ) {}
 
     public record CreateCourseRequest(
             @NotBlank(message = "Course title is required")
