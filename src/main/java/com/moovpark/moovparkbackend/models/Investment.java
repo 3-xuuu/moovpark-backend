@@ -129,6 +129,16 @@ public class Investment {
     @Column(name = "expansion_roadmap", columnDefinition = "TEXT")
     private String expansionRoadmap; // JSON: [{year, targetBranches, market}]
 
+    /* ====== ADMIN: KHỞI TẠO TRUNG TÂM (mục 7.2) ====== */
+    @Column(name = "partner_id")
+    private Integer partnerId; // NULL = chưa khởi tạo tenant thật
+
+    @Column(name = "initialized_at")
+    private LocalDateTime initializedAt;
+
+    @Column(name = "success_manager_id")
+    private Long successManagerId;
+
     // --- Relationships ---
 
     @OneToMany(mappedBy = "investment", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

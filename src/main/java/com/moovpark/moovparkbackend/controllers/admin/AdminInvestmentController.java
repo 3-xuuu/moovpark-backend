@@ -1,22 +1,41 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
+import com.moovpark.moovparkbackend.dto.request.PartnerRequests.RegisterRequest;
 import com.moovpark.moovparkbackend.dto.request.admin.AdminReviewRequest;
+import com.moovpark.moovparkbackend.dto.request.admin.InitializeCenterRequest;
+import com.moovpark.moovparkbackend.dto.response.PartnerResponses.RegistrationResult;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentJourney;
 import com.moovpark.moovparkbackend.models.InvestmentStageLog;
+import com.moovpark.moovparkbackend.models.InvestmentTimelineMilestone;
+import com.moovpark.moovparkbackend.models.PortalDocumentComment;
+import com.moovpark.moovparkbackend.models.PortalDocumentVersion;
+import com.moovpark.moovparkbackend.models.SuccessManager;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentStageLogRepository;
+import com.moovpark.moovparkbackend.repositories.InvestmentTimelineMilestoneRepository;
+import com.moovpark.moovparkbackend.repositories.PortalDocumentCommentRepository;
+import com.moovpark.moovparkbackend.repositories.PortalDocumentVersionRepository;
+import com.moovpark.moovparkbackend.repositories.SuccessManagerRepository;
+import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.PartnerService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.validation.Valid;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/admin/investments")
@@ -30,6 +49,14 @@ public class AdminInvestmentController {
     private final InvestmentStageLogRepository stageLogRepository;
     private final com.moovpark.moovparkbackend.repositories.ContractNegotiationRequestRepository negotiationRepository;
     private final com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository physicalUploadRepository;
+    private final InvestmentTimelineMilestoneRepository milestoneRepository;
+    private final PortalDocumentCommentRepository commentRepository;
+    private final PortalDocumentVersionRepository documentVersionRepository;
+    private final SuccessManagerRepository successManagerRepository;
+    private final PartnerService partnerService;
+    private final FileService fileService;
+
+    private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
 
     @GetMapping
     public ResponseEntity<?> listInvestments() {
@@ -151,5 +178,174 @@ public class AdminInvestmentController {
                 "status", investment.getStatus(),
                 "currentStage", journey != null ? journey.getCurrentStage() : 2
         ));
+    }
+
+    // ──────────────────── "Khởi tạo trung tâm" (mục 7.2 kế hoạch portal) ────────────────────
+    // WHY quản trị viên bấm tay, không tự động theo sự kiện ký số: khởi tạo tenant là hành
+    // động KHÓ ĐẢO NGƯỢC (sinh subdomain, cấp gói, tạo tài khoản chủ sở hữu) — 1 click nhầm
+    // của nhà đầu tư sẽ tạo tenant rác trong dữ liệu sản xuất.
+
+    @PostMapping("/{id}/initialize-center")
+    @Transactional
+    public ResponseEntity<?> initializeCenter(@PathVariable Integer id, @Valid @RequestBody InitializeCenterRequest request) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) {
+            return ResponseEntity.notFound().build();
+        }
+        if (investment.getPartnerId() != null) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Center already initialized for this investor."));
+        }
+        if (investment.getCurrentStage() < 5) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Contract must be signed (stage ≥ 5) before initializing a center."));
+        }
+
+        RegisterRequest registerRequest = new RegisterRequest(
+                investment.getFullName(),
+                investment.getEmail(),
+                investment.getEmail(),
+                investment.getPhone(),
+                null, // password auto-generated bởi createCenter → createUser
+                "center",
+                null,
+                null, null, null, null, null,
+                null,
+                request.country()
+        );
+
+        RegistrationResult result;
+        try {
+            result = partnerService.createCenter(registerRequest);
+        } catch (BusinessException ex) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", ex.getMessage()));
+        }
+
+        investment.setPartnerId(result.partnerId());
+        investment.setInitializedAt(LocalDateTime.now());
+        investmentRepository.save(investment);
+
+        log.info("Center initialized from investment #{}: partner #{}", id, result.partnerId());
+        return ResponseEntity.ok(Map.of("success", true, "partnerId", result.partnerId()));
+    }
+
+    // ──────────────────── Gantt timeline (chỉ Licensing) ────────────────────
+
+    @GetMapping("/{id}/timeline")
+    public ResponseEntity<List<InvestmentTimelineMilestone>> getTimeline(@PathVariable Integer id) {
+        return ResponseEntity.ok(milestoneRepository.findByInvestmentIdOrderBySortOrder(id));
+    }
+
+    public record MilestoneUpdateRequest(String plannedStart, String plannedEnd, String status) {}
+
+    @PatchMapping("/{id}/timeline/{milestoneKey}")
+    public ResponseEntity<?> updateMilestone(
+            @PathVariable Integer id,
+            @PathVariable String milestoneKey,
+            @RequestBody MilestoneUpdateRequest request
+    ) {
+        InvestmentTimelineMilestone milestone = milestoneRepository.findByInvestmentIdOrderBySortOrder(id).stream()
+                .filter(m -> m.getMilestoneKey().equals(milestoneKey))
+                .findFirst()
+                .orElse(null);
+        if (milestone == null) {
+            return ResponseEntity.notFound().build();
+        }
+        if (request.plannedStart() != null) milestone.setPlannedStart(java.time.LocalDate.parse(request.plannedStart()));
+        if (request.plannedEnd() != null) milestone.setPlannedEnd(java.time.LocalDate.parse(request.plannedEnd()));
+        if (request.status() != null) milestone.setStatus(request.status());
+        milestone.setUpdatedAt(LocalDateTime.now());
+        milestoneRepository.save(milestone);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    // ──────────────────── Bình luận theo điều khoản — admin trả lời/resolve ────────────────────
+
+    @GetMapping("/{id}/comments/{type}")
+    public ResponseEntity<?> listComments(@PathVariable Integer id, @PathVariable String type) {
+        if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
+        return ResponseEntity.ok(commentRepository.findByInvestmentIdAndDocumentTypeOrderByCreatedAtAsc(id, type));
+    }
+
+    public record CommentReplyRequest(String clauseRef, String body) {}
+
+    @PostMapping("/{id}/comments/{type}/reply")
+    public ResponseEntity<?> replyComment(@PathVariable Integer id, @PathVariable String type, @RequestBody CommentReplyRequest request) {
+        if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
+        if (request.body() == null || request.body().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Body is required"));
+        }
+        PortalDocumentComment comment = PortalDocumentComment.builder()
+                .investmentId(id)
+                .documentType(type)
+                .clauseRef(request.clauseRef())
+                .body(request.body())
+                .authorType("MOOV")
+                .resolved(false)
+                .createdAt(LocalDateTime.now())
+                .build();
+        commentRepository.save(comment);
+        return ResponseEntity.ok(comment);
+    }
+
+    @PatchMapping("/comments/{commentId}/resolve")
+    public ResponseEntity<?> resolveComment(@PathVariable Long commentId) {
+        PortalDocumentComment comment = commentRepository.findById(commentId).orElse(null);
+        if (comment == null) return ResponseEntity.notFound().build();
+        comment.setResolved(!comment.isResolved());
+        commentRepository.save(comment);
+        return ResponseEntity.ok(comment);
+    }
+
+    // ──────────────────── Đối tác thành công — gán CSM ────────────────────
+
+    public record AssignSuccessManagerRequest(Long successManagerId) {}
+
+    @PatchMapping("/{id}/success-manager")
+    public ResponseEntity<?> assignSuccessManager(@PathVariable Integer id, @RequestBody AssignSuccessManagerRequest request) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (request.successManagerId() != null && !successManagerRepository.existsById(request.successManagerId())) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Success manager not found"));
+        }
+        investment.setSuccessManagerId(request.successManagerId());
+        investmentRepository.save(investment);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    // ──────────────────── Quản lý phiên bản hợp đồng ────────────────────
+
+    @GetMapping("/{id}/documents/{type}/versions")
+    public ResponseEntity<?> listVersions(@PathVariable Integer id, @PathVariable String type) {
+        if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
+        return ResponseEntity.ok(documentVersionRepository.findByInvestmentIdAndDocumentTypeOrderByVersionNoDesc(id, type));
+    }
+
+    @PostMapping("/{id}/documents/{type}/versions")
+    public ResponseEntity<?> uploadVersion(
+            @PathVariable Integer id,
+            @PathVariable String type,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "changeNote", required = false) String changeNote
+    ) {
+        if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
+        if (!investmentRepository.existsById(id)) return ResponseEntity.notFound().build();
+
+        int nextVersion = documentVersionRepository
+                .findTopByInvestmentIdAndDocumentTypeOrderByVersionNoDesc(id, type)
+                .map(v -> v.getVersionNo() + 1)
+                .orElse(1);
+
+        String url = fileService.saveFile(file, "investor/contract-versions");
+
+        PortalDocumentVersion version = PortalDocumentVersion.builder()
+                .investmentId(id)
+                .documentType(type)
+                .versionNo(nextVersion)
+                .fileUrl(url)
+                .uploadedBy("MOOV")
+                .changeNote(changeNote)
+                .createdAt(LocalDateTime.now())
+                .build();
+        documentVersionRepository.save(version);
+        return ResponseEntity.ok(version);
     }
 }
