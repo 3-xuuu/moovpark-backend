@@ -136,7 +136,16 @@ public class ClassImportServiceImpl implements ClassImportService {
         List<RowResult> rows = new ArrayList<>();
         int created = 0, duplicates = 0, errors = 0;
 
-        try (Workbook wb = WorkbookFactory.create(file.getInputStream())) {
+        // openWorkbook quy loi dinh dang cua POI (RuntimeException) ve BusinessException →
+        // user nhan 4xx co huong dan thay vi 500. Xem ExcelImportSupport.openWorkbook.
+        try (Workbook wb = openWorkbook(file,
+                AcademicImportI18n.t(lng, Key.ERR_NOT_REAL_XLSX),
+                AcademicImportI18n.t(lng, Key.ERR_READ_FAIL))) {
+            // Workbook rong (0 sheet) -> getSheetAt(0) nem IllegalArgumentException voi
+            // message ky thuat. Chan truoc de tra dung thong bao "file sai dinh dang".
+            if (wb.getNumberOfSheets() == 0) {
+                throw new BusinessException(AcademicImportI18n.t(lng, Key.ERR_BAD_FORMAT_CLASS));
+            }
             Sheet sheet = wb.getSheetAt(0);
             Map<Col, Integer> cols = mapColumns(sheet, lng);
             String sheetName = sheet.getSheetName();

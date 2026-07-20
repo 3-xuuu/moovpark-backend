@@ -195,7 +195,11 @@ public class AcademicImportServiceImpl implements AcademicImportService {
         String srcLang = partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
         Ctx ctx = new Ctx(partnerId, commit, lng, srcLang);
 
-        try (Workbook wb = WorkbookFactory.create(file.getInputStream())) {
+        // openWorkbook quy loi dinh dang cua POI (RuntimeException) ve BusinessException →
+        // user nhan 4xx co huong dan thay vi 500. Xem ExcelImportSupport.openWorkbook.
+        try (Workbook wb = openWorkbook(file,
+                AcademicImportI18n.t(lng, Key.ERR_NOT_REAL_XLSX),
+                AcademicImportI18n.t(lng, Key.ERR_READ_FAIL))) {
             Sheet programSheet = findSheet(wb, lng, Key.SHEET_PROGRAMS, 0);
             Sheet courseSheet = findSheet(wb, lng, Key.SHEET_COURSES, 1);
             Sheet lessonSheet = findSheet(wb, lng, Key.SHEET_LESSONS, 2);

@@ -52,6 +52,33 @@ public final class ExcelImportSupport {
         }
     }
 
+    /**
+     * Mo workbook tu file upload, quy MOI loi dinh dang ve {@link BusinessException}.
+     *
+     * <p>WHY bat buoc phai co helper nay thay vi goi thang {@code WorkbookFactory.create}:
+     * POI bao loi dinh dang bang RUNTIME exception rieng cua no —
+     * {@code NotOfficeXmlFileException} (file khong phai OOXML),
+     * {@code OLE2NotOfficeXmlFileException} (.xls cu doi ten thanh .xlsx),
+     * {@code EncryptedDocumentException} (file dat mat khau). Chung KHONG phai IOException
+     * nen mot khoi {@code catch (IOException)} se de chung lot ra ngoai → handler bat-tat-ca
+     * tra 500 "unexpected error", user khong biet phai sua gi.</p>
+     *
+     * <p>WHY catch ca RuntimeException o day an toan: pham vi chi gom DUNG loi goi mo file.
+     * Moi logic nghiep vu nam ngoai helper nen exception that su cua ta khong bi nuot.</p>
+     *
+     * @param formatMessage thong bao khi file khong phai .xlsx that (da dich san).
+     * @param readFailMessage thong bao khi doc file that bai vi ly do khac.
+     */
+    public static Workbook openWorkbook(MultipartFile file, String formatMessage, String readFailMessage) {
+        try {
+            return WorkbookFactory.create(file.getInputStream());
+        } catch (java.io.IOException e) {
+            throw new BusinessException(readFailMessage);
+        } catch (RuntimeException e) {
+            throw new BusinessException(formatMessage);
+        }
+    }
+
     // ───────────────────────── Doc cell ─────────────────────────
 
     /**

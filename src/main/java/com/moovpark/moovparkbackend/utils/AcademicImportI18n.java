@@ -69,7 +69,7 @@ public final class AcademicImportI18n {
         ERR_QUOTA_PROGRAM, ERR_QUOTA_CLASS,
 
         // ── Loi cap file (nem qua BusinessException) ──
-        TEMPLATE_BUILD_FAILED, ERR_FILE_REQUIRED, ERR_ONLY_XLSX, ERR_READ_FAIL,
+        TEMPLATE_BUILD_FAILED, ERR_FILE_REQUIRED, ERR_ONLY_XLSX, ERR_READ_FAIL, ERR_NOT_REAL_XLSX,
         ERR_NO_DATA, ERR_BAD_FORMAT_ACADEMIC, ERR_BAD_FORMAT_CLASS
     }
 
@@ -441,6 +441,15 @@ public final class AcademicImportI18n {
                 "ไม่สามารถอ่านไฟล์ Excel ได้ โปรดตรวจสอบว่าเป็นไฟล์ .xlsx ที่ถูกต้อง",
                 "Tidak dapat membaca file Excel. Pastikan format .xlsx valid.",
                 "Tidak dapat membaca fail Excel. Pastikan ia fail .xlsx yang sah.");
+        // Duoi file la .xlsx nhung RUOT thi khong phai — thuong do doi ten .xls/.csv, hoac
+        // export tu cong cu khac. Message phai chi RO cach sua, khong chi bao "loi doc file".
+        reg(Key.ERR_NOT_REAL_XLSX,
+                "File này không phải Excel .xlsx thật (có thể là .xls hoặc CSV được đổi tên). Hãy mở bằng Excel rồi chọn «Lưu dưới dạng» → «Excel Workbook (.xlsx)», sau đó tải lên lại.",
+                "This file is not a real .xlsx workbook (it may be an .xls or CSV that was renamed). Open it in Excel, choose «Save As» → «Excel Workbook (.xlsx)», then upload it again.",
+                "此文件不是真正的 .xlsx 工作簿（可能是被重命名的 .xls 或 CSV）。请用 Excel 打开，选择「另存为」→「Excel 工作簿 (.xlsx)」，然后重新上传。",
+                "ไฟล์นี้ไม่ใช่ไฟล์ .xlsx จริง (อาจเป็น .xls หรือ CSV ที่ถูกเปลี่ยนชื่อ) กรุณาเปิดด้วย Excel แล้วเลือก «บันทึกเป็น» → «Excel Workbook (.xlsx)» จากนั้นอัปโหลดใหม่",
+                "File ini bukan workbook .xlsx asli (mungkin .xls atau CSV yang diganti nama). Buka di Excel, pilih «Save As» → «Excel Workbook (.xlsx)», lalu unggah kembali.",
+                "Fail ini bukan buku kerja .xlsx sebenar (mungkin .xls atau CSV yang dinamakan semula). Buka dalam Excel, pilih «Save As» → «Excel Workbook (.xlsx)», kemudian muat naik semula.");
         reg(Key.ERR_NO_DATA,
                 "File không có dữ liệu nào (chỉ có tiêu đề).", "File has no data (header only).",
                 "文件没有数据（仅有标题行）。", "ไฟล์ไม่มีข้อมูล (มีเฉพาะหัวตาราง)",
