@@ -233,7 +233,7 @@ app:
     admin-notification-email: ${APP_PORTAL_ADMIN_NOTIFICATION_EMAIL:contact@moovpark.com}
 
   # Service key chia sẻ với Moov AI service (ai.moovpark.asia). Gate endpoint
-  # /api/public/ai-context/{partnerId}. Rỗng = không bắt buộc (dev/chưa cấu hình).
+  # /api/public/ai-context/{partnerId}. Rỗng = không bắt buộc (dev/chưa cấu hình). s
   ai:
     service-key: ${APP_AI_SERVICE_KEY:}
 
