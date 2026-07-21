@@ -199,22 +199,32 @@ public class AdminInvestmentController {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Contract must be signed (stage ≥ 5) before initializing a center."));
         }
 
+        // WHY phân nhánh theo productLine: 2 dòng sản phẩm map sang 2 loại tenant KHÁC nhau.
+        //   - MOOVPARK_LICENSING = park vật lý nhiều khu (Game/Edu/Dining) → COMPLEX (con = ZONE).
+        //   - MOOVOS_FRANCHISE   = phần mềm cho 1 center → CENTER gói Hyper (con = PARTNER chi nhánh).
+        // Trước đây ép "center" cho cả hai → nhánh Licensing (cũng là default + data backfill) bị
+        // khởi tạo sai thành CENTER thay vì COMPLEX.
+        boolean isFranchise = "MOOVOS_FRANCHISE".equals(investment.getProductLine());
+
         RegisterRequest registerRequest = new RegisterRequest(
                 investment.getFullName(),
                 investment.getEmail(),
                 investment.getEmail(),
                 investment.getPhone(),
-                null, // password auto-generated bởi createCenter → createUser
-                "center",
+                null, // password auto-generated → createUser
+                isFranchise ? "center" : "complex",
                 null,
                 null, null, null, null, null,
-                null,
+                // complexModel chỉ có ý nghĩa cho COMPLEX (Licensing); null → register() default.
+                isFranchise ? null : (request.complexModel() != null ? request.complexModel() : "STANDARD"),
                 request.country()
         );
 
         RegistrationResult result;
         try {
-            result = partnerService.createCenter(registerRequest);
+            result = isFranchise
+                    ? partnerService.createCenter(registerRequest)   // CENTER + Hyper License
+                    : partnerService.createComplex(registerRequest); // COMPLEX + Enterprise
         } catch (BusinessException ex) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", ex.getMessage()));
         }
@@ -223,7 +233,8 @@ public class AdminInvestmentController {
         investment.setInitializedAt(LocalDateTime.now());
         investmentRepository.save(investment);
 
-        log.info("Center initialized from investment #{}: partner #{}", id, result.partnerId());
+        log.info("Tenant initialized from investment #{}: partner #{} (type={})",
+                id, result.partnerId(), isFranchise ? "CENTER" : "COMPLEX");
         return ResponseEntity.ok(Map.of("success", true, "partnerId", result.partnerId()));
     }
 
