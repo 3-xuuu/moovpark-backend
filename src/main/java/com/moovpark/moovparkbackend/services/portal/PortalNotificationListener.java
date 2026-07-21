@@ -17,10 +17,17 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Gửi mail cho 10 sự kiện investor↔admin — xem PORTAL_NOTIFICATIONS_PLAN.md mục 3.
+ * Gửi mail cho các sự kiện investor↔admin — xem PORTAL_NOTIFICATIONS_PLAN.md mục 3.
  * Mirror {@code SubscriptionPaidEmailListener}: AFTER_COMMIT + @Async + re-load
  * entity trong tx REQUIRES_NEW riêng (event publish trong tx nghiệp vụ gốc, entity
  * truyền thẳng sẽ detached/lazy vỡ khi listener chạy ngoài persistence context đó).
+ *
+ * WHY fallbackExecution=true: khác SubscriptionPaidEmailListener (publish TRONG
+ * applyPaidInvoice có @Transactional), phần lớn controller portal (registration,
+ * submit-review, sign, negotiate...) KHÔNG @Transactional — repository.save() tự
+ * commit rồi, lúc publishEvent không còn tx đang mở. Mặc định (fallback=false)
+ * AFTER_COMMIT sẽ NUỐT event khi không có tx → mail không bao giờ gửi. fallback=true
+ * cho listener chạy ngay khi không có tx; nếu CÓ tx (vd initializeCenter) vẫn đợi commit.
  */
 @Component
 @RequiredArgsConstructor
@@ -38,6 +45,7 @@ public class PortalNotificationListener {
     private String adminBaseUrl;
 
     private static final Set<PortalNotificationType> TO_ADMIN = Set.of(
+            PortalNotificationType.NEW_REGISTRATION,
             PortalNotificationType.PROFILE_SUBMITTED,
             PortalNotificationType.CONTRACT_SIGNED,
             PortalNotificationType.PHYSICAL_CONTRACT_UPLOADED,
@@ -45,7 +53,7 @@ public class PortalNotificationListener {
     );
 
     @Async
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public void onPortalEvent(PortalNotificationEvent event) {
         Investment investment = investmentRepository.findById(event.investmentId()).orElse(null);

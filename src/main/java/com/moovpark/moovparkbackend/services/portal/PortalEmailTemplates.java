@@ -24,6 +24,24 @@ final class PortalEmailTemplates {
 
     static Mail build(PortalNotificationType type, Investment inv, Map<String, String> p, String adminBaseUrl, String portalBaseUrl) {
         return switch (type) {
+            case NEW_REGISTRATION -> new Mail(
+                    "🆕 Đăng ký đầu tư mới #%d — %s".formatted(inv.getId(), inv.getFullName()),
+                    """
+                    <h2>Có nhà đầu tư mới đăng ký</h2>
+                    <p><b>Họ tên:</b> %s</p>
+                    <p><b>Liên hệ:</b> %s%s</p>
+                    <p><b>Nhánh:</b> %s</p>
+                    %s
+                    <hr/><p style="color:#888">Investment #%d (hồ sơ nháp, chưa nộp) • Vào Admin → Investments
+                    để xem và <b>gán sales phụ trách</b>. Nên chủ động liên hệ nhắc hoàn tất hồ sơ.</p>
+                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()),
+                            inv.getPhone() != null ? " · " + esc(inv.getPhone()) : "",
+                            trackLabel(inv),
+                            inv.getSpecialRequirements() != null && !inv.getSpecialRequirements().isBlank()
+                                    ? "<p><b>Lời nhắn:</b> " + esc(inv.getSpecialRequirements()) + "</p>" : "",
+                            inv.getId())
+            );
+
             case PROFILE_SUBMITTED -> new Mail(
                     "📋 Hồ sơ đầu tư mới #%d — %s".formatted(inv.getId(), inv.getFullName()),
                     """

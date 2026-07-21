@@ -6,6 +6,10 @@ package com.moovpark.moovparkbackend.services.portal;
  * không lặp lại ở đây.)
  */
 public enum PortalNotificationType {
+    /** #0 Investor vừa đăng ký từ trang bán hàng (moovos-franchise/licensing) → Admin.
+     *  Khác PROFILE_SUBMITTED: đây là lúc TẠO hồ sơ (DRAFT stage 1), chưa điền profile.
+     *  Lúc này chưa gán sales → resolver về admin/hộp chung, admin gán sales sau. */
+    NEW_REGISTRATION,
     /** #1 Investor nộp hồ sơ → Admin */
     PROFILE_SUBMITTED,
     /** #2 Admin duyệt hồ sơ → Investor */

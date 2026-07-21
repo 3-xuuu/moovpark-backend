@@ -4,9 +4,12 @@ import com.moovpark.moovparkbackend.dto.request.portal.PartnerRegistrationReques
 import com.moovpark.moovparkbackend.dto.response.portal.PartnerRegistrationResponse;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
@@ -23,6 +26,7 @@ public class PortalRegistrationController {
     private final InvestmentRepository investmentRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @PostMapping("/registration")
     public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request) {
@@ -71,6 +75,10 @@ public class PortalRegistrationController {
 
             log.info("New partner registration submitted: {} ({})", request.fullName(), email);
             emailService.sendNewAccountEmail(email, email, rawPassword, "INVESTOR");
+
+            // Báo admin/sales có lead mới (chưa gán sales → resolver về admin/hộp chung).
+            eventPublisher.publishEvent(new PortalNotificationEvent(
+                    investment.getId(), PortalNotificationType.NEW_REGISTRATION));
 
             return ResponseEntity.ok(new PartnerRegistrationResponse(
                     true,
