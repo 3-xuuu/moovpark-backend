@@ -13,6 +13,7 @@ import com.moovpark.moovparkbackend.models.PortalDocumentComment;
 import com.moovpark.moovparkbackend.models.PortalDocumentVersion;
 import com.moovpark.moovparkbackend.models.SuccessManager;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentStageLogRepository;
@@ -20,6 +21,7 @@ import com.moovpark.moovparkbackend.repositories.InvestmentTimelineMilestoneRepo
 import com.moovpark.moovparkbackend.repositories.PortalDocumentCommentRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentVersionRepository;
 import com.moovpark.moovparkbackend.repositories.SuccessManagerRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
@@ -27,6 +29,7 @@ import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -56,26 +59,56 @@ public class AdminInvestmentController {
     private final PortalDocumentCommentRepository commentRepository;
     private final PortalDocumentVersionRepository documentVersionRepository;
     private final SuccessManagerRepository successManagerRepository;
+    private final UserRepository userRepository;
     private final PartnerService partnerService;
     private final FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
 
     private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
 
+    /**
+     * SYSTEM_SALES chỉ thao tác investment mình được gán (Investment.assignedSalesId).
+     * SYSTEM_ADMIN luôn full access. Chưa gán ai (assignedSalesId null) → SYSTEM_SALES
+     * KHÔNG được coi là chủ — tránh 1 sales tự nhận deal chưa phân công qua việc gõ thẳng ID.
+     *
+     * WHY check ở TỪNG endpoint (không chỉ list()): filter list chỉ ẩn UI, gõ thẳng
+     * GET/PATCH/POST theo id vẫn xuyên qua nếu không chặn ở đây — @PreAuthorize class-level
+     * chỉ xác nhận "là SYSTEM_SALES", không biết deal nào của ai.
+     */
+    private boolean forbiddenForSales(Investment investment, User user) {
+        if (user == null || user.getRoles().contains(UserRole.SYSTEM_ADMIN)) return false;
+        if (!user.getRoles().contains(UserRole.SYSTEM_SALES)) return false;
+        Long assignedId = investment.getAssignedSalesId();
+        return assignedId == null || !assignedId.equals(Long.valueOf(user.getId()));
+    }
+
+    private ResponseEntity<Map<String, Object>> forbiddenResponse() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of("success", false, "message", "Bạn không được phân công phụ trách đầu tư này."));
+    }
+
     @GetMapping
-    public ResponseEntity<?> listInvestments() {
-        return ResponseEntity.ok(investmentRepository.findAll());
+    public ResponseEntity<?> listInvestments(@AuthenticationPrincipal User user) {
+        List<Investment> all = investmentRepository.findAll();
+        if (user != null && !user.getRoles().contains(UserRole.SYSTEM_ADMIN)
+                && user.getRoles().contains(UserRole.SYSTEM_SALES)) {
+            Long myId = Long.valueOf(user.getId());
+            all = all.stream().filter(inv -> myId.equals(inv.getAssignedSalesId())).toList();
+        }
+        return ResponseEntity.ok(all);
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<?> getInvestment(@PathVariable Integer id) {
+    public ResponseEntity<?> getInvestment(@PathVariable Integer id, @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) {
             return ResponseEntity.notFound().build();
         }
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
+
         var negotiations = negotiationRepository.findByInvestmentId(id);
         var physicalUpload = physicalUploadRepository.findByInvestmentId(id).orElse(null);
-        
+
         return ResponseEntity.ok(Map.of(
             "investment", investment,
             "negotiations", negotiations,
@@ -89,6 +122,7 @@ public class AdminInvestmentController {
         if (investment == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "Investment not found"));
         }
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
 
         if (!"SUBMITTED".equalsIgnoreCase(investment.getStatus())) {
             return ResponseEntity.badRequest().body(Map.of("error", "Profile is not in Submitted status"));
@@ -148,6 +182,7 @@ public class AdminInvestmentController {
         if (investment == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "Investment not found"));
         }
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
 
         if (!"SUBMITTED".equalsIgnoreCase(investment.getStatus())) {
             return ResponseEntity.badRequest().body(Map.of("error", "Profile is not in Submitted status"));
@@ -193,11 +228,12 @@ public class AdminInvestmentController {
 
     @PostMapping("/{id}/initialize-center")
     @Transactional
-    public ResponseEntity<?> initializeCenter(@PathVariable Integer id, @Valid @RequestBody InitializeCenterRequest request) {
+    public ResponseEntity<?> initializeCenter(@PathVariable Integer id, @Valid @RequestBody InitializeCenterRequest request, @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) {
             return ResponseEntity.notFound().build();
         }
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
         if (investment.getPartnerId() != null) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Center already initialized for this investor."));
         }
@@ -251,7 +287,10 @@ public class AdminInvestmentController {
     // ──────────────────── Gantt timeline (chỉ Licensing) ────────────────────
 
     @GetMapping("/{id}/timeline")
-    public ResponseEntity<List<InvestmentTimelineMilestone>> getTimeline(@PathVariable Integer id) {
+    public ResponseEntity<?> getTimeline(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
         return ResponseEntity.ok(milestoneRepository.findByInvestmentIdOrderBySortOrder(id));
     }
 
@@ -261,8 +300,13 @@ public class AdminInvestmentController {
     public ResponseEntity<?> updateMilestone(
             @PathVariable Integer id,
             @PathVariable String milestoneKey,
-            @RequestBody MilestoneUpdateRequest request
+            @RequestBody MilestoneUpdateRequest request,
+            @AuthenticationPrincipal User user
     ) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
+
         InvestmentTimelineMilestone milestone = milestoneRepository.findByInvestmentIdOrderBySortOrder(id).stream()
                 .filter(m -> m.getMilestoneKey().equals(milestoneKey))
                 .findFirst()
@@ -281,16 +325,22 @@ public class AdminInvestmentController {
     // ──────────────────── Bình luận theo điều khoản — admin trả lời/resolve ────────────────────
 
     @GetMapping("/{id}/comments/{type}")
-    public ResponseEntity<?> listComments(@PathVariable Integer id, @PathVariable String type) {
+    public ResponseEntity<?> listComments(@PathVariable Integer id, @PathVariable String type, @AuthenticationPrincipal User user) {
         if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
         return ResponseEntity.ok(commentRepository.findByInvestmentIdAndDocumentTypeOrderByCreatedAtAsc(id, type));
     }
 
     public record CommentReplyRequest(String clauseRef, String body) {}
 
     @PostMapping("/{id}/comments/{type}/reply")
-    public ResponseEntity<?> replyComment(@PathVariable Integer id, @PathVariable String type, @RequestBody CommentReplyRequest request) {
+    public ResponseEntity<?> replyComment(@PathVariable Integer id, @PathVariable String type, @RequestBody CommentReplyRequest request, @AuthenticationPrincipal User user) {
         if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
         if (request.body() == null || request.body().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Body is required"));
         }
@@ -315,9 +365,12 @@ public class AdminInvestmentController {
     }
 
     @PatchMapping("/comments/{commentId}/resolve")
-    public ResponseEntity<?> resolveComment(@PathVariable Long commentId) {
+    public ResponseEntity<?> resolveComment(@PathVariable Long commentId, @AuthenticationPrincipal User user) {
         PortalDocumentComment comment = commentRepository.findById(commentId).orElse(null);
         if (comment == null) return ResponseEntity.notFound().build();
+        Investment investment = investmentRepository.findById(comment.getInvestmentId()).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
         comment.setResolved(!comment.isResolved());
         commentRepository.save(comment);
         return ResponseEntity.ok(comment);
@@ -328,9 +381,10 @@ public class AdminInvestmentController {
     public record AssignSuccessManagerRequest(Long successManagerId) {}
 
     @PatchMapping("/{id}/success-manager")
-    public ResponseEntity<?> assignSuccessManager(@PathVariable Integer id, @RequestBody AssignSuccessManagerRequest request) {
+    public ResponseEntity<?> assignSuccessManager(@PathVariable Integer id, @RequestBody AssignSuccessManagerRequest request, @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
         if (request.successManagerId() != null && !successManagerRepository.existsById(request.successManagerId())) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Success manager not found"));
         }
@@ -351,11 +405,39 @@ public class AdminInvestmentController {
         return ResponseEntity.ok(Map.of("success", true));
     }
 
+    // ──────────────────── Gán Sales phụ trách (Phase 2b) ────────────────────
+    // WHY chỉ SYSTEM_ADMIN gán (method-level @PreAuthorize override class-level):
+    //   nếu để SYSTEM_SALES tự gán, 1 sales có thể tự nhận hết deal của người khác.
+    //   Phân công là quyền của admin gốc, giống lý do chỉ SYSTEM_ADMIN tạo được
+    //   tài khoản sales mới (AdminSystemSalesController).
+
+    public record AssignSalesRequest(Long salesUserId) {}
+
+    @PatchMapping("/{id}/assigned-sales")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<?> assignSales(@PathVariable Integer id, @RequestBody AssignSalesRequest request) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+
+        if (request.salesUserId() != null) {
+            User salesUser = userRepository.findById(Math.toIntExact(request.salesUserId())).orElse(null);
+            if (salesUser == null || !salesUser.getRoles().contains(UserRole.SYSTEM_SALES)) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Tài khoản này không phải sales hệ thống."));
+            }
+        }
+        investment.setAssignedSalesId(request.salesUserId());
+        investmentRepository.save(investment);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
     // ──────────────────── Quản lý phiên bản hợp đồng ────────────────────
 
     @GetMapping("/{id}/documents/{type}/versions")
-    public ResponseEntity<?> listVersions(@PathVariable Integer id, @PathVariable String type) {
+    public ResponseEntity<?> listVersions(@PathVariable Integer id, @PathVariable String type, @AuthenticationPrincipal User user) {
         if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
         return ResponseEntity.ok(documentVersionRepository.findByInvestmentIdAndDocumentTypeOrderByVersionNoDesc(id, type));
     }
 
@@ -364,10 +446,13 @@ public class AdminInvestmentController {
             @PathVariable Integer id,
             @PathVariable String type,
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "changeNote", required = false) String changeNote
+            @RequestParam(value = "changeNote", required = false) String changeNote,
+            @AuthenticationPrincipal User user
     ) {
         if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
-        if (!investmentRepository.existsById(id)) return ResponseEntity.notFound().build();
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
 
         int nextVersion = documentVersionRepository
                 .findTopByInvestmentIdAndDocumentTypeOrderByVersionNoDesc(id, type)
