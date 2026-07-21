@@ -27,8 +27,8 @@ public class PortalSuccessManagerController {
 
     private static final SuccessManagerResponse FALLBACK = new SuccessManagerResponse(
             "Moov Partner Success Team",
-            "partners@moovpark.com",
-            "+65 6000 0000",
+            "contact@moovpark.com",
+            "+84-91-5014-120",
             null,
             24,
             true
