@@ -226,6 +226,11 @@ app:
   # Base URL portal investor — build link join trong email "phòng đã mở".
   portal:
     url: ${PORTAL_BASE_URL:https://portal.moovpark.com}
+    # Hộp thư nhận thông báo luồng đầu tư (đăng ký mới, nộp hồ sơ, ký HĐ...) khi
+    # investment CHƯA gán sales phụ trách. Đã gán → mail đi thẳng sales đó, bỏ qua đây.
+    # Rỗng → fallback về mọi user SYSTEM_ADMIN trong DB. Đặt default = hộp thư chung
+    # đội đầu tư (trùng địa chỉ gửi contact@moovpark.com — hộp có người theo dõi sẵn).
+    admin-notification-email: ${APP_PORTAL_ADMIN_NOTIFICATION_EMAIL:contact@moovpark.com}
 
   # Service key chia sẻ với Moov AI service (ai.moovpark.asia). Gate endpoint
   # /api/public/ai-context/{partnerId}. Rỗng = không bắt buộc (dev/chưa cấu hình).
