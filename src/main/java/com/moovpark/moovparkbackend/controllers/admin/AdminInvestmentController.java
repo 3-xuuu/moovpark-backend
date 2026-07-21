@@ -44,7 +44,7 @@ import java.util.Set;
 @RequestMapping("/api/admin/investments")
 @RequiredArgsConstructor
 @Slf4j
-@PreAuthorize("hasRole('SYSTEM_ADMIN')")
+@PreAuthorize("hasAnyRole('SYSTEM_ADMIN','SYSTEM_SALES')")
 public class AdminInvestmentController {
 
     private final InvestmentRepository investmentRepository;

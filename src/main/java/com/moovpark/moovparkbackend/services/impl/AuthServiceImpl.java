@@ -149,6 +149,15 @@ public class AuthServiceImpl implements AuthService {
             return LoginResult.ok(token, refreshToken, "SystemAccountant", profile);
         }
 
+        // === 1c. SYSTEM_SALES: sales hệ thống MoovPark (user thuần, không Partner/Staff) ===
+        if (user.getRoles().contains(UserRole.SYSTEM_SALES)) {
+            Map<String, Object> claims = claimsBuilder.buildClaims(user);
+            String token = jwtService.generateAccessToken(user, claims);
+            String refreshToken = jwtService.generateRefreshToken(user);
+            AuthProfile profile = new AuthProfile(user.getId(), user.getUsername(), user.getEmail(), user.getFullName(), null, null, null);
+            return LoginResult.ok(token, refreshToken, "SystemSales", profile);
+        }
+
         // === 2. STAFF: nhân viên trong Partner (RECEPTION, ACADEMIC, SALES, ACCOUNTANT login Web) ===
         Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {

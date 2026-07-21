@@ -55,6 +55,16 @@ public class TokenClaimsBuilder {
             return claims;
         }
 
+        // 0c. SYSTEM_SALES — sales hệ thống MoovPark, quản lý investment/deal portal
+        // (KHÁC role SALES = staff tenant, khai báo dưới nhánh Staff bên dưới).
+        // Cùng dạng user thuần như SystemAccountant — không Partner/Staff profile.
+        if (user.getRoles().contains(UserRole.SYSTEM_SALES)) {
+            claims.put("role", "SystemSales");
+            claims.put("profileId", user.getId());
+            claims.put("partnerId", 0);
+            return claims;
+        }
+
         // 1. Staff (Nhân viên trong Partner)
         Optional<Staff> staffOpt = staffRepository.findByUserId(user.getId());
         if (staffOpt.isPresent()) {
