@@ -10,8 +10,11 @@ import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRep
 import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.ContractNegotiationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -32,6 +35,7 @@ public class PortalContractController {
     private final ContractNegotiationRequestRepository negotiationRequestRepository;
     private final PhysicalContractUploadRepository physicalUploadRepository;
     private final com.moovpark.moovparkbackend.services.FileService fileService;
+    private final ApplicationEventPublisher eventPublisher;
 
     private Investment getCurrentInvestor() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -75,7 +79,9 @@ public class PortalContractController {
             investor.setCurrentStage(5);
             investmentRepository.save(investor);
         }
-        
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(investmentId, PortalNotificationType.CONTRACT_SIGNED));
+
         return ResponseEntity.ok(Map.of("success", true, "message", "Contract signed successfully"));
     }
 
@@ -95,7 +101,13 @@ public class PortalContractController {
         negotiation.setStatus("PENDING");
         negotiation.setCreatedAt(java.time.LocalDateTime.now());
         negotiationRequestRepository.save(negotiation);
-        
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(
+                investmentId, PortalNotificationType.CLAUSE_COMMENT_FROM_INVESTOR,
+                Map.of("documentType", "contract",
+                        "clauseRef", request.category() != null ? request.category() : "negotiation",
+                        "body", request.title() + " — " + request.details())));
+
         return ResponseEntity.ok(Map.of("success", true, "message", "Negotiation request submitted successfully"));
     }
 
@@ -142,7 +154,9 @@ public class PortalContractController {
             investor.setJourneyCompleted(true);
             investmentRepository.save(investor);
         }
-        
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(investmentId, PortalNotificationType.PHYSICAL_CONTRACT_UPLOADED));
+
         return ResponseEntity.ok(Map.of("success", true, "message", "Physical contract uploaded successfully"));
     }
 

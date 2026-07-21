@@ -22,8 +22,11 @@ import com.moovpark.moovparkbackend.repositories.PortalDocumentVersionRepository
 import com.moovpark.moovparkbackend.repositories.SuccessManagerRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -55,6 +58,7 @@ public class AdminInvestmentController {
     private final SuccessManagerRepository successManagerRepository;
     private final PartnerService partnerService;
     private final FileService fileService;
+    private final ApplicationEventPublisher eventPublisher;
 
     private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
 
@@ -128,7 +132,7 @@ public class AdminInvestmentController {
 
         investmentRepository.save(investment);
 
-        // TODO: Send email notification to investor
+        eventPublisher.publishEvent(new PortalNotificationEvent(investment.getId(), PortalNotificationType.PROFILE_APPROVED));
 
         return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -170,7 +174,9 @@ public class AdminInvestmentController {
 
         investmentRepository.save(investment);
 
-        // TODO: Send email notification to investor with rejection reason
+        eventPublisher.publishEvent(new PortalNotificationEvent(
+                investment.getId(), PortalNotificationType.PROFILE_REJECTED,
+                Map.of("reason", request.reason() != null ? request.reason() : "")));
 
         return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -233,6 +239,10 @@ public class AdminInvestmentController {
         investment.setInitializedAt(LocalDateTime.now());
         investmentRepository.save(investment);
 
+        eventPublisher.publishEvent(new PortalNotificationEvent(
+                investment.getId(), PortalNotificationType.TENANT_INITIALIZED,
+                Map.of("tenantType", isFranchise ? "Center" : "Complex")));
+
         log.info("Tenant initialized from investment #{}: partner #{} (type={})",
                 id, result.partnerId(), isFranchise ? "CENTER" : "COMPLEX");
         return ResponseEntity.ok(Map.of("success", true, "partnerId", result.partnerId()));
@@ -294,6 +304,13 @@ public class AdminInvestmentController {
                 .createdAt(LocalDateTime.now())
                 .build();
         commentRepository.save(comment);
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(
+                id, PortalNotificationType.CLAUSE_REPLY_FROM_ADMIN,
+                Map.of("documentType", type,
+                        "clauseRef", request.clauseRef() != null ? request.clauseRef() : "",
+                        "body", request.body() != null ? request.body() : "")));
+
         return ResponseEntity.ok(comment);
     }
 
@@ -319,6 +336,18 @@ public class AdminInvestmentController {
         }
         investment.setSuccessManagerId(request.successManagerId());
         investmentRepository.save(investment);
+
+        if (request.successManagerId() != null) {
+            SuccessManager manager = successManagerRepository.findById(request.successManagerId()).orElse(null);
+            if (manager != null) {
+                eventPublisher.publishEvent(new PortalNotificationEvent(
+                        id, PortalNotificationType.SUCCESS_MANAGER_ASSIGNED,
+                        Map.of("managerName", manager.getName(),
+                                "managerEmail", manager.getEmail(),
+                                "managerPhone", manager.getPhone() != null ? manager.getPhone() : "")));
+            }
+        }
+
         return ResponseEntity.ok(Map.of("success", true));
     }
 
@@ -357,6 +386,13 @@ public class AdminInvestmentController {
                 .createdAt(LocalDateTime.now())
                 .build();
         documentVersionRepository.save(version);
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(
+                id, PortalNotificationType.DOCUMENT_VERSION_UPLOADED,
+                Map.of("documentType", type,
+                        "versionNo", String.valueOf(nextVersion),
+                        "changeNote", changeNote != null ? changeNote : "")));
+
         return ResponseEntity.ok(version);
     }
 }

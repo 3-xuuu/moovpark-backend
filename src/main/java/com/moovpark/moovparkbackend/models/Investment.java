@@ -139,6 +139,12 @@ public class Investment {
     @Column(name = "success_manager_id")
     private Long successManagerId;
 
+    /** Sales phụ trách deal này — NULL = chưa gán, dùng đội chung. Chưa có role
+     *  SYSTEM_SALES (task riêng); cột này chỉ để PortalRecipientResolver có sẵn
+     *  chỗ ưu tiên khi role đó ra đời, không đụng lại 10 điểm gửi mail. */
+    @Column(name = "assigned_sales_id")
+    private Long assignedSalesId;
+
     // --- Relationships ---
 
     @OneToMany(mappedBy = "investment", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

@@ -5,7 +5,10 @@ import com.moovpark.moovparkbackend.dto.response.portal.InvestorProfileFullRespo
 import com.moovpark.moovparkbackend.dto.response.portal.ProfileStatusResponse;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -27,6 +30,7 @@ public class PortalProfileController {
     private final com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository journeyRepository;
     private final com.moovpark.moovparkbackend.repositories.InvestmentStageLogRepository stageLogRepository;
     private final com.moovpark.moovparkbackend.services.FileService fileService;
+    private final ApplicationEventPublisher eventPublisher;
 
     private Investment getCurrentInvestor() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -182,6 +186,8 @@ public class PortalProfileController {
                 .createdAt(now)
                 .build();
         stageLogRepository.save(logEntry);
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(investor.getId(), PortalNotificationType.PROFILE_SUBMITTED));
 
         if ("VERIFIED".equalsIgnoreCase(previousStatus) || "REJECTED".equalsIgnoreCase(previousStatus)) {
             com.moovpark.moovparkbackend.models.InvestmentStageLog resubmitLog = com.moovpark.moovparkbackend.models.InvestmentStageLog.builder()

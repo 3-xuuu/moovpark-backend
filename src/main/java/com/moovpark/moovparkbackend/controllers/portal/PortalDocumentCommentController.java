@@ -6,8 +6,11 @@ import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.PortalDocumentComment;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentCommentRepository;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -26,6 +29,7 @@ public class PortalDocumentCommentController {
 
     private final InvestmentRepository investmentRepository;
     private final PortalDocumentCommentRepository commentRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     private static final Set<String> ALLOWED_TYPES = Set.of("nda", "terms", "contract");
 
@@ -68,6 +72,12 @@ public class PortalDocumentCommentController {
                 .createdAt(LocalDateTime.now())
                 .build();
         comment = commentRepository.save(comment);
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(
+                investor.getId(), PortalNotificationType.CLAUSE_COMMENT_FROM_INVESTOR,
+                java.util.Map.of("documentType", type,
+                        "clauseRef", request.clauseRef() != null ? request.clauseRef() : "",
+                        "body", request.body() != null ? request.body() : "")));
 
         return ResponseEntity.ok(new DocumentCommentResponse(
                 comment.getId(), comment.getClauseRef(), comment.getBody(), comment.getAuthorType(), comment.isResolved(), comment.getCreatedAt()));
