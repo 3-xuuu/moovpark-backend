@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -31,6 +33,24 @@ public class PortalProfileController {
         String email = auth.getName();
         return investmentRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("Investor not found"));
+    }
+
+    /**
+     * Bộ tối thiểu để admin có thể liên hệ + đánh giá sơ bộ hồ sơ (chốt cùng người dùng:
+     * KHÔNG chặn cả các field pháp lý/mặt bằng — điền sau, tránh nản nhà đầu tư ngay bước đầu).
+     * Trước đây submit-review không check gì, cho phép gửi hồ sơ hoàn toàn trắng.
+     */
+    private List<String> requiredFieldsMissing(Investment investor) {
+        List<String> missing = new ArrayList<>();
+        if (isBlank(investor.getFullName())) missing.add("fullName");
+        if (isBlank(investor.getPhone())) missing.add("phone");
+        if (isBlank(investor.getAvailableCapital())) missing.add("availableCapital");
+        if (isBlank(investor.getCapitalSource())) missing.add("capitalSource");
+        return missing;
+    }
+
+    private boolean isBlank(String s) {
+        return s == null || s.isBlank();
     }
 
     @GetMapping
@@ -118,6 +138,15 @@ public class PortalProfileController {
         boolean canEdit = "DRAFT".equalsIgnoreCase(investor.getStatus()) || "REJECTED".equalsIgnoreCase(investor.getStatus());
         if (!canEdit) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Profile is already submitted"));
+        }
+
+        List<String> missingFields = requiredFieldsMissing(investor);
+        if (!missingFields.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "message", "Please fill in all required fields before submitting",
+                    "missingFields", missingFields
+            ));
         }
 
         LocalDateTime now = LocalDateTime.now();
