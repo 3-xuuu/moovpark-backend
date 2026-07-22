@@ -11,5 +11,7 @@ public record JourneyStatusResponse(
         String productLine,
         /** Hành trình cấp cao cho JourneyTracker/sidebar lock — KHÔNG cùng độ chi tiết với currentStage
          *  (currentStage là 1..5 gate nội bộ NDA/contract; steps là 4 hoặc 5 mốc business theo productLine). */
-        List<JourneyStepResponse> steps
+        List<JourneyStepResponse> steps,
+        /** ISO datetime MoovPark countersign hợp đồng — null = chưa countersign. */
+        String countersignedAt
 ) {}

@@ -10,16 +10,21 @@ import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRep
 import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.ContractNegotiationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository;
+import com.moovpark.moovparkbackend.services.portal.ContractPdfService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Map;
 
@@ -36,6 +41,7 @@ public class PortalContractController {
     private final PhysicalContractUploadRepository physicalUploadRepository;
     private final com.moovpark.moovparkbackend.services.FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
+    private final ContractPdfService contractPdfService;
 
     private Investment getCurrentInvestor() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -45,19 +51,22 @@ public class PortalContractController {
     }
 
     @PostMapping("/sign")
-    public ResponseEntity<?> signContract(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> signContract(@RequestBody Map<String, String> body, HttpServletRequest request) {
         Investment investor = getCurrentInvestor();
         Integer investmentId = investor.getId();
-        
+
         String signature = body.get("signature");
         if (signature == null || signature.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Signature is required"));
         }
-        
+
+        String ip = clientIp(request);
+        String userAgent = request.getHeader("User-Agent");
+
         InvestmentDocumentAcceptance contractDoc = documentAcceptanceRepository
                 .findByInvestmentIdAndDocumentCodeIgnoreCase(investmentId, "CONTRACT")
                 .orElse(null);
-                
+
         if (contractDoc == null) {
             contractDoc = new InvestmentDocumentAcceptance();
             contractDoc.setInvestmentId(investmentId);
@@ -65,10 +74,16 @@ public class PortalContractController {
             contractDoc.setViewed(true);
             contractDoc.setAccepted(true);
             contractDoc.setAcceptedAt(java.time.LocalDateTime.now());
+            contractDoc.setSignatureImage(signature);
+            contractDoc.setIpAddress(ip);
+            contractDoc.setUserAgent(userAgent);
             documentAcceptanceRepository.save(contractDoc);
         } else {
             contractDoc.setAccepted(true);
             contractDoc.setAcceptedAt(java.time.LocalDateTime.now());
+            contractDoc.setSignatureImage(signature);
+            contractDoc.setIpAddress(ip);
+            contractDoc.setUserAgent(userAgent);
             documentAcceptanceRepository.save(contractDoc);
         }
         
@@ -160,15 +175,34 @@ public class PortalContractController {
         return ResponseEntity.ok(Map.of("success", true, "message", "Physical contract uploaded successfully"));
     }
 
+    /**
+     * Trả "Chứng nhận chữ ký hợp đồng" (investor e-sign + MoovPark countersign, nếu đã có) —
+     * KHÔNG phải văn bản hợp đồng gốc (văn bản gốc tải qua {@code /portal/documents}).
+     * Sinh mới mỗi lần gọi nên luôn phản ánh trạng thái countersign mới nhất.
+     */
     @GetMapping("/download")
-    public ResponseEntity<?> downloadContract() {
-        // In a real system, we would fetch the signed URL or file stream from S3
-        // For now, we return a success message with a redirect or direct download path
-        // For this demo, let's assume the template is in /docs/Franchise_Agreement_Template.pdf
-        return ResponseEntity.ok(Map.of(
-            "success", true, 
-            "url", "/documents/Master_Licensing_Agreement.pdf",
-            "fileName", "MoovPark_Franchise_Agreement.pdf"
-        ));
+    public ResponseEntity<byte[]> downloadContract() {
+        Investment investor = getCurrentInvestor();
+        InvestmentDocumentAcceptance contractDoc = documentAcceptanceRepository
+                .findByInvestmentIdAndDocumentCodeIgnoreCase(investor.getId(), "CONTRACT")
+                .orElse(null);
+
+        byte[] pdf = contractPdfService.renderSignatureCertificate(investor, contractDoc);
+        String fileName = "MoovPark_Signature_Certificate_" + investor.getId() + ".pdf";
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(fileName).build().toString())
+                .body(pdf);
+    }
+
+    /** Sau reverse proxy, {@code getRemoteAddr()} là IP của proxy — lấy hop đầu của XFF. */
+    private static String clientIp(HttpServletRequest http) {
+        String xff = http.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) {
+            return xff.split(",")[0].trim();
+        }
+        return http.getRemoteAddr();
     }
 }

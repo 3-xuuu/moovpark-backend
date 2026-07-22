@@ -1,23 +1,28 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.models.Investment;
+import com.moovpark.moovparkbackend.models.InvestmentDocumentAcceptance;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.ContractNegotiationRequestRepository;
+import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentPaymentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentTimelineMilestoneRepository;
 import com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentCommentRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentVersionRepository;
+import com.moovpark.moovparkbackend.services.portal.ContractPdfService;
 import com.moovpark.moovparkbackend.services.portal.InvestmentAccessGuard;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -43,6 +48,8 @@ public class AdminInvestmentQueryController {
     private final PortalDocumentCommentRepository commentRepository;
     private final PortalDocumentVersionRepository documentVersionRepository;
     private final InvestmentPaymentRepository paymentRepository;
+    private final InvestmentDocumentAcceptanceRepository documentAcceptanceRepository;
+    private final ContractPdfService contractPdfService;
     private final InvestmentAccessGuard accessGuard;
 
     private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
@@ -105,5 +112,25 @@ public class AdminInvestmentQueryController {
         if (investment == null) return ResponseEntity.notFound().build();
         if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
         return ResponseEntity.ok(paymentRepository.findByInvestmentIdOrderByCreatedAtDesc(id));
+    }
+
+    /** Chứng nhận chữ ký (investor + MoovPark nếu đã countersign) — admin/sales/accountant xem lại. */
+    @GetMapping("/{id}/contract/signature-certificate")
+    public ResponseEntity<?> downloadSignatureCertificate(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
+
+        InvestmentDocumentAcceptance contractDoc = documentAcceptanceRepository
+                .findByInvestmentIdAndDocumentCodeIgnoreCase(id, "CONTRACT")
+                .orElse(null);
+        byte[] pdf = contractPdfService.renderSignatureCertificate(investment, contractDoc);
+        String fileName = "MoovPark_Signature_Certificate_" + id + ".pdf";
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(fileName).build().toString())
+                .body(pdf);
     }
 }

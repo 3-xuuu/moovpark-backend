@@ -102,7 +102,8 @@ public class PortalJourneyController {
                 physicalRes,
                 "127.0.0.1",
                 investor.getProductLine(),
-                buildSteps(investor.getProductLine(), currentStage)
+                buildSteps(investor.getProductLine(), currentStage),
+                investor.getCountersignedAt() != null ? investor.getCountersignedAt().toString() : null
         ));
     }
 

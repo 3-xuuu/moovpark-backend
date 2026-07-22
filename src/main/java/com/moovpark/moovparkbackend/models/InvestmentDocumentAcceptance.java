@@ -46,6 +46,10 @@ public class InvestmentDocumentAcceptance {
     @Column(name = "user_agent")
     private String userAgent;
 
+    /** Ảnh chữ ký investor (data URL PNG từ canvas) — chỉ set khi documentCode=CONTRACT. */
+    @Column(name = "signature_image", columnDefinition = "TEXT")
+    private String signatureImage;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)
