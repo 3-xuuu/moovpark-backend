@@ -145,6 +145,34 @@ public class Investment {
     @Column(name = "assigned_sales_id")
     private Long assignedSalesId;
 
+    /** ISO-2, thu lúc đăng ký — nuôi auto-gán sales theo lãnh thổ (SalesAssignmentService). */
+    @Column(name = "country", length = 2)
+    private String country;
+
+    /* ====== DUYỆT TÀI CHÍNH (accountant) — chặn trước bước admin/sales duyệt ====== */
+    @Column(name = "finance_status", length = 16, nullable = false)
+    @Builder.Default
+    private String financeStatus = "PENDING"; // PENDING | APPROVED | REJECTED
+
+    @Column(name = "finance_reviewed_by")
+    private Long financeReviewedBy;
+
+    @Column(name = "finance_reviewed_at")
+    private LocalDateTime financeReviewedAt;
+
+    @Column(name = "finance_review_note", columnDefinition = "TEXT")
+    private String financeReviewNote;
+
+    /* ====== KÝ/ĐÓNG DẤU PHÍA MOOVPARK (countersign) ====== */
+    @Column(name = "countersigned_by")
+    private Long countersignedBy;
+
+    @Column(name = "countersigned_at")
+    private LocalDateTime countersignedAt;
+
+    @Column(name = "countersign_seal_url", length = 500)
+    private String countersignSealUrl;
+
     // --- Relationships ---
 
     @OneToMany(mappedBy = "investment", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

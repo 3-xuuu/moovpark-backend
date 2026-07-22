@@ -24,6 +24,7 @@ import com.moovpark.moovparkbackend.repositories.SuccessManagerRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.portal.InvestmentAccessGuard;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import lombok.RequiredArgsConstructor;
@@ -39,7 +40,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.validation.Valid;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -63,57 +63,17 @@ public class AdminInvestmentController {
     private final PartnerService partnerService;
     private final FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
+    private final InvestmentAccessGuard accessGuard;
 
     private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
 
-    /**
-     * SYSTEM_SALES chỉ thao tác investment mình được gán (Investment.assignedSalesId).
-     * SYSTEM_ADMIN luôn full access. Chưa gán ai (assignedSalesId null) → SYSTEM_SALES
-     * KHÔNG được coi là chủ — tránh 1 sales tự nhận deal chưa phân công qua việc gõ thẳng ID.
-     *
-     * WHY check ở TỪNG endpoint (không chỉ list()): filter list chỉ ẩn UI, gõ thẳng
-     * GET/PATCH/POST theo id vẫn xuyên qua nếu không chặn ở đây — @PreAuthorize class-level
-     * chỉ xác nhận "là SYSTEM_SALES", không biết deal nào của ai.
-     */
     private boolean forbiddenForSales(Investment investment, User user) {
-        if (user == null || user.getRoles().contains(UserRole.SYSTEM_ADMIN)) return false;
-        if (!user.getRoles().contains(UserRole.SYSTEM_SALES)) return false;
-        Long assignedId = investment.getAssignedSalesId();
-        return assignedId == null || !assignedId.equals(Long.valueOf(user.getId()));
+        return accessGuard.forbidden(investment, user);
     }
 
     private ResponseEntity<Map<String, Object>> forbiddenResponse() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(Map.of("success", false, "message", "Bạn không được phân công phụ trách đầu tư này."));
-    }
-
-    @GetMapping
-    public ResponseEntity<?> listInvestments(@AuthenticationPrincipal User user) {
-        List<Investment> all = investmentRepository.findAll();
-        if (user != null && !user.getRoles().contains(UserRole.SYSTEM_ADMIN)
-                && user.getRoles().contains(UserRole.SYSTEM_SALES)) {
-            Long myId = Long.valueOf(user.getId());
-            all = all.stream().filter(inv -> myId.equals(inv.getAssignedSalesId())).toList();
-        }
-        return ResponseEntity.ok(all);
-    }
-
-    @GetMapping("/{id}")
-    public ResponseEntity<?> getInvestment(@PathVariable Integer id, @AuthenticationPrincipal User user) {
-        Investment investment = investmentRepository.findById(id).orElse(null);
-        if (investment == null) {
-            return ResponseEntity.notFound().build();
-        }
-        if (forbiddenForSales(investment, user)) return forbiddenResponse();
-
-        var negotiations = negotiationRepository.findByInvestmentId(id);
-        var physicalUpload = physicalUploadRepository.findByInvestmentId(id).orElse(null);
-
-        return ResponseEntity.ok(Map.of(
-            "investment", investment,
-            "negotiations", negotiations,
-            "physicalUpload", physicalUpload != null ? physicalUpload : Map.of()
-        ));
     }
 
     @PostMapping("/{id}/approve")
@@ -126,6 +86,11 @@ public class AdminInvestmentController {
 
         if (!"SUBMITTED".equalsIgnoreCase(investment.getStatus())) {
             return ResponseEntity.badRequest().body(Map.of("error", "Profile is not in Submitted status"));
+        }
+        if (!"APPROVED".equalsIgnoreCase(investment.getFinanceStatus())) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "success", false,
+                    "message", "Hồ sơ chưa được kế toán duyệt tài chính."));
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -286,14 +251,6 @@ public class AdminInvestmentController {
 
     // ──────────────────── Gantt timeline (chỉ Licensing) ────────────────────
 
-    @GetMapping("/{id}/timeline")
-    public ResponseEntity<?> getTimeline(@PathVariable Integer id, @AuthenticationPrincipal User user) {
-        Investment investment = investmentRepository.findById(id).orElse(null);
-        if (investment == null) return ResponseEntity.notFound().build();
-        if (forbiddenForSales(investment, user)) return forbiddenResponse();
-        return ResponseEntity.ok(milestoneRepository.findByInvestmentIdOrderBySortOrder(id));
-    }
-
     public record MilestoneUpdateRequest(String plannedStart, String plannedEnd, String status) {}
 
     @PatchMapping("/{id}/timeline/{milestoneKey}")
@@ -323,15 +280,6 @@ public class AdminInvestmentController {
     }
 
     // ──────────────────── Bình luận theo điều khoản — admin trả lời/resolve ────────────────────
-
-    @GetMapping("/{id}/comments/{type}")
-    public ResponseEntity<?> listComments(@PathVariable Integer id, @PathVariable String type, @AuthenticationPrincipal User user) {
-        if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
-        Investment investment = investmentRepository.findById(id).orElse(null);
-        if (investment == null) return ResponseEntity.notFound().build();
-        if (forbiddenForSales(investment, user)) return forbiddenResponse();
-        return ResponseEntity.ok(commentRepository.findByInvestmentIdAndDocumentTypeOrderByCreatedAtAsc(id, type));
-    }
 
     public record CommentReplyRequest(String clauseRef, String body) {}
 
@@ -419,27 +367,29 @@ public class AdminInvestmentController {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) return ResponseEntity.notFound().build();
 
+        User salesUser = null;
         if (request.salesUserId() != null) {
-            User salesUser = userRepository.findById(Math.toIntExact(request.salesUserId())).orElse(null);
+            salesUser = userRepository.findById(Math.toIntExact(request.salesUserId())).orElse(null);
             if (salesUser == null || !salesUser.getRoles().contains(UserRole.SYSTEM_SALES)) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Tài khoản này không phải sales hệ thống."));
             }
         }
         investment.setAssignedSalesId(request.salesUserId());
         investmentRepository.save(investment);
+
+        // Gán sales = gán luôn "người đồng hành" (CSM gộp vào sales — mục B kế hoạch).
+        if (salesUser != null) {
+            eventPublisher.publishEvent(new PortalNotificationEvent(
+                    id, PortalNotificationType.SUCCESS_MANAGER_ASSIGNED,
+                    Map.of("managerName", salesUser.getFullName() != null ? salesUser.getFullName() : salesUser.getEmail(),
+                            "managerEmail", salesUser.getEmail() != null ? salesUser.getEmail() : "",
+                            "managerPhone", salesUser.getPhoneNumber() != null ? salesUser.getPhoneNumber() : "")));
+        }
+
         return ResponseEntity.ok(Map.of("success", true));
     }
 
     // ──────────────────── Quản lý phiên bản hợp đồng ────────────────────
-
-    @GetMapping("/{id}/documents/{type}/versions")
-    public ResponseEntity<?> listVersions(@PathVariable Integer id, @PathVariable String type, @AuthenticationPrincipal User user) {
-        if (!ALLOWED_DOC_TYPES.contains(type)) return ResponseEntity.badRequest().build();
-        Investment investment = investmentRepository.findById(id).orElse(null);
-        if (investment == null) return ResponseEntity.notFound().build();
-        if (forbiddenForSales(investment, user)) return forbiddenResponse();
-        return ResponseEntity.ok(documentVersionRepository.findByInvestmentIdAndDocumentTypeOrderByVersionNoDesc(id, type));
-    }
 
     @PostMapping("/{id}/documents/{type}/versions")
     public ResponseEntity<?> uploadVersion(

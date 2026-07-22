@@ -171,6 +171,37 @@ final class PortalEmailTemplates {
                             p.get("managerPhone") != null && !p.get("managerPhone").isBlank()
                                     ? "<li>Điện thoại: " + esc(p.get("managerPhone")) + "</li>" : "")
             );
+
+            case FINANCE_APPROVED -> new Mail(
+                    "✅ Kế toán đã duyệt tài chính #%d — %s".formatted(inv.getId(), inv.getFullName()),
+                    """
+                    <h2>Hồ sơ đã qua duyệt tài chính</h2>
+                    <p><b>Nhà đầu tư:</b> %s (%s)</p>
+                    <hr/><p style="color:#888">Investment #%d • Có thể duyệt hồ sơ (approve) ở Admin → Investments.</p>
+                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()), inv.getId())
+            );
+
+            case FINANCE_REJECTED -> new Mail(
+                    "⚠️ Kế toán từ chối tài chính #%d — %s".formatted(inv.getId(), inv.getFullName()),
+                    """
+                    <h2>Hồ sơ chưa đạt duyệt tài chính</h2>
+                    <p><b>Nhà đầu tư:</b> %s (%s)</p>
+                    <p style="background:#fef2f2;padding:12px;border-radius:8px;color:#991b1b">%s</p>
+                    <hr/><p style="color:#888">Investment #%d • Chưa thể approve hồ sơ cho tới khi kế toán duyệt lại.</p>
+                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()),
+                            esc(p.getOrDefault("note", "—")), inv.getId())
+            );
+
+            case CONTRACT_COUNTERSIGNED -> new Mail(
+                    "Hợp đồng đã có đủ chữ ký hai bên 🎉",
+                    """
+                    <h2>Hợp đồng đã được MoovPark ký/đóng dấu</h2>
+                    <p>Chào %s,</p>
+                    <p>Hợp đồng của bạn đã có đủ chữ ký hai bên. Bạn có thể tải bản cuối trong Portal.</p>
+                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Vào Portal</a></p>
+                    <p>Trân trọng,<br/>MoovPark Team</p>
+                    """.formatted(esc(inv.getFullName()), portalBaseUrl)
+            );
         };
     }
 

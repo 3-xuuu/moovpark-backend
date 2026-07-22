@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
+import com.moovpark.moovparkbackend.services.portal.SalesAssignmentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +28,7 @@ public class PortalRegistrationController {
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
     private final ApplicationEventPublisher eventPublisher;
+    private final SalesAssignmentService salesAssignmentService;
 
     @PostMapping("/registration")
     public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request) {
@@ -55,6 +57,8 @@ public class PortalRegistrationController {
                     ? "HAS_SITE"
                     : "SEEKING_SITE".equalsIgnoreCase(request.premisesStatus()) ? "SEEKING_SITE" : null;
 
+            String country = request.country() != null ? request.country().trim().toUpperCase() : null;
+
             Investment investment = Investment.builder()
                     .fullName(request.fullName())
                     .email(email)
@@ -68,6 +72,8 @@ public class PortalRegistrationController {
                     .currentStage(1)
                     .productLine(productLine)
                     .premisesStatus(premisesStatus)
+                    .country(country)
+                    .assignedSalesId(salesAssignmentService.assignFor(country))
                     .createdAt(LocalDateTime.now())
                     .build();
 

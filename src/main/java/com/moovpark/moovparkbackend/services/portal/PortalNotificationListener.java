@@ -49,7 +49,9 @@ public class PortalNotificationListener {
             PortalNotificationType.PROFILE_SUBMITTED,
             PortalNotificationType.CONTRACT_SIGNED,
             PortalNotificationType.PHYSICAL_CONTRACT_UPLOADED,
-            PortalNotificationType.CLAUSE_COMMENT_FROM_INVESTOR
+            PortalNotificationType.CLAUSE_COMMENT_FROM_INVESTOR,
+            PortalNotificationType.FINANCE_APPROVED,
+            PortalNotificationType.FINANCE_REJECTED
     );
 
     @Async

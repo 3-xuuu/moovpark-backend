@@ -29,5 +29,11 @@ public enum PortalNotificationType {
     /** #9 Admin khởi tạo tenant (Complex/Center) → Investor */
     TENANT_INITIALIZED,
     /** #10 Admin gán Success Manager → Investor */
-    SUCCESS_MANAGER_ASSIGNED
+    SUCCESS_MANAGER_ASSIGNED,
+    /** Accountant duyệt tài chính → Admin/Sales phụ trách (NỘI BỘ, không gửi investor). */
+    FINANCE_APPROVED,
+    /** Accountant từ chối tài chính → Admin/Sales phụ trách (NỘI BỘ, không gửi investor). */
+    FINANCE_REJECTED,
+    /** Accountant/Admin countersign hợp đồng phía MoovPark → Investor */
+    CONTRACT_COUNTERSIGNED
 }

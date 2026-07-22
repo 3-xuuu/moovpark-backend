@@ -159,6 +159,13 @@ public class PortalProfileController {
         investor.setStatus("SUBMITTED");
         investor.setSubmittedAt(now);
         investor.setCurrentStage(2);
+        // Resubmit (VERIFIED/REJECTED → SUBMITTED lại) PHẢI reset về PENDING — nếu không,
+        // duyệt tài chính lần 1 sẽ "thông" luôn cho hồ sơ đã sửa lần 2 (bug dễ lọt nhất
+        // của luồng này, xem PORTAL_SALES_TERRITORY_PLAN.md mục C2).
+        investor.setFinanceStatus("PENDING");
+        investor.setFinanceReviewedBy(null);
+        investor.setFinanceReviewedAt(null);
+        investor.setFinanceReviewNote(null);
         investmentRepository.save(investor);
 
         var journey = journeyRepository.findByInvestmentId(investor.getId()).orElse(null);

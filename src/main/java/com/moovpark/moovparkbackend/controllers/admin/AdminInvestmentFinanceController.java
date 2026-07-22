@@ -1,0 +1,131 @@
+package com.moovpark.moovparkbackend.controllers.admin;
+
+import com.moovpark.moovparkbackend.models.Investment;
+import com.moovpark.moovparkbackend.models.InvestmentPayment;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.InvestmentPaymentRepository;
+import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
+import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Map;
+
+/**
+ * Việc của SYSTEM_ACCOUNTANT trong luồng đầu tư — xem PORTAL_SALES_TERRITORY_PLAN.md
+ * mục C2–C4. Tách khỏi {@code AdminInvestmentController} (gate ADMIN+SALES) vì đây là
+ * quyền của accountant, không phải sales.
+ */
+@RestController
+@RequestMapping("/api/admin/investments")
+@RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('SYSTEM_ADMIN','SYSTEM_ACCOUNTANT')")
+public class AdminInvestmentFinanceController {
+
+    private final InvestmentRepository investmentRepository;
+    private final InvestmentPaymentRepository paymentRepository;
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Value("${app.portal.countersign-seal-url:}")
+    private String defaultSealUrl;
+
+    // ──────────────────── C2 — Duyệt tài chính (chặn trước approve) ────────────────────
+
+    public record FinanceReviewRequest(@NotNull Boolean approved, String note) {}
+
+    @PostMapping("/{id}/finance-review")
+    public ResponseEntity<?> financeReview(@PathVariable Integer id, @jakarta.validation.Valid @RequestBody FinanceReviewRequest request,
+                                            @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (!"SUBMITTED".equalsIgnoreCase(investment.getStatus()) && !"REJECTED".equalsIgnoreCase(investment.getStatus())) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Hồ sơ chưa ở trạng thái chờ duyệt."));
+        }
+
+        investment.setFinanceStatus(request.approved() ? "APPROVED" : "REJECTED");
+        investment.setFinanceReviewedBy(user != null ? Long.valueOf(user.getId()) : null);
+        investment.setFinanceReviewedAt(LocalDateTime.now());
+        investment.setFinanceReviewNote(request.note());
+        investmentRepository.save(investment);
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(
+                id,
+                request.approved() ? PortalNotificationType.FINANCE_APPROVED : PortalNotificationType.FINANCE_REJECTED,
+                Map.of("note", request.note() != null ? request.note() : "")));
+
+        return ResponseEntity.ok(Map.of("success", true, "financeStatus", investment.getFinanceStatus()));
+    }
+
+    // ──────────────────── C3 — Countersign hợp đồng phía MoovPark ────────────────────
+    // Con dấu công ty là ảnh CẤU HÌNH SẴN (property), không vẽ tay mỗi lần — vẽ tay
+    // mỗi lần vừa phiền vừa yếu về pháp lý (chữ ký không nhất quán giữa các hợp đồng).
+
+    public record CountersignRequest(String sealUrl) {}
+
+    @PostMapping("/{id}/countersign")
+    public ResponseEntity<?> countersign(@PathVariable Integer id, @RequestBody(required = false) CountersignRequest request,
+                                          @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        // PortalContractController.signContract() đặt currentStage=5 khi investor e-sign xong.
+        if (investment.getCurrentStage() < 5) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "success", false, "message", "Investor chưa ký hợp đồng điện tử."));
+        }
+
+        String sealUrl = request != null && request.sealUrl() != null && !request.sealUrl().isBlank()
+                ? request.sealUrl() : defaultSealUrl;
+
+        investment.setCountersignedBy(user != null ? Long.valueOf(user.getId()) : null);
+        investment.setCountersignedAt(LocalDateTime.now());
+        investment.setCountersignSealUrl(sealUrl);
+        investmentRepository.save(investment);
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(id, PortalNotificationType.CONTRACT_COUNTERSIGNED));
+
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    // ──────────────────── C4 — Thu tiền đầu tư ────────────────────
+
+    public record CreatePaymentRequest(
+            @NotBlank String kind,
+            @NotNull BigDecimal amount,
+            @NotBlank String currency,
+            String paidAt,
+            String proofUrl,
+            String note
+    ) {}
+
+    @PostMapping("/{id}/payments")
+    public ResponseEntity<?> createPayment(@PathVariable Integer id, @jakarta.validation.Valid @RequestBody CreatePaymentRequest request,
+                                            @AuthenticationPrincipal User user) {
+        if (!investmentRepository.existsById(id)) return ResponseEntity.notFound().build();
+
+        InvestmentPayment payment = InvestmentPayment.builder()
+                .investmentId(id)
+                .kind(request.kind())
+                .amount(request.amount())
+                .currency(request.currency())
+                .paidAt(request.paidAt() != null ? LocalDateTime.parse(request.paidAt()) : null)
+                .proofUrl(request.proofUrl())
+                .note(request.note())
+                .recordedBy(user != null ? Long.valueOf(user.getId()) : null)
+                .createdAt(LocalDateTime.now())
+                .build();
+        paymentRepository.save(payment);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(payment);
+    }
+}

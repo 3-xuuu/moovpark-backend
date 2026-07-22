@@ -20,5 +20,15 @@ public record PartnerRegistrationRequest(
         String productLine,
 
         /** HAS_SITE | SEEKING_SITE — chỉ nhánh Licensing gửi. */
-        String premisesStatus
+        String premisesStatus,
+
+        /**
+         * ISO-2 (VN, TH, ID, ...) — nuôi auto-gán sales theo lãnh thổ.
+         *
+         * CỐ Ý optional (không @NotBlank): BE và FE deploy tách nhau (VPS vs Vercel),
+         * bắt buộc ở đây sẽ làm form đăng ký công khai của FE cũ trả 400 trong khoảng
+         * thời gian giữa 2 lần deploy → mất lead. null → assignFor() trả null → hồ sơ
+         * về pool admin, admin gán sales tay. Form FE vẫn để required.
+         */
+        String country
 ) {}
