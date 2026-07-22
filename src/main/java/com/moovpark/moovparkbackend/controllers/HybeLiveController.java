@@ -183,7 +183,10 @@ public class HybeLiveController {
         if (req == null || req.calleeUserId() == null || req.calleeUserId().isBlank()) {
             return ResponseEntity.badRequest().build();
         }
-        callRingPushService.sendCallEnd(req.calleeUserId().trim(), req.callId(), displayNameOf(user));
+        // Role callee = NGƯỢC caller, suy từ principal (giống callPush) — KHÔNG
+        // tin client, và bắt buộc để chọn đúng project FCM (family/teacher).
+        boolean callerIsTeacher = user.getRoles() != null && user.getRoles().contains(UserRole.TEACHER);
+        callRingPushService.sendCallEnd(req.calleeUserId().trim(), !callerIsTeacher, req.callId(), displayNameOf(user));
         return ResponseEntity.accepted().build();
     }
 

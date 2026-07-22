@@ -321,8 +321,16 @@ onesignal:
 # ──────────────────────────────────────────────────────────────────────
 push:
   fcm:
-    project-id: ${FCM_PROJECT_ID:}
-    service-account-json: ${FCM_SERVICE_ACCOUNT_JSON:}
+    # 2 app Android khác package name (com.moovpark.family / com.moovpark.teacher)
+    # đăng ký ở 2 project Firebase RIÊNG → 1 service account KHÔNG dùng chéo được
+    # (FCM trả mismatched-credential/SenderId cho app không cùng project).
+    # *-family fallback về biến FCM_PROJECT_ID/FCM_SERVICE_ACCOUNT_JSON cũ (1
+    # project duy nhất trước khi tách) để không phá deploy hiện tại — chỉ cần
+    # thêm 2 biến *_TEACHER mới khi bật chuông killed-state cho app teacher.
+    project-id-family: ${FCM_PROJECT_ID_FAMILY:${FCM_PROJECT_ID:}}
+    service-account-json-family: ${FCM_SERVICE_ACCOUNT_JSON_FAMILY:${FCM_SERVICE_ACCOUNT_JSON:}}
+    project-id-teacher: ${FCM_PROJECT_ID_TEACHER:}
+    service-account-json-teacher: ${FCM_SERVICE_ACCOUNT_JSON_TEACHER:}
   apns:
     key-id: ${APNS_KEY_ID:}
     team-id: ${APNS_TEAM_ID:}

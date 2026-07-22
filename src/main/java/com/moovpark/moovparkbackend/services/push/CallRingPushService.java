@@ -54,10 +54,18 @@ public class CallRingPushService {
             .build();
 
     // ── FCM config ──
-    @Value("${push.fcm.project-id:}")
-    private String fcmProjectId;
-    @Value("${push.fcm.service-account-json:}")
-    private String fcmServiceAccountJson;
+    // 2 project Firebase RIÊNG cho family/teacher (2 package name khác nhau:
+    // com.moovpark.family / com.moovpark.teacher) — 1 service-account JSON không
+    // gửi chéo được, FCM trả lỗi mismatched-credential/SenderId cho app không
+    // thuộc project đó. Chọn cặp field theo calleeIsTeacher ở mỗi lần gửi.
+    @Value("${push.fcm.project-id-family:${push.fcm.project-id:}}")
+    private String fcmProjectIdFamily;
+    @Value("${push.fcm.service-account-json-family:${push.fcm.service-account-json:}}")
+    private String fcmServiceAccountJsonFamily;
+    @Value("${push.fcm.project-id-teacher:}")
+    private String fcmProjectIdTeacher;
+    @Value("${push.fcm.service-account-json-teacher:}")
+    private String fcmServiceAccountJsonTeacher;
 
     // ── APNs config ──
     @Value("${push.apns.key-id:}")
@@ -73,9 +81,12 @@ public class CallRingPushService {
     @Value("${push.apns.bundle-id-parent:}")
     private String apnsBundleParent;
 
-    // Cache token ngắn hạn (tránh ký lại mỗi push).
-    private volatile String fcmAccessToken;
-    private volatile Instant fcmAccessExpiry = Instant.EPOCH;
+    // Cache token ngắn hạn (tránh ký lại mỗi push) — 1 cache RIÊNG mỗi project,
+    // trộn chung sẽ ký nhầm OAuth2 access token của app này đem gọi app kia.
+    private volatile String fcmAccessTokenFamily;
+    private volatile Instant fcmAccessExpiryFamily = Instant.EPOCH;
+    private volatile String fcmAccessTokenTeacher;
+    private volatile Instant fcmAccessExpiryTeacher = Instant.EPOCH;
     private volatile String apnsJwt;
     private volatile Instant apnsJwtIssuedAt = Instant.EPOCH;
 
@@ -103,7 +114,7 @@ public class CallRingPushService {
                 if ("VOIP".equalsIgnoreCase(t.getTokenType())) {
                     if (sendApnsVoip(t.getToken(), calleeIsTeacher, caller, callId, roomName)) ok++;
                 } else { // FCM
-                    if (sendFcm(t.getToken(), caller, callId, roomName)) ok++;
+                    if (sendFcm(t.getToken(), calleeIsTeacher, caller, callId, roomName)) ok++;
                 }
             } catch (Exception ex) {
                 log.warn("CallRing push fail (type={} userId={}): {}", t.getTokenType(), uid, ex.getMessage());
@@ -124,7 +135,7 @@ public class CallRingPushService {
      * KHÔNG gửi VoIP iOS: 1 VoIP push BẮT BUỘC report call mới → sẽ ring thay vì tắt.
      * </p>
      */
-    public void sendCallEnd(String calleeUserId, String callId, String callerName) {
+    public void sendCallEnd(String calleeUserId, boolean calleeIsTeacher, String callId, String callerName) {
         Integer uid;
         try {
             uid = Integer.valueOf(calleeUserId.trim());
@@ -135,7 +146,7 @@ public class CallRingPushService {
         for (DeviceToken t : deviceTokenRepository.findByUserId(uid)) {
             if ("VOIP".equalsIgnoreCase(t.getTokenType())) continue;
             try {
-                sendFcmMissedCall(t.getToken(), caller, callId);
+                sendFcmMissedCall(t.getToken(), calleeIsTeacher, caller, callId);
             } catch (Exception ex) {
                 log.warn("CallEnd push fail (userId={}): {}", uid, ex.getMessage());
             }
@@ -143,9 +154,9 @@ public class CallRingPushService {
     }
 
     // ──────────────────── FCM HTTP v1 (Android) ────────────────────
-    private boolean sendFcm(String deviceToken, String caller, String callId, String roomName) throws Exception {
+    private boolean sendFcm(String deviceToken, boolean isTeacher, String caller, String callId, String roomName) throws Exception {
         // Data-only (KHÔNG notification) để background handler chạy & tự bật CallKit.
-        return sendFcmData(deviceToken, Map.of(
+        return sendFcmData(deviceToken, isTeacher, Map.of(
                 "type", "incoming_call",
                 "callId", nz(callId),
                 "roomName", nz(roomName),
@@ -156,9 +167,10 @@ public class CallRingPushService {
      * FCM "missed call" — notification block (hiện trong tray khi offline) + data block
      * (app đang chạy tự xử lý endCall). Dùng cho call_cancelled thay data-only.
      */
-    private boolean sendFcmMissedCall(String deviceToken, String callerName, String callId) throws Exception {
-        String accessToken = fcmAccessToken();
-        if (accessToken == null || fcmProjectId == null || fcmProjectId.isBlank()) return false;
+    private boolean sendFcmMissedCall(String deviceToken, boolean isTeacher, String callerName, String callId) throws Exception {
+        String accessToken = fcmAccessToken(isTeacher);
+        String projectId = fcmProjectId(isTeacher);
+        if (accessToken == null || projectId == null || projectId.isBlank()) return false;
 
         Map<String, Object> message = Map.of(
                 "message", Map.of(
@@ -180,7 +192,7 @@ public class CallRingPushService {
                                 "callerName", callerName)));
 
         HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create("https://fcm.googleapis.com/v1/projects/" + fcmProjectId + "/messages:send"))
+                .uri(URI.create("https://fcm.googleapis.com/v1/projects/" + projectId + "/messages:send"))
                 .header("Authorization", "Bearer " + accessToken)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(message), StandardCharsets.UTF_8))
@@ -195,10 +207,11 @@ public class CallRingPushService {
         return false;
     }
 
-    /** Gửi 1 FCM data message (priority=high) tới 1 device token. */
-    private boolean sendFcmData(String deviceToken, Map<String, Object> data) throws Exception {
-        String accessToken = fcmAccessToken();
-        if (accessToken == null || fcmProjectId == null || fcmProjectId.isBlank()) return false;
+    /** Gửi 1 FCM data message (priority=high) tới 1 device token, đúng project của app callee. */
+    private boolean sendFcmData(String deviceToken, boolean isTeacher, Map<String, Object> data) throws Exception {
+        String accessToken = fcmAccessToken(isTeacher);
+        String projectId = fcmProjectId(isTeacher);
+        if (accessToken == null || projectId == null || projectId.isBlank()) return false;
 
         Map<String, Object> message = Map.of(
                 "message", Map.of(
@@ -207,7 +220,7 @@ public class CallRingPushService {
                         "data", data));
 
         HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create("https://fcm.googleapis.com/v1/projects/" + fcmProjectId + "/messages:send"))
+                .uri(URI.create("https://fcm.googleapis.com/v1/projects/" + projectId + "/messages:send"))
                 .header("Authorization", "Bearer " + accessToken)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(message), StandardCharsets.UTF_8))
@@ -223,13 +236,50 @@ public class CallRingPushService {
         return false;
     }
 
-    /** OAuth2 access token cho FCM v1 (cache ~55'). */
-    private synchronized String fcmAccessToken() throws Exception {
-        if (fcmServiceAccountJson == null || fcmServiceAccountJson.isBlank()) return null;
-        if (fcmAccessToken != null && Instant.now().isBefore(fcmAccessExpiry.minusSeconds(60))) {
-            return fcmAccessToken;
+    private String fcmProjectId(boolean isTeacher) {
+        return isTeacher ? fcmProjectIdTeacher : fcmProjectIdFamily;
+    }
+
+    private String fcmServiceAccountJson(boolean isTeacher) {
+        return isTeacher ? fcmServiceAccountJsonTeacher : fcmServiceAccountJsonFamily;
+    }
+
+    /**
+     * OAuth2 access token cho FCM v1 (cache ~55'), RIÊNG mỗi project family/teacher.
+     * 2 app Android khác package name (com.moovpark.family / com.moovpark.teacher)
+     * đăng ký ở 2 Firebase project khác nhau — ký access token bằng service
+     * account của project sai sẽ gửi tới sai audience/mismatched-credential.
+     */
+    private String fcmAccessToken(boolean isTeacher) throws Exception {
+        return isTeacher ? fcmAccessTokenTeacher() : fcmAccessTokenFamily();
+    }
+
+    private synchronized String fcmAccessTokenFamily() throws Exception {
+        if (fcmAccessTokenFamily != null && Instant.now().isBefore(fcmAccessExpiryFamily.minusSeconds(60))) {
+            return fcmAccessTokenFamily;
         }
-        String json = fcmServiceAccountJson.trim();
+        String[] tok = mintFcmAccessToken(fcmServiceAccountJson(false));
+        if (tok == null) return null;
+        fcmAccessTokenFamily = tok[0];
+        fcmAccessExpiryFamily = Instant.now().plusSeconds(Long.parseLong(tok[1]));
+        return fcmAccessTokenFamily;
+    }
+
+    private synchronized String fcmAccessTokenTeacher() throws Exception {
+        if (fcmAccessTokenTeacher != null && Instant.now().isBefore(fcmAccessExpiryTeacher.minusSeconds(60))) {
+            return fcmAccessTokenTeacher;
+        }
+        String[] tok = mintFcmAccessToken(fcmServiceAccountJson(true));
+        if (tok == null) return null;
+        fcmAccessTokenTeacher = tok[0];
+        fcmAccessExpiryTeacher = Instant.now().plusSeconds(Long.parseLong(tok[1]));
+        return fcmAccessTokenTeacher;
+    }
+
+    /** @return {accessToken, expiresInSeconds} hoặc null nếu chưa cấu hình / lỗi. */
+    private String[] mintFcmAccessToken(String serviceAccountJson) throws Exception {
+        if (serviceAccountJson == null || serviceAccountJson.isBlank()) return null;
+        String json = serviceAccountJson.trim();
         if (json.startsWith("'") && json.endsWith("'")) {
             json = json.substring(1, json.length() - 1);
         } else if (json.startsWith("\"") && json.endsWith("\"")) {
@@ -263,9 +313,9 @@ public class CallRingPushService {
             return null;
         }
         JsonNode tok = objectMapper.readTree(res.body());
-        fcmAccessToken = tok.get("access_token").asText();
-        fcmAccessExpiry = Instant.now().plusSeconds(tok.has("expires_in") ? tok.get("expires_in").asLong() : 3600);
-        return fcmAccessToken;
+        String accessToken = tok.get("access_token").asText();
+        long expiresIn = tok.has("expires_in") ? tok.get("expires_in").asLong() : 3600;
+        return new String[]{accessToken, String.valueOf(expiresIn)};
     }
 
     // ──────────────────── APNs VoIP (iOS PushKit) ────────────────────
