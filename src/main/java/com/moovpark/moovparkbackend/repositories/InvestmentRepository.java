@@ -13,7 +13,8 @@ public interface InvestmentRepository extends JpaRepository<Investment, Integer>
 
     boolean existsByEmail(String email);
 
-    /** Đếm deal đang mở (chưa khởi tạo tenant) của 1 sales — dùng để auto-gán cho nước có
-     *  nhiều sales phụ trách (chọn người ít deal mở nhất). */
-    long countByAssignedSalesIdAndPartnerIdIsNull(Long assignedSalesId);
+    /** Đếm deal ĐANG LÀM (SUBMITTED/VERIFIED) của 1 sales — dùng cho auto-gán (chọn
+     *  người ít deal mở nhất). DRAFT bỏ hoang và REJECTED không phải việc đang làm,
+     *  không tính vào tải — xem PORTAL_FLOW_HARDENING_PLAN.md mục P6. */
+    long countByAssignedSalesIdAndStatusIn(Long assignedSalesId, java.util.Collection<String> statuses);
 }

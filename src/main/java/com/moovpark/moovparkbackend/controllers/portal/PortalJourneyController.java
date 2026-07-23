@@ -102,7 +102,7 @@ public class PortalJourneyController {
                 physicalRes,
                 "127.0.0.1",
                 investor.getProductLine(),
-                buildSteps(investor.getProductLine(), currentStage),
+                buildSteps(investor.getProductLine(), currentStage, investor.getCountersignedAt() != null),
                 investor.getCountersignedAt() != null ? investor.getCountersignedAt().toString() : null
         ));
     }
@@ -119,15 +119,24 @@ public class PortalJourneyController {
      * currentStage (1..5, nội bộ gate NDA/contract/upload) → step hành trình cấp cao (4 hoặc 5 mốc,
      * hiển thị ở JourneyTracker/sidebar). Ánh xạ tỉ lệ v1 — sẽ tinh chỉnh khi có model dữ liệu
      * riêng cho "thống nhất tài chính"/"đào tạo" (GĐ3/4 kế hoạch portal).
+     *
+     * WHY countersigned làm mốc cuối "done" thay vì để nguyên "current": stage=5 là mốc cao
+     * nhất hiện có (không thêm stage 6 — currentStage đang bị 5-6 chỗ so sánh `>= 5`, thêm
+     * giá trị mới là tự rước regression), nên mốc cuối forever "current" kể cả sau khi
+     * MoovPark đã ký/đóng dấu — investor nhìn thanh tiến trình y hệt lúc chưa ký dù mail đã
+     * báo xong. Xem PORTAL_FLOW_HARDENING_PLAN.md mục P9.
      */
-    private List<JourneyStepResponse> buildSteps(String productLine, int currentStage) {
+    private List<JourneyStepResponse> buildSteps(String productLine, int currentStage, boolean countersigned) {
         String[] keys = "MOOVOS_FRANCHISE".equals(productLine) ? FRANCHISE_STEP_KEYS : LICENSING_STEP_KEYS;
         int total = keys.length;
         int currentIndex = Math.min(total, Math.max(1, (int) Math.ceil(currentStage * total / 5.0)));
 
         List<JourneyStepResponse> steps = new ArrayList<>(total);
         for (int i = 1; i <= total; i++) {
-            String status = i < currentIndex ? "done" : i == currentIndex ? "current" : "upcoming";
+            String status;
+            if (i < currentIndex) status = "done";
+            else if (i == currentIndex) status = (countersigned && i == total) ? "done" : "current";
+            else status = "upcoming";
             steps.add(new JourneyStepResponse(i, keys[i - 1], status));
         }
         return steps;

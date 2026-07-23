@@ -52,4 +52,14 @@ public final class LanguageResolver {
         if (countryCode == null || countryCode.isBlank()) return DEFAULT_LANG;
         return COUNTRY_TO_LANG.getOrDefault(countryCode.trim().toUpperCase(), DEFAULT_LANG);
     }
+
+    /**
+     * @return true nếu countryCode nằm trong danh sách 8 nước hệ thống hỗ trợ.
+     *   Dùng để whitelist input ở mọi endpoint ghi `country` — cột này lái cả
+     *   phân quyền (InvestmentAccessGuard/SalesAssignmentService) lẫn ngôn ngữ mail,
+     *   không nhận chuỗi tuỳ ý từ client.
+     */
+    public static boolean isSupported(String countryCode) {
+        return countryCode != null && COUNTRY_TO_LANG.containsKey(countryCode.trim().toUpperCase());
+    }
 }

@@ -1,0 +1,21 @@
+package com.moovpark.moovparkbackend.repositories;
+
+import com.moovpark.moovparkbackend.models.StaffTerritory;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+@Repository
+public interface StaffTerritoryRepository extends JpaRepository<StaffTerritory, StaffTerritory.Key> {
+
+    List<StaffTerritory> findByCountryAndRole(String country, String role);
+
+    List<StaffTerritory> findByUserIdAndRole(Long userId, String role);
+
+    List<StaffTerritory> findByRole(String role);
+
+    boolean existsByUserIdAndCountryAndRole(Long userId, String country, String role);
+
+    void deleteByUserIdAndCountryAndRole(Long userId, String country, String role);
+}

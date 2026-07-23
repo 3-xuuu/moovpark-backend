@@ -27,6 +27,8 @@ import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.portal.InvestmentAccessGuard;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
+import com.moovpark.moovparkbackend.services.portal.SalesAssignmentService;
+import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -64,6 +66,7 @@ public class AdminInvestmentController {
     private final FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
     private final InvestmentAccessGuard accessGuard;
+    private final SalesAssignmentService salesAssignmentService;
 
     private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
 
@@ -76,7 +79,13 @@ public class AdminInvestmentController {
                 .body(Map.of("success", false, "message", "Bạn không được phân công phụ trách đầu tư này."));
     }
 
+    // WHY approve/reject/initialize-center chỉ SYSTEM_ADMIN (siết từ ADMIN+SALES):
+    // sales trong lãnh thổ trước đây tự duyệt được deal mình chốt — xung đột lợi ích,
+    // và hoa hồng tính trên chính deal đó. Sales giữ đàm phán/comment/upload version/
+    // timeline/gán CSM. Xem PORTAL_FLOW_HARDENING_PLAN.md mục P4.
+
     @PostMapping("/{id}/approve")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     public ResponseEntity<?> approveProfile(@PathVariable Integer id, @RequestBody(required = false) AdminReviewRequest request, @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) {
@@ -142,6 +151,7 @@ public class AdminInvestmentController {
     }
 
     @PostMapping("/{id}/reject")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     public ResponseEntity<?> rejectProfile(@PathVariable Integer id, @RequestBody AdminReviewRequest request, @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) {
@@ -192,18 +202,25 @@ public class AdminInvestmentController {
     // của nhà đầu tư sẽ tạo tenant rác trong dữ liệu sản xuất.
 
     @PostMapping("/{id}/initialize-center")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     @Transactional
     public ResponseEntity<?> initializeCenter(@PathVariable Integer id, @Valid @RequestBody InitializeCenterRequest request, @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) {
             return ResponseEntity.notFound().build();
         }
-        if (forbiddenForSales(investment, user)) return forbiddenResponse();
         if (investment.getPartnerId() != null) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Center already initialized for this investor."));
         }
         if (investment.getCurrentStage() < 5) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Contract must be signed (stage ≥ 5) before initializing a center."));
+        }
+        // WHY: stage≥5 chỉ chứng minh INVESTOR đã ký. Tạo tenant thật (subdomain, gói,
+        // tài khoản chủ) trước khi MoovPark countersign = hành động khó đảo ngược trên
+        // hợp đồng mới có 1 chữ ký — rủi ro pháp lý. Xem PORTAL_FLOW_HARDENING_PLAN.md mục P5.
+        if (investment.getCountersignedAt() == null) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "success", false, "message", "Hợp đồng chưa đủ chữ ký hai bên — MoovPark chưa ký/đóng dấu."));
         }
 
         // WHY phân nhánh theo productLine: 2 dòng sản phẩm map sang 2 loại tenant KHÁC nhau.
@@ -363,7 +380,7 @@ public class AdminInvestmentController {
 
     @PatchMapping("/{id}/assigned-sales")
     @PreAuthorize("hasRole('SYSTEM_ADMIN')")
-    public ResponseEntity<?> assignSales(@PathVariable Integer id, @RequestBody AssignSalesRequest request) {
+    public ResponseEntity<?> assignSales(@PathVariable Integer id, @RequestBody AssignSalesRequest request, @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) return ResponseEntity.notFound().build();
 
@@ -374,8 +391,26 @@ public class AdminInvestmentController {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Tài khoản này không phải sales hệ thống."));
             }
         }
+        Long previousSalesId = investment.getAssignedSalesId();
         investment.setAssignedSalesId(request.salesUserId());
         investmentRepository.save(investment);
+
+        // Vết audit đổi người phụ trách — không thì tranh chấp hoa hồng sau này không
+        // truy được ai chuyển deal, lúc nào. Xem PORTAL_FLOW_HARDENING_PLAN.md mục P7.
+        InvestmentJourney assignJourney = journeyRepository.findByInvestmentId(id).orElse(null);
+        if (assignJourney != null) {
+            InvestmentStageLog assignLog = InvestmentStageLog.builder()
+                    .investmentJourneyId(assignJourney.getId())
+                    .stage(assignJourney.getCurrentStage())
+                    .action("SALES_ASSIGNED")
+                    .performedBy(user != null ? user.getUsername() : "Admin")
+                    .ipAddress("127.0.0.1")
+                    .userAgent("System")
+                    .createdAt(LocalDateTime.now())
+                    .build();
+            stageLogRepository.save(assignLog);
+        }
+        log.info("Investment #{} assigned sales changed: {} -> {}", id, previousSalesId, request.salesUserId());
 
         // Gán sales = gán luôn "người đồng hành" (CSM gộp vào sales — mục B kế hoạch).
         if (salesUser != null) {
@@ -387,6 +422,85 @@ public class AdminInvestmentController {
         }
 
         return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    // ──────────────────── Gán lại hàng loạt hồ sơ chưa có sales (P8) ────────────────────
+    // WHY: tuyển sales mới cho 1 nước → hồ sơ nước đó đang assigned_sales_id=null vẫn
+    // null mãi mãi (auto-gán chỉ chạy lúc đăng ký). Nút này chạy lại assignFor() cho
+    // TỪNG hồ sơ chưa có người phụ trách, KHÔNG đụng hồ sơ đã có người — đó là hành
+    // động khác (assignSales từng cái).
+
+    public record ReassignUnassignedRequest(String country) {}
+
+    @PostMapping("/reassign-unassigned")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<?> reassignUnassigned(@RequestBody(required = false) ReassignUnassignedRequest request) {
+        String country = request != null && request.country() != null && !request.country().isBlank()
+                ? request.country().trim().toUpperCase() : null;
+
+        var candidates = investmentRepository.findAll().stream()
+                .filter(inv -> inv.getAssignedSalesId() == null)
+                .filter(inv -> !"REJECTED".equalsIgnoreCase(inv.getStatus()))
+                .filter(inv -> country == null || country.equalsIgnoreCase(inv.getCountry()))
+                .toList();
+
+        int assigned = 0;
+        int skipped = 0;
+        for (Investment inv : candidates) {
+            Long newSalesId = salesAssignmentService.assignFor(inv.getCountry());
+            if (newSalesId == null) {
+                skipped++;
+                continue;
+            }
+            inv.setAssignedSalesId(newSalesId);
+            investmentRepository.save(inv);
+            assigned++;
+        }
+
+        return ResponseEntity.ok(Map.of("success", true, "assigned", assigned, "skipped", skipped));
+    }
+
+    // ──────────────────── Sửa quốc gia hồ sơ (P3) ────────────────────
+    // WHY chỉ SYSTEM_ADMIN: country lái cả phân quyền (InvestmentAccessGuard) lẫn
+    // auto-gán sales — sửa nhầm/sửa tuỳ tiện làm lộ hồ sơ sang sales nước khác.
+
+    public record UpdateCountryRequest(@jakarta.validation.constraints.NotBlank String country, boolean reassignSales) {}
+
+    @PatchMapping("/{id}/country")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    public ResponseEntity<?> updateCountry(@PathVariable Integer id, @jakarta.validation.Valid @RequestBody UpdateCountryRequest request,
+                                            @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+
+        String newCountry = request.country().trim().toUpperCase();
+        if (!LanguageResolver.isSupported(newCountry)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Quốc gia không được hệ thống hỗ trợ."));
+        }
+
+        String oldCountry = investment.getCountry();
+        investment.setCountry(newCountry);
+        if (request.reassignSales()) {
+            investment.setAssignedSalesId(salesAssignmentService.assignFor(newCountry));
+        }
+        investmentRepository.save(investment);
+
+        InvestmentJourney journey = journeyRepository.findByInvestmentId(id).orElse(null);
+        if (journey != null) {
+            InvestmentStageLog countryLog = InvestmentStageLog.builder()
+                    .investmentJourneyId(journey.getId())
+                    .stage(journey.getCurrentStage())
+                    .action("COUNTRY_CHANGED")
+                    .performedBy(user != null ? user.getUsername() : "Admin")
+                    .ipAddress("127.0.0.1")
+                    .userAgent("System")
+                    .createdAt(LocalDateTime.now())
+                    .build();
+            stageLogRepository.save(countryLog);
+        }
+        log.info("Investment #{} country changed: {} -> {} (reassignSales={})", id, oldCountry, newCountry, request.reassignSales());
+
+        return ResponseEntity.ok(Map.of("success", true, "country", newCountry, "assignedSalesId", investment.getAssignedSalesId()));
     }
 
     // ──────────────────── Quản lý phiên bản hợp đồng ────────────────────

@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.InvestmentPayment;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.InvestmentPaymentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.services.portal.InvestmentAccessGuard;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import jakarta.validation.constraints.NotBlank;
@@ -36,9 +37,15 @@ public class AdminInvestmentFinanceController {
     private final InvestmentRepository investmentRepository;
     private final InvestmentPaymentRepository paymentRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final InvestmentAccessGuard accessGuard;
 
     @Value("${app.portal.countersign-seal-url:}")
     private String defaultSealUrl;
+
+    private ResponseEntity<Map<String, Object>> forbiddenResponse() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of("success", false, "message", "Bạn không được phân công phụ trách đầu tư này."));
+    }
 
     // ──────────────────── C2 — Duyệt tài chính (chặn trước approve) ────────────────────
 
@@ -49,7 +56,11 @@ public class AdminInvestmentFinanceController {
                                             @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) return ResponseEntity.notFound().build();
-        if (!"SUBMITTED".equalsIgnoreCase(investment.getStatus()) && !"REJECTED".equalsIgnoreCase(investment.getStatus())) {
+        if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
+        // WHY chỉ SUBMITTED (không nhận REJECTED nữa — P9): hồ sơ đã bị từ chối
+        // hồ sơ không còn "chờ duyệt tài chính", cho kế toán duyệt tài chính nó gây
+        // nhiễu số liệu và khiến kế toán tưởng hồ sơ còn sống.
+        if (!"SUBMITTED".equalsIgnoreCase(investment.getStatus())) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Hồ sơ chưa ở trạng thái chờ duyệt."));
         }
 
@@ -78,6 +89,7 @@ public class AdminInvestmentFinanceController {
                                           @AuthenticationPrincipal User user) {
         Investment investment = investmentRepository.findById(id).orElse(null);
         if (investment == null) return ResponseEntity.notFound().build();
+        if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
         // PortalContractController.signContract() đặt currentStage=5 khi investor e-sign xong.
         if (investment.getCurrentStage() < 5) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
@@ -111,7 +123,9 @@ public class AdminInvestmentFinanceController {
     @PostMapping("/{id}/payments")
     public ResponseEntity<?> createPayment(@PathVariable Integer id, @jakarta.validation.Valid @RequestBody CreatePaymentRequest request,
                                             @AuthenticationPrincipal User user) {
-        if (!investmentRepository.existsById(id)) return ResponseEntity.notFound().build();
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
 
         InvestmentPayment payment = InvestmentPayment.builder()
                 .investmentId(id)
