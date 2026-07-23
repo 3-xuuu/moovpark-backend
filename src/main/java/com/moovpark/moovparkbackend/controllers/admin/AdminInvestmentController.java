@@ -11,7 +11,6 @@ import com.moovpark.moovparkbackend.models.InvestmentStageLog;
 import com.moovpark.moovparkbackend.models.InvestmentTimelineMilestone;
 import com.moovpark.moovparkbackend.models.PortalDocumentComment;
 import com.moovpark.moovparkbackend.models.PortalDocumentVersion;
-import com.moovpark.moovparkbackend.models.SuccessManager;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
@@ -20,7 +19,6 @@ import com.moovpark.moovparkbackend.repositories.InvestmentStageLogRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentTimelineMilestoneRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentCommentRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentVersionRepository;
-import com.moovpark.moovparkbackend.repositories.SuccessManagerRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -60,7 +58,6 @@ public class AdminInvestmentController {
     private final InvestmentTimelineMilestoneRepository milestoneRepository;
     private final PortalDocumentCommentRepository commentRepository;
     private final PortalDocumentVersionRepository documentVersionRepository;
-    private final SuccessManagerRepository successManagerRepository;
     private final UserRepository userRepository;
     private final PartnerService partnerService;
     private final FileService fileService;
@@ -341,34 +338,12 @@ public class AdminInvestmentController {
         return ResponseEntity.ok(comment);
     }
 
-    // ──────────────────── Đối tác thành công — gán CSM ────────────────────
-
-    public record AssignSuccessManagerRequest(Long successManagerId) {}
-
-    @PatchMapping("/{id}/success-manager")
-    public ResponseEntity<?> assignSuccessManager(@PathVariable Integer id, @RequestBody AssignSuccessManagerRequest request, @AuthenticationPrincipal User user) {
-        Investment investment = investmentRepository.findById(id).orElse(null);
-        if (investment == null) return ResponseEntity.notFound().build();
-        if (forbiddenForSales(investment, user)) return forbiddenResponse();
-        if (request.successManagerId() != null && !successManagerRepository.existsById(request.successManagerId())) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Success manager not found"));
-        }
-        investment.setSuccessManagerId(request.successManagerId());
-        investmentRepository.save(investment);
-
-        if (request.successManagerId() != null) {
-            SuccessManager manager = successManagerRepository.findById(request.successManagerId()).orElse(null);
-            if (manager != null) {
-                eventPublisher.publishEvent(new PortalNotificationEvent(
-                        id, PortalNotificationType.SUCCESS_MANAGER_ASSIGNED,
-                        Map.of("managerName", manager.getName(),
-                                "managerEmail", manager.getEmail(),
-                                "managerPhone", manager.getPhone() != null ? manager.getPhone() : "")));
-            }
-        }
-
-        return ResponseEntity.ok(Map.of("success", true));
-    }
+    // WHY endpoint "gán CSM" (PATCH /{id}/success-manager) đã BỎ: CSM gộp vào sales
+    // (PORTAL_SALES_TERRITORY_PLAN.md mục B2) — "người đồng hành" giờ gán qua
+    // assignSales bên dưới. Không còn đường tạo SuccessManager mới
+    // (AdminSuccessManagerController đã xoá) nên endpoint này chỉ còn set giá trị null
+    // mãi mãi — dead code. successManagerId/SuccessManagerRepository GIỮ LẠI vì
+    // PortalSuccessManagerController vẫn cần đọc (hồ sơ cũ chưa mất danh thiếp).
 
     // ──────────────────── Gán Sales phụ trách (Phase 2b) ────────────────────
     // WHY chỉ SYSTEM_ADMIN gán (method-level @PreAuthorize override class-level):
