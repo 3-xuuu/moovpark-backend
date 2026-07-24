@@ -35,5 +35,7 @@ public enum PortalNotificationType {
     /** Accountant từ chối tài chính → Admin/Sales phụ trách (NỘI BỘ, không gửi investor). */
     FINANCE_REJECTED,
     /** Accountant/Admin countersign hợp đồng phía MoovPark → Investor */
-    CONTRACT_COUNTERSIGNED
+    CONTRACT_COUNTERSIGNED,
+    /** #11 Admin/sales trả lời Yêu cầu đàm phán hợp đồng → Investor */
+    NEGOTIATION_REPLY_FROM_ADMIN
 }

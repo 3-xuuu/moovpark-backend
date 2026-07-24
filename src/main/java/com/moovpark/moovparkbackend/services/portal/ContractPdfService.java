@@ -16,29 +16,21 @@ import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 
 /**
- * Sinh "Hợp đồng đã ký" — KHÔNG còn là 1 trang chứng nhận rời, mà là chính file
- * {@code Master_Licensing_Agreement.pdf} gốc với chữ ký investor + con dấu MoovPark
- * DÁN THẲNG lên trang ký (trang cuối), bằng PDFBox overlay.
+ * Sinh "Hợp đồng đã ký" — chính file {@code Master_Licensing_Agreement.pdf} gốc với
+ * chữ ký investor + con dấu MoovPark DÁN THẲNG lên trang ký (trang cuối), bằng PDFBox
+ * overlay. Xem WHY tổng thể ở đầu commit — không lặp lại ở đây.
  *
- * <p>WHY overlay thay vì render lại toàn bộ text hợp đồng bằng HTML: nội dung pháp lý
- * (điều khoản, phí, luật áp dụng...) phải giữ NGUYÊN VĂN bản gốc — render lại bằng HTML
- * có rủi ro lệch câu chữ. Overlay giữ file gốc bất biến, chỉ "dán" thêm vài phần tử lên
- * trên (ảnh chữ ký, tên, ngày) — pattern chuẩn cho digital-sign trên PDF có sẵn.</p>
- *
- * <p>WHY tìm toạ độ bằng tìm-chữ (PDFTextStripper) thay vì toạ độ cứng: nếu file hợp
- * đồng gốc đổi (khác margin/font một chút) toạ độ cứng sẽ lệch âm thầm. Tìm theo nhãn
- * "Signature:"/"Name:"/"Date:" tự bám theo layout thật của trang ký — miễn nhãn không
- * đổi tên. Trang ký có 2 khối: khối 1 = Licensor (MoovPark, Name/Title đã in sẵn "Long
- * Pham/Founder & CEO" trong template — chỉ cần dán chữ ký+ngày), khối 2 = Master
- * Licensee (investor — dán chữ ký+tên+ngày, cả 3 dòng đều trống trong template).</p>
+ * <p>WHY con dấu vẽ vector thay vì ảnh upload: từng dùng URL ảnh ngoài
+ * ({@code app.portal.countersign-seal-url}) — JPG không hỗ trợ kênh alpha, nếu ai
+ * export "nền trong suốt" ra .jpg thì vùng trong suốt bị bake thành caro xám THẬT
+ * trong pixel (không phải lỗi code, lỗi từ file nguồn). Vẽ vector bằng PDPageContentStream
+ * loại bỏ hẳn phụ thuộc file ảnh — không bao giờ vỡ, không cần upload lại.</p>
  */
 @Slf4j
 @Service
@@ -47,8 +39,8 @@ public class ContractPdfService {
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String TEMPLATE_PATH = "/documents/Master_Licensing_Agreement.pdf";
 
-    /** Khoảng cách (points) từ cuối nhãn "Signature:"/"Name:"/"Date:" tới nơi bắt đầu dán nội dung. */
-    private static final float LABEL_GAP = 8f;
+    /** Khoảng cách (points) từ cuối nhãn "Signature:"/"Name:"/"Date:" tới nơi dán nội dung. */
+    private static final float LABEL_GAP = 3f;
 
     public byte[] renderSignatureCertificate(Investment inv, InvestmentDocumentAcceptance contractDoc) {
         try (PDDocument doc = PDDocument.load(getClass().getResourceAsStream(TEMPLATE_PATH))) {
@@ -63,10 +55,9 @@ public class ContractPdfService {
             try (PDPageContentStream cs = new PDPageContentStream(
                     doc, signaturePage, PDPageContentStream.AppendMode.APPEND, true, true)) {
 
-                // ── Khối 1 (index 0) = Licensor/MoovPark — chỉ dán chữ ký + ngày countersign ──
+                // ── Khối 1 (index 0) = Licensor/MoovPark — con dấu vector + ngày countersign ──
                 if (inv.getCountersignedAt() != null) {
-                    stampSealAndDate(cs, doc, font, signatureAnchors, dateAnchors, 0,
-                            inv.getCountersignSealUrl(), inv.getCountersignedAt().format(FMT));
+                    stampSealAndDate(cs, font, signatureAnchors, dateAnchors, 0, inv.getCountersignedAt().format(FMT));
                 }
 
                 // ── Khối 2 (index 1) = Master Licensee/investor — dán chữ ký + tên + ngày ──
@@ -95,38 +86,70 @@ public class ContractPdfService {
             byte[] pngBytes = decodeDataUrl(signatureDataUrl);
             if (pngBytes != null) {
                 PDImageXObject img = PDImageXObject.createFromByteArray(doc, pngBytes, "signature");
-                float h = 26f;
+                float h = 24f;
                 float w = h * img.getWidth() / (float) img.getHeight();
-                cs.drawImage(img, a.x + LABEL_GAP, a.y - 4, w, h);
+                cs.drawImage(img, a.x + LABEL_GAP, a.y - 2, w, h);
             }
         }
         if (fullName != null && !fullName.isBlank() && blockIndex < nameAnchors.size()) {
-            drawText(cs, font, nameAnchors.get(blockIndex), fullName);
+            drawText(cs, font, nameAnchors.get(blockIndex), fullName, 0, 0, 0);
         }
         if (!dateStr.isBlank() && blockIndex < dateAnchors.size()) {
-            drawText(cs, font, dateAnchors.get(blockIndex), dateStr);
+            drawText(cs, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
         }
     }
 
-    private void stampSealAndDate(PDPageContentStream cs, PDDocument doc, PDFont font,
-                                   List<Anchor> signatureAnchors, List<Anchor> dateAnchors, int blockIndex,
-                                   String sealUrl, String dateStr) throws IOException {
-        if (blockIndex < signatureAnchors.size() && sealUrl != null && !sealUrl.isBlank()) {
-            byte[] sealBytes = fetchRemoteImage(sealUrl);
-            if (sealBytes != null) {
-                Anchor a = signatureAnchors.get(blockIndex);
-                PDImageXObject img = PDImageXObject.createFromByteArray(doc, sealBytes, "seal");
-                float h = 40f;
-                float w = h * img.getWidth() / (float) img.getHeight();
-                cs.drawImage(img, a.x + LABEL_GAP, a.y - 10, w, h);
-            }
+    private void stampSealAndDate(PDPageContentStream cs, PDFont font,
+                                   List<Anchor> signatureAnchors, List<Anchor> dateAnchors,
+                                   int blockIndex, String dateStr) throws IOException {
+        if (blockIndex < signatureAnchors.size()) {
+            drawSeal(cs, font, signatureAnchors.get(blockIndex));
         }
         if (blockIndex < dateAnchors.size()) {
-            drawText(cs, font, dateAnchors.get(blockIndex), dateStr);
+            drawText(cs, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
         }
     }
 
-    private void drawText(PDPageContentStream cs, PDFont font, Anchor a, String text) throws IOException {
+    /** Con dấu tròn đỏ vẽ vector — không phụ thuộc ảnh upload, luôn nét, luôn nền trong suốt thật. */
+    private void drawSeal(PDPageContentStream cs, PDFont font, Anchor a) throws IOException {
+        float r = 17f;
+        float cx = a.x + LABEL_GAP + r + 4f;
+        float cy = a.y + 6f;
+
+        cs.setStrokingColor(196, 30, 40);
+        cs.setLineWidth(1.3f);
+        drawCircle(cs, cx, cy, r);
+        drawCircle(cs, cx, cy, r - 3.5f);
+
+        cs.setNonStrokingColor(196, 30, 40);
+        drawCenteredText(cs, font, "MOOVPARK", cx, cy + 3.5f, 5.2f);
+        drawCenteredText(cs, font, "DA KY DIEN TU", cx, cy - 5.5f, 3.6f);
+        cs.setNonStrokingColor(0, 0, 0); // reset — text sau (ngày countersign) phải là màu đen mặc định
+    }
+
+    private void drawCircle(PDPageContentStream cs, float cx, float cy, float r) throws IOException {
+        int segments = 48;
+        cs.moveTo(cx + r, cy);
+        for (int i = 1; i <= segments; i++) {
+            double angle = 2 * Math.PI * i / segments;
+            cs.lineTo(cx + (float) (r * Math.cos(angle)), cy + (float) (r * Math.sin(angle)));
+        }
+        cs.stroke();
+    }
+
+    private void drawCenteredText(PDPageContentStream cs, PDFont font, String text, float cx, float y, float size)
+            throws IOException {
+        float width = font.getStringWidth(text) / 1000f * size;
+        cs.beginText();
+        cs.setFont(font, size);
+        cs.newLineAtOffset(cx - width / 2f, y);
+        cs.showText(text);
+        cs.endText();
+    }
+
+    private void drawText(PDPageContentStream cs, PDFont font, Anchor a, String text, int r, int g, int b)
+            throws IOException {
+        cs.setNonStrokingColor(r, g, b);
         cs.beginText();
         cs.setFont(font, 10f);
         cs.newLineAtOffset(a.x + LABEL_GAP, a.y);
@@ -147,20 +170,12 @@ public class ContractPdfService {
         }
     }
 
-    /** Con dấu MoovPark lưu URL tuyệt đối (GCS) — khác {@code resolveImageSrc} (path tương đối local). */
-    private byte[] fetchRemoteImage(String url) {
-        try (InputStream in = URI.create(url).toURL().openStream()) {
-            return in.readAllBytes();
-        } catch (Exception e) {
-            log.warn("Cannot fetch seal image [{}]: {}", url, e.getMessage());
-            return null;
-        }
-    }
-
     private record Anchor(float x, float y) {}
 
     /**
-     * Tìm toạ độ (góc trái, baseline) của mọi dòng chứa {@code label} trên 1 trang.
+     * Tìm toạ độ NGAY SAU {@code label} (không phải đầu label) của mọi dòng chứa nó
+     * trên 1 trang — lấy TextPosition tại index {@code indexOf(label) + label.length()}
+     * trong cùng textPositions list, nên luôn đúng dù font/kích thước nhãn đổi.
      * Thứ tự trả về = thứ tự đọc trên trang (top → bottom) → index 0 luôn là khối
      * Licensor, index 1 luôn là khối Licensee (đúng thứ tự "IN WITNESS WHEREOF" trong
      * file gốc). getYDirAdj() trả y tăng dần từ ĐỈNH trang (top-down); PDPageContentStream
@@ -172,8 +187,10 @@ public class ContractPdfService {
         PDFTextStripper stripper = new PDFTextStripper() {
             @Override
             protected void writeString(String string, List<TextPosition> textPositions) throws IOException {
-                if (string.contains(label) && !textPositions.isEmpty()) {
-                    TextPosition tp = textPositions.get(0);
+                int idx = string.indexOf(label);
+                if (idx >= 0 && !textPositions.isEmpty()) {
+                    int afterLabel = Math.min(idx + label.length(), textPositions.size() - 1);
+                    TextPosition tp = textPositions.get(afterLabel);
                     anchors.add(new Anchor(tp.getXDirAdj(), box.getHeight() - tp.getYDirAdj()));
                 }
                 super.writeString(string, textPositions);

@@ -202,6 +202,31 @@ final class PortalEmailTemplates {
                     <p>Trân trọng,<br/>MoovPark Team</p>
                     """.formatted(esc(inv.getFullName()), portalBaseUrl)
             );
+
+            case NEGOTIATION_REPLY_FROM_ADMIN -> new Mail(
+                    "MoovPark đã phản hồi yêu cầu đàm phán \"%s\"".formatted(p.getOrDefault("title", "")),
+                    """
+                    <h2>Phản hồi yêu cầu đàm phán hợp đồng</h2>
+                    <p>Chào %s,</p>
+                    <p><b>Yêu cầu:</b> %s (%s)</p>
+                    <p><b>Kết quả:</b> %s</p>
+                    <p style="background:#eef2ff;padding:12px;border-radius:8px">%s</p>
+                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Xem trong Portal</a></p>
+                    <p>Trân trọng,<br/>MoovPark Team</p>
+                    """.formatted(esc(inv.getFullName()), esc(p.getOrDefault("title", "")),
+                            esc(p.getOrDefault("category", "")),
+                            esc(statusLabel(p.getOrDefault("status", ""))),
+                            esc(p.getOrDefault("adminResponse", "")), portalBaseUrl)
+            );
+        };
+    }
+
+    private static String statusLabel(String status) {
+        return switch (status) {
+            case "approved" -> "Đã chấp thuận";
+            case "rejected" -> "Không thể chấp thuận";
+            case "under_review" -> "Đang xem xét thêm";
+            default -> status;
         };
     }
 

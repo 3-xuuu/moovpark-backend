@@ -293,6 +293,48 @@ public class AdminInvestmentController {
         return ResponseEntity.ok(Map.of("success", true));
     }
 
+    // ──────────────────── Yêu cầu đàm phán hợp đồng — admin trả lời ────────────────────
+
+    public record NegotiationReplyRequest(String status, String adminResponse) {}
+
+    private static final Set<String> ALLOWED_NEGOTIATION_STATUSES =
+            Set.of("under_review", "approved", "rejected");
+
+    @PostMapping("/{id}/negotiations/{negotiationId}/respond")
+    public ResponseEntity<?> respondNegotiation(@PathVariable Integer id, @PathVariable Integer negotiationId,
+                                                 @RequestBody NegotiationReplyRequest request,
+                                                 @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
+
+        if (request.status() == null || !ALLOWED_NEGOTIATION_STATUSES.contains(request.status())) {
+            return ResponseEntity.badRequest().body(Map.of("success", false,
+                    "message", "status phải là under_review, approved hoặc rejected"));
+        }
+        if (request.adminResponse() == null || request.adminResponse().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "adminResponse is required"));
+        }
+
+        var negotiation = negotiationRepository.findById(negotiationId).orElse(null);
+        if (negotiation == null || negotiation.getInvestmentId() != id) return ResponseEntity.notFound().build();
+
+        negotiation.setStatus(request.status());
+        negotiation.setAdminResponse(request.adminResponse());
+        negotiation.setReviewedByUserId(user != null ? user.getId() : null);
+        negotiation.setReviewedAt(LocalDateTime.now());
+        negotiationRepository.save(negotiation);
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(
+                id, PortalNotificationType.NEGOTIATION_REPLY_FROM_ADMIN,
+                Map.of("title", negotiation.getTitle(),
+                        "category", negotiation.getCategory(),
+                        "status", request.status(),
+                        "adminResponse", request.adminResponse())));
+
+        return ResponseEntity.ok(negotiation);
+    }
+
     // ──────────────────── Bình luận theo điều khoản — admin trả lời/resolve ────────────────────
 
     public record CommentReplyRequest(String clauseRef, String body) {}
