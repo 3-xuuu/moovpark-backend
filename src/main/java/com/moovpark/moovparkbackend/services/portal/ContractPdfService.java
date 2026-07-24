@@ -42,7 +42,7 @@ public class ContractPdfService {
         String investorSignedBlock = doc != null && doc.getSignatureImage() != null
                 ? """
                   <p><b>Ký lúc:</b> %s</p>
-                  <p><b>IP:</b> %s &nbsp; <b>Trình duyệt:</b> %s</p>
+                  <p><b>IP:</b> %s &#160; <b>Trình duyệt:</b> %s</p>
                   <img src="%s" style="height:80px;border-bottom:1px solid #333;"/>
                   """.formatted(
                         doc.getAcceptedAt() != null ? doc.getAcceptedAt().format(FMT) : "—",
