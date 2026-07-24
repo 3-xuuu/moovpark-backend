@@ -102,7 +102,8 @@ public class PortalJourneyController {
                 physicalRes,
                 "127.0.0.1",
                 investor.getProductLine(),
-                buildSteps(investor.getProductLine(), currentStage, investor.getCountersignedAt() != null),
+                buildSteps(investor.getProductLine(), currentStage,
+                        investor.getCountersignedAt() != null, investor.getPartnerId() != null),
                 investor.getCountersignedAt() != null ? investor.getCountersignedAt().toString() : null
         ));
     }
@@ -116,18 +117,33 @@ public class PortalJourneyController {
     };
 
     /**
-     * currentStage (1..5, nội bộ gate NDA/contract/upload) → step hành trình cấp cao (4 hoặc 5 mốc,
-     * hiển thị ở JourneyTracker/sidebar). Ánh xạ tỉ lệ v1 — sẽ tinh chỉnh khi có model dữ liệu
-     * riêng cho "thống nhất tài chính"/"đào tạo" (GĐ3/4 kế hoạch portal).
+     * currentStage (1..5, nội bộ gate NDA/contract/upload) → step hành trình cấp cao.
      *
-     * WHY countersigned làm mốc cuối "done" thay vì để nguyên "current": stage=5 là mốc cao
-     * nhất hiện có (không thêm stage 6 — currentStage đang bị 5-6 chỗ so sánh `>= 5`, thêm
-     * giá trị mới là tự rước regression), nên mốc cuối forever "current" kể cả sau khi
-     * MoovPark đã ký/đóng dấu — investor nhìn thanh tiến trình y hệt lúc chưa ký dù mail đã
-     * báo xong. Xem PORTAL_FLOW_HARDENING_PLAN.md mục P9.
+     * <p>FRANCHISE dùng mốc DỮ LIỆU THẬT thay vì ánh xạ tỉ lệ tuyến tính (bug cũ: stage 4 =
+     * ĐANG KÝ hợp đồng nhưng công thức {@code ceil(stage*5/5)=4} lại tô sáng bước 4
+     * "Thiết lập dữ liệu & website" — investor thấy mình đang setup web trong khi thực ra
+     * mới đang ký). Bốn tín hiệu rời rạc mình chắc chắn có:</p>
+     * <ul>
+     *   <li>{@code stage>=4} — đã vào màn ký hợp đồng (ContractSection).</li>
+     *   <li>{@code countersigned} — MoovPark đã ký/đóng dấu → hợp đồng đủ 2 chữ ký.</li>
+     *   <li>{@code hasTenant} (partnerId != null) — đã khởi tạo tenant → bắt đầu thiết lập
+     *       dữ liệu/website.</li>
+     * </ul>
+     * <p>Ba mốc cuối vòng đời (đào tạo, data/web, go-live) CHƯA có model dữ liệu đo "đã xong"
+     * ngoài {@code hasTenant} — nên "Sẵn sàng vận hành" cố tình để {@code upcoming} cho tới
+     * khi có tín hiệu vận hành thật, thà trung thực còn hơn fake "done".</p>
+     *
+     * <p>LICENSING giữ ánh xạ tỉ lệ cũ (4 mốc, chưa có complaint + thiếu tín hiệu tài
+     * chính/thi công riêng để map chính xác) — xem PORTAL_FLOW_HARDENING_PLAN.md mục P9.</p>
      */
-    private List<JourneyStepResponse> buildSteps(String productLine, int currentStage, boolean countersigned) {
-        String[] keys = "MOOVOS_FRANCHISE".equals(productLine) ? FRANCHISE_STEP_KEYS : LICENSING_STEP_KEYS;
+    private List<JourneyStepResponse> buildSteps(String productLine, int currentStage,
+                                                 boolean countersigned, boolean hasTenant) {
+        boolean isFranchise = "MOOVOS_FRANCHISE".equals(productLine);
+        if (isFranchise) {
+            return buildFranchiseSteps(currentStage, countersigned, hasTenant);
+        }
+
+        String[] keys = LICENSING_STEP_KEYS;
         int total = keys.length;
         int currentIndex = Math.min(total, Math.max(1, (int) Math.ceil(currentStage * total / 5.0)));
 
@@ -138,6 +154,32 @@ public class PortalJourneyController {
             else if (i == currentIndex) status = (countersigned && i == total) ? "done" : "current";
             else status = "upcoming";
             steps.add(new JourneyStepResponse(i, keys[i - 1], status));
+        }
+        return steps;
+    }
+
+    /**
+     * 5 mốc franchise ↔ "phase" tính từ mốc thật:
+     *   phase 0 = tiền hợp đồng (đọc NDA/Terms, demo)  → bước 1 current
+     *   phase 1 = đang ký hợp đồng                       → bước 2 current
+     *   phase 2 = đã ký 2 bên, chưa có tenant             → bước 3 current
+     *   phase 3 = đã có tenant (đang thiết lập data/web)  → bước 4 current
+     *   (không có phase go-live tự động → bước 5 upcoming đến khi có tín hiệu thật)
+     */
+    private List<JourneyStepResponse> buildFranchiseSteps(int currentStage, boolean countersigned, boolean hasTenant) {
+        int phase;
+        if (hasTenant) phase = 3;
+        else if (countersigned) phase = 2;
+        else if (currentStage >= 4) phase = 1;
+        else phase = 0;
+
+        List<JourneyStepResponse> steps = new ArrayList<>(FRANCHISE_STEP_KEYS.length);
+        for (int i = 1; i <= FRANCHISE_STEP_KEYS.length; i++) {
+            String status;
+            if (i - 1 < phase) status = "done";
+            else if (i - 1 == phase) status = "current";
+            else status = "upcoming";
+            steps.add(new JourneyStepResponse(i, FRANCHISE_STEP_KEYS[i - 1], status));
         }
         return steps;
     }
