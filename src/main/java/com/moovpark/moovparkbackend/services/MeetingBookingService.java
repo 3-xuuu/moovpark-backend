@@ -1,7 +1,11 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.MeetingBooking;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.MeetingBookingRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,9 +41,11 @@ import java.time.format.DateTimeFormatter;
 public class MeetingBookingService {
 
     private final MeetingBookingRepository bookingRepository;
+    private final InvestmentRepository investmentRepository;
+    private final UserRepository userRepository;
     private final EmailService emailService;
 
-    /** Email nội bộ nhận thông báo có người đặt lịch. */
+    /** Email nội bộ nhận thông báo có người đặt lịch (CC / fallback khi chưa gán sales). */
     @Value("${app.booking.notify-email:trantandatt03@gmail.com}")
     private String notifyEmail;
 
@@ -116,26 +122,60 @@ public class MeetingBookingService {
         }).orElse(null);
     }
 
+    // ──────────────────── SALES PHỤ TRÁCH ────────────────────
+
+    /**
+     * Email của sales đang phụ trách hồ sơ investor đứng sau booking, null nếu chưa gán.
+     *
+     * <p><b>WHY resolve trong service (không nhận qua tham số):</b> {@link #markLive}
+     * chỉ có booking id — controller admin không biết investor nào. Đặt ở đây thì cả
+     * lúc đặt lịch lẫn lúc mở phòng đều dùng chung một đường, không lệch nhau.</p>
+     *
+     * <p>Thứ tự khớp {@code PortalSuccessManagerController}: chỉ đi theo
+     * {@code assignedSalesId} — SuccessManager cũ là danh thiếp, không có mailbox
+     * vận hành nên không dùng làm địa chỉ nhận thông báo nội bộ.</p>
+     */
+    private String resolveSalesEmail(MeetingBooking b) {
+        if (b.getInvestmentId() == null) return null;
+        Investment investor = investmentRepository.findById(b.getInvestmentId()).orElse(null);
+        if (investor == null || investor.getAssignedSalesId() == null) return null;
+        User sales = userRepository.findById(Math.toIntExact(investor.getAssignedSalesId())).orElse(null);
+        if (sales == null) return null;
+        String mail = sales.getEmail();
+        return (mail != null && !mail.isBlank()) ? mail : null;
+    }
+
     // ──────────────────── EMAIL ────────────────────
 
-    /** Lúc ĐẶT lịch — thông báo admin + xác nhận investor (chưa có phòng). */
+    /** Lúc ĐẶT lịch — thông báo sales phụ trách (CC admin) + xác nhận investor. */
     private void sendBookingEmails(MeetingBooking b) {
         String when = b.getScheduledAt() != null ? b.getScheduledAt().format(FMT) : "—";
 
-        // (a) Thông báo nội bộ — ai đặt, khi nào, để admin chủ động Start đúng giờ.
+        // (a) Thông báo nội bộ — ai đặt, khi nào, để chủ động Start đúng giờ.
+        // Ưu tiên sales đang phụ trách; admin luôn nhận bản sao để không mất dấu
+        // yêu cầu khi sales nghỉ / chưa gán ai.
+        String salesEmail = resolveSalesEmail(b);
+        String ownerLine = salesEmail != null
+                ? "<p style=\"color:#4f46e5\"><b>Khách này do bạn phụ trách.</b></p>"
+                : "<p style=\"color:#b45309\"><b>Hồ sơ chưa gán sales phụ trách.</b></p>";
         String adminHtml = """
                 <h2>Lịch hẹn mới từ Investor Portal</h2>
+                %s
                 <p><b>Người đặt:</b> %s (%s%s)</p>
                 <p><b>Thời gian:</b> %s — %d phút</p>
                 <p><b>Nội dung:</b><br/>%s</p>
                 <hr/><p style="color:#888">Booking #%d • Vào Admin → Meeting Bookings, bấm Start đúng giờ để mở phòng.</p>
                 """.formatted(
+                ownerLine,
                 esc(b.getFullName()), esc(b.getEmail()),
                 b.getPhone() != null ? " • " + esc(b.getPhone()) : "",
                 when, b.getDurationMinutes(),
                 b.getNote() != null ? esc(b.getNote()) : "—",
                 b.getId());
-        emailService.sendEmail(notifyEmail, "📅 Lịch hẹn mới #" + b.getId() + " — " + b.getFullName(), adminHtml);
+        String subject = "📅 Lịch hẹn mới #" + b.getId() + " — " + b.getFullName();
+        // EmailService không có API CC → gửi 2 lượt (fire-and-forget, @Async).
+        if (salesEmail != null) emailService.sendEmail(salesEmail, subject, adminHtml);
+        emailService.sendEmail(notifyEmail, subject, adminHtml);
 
         // (b) Xác nhận cho investor — chưa có link join (phòng mở lúc đến giờ).
         String userHtml = """
@@ -163,6 +203,21 @@ public class MeetingBookingService {
                 <p>Trân trọng,<br/>MoovPark Team</p>
                 """.formatted(esc(b.getFullName()), joinUrl, esc(b.getHybeliveCode()));
         emailService.sendEmail(b.getEmail(), "🎥 Phòng họp MoovPark đã mở — tham gia ngay", html);
+
+        // Sales phụ trách nhận bản sao: phòng mở rồi thì họ vào cùng khách được ngay,
+        // không phải chờ admin báo tay.
+        String salesEmail = resolveSalesEmail(b);
+        if (salesEmail != null) {
+            String salesHtml = """
+                    <h2>Phòng họp đã mở 🎥</h2>
+                    <p>Khách <b>%s</b> (%s) do bạn phụ trách — phòng vừa được mở.</p>
+                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Vào phòng</a></p>
+                    <p>Mã phòng: <b>%s</b> • Booking #%d</p>
+                    """.formatted(esc(b.getFullName()), esc(b.getEmail()), joinUrl,
+                    esc(b.getHybeliveCode()), b.getId());
+            emailService.sendEmail(salesEmail,
+                    "🎥 Phòng họp #" + b.getId() + " đã mở — " + b.getFullName(), salesHtml);
+        }
     }
 
     /** Escape tối thiểu để chèn vào HTML email an toàn. */
