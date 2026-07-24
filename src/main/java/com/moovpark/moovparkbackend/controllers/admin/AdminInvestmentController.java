@@ -263,6 +263,33 @@ public class AdminInvestmentController {
         return ResponseEntity.ok(Map.of("success", true, "partnerId", result.partnerId()));
     }
 
+    /**
+     * Mốc cuối "Sẵn sàng vận hành" (FRANCHISE) — không có tín hiệu tự động nào đo được
+     * "đào tạo xong + data/website đã setup", nên admin/sales TỰ xác nhận sau khi hoàn
+     * tất onboarding thủ công. Xem PortalJourneyController.buildFranchiseSteps.
+     */
+    @PostMapping("/{id}/journey/go-live")
+    public ResponseEntity<?> markGoLive(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (forbiddenForSales(investment, user)) return forbiddenResponse();
+        if (investment.getPartnerId() == null) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "success", false, "message", "Chưa khởi tạo tenant — không thể đánh dấu go-live."));
+        }
+
+        investment.setJourneyCompleted(true);
+        investmentRepository.save(investment);
+
+        InvestmentJourney journey = journeyRepository.findByInvestmentId(id).orElse(null);
+        if (journey != null) {
+            journey.setCompleted(true);
+            journeyRepository.save(journey);
+        }
+
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
     // ──────────────────── Gantt timeline (chỉ Licensing) ────────────────────
 
     public record MilestoneUpdateRequest(String plannedStart, String plannedEnd, String status) {}

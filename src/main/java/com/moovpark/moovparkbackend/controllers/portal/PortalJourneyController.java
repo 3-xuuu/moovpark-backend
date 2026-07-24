@@ -103,7 +103,8 @@ public class PortalJourneyController {
                 "127.0.0.1",
                 investor.getProductLine(),
                 buildSteps(investor.getProductLine(), currentStage,
-                        investor.getCountersignedAt() != null, investor.getPartnerId() != null),
+                        investor.getCountersignedAt() != null, investor.getPartnerId() != null,
+                        investor.isJourneyCompleted()),
                 investor.getCountersignedAt() != null ? investor.getCountersignedAt().toString() : null
         ));
     }
@@ -137,10 +138,10 @@ public class PortalJourneyController {
      * chính/thi công riêng để map chính xác) — xem PORTAL_FLOW_HARDENING_PLAN.md mục P9.</p>
      */
     private List<JourneyStepResponse> buildSteps(String productLine, int currentStage,
-                                                 boolean countersigned, boolean hasTenant) {
+                                                 boolean countersigned, boolean hasTenant, boolean journeyCompleted) {
         boolean isFranchise = "MOOVOS_FRANCHISE".equals(productLine);
         if (isFranchise) {
-            return buildFranchiseSteps(currentStage, countersigned, hasTenant);
+            return buildFranchiseSteps(currentStage, countersigned, hasTenant, journeyCompleted);
         }
 
         String[] keys = LICENSING_STEP_KEYS;
@@ -160,15 +161,22 @@ public class PortalJourneyController {
 
     /**
      * 5 mốc franchise ↔ "phase" tính từ mốc thật:
-     *   phase 0 = tiền hợp đồng (đọc NDA/Terms, demo)  → bước 1 current
-     *   phase 1 = đang ký hợp đồng                       → bước 2 current
-     *   phase 2 = đã ký 2 bên, chưa có tenant             → bước 3 current
-     *   phase 3 = đã có tenant (đang thiết lập data/web)  → bước 4 current
-     *   (không có phase go-live tự động → bước 5 upcoming đến khi có tín hiệu thật)
+     *   phase 0 = tiền hợp đồng (đọc NDA/Terms, demo)     → bước 1 current
+     *   phase 1 = đang ký hợp đồng                          → bước 2 current
+     *   phase 2 = đã ký 2 bên, chưa có tenant                → bước 3 current
+     *   phase 3 = đã có tenant (đang thiết lập data/web)     → bước 4 current
+     *   phase 4 = admin đã xác nhận go-live (POST .../journey/go-live) → bước 5 done
+     *
+     * WHY go-live cần admin xác nhận tay: không có tín hiệu tự động nào đo được "đào tạo
+     * xong + website/data đã setup xong" — 2 việc đó xảy ra ngoài hệ thống portal (buổi
+     * đào tạo trực tiếp, cấu hình tenant thủ công). Fake "done" theo suy đoán còn tệ hơn
+     * để admin tự bấm khi thực sự xong.
      */
-    private List<JourneyStepResponse> buildFranchiseSteps(int currentStage, boolean countersigned, boolean hasTenant) {
+    private List<JourneyStepResponse> buildFranchiseSteps(int currentStage, boolean countersigned,
+                                                           boolean hasTenant, boolean journeyCompleted) {
         int phase;
-        if (hasTenant) phase = 3;
+        if (journeyCompleted) phase = 4;
+        else if (hasTenant) phase = 3;
         else if (countersigned) phase = 2;
         else if (currentStage >= 4) phase = 1;
         else phase = 0;
@@ -177,7 +185,7 @@ public class PortalJourneyController {
         for (int i = 1; i <= FRANCHISE_STEP_KEYS.length; i++) {
             String status;
             if (i - 1 < phase) status = "done";
-            else if (i - 1 == phase) status = "current";
+            else if (i - 1 == phase) status = (journeyCompleted && i == FRANCHISE_STEP_KEYS.length) ? "done" : "current";
             else status = "upcoming";
             steps.add(new JourneyStepResponse(i, FRANCHISE_STEP_KEYS[i - 1], status));
         }
