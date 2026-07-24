@@ -87,12 +87,18 @@ public class PortalContractController {
             documentAcceptanceRepository.save(contractDoc);
         }
         
+        // Investor da e-sign xong -> stage 5 la nguon chan ly de admin duoc countersign.
+        // Phai set doc lap voi journey: neu investment chua co ban ghi InvestmentJourney,
+        // investor van ky thanh cong nhung currentStage khong len 5 -> admin countersign
+        // bi chan 409 "Investor chua ky hop dong dien tu".
+        if (investor.getCurrentStage() < 5) {
+            investor.setCurrentStage(5);
+            investmentRepository.save(investor);
+        }
         InvestmentJourney journey = journeyRepository.findByInvestmentId(investmentId).orElse(null);
         if (journey != null && journey.getCurrentStage() < 5) {
             journey.setCurrentStage(5);
             journeyRepository.save(journey);
-            investor.setCurrentStage(5);
-            investmentRepository.save(investor);
         }
 
         eventPublisher.publishEvent(new PortalNotificationEvent(investmentId, PortalNotificationType.CONTRACT_SIGNED));
