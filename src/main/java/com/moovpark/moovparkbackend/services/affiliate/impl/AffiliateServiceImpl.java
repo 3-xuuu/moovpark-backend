@@ -17,11 +17,13 @@ import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +42,7 @@ public class AffiliateServiceImpl implements AffiliateService {
     private final AffiliateRuleRepository ruleRepository;
     private final AffiliateCommissionRepository commissionRepository;
     private final PlanQuotaValidator quotaValidator;
+    private final ApplicationEventPublisher eventPublisher;
 
     // WHY khong @Transactional o day (giong PromoServiceImpl.validateForCheckout)?
     // -> attribute() goi trong tx cua caller (PartnerServiceImpl.register), va PHAI
@@ -110,6 +113,9 @@ public class AffiliateServiceImpl implements AffiliateService {
         //    xay ra (cuc hiem — attribute() chi goi 1 lan luc tao Partner); precheck
         //    existsBy... phia tren la du cho truong hop binh thuong.
         referralRepository.save(referral);
+        // AFTER_COMMIT listener gửi mail — publish trong tx của caller (register())
+        // là đủ, Spring tự hoãn tới lúc tx đó commit thật (xem AffiliateEmailListener).
+        eventPublisher.publishEvent(new AffiliateReferralCreatedEvent(referral.getId()));
         log.info("Affiliate attributed: affiliateId={} referredType={} referredRefId={} source={}",
                 affiliate.getId(), referredType, referredRefId, source);
     }
@@ -281,5 +287,25 @@ public class AffiliateServiceImpl implements AffiliateService {
             }
         }
         return affiliate;
+    }
+
+    @Override
+    public Optional<AffiliateCheckoutDiscount> resolveCheckoutDiscount(String code, long baseAmount, boolean isVnd) {
+        if (code == null || code.isBlank() || baseAmount <= 0) return Optional.empty();
+
+        Optional<AffiliateAccount> maybeAffiliate = accountRepository.findByCode(code.trim().toUpperCase());
+        if (maybeAffiliate.isEmpty()) return Optional.empty(); // không phải mã affiliate — caller thử promo
+        AffiliateAccount affiliate = maybeAffiliate.get();
+        if (!affiliate.isActive()) return Optional.empty(); // SUSPENDED coi như không tồn tại ở checkout
+
+        long discount = 0;
+        if (affiliate.hasCustomerDiscount()) {
+            discount = BigDecimal.valueOf(baseAmount)
+                    .multiply(affiliate.getCustomerDiscountPercent())
+                    .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
+                    .min(BigDecimal.valueOf(baseAmount)) // không giảm quá giá trị đơn
+                    .longValue();
+        }
+        return Optional.of(new AffiliateCheckoutDiscount(affiliate, discount, baseAmount, baseAmount - discount));
     }
 }

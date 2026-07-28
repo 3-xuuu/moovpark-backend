@@ -174,6 +174,7 @@ public class AdminAffiliateController {
                 .phone(request.phone())
                 .bankInfo(request.bankInfo())
                 .taxId(request.taxId())
+                .customerDiscountPercent(request.customerDiscountPercent())
                 .status("ACTIVE")
                 .createdAt(LocalDateTime.now())
                 .build();
@@ -196,6 +197,7 @@ public class AdminAffiliateController {
         if (request.phone() != null) account.setPhone(request.phone());
         if (request.bankInfo() != null) account.setBankInfo(request.bankInfo());
         if (request.taxId() != null) account.setTaxId(request.taxId());
+        if (request.customerDiscountPercent() != null) account.setCustomerDiscountPercent(request.customerDiscountPercent());
         if (request.status() != null) {
             if (!"ACTIVE".equals(request.status()) && !"SUSPENDED".equals(request.status())) {
                 throw new BusinessException("status phải là ACTIVE hoặc SUSPENDED.");

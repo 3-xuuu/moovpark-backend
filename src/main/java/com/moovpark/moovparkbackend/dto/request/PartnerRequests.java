@@ -51,7 +51,18 @@ public class PartnerRequests {
              * duy nhất mua subscription). Sai/không tồn tại → âm thầm bỏ qua, KHÔNG
              * chặn đăng ký.
              */
-            String referralCode
+            String referralCode,
+
+            /**
+             * "LINK" nếu referralCode còn khớp cookie click link (FE tự so sánh,
+             * chưa bị user sửa tay), ngược lại "MANUAL". Null/khác "LINK" → coi là
+             * MANUAL. Xem AffiliateAttributionSource — trước đây MỌI nơi hardcode
+             * MANUAL nên không phân biệt được khách bấm link với khách tự gõ mã.
+             */
+            String referralSource,
+
+            /** Landing đã click — chỉ có ý nghĩa khi referralSource="LINK". */
+            String landingPage
     ) {}
 
     /** Wrapper kèm file CV cho Teacher registration. */

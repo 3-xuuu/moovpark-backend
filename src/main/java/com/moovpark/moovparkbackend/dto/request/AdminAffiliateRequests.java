@@ -52,7 +52,17 @@ public class AdminAffiliateRequests {
             String email,
             String phone,
             String bankInfo,
-            String taxId
+            String taxId,
+
+            /**
+             * % giảm giá cho KHÁCH khi dùng mã của KOL này lúc checkout — mức đàm
+             * phán riêng, KHÔNG có mức chung (10%/5%/3%...). Null/0 = mã chỉ gắn
+             * referral, không giảm giá gì. Không giới hạn trần — admin tự chịu
+             * trách nhiệm khi đàm phán.
+             */
+            @DecimalMin(value = "0", message = "customerDiscountPercent phải >= 0")
+            @DecimalMax(value = "100", message = "customerDiscountPercent phải <= 100")
+            BigDecimal customerDiscountPercent
     ) {}
 
     /** PATCH — null = giữ nguyên. */
@@ -62,7 +72,12 @@ public class AdminAffiliateRequests {
             String phone,
             String bankInfo,
             String taxId,
-            String status // ACTIVE | SUSPENDED
+            String status, // ACTIVE | SUSPENDED
+
+            /** PATCH — null = giữ nguyên. Truyền 0 tường minh để TẮT giảm giá. */
+            @DecimalMin(value = "0", message = "customerDiscountPercent phải >= 0")
+            @DecimalMax(value = "100", message = "customerDiscountPercent phải <= 100")
+            BigDecimal customerDiscountPercent
     ) {}
 
     /** Admin Override — gán tay 1 khách cho affiliate (chốt deal qua điện thoại/Hyper Live). */

@@ -88,8 +88,12 @@ public class PortalRegistrationController {
 
             // Affiliate Luồng 2: gắn SỚM (referredType=INVESTMENT) để lead hiện ngay lên
             // dashboard đối tác — no-op an toàn nếu mã trống/sai (xem AffiliateService.attribute).
+            // "LINK" nếu FE xác nhận mã còn khớp cookie click link, ngược lại MANUAL —
+            // source này được initializeCenter mượn lại khi retarget sang PARTNER thật.
+            AffiliateAttributionSource source = "LINK".equalsIgnoreCase(request.referralSource())
+                    ? AffiliateAttributionSource.LINK : AffiliateAttributionSource.MANUAL;
             affiliateService.attribute(AffiliateReferredType.INVESTMENT, investment.getId(),
-                    request.referralCode(), AffiliateAttributionSource.MANUAL, email, request.phone(), null, null);
+                    request.referralCode(), source, email, request.phone(), request.landingPage(), null);
 
             log.info("New partner registration submitted: {} ({})", request.fullName(), email);
             emailService.sendNewAccountEmail(email, email, rawPassword, "INVESTOR");

@@ -156,6 +156,20 @@ public class InvoiceSubscription {
     @Column(name = "promo_discount_amount")
     private Long promoDiscountAmount;
 
+    // ────────────────────────────────────────────────────────────────────
+    // Affiliate checkout discount — TÁCH KHỎI promo (2 hệ thống độc lập, 1 đơn
+    // chỉ dùng 1 trong 2 — xem SubscriptionServiceImpl.applyDiscountIfPresent).
+    // Snapshot để applyPaidInvoice biết cần attribute() theo mã nào.
+    // ────────────────────────────────────────────────────────────────────
+
+    /** Mã affiliate (UPPERCASE) đã áp như mã giảm giá lúc checkout. Null nếu không dùng. */
+    @Column(name = "affiliate_discount_code", length = 12)
+    private String affiliateDiscountCode;
+
+    /** Số tiền đã giảm nhờ mã affiliate (đơn vị theo currency của đơn). */
+    @Column(name = "affiliate_discount_amount")
+    private Long affiliateDiscountAmount;
+
     /**
      * Loại giao dịch: "UPGRADE" (đổi plan + extend expiry) hoặc "TOP_UP"
      * (chỉ tăng quota, giữ nguyên plan và expiry).

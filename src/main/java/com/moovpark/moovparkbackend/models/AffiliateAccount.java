@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -86,6 +87,15 @@ public class AffiliateAccount {
     @Column(name = "audience_note", length = 500)
     private String audienceNote;
 
+    /**
+     * % giảm giá cho KHÁCH khi nhập mã của affiliate này lúc checkout (mua/
+     * nâng cấp gói) — mức đàm phán riêng từng KOL (10%/5%/3%...), KHÔNG có mức
+     * chung. NULL/0 = mã vẫn dùng để gắn referral bình thường, chỉ không giảm
+     * giá gì. Không có trần cứng — admin tự chịu trách nhiệm khi đàm phán.
+     */
+    @Column(name = "customer_discount_percent", precision = 5, scale = 2)
+    private BigDecimal customerDiscountPercent;
+
     @Column(name = "created_at", updatable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
@@ -97,5 +107,10 @@ public class AffiliateAccount {
      */
     public boolean isActive() {
         return "ACTIVE".equalsIgnoreCase(status);
+    }
+
+    /** Mã của account này có cấu hình giảm giá cho khách hay không. */
+    public boolean hasCustomerDiscount() {
+        return customerDiscountPercent != null && customerDiscountPercent.signum() > 0;
     }
 }

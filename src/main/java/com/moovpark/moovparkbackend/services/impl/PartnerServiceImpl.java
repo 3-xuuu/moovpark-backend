@@ -156,9 +156,14 @@ public class PartnerServiceImpl implements PartnerService {
         //   plan phía trên) → là loại referred duy nhất Luồng 1 (SaaS) quan tâm.
         //   attribute() tự no-op an toàn nếu referralCode null/sai, không throw.
         if (type == PartnerType.CENTER) {
+            // FE tự so sánh referralCode với cookie link lúc submit (xem AuthModal) —
+            // "LINK" nếu còn khớp nguyên, ngược lại coi là MANUAL (tự gõ/đọc qua điện
+            // thoại). Trước đây hardcode MANUAL nên không phân biệt được nguồn gắn.
+            AffiliateAttributionSource source = "LINK".equalsIgnoreCase(data.referralSource())
+                    ? AffiliateAttributionSource.LINK : AffiliateAttributionSource.MANUAL;
             affiliateService.attribute(AffiliateReferredType.PARTNER, partner.getId(),
-                    data.referralCode(), AffiliateAttributionSource.MANUAL,
-                    data.email(), data.phone(), null, null);
+                    data.referralCode(), source,
+                    data.email(), data.phone(), data.landingPage(), null);
         }
 
         return new RegistrationResult(user.getId().toString(), partner.getId());
@@ -818,7 +823,9 @@ public class PartnerServiceImpl implements PartnerService {
                 //   → System Admin chọn country khi tạo Complex → Partner.country
                 //     được set ngay → tất cả KeyConfig/Order derive đúng currency.
                 request.country(),
-                request.referralCode()
+                request.referralCode(),
+                request.referralSource(),
+                request.landingPage()
         );
         return register(new RegisterWithFileRequest(data, null));
     }

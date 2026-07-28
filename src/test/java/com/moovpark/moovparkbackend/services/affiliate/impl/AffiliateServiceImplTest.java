@@ -50,6 +50,7 @@ class AffiliateServiceImplTest {
     private AffiliateRuleRepository ruleRepository;
     private AffiliateCommissionRepository commissionRepository;
     private PlanQuotaValidator quotaValidator;
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     private AffiliateServiceImpl service;
 
@@ -60,7 +61,8 @@ class AffiliateServiceImplTest {
         ruleRepository = mock(AffiliateRuleRepository.class);
         commissionRepository = mock(AffiliateCommissionRepository.class);
         quotaValidator = mock(PlanQuotaValidator.class);
-        service = new AffiliateServiceImpl(accountRepository, referralRepository, ruleRepository, commissionRepository, quotaValidator);
+        eventPublisher = mock(org.springframework.context.ApplicationEventPublisher.class);
+        service = new AffiliateServiceImpl(accountRepository, referralRepository, ruleRepository, commissionRepository, quotaValidator, eventPublisher);
 
         // Mac dinh: affiliate ACTIVE, referrer duoc phep dung feature AFFILIATE.
         when(quotaValidator.snapshot(REFERRER_PARTNER_ID)).thenReturn(
@@ -319,5 +321,83 @@ class AffiliateServiceImplTest {
         service.accrueRoyalty(collectedPeriod(0L));
 
         verify(commissionRepository, never()).save(any());
+    }
+
+    // ===================================================
+    // resolveCheckoutDiscount — B1: ma affiliate = ma giam gia luc checkout
+    // ===================================================
+
+    @Test
+    void resolveCheckoutDiscount_codeNotFound_returnsEmpty() {
+        when(accountRepository.findByCode("NOTFOUND")).thenReturn(Optional.empty());
+
+        var result = service.resolveCheckoutDiscount("NotFound", 1_000_000L, true);
+
+        assertThat(result).isEmpty();
+    }
+
+    @Test
+    void resolveCheckoutDiscount_suspendedAffiliate_returnsEmpty() {
+        AffiliateAccount suspended = AffiliateAccount.builder()
+                .id(AFFILIATE_ID).code("ABC12345").status("SUSPENDED")
+                .customerDiscountPercent(new BigDecimal("10.00")).build();
+        when(accountRepository.findByCode("ABC12345")).thenReturn(Optional.of(suspended));
+
+        assertThat(service.resolveCheckoutDiscount("abc12345", 1_000_000L, true)).isEmpty();
+    }
+
+    @Test
+    void resolveCheckoutDiscount_activeWithDiscount_computesPercentOffBaseAmount() {
+        AffiliateAccount kol = AffiliateAccount.builder()
+                .id(AFFILIATE_ID).code("KOL10PCT").status("ACTIVE")
+                .customerDiscountPercent(new BigDecimal("10.00")).build();
+        when(accountRepository.findByCode("KOL10PCT")).thenReturn(Optional.of(kol));
+
+        var result = service.resolveCheckoutDiscount("kol10pct", 1_000_000L, true);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().discountAmount()).isEqualTo(100_000L);
+        assertThat(result.get().finalAmount()).isEqualTo(900_000L);
+    }
+
+    @Test
+    void resolveCheckoutDiscount_activeWithoutDiscount_stillMatchesWithZeroDiscount() {
+        // Mã KHÔNG cấu hình discount% vẫn hợp lệ ở checkout (chỉ để attribute()
+        // gắn referral cho khách cũ — A1), KHÔNG rơi xuống thử như promo code.
+        AffiliateAccount kol = AffiliateAccount.builder()
+                .id(AFFILIATE_ID).code("NODISCNT").status("ACTIVE")
+                .customerDiscountPercent(null).build();
+        when(accountRepository.findByCode("NODISCNT")).thenReturn(Optional.of(kol));
+
+        var result = service.resolveCheckoutDiscount("nodiscnt", 1_000_000L, true);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().discountAmount()).isZero();
+        assertThat(result.get().finalAmount()).isEqualTo(1_000_000L);
+    }
+
+    @Test
+    void resolveCheckoutDiscount_discountNeverExceedsBaseAmount() {
+        AffiliateAccount kol = AffiliateAccount.builder()
+                .id(AFFILIATE_ID).code("FULLOFF1").status("ACTIVE")
+                .customerDiscountPercent(new BigDecimal("100.00")).build();
+        when(accountRepository.findByCode("FULLOFF1")).thenReturn(Optional.of(kol));
+
+        var result = service.resolveCheckoutDiscount("fulloff1", 500_000L, true);
+
+        assertThat(result.get().discountAmount()).isEqualTo(500_000L);
+        assertThat(result.get().finalAmount()).isZero();
+    }
+
+    @Test
+    void resolveCheckoutDiscount_blankCode_returnsEmpty() {
+        assertThat(service.resolveCheckoutDiscount("", 1_000_000L, true)).isEmpty();
+        assertThat(service.resolveCheckoutDiscount(null, 1_000_000L, true)).isEmpty();
+        verify(accountRepository, never()).findByCode(any());
+    }
+
+    @Test
+    void resolveCheckoutDiscount_zeroBaseAmount_returnsEmpty() {
+        assertThat(service.resolveCheckoutDiscount("KOL10PCT", 0L, true)).isEmpty();
     }
 }

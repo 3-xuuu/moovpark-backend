@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.request.admin.AdminReviewRequest;
 import com.moovpark.moovparkbackend.dto.request.admin.InitializeCenterRequest;
 import com.moovpark.moovparkbackend.dto.response.PartnerResponses.RegistrationResult;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentJourney;
 import com.moovpark.moovparkbackend.models.InvestmentStageLog;
@@ -248,7 +249,7 @@ public class AdminInvestmentController {
                 // referralCode: BỎ QUA ở register() — attribute() Luồng 2 gọi RIÊNG ngay dưới
                 // với đúng partnerId mới, vì đây là initializeCenter (COMPLEX/Hyper-CENTER),
                 // KHÔNG phải path register() công khai (chỉ CENTER Trial mới auto-attribute ở đó).
-                null
+                null, null, null
         );
 
         RegistrationResult result;
@@ -264,12 +265,21 @@ public class AdminInvestmentController {
         investment.setInitializedAt(LocalDateTime.now());
         investmentRepository.save(investment);
 
+        // Mượn lại source/landingPage của referral INVESTMENT gốc (nếu có) — đây là
+        // nơi DUY NHẤT biết khách đến qua link hay được nhập tay lúc submit form
+        // portal; sắp bị xoá ngay dưới nên phải đọc TRƯỚC KHI xoá.
+        var originalReferral = affiliateReferralRepository.findByReferredTypeAndReferredRefId(
+                AffiliateReferredType.INVESTMENT, investment.getId());
+        AffiliateAttributionSource source = originalReferral
+                .map(AffiliateReferral::getSource).orElse(AffiliateAttributionSource.MANUAL);
+        String landingPage = originalReferral.map(AffiliateReferral::getLandingPage).orElse(null);
+
         // Affiliate Luồng 2: gắn referral THẬT lên Partner vừa tạo — royalty_periods
         // key theo partnerId, không phải investmentId. Đúng cho CẢ 2 nhánh (COMPLEX
         // Licensing lẫn CENTER Hyper Franchise) — cả hai đều chargesPlatformFee.
         affiliateService.attribute(AffiliateReferredType.PARTNER, result.partnerId(),
-                investment.getReferralCode(), AffiliateAttributionSource.MANUAL,
-                investment.getEmail(), investment.getPhone(), null, null);
+                investment.getReferralCode(), source,
+                investment.getEmail(), investment.getPhone(), landingPage, null);
         // Xoá referral "lead" tạm (INVESTMENT) tạo lúc submit form — nếu không xoá,
         // 1 người bị đếm 2 lần trong dashboard đối tác (referrals.size() cộng cả
         // INVESTMENT lẫn PARTNER cho cùng 1 người). Referral INVESTMENT chưa từng

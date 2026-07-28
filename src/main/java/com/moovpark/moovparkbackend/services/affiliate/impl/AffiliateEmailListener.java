@@ -3,16 +3,22 @@ package com.moovpark.moovparkbackend.services.affiliate.impl;
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.models.AffiliateCommission;
 import com.moovpark.moovparkbackend.models.AffiliatePayout;
+import com.moovpark.moovparkbackend.models.AffiliateReferral;
+import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliatePayoutRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
+import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountDecidedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -47,7 +53,9 @@ public class AffiliateEmailListener {
     private final AffiliateCommissionRepository commissionRepository;
     private final AffiliatePayoutRepository payoutRepository;
     private final AffiliateAccountRepository accountRepository;
+    private final AffiliateReferralRepository referralRepository;
     private final PartnerRepository partnerRepository;
+    private final InvestmentRepository investmentRepository;
     private final EmailService emailService;
 
     /** Base URL web chính — dựng link giới thiệu + link đăng nhập trong mail. */
@@ -75,6 +83,38 @@ public class AffiliateEmailListener {
 
         emailService.sendEmail(recipient, subject, wrapHtml(body));
         log.info("Affiliate commission-approved email queued: commissionId={}, to={}", event.commissionId(), recipient);
+    }
+
+    /**
+     * Báo KOL "có khách mới" NGAY khi 1 người được gắn (attribute) với mã của họ —
+     * KHÔNG đợi tới lúc khách trả tiền + admin duyệt commission (có thể vài tháng
+     * sau). Đây là tín hiệu sớm nhất affiliate có thể nhận được rằng link/mã của
+     * họ đang có tác dụng.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void onReferralCreated(AffiliateReferralCreatedEvent event) {
+        AffiliateReferral referral = referralRepository.findById(event.referralId()).orElse(null);
+        if (referral == null) return;
+        AffiliateAccount affiliate = accountRepository.findById(referral.getAffiliateId()).orElse(null);
+        String recipient = resolveEmail(affiliate);
+        if (recipient == null) return;
+
+        boolean vi = resolveVietnamese(affiliate);
+        String referredName = resolveReferredName(referral);
+        String subject = vi ? "Có khách mới đăng ký qua mã của bạn — MoovPark Affiliate"
+                            : "New referral signed up — MoovPark Affiliate";
+        String body = vi
+                ? ("Xin chào %s,<br><br><b>%s</b> vừa đăng ký qua mã giới thiệu <b>%s</b> của bạn. "
+                        + "Hoa hồng sẽ được ghi nhận khi họ nâng cấp gói trả phí.")
+                        .formatted(affiliate.getDisplayName(), referredName, affiliate.getCode())
+                : ("Hi %s,<br><br><b>%s</b> just signed up through your referral code <b>%s</b>. "
+                        + "Commission will be recorded once they upgrade to a paid plan.")
+                        .formatted(affiliate.getDisplayName(), referredName, affiliate.getCode());
+
+        emailService.sendEmail(recipient, subject, wrapHtml(body));
+        log.info("Affiliate referral-created email queued: referralId={}, to={}", event.referralId(), recipient);
     }
 
     @Async
@@ -156,6 +196,16 @@ public class AffiliateEmailListener {
     // ===================================================
     // HELPERS
     // ===================================================
+
+    /** Tên hiển thị của người vừa được gắn referral — Partner.name hoặc Investment.fullName. */
+    private String resolveReferredName(AffiliateReferral referral) {
+        if (referral.getReferredType() == AffiliateReferredType.PARTNER) {
+            return partnerRepository.findById(referral.getReferredRefId())
+                    .map(Partner::getName).orElse("1 khách hàng mới");
+        }
+        return investmentRepository.findById(referral.getReferredRefId())
+                .map(Investment::getFullName).orElse("1 khách hàng mới");
+    }
 
     /** Ưu tiên email lưu thẳng trên AffiliateAccount, fallback Partner.email nếu referrer là Partner. */
     private String resolveEmail(AffiliateAccount affiliate) {

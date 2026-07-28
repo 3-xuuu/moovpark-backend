@@ -1,9 +1,12 @@
 package com.moovpark.moovparkbackend.services.affiliate;
 
+import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
+
+import java.util.Optional;
 
 /**
  * AffiliateService — gắn khách với đối tác giới thiệu + ghi hoa hồng.
@@ -59,4 +62,26 @@ public interface AffiliateService {
      * do accrueSaas: ghi thiếu 1 dòng tiền không tự sửa được.
      */
     void accrueRoyalty(RoyaltyPeriod period);
+
+    /**
+     * Thử áp {@code code} như MÃ GIẢM GIÁ của 1 affiliate lúc checkout (mua/nâng
+     * cấp gói) — KHÁC promo_codes (2 hệ thống độc lập). Trả {@code empty} nếu
+     * code KHÔNG khớp affiliate account nào đang ACTIVE — caller (checkout) khi
+     * đó thử tiếp như promo code thường.
+     *
+     * <p>Nếu khớp affiliate ACTIVE nhưng KOL không cấu hình
+     * {@code customerDiscountPercent} (NULL/0), vẫn trả về (discountAmount=0) —
+     * mã đó VẪN hợp lệ để dùng ở bước checkout: khách không được giảm giá, nhưng
+     * hệ thống vẫn ghi nhận để {@link #attribute} chạy ở applyPaidInvoice (gắn
+     * referral LÚC MUA GÓI cho khách CŨ chưa từng gắn — xem AdminRevenueService
+     * doc "A1"). Không throw — mọi lỗi validate coi như "không khớp", để caller
+     * tự quyết định báo lỗi mã không hợp lệ.</p>
+     *
+     * @param baseAmount đơn giá TRƯỚC giảm, đơn vị nhỏ nhất theo currency
+     * @param isVnd      true = VND, false = SGD cents
+     */
+    Optional<AffiliateCheckoutDiscount> resolveCheckoutDiscount(String code, long baseAmount, boolean isVnd);
+
+    record AffiliateCheckoutDiscount(
+            AffiliateAccount affiliate, long discountAmount, long baseAmount, long finalAmount) {}
 }

@@ -51,6 +51,8 @@ public class AdminAffiliateResponses {
             String channelUrl,
             String audienceNote,
             String rejectReason,
+            /** % giảm giá cho khách khi dùng mã này lúc checkout — null/0 = không giảm. */
+            BigDecimal customerDiscountPercent,
             LocalDateTime approvedAt,
             LocalDateTime createdAt
     ) {
@@ -61,6 +63,7 @@ public class AdminAffiliateResponses {
                     a.getCode(), a.getDisplayName(), a.getEmail(), a.getPhone(),
                     a.getBankInfo(), a.getTaxId(), a.getStatus(),
                     a.getChannelUrl(), a.getAudienceNote(), a.getRejectReason(),
+                    a.getCustomerDiscountPercent(),
                     a.getApprovedAt(), a.getCreatedAt()
             );
         }

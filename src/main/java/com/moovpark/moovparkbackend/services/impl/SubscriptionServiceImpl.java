@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PlanPricing;
 import com.moovpark.moovparkbackend.models.SubscriptionPlan;
+import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
@@ -361,12 +363,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         String currency = isVn ? "VND" : "SGD";
         long baseTotal = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
 
-        PromoService.PromoApplication promo = applyPromoIfPresent(
+        DiscountOutcome discount = applyDiscountIfPresent(
                 promoCode, baseTotal, isVn, null, null, true);
-        long total = promo != null ? promo.finalAmount() : baseTotal;
+        long total = discount != null ? discount.finalAmount() : baseTotal;
 
         InvoiceSubscription invoice = buildStudentTopUpInvoice(ctx, orderId, currency, total);
-        stampPromo(invoice, promo);
+        stampDiscount(invoice, discount);
 
         String description = "MoovPark - " + additionalBlocks + " student block(s) ("
                 + (ctx.additionalBlocks * PlanPricing.STUDENTS_PER_BLOCK) + " students, "
@@ -513,11 +515,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         long baseTotal = isVn ? totalVnd : totalSgdCents;
 
-        // Áp promo code (nếu user nhập) — server RE-VALIDATE + RE-TÍNH, không tin FE.
+        // Áp mã giảm giá (nếu user nhập) — server RE-VALIDATE + RE-TÍNH, không tin FE.
         // Mã áp lên giá CUỐI (sau promo gói + yearly) → giảm chồng multiplicative.
-        PromoService.PromoApplication promo = applyPromoIfPresent(
+        // Thử affiliate TRƯỚC promo — xem applyDiscountIfPresent.
+        DiscountOutcome discount = applyDiscountIfPresent(
                 promoCode, baseTotal, isVn, targetType.name(), billingPeriod.name(), false);
-        long total = promo != null ? promo.finalAmount() : baseTotal;
+        long total = discount != null ? discount.finalAmount() : baseTotal;
 
         // WHY build invoice với cả 2 currency snapshot?
         // -> Giữ behavior cũ: pricing snapshot lưu full để audit. Currency
@@ -530,8 +533,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 isVn ? null : unitSgdCents,
                 isVn ? null : extraSgdCents);
 
-        // Snapshot promo vào invoice (mã + số tiền giảm) cho audit/hoá đơn.
-        stampPromo(invoice, promo);
+        // Snapshot mã giảm giá vào invoice (mã + số tiền giảm) cho audit/hoá đơn.
+        stampDiscount(invoice, discount);
 
         // Stamp corporate invoice info NEU user yeu cau.
         // WHY o day thay vi tham so cua buildInvoiceSnapshot()?
@@ -568,13 +571,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         String currency = isVn ? "VND" : "SGD";
         long baseTotal = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
 
-        // Promo cho top-up: planCode/period không liên quan (isTopup=true).
-        PromoService.PromoApplication promo = applyPromoIfPresent(
+        // Mã giảm giá cho top-up: planCode/period không liên quan (isTopup=true).
+        DiscountOutcome discount = applyDiscountIfPresent(
                 promoCode, baseTotal, isVn, null, null, true);
-        long total = promo != null ? promo.finalAmount() : baseTotal;
+        long total = discount != null ? discount.finalAmount() : baseTotal;
 
         InvoiceSubscription invoice = buildTopUpInvoice(ctx, orderId, currency, total);
-        stampPromo(invoice, promo);
+        stampDiscount(invoice, discount);
 
         String description = "MoovPark - " + additionalPartners + " Partner slot ("
                 + ctx.daysRemaining + " days prorated)";
@@ -631,6 +634,18 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 period = bp.name();
             }
 
+            // Thử affiliate TRƯỚC — 1 ô "mã giảm giá" duy nhất phục vụ cả 2 hệ thống
+            // (xem applyDiscountIfPresent). FE không cần biết đây là mã nào.
+            var affiliateDiscount = affiliateService.resolveCheckoutDiscount(request.code(), baseAmount, isVn);
+            if (affiliateDiscount.isPresent()) {
+                var d = affiliateDiscount.get();
+                String message = d.discountAmount() > 0
+                        ? "Áp dụng mã giới thiệu thành công"
+                        : "Mã giới thiệu hợp lệ (không kèm giảm giá)";
+                return new PromoValidation(true, d.affiliate().getCode(), "AFFILIATE",
+                        d.discountAmount(), d.baseAmount(), d.finalAmount(), currency, message);
+            }
+
             PromoService.PromoApplication app = promoService.validateForCheckout(
                     request.code(), baseAmount, isVn, planCode, period, isTopup);
             return new PromoValidation(true, app.promo().getCode(),
@@ -642,16 +657,52 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
     }
 
-    /** Áp promo nếu code có giá trị; null → bỏ qua. Throw nếu mã không hợp lệ. */
-    private PromoService.PromoApplication applyPromoIfPresent(String code, long baseAmount,
-            boolean isVnd, String planCode, String period, boolean isTopup) {
-        if (code == null || code.isBlank()) return null;
-        return promoService.validateForCheckout(code, baseAmount, isVnd, planCode, period, isTopup);
+    /**
+     * Kết quả áp mã giảm giá ở checkout — HOẶC affiliate discount HOẶC promo
+     * code, KHÔNG BAO GIỜ cả 2 (1 ô nhập, thử affiliate trước — xem
+     * applyDiscountIfPresent). finalAmount() cho caller 1 điểm đọc chung.
+     */
+    private record DiscountOutcome(
+            AffiliateService.AffiliateCheckoutDiscount affiliateDiscount,
+            PromoService.PromoApplication promoApplication) {
+        long finalAmount() {
+            return affiliateDiscount != null ? affiliateDiscount.finalAmount() : promoApplication.finalAmount();
+        }
     }
 
-    /** Snapshot promo (id + code + số tiền giảm) vào invoice. No-op nếu không có promo. */
-    private void stampPromo(InvoiceSubscription invoice, PromoService.PromoApplication promo) {
-        if (promo == null) return;
+    /**
+     * Áp mã giảm giá nếu code có giá trị; null → bỏ qua (giá gốc). Thử làm mã
+     * AFFILIATE trước — nếu code khớp 1 affiliate account đang ACTIVE, dùng
+     * NGAY (kể cả discountAmount=0, vì mã vẫn cần snapshot để applyPaidInvoice
+     * gắn referral — xem AffiliateService.resolveCheckoutDiscount). Chỉ khi
+     * KHÔNG khớp affiliate nào mới thử như promo code thường (throw nếu invalid,
+     * giữ nguyên hành vi cũ).
+     */
+    private DiscountOutcome applyDiscountIfPresent(String code, long baseAmount,
+            boolean isVnd, String planCode, String period, boolean isTopup) {
+        if (code == null || code.isBlank()) return null;
+
+        var affiliateDiscount = affiliateService.resolveCheckoutDiscount(code, baseAmount, isVnd);
+        if (affiliateDiscount.isPresent()) {
+            return new DiscountOutcome(affiliateDiscount.get(), null);
+        }
+        PromoService.PromoApplication promo =
+                promoService.validateForCheckout(code, baseAmount, isVnd, planCode, period, isTopup);
+        return new DiscountOutcome(null, promo);
+    }
+
+    /**
+     * Snapshot mã giảm giá vào invoice — đúng NHÁNH tương ứng (affiliate hoặc
+     * promo), KHÔNG BAO GIỜ cả 2 cột cùng lúc. No-op nếu không có mã nào.
+     */
+    private void stampDiscount(InvoiceSubscription invoice, DiscountOutcome outcome) {
+        if (outcome == null) return;
+        if (outcome.affiliateDiscount() != null) {
+            invoice.setAffiliateDiscountCode(outcome.affiliateDiscount().affiliate().getCode());
+            invoice.setAffiliateDiscountAmount(outcome.affiliateDiscount().discountAmount());
+            return;
+        }
+        PromoService.PromoApplication promo = outcome.promoApplication();
         invoice.setPromoCodeId(promo.promo().getId());
         invoice.setPromoCode(promo.promo().getCode());
         invoice.setPromoDiscountAmount(promo.discountAmount());
@@ -690,6 +741,17 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // PAID ở trên → mỗi đơn chỉ tăng counter đúng 1 lần.
         if (invoice.getPromoCodeId() != null) {
             promoService.confirmRedemption(invoice.getPromoCodeId());
+        }
+
+        // A1: khách CŨ (chưa từng gắn referral lúc đăng ký) gõ mã affiliate ở ô
+        // "mã giảm giá" lúc checkout → gắn NGAY BÂY GIỜ, trước khi tính hoa hồng.
+        // attribute() tự no-op nếu partner NÀY đã gắn từ trước (vd lúc đăng ký) —
+        // hoa hồng khi đó VẪN VỀ affiliate gốc, mã ở đây chỉ còn tác dụng giảm giá
+        // (đã áp rồi, ở bước checkout) — xem AffiliateService.resolveCheckoutDiscount.
+        if (invoice.getAffiliateDiscountCode() != null) {
+            affiliateService.attribute(AffiliateReferredType.PARTNER, invoice.getPartnerId(),
+                    invoice.getAffiliateDiscountCode(), AffiliateAttributionSource.MANUAL,
+                    invoice.getEmail(), invoice.getPhoneNumber(), null, null);
         }
 
         // Affiliate Luồng 1 (SaaS): ghi hoa hồng nếu partner này được referral +

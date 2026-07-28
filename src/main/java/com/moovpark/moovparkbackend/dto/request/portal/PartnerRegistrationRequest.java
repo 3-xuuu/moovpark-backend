@@ -33,5 +33,15 @@ public record PartnerRegistrationRequest(
         String country,
 
         /** Mã đối tác giới thiệu (affiliate) — tự điền từ cookie link hoặc tự nhập. Optional. */
-        String referralCode
+        String referralCode,
+
+        /**
+         * "LINK" nếu referralCode còn khớp cookie click link (FE tự so sánh, chưa
+         * bị sửa tay), ngược lại coi là MANUAL. Optional — null = MANUAL, cùng lý
+         * do country ở trên (form FE cũ chưa gửi field này không được trả 400).
+         */
+        String referralSource,
+
+        /** Landing đã click — chỉ có ý nghĩa khi referralSource="LINK". Optional. */
+        String landingPage
 ) {}
