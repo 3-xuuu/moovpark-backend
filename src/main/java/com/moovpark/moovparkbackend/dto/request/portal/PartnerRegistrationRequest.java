@@ -30,5 +30,8 @@ public record PartnerRegistrationRequest(
          * thời gian giữa 2 lần deploy → mất lead. null → assignFor() trả null → hồ sơ
          * về pool admin, admin gán sales tay. Form FE vẫn để required.
          */
-        String country
+        String country,
+
+        /** Mã đối tác giới thiệu (affiliate) — tự điền từ cookie link hoặc tự nhập. Optional. */
+        String referralCode
 ) {}

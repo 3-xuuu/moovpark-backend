@@ -1,0 +1,285 @@
+package com.moovpark.moovparkbackend.services.affiliate.impl;
+
+import com.moovpark.moovparkbackend.models.AffiliateAccount;
+import com.moovpark.moovparkbackend.models.AffiliateCommission;
+import com.moovpark.moovparkbackend.models.AffiliateReferral;
+import com.moovpark.moovparkbackend.models.AffiliateRule;
+import com.moovpark.moovparkbackend.models.InvoiceSubscription;
+import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
+import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
+import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
+import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
+import com.moovpark.moovparkbackend.models.enums.AffiliateProductLine;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
+import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.util.Optional;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AffiliateServiceImpl implements AffiliateService {
+
+    private final AffiliateAccountRepository accountRepository;
+    private final AffiliateReferralRepository referralRepository;
+    private final AffiliateRuleRepository ruleRepository;
+    private final AffiliateCommissionRepository commissionRepository;
+    private final PlanQuotaValidator quotaValidator;
+
+    // WHY khong @Transactional o day (giong PromoServiceImpl.validateForCheckout)?
+    // -> attribute() goi trong tx cua caller (PartnerServiceImpl.register), va PHAI
+    //    KHONG BAO GIO throw — moi nhanh loi chi log + return de khong lam hong
+    //    dang ky cua khach chi vi ma gioi thieu sai/hong.
+    @Override
+    public void attribute(AffiliateReferredType referredType, Integer referredRefId, String code,
+                          AffiliateAttributionSource source, String referredEmail, String referredPhone,
+                          String landingPage, Integer adminUserId) {
+        if (code == null || code.isBlank()) return;
+        if (referredRefId == null) return;
+
+        String normalized = code.trim().toUpperCase();
+        Optional<AffiliateAccount> maybeAffiliate = accountRepository.findByCode(normalized);
+        if (maybeAffiliate.isEmpty()) {
+            log.warn("Affiliate attribute: code not found code={} referredType={} referredRefId={}",
+                    normalized, referredType, referredRefId);
+            return;
+        }
+        AffiliateAccount affiliate = maybeAffiliate.get();
+        if (!affiliate.isActive()) {
+            log.warn("Affiliate attribute: account suspended code={} affiliateId={}", normalized, affiliate.getId());
+            return;
+        }
+
+        // Chong tu gioi thieu: affiliate la PARTNER va chinh la khach dang gan.
+        if (affiliate.getReferrerType() == AffiliateReferrerType.PARTNER
+                && referredType == AffiliateReferredType.PARTNER
+                && affiliate.getReferrerRefId() != null
+                && affiliate.getReferrerRefId().equals(referredRefId)) {
+            log.warn("Affiliate attribute: self-referral blocked code={} referredRefId={}",
+                    normalized, referredRefId);
+            return;
+        }
+
+        // Chong tu gioi thieu bang email/SDT khac: trung thong tin lien he voi affiliate.
+        boolean sameEmail = referredEmail != null && referredEmail.equalsIgnoreCase(affiliate.getEmail());
+        boolean samePhone = referredPhone != null && !referredPhone.isBlank()
+                && referredPhone.equals(affiliate.getPhone());
+        if (sameEmail || samePhone) {
+            log.warn("Affiliate attribute: contact-info collision code={} referredRefId={}",
+                    normalized, referredRefId);
+            return;
+        }
+
+        // Gan vinh vien — 1 khach chi gan 1 lan (UNIQUE o DB la hang rao cuoi).
+        if (referralRepository.existsByReferredTypeAndReferredRefId(referredType, referredRefId)) {
+            log.warn("Affiliate attribute: referred already attributed referredType={} referredRefId={}",
+                    referredType, referredRefId);
+            return;
+        }
+
+        AffiliateReferral referral = AffiliateReferral.builder()
+                .affiliateId(affiliate.getId())
+                .referredType(referredType)
+                .referredRefId(referredRefId)
+                .codeSnapshot(normalized)
+                .source(source)
+                .landingPage(landingPage)
+                .attributedAt(LocalDateTime.now())
+                .adminOverrideBy(source == AffiliateAttributionSource.ADMIN ? adminUserId : null)
+                .build();
+        // WHY khong bat DataIntegrityViolationException o day?
+        // -> Postgres: 1 statement loi trong transaction se "poison" ca transaction
+        //    (currrent transaction is aborted) — bat exception phia Java KHONG undo
+        //    duoc trang thai nay, moi cau lenh sau do trong CUNG tx se loi day theo.
+        //    UNIQUE index o DB van la hang rao cuoi cung chan trung du race that su
+        //    xay ra (cuc hiem — attribute() chi goi 1 lan luc tao Partner); precheck
+        //    existsBy... phia tren la du cho truong hop binh thuong.
+        referralRepository.save(referral);
+        log.info("Affiliate attributed: affiliateId={} referredType={} referredRefId={} source={}",
+                affiliate.getId(), referredType, referredRefId, source);
+    }
+
+    @Override
+    @Transactional
+    public void accrueSaas(InvoiceSubscription invoice) {
+        if (invoice == null || invoice.getPartnerId() == null) return;
+        if (!"UPGRADE".equalsIgnoreCase(invoice.getPurchaseType())) return;
+        if (PlanType.fromDisplayName(invoice.getPlanName()) != PlanType.PROFESSIONAL) return;
+
+        Optional<AffiliateReferral> maybeReferral = referralRepository.findByReferredTypeAndReferredRefId(
+                AffiliateReferredType.PARTNER, invoice.getPartnerId());
+        if (maybeReferral.isEmpty()) return;
+        AffiliateReferral referral = maybeReferral.get();
+
+        // Chi tinh khach MOI — da co 1 commission SaaS truoc do (gia han lan sau)
+        // thi khong tinh nua.
+        if (commissionRepository.existsByReferralIdAndSourceType(
+                referral.getId(), AffiliateCommissionSourceType.SAAS_INVOICE)) {
+            return;
+        }
+
+        AffiliateAccount affiliate = resolveEligibleAffiliate(referral, "accrueSaas:invoiceId=" + invoice.getId());
+        if (affiliate == null) return;
+
+        LocalDateTime now = LocalDateTime.now();
+        Optional<AffiliateRule> maybeRule = ruleRepository.findActiveRule(
+                AffiliateProductLine.SAAS_PROFESSIONAL, now);
+        if (maybeRule.isEmpty()) {
+            log.warn("Affiliate accrueSaas: no active rule for SAAS_PROFESSIONAL, skip invoiceId={}", invoice.getId());
+            return;
+        }
+        AffiliateRule rule = maybeRule.get();
+
+        long baseAmount = invoice.getTotalAmount() != null ? invoice.getTotalAmount().longValue() : 0L;
+        if (baseAmount <= 0) return;
+
+        long commissionAmount = BigDecimal.valueOf(baseAmount)
+                .multiply(rule.getCommissionPercent())
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
+                .longValue();
+        if (commissionAmount <= 0) return;
+
+        AffiliateCommission commission = AffiliateCommission.builder()
+                .affiliateId(affiliate.getId())
+                .referralId(referral.getId())
+                .sourceType(AffiliateCommissionSourceType.SAAS_INVOICE)
+                .sourceRefId(invoice.getId().longValue())
+                .period(null)
+                .baseAmount(baseAmount)
+                .revenueSharePercent(null)
+                .commissionPercent(rule.getCommissionPercent())
+                .commissionAmount(commissionAmount)
+                .currency(invoice.getCurrency())
+                .status(AffiliateCommissionStatus.HOLD)
+                .holdUntil(now)
+                .createdAt(now)
+                .build();
+        // WHY khong bat DataIntegrityViolationException (xem comment trong attribute())?
+        // -> Bao ve idempotency thuc su nam o applyPaidInvoice: no da check
+        //    invoice.paymentStatus=="PAID" TRUOC KHI goi accrueSaas, nen 2 callback
+        //    VNPay ban trung chi 1 nhanh di qua duoc check do. UNIQUE index van la
+        //    hang rao cuoi cho race that su hiem, nhung KHONG bat o day de tranh
+        //    poison ca transaction Postgres (moi INSERT/UPDATE sau do trong applyPaidInvoice
+        //    se loi day theo neu bat exception ma khong rollback ca tx).
+        commissionRepository.save(commission);
+        log.info("Affiliate commission accrued: affiliateId={} invoiceId={} amount={} {} rate={}%",
+                affiliate.getId(), invoice.getId(), commissionAmount, invoice.getCurrency(),
+                rule.getCommissionPercent());
+    }
+
+    @Override
+    @Transactional
+    public void accrueRoyalty(RoyaltyPeriod period) {
+        if (period == null || period.getPartnerId() == null) return;
+
+        Optional<AffiliateReferral> maybeReferral = referralRepository.findByReferredTypeAndReferredRefId(
+                AffiliateReferredType.PARTNER, period.getPartnerId());
+        if (maybeReferral.isEmpty()) return;
+        AffiliateReferral referral = maybeReferral.get();
+
+        LocalDateTime now = LocalDateTime.now();
+        Optional<AffiliateRule> maybeRule = ruleRepository.findActiveRule(
+                AffiliateProductLine.MOOVOS_FRANCHISE, now);
+        if (maybeRule.isEmpty()) {
+            log.warn("Affiliate accrueRoyalty: no active rule for MOOVOS_FRANCHISE, skip periodId={}", period.getId());
+            return;
+        }
+        AffiliateRule rule = maybeRule.get();
+
+        // Tran so ky tra (recurringMonths=NULL = tron doi hop dong, khong chan).
+        if (rule.getRecurringMonths() != null) {
+            long paidSoFar = commissionRepository.countByReferralIdAndSourceType(
+                    referral.getId(), AffiliateCommissionSourceType.FRANCHISE_ROYALTY);
+            if (paidSoFar >= rule.getRecurringMonths()) {
+                log.info("Affiliate accrueRoyalty: recurringMonths cap reached ({}), skip referralId={} periodId={}",
+                        rule.getRecurringMonths(), referral.getId(), period.getId());
+                return;
+            }
+        }
+
+        AffiliateAccount affiliate = resolveEligibleAffiliate(referral, "accrueRoyalty:periodId=" + period.getId());
+        if (affiliate == null) return;
+
+        // WHY base = period.feeAmount (khong phai gross cua trung tam)?
+        // -> Dung nguyen van spec: "doi tac nhan 10% CUA PHAN Moov Park nhan duoc",
+        //    khong phai 10% tren doanh thu goc cua trung tam. feeAmount DA la
+        //    (gross+adjustment) x feeRateSnapshot — phan MoovPark thuc su thu.
+        long baseAmount = period.getFeeAmount() != null ? period.getFeeAmount() : 0L;
+        if (baseAmount <= 0) return;
+
+        long commissionAmount = BigDecimal.valueOf(baseAmount)
+                .multiply(rule.getCommissionPercent())
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
+                .longValue();
+        if (commissionAmount <= 0) return;
+
+        AffiliateCommission commission = AffiliateCommission.builder()
+                .affiliateId(affiliate.getId())
+                .referralId(referral.getId())
+                .sourceType(AffiliateCommissionSourceType.FRANCHISE_ROYALTY)
+                .sourceRefId(period.getId())
+                .period(period.getPeriod())
+                .baseAmount(baseAmount)
+                .revenueSharePercent(period.getFeeRateSnapshot())
+                .commissionPercent(rule.getCommissionPercent())
+                .commissionAmount(commissionAmount)
+                .currency(period.getCurrency())
+                .status(AffiliateCommissionStatus.HOLD)
+                .holdUntil(now)
+                .createdAt(now)
+                .build();
+        // Khong bat DataIntegrityViolationException — cung ly do accrueSaas: idempotency
+        // thuc su nam o RoyaltyServiceImpl.markCollected (check status CLOSED truoc khi
+        // chuyen COLLECTED), UNIQUE index chi la hang rao cuoi cho race cuc hiem.
+        commissionRepository.save(commission);
+        log.info("Affiliate royalty commission accrued: affiliateId={} periodId={} period={} amount={} {} rate={}%",
+                affiliate.getId(), period.getId(), period.getPeriod(), commissionAmount, period.getCurrency(),
+                rule.getCommissionPercent());
+    }
+
+    /**
+     * Resolve + validate affiliate của 1 referral — dùng chung cho accrueSaas
+     * và accrueRoyalty: phải tồn tại, ACTIVE, và (nếu referrer là Partner) gói
+     * đang hiệu lực phải cho phép feature AFFILIATE (chặn Trial farm mã).
+     * Trả null (đã log lý do) nếu bất kỳ điều kiện nào không đạt.
+     */
+    private AffiliateAccount resolveEligibleAffiliate(AffiliateReferral referral, String logContext) {
+        AffiliateAccount affiliate = accountRepository.findById(referral.getAffiliateId()).orElse(null);
+        if (affiliate == null || !affiliate.isActive()) {
+            log.warn("Affiliate {}: affiliate missing/suspended affiliateId={}", logContext, referral.getAffiliateId());
+            return null;
+        }
+
+        if (affiliate.getReferrerType() == AffiliateReferrerType.PARTNER
+                && affiliate.getReferrerRefId() != null) {
+            try {
+                boolean allowed = quotaValidator.snapshot(affiliate.getReferrerRefId()).feature(PlanFeature.AFFILIATE);
+                if (!allowed) {
+                    log.info("Affiliate {}: referrer plan does not allow affiliate, skip affiliateId={}",
+                            logContext, affiliate.getId());
+                    return null;
+                }
+            } catch (Exception ex) {
+                log.warn("Affiliate {}: could not resolve referrer plan, skip affiliateId={} err={}",
+                        logContext, affiliate.getId(), ex.getMessage());
+                return null;
+            }
+        }
+        return affiliate;
+    }
+}

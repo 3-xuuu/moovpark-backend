@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
 import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
 import com.moovpark.moovparkbackend.services.TenantService;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
 import com.moovpark.moovparkbackend.services.promo.PromoService;
 import lombok.RequiredArgsConstructor;
@@ -55,6 +56,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final TenantService tenantService;
     private final ApplicationEventPublisher eventPublisher;
     private final PromoService promoService;
+    private final AffiliateService affiliateService;
 
     /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
     private static final int MAX_PARTNERS = 10;
@@ -689,6 +691,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         if (invoice.getPromoCodeId() != null) {
             promoService.confirmRedemption(invoice.getPromoCodeId());
         }
+
+        // Affiliate Luồng 1 (SaaS): ghi hoa hồng nếu partner này được referral +
+        // đủ điều kiện (khách mới, plan Professional, rule hiệu lực). No-op an
+        // toàn nếu không có referral — CÙNG transaction, không AFTER_COMMIT (khác
+        // email: ghi thiếu 1 dòng tiền không tự sửa được).
+        affiliateService.accrueSaas(invoice);
 
         // Publish event -> SubscriptionPaidEmailListener gui email xac nhan.
         // WHY publish o day (sau khi PAID xac dinh) thay vi trong upgradePartnerPlan?

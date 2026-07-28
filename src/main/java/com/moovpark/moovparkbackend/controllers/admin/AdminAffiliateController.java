@@ -1,0 +1,491 @@
+package com.moovpark.moovparkbackend.controllers.admin;
+
+import com.moovpark.moovparkbackend.dto.request.AdminAffiliateRequests.*;
+import com.moovpark.moovparkbackend.dto.response.AdminAffiliateResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.AffiliateAccount;
+import com.moovpark.moovparkbackend.models.AffiliateCommission;
+import com.moovpark.moovparkbackend.models.AffiliatePayout;
+import com.moovpark.moovparkbackend.models.AffiliateReferral;
+import com.moovpark.moovparkbackend.models.AffiliateRule;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
+import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
+import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliatePayoutRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * AdminAffiliateController — quản trị chương trình affiliate cho SYSTEM_ADMIN.
+ *
+ * WHY gộp 4 sub-resource (rules/accounts/commissions/payouts) vào 1 controller?
+ * -> Cùng 1 module nghiệp vụ "Affiliate", 4 tab trên FE cùng 1 trang. Mirror
+ *    AdminPricingController (plans + pricing trong 1 class). Tách controller
+ *    riêng khi 1 sub-resource phình to đủ để đứng độc lập (chưa xảy ra ở đây).
+ */
+@RestController
+@RequestMapping("/api/admin/affiliate")
+@RequiredArgsConstructor
+@Slf4j
+@PreAuthorize("hasRole('SYSTEM_ADMIN')")
+@Tag(name = "Admin · Affiliate", description = "Manage affiliate program (SYSTEM_ADMIN only)")
+public class AdminAffiliateController {
+
+    private static final int CODE_LENGTH = 8;
+    private static final int MAX_CODE_RETRIES = 10;
+
+    private final AffiliateRuleRepository ruleRepository;
+    private final AffiliateAccountRepository accountRepository;
+    private final AffiliateReferralRepository referralRepository;
+    private final AffiliateCommissionRepository commissionRepository;
+    private final AffiliatePayoutRepository payoutRepository;
+    private final AffiliateService affiliateService;
+    private final ApplicationEventPublisher eventPublisher;
+
+    // ===================================================
+    // RULES — tỷ lệ % hoa hồng, APPEND-ONLY (mirror AdminPricingController)
+    // ===================================================
+
+    @Operation(summary = "List all affiliate rules (newest first)")
+    @GetMapping("/rules")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AffiliateRuleView>> listRules() {
+        LocalDateTime now = LocalDateTime.now();
+        List<AffiliateRuleView> result = ruleRepository.findAllByOrderByCreatedAtDesc().stream()
+                .map(r -> AffiliateRuleView.of(r, now))
+                .toList();
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Tạo rule mới. Mặc định auto-đóng rule cũ CÙNG productLine đang active
+     * (validTo=validFrom mới) — đảm bảo tại 1 thời điểm chỉ có tối đa 1 rule
+     * active/productLine, tránh findActiveRule trả về nondeterministic.
+     */
+    @Operation(summary = "Create new affiliate rule (append-only). Auto-closes current active by default.")
+    @PostMapping("/rules")
+    @Transactional
+    public ResponseEntity<AffiliateRuleView> createRule(
+            @Valid @RequestBody CreateRuleRequest request,
+            @AuthenticationPrincipal User user) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime validFrom = request.validFrom() != null ? request.validFrom() : now;
+        if (request.validTo() != null && !request.validTo().isAfter(validFrom)) {
+            throw new BusinessException("validTo phải sau validFrom.");
+        }
+
+        if (request.effectiveAutoClose()) {
+            ruleRepository.findActiveRule(request.productLine(), validFrom).ifPresent(old -> {
+                old.setValidTo(validFrom);
+                ruleRepository.save(old);
+                log.info("Closed previous affiliate rule: id={}, productLine={}, validTo={}",
+                        old.getId(), request.productLine(), validFrom);
+            });
+        }
+
+        AffiliateRule rule = AffiliateRule.builder()
+                .productLine(request.productLine())
+                .commissionPercent(request.commissionPercent())
+                .recurringMonths(request.recurringMonths())
+                .validFrom(validFrom)
+                .validTo(request.validTo())
+                .isActive(true)
+                .note(request.note())
+                .createdByUserId(user != null ? user.getId() : null)
+                .createdAt(now)
+                .build();
+        ruleRepository.save(rule);
+        log.info("Affiliate rule created: id={}, productLine={}, percent={}%",
+                rule.getId(), request.productLine(), request.commissionPercent());
+        return ResponseEntity.ok(AffiliateRuleView.of(rule, now));
+    }
+
+    /**
+     * Soft-retire 1 rule (validTo=now). KHÔNG cho DELETE — commission đã ghi
+     * snapshot commissionPercent riêng, xoá rule không ảnh hưởng lịch sử,
+     * nhưng giữ lại để audit "tỷ lệ này áp dụng trong khoảng nào".
+     */
+    @Operation(summary = "Expire an affiliate rule (soft retire — sets validTo=now)")
+    @PostMapping("/rules/{id}/expire")
+    @Transactional
+    public ResponseEntity<AffiliateRuleView> expireRule(@PathVariable Long id) {
+        AffiliateRule rule = ruleRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Rule not found: " + id));
+        LocalDateTime now = LocalDateTime.now();
+        if (rule.getValidTo() != null && !rule.getValidTo().isAfter(now)) {
+            throw new BusinessException("Rule đã expired từ " + rule.getValidTo());
+        }
+        rule.setValidTo(now);
+        ruleRepository.save(rule);
+        log.info("Affiliate rule expired: id={}", id);
+        return ResponseEntity.ok(AffiliateRuleView.of(rule, now));
+    }
+
+    // ===================================================
+    // ACCOUNTS — đối tác giới thiệu
+    // ===================================================
+
+    @Operation(summary = "List all affiliate accounts (newest first)")
+    @GetMapping("/accounts")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AffiliateAccountView>> listAccounts() {
+        List<AffiliateAccountView> result = accountRepository.findAllByOrderByCreatedAtDesc().stream()
+                .map(AffiliateAccountView::of)
+                .toList();
+        return ResponseEntity.ok(result);
+    }
+
+    @Operation(summary = "Create affiliate account — code auto-generated")
+    @PostMapping("/accounts")
+    @Transactional
+    public ResponseEntity<AffiliateAccountView> createAccount(@Valid @RequestBody CreateAccountRequest request) {
+        AffiliateAccount account = AffiliateAccount.builder()
+                .referrerType(request.referrerType())
+                .referrerRefId(request.referrerRefId())
+                .code(generateUniqueCode())
+                .displayName(request.displayName())
+                .email(request.email())
+                .phone(request.phone())
+                .bankInfo(request.bankInfo())
+                .taxId(request.taxId())
+                .status("ACTIVE")
+                .createdAt(LocalDateTime.now())
+                .build();
+        accountRepository.save(account);
+        log.info("Affiliate account created: id={}, code={}, referrerType={}, referrerRefId={}",
+                account.getId(), account.getCode(), request.referrerType(), request.referrerRefId());
+        return ResponseEntity.ok(AffiliateAccountView.of(account));
+    }
+
+    @Operation(summary = "Update affiliate account (PATCH — null = giữ nguyên)")
+    @PatchMapping("/accounts/{id}")
+    @Transactional
+    public ResponseEntity<AffiliateAccountView> updateAccount(
+            @PathVariable Long id, @Valid @RequestBody UpdateAccountRequest request) {
+        AffiliateAccount account = accountRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
+
+        if (request.displayName() != null) account.setDisplayName(request.displayName());
+        if (request.email() != null) account.setEmail(request.email());
+        if (request.phone() != null) account.setPhone(request.phone());
+        if (request.bankInfo() != null) account.setBankInfo(request.bankInfo());
+        if (request.taxId() != null) account.setTaxId(request.taxId());
+        if (request.status() != null) {
+            if (!"ACTIVE".equals(request.status()) && !"SUSPENDED".equals(request.status())) {
+                throw new BusinessException("status phải là ACTIVE hoặc SUSPENDED.");
+            }
+            account.setStatus(request.status());
+        }
+        accountRepository.save(account);
+        log.info("Affiliate account updated: id={}, status={}", id, account.getStatus());
+        return ResponseEntity.ok(AffiliateAccountView.of(account));
+    }
+
+    @Operation(summary = "List referrals of 1 affiliate")
+    @GetMapping("/accounts/{id}/referrals")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AffiliateReferralView>> listReferrals(@PathVariable Long id) {
+        List<AffiliateReferralView> result = referralRepository
+                .findAllByAffiliateIdOrderByAttributedAtDesc(id).stream()
+                .map(AffiliateReferralView::of)
+                .toList();
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Admin Override — gán tay 1 khách cho affiliate (chốt deal qua điện thoại/
+     * Hyper Live, không qua link/nhập mã). Dùng chung AffiliateService.attribute()
+     * với source=ADMIN nên vẫn qua đủ guard (tự giới thiệu, đã gắn từ trước...).
+     */
+    @Operation(summary = "Admin override — gán tay 1 khách cho affiliate")
+    @PostMapping("/accounts/{id}/referrals")
+    @Transactional
+    public ResponseEntity<Void> attributeManually(
+            @PathVariable Long id,
+            @Valid @RequestBody AdminAttributeRequest request,
+            @AuthenticationPrincipal User user) {
+        AffiliateAccount account = accountRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
+
+        boolean alreadyExists = referralRepository.existsByReferredTypeAndReferredRefId(
+                request.referredType(), request.referredRefId());
+        affiliateService.attribute(request.referredType(), request.referredRefId(), account.getCode(),
+                AffiliateAttributionSource.ADMIN, null, null, null,
+                user != null ? user.getId() : null);
+
+        // attribute() no-op im lặng nếu đã gắn trước đó — báo rõ cho admin thay vì
+        // trả 200 giả vờ thành công.
+        if (alreadyExists) {
+            throw new BusinessException("Khách này đã được gắn với 1 đối tác khác từ trước.");
+        }
+        log.info("Affiliate admin-override attributed: affiliateId={}, referredType={}, referredRefId={}, adminId={}",
+                id, request.referredType(), request.referredRefId(), user != null ? user.getId() : null);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Số dư khả dụng để chi (APPROVED) của 1 affiliate, theo currency")
+    @GetMapping("/accounts/{id}/balance")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AffiliateBalance>> getBalance(@PathVariable Long id) {
+        List<AffiliateCommission> approved = commissionRepository
+                .findAllByAffiliateIdAndStatusOrderByCreatedAtDesc(id, AffiliateCommissionStatus.APPROVED);
+
+        Map<String, long[]> byCurrency = new HashMap<>(); // [sum, count]
+        for (AffiliateCommission c : approved) {
+            long[] agg = byCurrency.computeIfAbsent(c.getCurrency(), k -> new long[2]);
+            agg[0] += c.getCommissionAmount();
+            agg[1] += 1;
+        }
+        List<AffiliateBalance> result = byCurrency.entrySet().stream()
+                .map(e -> new AffiliateBalance(e.getKey(), e.getValue()[0], (int) e.getValue()[1]))
+                .toList();
+        return ResponseEntity.ok(result);
+    }
+
+    // ===================================================
+    // COMMISSIONS — duyệt / từ chối
+    // ===================================================
+
+    @Operation(summary = "List commissions, filter theo status và/hoặc affiliateId")
+    @GetMapping("/commissions")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AffiliateCommissionView>> listCommissions(
+            @RequestParam(required = false) AffiliateCommissionStatus status,
+            @RequestParam(required = false) Long affiliateId) {
+
+        List<AffiliateCommission> rows;
+        if (affiliateId != null && status != null) {
+            rows = commissionRepository.findAllByAffiliateIdAndStatusOrderByCreatedAtDesc(affiliateId, status);
+        } else if (affiliateId != null) {
+            rows = commissionRepository.findAllByAffiliateIdOrderByCreatedAtDesc(affiliateId);
+        } else if (status != null) {
+            rows = commissionRepository.findAllByStatusOrderByCreatedAtDesc(status);
+        } else {
+            rows = commissionRepository.findAllByOrderByCreatedAtDesc();
+        }
+
+        // Fetch accounts 1 lần theo batch — tránh N+1 (findById mỗi dòng) khi list dài.
+        Map<Long, AffiliateAccount> accountsById = accountRepository
+                .findAllById(rows.stream().map(AffiliateCommission::getAffiliateId).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(AffiliateAccount::getId, a -> a));
+
+        List<AffiliateCommissionView> result = rows.stream()
+                .map(c -> AffiliateCommissionView.of(c, accountsById.get(c.getAffiliateId())))
+                .toList();
+        return ResponseEntity.ok(result);
+    }
+
+    @Operation(summary = "Duyệt 1 commission: HOLD → APPROVED")
+    @PatchMapping("/commissions/{id}/approve")
+    @Transactional
+    public ResponseEntity<AffiliateCommissionView> approveCommission(@PathVariable Long id) {
+        AffiliateCommission commission = commissionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Commission not found: " + id));
+        if (commission.getStatus() != AffiliateCommissionStatus.HOLD) {
+            throw new BusinessException("Chỉ duyệt được commission ở trạng thái HOLD (hiện tại: "
+                    + commission.getStatus() + ").");
+        }
+        commission.setStatus(AffiliateCommissionStatus.APPROVED);
+        commissionRepository.save(commission);
+        eventPublisher.publishEvent(new AffiliateCommissionApprovedEvent(id));
+        log.info("Affiliate commission approved: id={}", id);
+        return ResponseEntity.ok(AffiliateCommissionView.of(
+                commission, accountRepository.findById(commission.getAffiliateId()).orElse(null)));
+    }
+
+    @Operation(summary = "Từ chối 1 commission (HOLD/APPROVED → REJECTED)")
+    @PatchMapping("/commissions/{id}/reject")
+    @Transactional
+    public ResponseEntity<AffiliateCommissionView> rejectCommission(
+            @PathVariable Long id, @Valid @RequestBody RejectCommissionRequest request) {
+        AffiliateCommission commission = commissionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Commission not found: " + id));
+        if (commission.getStatus() == AffiliateCommissionStatus.PAID
+                || commission.getStatus() == AffiliateCommissionStatus.REJECTED) {
+            throw new BusinessException("Không thể từ chối commission ở trạng thái " + commission.getStatus() + ".");
+        }
+        commission.setStatus(AffiliateCommissionStatus.REJECTED);
+        commissionRepository.save(commission);
+        log.info("Affiliate commission rejected: id={}, reason={}", id, request.reason());
+        return ResponseEntity.ok(AffiliateCommissionView.of(
+                commission, accountRepository.findById(commission.getAffiliateId()).orElse(null)));
+    }
+
+    // ===================================================
+    // PAYOUTS — chi tiền
+    // ===================================================
+
+    @Operation(summary = "List all payouts (newest first)")
+    @GetMapping("/payouts")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AffiliatePayoutView>> listPayouts() {
+        List<AffiliatePayout> payouts = payoutRepository.findAllByOrderByCreatedAtDesc();
+
+        // Batch account + commission-count — tránh N+1 (findById/findAllByPayoutId mỗi
+        // dòng) khi số payout lớn.
+        Map<Long, AffiliateAccount> accountsById = accountRepository
+                .findAllById(payouts.stream().map(AffiliatePayout::getAffiliateId).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(AffiliateAccount::getId, a -> a));
+        Map<Long, Long> commissionCountByPayoutId = commissionRepository
+                .findAllByPayoutIdIn(payouts.stream().map(AffiliatePayout::getId).toList())
+                .stream().collect(java.util.stream.Collectors.groupingBy(
+                        AffiliateCommission::getPayoutId, java.util.stream.Collectors.counting()));
+
+        List<AffiliatePayoutView> result = payouts.stream()
+                .map(p -> AffiliatePayoutView.of(
+                        p, accountsById.get(p.getAffiliateId()),
+                        commissionCountByPayoutId.getOrDefault(p.getId(), 0L).intValue()))
+                .toList();
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Gộp MỌI commission APPROVED cùng affiliate + currency thành 1 payout DRAFT.
+     * KHÔNG chuyển commission sang PAID ở bước này — chỉ "khoá" chúng vào payout
+     * (set payoutId) để tránh gộp trùng vào payout khác. PAID thực sự xảy ra ở
+     * markPaid() sau khi admin xác nhận đã chuyển khoản.
+     */
+    @Operation(summary = "Tạo payout — gộp mọi commission APPROVED cùng affiliate+currency")
+    @PostMapping("/payouts")
+    @Transactional
+    public ResponseEntity<AffiliatePayoutView> createPayout(
+            @Valid @RequestBody CreatePayoutRequest request,
+            @AuthenticationPrincipal User user) {
+        AffiliateAccount account = accountRepository.findById(request.affiliateId())
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + request.affiliateId()));
+
+        List<AffiliateCommission> approved = commissionRepository.findAllByAffiliateIdAndCurrencyAndStatus(
+                request.affiliateId(), request.currency(), AffiliateCommissionStatus.APPROVED);
+        if (approved.isEmpty()) {
+            throw new BusinessException("Không có commission APPROVED nào ở currency "
+                    + request.currency() + " cho đối tác này.");
+        }
+
+        long total = approved.stream().mapToLong(AffiliateCommission::getCommissionAmount).sum();
+
+        AffiliatePayout payout = AffiliatePayout.builder()
+                .affiliateId(request.affiliateId())
+                .currency(request.currency())
+                .totalAmount(total)
+                .status("DRAFT")
+                .bankInfoSnapshot(account.getBankInfo())
+                .note(request.note())
+                .adminId(user != null ? user.getId() : null)
+                .createdAt(LocalDateTime.now())
+                .build();
+        payoutRepository.save(payout);
+
+        for (AffiliateCommission c : approved) {
+            c.setPayoutId(payout.getId());
+            commissionRepository.save(c);
+        }
+
+        log.info("Affiliate payout created: id={}, affiliateId={}, currency={}, total={}, commissions={}",
+                payout.getId(), request.affiliateId(), request.currency(), total, approved.size());
+        return ResponseEntity.ok(AffiliatePayoutView.of(payout, account, approved.size()));
+    }
+
+    /**
+     * Đánh dấu payout đã chi thực tế — chỉ đổi trạng thái + đóng dấu thời gian,
+     * KHÔNG tự động gọi cổng thanh toán nào (chi tiền là hành động ngoài hệ thống,
+     * admin làm thủ công rồi xác nhận ở đây kèm chứng từ).
+     */
+    @Operation(summary = "Xác nhận đã thanh toán payout (kèm chứng từ)")
+    @PatchMapping("/payouts/{id}/mark-paid")
+    @Transactional
+    public ResponseEntity<AffiliatePayoutView> markPayoutPaid(
+            @PathVariable Long id, @Valid @RequestBody MarkPayoutPaidRequest request,
+            @AuthenticationPrincipal User user) {
+        AffiliatePayout payout = payoutRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Payout not found: " + id));
+        if ("PAID".equals(payout.getStatus())) {
+            throw new BusinessException("Payout đã được đánh dấu PAID trước đó.");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        payout.setStatus("PAID");
+        payout.setProofUrl(request.proofUrl());
+        if (request.note() != null) payout.setNote(request.note());
+        payout.setPaidAt(now);
+        payout.setAdminId(user != null ? user.getId() : payout.getAdminId());
+        payoutRepository.save(payout);
+
+        List<AffiliateCommission> linked = commissionRepository.findAllByPayoutId(id);
+        for (AffiliateCommission c : linked) {
+            c.setStatus(AffiliateCommissionStatus.PAID);
+            commissionRepository.save(c);
+        }
+
+        eventPublisher.publishEvent(new AffiliatePayoutPaidEvent(id));
+        log.info("Affiliate payout marked PAID: id={}, commissions={}", id, linked.size());
+        AffiliateAccount account = accountRepository.findById(payout.getAffiliateId()).orElse(null);
+        return ResponseEntity.ok(AffiliatePayoutView.of(payout, account, linked.size()));
+    }
+
+    /**
+     * Huỷ 1 payout DRAFT tạo nhầm (gộp sai affiliate/currency, thiếu chứng từ...).
+     * CHỈ cho phép khi status=DRAFT — payout PAID là tiền đã chi thật, không có
+     * đường lùi qua API (sửa sai ở đây phải làm thủ công + note, không tự động).
+     * Mở khoá lại các commission APPROVED đã bị gán payoutId để gộp lại payout khác.
+     */
+    @Operation(summary = "Huỷ payout DRAFT — mở khoá lại các commission đã gộp")
+    @DeleteMapping("/payouts/{id}")
+    @Transactional
+    public ResponseEntity<Void> voidPayout(@PathVariable Long id) {
+        AffiliatePayout payout = payoutRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Payout not found: " + id));
+        if (!"DRAFT".equals(payout.getStatus())) {
+            throw new BusinessException("Chỉ huỷ được payout ở trạng thái DRAFT (hiện tại: "
+                    + payout.getStatus() + "). Payout đã PAID là tiền đã chi thật, không thể huỷ qua API.");
+        }
+
+        List<AffiliateCommission> linked = commissionRepository.findAllByPayoutId(id);
+        for (AffiliateCommission c : linked) {
+            c.setPayoutId(null);
+            commissionRepository.save(c);
+        }
+        payoutRepository.delete(payout);
+
+        log.info("Affiliate payout voided: id={}, commissions unlocked={}", id, linked.size());
+        return ResponseEntity.noContent().build();
+    }
+
+    // ===================================================
+    // HELPERS
+    // ===================================================
+
+    /** Mirror GuestOrderServiceImpl.generateUniqueKeyCode — UUID hex, uppercase, retry on collision. */
+    private String generateUniqueCode() {
+        for (int i = 0; i < MAX_CODE_RETRIES; i++) {
+            String candidate = UUID.randomUUID().toString().replace("-", "")
+                    .substring(0, CODE_LENGTH).toUpperCase();
+            if (!accountRepository.existsByCode(candidate)) {
+                return candidate;
+            }
+        }
+        throw new BusinessException("Failed to generate a unique affiliate code after " + MAX_CODE_RETRIES + " retries.");
+    }
+}

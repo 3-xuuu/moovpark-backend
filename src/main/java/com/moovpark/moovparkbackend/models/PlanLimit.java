@@ -100,6 +100,11 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowCustomDomain = true;
 
+    /** Được KIẾM hoa hồng affiliate khi giới thiệu khách mới. Xem PlanFeature.AFFILIATE. */
+    @Column(name = "allow_affiliate", nullable = false)
+    @Builder.Default
+    private Boolean allowAffiliate = true;
+
     /** Trần dung lượng đính kèm chat (MB). -1 = unlimited. Xem QuotaResource.ATTACHMENT_STORAGE_MB. */
     @Column(name = "max_storage_mb", nullable = false)
     @Builder.Default

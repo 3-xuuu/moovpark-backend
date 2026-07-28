@@ -1,0 +1,323 @@
+package com.moovpark.moovparkbackend.services.affiliate.impl;
+
+import com.moovpark.moovparkbackend.models.AffiliateAccount;
+import com.moovpark.moovparkbackend.models.AffiliateReferral;
+import com.moovpark.moovparkbackend.models.AffiliateRule;
+import com.moovpark.moovparkbackend.models.InvoiceSubscription;
+import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
+import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
+import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
+import com.moovpark.moovparkbackend.models.enums.AffiliateProductLine;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
+import com.moovpark.moovparkbackend.models.enums.RoyaltyPeriodStatus;
+import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+/**
+ * Bao ve 2 duong tinh hoa hong (accrueSaas Luong 1, accrueRoyalty Luong 2) —
+ * day la noi tien that ra khoi/vao he thong, sai 1 dieu kien la mat tien hoac
+ * chi trung. Moi test chi doi 1 dieu kien de biet chinh xac guard nao vo.
+ */
+class AffiliateServiceImplTest {
+
+    private static final long AFFILIATE_ID = 100L;
+    private static final long REFERRAL_ID = 200L;
+    private static final Integer REFERRED_PARTNER_ID = 55;
+    private static final Integer REFERRER_PARTNER_ID = 9;
+
+    private AffiliateAccountRepository accountRepository;
+    private AffiliateReferralRepository referralRepository;
+    private AffiliateRuleRepository ruleRepository;
+    private AffiliateCommissionRepository commissionRepository;
+    private PlanQuotaValidator quotaValidator;
+
+    private AffiliateServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        accountRepository = mock(AffiliateAccountRepository.class);
+        referralRepository = mock(AffiliateReferralRepository.class);
+        ruleRepository = mock(AffiliateRuleRepository.class);
+        commissionRepository = mock(AffiliateCommissionRepository.class);
+        quotaValidator = mock(PlanQuotaValidator.class);
+        service = new AffiliateServiceImpl(accountRepository, referralRepository, ruleRepository, commissionRepository, quotaValidator);
+
+        // Mac dinh: affiliate ACTIVE, referrer duoc phep dung feature AFFILIATE.
+        when(quotaValidator.snapshot(REFERRER_PARTNER_ID)).thenReturn(
+                new PlanQuotaValidator.QuotaSnapshot("Professional", Map.of(), Map.of(PlanFeature.AFFILIATE, true)));
+    }
+
+    // ──────────────────── accrueSaas — Luong 1 ────────────────────
+
+    private InvoiceSubscription paidInvoice() {
+        InvoiceSubscription inv = new InvoiceSubscription();
+        inv.setId(1);
+        inv.setPartnerId(REFERRED_PARTNER_ID);
+        inv.setPurchaseType("UPGRADE");
+        inv.setPlanName("Professional");
+        inv.setTotalAmount(BigDecimal.valueOf(2_400_000));
+        inv.setCurrency("VND");
+        return inv;
+    }
+
+    private AffiliateReferral referral() {
+        return AffiliateReferral.builder()
+                .id(REFERRAL_ID)
+                .affiliateId(AFFILIATE_ID)
+                .referredType(AffiliateReferredType.PARTNER)
+                .referredRefId(REFERRED_PARTNER_ID)
+                .build();
+    }
+
+    private AffiliateAccount activeAffiliate() {
+        return AffiliateAccount.builder()
+                .id(AFFILIATE_ID)
+                .referrerType(AffiliateReferrerType.PARTNER)
+                .referrerRefId(REFERRER_PARTNER_ID)
+                .code("REF12345")
+                .displayName("Test Affiliate")
+                .status("ACTIVE")
+                .build();
+    }
+
+    private AffiliateRule saasRule(BigDecimal percent) {
+        return AffiliateRule.builder()
+                .id(1L)
+                .productLine(AffiliateProductLine.SAAS_PROFESSIONAL)
+                .commissionPercent(percent)
+                .recurringMonths(0)
+                .isActive(true)
+                .validFrom(LocalDateTime.now().minusDays(1))
+                .build();
+    }
+
+    private void stubHappyPathSaas() {
+        when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
+                .thenReturn(Optional.of(referral()));
+        when(commissionRepository.existsByReferralIdAndSourceType(REFERRAL_ID, AffiliateCommissionSourceType.SAAS_INVOICE))
+                .thenReturn(false);
+        when(accountRepository.findById(AFFILIATE_ID)).thenReturn(Optional.of(activeAffiliate()));
+        when(ruleRepository.findActiveRule(eq(AffiliateProductLine.SAAS_PROFESSIONAL), any()))
+                .thenReturn(Optional.of(saasRule(new BigDecimal("10.00"))));
+    }
+
+    @Test
+    void accrueSaas_happyPath_savesCommissionWithCorrectAmount() {
+        stubHappyPathSaas();
+
+        service.accrueSaas(paidInvoice());
+
+        var captor = ArgumentCaptor.forClass(com.moovpark.moovparkbackend.models.AffiliateCommission.class);
+        verify(commissionRepository).save(captor.capture());
+        var saved = captor.getValue();
+        // 2,400,000 x 10% = 240,000 — dung nguyen van cong thuc business (khong lam tron sai huong).
+        assertThat(saved.getCommissionAmount()).isEqualTo(240_000L);
+        assertThat(saved.getBaseAmount()).isEqualTo(2_400_000L);
+        assertThat(saved.getSourceType()).isEqualTo(AffiliateCommissionSourceType.SAAS_INVOICE);
+        assertThat(saved.getStatus()).isEqualTo(AffiliateCommissionStatus.HOLD);
+        assertThat(saved.getCurrency()).isEqualTo("VND");
+    }
+
+    @Test
+    void accrueSaas_noReferral_doesNothing() {
+        when(referralRepository.findByReferredTypeAndReferredRefId(any(), any())).thenReturn(Optional.empty());
+
+        service.accrueSaas(paidInvoice());
+
+        verifyNoInteractions(commissionRepository);
+    }
+
+    @Test
+    void accrueSaas_topUpPurchase_doesNothing() {
+        InvoiceSubscription inv = paidInvoice();
+        inv.setPurchaseType("TOP_UP");
+
+        service.accrueSaas(inv);
+
+        // Khong duoc di xa toi ca buoc tra referral — top-up khong bao gio la doi tuong tinh.
+        verifyNoInteractions(referralRepository, commissionRepository);
+    }
+
+    @Test
+    void accrueSaas_notProfessionalPlan_doesNothing() {
+        InvoiceSubscription inv = paidInvoice();
+        inv.setPlanName("Trial");
+
+        service.accrueSaas(inv);
+
+        verifyNoInteractions(referralRepository, commissionRepository);
+    }
+
+    @Test
+    void accrueSaas_alreadyHasCommission_doesNotDoubleAccrue() {
+        when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
+                .thenReturn(Optional.of(referral()));
+        when(commissionRepository.existsByReferralIdAndSourceType(REFERRAL_ID, AffiliateCommissionSourceType.SAAS_INVOICE))
+                .thenReturn(true); // gia han lan 2 cua cung 1 khach — KHONG phai khach moi
+
+        service.accrueSaas(paidInvoice());
+
+        verify(commissionRepository, never()).save(any());
+    }
+
+    @Test
+    void accrueSaas_suspendedAffiliate_doesNothing() {
+        when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
+                .thenReturn(Optional.of(referral()));
+        when(commissionRepository.existsByReferralIdAndSourceType(anyLong(), any())).thenReturn(false);
+        AffiliateAccount suspended = activeAffiliate();
+        suspended.setStatus("SUSPENDED");
+        when(accountRepository.findById(AFFILIATE_ID)).thenReturn(Optional.of(suspended));
+
+        service.accrueSaas(paidInvoice());
+
+        verify(commissionRepository, never()).save(any());
+    }
+
+    @Test
+    void accrueSaas_referrerPlanDoesNotAllowAffiliateFeature_doesNothing() {
+        when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
+                .thenReturn(Optional.of(referral()));
+        when(commissionRepository.existsByReferralIdAndSourceType(anyLong(), any())).thenReturn(false);
+        when(accountRepository.findById(AFFILIATE_ID)).thenReturn(Optional.of(activeAffiliate()));
+        // Trial khong duoc kiem hoa hong (chan farm tai khoan free).
+        when(quotaValidator.snapshot(REFERRER_PARTNER_ID)).thenReturn(
+                new PlanQuotaValidator.QuotaSnapshot("Trial", Map.of(), Map.of(PlanFeature.AFFILIATE, false)));
+
+        service.accrueSaas(paidInvoice());
+
+        verify(commissionRepository, never()).save(any());
+    }
+
+    @Test
+    void accrueSaas_noActiveRule_doesNothing() {
+        when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
+                .thenReturn(Optional.of(referral()));
+        when(commissionRepository.existsByReferralIdAndSourceType(anyLong(), any())).thenReturn(false);
+        when(accountRepository.findById(AFFILIATE_ID)).thenReturn(Optional.of(activeAffiliate()));
+        when(ruleRepository.findActiveRule(eq(AffiliateProductLine.SAAS_PROFESSIONAL), any())).thenReturn(Optional.empty());
+
+        service.accrueSaas(paidInvoice());
+
+        verify(commissionRepository, never()).save(any());
+    }
+
+    // ──────────────────── accrueRoyalty — Luong 2 ────────────────────
+
+    private RoyaltyPeriod collectedPeriod(long feeAmount) {
+        return RoyaltyPeriod.builder()
+                .id(500L)
+                .partnerId(REFERRED_PARTNER_ID)
+                .period("2026-07")
+                .feeAmount(feeAmount)
+                .feeRateSnapshot(new BigDecimal("5.00"))
+                .currency("VND")
+                .status(RoyaltyPeriodStatus.COLLECTED)
+                .build();
+    }
+
+    private AffiliateRule franchiseRule(BigDecimal percent, Integer recurringMonths) {
+        return AffiliateRule.builder()
+                .id(2L)
+                .productLine(AffiliateProductLine.MOOVOS_FRANCHISE)
+                .commissionPercent(percent)
+                .recurringMonths(recurringMonths)
+                .isActive(true)
+                .validFrom(LocalDateTime.now().minusDays(1))
+                .build();
+    }
+
+    private void stubHappyPathRoyalty(Integer recurringMonths, long paidSoFar) {
+        when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
+                .thenReturn(Optional.of(referral()));
+        when(ruleRepository.findActiveRule(eq(AffiliateProductLine.MOOVOS_FRANCHISE), any()))
+                .thenReturn(Optional.of(franchiseRule(new BigDecimal("10.00"), recurringMonths)));
+        when(commissionRepository.countByReferralIdAndSourceType(REFERRAL_ID, AffiliateCommissionSourceType.FRANCHISE_ROYALTY))
+                .thenReturn(paidSoFar);
+        when(accountRepository.findById(AFFILIATE_ID)).thenReturn(Optional.of(activeAffiliate()));
+    }
+
+    @Test
+    void accrueRoyalty_happyPath_commissionIsPercentOfFeeAmount_notGross() {
+        // spec: "doi tac nhan 10% CUA PHAN Moov Park nhan duoc" — base PHAI la feeAmount
+        // (da la 5% cua gross), KHONG phai gross goc cua trung tam.
+        stubHappyPathRoyalty(null, 0);
+
+        service.accrueRoyalty(collectedPeriod(5_000_000L)); // feeAmount = 5tr (da la 5% cua 100tr)
+
+        var captor = ArgumentCaptor.forClass(com.moovpark.moovparkbackend.models.AffiliateCommission.class);
+        verify(commissionRepository).save(captor.capture());
+        var saved = captor.getValue();
+        assertThat(saved.getBaseAmount()).isEqualTo(5_000_000L);
+        assertThat(saved.getCommissionAmount()).isEqualTo(500_000L); // 10% cua 5tr, KHONG phai 10% cua 100tr
+        assertThat(saved.getSourceType()).isEqualTo(AffiliateCommissionSourceType.FRANCHISE_ROYALTY);
+        assertThat(saved.getPeriod()).isEqualTo("2026-07");
+    }
+
+    @Test
+    void accrueRoyalty_noReferral_doesNothing() {
+        when(referralRepository.findByReferredTypeAndReferredRefId(any(), any())).thenReturn(Optional.empty());
+
+        service.accrueRoyalty(collectedPeriod(5_000_000L));
+
+        verifyNoInteractions(commissionRepository);
+    }
+
+    @Test
+    void accrueRoyalty_recurringMonthsCapReached_doesNothing() {
+        // Rule gioi han 3 ky, da tra du 3 ky roi -> ky thu 4 KHONG duoc tinh nua.
+        stubHappyPathRoyalty(3, 3);
+
+        service.accrueRoyalty(collectedPeriod(5_000_000L));
+
+        verify(commissionRepository, never()).save(any());
+    }
+
+    @Test
+    void accrueRoyalty_recurringMonthsCapNotYetReached_stillAccrues() {
+        stubHappyPathRoyalty(3, 2); // da tra 2/3 ky -> ky nay van con duoc tinh
+
+        service.accrueRoyalty(collectedPeriod(5_000_000L));
+
+        verify(commissionRepository).save(any());
+    }
+
+    @Test
+    void accrueRoyalty_recurringMonthsNull_neverCapsRegardlessOfCount() {
+        // NULL = tron doi hop dong -> du da tra 999 ky van tiep tuc tinh.
+        stubHappyPathRoyalty(null, 999);
+
+        service.accrueRoyalty(collectedPeriod(5_000_000L));
+
+        verify(commissionRepository).save(any());
+    }
+
+    @Test
+    void accrueRoyalty_zeroFeeAmount_doesNothing() {
+        stubHappyPathRoyalty(null, 0);
+
+        service.accrueRoyalty(collectedPeriod(0L));
+
+        verify(commissionRepository, never()).save(any());
+    }
+}

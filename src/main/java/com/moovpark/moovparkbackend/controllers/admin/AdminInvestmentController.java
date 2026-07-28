@@ -12,6 +12,8 @@ import com.moovpark.moovparkbackend.models.InvestmentTimelineMilestone;
 import com.moovpark.moovparkbackend.models.PortalDocumentComment;
 import com.moovpark.moovparkbackend.models.PortalDocumentVersion;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
@@ -20,8 +22,10 @@ import com.moovpark.moovparkbackend.repositories.InvestmentTimelineMilestoneRepo
 import com.moovpark.moovparkbackend.repositories.PortalDocumentCommentRepository;
 import com.moovpark.moovparkbackend.repositories.PortalDocumentVersionRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.portal.InvestmentAccessGuard;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
@@ -60,6 +64,8 @@ public class AdminInvestmentController {
     private final PortalDocumentVersionRepository documentVersionRepository;
     private final UserRepository userRepository;
     private final PartnerService partnerService;
+    private final AffiliateService affiliateService;
+    private final AffiliateReferralRepository affiliateReferralRepository;
     private final FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
     private final InvestmentAccessGuard accessGuard;
@@ -238,7 +244,11 @@ public class AdminInvestmentController {
                 null, null, null, null, null,
                 // complexModel chỉ có ý nghĩa cho COMPLEX (Licensing); null → register() default.
                 isFranchise ? null : (request.complexModel() != null ? request.complexModel() : "STANDARD"),
-                request.country()
+                request.country(),
+                // referralCode: BỎ QUA ở register() — attribute() Luồng 2 gọi RIÊNG ngay dưới
+                // với đúng partnerId mới, vì đây là initializeCenter (COMPLEX/Hyper-CENTER),
+                // KHÔNG phải path register() công khai (chỉ CENTER Trial mới auto-attribute ở đó).
+                null
         );
 
         RegistrationResult result;
@@ -253,6 +263,20 @@ public class AdminInvestmentController {
         investment.setPartnerId(result.partnerId());
         investment.setInitializedAt(LocalDateTime.now());
         investmentRepository.save(investment);
+
+        // Affiliate Luồng 2: gắn referral THẬT lên Partner vừa tạo — royalty_periods
+        // key theo partnerId, không phải investmentId. Đúng cho CẢ 2 nhánh (COMPLEX
+        // Licensing lẫn CENTER Hyper Franchise) — cả hai đều chargesPlatformFee.
+        affiliateService.attribute(AffiliateReferredType.PARTNER, result.partnerId(),
+                investment.getReferralCode(), AffiliateAttributionSource.MANUAL,
+                investment.getEmail(), investment.getPhone(), null, null);
+        // Xoá referral "lead" tạm (INVESTMENT) tạo lúc submit form — nếu không xoá,
+        // 1 người bị đếm 2 lần trong dashboard đối tác (referrals.size() cộng cả
+        // INVESTMENT lẫn PARTNER cho cùng 1 người). Referral INVESTMENT chưa từng
+        // sinh commission nào (accrueSaas/accrueRoyalty chỉ tra theo PARTNER) nên
+        // xoá an toàn tuyệt đối.
+        affiliateReferralRepository.deleteByReferredTypeAndReferredRefId(
+                AffiliateReferredType.INVESTMENT, investment.getId());
 
         eventPublisher.publishEvent(new PortalNotificationEvent(
                 investment.getId(), PortalNotificationType.TENANT_INITIALIZED,

@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.models.enums.RevenueSourceType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
+import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -55,11 +56,15 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
     private static final BigDecimal COMMISSION_RATE = BigDecimal.ZERO;
 
     /**
-     * Phi nen tang MoovPark thu cua COMPLEX = 5%. KHAC COMMISSION_RATE (Complex↜Zone).
-     * WHY BigDecimal literal: 0.05 double khong exact binary → mat precision khi nhan
-     *   gia VND lon. Dong gia tri voi StatisticsServiceImpl.PLATFORM_FEE_RATE.
+     * WHY chuyen tu hang so PLATFORM_FEE_RATE sang RoyaltyService.resolveFeeRate?
+     * -> Truoc day 2 noi (day + StatisticsServiceImpl) hardcode DOC LAP cung 0.05,
+     *    phai tu nho dong bo tay khi doi %. RoyaltyService doc tu platform_fee_rules
+     *    (nguon chan ly duy nhat, admin sua qua /admin/system/royalty) — fallback
+     *    5% neu DB chua co row nao (giu nguyen hanh vi cu, khong vo dashboard).
+     *    StatisticsServiceImpl.PLATFORM_FEE_RATE VAN con hardcode rieng — chua
+     *    refactor trong dot nay (xem ghi chu trong PR).
      */
-    private static final BigDecimal PLATFORM_FEE_RATE = new BigDecimal("0.05");
+    private final RoyaltyService royaltyService;
 
     private final RevenueLedgerRepository ledgerRepository;
     private final PartnerRepository partnerRepository;
@@ -322,8 +327,11 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         boolean isHyperLicenseCenter = partner.getType() == PartnerType.CENTER
                 && PlanType.fromDisplayName(partner.getPlanName()) == PlanType.HYPER_LICENSE;
         boolean chargesPlatformFee = partner.getType() == PartnerType.COMPLEX || isHyperLicenseCenter;
+        // resolveFeeRate tra ve PERCENT (vd 5.00), khac PLATFORM_FEE_RATE cu la FRACTION
+        // (0.05) — chia 100 de giu nguyen cong thuc multiply ben duoi.
         BigDecimal platformFeeRate = chargesPlatformFee
-                ? PLATFORM_FEE_RATE
+                ? royaltyService.resolveFeeRate(partnerId, LocalDateTime.now())
+                        .divide(BigDecimal.valueOf(100), 6, java.math.RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
         BigDecimal platformFee = grossTotal.multiply(platformFeeRate)
                 .setScale(2, java.math.RoundingMode.HALF_UP);

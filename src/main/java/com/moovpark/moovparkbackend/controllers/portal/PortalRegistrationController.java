@@ -3,7 +3,10 @@ package com.moovpark.moovparkbackend.controllers.portal;
 import com.moovpark.moovparkbackend.dto.request.portal.PartnerRegistrationRequest;
 import com.moovpark.moovparkbackend.dto.response.portal.PartnerRegistrationResponse;
 import com.moovpark.moovparkbackend.models.Investment;
+import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
 import com.moovpark.moovparkbackend.services.portal.SalesAssignmentService;
@@ -29,6 +32,7 @@ public class PortalRegistrationController {
     private final EmailService emailService;
     private final ApplicationEventPublisher eventPublisher;
     private final SalesAssignmentService salesAssignmentService;
+    private final AffiliateService affiliateService;
 
     @PostMapping("/registration")
     public ResponseEntity<PartnerRegistrationResponse> register(@Valid @RequestBody PartnerRegistrationRequest request) {
@@ -74,10 +78,18 @@ public class PortalRegistrationController {
                     .premisesStatus(premisesStatus)
                     .country(country)
                     .assignedSalesId(salesAssignmentService.assignFor(country))
+                    // Snapshot raw — AdminInvestmentController#initializeCenter resolve lại
+                    // khi Partner thật ra đời (royalty key theo partnerId, không phải investmentId).
+                    .referralCode(request.referralCode() != null ? request.referralCode().trim().toUpperCase() : null)
                     .createdAt(LocalDateTime.now())
                     .build();
 
             investment = investmentRepository.save(investment);
+
+            // Affiliate Luồng 2: gắn SỚM (referredType=INVESTMENT) để lead hiện ngay lên
+            // dashboard đối tác — no-op an toàn nếu mã trống/sai (xem AffiliateService.attribute).
+            affiliateService.attribute(AffiliateReferredType.INVESTMENT, investment.getId(),
+                    request.referralCode(), AffiliateAttributionSource.MANUAL, email, request.phone(), null, null);
 
             log.info("New partner registration submitted: {} ({})", request.fullName(), email);
             emailService.sendNewAccountEmail(email, email, rawPassword, "INVESTOR");

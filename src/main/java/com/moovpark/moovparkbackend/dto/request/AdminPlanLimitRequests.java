@@ -50,6 +50,7 @@ public class AdminPlanLimitRequests {
             Boolean allowCertificates,
             Boolean allowAdvancedReports,
             Boolean allowLiveSessions,
-            Boolean allowCustomDomain
+            Boolean allowCustomDomain,
+            Boolean allowAffiliate
     ) {}
 }

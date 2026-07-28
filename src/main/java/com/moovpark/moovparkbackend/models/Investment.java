@@ -149,6 +149,14 @@ public class Investment {
     @Column(name = "country", length = 2)
     private String country;
 
+    /**
+     * Snapshot mã giới thiệu affiliate nhập lúc đăng ký portal (Luồng 2). Chỉ để
+     * AdminInvestmentController#initializeCenter tự resolve lại attribution khi
+     * tạo Partner thật — xem AffiliateService.attribute().
+     */
+    @Column(name = "referral_code", length = 12)
+    private String referralCode;
+
     /* ====== DUYỆT TÀI CHÍNH (accountant) — chặn trước bước admin/sales duyệt ====== */
     @Column(name = "finance_status", length = 16, nullable = false)
     @Builder.Default

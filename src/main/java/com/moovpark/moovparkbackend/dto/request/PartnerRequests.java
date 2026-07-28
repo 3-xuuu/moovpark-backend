@@ -43,7 +43,15 @@ public class PartnerRequests {
              * Determines the partner's operating currency via CurrencyResolver.
              * Nullable — legacy flows may not set this.
              */
-            String country
+            String country,
+
+            /**
+             * Mã đối tác giới thiệu (affiliate) — user tự nhập hoặc FE điền sẵn từ
+             * cookie link giới thiệu. Nullable, chỉ có ý nghĩa với CENTER (chủ thể
+             * duy nhất mua subscription). Sai/không tồn tại → âm thầm bỏ qua, KHÔNG
+             * chặn đăng ký.
+             */
+            String referralCode
     ) {}
 
     /** Wrapper kèm file CV cho Teacher registration. */

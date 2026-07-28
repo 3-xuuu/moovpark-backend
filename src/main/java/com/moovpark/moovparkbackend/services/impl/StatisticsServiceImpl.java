@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.StatisticsService;
+import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +49,7 @@ public class StatisticsServiceImpl implements StatisticsService {
         private final ClassScheduleRepository scheduleRepository;
         private final CheckInRepository checkInRepository;
         private final PartnerRepository partnerRepository;
+        private final RoyaltyService royaltyService;
         private final StaffRepository staffRepository;
         private final MoovPassKeyRepository keyRepository;
         private final CenterKeyConfigRepository keyConfigRepository;
@@ -301,18 +303,21 @@ public class StatisticsServiceImpl implements StatisticsService {
         // ──── System Admin Dashboard v2 ────
 
         /**
-         * Platform fee rate = 5% — single source of truth cho ca 2 method
-         * getSystemOverviewStats() va getAdminDashboard().
+         * Platform fee rate — doc tu RoyaltyService.resolveFeeRate (nguon chan ly duy
+         * nhat, admin sua qua /admin/system/royalty), fallback 5% neu chua co rule nao.
          *
-         * WHY xoa PLATFORM_FEE_PER_KEY = 0.15 cu: gia tri fixed $0.15 chi dung khi MoovPass
-         *   ban $3 ($0.15 = 5%). Khi multi-currency (VND ~25k/key, SGD $3/key) thi gia tri
-         *   fixed sai → phai tinh percent tu price thuc te trong CenterKeyConfig.
+         * WHY doi tu hang so hardcode PLATFORM_FEE_RATE=0.05 sang goi RoyaltyService?
+         * -> Truoc day day + RevenueLedgerServiceImpl hardcode DOC LAP cung 0.05, admin
+         *    doi % o /admin/system/royalty se lam 2 dashboard lech nhau. Dung chung 1
+         *    nguon voi RevenueLedgerServiceImpl.resolvePlatformFeeRate.
          *
-         * WHY BigDecimal literal thay vi BigDecimal.valueOf(0.05): 0.05 (double) khong bieu
-         *   dien chinh xac binary → precision loss khi nhan voi gia VND lon. new BigDecimal("0.05")
-         *   exact decimal.
+         * @param partnerId COMPLEX/CENTER Hyper dang tinh fee — cho phep override rieng.
+         * resolveFeeRate tra ve PERCENT (vd 5.00) — chia 100 ve FRACTION de nhan truc tiep.
          */
-        private static final BigDecimal PLATFORM_FEE_RATE = new BigDecimal("0.05");
+        private BigDecimal resolvePlatformFeeRate(Integer partnerId) {
+                return royaltyService.resolveFeeRate(partnerId, LocalDateTime.now())
+                                .divide(BigDecimal.valueOf(100), 6, java.math.RoundingMode.HALF_UP);
+        }
 
         @Override
         @Transactional(readOnly = true)
@@ -434,12 +439,13 @@ public class StatisticsServiceImpl implements StatisticsService {
                                         .fromCountry(complex.getCountry());
                         String name = complex.getName() != null ? complex.getName() : "Unknown";
                         List<Integer> zoneIds = zonesByParent.getOrDefault(rootId, List.of());
+                        BigDecimal feeRate = resolvePlatformFeeRate(rootId);
 
                         // SOURCE 1: MoovPass keys cua chinh complex
                         for (MoovPassKey k : keyRepository.findWithDetailsByPartnerIds(List.of(rootId))) {
                                 if (k.getGeneratedAt().isBefore(from) || k.getGeneratedAt().isAfter(to)) continue;
                                 CenterKeyConfig cfg = cfgMap.get(rootId + "_" + k.getPassType());
-                                BigDecimal fee = calculateKeyRevenue(cfg, k).multiply(PLATFORM_FEE_RATE);
+                                BigDecimal fee = calculateKeyRevenue(cfg, k).multiply(feeRate);
                                 out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), cur, rootId, name, fee, true));
                         }
 
@@ -449,7 +455,7 @@ public class StatisticsServiceImpl implements StatisticsService {
                                                 zoneIds, InvoiceStatus.CONFIRMED, from, to)) {
                                         BigDecimal amt = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
                                         out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), cur, rootId, name,
-                                                        amt.multiply(PLATFORM_FEE_RATE), false));
+                                                        amt.multiply(feeRate), false));
                                 }
                         }
 
@@ -458,7 +464,7 @@ public class StatisticsServiceImpl implements StatisticsService {
                         poolIds.add(rootId);
                         for (var reg : eventRegistrationRepository.findConfirmedRevenueInRange(poolIds, from, to)) {
                                 out.add(new FeeAccrual(reg.getConfirmedAt().toLocalDate(), cur, rootId, name,
-                                                reg.getAmount().multiply(PLATFORM_FEE_RATE), false));
+                                                reg.getAmount().multiply(feeRate), false));
                         }
                 }
                 return out;
@@ -834,7 +840,7 @@ public class StatisticsServiceImpl implements StatisticsService {
                 boolean isHyperLicenseCenter = currentAdmin.getType() == PartnerType.CENTER
                                 && PlanType.fromDisplayName(currentAdmin.getPlanName()) == PlanType.HYPER_LICENSE;
                 BigDecimal feeRate = (currentAdmin.getType() == PartnerType.COMPLEX || isHyperLicenseCenter)
-                                ? PLATFORM_FEE_RATE
+                                ? resolvePlatformFeeRate(currentAdmin.getId())
                                 : BigDecimal.ZERO;
                 BigDecimal platformFee = totalRevenue.multiply(feeRate)
                                 .setScale(2, java.math.RoundingMode.HALF_UP);

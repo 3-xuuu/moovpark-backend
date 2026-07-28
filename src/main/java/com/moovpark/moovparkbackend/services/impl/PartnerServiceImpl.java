@@ -7,6 +7,8 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TenantSetting;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.ComplexModel;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
@@ -20,6 +22,7 @@ import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,6 +57,7 @@ public class PartnerServiceImpl implements PartnerService {
     private final StaffRepository staffRepository;
     private final RevalidationService revalidationService;
     private final ApplicationEventPublisher eventPublisher;
+    private final AffiliateService affiliateService;
 
     // ──────────────────── Registration ────────────────────
 
@@ -147,6 +151,15 @@ public class PartnerServiceImpl implements PartnerService {
 
         partnerRepository.save(partner);
         log.info("Partner registered: {} (type={})", data.email(), type);
+
+        // WHY chỉ CENTER? -> CENTER là chủ thể DUY NHẤT mua subscription (xem nhánh
+        //   plan phía trên) → là loại referred duy nhất Luồng 1 (SaaS) quan tâm.
+        //   attribute() tự no-op an toàn nếu referralCode null/sai, không throw.
+        if (type == PartnerType.CENTER) {
+            affiliateService.attribute(AffiliateReferredType.PARTNER, partner.getId(),
+                    data.referralCode(), AffiliateAttributionSource.MANUAL,
+                    data.email(), data.phone(), null, null);
+        }
 
         return new RegistrationResult(user.getId().toString(), partner.getId());
     }
@@ -804,7 +817,8 @@ public class PartnerServiceImpl implements PartnerService {
                 // WHY pass country từ request?
                 //   → System Admin chọn country khi tạo Complex → Partner.country
                 //     được set ngay → tất cả KeyConfig/Order derive đúng currency.
-                request.country()
+                request.country(),
+                request.referralCode()
         );
         return register(new RegisterWithFileRequest(data, null));
     }

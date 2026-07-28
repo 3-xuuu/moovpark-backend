@@ -23,7 +23,9 @@ public enum PlanFeature {
     CERTIFICATES("Chứng chỉ học viên", PlanLimit::getAllowCertificates),
     ADVANCED_REPORTS("Báo cáo nâng cao (mẫu báo cáo)", PlanLimit::getAllowAdvancedReports),
     LIVE_SESSIONS("Gọi video & phòng học trực tuyến", PlanLimit::getAllowLiveSessions),
-    CUSTOM_DOMAIN("Website + tên miền riêng", PlanLimit::getAllowCustomDomain);
+    CUSTOM_DOMAIN("Website + tên miền riêng", PlanLimit::getAllowCustomDomain),
+    /** Được KIẾM hoa hồng khi giới thiệu khách mua gói. KHÔNG chặn việc "được giới thiệu". */
+    AFFILIATE("Chương trình đối tác giới thiệu (Affiliate)", PlanLimit::getAllowAffiliate);
 
     private final String label;
     private final Function<PlanLimit, Boolean> extractor;

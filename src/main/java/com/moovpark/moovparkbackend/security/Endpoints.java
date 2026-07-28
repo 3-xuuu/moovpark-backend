@@ -93,7 +93,9 @@ public class Endpoints {
             "/api/public/testimonials/{partnerId}/submit",
             "/api/public/events/{eventId}/register",
             "/api/public/teachers/apply",
-            "/api/contact"
+            "/api/contact",
+            // Click link giới thiệu (affiliate) — người click CHƯA đăng nhập.
+            "/api/public/affiliate/clicks",
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────
