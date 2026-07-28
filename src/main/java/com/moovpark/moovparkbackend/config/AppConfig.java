@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.config;
 
+import com.moovpark.moovparkbackend.models.AffiliateAccount;
+import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -124,6 +126,46 @@ public class AppConfig {
                         .roles("INVESTOR")
                         .build())
                 .orElseThrow(() -> new UsernameNotFoundException("Investor not found: " + email));
+    }
+
+    /**
+     * Affiliate (KOL) resolver — CHỈ bảng affiliate_accounts, không đụng users.
+     *
+     * WHY chặn mọi status ≠ ACTIVE ngay tại tầng UserDetails?
+     * -> Hồ sơ PENDING (chờ duyệt) / REJECTED / SUSPENDED không được cấp token.
+     *    Chặn ở đây thay vì trong controller đảm bảo KHÔNG có đường vòng nào
+     *    (refresh token, endpoint khác) lọt qua — mọi request đều đi qua bean này.
+     *
+     * WHY password null → ném UsernameNotFound thay vì để BCrypt so sánh?
+     * -> Affiliate loại PARTNER/INVESTMENT không có password (đăng nhập bằng
+     *    tài khoản tenant/portal). Để null lọt xuống DaoAuthenticationProvider
+     *    sẽ ném NPE/IllegalArgument thay vì BadCredentials sạch.
+     */
+    @Bean
+    public UserDetailsService affiliateUserDetailsService(AffiliateAccountRepository affiliateAccountRepository) {
+        return email -> affiliateAccountRepository.findByEmailIgnoreCase(email)
+                .filter(a -> a.getPassword() != null && !a.getPassword().isBlank())
+                .filter(AffiliateAccount::isActive)
+                .map(a -> org.springframework.security.core.userdetails.User.builder()
+                        .username(a.getEmail())
+                        .password(a.getPassword())
+                        .roles("AFFILIATE")
+                        .build())
+                .orElseThrow(() -> new UsernameNotFoundException("Affiliate not found or not active: " + email));
+    }
+
+    /**
+     * AuthenticationManager RIÊNG cho affiliate — cùng lý do tách như
+     * portalAuthenticationManager: tránh lẫn vào AuthenticationManager mặc định
+     * của app chính (bảng users).
+     */
+    @Bean
+    public AuthenticationManager affiliateAuthenticationManager(
+            UserDetailsService affiliateUserDetailsService) {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider();
+        provider.setUserDetailsService(affiliateUserDetailsService);
+        provider.setPasswordEncoder(passwordEncoder());
+        return new ProviderManager(provider);
     }
 
     @Bean

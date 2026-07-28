@@ -33,6 +33,7 @@ public class SecurityConfig {
     private final JwtService jwtService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
     private final org.springframework.security.core.userdetails.UserDetailsService investorUserDetailsService;
+    private final org.springframework.security.core.userdetails.UserDetailsService affiliateUserDetailsService;
 
     // ──────────────────── Security Filter Chain ────────────────────
 
@@ -63,8 +64,44 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /**
+     * Chain riêng cho affiliate (KOL tự đăng ký) — mirror portalSecurityFilterChain.
+     *
+     * WHY tách chain thay vì nhét vào chain chính?
+     * -> KOL không có row trong `users`, token của họ phải validate bằng
+     *    affiliateUserDetailsService (bảng affiliate_accounts). Dùng chung chain
+     *    chính sẽ khiến global UDS lookup `users` và ném UsernameNotFound.
+     *    Cùng lý do portal investor đã tách (xem AppConfig#investorUserDetailsService).
+     *
+     * WHY /api/affiliate/auth/** permitAll?
+     * -> login/forgot-password phải gọi được khi CHƯA có token.
+     */
     @Bean
     @org.springframework.core.annotation.Order(2)
+    public SecurityFilterChain affiliateSecurityFilterChain(HttpSecurity http) throws Exception {
+        JwtAuthenticationFilter affiliateJwtAuthFilter =
+                new JwtAuthenticationFilter(jwtService, affiliateUserDetailsService, objectMapper);
+
+        http.securityMatcher("/api/affiliate/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(jwtAuthEntryPoint)
+                        .accessDeniedHandler(jwtAccessDeniedHandler)
+                )
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/affiliate/auth/**").permitAll()
+                        .anyRequest().hasRole("AFFILIATE")
+                )
+                .addFilterBefore(affiliateJwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    @org.springframework.core.annotation.Order(3)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 // 1. Disable CSRF — không cần vì stateless JWT

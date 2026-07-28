@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliatePayoutRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountDecidedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,10 @@ public class AffiliateEmailListener {
     private final AffiliateAccountRepository accountRepository;
     private final PartnerRepository partnerRepository;
     private final EmailService emailService;
+
+    /** Base URL web chính — dựng link giới thiệu + link đăng nhập trong mail. */
+    @org.springframework.beans.factory.annotation.Value("${app.affiliate.site-url:https://moovpark.com}")
+    private String siteUrl;
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -93,6 +98,59 @@ public class AffiliateEmailListener {
 
         emailService.sendEmail(recipient, subject, wrapHtml(body));
         log.info("Affiliate payout-paid email queued: payoutId={}, to={}", event.payoutId(), recipient);
+    }
+
+    /**
+     * Hồ sơ KOL tự đăng ký được duyệt / từ chối.
+     *
+     * <p>Mail duyệt mang <b>mã giới thiệu + link đăng nhập + mật khẩu</b> — đây là
+     * lần DUY NHẤT mật khẩu thô tồn tại (DB chỉ giữ BCrypt hash). Không gửi được
+     * mail = KOL phải dùng "quên mật khẩu" để lấy lại.</p>
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void onAccountDecided(AffiliateAccountDecidedEvent event) {
+        AffiliateAccount affiliate = accountRepository.findById(event.accountId()).orElse(null);
+        String recipient = resolveEmail(affiliate);
+        if (recipient == null) return;
+
+        boolean vi = resolveVietnamese(affiliate);
+        String subject;
+        String body;
+
+        if (event.approved()) {
+            subject = vi ? "Hồ sơ đối tác đã được duyệt — MoovPark Affiliate"
+                         : "Your affiliate application is approved — MoovPark";
+            body = vi
+                    ? ("Xin chào %s,<br><br>Hồ sơ đối tác giới thiệu của bạn đã được duyệt.<br><br>"
+                       + "<b>Mã giới thiệu của bạn: %s</b><br>"
+                       + "Link giới thiệu: %s/r/%s<br><br>"
+                       + "Đăng nhập tại %s/affiliate<br>Email: %s<br>Mật khẩu: <b>%s</b><br><br>"
+                       + "Đổi mật khẩu sau lần đăng nhập đầu tiên.")
+                            .formatted(affiliate.getDisplayName(), affiliate.getCode(),
+                                    siteUrl, affiliate.getCode(), siteUrl, recipient, event.rawPassword())
+                    : ("Hi %s,<br><br>Your affiliate application has been approved.<br><br>"
+                       + "<b>Your referral code: %s</b><br>"
+                       + "Referral link: %s/r/%s<br><br>"
+                       + "Sign in at %s/affiliate<br>Email: %s<br>Password: <b>%s</b><br><br>"
+                       + "Please change your password after first sign-in.")
+                            .formatted(affiliate.getDisplayName(), affiliate.getCode(),
+                                    siteUrl, affiliate.getCode(), siteUrl, recipient, event.rawPassword());
+        } else {
+            subject = vi ? "Hồ sơ đối tác chưa được duyệt — MoovPark Affiliate"
+                         : "Your affiliate application was not approved — MoovPark";
+            String reason = affiliate.getRejectReason() != null ? affiliate.getRejectReason() : "—";
+            body = vi
+                    ? "Xin chào %s,<br><br>Rất tiếc, hồ sơ đối tác giới thiệu của bạn chưa được duyệt.<br><br>Lý do: %s"
+                            .formatted(affiliate.getDisplayName(), reason)
+                    : "Hi %s,<br><br>Unfortunately your affiliate application was not approved.<br><br>Reason: %s"
+                            .formatted(affiliate.getDisplayName(), reason);
+        }
+
+        emailService.sendEmail(recipient, subject, wrapHtml(body));
+        log.info("Affiliate account-decided email queued: accountId={}, approved={}, to={}",
+                event.accountId(), event.approved(), recipient);
     }
 
     // ===================================================

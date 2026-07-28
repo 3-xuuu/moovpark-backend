@@ -47,13 +47,21 @@ public class AdminAffiliateResponses {
             String bankInfo,
             String taxId,
             String status,
+            /** Link kênh/MXH — dữ liệu KOL tự khai, admin thẩm định trước khi duyệt. */
+            String channelUrl,
+            String audienceNote,
+            String rejectReason,
+            LocalDateTime approvedAt,
             LocalDateTime createdAt
     ) {
         public static AffiliateAccountView of(AffiliateAccount a) {
+            // KHÔNG map password — hash không bao giờ rời khỏi BE, kể cả cho SYSTEM_ADMIN.
             return new AffiliateAccountView(
                     a.getId(), a.getReferrerType().name(), a.getReferrerRefId(),
                     a.getCode(), a.getDisplayName(), a.getEmail(), a.getPhone(),
-                    a.getBankInfo(), a.getTaxId(), a.getStatus(), a.getCreatedAt()
+                    a.getBankInfo(), a.getTaxId(), a.getStatus(),
+                    a.getChannelUrl(), a.getAudienceNote(), a.getRejectReason(),
+                    a.getApprovedAt(), a.getCreatedAt()
             );
         }
     }

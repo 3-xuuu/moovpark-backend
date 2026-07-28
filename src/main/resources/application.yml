@@ -116,6 +116,12 @@ app:
   mail:
     from: ${APP_MAIL_FROM:${spring.mail.username}}
 
+  # Web chinh — dung dung link trong mail affiliate (link gioi thieu /r/CODE +
+  # trang dang nhap /affiliate). Default prod vi mail chi gui that o prod;
+  # dev override qua env neu can test link localhost.
+  affiliate:
+    site-url: ${APP_AFFILIATE_SITE_URL:https://moovpark.com}
+
   jwt:
     secret: ${APP_JWT_TOKEN}
     static-token: ${APP_JWT_STATIC_TOKEN}

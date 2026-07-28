@@ -76,6 +76,11 @@ public class AdminAffiliateRequests {
             @NotBlank String reason
     ) {}
 
+    /** Từ chối 1 hồ sơ KOL tự đăng ký — lý do được gửi kèm trong mail báo. */
+    public record RejectAccountRequest(
+            @NotBlank String reason
+    ) {}
+
     /** Gộp mọi commission APPROVED cùng affiliate + currency thành 1 payout DRAFT. */
     public record CreatePayoutRequest(
             @NotNull Long affiliateId,

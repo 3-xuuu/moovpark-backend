@@ -58,12 +58,43 @@ public class AffiliateAccount {
 
     @Column(name = "status", nullable = false, length = 20)
     @Builder.Default
-    private String status = "ACTIVE"; // ACTIVE | SUSPENDED
+    private String status = "ACTIVE"; // PENDING | ACTIVE | SUSPENDED | REJECTED
+
+    /**
+     * Mật khẩu đăng nhập (BCrypt) — CHỈ dùng cho affiliate tự đăng ký (KOL,
+     * referrerType=STANDALONE) đăng nhập ở moovpark.com/affiliate. NULL với
+     * affiliate loại PARTNER/INVESTMENT vì họ đăng nhập bằng tài khoản tenant
+     * / portal sẵn có, không cần danh tính riêng.
+     */
+    @Column(name = "password", length = 255)
+    private String password;
+
+    @Column(name = "approved_at")
+    private LocalDateTime approvedAt;
+
+    @Column(name = "approved_by_user_id")
+    private Integer approvedByUserId;
+
+    @Column(name = "reject_reason", length = 255)
+    private String rejectReason;
+
+    /** Link kênh/MXH của KOL — admin thẩm định trước khi duyệt. */
+    @Column(name = "channel_url", length = 500)
+    private String channelUrl;
+
+    /** KOL tự mô tả tệp khán giả — dữ liệu thẩm định, không dùng cho tính toán. */
+    @Column(name = "audience_note", length = 500)
+    private String audienceNote;
 
     @Column(name = "created_at", updatable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    /**
+     * CHỈ 'ACTIVE' mới ăn được hoa hồng. PENDING (chờ duyệt) và REJECTED cũng
+     * trả false ⇒ hồ sơ tự đăng ký chưa duyệt KHÔNG gắn được khách, dù mã đã
+     * sinh sẵn từ lúc đăng ký. Xem AffiliateServiceImpl.attribute().
+     */
     public boolean isActive() {
         return "ACTIVE".equalsIgnoreCase(status);
     }

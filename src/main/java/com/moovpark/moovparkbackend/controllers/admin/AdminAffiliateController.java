@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliatePayoutRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountDecidedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
@@ -56,7 +57,9 @@ public class AdminAffiliateController {
 
     private static final int CODE_LENGTH = 8;
     private static final int MAX_CODE_RETRIES = 10;
+    private static final java.security.SecureRandom RNG = new java.security.SecureRandom();
 
+    private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     private final AffiliateRuleRepository ruleRepository;
     private final AffiliateAccountRepository accountRepository;
     private final AffiliateReferralRepository referralRepository;
@@ -201,6 +204,62 @@ public class AdminAffiliateController {
         }
         accountRepository.save(account);
         log.info("Affiliate account updated: id={}, status={}", id, account.getStatus());
+        return ResponseEntity.ok(AffiliateAccountView.of(account));
+    }
+
+    /**
+     * Duyệt hồ sơ KOL tự đăng ký: PENDING → ACTIVE, sinh mật khẩu + gửi mail
+     * kèm mã giới thiệu và link đăng nhập.
+     *
+     * <p><b>WHY sinh mật khẩu ở đây chứ không lúc đăng ký?</b> Hồ sơ chưa duyệt
+     * chưa được phép đăng nhập. Sinh sớm rồi gửi mail sẽ tạo đường vòng qua bước
+     * duyệt nếu affiliateUserDetailsService lỡ nới điều kiện status sau này.</p>
+     */
+    @Operation(summary = "Duyệt hồ sơ affiliate tự đăng ký (PENDING → ACTIVE)")
+    @PostMapping("/accounts/{id}/approve")
+    @Transactional
+    public ResponseEntity<AffiliateAccountView> approveAccount(
+            @PathVariable Long id, @AuthenticationPrincipal User user) {
+        AffiliateAccount account = accountRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
+        if (!"PENDING".equals(account.getStatus())) {
+            throw new BusinessException("Chỉ duyệt được hồ sơ ở trạng thái PENDING (hiện tại: "
+                    + account.getStatus() + ").");
+        }
+        if (account.getEmail() == null || account.getEmail().isBlank()) {
+            throw new BusinessException("Hồ sơ không có email — không thể cấp đăng nhập.");
+        }
+
+        String rawPassword = "MoovPark" + (1000 + RNG.nextInt(9000));
+        account.setPassword(passwordEncoder.encode(rawPassword));
+        account.setStatus("ACTIVE");
+        account.setApprovedAt(LocalDateTime.now());
+        account.setApprovedByUserId(user != null ? user.getId() : null);
+        account.setRejectReason(null);
+        accountRepository.save(account);
+
+        eventPublisher.publishEvent(new AffiliateAccountDecidedEvent(id, true, rawPassword));
+        log.info("Affiliate account approved: id={}, code={}", id, account.getCode());
+        return ResponseEntity.ok(AffiliateAccountView.of(account));
+    }
+
+    @Operation(summary = "Từ chối hồ sơ affiliate tự đăng ký (PENDING → REJECTED)")
+    @PostMapping("/accounts/{id}/reject")
+    @Transactional
+    public ResponseEntity<AffiliateAccountView> rejectAccount(
+            @PathVariable Long id, @Valid @RequestBody RejectAccountRequest request) {
+        AffiliateAccount account = accountRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
+        if (!"PENDING".equals(account.getStatus())) {
+            throw new BusinessException("Chỉ từ chối được hồ sơ ở trạng thái PENDING (hiện tại: "
+                    + account.getStatus() + ").");
+        }
+        account.setStatus("REJECTED");
+        account.setRejectReason(request.reason());
+        accountRepository.save(account);
+
+        eventPublisher.publishEvent(new AffiliateAccountDecidedEvent(id, false, null));
+        log.info("Affiliate account rejected: id={}, reason={}", id, request.reason());
         return ResponseEntity.ok(AffiliateAccountView.of(account));
     }
 

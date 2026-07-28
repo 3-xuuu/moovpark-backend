@@ -1,18 +1,24 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.models.AffiliateAccount;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateClickDailyRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Set;
 
@@ -61,4 +67,66 @@ public class PublicAffiliateController {
             @NotBlank @Pattern(regexp = "^[A-Za-z0-9]{1,12}$") String code,
             @NotBlank String landing
     ) {}
+
+    /**
+     * KOL/cộng tác viên tự nộp hồ sơ làm đối tác giới thiệu.
+     *
+     * <p>Tạo account <b>PENDING</b> — chưa đăng nhập được, chưa gắn được khách,
+     * chưa ăn hoa hồng (AffiliateAccount.isActive() chỉ nhận 'ACTIVE'). Mã giới
+     * thiệu sinh sẵn ngay nhưng vô hại cho tới khi admin duyệt.</p>
+     *
+     * <p><b>WHY trả generic response khi email đã tồn tại?</b> Không tiết lộ
+     * email nào đã đăng ký (chống dò tài khoản) — mirror
+     * PortalAuthController.forgotPassword.</p>
+     */
+    @Operation(summary = "[PUBLIC] KOL nộp hồ sơ làm đối tác giới thiệu (chờ admin duyệt)")
+    @PostMapping("/register")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> register(@Valid @RequestBody RegisterRequest request) {
+        String email = request.email().trim().toLowerCase();
+
+        // Email trùng → trả 200 giả vờ thành công, KHÔNG tạo row thứ 2 (email là
+        // username đăng nhập, trùng sẽ làm affiliateUserDetailsService mơ hồ).
+        if (accountRepository.findByEmailIgnoreCase(email).isPresent()) {
+            log.info("Affiliate self-register: email already exists, silently ignored email={}", email);
+            return ResponseEntity.ok(Map.of("success", true));
+        }
+
+        AffiliateAccount account = AffiliateAccount.builder()
+                .referrerType(AffiliateReferrerType.STANDALONE)
+                .referrerRefId(null)
+                .code(generateUniqueCode())
+                .displayName(request.fullName().trim())
+                .email(email)
+                .phone(request.phone())
+                .channelUrl(request.channelUrl())
+                .audienceNote(request.audienceNote())
+                .status("PENDING")
+                .createdAt(LocalDateTime.now())
+                .build();
+        accountRepository.save(account);
+
+        log.info("Affiliate self-registration submitted: id={}, email={}", account.getId(), email);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    public record RegisterRequest(
+            @NotBlank @Size(max = 255) String fullName,
+            @NotBlank @Email @Size(max = 100) String email,
+            @Size(max = 15) String phone,
+            @Size(max = 500) String channelUrl,
+            @Size(max = 500) String audienceNote
+    ) {}
+
+    /** Mirror AdminAffiliateController.generateUniqueCode — UUID hex, uppercase, retry on collision. */
+    private String generateUniqueCode() {
+        for (int i = 0; i < 10; i++) {
+            String candidate = java.util.UUID.randomUUID().toString().replace("-", "")
+                    .substring(0, 8).toUpperCase();
+            if (!accountRepository.existsByCode(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Failed to generate a unique affiliate code after 10 retries.");
+    }
 }

@@ -96,6 +96,8 @@ public class Endpoints {
             "/api/contact",
             // Click link giới thiệu (affiliate) — người click CHƯA đăng nhập.
             "/api/public/affiliate/clicks",
+            // KOL tự nộp hồ sơ làm đối tác giới thiệu — tạo account PENDING chờ duyệt.
+            "/api/public/affiliate/register",
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────
