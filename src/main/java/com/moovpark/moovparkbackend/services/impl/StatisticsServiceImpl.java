@@ -22,6 +22,8 @@ import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.StatisticsService;
+import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator;
+import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator.FeeAccrual;
 import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -50,6 +52,7 @@ public class StatisticsServiceImpl implements StatisticsService {
         private final CheckInRepository checkInRepository;
         private final PartnerRepository partnerRepository;
         private final RoyaltyService royaltyService;
+        private final PlatformFeeCalculator platformFeeCalculator;
         private final StaffRepository staffRepository;
         private final MoovPassKeyRepository keyRepository;
         private final CenterKeyConfigRepository keyConfigRepository;
@@ -386,88 +389,20 @@ public class StatisticsServiceImpl implements StatisticsService {
                                                 (existing, replacement) -> existing));
         }
 
-        /**
-         * 1 dong phi nen tang da tinh san: phi 5% MoovPark thu cua 1 COMPLEX tu 1 giao dich.
-         * Dung chung cho getSystemOverviewStats (all-time) + getAdminDashboard (ranged):
-         * group theo currency / complex / date tuy caller.
-         *
-         * @param date       ngay phat sinh (generatedAt cho key, confirmedAt cho invoice/event)
-         * @param currency   currency cua Complex (resolve tu country)
-         * @param complexId  id Complex chiu phi (de rank per-complex)
-         * @param complexName ten Complex (cache san, tranh query lai)
-         * @param fee        phan phi nen tang = base * 5%
-         * @param isKey      true neu nguon la MoovPass key (de dem volume key rieng neu can)
-         */
-        private record FeeAccrual(
-                        java.time.LocalDate date, String currency, Integer complexId,
-                        String complexName, BigDecimal fee, boolean isKey) {
-        }
+        // FeeAccrual + logic tinh phi da chuyen sang PlatformFeeCalculator (nguon
+        // chan ly duy nhat, dung chung voi AdminRevenueService). Xem import o dau file.
 
         /**
-         * Tinh phi nen tang 5% cho TUNG COMPLEX (va CENTER goi Hyper License) trong khoang
-         * [from, to], gop 3 nguon doanh thu: MoovPass keys (cua chinh root) + Invoice CONFIRMED
-         * (sub-partner/zone con) + Event CONFIRMED (root + con). CENTER thuong (Trial/Pro/Plus)
-         * bi loai (mua goi subscription → khong chiu phi); chi CENTER Hyper License moi gach 5%.
+         * Delegate sang PlatformFeeCalculator — xem javadoc ben do de biet 3 nguon
+         * doanh thu chiu phi va quy tac "ai chiu phi".
          *
-         * WHY tach helper (V20260530): la single source of truth cho "platform fee base" — dam bao
-         *   con so per-complex o System Admin KHOP TUYET DOI voi Center Revenue page cua chinh
-         *   complex do (cung 3 nguon, cung rate). Tranh drift logic giua 2 endpoint.
-         *
-         * WHY chi MoovPass cua chinh complex (List.of(rootId)): chi root (COMPLEX/CENTER) sinh key;
-         *   key.partnerId = root.id. Zone khong tao key nen khong can quet.
+         * WHY chuyen logic ra ngoai (2026-07-28): truoc day day + RevenueLedgerServiceImpl
+         *   chep doc lap cung 1 cong thuc. Khi doi 5% hardcode sang % dong doc tu
+         *   platform_fee_rules, chi 1 noi duoc sua → 2 dashboard bao 2 so khac nhau.
+         *   Giu wrapper mong nay de than 2 method ben duoi khong phai doi.
          */
         private List<FeeAccrual> computeComplexFeeAccruals(LocalDateTime from, LocalDateTime to) {
-                List<Partner> all = partnerRepository.findAll();
-                // Map complexId -> danh sach zoneId con. Chi can cho COMPLEX nhung build chung 1 lan.
-                Map<Integer, List<Integer>> zonesByParent = all.stream()
-                                .filter(p -> p.getParentId() != null)
-                                .collect(Collectors.groupingBy(Partner::getParentId,
-                                                Collectors.mapping(Partner::getId, Collectors.toList())));
-                Map<String, CenterKeyConfig> cfgMap = buildActiveConfigMap();
-
-                List<FeeAccrual> out = new ArrayList<>();
-                for (Partner complex : all) {
-                        // COMPLEX luon chiu phi. CENTER thuong (Trial/Pro/Plus) mien phi (mua goi
-                        //   subscription), NHUNG CENTER goi Hyper License = full quyen ngang COMPLEX
-                        //   → cung tinh accrual 5%. Body loop generic theo rootId + children nen
-                        //   center Hyper dung chung 3 nguon (key root + invoice sub-partner + event).
-                        boolean isHyperLicenseCenter = complex.getType() == PartnerType.CENTER
-                                        && PlanType.fromDisplayName(complex.getPlanName()) == PlanType.HYPER_LICENSE;
-                        if (complex.getType() != PartnerType.COMPLEX && !isHyperLicenseCenter) continue;
-                        Integer rootId = complex.getId();
-                        String cur = com.moovpark.moovparkbackend.utils.CurrencyResolver
-                                        .fromCountry(complex.getCountry());
-                        String name = complex.getName() != null ? complex.getName() : "Unknown";
-                        List<Integer> zoneIds = zonesByParent.getOrDefault(rootId, List.of());
-                        BigDecimal feeRate = resolvePlatformFeeRate(rootId);
-
-                        // SOURCE 1: MoovPass keys cua chinh complex
-                        for (MoovPassKey k : keyRepository.findWithDetailsByPartnerIds(List.of(rootId))) {
-                                if (k.getGeneratedAt().isBefore(from) || k.getGeneratedAt().isAfter(to)) continue;
-                                CenterKeyConfig cfg = cfgMap.get(rootId + "_" + k.getPassType());
-                                BigDecimal fee = calculateKeyRevenue(cfg, k).multiply(feeRate);
-                                out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), cur, rootId, name, fee, true));
-                        }
-
-                        // SOURCE 2: Invoice CONFIRMED cua cac zone con (hoc phi)
-                        if (!zoneIds.isEmpty()) {
-                                for (Invoice inv : invoiceRepository.findConfirmedInRange(
-                                                zoneIds, InvoiceStatus.CONFIRMED, from, to)) {
-                                        BigDecimal amt = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
-                                        out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), cur, rootId, name,
-                                                        amt.multiply(feeRate), false));
-                                }
-                        }
-
-                        // SOURCE 3: Event CONFIRMED (complex co the to chuc truc tiep + zones)
-                        List<Integer> poolIds = new ArrayList<>(zoneIds);
-                        poolIds.add(rootId);
-                        for (var reg : eventRegistrationRepository.findConfirmedRevenueInRange(poolIds, from, to)) {
-                                out.add(new FeeAccrual(reg.getConfirmedAt().toLocalDate(), cur, rootId, name,
-                                                reg.getAmount().multiply(feeRate), false));
-                        }
-                }
-                return out;
+                return platformFeeCalculator.computeAll(from, to);
         }
 
         @Override
@@ -905,40 +840,11 @@ public class StatisticsServiceImpl implements StatisticsService {
                 return who;
         }
 
+        /**
+         * Delegate — cong thuc gia key nam o PlatformFeeCalculator de trang
+         * /admin/system/revenue va cac dashboard o day khong the tinh lech nhau.
+         */
         private BigDecimal calculateKeyRevenue(CenterKeyConfig config, MoovPassKey key) {
-                if (config == null)
-                        return BigDecimal.ZERO;
-                
-                int type = key.getPassType();
-                
-                // WHY: Entry Pass và Day Pass thường là giá cố định theo gói (template).
-                // Ưu tiên dùng config.getPrice() đã tính toán sẵn để tránh lỗi nhân sai duration/usage.
-                if (type == 1 || type == 2) {
-                    if (config.getPrice() != null && config.getPrice().compareTo(BigDecimal.ZERO) > 0) {
-                        return config.getPrice();
-                    }
-                }
-
-                switch (type) {
-                        case 1: // Entry Pass
-                                return config.getPricePerEntry() != null && key.getTotalSessions() > 0
-                                                ? config.getPricePerEntry()
-                                                                .multiply(BigDecimal.valueOf(key.getTotalSessions()))
-                                                : (config.getPrice() != null ? config.getPrice() : BigDecimal.ZERO);
-                        case 2: // Day Pass
-                                return config.getPricePerDay() != null && key.getDurationDays() > 0
-                                                ? config.getPricePerDay()
-                                                                .multiply(BigDecimal.valueOf(key.getDurationDays()))
-                                                : (config.getPrice() != null ? config.getPrice() : BigDecimal.ZERO);
-                        case 3: // Session Pass
-                                // WHY: Session Pass cho phép bán số lượng linh hoạt (e.g. gói 10 buổi, 20 buổi).
-                                // Nên tính theo pricePerSession * actualSessions.
-                                return config.getPricePerSession() != null && key.getTotalSessions() > 0
-                                                ? config.getPricePerSession()
-                                                                .multiply(BigDecimal.valueOf(key.getTotalSessions()))
-                                                : (config.getPrice() != null ? config.getPrice() : BigDecimal.ZERO);
-                        default:
-                                return config.getPrice() != null ? config.getPrice() : BigDecimal.ZERO;
-                }
+                return platformFeeCalculator.calculateKeyRevenue(config, key);
         }
 }

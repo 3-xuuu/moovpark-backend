@@ -61,4 +61,34 @@ public final class CurrencyResolver {
     public static boolean isVietnam(String countryCode) {
         return countryCode != null && "VN".equalsIgnoreCase(countryCode.trim());
     }
+
+    /**
+     * Số đơn vị nhỏ nhất trong 1 đơn vị chính của currency.
+     *
+     * <p><b>VND = 1</b> (không có hào trong thực tế) — 2.400.000 lưu là 2400000.
+     * <b>SGD/MYR/THB/PHP = 100</b> — S$120 lưu là 12000 cents.
+     * <b>IDR = 1</b> — rupiah không dùng sen từ lâu.</p>
+     *
+     * <p><b>WHY cần hàm này:</b> hệ thống có 2 quy ước lưu tiền song song —
+     * subscription/hoa hồng affiliate lưu ĐƠN VỊ NHỎ NHẤT (plan_pricing dùng cột
+     * {@code base_price_sgd_cents}), còn phí nền tảng/học phí/MoovPass lưu ĐƠN VỊ
+     * CHÍNH (MoovPass S$3 → phí S$0.15). Cộng thẳng 2 nhóm với nhau sai 100 lần
+     * cho SGD. Mọi báo cáo trộn 2 nhóm PHẢI quy đổi qua đây trước.</p>
+     */
+    public static int minorUnitsPerMajor(String currencyCode) {
+        if (currencyCode == null) return 1;
+        return switch (currencyCode.trim().toUpperCase()) {
+            case "SGD", "MYR", "THB", "PHP" -> 100;
+            default -> 1; // VND, IDR
+        };
+    }
+
+    /** Quy đổi số tiền lưu ở đơn vị nhỏ nhất về đơn vị chính (S$12000 cents → 120.00). */
+    public static java.math.BigDecimal minorToMajor(long minorAmount, String currencyCode) {
+        int factor = minorUnitsPerMajor(currencyCode);
+        return factor == 1
+                ? java.math.BigDecimal.valueOf(minorAmount)
+                : java.math.BigDecimal.valueOf(minorAmount)
+                        .divide(java.math.BigDecimal.valueOf(factor), 2, java.math.RoundingMode.HALF_UP);
+    }
 }

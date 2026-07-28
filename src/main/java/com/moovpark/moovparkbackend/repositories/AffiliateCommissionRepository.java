@@ -38,4 +38,17 @@ public interface AffiliateCommissionRepository extends JpaRepository<AffiliateCo
     List<AffiliateCommission> findAllByPayoutId(Long payoutId);
 
     List<AffiliateCommission> findAllByPayoutIdIn(List<Long> payoutIds);
+
+    /**
+     * Hoa hồng phát sinh trong khoảng [from, to] — dòng tiền CHI RA của trang
+     * /admin/system/revenue.
+     *
+     * WHY theo createdAt (lúc phát sinh) chứ không phải lúc PAID?
+     *   Hoa hồng là nghĩa vụ phát sinh ngay khi khách trả tiền, dù MoovPark chi
+     *   sau vài tuần. Xem theo createdAt cho biết "kỳ này gánh bao nhiêu hoa
+     *   hồng", khớp cùng kỳ với doanh thu sinh ra nó. Trạng thái (HOLD/APPROVED/
+     *   PAID) tách riêng ở tầng service để biết đã chi thật bao nhiêu.
+     */
+    List<AffiliateCommission> findAllByCreatedAtBetween(
+            java.time.LocalDateTime from, java.time.LocalDateTime to);
 }

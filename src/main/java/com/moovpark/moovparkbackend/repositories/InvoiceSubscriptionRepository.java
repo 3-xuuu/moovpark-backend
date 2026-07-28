@@ -86,6 +86,30 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
     long countByInvoiceRequestedTrueAndEinvoiceStatus(String einvoiceStatus);
 
     /**
+     * Hoá đơn subscription ĐÃ THU trong khoảng [from, to] — nguồn "doanh thu bán
+     * gói" cho trang /admin/system/revenue (SYSTEM_ADMIN).
+     *
+     * WHY lọc theo paymentDate chứ không phải createdAt?
+     *   createdAt = lúc tạo đơn (có thể không bao giờ trả). Doanh thu ghi nhận
+     *   tại thời điểm TIỀN VỀ. Đơn tạo cuối tháng 6 trả đầu tháng 7 phải tính
+     *   vào tháng 7 — cùng nguyên tắc với Invoice.confirmedAt ở luồng học phí.
+     *
+     * WHY trả entity thay vì SUM() sẵn trong SQL?
+     *   Cần group theo currency VÀ theo purchaseType ở tầng service; SUM trong
+     *   JPQL sẽ phải viết 2 query riêng. Số invoice subscription nhỏ (mỗi center
+     *   mua vài lần/năm) nên load list rẻ hơn là nhân đôi query.
+     */
+    @Query("""
+        SELECT i FROM InvoiceSubscription i
+        WHERE i.paymentStatus = 'PAID'
+          AND i.paymentDate IS NOT NULL
+          AND i.paymentDate BETWEEN :from AND :to
+    """)
+    List<InvoiceSubscription> findPaidBetween(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
+    /**
      * Đơn còn PENDING tạo trong khoảng [from, to] — cho job đối soát tự động.
      *
      * WHY giới hạn khoảng thời gian thay vì mọi PENDING?
