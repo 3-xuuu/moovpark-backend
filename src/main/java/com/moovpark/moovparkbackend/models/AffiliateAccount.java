@@ -96,6 +96,22 @@ public class AffiliateAccount {
     @Column(name = "customer_discount_percent", precision = 5, scale = 2)
     private BigDecimal customerDiscountPercent;
 
+    /**
+     * % hoa hồng riêng ĐÀM PHÁN cho affiliate này — đè lên mức chung của
+     * {@link AffiliateRule} cùng dòng sản phẩm. NULL/0 = ăn theo rule chung.
+     *
+     * <p>WHY để trên account chứ không thêm affiliateId vào affiliate_rules?
+     * -> Rule là APPEND-ONLY và mô tả CHƯƠNG TRÌNH (dòng sản phẩm nào đang trả
+     * hoa hồng, trả bao nhiêu kỳ). Mức riêng là điều khoản của HỢP ĐỒNG với 1
+     * người → thuộc về account. Lịch sử hoa hồng vẫn bất động khi đổi mức vì
+     * affiliate_commissions luôn snapshot commission_percent lúc accrue.</p>
+     *
+     * <p>Lưu ý: rule chung vẫn PHẢI tồn tại — nó là công tắc bật/tắt chương
+     * trình và là nguồn của recurringMonths. Override chỉ thay con số %.</p>
+     */
+    @Column(name = "commission_percent_override", precision = 5, scale = 2)
+    private BigDecimal commissionPercentOverride;
+
     @Column(name = "created_at", updatable = false)
     @Builder.Default
     private LocalDateTime createdAt = LocalDateTime.now();

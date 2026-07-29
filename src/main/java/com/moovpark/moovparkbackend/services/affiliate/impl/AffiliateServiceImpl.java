@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionAccruedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
@@ -123,19 +124,40 @@ public class AffiliateServiceImpl implements AffiliateService {
     @Override
     @Transactional
     public void accrueSaas(InvoiceSubscription invoice) {
-        if (invoice == null || invoice.getPartnerId() == null) return;
-        if (!"UPGRADE".equalsIgnoreCase(invoice.getPurchaseType())) return;
-        if (PlanType.fromDisplayName(invoice.getPlanName()) != PlanType.PROFESSIONAL) return;
+        // WHY log MOI nhanh return? -> 6 cong chan duoi day truoc kia im lang hoan
+        // toan: khi hoa hong "khong sinh ra" thi khong co cach nao biet ro rot o dau
+        // ngoai viec doc lai code. Log o day la cong cu chan doan DUY NHAT cho van de
+        // "mua goi xong ma dashboard doi tac trong tron".
+        if (invoice == null || invoice.getPartnerId() == null) {
+            log.info("Affiliate accrueSaas: skip — invoice null hoặc partnerId null");
+            return;
+        }
+        if (!"UPGRADE".equalsIgnoreCase(invoice.getPurchaseType())) {
+            log.info("Affiliate accrueSaas: skip invoiceId={} — purchaseType={} (chỉ tính UPGRADE)",
+                    invoice.getId(), invoice.getPurchaseType());
+            return;
+        }
+        if (PlanType.fromDisplayName(invoice.getPlanName()) != PlanType.PROFESSIONAL) {
+            log.info("Affiliate accrueSaas: skip invoiceId={} — planName={} (chỉ tính PROFESSIONAL)",
+                    invoice.getId(), invoice.getPlanName());
+            return;
+        }
 
         Optional<AffiliateReferral> maybeReferral = referralRepository.findByReferredTypeAndReferredRefId(
                 AffiliateReferredType.PARTNER, invoice.getPartnerId());
-        if (maybeReferral.isEmpty()) return;
+        if (maybeReferral.isEmpty()) {
+            log.info("Affiliate accrueSaas: skip invoiceId={} — partnerId={} chưa gắn referral nào",
+                    invoice.getId(), invoice.getPartnerId());
+            return;
+        }
         AffiliateReferral referral = maybeReferral.get();
 
         // Chi tinh khach MOI — da co 1 commission SaaS truoc do (gia han lan sau)
         // thi khong tinh nua.
         if (commissionRepository.existsByReferralIdAndSourceType(
                 referral.getId(), AffiliateCommissionSourceType.SAAS_INVOICE)) {
+            log.info("Affiliate accrueSaas: skip invoiceId={} — referralId={} đã có commission SaaS trước đó "
+                    + "(chỉ tính khách mới)", invoice.getId(), referral.getId());
             return;
         }
 
@@ -150,15 +172,23 @@ public class AffiliateServiceImpl implements AffiliateService {
             return;
         }
         AffiliateRule rule = maybeRule.get();
+        BigDecimal effectivePercent = resolveCommissionPercent(affiliate, rule);
 
         long baseAmount = invoice.getTotalAmount() != null ? invoice.getTotalAmount().longValue() : 0L;
-        if (baseAmount <= 0) return;
+        if (baseAmount <= 0) {
+            log.info("Affiliate accrueSaas: skip invoiceId={} — totalAmount <= 0", invoice.getId());
+            return;
+        }
 
         long commissionAmount = BigDecimal.valueOf(baseAmount)
-                .multiply(rule.getCommissionPercent())
+                .multiply(effectivePercent)
                 .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
                 .longValue();
-        if (commissionAmount <= 0) return;
+        if (commissionAmount <= 0) {
+            log.info("Affiliate accrueSaas: skip invoiceId={} — hoa hồng làm tròn xuống = 0 (base={} percent={})",
+                    invoice.getId(), baseAmount, effectivePercent);
+            return;
+        }
 
         AffiliateCommission commission = AffiliateCommission.builder()
                 .affiliateId(affiliate.getId())
@@ -168,7 +198,7 @@ public class AffiliateServiceImpl implements AffiliateService {
                 .period(null)
                 .baseAmount(baseAmount)
                 .revenueSharePercent(null)
-                .commissionPercent(rule.getCommissionPercent())
+                .commissionPercent(effectivePercent)
                 .commissionAmount(commissionAmount)
                 .currency(invoice.getCurrency())
                 .status(AffiliateCommissionStatus.HOLD)
@@ -183,9 +213,13 @@ public class AffiliateServiceImpl implements AffiliateService {
         //    poison ca transaction Postgres (moi INSERT/UPDATE sau do trong applyPaidInvoice
         //    se loi day theo neu bat exception ma khong rollback ca tx).
         commissionRepository.save(commission);
+        // Bao KOL + SYSTEM_ADMIN ngay khi hoa hong PHAT SINH (trang thai HOLD), khong
+        // doi toi luc admin duyet — admin can biet co viec can duyet, KOL can biet
+        // khach cua minh da tra tien. AFTER_COMMIT: xem AffiliateEmailListener.
+        eventPublisher.publishEvent(new AffiliateCommissionAccruedEvent(commission.getId()));
         log.info("Affiliate commission accrued: affiliateId={} invoiceId={} amount={} {} rate={}%",
                 affiliate.getId(), invoice.getId(), commissionAmount, invoice.getCurrency(),
-                rule.getCommissionPercent());
+                effectivePercent);
     }
 
     @Override
@@ -220,6 +254,7 @@ public class AffiliateServiceImpl implements AffiliateService {
 
         AffiliateAccount affiliate = resolveEligibleAffiliate(referral, "accrueRoyalty:periodId=" + period.getId());
         if (affiliate == null) return;
+        BigDecimal effectivePercent = resolveCommissionPercent(affiliate, rule);
 
         // WHY base = period.feeAmount (khong phai gross cua trung tam)?
         // -> Dung nguyen van spec: "doi tac nhan 10% CUA PHAN Moov Park nhan duoc",
@@ -229,7 +264,7 @@ public class AffiliateServiceImpl implements AffiliateService {
         if (baseAmount <= 0) return;
 
         long commissionAmount = BigDecimal.valueOf(baseAmount)
-                .multiply(rule.getCommissionPercent())
+                .multiply(effectivePercent)
                 .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
                 .longValue();
         if (commissionAmount <= 0) return;
@@ -242,7 +277,7 @@ public class AffiliateServiceImpl implements AffiliateService {
                 .period(period.getPeriod())
                 .baseAmount(baseAmount)
                 .revenueSharePercent(period.getFeeRateSnapshot())
-                .commissionPercent(rule.getCommissionPercent())
+                .commissionPercent(effectivePercent)
                 .commissionAmount(commissionAmount)
                 .currency(period.getCurrency())
                 .status(AffiliateCommissionStatus.HOLD)
@@ -253,9 +288,35 @@ public class AffiliateServiceImpl implements AffiliateService {
         // thuc su nam o RoyaltyServiceImpl.markCollected (check status CLOSED truoc khi
         // chuyen COLLECTED), UNIQUE index chi la hang rao cuoi cho race cuc hiem.
         commissionRepository.save(commission);
+        eventPublisher.publishEvent(new AffiliateCommissionAccruedEvent(commission.getId()));
         log.info("Affiliate royalty commission accrued: affiliateId={} periodId={} period={} amount={} {} rate={}%",
                 affiliate.getId(), period.getId(), period.getPeriod(), commissionAmount, period.getCurrency(),
-                rule.getCommissionPercent());
+                effectivePercent);
+    }
+
+    /**
+     * % hoa hồng thực áp cho 1 affiliate — ưu tiên mức đàm phán riêng trên account,
+     * fallback rule chung theo dòng sản phẩm.
+     *
+     * <p>WHY override nằm trên account chứ không phải thêm cột affiliateId vào
+     * affiliate_rules? -> affiliate_rules là APPEND-ONLY và mang ngữ nghĩa "chương
+     * trình đang chạy với mức X" (còn giữ recurringMonths, valid_from/to). Nhét
+     * affiliateId vào đó sẽ nhân bản mọi row rule cho từng KOL, và mỗi lần đổi mức
+     * cho 1 người lại đẻ 1 row lịch sử toàn cục. Mức riêng là thuộc tính của HỢP
+     * ĐỒNG với người đó → thuộc về account. Lịch sử vẫn bất động vì
+     * affiliate_commissions luôn snapshot commission_percent lúc accrue.</p>
+     *
+     * <p>Rule chung VẪN phải tồn tại kể cả khi có override — rule là công tắc
+     * "dòng sản phẩm này có trả hoa hồng không" + nguồn của recurringMonths.</p>
+     */
+    private BigDecimal resolveCommissionPercent(AffiliateAccount affiliate, AffiliateRule rule) {
+        BigDecimal override = affiliate.getCommissionPercentOverride();
+        if (override != null && override.compareTo(BigDecimal.ZERO) > 0) {
+            log.info("Affiliate: dùng % hoa hồng riêng affiliateId={} override={}% (rule chung={}%)",
+                    affiliate.getId(), override, rule.getCommissionPercent());
+            return override;
+        }
+        return rule.getCommissionPercent();
     }
 
     /**

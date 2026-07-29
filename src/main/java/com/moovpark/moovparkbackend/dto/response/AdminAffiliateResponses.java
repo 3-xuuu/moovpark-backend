@@ -53,6 +53,8 @@ public class AdminAffiliateResponses {
             String rejectReason,
             /** % giảm giá cho khách khi dùng mã này lúc checkout — null/0 = không giảm. */
             BigDecimal customerDiscountPercent,
+            /** % hoa hồng riêng đè rule chung — null/0 = ăn theo rule chung. */
+            BigDecimal commissionPercentOverride,
             LocalDateTime approvedAt,
             LocalDateTime createdAt
     ) {
@@ -63,7 +65,7 @@ public class AdminAffiliateResponses {
                     a.getCode(), a.getDisplayName(), a.getEmail(), a.getPhone(),
                     a.getBankInfo(), a.getTaxId(), a.getStatus(),
                     a.getChannelUrl(), a.getAudienceNote(), a.getRejectReason(),
-                    a.getCustomerDiscountPercent(),
+                    a.getCustomerDiscountPercent(), a.getCommissionPercentOverride(),
                     a.getApprovedAt(), a.getCreatedAt()
             );
         }

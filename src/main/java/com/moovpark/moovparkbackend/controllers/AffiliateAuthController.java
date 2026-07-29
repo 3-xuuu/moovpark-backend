@@ -122,8 +122,8 @@ public class AffiliateAuthController {
                     String newPassword = "MoovPark" + (1000 + RNG.nextInt(9000));
                     account.setPassword(passwordEncoder.encode(newPassword));
                     accountRepository.save(account);
-                    emailService.sendEmail(email, "Mật khẩu mới — MoovPark Affiliate",
-                            "Mật khẩu mới của bạn: <b>" + newPassword + "</b>");
+                    emailService.sendEmail(email, "Your new password — MoovPark Affiliate",
+                            "Your new password: <b>" + newPassword + "</b>");
                     log.info("Affiliate password reset issued: id={}", account.getId());
                 });
 

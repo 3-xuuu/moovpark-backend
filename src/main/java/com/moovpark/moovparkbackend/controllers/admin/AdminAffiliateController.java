@@ -175,6 +175,7 @@ public class AdminAffiliateController {
                 .bankInfo(request.bankInfo())
                 .taxId(request.taxId())
                 .customerDiscountPercent(request.customerDiscountPercent())
+                .commissionPercentOverride(request.commissionPercentOverride())
                 .status("ACTIVE")
                 .createdAt(LocalDateTime.now())
                 .build();
@@ -198,6 +199,9 @@ public class AdminAffiliateController {
         if (request.bankInfo() != null) account.setBankInfo(request.bankInfo());
         if (request.taxId() != null) account.setTaxId(request.taxId());
         if (request.customerDiscountPercent() != null) account.setCustomerDiscountPercent(request.customerDiscountPercent());
+        if (request.commissionPercentOverride() != null) {
+            account.setCommissionPercentOverride(request.commissionPercentOverride());
+        }
         if (request.status() != null) {
             if (!"ACTIVE".equals(request.status()) && !"SUSPENDED".equals(request.status())) {
                 throw new BusinessException("status phải là ACTIVE hoặc SUSPENDED.");

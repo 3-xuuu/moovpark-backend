@@ -141,6 +141,42 @@ class AffiliateServiceImplTest {
     }
 
     @Test
+    void accrueSaas_perAffiliateOverride_beatsSharedRule() {
+        stubHappyPathSaas(); // rule chung 10%
+        // Cung affiliate do nhung co muc dam phan rieng 25%.
+        AffiliateAccount negotiated = activeAffiliate();
+        negotiated.setCommissionPercentOverride(new BigDecimal("25.00"));
+        when(accountRepository.findById(AFFILIATE_ID)).thenReturn(Optional.of(negotiated));
+
+        service.accrueSaas(paidInvoice());
+
+        var captor = ArgumentCaptor.forClass(com.moovpark.moovparkbackend.models.AffiliateCommission.class);
+        verify(commissionRepository).save(captor.capture());
+        var saved = captor.getValue();
+        // 2,400,000 x 25% = 600,000 — KHONG phai 240,000 cua rule chung.
+        assertThat(saved.getCommissionAmount()).isEqualTo(600_000L);
+        // Snapshot phai ghi muc THUC AP, khong phai muc chung — neu ghi nham muc
+        // chung thi bao cao/doi soat sau nay se khong khop voi so tien da tra.
+        assertThat(saved.getCommissionPercent()).isEqualByComparingTo(new BigDecimal("25.00"));
+    }
+
+    @Test
+    void accrueSaas_zeroOverride_fallsBackToSharedRule() {
+        stubHappyPathSaas(); // rule chung 10%
+        // 0 phai duoc hieu la "khong dam phan rieng" chu KHONG phai "hoa hong 0%",
+        // neu khong admin go 0 se vo tinh cat sach hoa hong cua nguoi do.
+        AffiliateAccount zeroOverride = activeAffiliate();
+        zeroOverride.setCommissionPercentOverride(BigDecimal.ZERO);
+        when(accountRepository.findById(AFFILIATE_ID)).thenReturn(Optional.of(zeroOverride));
+
+        service.accrueSaas(paidInvoice());
+
+        var captor = ArgumentCaptor.forClass(com.moovpark.moovparkbackend.models.AffiliateCommission.class);
+        verify(commissionRepository).save(captor.capture());
+        assertThat(captor.getValue().getCommissionAmount()).isEqualTo(240_000L);
+    }
+
+    @Test
     void accrueSaas_noReferral_doesNothing() {
         when(referralRepository.findByReferredTypeAndReferredRefId(any(), any())).thenReturn(Optional.empty());
 

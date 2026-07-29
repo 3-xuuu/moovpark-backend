@@ -6,16 +6,21 @@ import com.moovpark.moovparkbackend.models.AffiliatePayout;
 import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliatePayoutRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountDecidedEvent;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionAccruedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedEvent;
@@ -30,20 +35,25 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.util.List;
 import java.util.Locale;
 
 /**
- * Email báo đối tác affiliate — hoa hồng được duyệt / đã chi tiền.
+ * Email báo đối tác affiliate — hoa hồng phát sinh / được duyệt / đã chi tiền,
+ * cộng thông báo nội bộ cho SYSTEM_ADMIN khi có việc cần duyệt.
  *
  * WHY @TransactionalEventListener(AFTER_COMMIT) + @Async — mirror SubscriptionPaidEmailListener?
- * -> Cùng lý do hệt: event publish TRONG transaction của controller (approveCommission/
- *    markPayoutPaid). Gửi mail trước khi commit mà tx sau đó rollback → báo tin giả.
- *    @Async để không chặn response admin.
+ * -> Cùng lý do hệt: event publish TRONG transaction của caller (accrueSaas/
+ *    approveCommission/markPayoutPaid). Gửi mail trước khi commit mà tx sau đó
+ *    rollback → báo tin giả. @Async để không chặn response.
  *
- * WHY chỉ bilingual vi/en (không dùng SubscriptionEmailI18n 6-ngôn-ngữ đầy đủ)?
- * -> Cắt phạm vi có chủ đích: đối tác affiliate hiện tại 100% là Partner nội bộ hệ
- *    thống (referrerType=PARTNER), MoovPark VN-first. Mở rộng 6-ngôn-ngữ khi có nhu
- *    cầu thật (đối tác quốc tế) — không xây trước cho use-case chưa tồn tại.
+ * WHY toàn bộ mail tiếng Anh (bỏ nhánh song ngữ vi/en cũ)?
+ * -> Đối tác affiliate không còn 100% là Partner VN như giả định ban đầu: KOL tự
+ *    đăng ký (referrerType=STANDALONE) không gắn với tenant nào nên không có
+ *    sourceLang/country để suy ra ngôn ngữ — nhánh cũ mặc định trả tiếng Việt cho
+ *    MỌI KOL, sai với chương trình hướng quốc tế. Một ngôn ngữ chung = không đoán
+ *    sai. Khi cần đa ngữ thật thì thêm cột locale trên affiliate_accounts, không
+ *    suy ngược từ Partner.
  */
 @Component
 @RequiredArgsConstructor
@@ -56,11 +66,69 @@ public class AffiliateEmailListener {
     private final AffiliateReferralRepository referralRepository;
     private final PartnerRepository partnerRepository;
     private final InvestmentRepository investmentRepository;
+    private final UserRepository userRepository;
     private final EmailService emailService;
 
     /** Base URL web chính — dựng link giới thiệu + link đăng nhập trong mail. */
     @org.springframework.beans.factory.annotation.Value("${app.affiliate.site-url:https://moovpark.com}")
     private String siteUrl;
+
+    /**
+     * Hộp thư nội bộ nhận cảnh báo affiliate. Bỏ trống → gửi tới mọi user
+     * SYSTEM_ADMIN (mirror {@code PortalRecipientResolver.fallbackAdminRecipients}).
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.affiliate.admin-notification-email:}")
+    private String configuredAdminEmail;
+
+    /**
+     * Hoa hồng vừa PHÁT SINH (HOLD) — khách đã trả tiền thật.
+     *
+     * <p>Bắn 2 mail: KOL biết khách của mình đã mua, admin biết có việc cần duyệt.
+     * Trước đây cả 2 phía im lặng cho tới khi admin tình cờ mở trang commissions —
+     * mà chính admin mới là người phải bấm duyệt, nên không ai được nhắc.</p>
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void onCommissionAccrued(AffiliateCommissionAccruedEvent event) {
+        AffiliateCommission commission = commissionRepository.findById(event.commissionId()).orElse(null);
+        if (commission == null) return;
+        AffiliateAccount affiliate = accountRepository.findById(commission.getAffiliateId()).orElse(null);
+        if (affiliate == null) return;
+
+        String amount = formatAmount(commission.getCommissionAmount(), commission.getCurrency());
+        String sourceLabel = commission.getSourceType() == AffiliateCommissionSourceType.SAAS_INVOICE
+                ? "subscription purchase" : "franchise royalty";
+
+        // 1. Mail cho KOL
+        String recipient = resolveEmail(affiliate);
+        if (recipient != null) {
+            String body = ("Hi %s,<br><br>Good news — a customer you referred has just paid. "
+                    + "A new commission of <b>%s</b> (%s) has been recorded on your account "
+                    + "(code %s) at <b>%s%%</b>.<br><br>"
+                    + "It is now pending review by our team. You will be notified again once it is "
+                    + "approved and once the payout is sent.<br><br>"
+                    + "Track it anytime at %s/affiliate")
+                    .formatted(affiliate.getDisplayName(), amount, sourceLabel, affiliate.getCode(),
+                            commission.getCommissionPercent(), siteUrl);
+            emailService.sendEmail(recipient, "New commission recorded — MoovPark Affiliate", wrapHtml(body));
+            log.info("Affiliate commission-accrued email queued: commissionId={}, to={}",
+                    event.commissionId(), recipient);
+        }
+
+        // 2. Mail nội bộ cho admin — có việc cần duyệt
+        String adminBody = ("A new affiliate commission is awaiting approval.<br><br>"
+                + "Affiliate: <b>%s</b> (code %s)<br>"
+                + "Amount: <b>%s</b> at %s%%<br>"
+                + "Source: %s<br>"
+                + "Commission ID: %d<br><br>"
+                + "Review it at %s/admin/system/affiliate")
+                .formatted(affiliate.getDisplayName(), affiliate.getCode(), amount,
+                        commission.getCommissionPercent(), sourceLabel, commission.getId(), siteUrl);
+        for (String admin : adminRecipients()) {
+            emailService.sendEmail(admin, "Affiliate commission awaiting approval — MoovPark", wrapHtml(adminBody));
+        }
+    }
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -72,16 +140,11 @@ public class AffiliateEmailListener {
         String recipient = resolveEmail(affiliate);
         if (recipient == null) return;
 
-        boolean vi = resolveVietnamese(affiliate);
         String amount = formatAmount(commission.getCommissionAmount(), commission.getCurrency());
-        String subject = vi ? "Hoa hồng đã được duyệt — MoovPark Affiliate" : "Commission approved — MoovPark Affiliate";
-        String body = vi
-                ? "Xin chào %s,<br><br>Hoa hồng <b>%s</b> của bạn (mã %s) đã được duyệt và đang chờ chi trả kỳ tới."
-                        .formatted(affiliate.getDisplayName(), amount, affiliate.getCode())
-                : "Hi %s,<br><br>Your commission of <b>%s</b> (code %s) has been approved and is pending payout."
-                        .formatted(affiliate.getDisplayName(), amount, affiliate.getCode());
+        String body = "Hi %s,<br><br>Your commission of <b>%s</b> (code %s) has been approved and is pending payout."
+                .formatted(affiliate.getDisplayName(), amount, affiliate.getCode());
 
-        emailService.sendEmail(recipient, subject, wrapHtml(body));
+        emailService.sendEmail(recipient, "Commission approved — MoovPark Affiliate", wrapHtml(body));
         log.info("Affiliate commission-approved email queued: commissionId={}, to={}", event.commissionId(), recipient);
     }
 
@@ -101,19 +164,12 @@ public class AffiliateEmailListener {
         String recipient = resolveEmail(affiliate);
         if (recipient == null) return;
 
-        boolean vi = resolveVietnamese(affiliate);
         String referredName = resolveReferredName(referral);
-        String subject = vi ? "Có khách mới đăng ký qua mã của bạn — MoovPark Affiliate"
-                            : "New referral signed up — MoovPark Affiliate";
-        String body = vi
-                ? ("Xin chào %s,<br><br><b>%s</b> vừa đăng ký qua mã giới thiệu <b>%s</b> của bạn. "
-                        + "Hoa hồng sẽ được ghi nhận khi họ nâng cấp gói trả phí.")
-                        .formatted(affiliate.getDisplayName(), referredName, affiliate.getCode())
-                : ("Hi %s,<br><br><b>%s</b> just signed up through your referral code <b>%s</b>. "
-                        + "Commission will be recorded once they upgrade to a paid plan.")
-                        .formatted(affiliate.getDisplayName(), referredName, affiliate.getCode());
+        String body = ("Hi %s,<br><br><b>%s</b> just signed up through your referral code <b>%s</b>. "
+                + "Commission will be recorded once they upgrade to a paid plan.")
+                .formatted(affiliate.getDisplayName(), referredName, affiliate.getCode());
 
-        emailService.sendEmail(recipient, subject, wrapHtml(body));
+        emailService.sendEmail(recipient, "New referral signed up — MoovPark Affiliate", wrapHtml(body));
         log.info("Affiliate referral-created email queued: referralId={}, to={}", event.referralId(), recipient);
     }
 
@@ -127,16 +183,11 @@ public class AffiliateEmailListener {
         String recipient = resolveEmail(affiliate);
         if (recipient == null) return;
 
-        boolean vi = resolveVietnamese(affiliate);
         String amount = formatAmount(payout.getTotalAmount(), payout.getCurrency());
-        String subject = vi ? "Đã chuyển tiền hoa hồng — MoovPark Affiliate" : "Commission payout sent — MoovPark Affiliate";
-        String body = vi
-                ? "Xin chào %s,<br><br>MoovPark đã chuyển <b>%s</b> vào tài khoản của bạn (mã %s). Cảm ơn bạn đã đồng hành!"
-                        .formatted(affiliate.getDisplayName(), amount, affiliate.getCode())
-                : "Hi %s,<br><br>MoovPark has sent <b>%s</b> to your account (code %s). Thank you for partnering with us!"
-                        .formatted(affiliate.getDisplayName(), amount, affiliate.getCode());
+        String body = "Hi %s,<br><br>MoovPark has sent <b>%s</b> to your account (code %s). Thank you for partnering with us!"
+                .formatted(affiliate.getDisplayName(), amount, affiliate.getCode());
 
-        emailService.sendEmail(recipient, subject, wrapHtml(body));
+        emailService.sendEmail(recipient, "Commission payout sent — MoovPark Affiliate", wrapHtml(body));
         log.info("Affiliate payout-paid email queued: payoutId={}, to={}", event.payoutId(), recipient);
     }
 
@@ -155,37 +206,23 @@ public class AffiliateEmailListener {
         String recipient = resolveEmail(affiliate);
         if (recipient == null) return;
 
-        boolean vi = resolveVietnamese(affiliate);
         String subject;
         String body;
 
         if (event.approved()) {
-            subject = vi ? "Hồ sơ đối tác đã được duyệt — MoovPark Affiliate"
-                         : "Your affiliate application is approved — MoovPark";
-            body = vi
-                    ? ("Xin chào %s,<br><br>Hồ sơ đối tác giới thiệu của bạn đã được duyệt.<br><br>"
-                       + "<b>Mã giới thiệu của bạn: %s</b><br>"
-                       + "Link giới thiệu: %s/r/%s<br><br>"
-                       + "Đăng nhập tại %s/affiliate<br>Email: %s<br>Mật khẩu: <b>%s</b><br><br>"
-                       + "Đổi mật khẩu sau lần đăng nhập đầu tiên.")
-                            .formatted(affiliate.getDisplayName(), affiliate.getCode(),
-                                    siteUrl, affiliate.getCode(), siteUrl, recipient, event.rawPassword())
-                    : ("Hi %s,<br><br>Your affiliate application has been approved.<br><br>"
-                       + "<b>Your referral code: %s</b><br>"
-                       + "Referral link: %s/r/%s<br><br>"
-                       + "Sign in at %s/affiliate<br>Email: %s<br>Password: <b>%s</b><br><br>"
-                       + "Please change your password after first sign-in.")
-                            .formatted(affiliate.getDisplayName(), affiliate.getCode(),
-                                    siteUrl, affiliate.getCode(), siteUrl, recipient, event.rawPassword());
+            subject = "Your affiliate application is approved — MoovPark";
+            body = ("Hi %s,<br><br>Your affiliate application has been approved.<br><br>"
+                    + "<b>Your referral code: %s</b><br>"
+                    + "Referral link: %s/r/%s<br><br>"
+                    + "Sign in at %s/affiliate<br>Email: %s<br>Password: <b>%s</b><br><br>"
+                    + "Please change your password after first sign-in.")
+                    .formatted(affiliate.getDisplayName(), affiliate.getCode(),
+                            siteUrl, affiliate.getCode(), siteUrl, recipient, event.rawPassword());
         } else {
-            subject = vi ? "Hồ sơ đối tác chưa được duyệt — MoovPark Affiliate"
-                         : "Your affiliate application was not approved — MoovPark";
+            subject = "Your affiliate application was not approved — MoovPark";
             String reason = affiliate.getRejectReason() != null ? affiliate.getRejectReason() : "—";
-            body = vi
-                    ? "Xin chào %s,<br><br>Rất tiếc, hồ sơ đối tác giới thiệu của bạn chưa được duyệt.<br><br>Lý do: %s"
-                            .formatted(affiliate.getDisplayName(), reason)
-                    : "Hi %s,<br><br>Unfortunately your affiliate application was not approved.<br><br>Reason: %s"
-                            .formatted(affiliate.getDisplayName(), reason);
+            body = "Hi %s,<br><br>Unfortunately your affiliate application was not approved.<br><br>Reason: %s"
+                    .formatted(affiliate.getDisplayName(), reason);
         }
 
         emailService.sendEmail(recipient, subject, wrapHtml(body));
@@ -197,14 +234,29 @@ public class AffiliateEmailListener {
     // HELPERS
     // ===================================================
 
+    /**
+     * Hộp thư nội bộ nhận cảnh báo affiliate — property cấu hình nếu có, fallback
+     * mọi user SYSTEM_ADMIN. Mirror {@code PortalRecipientResolver}: giữ 1 seam
+     * duy nhất để sau này đổi người nhận mà không đụng listener.
+     */
+    private List<String> adminRecipients() {
+        if (configuredAdminEmail != null && !configuredAdminEmail.isBlank()) {
+            return List.of(configuredAdminEmail.trim());
+        }
+        return userRepository.findByRole(UserRole.SYSTEM_ADMIN).stream()
+                .map(User::getEmail)
+                .filter(email -> email != null && !email.isBlank())
+                .toList();
+    }
+
     /** Tên hiển thị của người vừa được gắn referral — Partner.name hoặc Investment.fullName. */
     private String resolveReferredName(AffiliateReferral referral) {
         if (referral.getReferredType() == AffiliateReferredType.PARTNER) {
             return partnerRepository.findById(referral.getReferredRefId())
-                    .map(Partner::getName).orElse("1 khách hàng mới");
+                    .map(Partner::getName).orElse("A new customer");
         }
         return investmentRepository.findById(referral.getReferredRefId())
-                .map(Investment::getFullName).orElse("1 khách hàng mới");
+                .map(Investment::getFullName).orElse("A new customer");
     }
 
     /** Ưu tiên email lưu thẳng trên AffiliateAccount, fallback Partner.email nếu referrer là Partner. */
@@ -215,16 +267,6 @@ public class AffiliateEmailListener {
             return partnerRepository.findById(affiliate.getReferrerRefId()).map(Partner::getEmail).orElse(null);
         }
         return null;
-    }
-
-    /** true = gửi bản tiếng Việt. Partner có sourceLang/country "vi"/"VN" → vi; còn lại → en. */
-    private boolean resolveVietnamese(AffiliateAccount affiliate) {
-        if (affiliate == null) return true;
-        if (affiliate.getReferrerType() != AffiliateReferrerType.PARTNER || affiliate.getReferrerRefId() == null) return true;
-        Partner partner = partnerRepository.findById(affiliate.getReferrerRefId()).orElse(null);
-        if (partner == null) return true;
-        if (partner.getSourceLang() != null) return "vi".equalsIgnoreCase(partner.getSourceLang());
-        return partner.getCountry() == null || "VN".equalsIgnoreCase(partner.getCountry());
     }
 
     private String formatAmount(Long amount, String currency) {

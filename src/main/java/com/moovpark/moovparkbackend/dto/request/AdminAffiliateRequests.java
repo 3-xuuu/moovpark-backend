@@ -62,7 +62,15 @@ public class AdminAffiliateRequests {
              */
             @DecimalMin(value = "0", message = "customerDiscountPercent phải >= 0")
             @DecimalMax(value = "100", message = "customerDiscountPercent phải <= 100")
-            BigDecimal customerDiscountPercent
+            BigDecimal customerDiscountPercent,
+
+            /**
+             * % hoa hồng riêng cho affiliate này — đè mức chung của AffiliateRule.
+             * Null/0 = ăn theo rule chung.
+             */
+            @DecimalMin(value = "0", message = "commissionPercentOverride phải >= 0")
+            @DecimalMax(value = "100", message = "commissionPercentOverride phải <= 100")
+            BigDecimal commissionPercentOverride
     ) {}
 
     /** PATCH — null = giữ nguyên. */
@@ -77,7 +85,12 @@ public class AdminAffiliateRequests {
             /** PATCH — null = giữ nguyên. Truyền 0 tường minh để TẮT giảm giá. */
             @DecimalMin(value = "0", message = "customerDiscountPercent phải >= 0")
             @DecimalMax(value = "100", message = "customerDiscountPercent phải <= 100")
-            BigDecimal customerDiscountPercent
+            BigDecimal customerDiscountPercent,
+
+            /** PATCH — null = giữ nguyên. Truyền 0 tường minh để về lại rule chung. */
+            @DecimalMin(value = "0", message = "commissionPercentOverride phải >= 0")
+            @DecimalMax(value = "100", message = "commissionPercentOverride phải <= 100")
+            BigDecimal commissionPercentOverride
     ) {}
 
     /** Admin Override — gán tay 1 khách cho affiliate (chốt deal qua điện thoại/Hyper Live). */
