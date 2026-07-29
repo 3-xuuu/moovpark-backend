@@ -9,7 +9,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableJpaAuditing
-@EnableScheduling // bật @Scheduled cho cleanup job log IPN (PaymentIpnLogCleanupJob)
+@EnableScheduling // bật @Scheduled cho cleanup job log IPN  (PaymentIpnLogCleanupJob)
 public class MoovparkBackendApplication {
 
     public static void main(String[] args) {
