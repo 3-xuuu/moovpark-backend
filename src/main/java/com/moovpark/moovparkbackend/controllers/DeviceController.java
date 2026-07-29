@@ -10,6 +10,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 /**
  * DeviceController — đăng ký token push của thiết bị để nhận "chuông gọi"
  * killed-state (FCM data cho Android, APNs VoIP cho iOS).
@@ -62,19 +64,25 @@ public class DeviceController {
         return ResponseEntity.accepted().build();
     }
 
-    /** Xoá 1 token chỉ khi nó thuộc về userId hiện tại. Bỏ qua nếu rỗng/không khớp. */
+    /** Xoá token thuộc về userId hiện tại. Bỏ qua nếu rỗng/không khớp. Dữ liệu cũ có thể trùng token → xoá hết bản ghi khớp, không chỉ 1. */
     private void deleteOwned(String token, Integer userId) {
         if (token == null || token.isBlank()) return;
-        deviceTokenRepository.findByToken(token.trim())
+        deviceTokenRepository.findAllByToken(token.trim()).stream()
                 .filter(d -> userId.equals(d.getUserId()))
-                .ifPresent(deviceTokenRepository::delete);
+                .forEach(deviceTokenRepository::delete);
     }
 
-    /** Upsert 1 token (UNIQUE). Bỏ qua nếu rỗng. Re-register chỉ cập nhật chủ sở hữu. */
+    /** Upsert 1 token (đáng lẽ UNIQUE). Bỏ qua nếu rỗng. Re-register chỉ cập nhật chủ sở hữu; nếu dữ liệu cũ trùng token thì gộp về 1 row, xoá các row thừa. */
     private void upsert(Integer userId, String platform, String tokenType, String token) {
         if (token == null || token.isBlank()) return;
-        DeviceToken row = deviceTokenRepository.findByToken(token.trim())
-                .orElseGet(() -> DeviceToken.builder().token(token.trim()).build());
+        List<DeviceToken> existing = deviceTokenRepository.findAllByToken(token.trim());
+        DeviceToken row;
+        if (existing.isEmpty()) {
+            row = DeviceToken.builder().token(token.trim()).build();
+        } else {
+            row = existing.get(0);
+            existing.stream().skip(1).forEach(deviceTokenRepository::delete);
+        }
         row.setUserId(userId);
         row.setPlatform(platform);
         row.setTokenType(tokenType);

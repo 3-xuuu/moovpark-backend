@@ -201,7 +201,7 @@ public class CallRingPushService {
         HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (res.statusCode() / 100 == 2) return true;
         if (res.statusCode() == 404 || res.body() != null && res.body().contains("UNREGISTERED")) {
-            deviceTokenRepository.findByToken(deviceToken).ifPresent(deviceTokenRepository::delete);
+            deviceTokenRepository.findAllByToken(deviceToken).forEach(deviceTokenRepository::delete);
         }
         log.warn("FCM missed-call non-2xx ({}): {}", res.statusCode(), res.body());
         return false;
@@ -230,7 +230,7 @@ public class CallRingPushService {
         if (res.statusCode() / 100 == 2) return true;
         // 404/400 UNREGISTERED → token chết: dọn để không gửi lại.
         if (res.statusCode() == 404 || res.body() != null && res.body().contains("UNREGISTERED")) {
-            deviceTokenRepository.findByToken(deviceToken).ifPresent(deviceTokenRepository::delete);
+            deviceTokenRepository.findAllByToken(deviceToken).forEach(deviceTokenRepository::delete);
         }
         log.warn("FCM send non-2xx ({}): {}", res.statusCode(), res.body());
         return false;
@@ -348,7 +348,7 @@ public class CallRingPushService {
         if (res.statusCode() / 100 == 2) return true;
         // 410 BadDeviceToken/Unregistered → dọn token chết.
         if (res.statusCode() == 410 || res.body() != null && res.body().contains("BadDeviceToken")) {
-            deviceTokenRepository.findByToken(voipToken).ifPresent(deviceTokenRepository::delete);
+            deviceTokenRepository.findAllByToken(voipToken).forEach(deviceTokenRepository::delete);
         }
         log.warn("APNs VoIP non-2xx ({}): {}", res.statusCode(), res.body());
         return false;
