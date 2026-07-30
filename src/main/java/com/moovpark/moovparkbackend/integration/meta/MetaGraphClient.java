@@ -101,10 +101,14 @@ public class MetaGraphClient {
             // KHÔNG kèm scope — Meta lấy quyền từ config_id.
             url.queryParam("config_id", loginConfigId);
         } else {
-            // Consumer Facebook Login: liệt kê scope trực tiếp. ads_management (không phải
-            // leads_retrieval) là quyền đọc lead qua webhook cho luồng Lead Ads hiện tại.
+            // Consumer Facebook Login: liệt kê scope trực tiếp. leads_retrieval là quyền
+            // BẮT BUỘC để subscribe field `leadgen` cho Page — ads_management KHÔNG thay
+            // được (chỉ đủ cho phần đọc lead), nên đã gỡ khỏi cả scope lẫn App Review.
+            // Danh sách này khớp ĐÚNG bộ quyền đã nộp App Review 2026-07-30; thêm quyền
+            // chưa được duyệt vào đây sẽ làm hộp thoại OAuth báo lỗi với user ngoài.
             url.queryParam("scope",
-                    "pages_show_list,pages_manage_metadata,ads_management,pages_read_engagement");
+                    "pages_show_list,pages_manage_metadata,"
+                            + "pages_read_engagement,leads_retrieval");
         }
         return url.toUriString();
     }
