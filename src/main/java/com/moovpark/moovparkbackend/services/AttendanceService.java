@@ -2,10 +2,12 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.CheckIn;
+import com.moovpark.moovparkbackend.dto.response.AttendanceResponse;
 import com.moovpark.moovparkbackend.dto.response.LeaveRequestResponse;
 import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.util.List;
 
 public interface AttendanceService {
@@ -64,4 +66,19 @@ public interface AttendanceService {
      * [APP - Teacher] Lấy leave request của nhiều buổi học cùng lúc.
      */
     List<LeaveRequestResponse.LeaveRequestDto> getLeaveRequestsByScheduleIds(List<Integer> classScheduleIds);
+
+    /**
+     * [APP - Parent] Lịch sử điểm danh của 1 con, để phụ huynh xem trong khoảng ngày.
+     *
+     * <p>WHY nhận thêm {@code requestingParentId} (khác {@code submitLeaveRequest}
+     * ở trên, nơi parentId đi thẳng vào entity): đây là điểm chặn ownership — service
+     * phải tự xác nhận {@code studentId} thuộc về {@code requestingParentId} trước khi
+     * trả dữ liệu, KHÔNG tin controller đã lọc. Nếu không chặn ở đây, một phụ huynh
+     * chỉ cần đổi {@code studentId} trên URL là xem được điểm danh con nhà khác.</p>
+     *
+     * @throws com.moovpark.moovparkbackend.exceptions.ForbiddenException nếu student
+     *         không thuộc về parent đang gọi.
+     */
+    List<AttendanceResponse> getAttendanceForParent(Integer requestingParentId, Integer studentId,
+                                                     LocalDate fromDate, LocalDate toDate);
 }

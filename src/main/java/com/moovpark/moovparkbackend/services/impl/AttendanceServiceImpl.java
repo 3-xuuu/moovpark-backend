@@ -4,7 +4,9 @@ import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.CheckIn;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.LeaveRequest;
+import com.moovpark.moovparkbackend.dto.response.AttendanceResponse;
 import com.moovpark.moovparkbackend.dto.response.LeaveRequestResponse;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.enums.AttendanceSource;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
@@ -14,6 +16,7 @@ import com.moovpark.moovparkbackend.repositories.AttendanceRepository;
 import com.moovpark.moovparkbackend.repositories.CheckInRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.LeaveRequestRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.AttendanceService;
 import com.moovpark.moovparkbackend.services.FileService;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -44,6 +48,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final LeaveRequestRepository leaveRequestRepository;
     private final CheckInRepository checkInRepository;
     private final ClassScheduleRepository scheduleRepository;
+    private final StudentRepository studentRepository;
     private final FileService fileService;
 
     /**
@@ -315,5 +320,34 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional(readOnly = true)
     public List<CheckIn> getCheckInsByTeacher(Integer teacherId) {
         return checkInRepository.findByTeacherId(teacherId);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Ownership chặn ở ĐÂY, không phải ở controller: controller chỉ resolve
+     * {@code requestingParentId} từ JWT (không tin client), còn việc student đó có
+     * đúng thuộc về parent hay không là nghiệp vụ — cùng nguyên tắc
+     * {@code assertSelf} trong {@code ChatController}, chỉ khác đối tượng kiểm tra
+     * là student-thuộc-parent thay vì user-là-chính-mình.</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<AttendanceResponse> getAttendanceForParent(Integer requestingParentId, Integer studentId,
+                                                            LocalDate fromDate, LocalDate toDate) {
+        var student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+
+        if (!requestingParentId.equals(student.getParentId())) {
+            log.warn("Parent {} attempted to read attendance of student {} belonging to parent {}",
+                    requestingParentId, studentId, student.getParentId());
+            throw new ForbiddenException("You may only view attendance of your own children.");
+        }
+
+        return attendanceRepository
+                .findWithDetailsByStudentIdAndSessionDateBetweenOrderBySessionDateDesc(studentId, fromDate, toDate)
+                .stream()
+                .map(AttendanceResponse::fromEntity)
+                .toList();
     }
 }

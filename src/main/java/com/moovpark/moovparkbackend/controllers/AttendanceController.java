@@ -1,17 +1,24 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.AttendanceRequest;
+import com.moovpark.moovparkbackend.dto.response.AttendanceResponse;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.services.AttendanceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -39,6 +46,7 @@ public class AttendanceController {
     private final AttendanceService attendanceService;
     private final com.moovpark.moovparkbackend.services.ScheduleService scheduleService;
     private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
+    private final ParentRepository parentRepository;
 
     // ══════════════════════════════════════════════════════════════
     //                      [APP - Teacher] Attendance
@@ -139,6 +147,37 @@ public class AttendanceController {
                 "success", true,
                 "data", leaveRequests
         ));
+    }
+
+    /**
+     * [APP - Parent] Lịch sử điểm danh của 1 con trong khoảng ngày.
+     *
+     * <p>{@code studentId} KHÔNG được tin tưởng mù quáng: {@code requestingParentId}
+     * resolve từ JWT ({@code @AuthenticationPrincipal}), rồi
+     * {@code AttendanceService.getAttendanceForParent} tự xác nhận student đó thuộc
+     * về đúng parent này trước khi trả dữ liệu — nếu không, đổi số trên URL là xem
+     * được điểm danh con nhà khác. Cùng nguyên tắc {@code assertSelf} ở
+     * ChatController.</p>
+     *
+     * <p>Mặc định 30 ngày gần nhất khi không truyền khoảng, cùng quy ước với
+     * {@code StatisticsController} và {@code AttendanceReportController}.</p>
+     */
+    @Operation(summary = "[APP] Get a child's attendance history within a date range")
+    @GetMapping("/for-parent")
+    public ResponseEntity<?> getAttendanceForParent(
+            @AuthenticationPrincipal User user,
+            @RequestParam Integer studentId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+        Integer parentId = parentRepository.findByUserId(user.getId())
+                .map(p -> p.getId())
+                .orElseThrow(() -> new ForbiddenException("Only parents may view a child's attendance."));
+
+        LocalDate to = toDate != null ? toDate : LocalDate.now();
+        LocalDate from = fromDate != null ? fromDate : to.minusDays(30);
+
+        List<AttendanceResponse> data = attendanceService.getAttendanceForParent(parentId, studentId, from, to);
+        return ResponseEntity.ok(Map.of("success", true, "data", data));
     }
 
     /**

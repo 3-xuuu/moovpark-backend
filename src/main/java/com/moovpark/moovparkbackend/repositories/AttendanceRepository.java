@@ -34,6 +34,18 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Integer>
     @EntityGraph(attributePaths = {"student", "leaveRequest"})
     List<Attendance> findWithDetailsByClassScheduleIdIn(List<Integer> classScheduleIds);
 
+    /**
+     * [APP - Parent] Lịch sử điểm danh của 1 học sinh, mới nhất trước.
+     *
+     * <p>WHY {@code classSchedule.classEntity} trong EntityGraph: AttendanceResponse
+     * (parent-facing) cần tên lớp + giờ học, cả hai đều nằm sau quan hệ lazy
+     * {@code Attendance.classSchedule} rồi {@code ClassSchedule.classEntity}. Không
+     * load kèm ở đây thì mỗi bản ghi trả về sẽ bắn thêm 2 query khi serialize.</p>
+     */
+    @EntityGraph(attributePaths = {"classSchedule", "classSchedule.classEntity"})
+    List<Attendance> findWithDetailsByStudentIdAndSessionDateBetweenOrderBySessionDateDesc(
+            Integer studentId, LocalDate fromDate, LocalDate toDate);
+
     // ══════════════════════════════════════════════════════════════
     //                   Aggregate cho báo cáo (2026-07-30)
     // ══════════════════════════════════════════════════════════════
