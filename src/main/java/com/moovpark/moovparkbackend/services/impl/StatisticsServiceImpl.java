@@ -34,8 +34,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -60,31 +63,70 @@ public class StatisticsServiceImpl implements StatisticsService {
         private final EventRegistrationRepository eventRegistrationRepository;
         private final RevenueLedgerService revenueLedgerService;
 
+        /**
+         * Thống kê theo học sinh (điểm danh / đơn nghỉ / hoá đơn).
+         *
+         * <p>WHY viết lại 2026-07-30: bản cũ chạy trong {@code students.stream().map}
+         * và gọi repository BÊN TRONG vòng lặp — mỗi học sinh 4 round-trip
+         * ({@code countByStudentIdGroupByStatus}, {@code findByStudentId} hai lần,
+         * cộng một {@code findByRegistrationRequestId} cho từng đơn). 500 học sinh
+         * ≈ 2000+ query. Giờ là 4 query cố định bất kể bao nhiêu học sinh: gom id
+         * trước, aggregate theo lô, rồi ghép trong bộ nhớ.</p>
+         */
         @Override
         @Transactional(readOnly = true)
         public StudentStatsResult getStudentRegistrationStats(Integer partnerId) {
                 List<Student> students = studentRepository.findWithDetailsByRootTenantId(partnerId);
+                if (students.isEmpty()) {
+                        return new StudentStatsResult(List.of(), 0);
+                }
+
+                List<Integer> studentIds = students.stream().map(Student::getId).toList();
+
+                // ── Query 1: điểm danh theo (học sinh, trạng thái) ──
+                Map<Integer, Map<AttendanceStatus, Long>> attendanceByStudent = new HashMap<>();
+                attendanceRepository.aggregateByStudentIds(studentIds).forEach(row -> attendanceByStudent
+                                .computeIfAbsent(row.getStudentId(), k -> new EnumMap<>(AttendanceStatus.class))
+                                .put(row.getStatus(), row.getTotal()));
+
+                // ── Query 2: đơn nghỉ theo học sinh ──
+                Map<Integer, Long> leaveByStudent = leaveRequestRepository.countByStudentIdIn(studentIds)
+                                .stream()
+                                .collect(Collectors.toMap(
+                                                LeaveRequestRepository.StudentCount::getStudentId,
+                                                LeaveRequestRepository.StudentCount::getTotal));
+
+                // ── Query 3: đơn đăng ký theo học sinh (chỉ 2 cột id) ──
+                var registrations = registrationRepository.findIdsByStudentIdIn(studentIds);
+                Map<Integer, Long> registrationCountByStudent = registrations.stream()
+                                .collect(Collectors.groupingBy(
+                                                RegistrationRequestRepository.RegistrationOfStudent::getStudentId,
+                                                Collectors.counting()));
+                // Map ngược đơn → học sinh, để quy hoá đơn về đúng học sinh ở Query 4.
+                Map<Integer, Integer> studentByRegistration = registrations.stream()
+                                .collect(Collectors.toMap(
+                                                RegistrationRequestRepository.RegistrationOfStudent::getRegistrationId,
+                                                RegistrationRequestRepository.RegistrationOfStudent::getStudentId,
+                                                (a, b) -> a));
+
+                // ── Query 4: hoá đơn ──
+                // WHY qua registration: Invoice KHÔNG trỏ trực tiếp tới student, chỉ có
+                //   registrationRequestId. Guard rỗng vì `IN ()` là SQL không hợp lệ.
+                Map<Integer, Long> invoiceCountByStudent = new HashMap<>();
+                if (!studentByRegistration.isEmpty()) {
+                        invoiceRepository.findByRegistrationRequestIdIn(List.copyOf(studentByRegistration.keySet()))
+                                        .forEach(inv -> {
+                                                Integer sid = studentByRegistration.get(inv.getRegistrationRequestId());
+                                                if (sid != null) {
+                                                        invoiceCountByStudent.merge(sid, 1L, Long::sum);
+                                                }
+                                        });
+                }
 
                 List<StudentRegistrationStats> stats = students.stream().map(student -> {
                         Integer sid = student.getId();
-
-                        // Attendance counts by status
-                        Map<AttendanceStatus, Long> attendanceCounts = new EnumMap<>(AttendanceStatus.class);
-                        attendanceRepository.countByStudentIdGroupByStatus(sid).forEach(row -> {
-                                AttendanceStatus status = (AttendanceStatus) row[0];
-                                Long count = (Long) row[1];
-                                attendanceCounts.put(status, count);
-                        });
-
-                        long totalRegistrations = registrationRepository.findByStudentId(sid).size();
-                        long totalLeave = leaveRequestRepository.findByStudentId(sid).size();
-
-                        // WHY: Invoice is linked via RegistrationRequest → studentId, not directly.
-                        // Count invoices through registration requests for this student.
-                        long totalInvoices = registrationRepository.findByStudentId(sid).stream()
-                                        .mapToLong(reg -> invoiceRepository.findByRegistrationRequestId(reg.getId())
-                                                        .size())
-                                        .sum();
+                        Map<AttendanceStatus, Long> counts = attendanceByStudent
+                                        .getOrDefault(sid, Map.of());
 
                         // Class name from first StudentClass association
                         String className = student.getStudentClasses().stream()
@@ -98,47 +140,105 @@ public class StatisticsServiceImpl implements StatisticsService {
                                         student.getFullName(),
                                         student.getParent() != null ? student.getParent().getFullName() : null,
                                         className,
-                                        totalRegistrations,
-                                        attendanceCounts.getOrDefault(AttendanceStatus.PRESENT, 0L),
-                                        attendanceCounts.getOrDefault(AttendanceStatus.ABSENT, 0L),
-                                        attendanceCounts.getOrDefault(AttendanceStatus.LATE, 0L),
-                                        totalLeave,
-                                        totalInvoices);
+                                        registrationCountByStudent.getOrDefault(sid, 0L),
+                                        counts.getOrDefault(AttendanceStatus.PRESENT, 0L),
+                                        counts.getOrDefault(AttendanceStatus.ABSENT, 0L),
+                                        counts.getOrDefault(AttendanceStatus.LATE, 0L),
+                                        leaveByStudent.getOrDefault(sid, 0L),
+                                        invoiceCountByStudent.getOrDefault(sid, 0L));
                 }).toList();
 
                 return new StudentStatsResult(stats, stats.size());
         }
 
+        /**
+         * Thống kê check-in giáo viên theo khoảng ngày.
+         *
+         * <p>WHY viết lại 2026-07-30: bản cũ gọi
+         * {@code findByTeacherIdAndDateBetween} HAI LẦN cho mỗi giáo viên, rồi
+         * {@code existsByScheduleId} cho TỪNG buổi → N×M query. Giờ là 2 query cố
+         * định.</p>
+         *
+         * <p>Đồng thời trả thêm {@code avgMinutesLate}: trước đây chỉ biết giáo viên
+         * CÓ check-in hay không, không biết muộn bao lâu — mà đúng giờ mới là thứ
+         * trung tâm muốn quản.</p>
+         */
         @Override
         @Transactional(readOnly = true)
         public TeacherStatsResult getTeacherMonthlyStats(Integer partnerId, LocalDate fromDate, LocalDate toDate) {
                 List<Teacher> teachers = teacherRepository.findByRootTenantId(partnerId);
+                if (teachers.isEmpty()) {
+                        return new TeacherStatsResult(List.of(), 0);
+                }
+
+                List<Integer> teacherIds = teachers.stream().map(Teacher::getId).toList();
+
+                // ── Query 1: số buổi được phân công ──
+                Map<Integer, Long> scheduledByTeacher = scheduleRepository
+                                .countByTeacherIdsInRange(teacherIds, fromDate, toDate)
+                                .stream()
+                                .collect(Collectors.toMap(
+                                                ClassScheduleRepository.TeacherScheduleCount::getTeacherId,
+                                                ClassScheduleRepository.TeacherScheduleCount::getTotal));
+
+                // ── Query 2: các lần check-in ──
+                // WHY distinct scheduleId: check_ins đáng lẽ 1 bản ghi / buổi
+                //   (teacherCheckIn idempotent) nhưng không có unique constraint ở DB,
+                //   nên đếm thô có thể vượt cả số buổi được phân công → tỉ lệ >100%.
+                Map<Integer, Set<Integer>> checkedSchedulesByTeacher = new HashMap<>();
+                Map<Integer, List<Long>> latenessByTeacher = new HashMap<>();
+
+                for (var row : checkInRepository.findRowsByTeacherIdsInRange(teacherIds, fromDate, toDate)) {
+                        checkedSchedulesByTeacher
+                                        .computeIfAbsent(row.getTeacherId(), k -> new HashSet<>())
+                                        .add(row.getScheduleId());
+
+                        Long late = minutesLate(row);
+                        if (late != null) {
+                                latenessByTeacher
+                                                .computeIfAbsent(row.getTeacherId(), k -> new ArrayList<>())
+                                                .add(late);
+                        }
+                }
 
                 List<TeacherMonthlyStats> stats = teachers.stream().map(teacher -> {
                         Integer tid = teacher.getId();
-
-                        // WHY: Scheduled sessions = all ClassSchedules in date range for this teacher
-                        long scheduledSessions = scheduleRepository
-                                        .findByTeacherIdAndDateBetween(tid, fromDate, toDate).size();
-
-                        // WHY: Check-ins = teacher physically checked in for their sessions
-                        List<ClassSchedule> schedules = scheduleRepository.findByTeacherIdAndDateBetween(tid, fromDate,
-                                        toDate);
-                        long checkedIn = schedules.stream()
-                                        .filter(s -> checkInRepository.existsByScheduleId(s.getId()))
-                                        .count();
+                        long scheduledSessions = scheduledByTeacher.getOrDefault(tid, 0L);
+                        long checkedIn = checkedSchedulesByTeacher
+                                        .getOrDefault(tid, Set.of()).size();
 
                         double rate = scheduledSessions > 0
                                         ? (double) checkedIn / scheduledSessions * 100.0
                                         : 0.0;
 
+                        List<Long> lateness = latenessByTeacher.getOrDefault(tid, List.of());
+                        double avgLate = lateness.isEmpty()
+                                        ? 0.0
+                                        : lateness.stream().mapToLong(Long::longValue).average().orElse(0.0);
+
                         return new TeacherMonthlyStats(
                                         tid, teacher.getFullName(),
                                         scheduledSessions, checkedIn,
-                                        Math.round(rate * 100.0) / 100.0);
+                                        Math.round(rate * 100.0) / 100.0,
+                                        Math.round(avgLate * 100.0) / 100.0);
                 }).toList();
 
                 return new TeacherStatsResult(stats, stats.size());
+        }
+
+        /**
+         * Số phút check-in muộn so với giờ bắt đầu buổi học; null nếu thiếu dữ liệu.
+         *
+         * <p>WHY kẹp sàn 0: check-in sớm không phải "muộn âm" — gộp số âm vào trung
+         * bình sẽ che mất người thường xuyên muộn.</p>
+         */
+        private Long minutesLate(com.moovpark.moovparkbackend.repositories.CheckInRepository.TeacherCheckInRow row) {
+                if (row.getCheckInTime() == null || row.getSessionDate() == null || row.getStartTime() == null) {
+                        return null;
+                }
+                LocalDateTime scheduledStart = LocalDateTime.of(row.getSessionDate(), row.getStartTime());
+                long minutes = java.time.Duration.between(scheduledStart, row.getCheckInTime()).toMinutes();
+                return Math.max(0L, minutes);
         }
 
         // ──── Partner Admin ────

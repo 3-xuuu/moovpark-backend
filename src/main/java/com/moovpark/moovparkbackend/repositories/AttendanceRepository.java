@@ -1,12 +1,14 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Attendance;
+import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,11 +34,57 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Integer>
     @EntityGraph(attributePaths = {"student", "leaveRequest"})
     List<Attendance> findWithDetailsByClassScheduleIdIn(List<Integer> classScheduleIds);
 
-    // Thống kê điểm danh theo trạng thái
+    // ══════════════════════════════════════════════════════════════
+    //                   Aggregate cho báo cáo (2026-07-30)
+    // ══════════════════════════════════════════════════════════════
+
+    /**
+     * Projection cho aggregate theo học sinh.
+     *
+     * <p>WHY interface projection thay vì {@code Object[]}: cast thủ công
+     * {@code (AttendanceStatus) row[0]} như code cũ không type-safe và vỡ im lặng
+     * nếu thứ tự SELECT thay đổi.</p>
+     */
+    interface StudentStatusCount {
+        Integer getStudentId();
+        AttendanceStatus getStatus();
+        long getTotal();
+    }
+
+    /**
+     * Đếm điểm danh theo (học sinh, trạng thái) cho CẢ danh sách học sinh trong 1 query.
+     *
+     * <p>WHY tồn tại: bản cũ {@code countByStudentIdGroupByStatus} chỉ nhận 1
+     * studentId, nên {@code getStudentRegistrationStats} phải gọi nó trong vòng lặp
+     * — 500 học sinh = 500 query. Method này thay toàn bộ vòng lặp đó bằng 1 lần
+     * round-trip, và bản cũ đã được xoá.</p>
+     */
     @Query("""
-            SELECT a.status, COUNT(a) FROM Attendance a
-            WHERE a.studentId = :studentId
-            GROUP BY a.status
+            SELECT a.studentId AS studentId, a.status AS status, COUNT(a) AS total
+            FROM Attendance a
+            WHERE a.studentId IN :studentIds
+            GROUP BY a.studentId, a.status
             """)
-    List<Object[]> countByStudentIdGroupByStatus(@Param("studentId") Integer studentId);
+    List<StudentStatusCount> aggregateByStudentIds(@Param("studentIds") List<Integer> studentIds);
+
+    /**
+     * Bản có giới hạn khoảng ngày của {@link #aggregateByStudentIds}.
+     *
+     * <p>WHY tách method riêng thay vì dùng param nullable: pattern
+     * {@code (:from IS NULL OR a.sessionDate >= :from)} VỠ trên PostgreSQL
+     * (không suy được kiểu của bind param trong so sánh với NULL). Hai method
+     * tách bạch là cách duy nhất chạy đúng trên PG.</p>
+     */
+    @Query("""
+            SELECT a.studentId AS studentId, a.status AS status, COUNT(a) AS total
+            FROM Attendance a
+            WHERE a.studentId IN :studentIds
+              AND a.sessionDate >= :from
+              AND a.sessionDate <= :to
+            GROUP BY a.studentId, a.status
+            """)
+    List<StudentStatusCount> aggregateByStudentIdsInRange(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to);
 }

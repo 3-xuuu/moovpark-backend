@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.LeaveRequest;
 import com.moovpark.moovparkbackend.dto.response.LeaveRequestResponse;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.enums.AttendanceSource;
+import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import com.moovpark.moovparkbackend.models.enums.LeaveReasonType;
 import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
 import com.moovpark.moovparkbackend.repositories.AttendanceRepository;
@@ -65,23 +67,10 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .findByClassScheduleIdAndStudentId(scheduleId, studentId)
                 .filter(lr -> "APPROVED".equals(lr.getStatus().name()));
 
-        // Safe mapping status from Mobile (ints or old strings) to Enum
-        com.moovpark.moovparkbackend.models.enums.AttendanceStatus finalStatus;
-        try {
-            if ("0".equals(status) || "PRESENT".equalsIgnoreCase(status)) {
-                finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.PRESENT;
-            } else if ("1".equals(status) || "ABSENT".equalsIgnoreCase(status)) {
-                finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.ABSENT;
-            } else {
-                finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.valueOf(status.toUpperCase());
-            }
-        } catch (Exception e) {
-            log.warn("Invalid attendance status: {}. Defaulting to PRESENT.", status);
-            finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.PRESENT;
-        }
+        AttendanceStatus finalStatus = parseStatus(status);
 
-        if (approvedLeave.isPresent() && finalStatus != com.moovpark.moovparkbackend.models.enums.AttendanceStatus.PRESENT) {
-            finalStatus = com.moovpark.moovparkbackend.models.enums.AttendanceStatus.LEAVE_APPROVED;
+        if (approvedLeave.isPresent() && finalStatus != AttendanceStatus.PRESENT) {
+            finalStatus = AttendanceStatus.LEAVE_APPROVED;
         }
 
         // Upsert: update nếu đã có, tạo mới nếu chưa
@@ -105,7 +94,51 @@ public class AttendanceServiceImpl implements AttendanceService {
                     .build();
         }
 
+        // WHY set o ca 2 nhanh (tao moi VA update): ban ghi cu tu truoc migration co
+        //   sessionDate/source null; lan diem danh lai la co hoi de vá dan.
+        // WHY sessionDate lay tu schedule.getDate() chu khong phai LocalDate.now():
+        //   giao vien diem danh bu ngay hom sau van phai tinh vao dung ngay buoi hoc.
+        attendance.setSessionDate(schedule.getDate());
+        attendance.setSource(AttendanceSource.TEACHER);
+        attendance.setRecordedAt(LocalDateTime.now());
+        attendance.setRecordedByTeacherId(schedule.getTeacherId());
+
         return attendanceRepository.save(attendance);
+    }
+
+    /**
+     * Parse status tu client thanh enum.
+     *
+     * <p>WHY khong con default PRESENT khi parse fail (doi 2026-07-30): code cu
+     * catch moi Exception roi ghi PRESENT + chi log warn. Mot typo o client se im
+     * lang bien hoc sinh vang thanh co mat, va sai lech nay khong bao gio bi phat
+     * hien vi khong co bao cao nao doc lai. Gio throw de client biet ngay.</p>
+     *
+     * <p>WHY VAN giu nhanh "0"/"1": app Flutter dang chay production
+     * ({@code app_teacher}) gui {@code status == 0 ? "PRESENT" : "ABSENT"} — ban
+     * hien tai an toan, nhung APK cu da cai tren may giao vien khong the force
+     * update. Giu mapping so de khong lam chet may cai dang dung.</p>
+     *
+     * @throws IllegalArgumentException khi status khong nhan dien duoc — GlobalExceptionHandler map ve 400.
+     */
+    private AttendanceStatus parseStatus(String status) {
+        if (status == null || status.isBlank()) {
+            throw new IllegalArgumentException("Attendance status is required.");
+        }
+        String raw = status.trim();
+
+        // Legacy numeric contract tu APK Flutter cu.
+        if ("0".equals(raw)) return AttendanceStatus.PRESENT;
+        if ("1".equals(raw)) return AttendanceStatus.ABSENT;
+
+        try {
+            return AttendanceStatus.valueOf(raw.toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            log.warn("Rejected invalid attendance status: {}", raw);
+            throw new IllegalArgumentException(
+                    "Invalid attendance status '" + raw + "'. Expected one of: "
+                            + java.util.Arrays.toString(AttendanceStatus.values()));
+        }
     }
 
     /**

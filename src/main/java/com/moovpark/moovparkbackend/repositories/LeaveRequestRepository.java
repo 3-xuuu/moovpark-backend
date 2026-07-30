@@ -14,6 +14,28 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Inte
 
     List<LeaveRequest> findByStudentId(Integer studentId);
 
+    /**
+     * Đếm đơn nghỉ theo học sinh cho CẢ danh sách — 1 query.
+     *
+     * <p>WHY: {@code getStudentRegistrationStats} cũ gọi {@code findByStudentId}
+     * trong vòng lặp rồi chỉ lấy {@code .size()} — tức là kéo toàn bộ entity về
+     * chỉ để đếm, mỗi học sinh 1 round-trip.</p>
+     */
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT lr.studentId AS studentId, COUNT(lr) AS total
+            FROM LeaveRequest lr
+            WHERE lr.studentId IN :studentIds
+            GROUP BY lr.studentId
+            """)
+    List<StudentCount> countByStudentIdIn(
+            @org.springframework.data.repository.query.Param("studentIds") List<Integer> studentIds);
+
+    /** Projection dùng chung cho các aggregate "đếm theo học sinh". */
+    interface StudentCount {
+        Integer getStudentId();
+        long getTotal();
+    }
+
     List<LeaveRequest> findByClassScheduleId(Integer classScheduleId);
 
     List<LeaveRequest> findByStudentIdAndStatus(Integer studentId, LeaveRequestStatus status);

@@ -68,7 +68,16 @@ public class StatisticsResponses {
                         String teacherName,
                         long scheduledSessions,
                         long checkedInSessions,
-                        double attendanceRate) {
+                        double attendanceRate,
+                        /**
+                         * Số phút check-in muộn trung bình so với giờ bắt đầu buổi học.
+                         *
+                         * <p>WHY thêm (2026-07-30): trước đó chỉ biết giáo viên CÓ check-in hay
+                         * không. Một người luôn check-in muộn 25 phút và một người luôn đúng giờ
+                         * có cùng {@code attendanceRate} = 100%. An toàn để thêm field vì endpoint
+                         * {@code /api/statistics/teachers} hiện chưa có client nào gọi.</p>
+                         */
+                        double avgMinutesLate) {
         }
 
         /** Wrapper cho list response. */

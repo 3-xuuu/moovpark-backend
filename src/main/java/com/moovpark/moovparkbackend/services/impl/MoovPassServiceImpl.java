@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.enums.AttendanceSource;
 import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
@@ -615,11 +616,13 @@ public class MoovPassServiceImpl implements MoovPassService {
                                 .status(AttendanceStatus.PRESENT)
                                 .note("Automatically checked in via MoovPass scan by staff ID " + staffId)
                                 .build();
+                        stampScanSource(attendance, schedule);
                         attendanceRepository.save(attendance);
                         shouldNotify = true;
                     } else if (attendance.getStatus() != AttendanceStatus.PRESENT) {
                         attendance.setStatus(AttendanceStatus.PRESENT);
                         attendance.setNote("Automatically updated to PRESENT via MoovPass scan by staff ID " + staffId);
+                        stampScanSource(attendance, schedule);
                         attendanceRepository.save(attendance);
                         shouldNotify = true;
                     }
@@ -635,6 +638,23 @@ public class MoovPassServiceImpl implements MoovPassService {
         }
 
         return success("Check-in successful.", key);
+    }
+
+    /**
+     * Đóng dấu nguồn cho bản ghi điểm danh sinh ra bởi quét cổng.
+     *
+     * <p>WHY tách helper: dùng ở cả 2 nhánh (tạo mới / cập nhật bản ghi cũ sang
+     * PRESENT), và để chỗ này là điểm duy nhất biết "attendance này do máy quét
+     * tạo".</p>
+     *
+     * <p>WHY {@code recordedByTeacherId} để null: quét cổng do nhân viên
+     * (staffId) thực hiện, không phải giáo viên. Gán staffId vào cột teacher sẽ
+     * làm báo cáo "tỉ lệ giáo viên tuân thủ điểm danh" đếm sai người.</p>
+     */
+    private void stampScanSource(Attendance attendance, ClassSchedule schedule) {
+        attendance.setSessionDate(schedule.getDate());
+        attendance.setSource(AttendanceSource.MOOVPASS_SCAN);
+        attendance.setRecordedAt(java.time.LocalDateTime.now());
     }
 
     private MoovPassResponses.CheckInResult success(String message, MoovPassKey key) {

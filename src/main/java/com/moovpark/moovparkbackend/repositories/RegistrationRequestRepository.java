@@ -16,6 +16,26 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
 
     List<RegistrationRequest> findByStudentId(Integer studentId);
 
+    /**
+     * Lấy cặp (id đơn, studentId) cho cả danh sách học sinh — 1 query.
+     *
+     * <p>WHY chỉ 2 cột thay vì entity: {@code getStudentRegistrationStats} cần
+     * đúng 2 thứ — số đơn / học sinh, và tập id đơn để đếm hoá đơn qua
+     * {@code findByRegistrationRequestIdIn}. Kéo cả entity (kèm student, class,
+     * parent) chỉ để {@code .size()} như code cũ là lãng phí thuần.</p>
+     */
+    @Query("""
+            SELECT r.id AS registrationId, r.studentId AS studentId
+            FROM RegistrationRequest r
+            WHERE r.studentId IN :studentIds
+            """)
+    List<RegistrationOfStudent> findIdsByStudentIdIn(@Param("studentIds") List<Integer> studentIds);
+
+    interface RegistrationOfStudent {
+        Integer getRegistrationId();
+        Integer getStudentId();
+    }
+
     boolean existsByStudentIdAndClassId(Integer studentId, Integer classId);
 
     @Query("SELECT r FROM RegistrationRequest r " +

@@ -73,6 +73,31 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
 
         List<ClassSchedule> findByTeacherIdAndDateBetween(Integer teacherId, LocalDate fromDate, LocalDate toDate);
 
+    /**
+     * Đếm số buổi được phân công theo giáo viên cho CẢ danh sách — 1 query.
+     *
+     * <p>WHY: {@code getTeacherMonthlyStats} cũ gọi
+     * {@code findByTeacherIdAndDateBetween} HAI LẦN cho mỗi giáo viên (một lần
+     * lấy {@code .size()}, một lần lặp check-in) rồi vẫn kéo cả entity về.</p>
+     */
+    @Query("""
+            SELECT s.teacherId AS teacherId, COUNT(s) AS total
+            FROM ClassSchedule s
+            WHERE s.teacherId IN :teacherIds
+              AND s.date >= :from
+              AND s.date <= :to
+            GROUP BY s.teacherId
+            """)
+    List<TeacherScheduleCount> countByTeacherIdsInRange(
+            @Param("teacherIds") List<Integer> teacherIds,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to);
+
+    interface TeacherScheduleCount {
+        Integer getTeacherId();
+        long getTotal();
+    }
+
         // ──────────────────── Notification audience scope ────────────────────
         // WHY: notification target theo CLASS. GV co the day buoi o lop ma minh
         // khong phai homeroom (ClassEntity.teacherId) → bo sung classId tu lich
