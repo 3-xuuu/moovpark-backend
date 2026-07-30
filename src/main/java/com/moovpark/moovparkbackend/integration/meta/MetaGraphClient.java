@@ -209,7 +209,9 @@ public class MetaGraphClient {
     public JsonNode fetchLead(String leadgenId, String pageToken) {
         ensureConfigured();
         String url = UriComponentsBuilder.fromHttpUrl(graph() + "/" + leadgenId)
-                .queryParam("fields", "field_data,created_time,form_id,ad_id,campaign_name")
+                // platform ("fb"/"ig") là thứ DUY NHẤT phân biệt lead đến từ Facebook hay
+                // Instagram — thiếu nó thì mọi lead IG bị đếm thành FANPAGE, báo cáo nguồn sai.
+                .queryParam("fields", "field_data,created_time,form_id,ad_id,campaign_name,platform")
                 .queryParam("access_token", pageToken)
                 .toUriString();
         return getJson(url);

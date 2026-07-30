@@ -15,6 +15,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
 /**
  * Nhận webhook Meta (Facebook + Instagram) và biến event Lead Ads thành lead trong phễu.
  *
@@ -39,6 +43,13 @@ public class MetaWebhookService {
     private final LeadService leadService;
     private final TokenCipher cipher;
     private final ObjectMapper objectMapper;
+
+    /**
+     * Tên câu hỏi tuỳ biến được coi là "phụ huynh quan tâm chương trình nào". Tên field do
+     * trung tâm tự đặt trên form Meta nên không có danh sách cố định — khớp lỏng, đa ngữ.
+     */
+    private static final Pattern INTEREST_KEY = Pattern.compile(
+            "(?i)(program|course|class|subject|interest|khoa|khóa|chuong|chương|trinh|trình|mon|môn|quan.?tam|quan.?tâm)");
 
     /**
      * Xử lý challenge GET của Meta khi đăng ký webhook.
@@ -101,7 +112,10 @@ public class MetaWebhookService {
 
     /** Map field_data của Meta → PublicLeadRequest và đẩy vào phễu (tái dùng submitPublic). */
     private void createLead(SocialConnection conn, JsonNode lead) {
-        String name = null, phone = null, email = null;
+        String name = null, phone = null, email = null, interests = null;
+        // Câu hỏi tuỳ biến của form KHÔNG được bỏ: đó thường là thứ sale cần nhất
+        // ("học lớp nào", "con mấy tuổi"). Gom vào note để không mất dữ liệu.
+        List<String> extras = new ArrayList<>();
         for (JsonNode f : lead.path("field_data")) {
             String key = f.path("name").asText("");
             String value = f.path("values").path(0).asText(null);
@@ -111,7 +125,15 @@ public class MetaWebhookService {
                 case "last_name" -> name = join(name, value);
                 case "phone_number", "phone" -> phone = value;
                 case "email" -> email = value;
-                default -> { /* field tuỳ biến của form — bỏ, hoặc gom vào note nếu cần */ }
+                default -> {
+                    if (value == null || value.isBlank()) break;
+                    // Câu hỏi kiểu "chương trình nào" → ô "quan tâm"; còn lại xuống note.
+                    if (interests == null && INTEREST_KEY.matcher(key).find()) {
+                        interests = value;
+                    } else {
+                        extras.add(key + ": " + value);
+                    }
+                }
             }
         }
         if (name == null || name.isBlank()) {
@@ -129,17 +151,22 @@ public class MetaWebhookService {
                 ? partnerRepository.findById(target.getParentId()).orElse(target)
                 : target;
 
-        LeadSource source = conn.getIgAccountId() != null && isIgLead(lead)
-                ? LeadSource.INSTAGRAM
-                : LeadSource.FANPAGE;
+        // Chỉ `platform` của payload nói được lead đến từ đâu. KHÔNG chặn thêm bằng
+        // conn.igAccountId: Page có thể nối IG SAU khi kết nối, lúc đó cột đã lưu vẫn null
+        // và mọi lead IG bị đếm thành FANPAGE.
+        LeadSource source = isIgLead(lead) ? LeadSource.INSTAGRAM : LeadSource.FANPAGE;
 
+        // Webhook gọi submitPublic TRỰC TIẾP nên KHÔNG đi qua @Valid của controller: trần
+        // độ dài phải tự áp ở đây, kẻo value dài từ form Meta thành DataIntegrityViolation.
         PublicLeadRequest req = PublicLeadRequest.builder()
-                .parentName(name)
-                .parentPhone(phone)
-                .parentEmail(email)
+                .parentName(cap(name, MAX_NAME))
+                .parentPhone(cap(phone, MAX_PHONE))
+                .parentEmail(cap(email, MAX_EMAIL))
                 .source(source.name())
-                .interests(lead.path("campaign_name").asText(null))
-                .note("Lead Ads · form " + lead.path("form_id").asText("?"))
+                // interests = câu trả lời của phụ huynh, KHÔNG phải tên campaign quảng cáo:
+                // sale mở lead cần biết họ muốn học gì, tên campaign là chuyện của marketing.
+                .interests(cap(interests, MAX_INTERESTS))
+                .note(cap(buildNote(lead, extras), MAX_NOTE))
                 .branchId(isBranch ? target.getId() : null)
                 .build();
 
@@ -147,10 +174,39 @@ public class MetaWebhookService {
         log.info("Meta webhook: tạo lead từ page {} → partner {}", conn.getPageId(), target.getId());
     }
 
-    /** IG lead ads mang platform=instagram trong một số payload; giữ đơn giản cho MVP. */
+    /**
+     * Note gộp: form_id để tra lại trên Meta, campaign_name cho marketing đối chiếu,
+     * và toàn bộ câu hỏi tuỳ biến còn lại của form.
+     */
+    private static String buildNote(JsonNode lead, List<String> extras) {
+        StringBuilder sb = new StringBuilder("Lead Ads · form ")
+                .append(lead.path("form_id").asText("?"));
+        String campaign = lead.path("campaign_name").asText(null);
+        if (campaign != null && !campaign.isBlank()) {
+            sb.append(" · campaign ").append(campaign);
+        }
+        for (String extra : extras) {
+            sb.append('\n').append(extra);
+        }
+        return sb.toString();
+    }
+
+    /** Graph trả {@code platform} = "fb" | "ig" (xin tường minh trong MetaGraphClient.fetchLead). */
     private boolean isIgLead(JsonNode lead) {
         String platform = lead.path("platform").asText("");
         return "instagram".equalsIgnoreCase(platform) || "ig".equalsIgnoreCase(platform);
+    }
+
+    /** Trần độ dài khớp @Size của PublicLeadRequest / cột `leads`. */
+    private static final int MAX_NAME = 255;
+    private static final int MAX_PHONE = 50;
+    private static final int MAX_EMAIL = 100;
+    private static final int MAX_INTERESTS = 255;
+    private static final int MAX_NOTE = 2_000;
+
+    private static String cap(String s, int max) {
+        if (s == null) return null;
+        return s.length() <= max ? s : s.substring(0, max);
     }
 
     private static String join(String a, String b) {
