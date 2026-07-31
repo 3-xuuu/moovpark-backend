@@ -1,10 +1,15 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.models.Investment;
+import com.moovpark.moovparkbackend.models.InvestmentJourney;
 import com.moovpark.moovparkbackend.models.InvestmentPayment;
+import com.moovpark.moovparkbackend.models.PhysicalContractUpload;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentPaymentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository;
+import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.portal.InvestmentAccessGuard;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationEvent;
 import com.moovpark.moovparkbackend.services.portal.PortalNotificationType;
@@ -18,6 +23,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -36,6 +42,9 @@ public class AdminInvestmentFinanceController {
 
     private final InvestmentRepository investmentRepository;
     private final InvestmentPaymentRepository paymentRepository;
+    private final InvestmentJourneyRepository journeyRepository;
+    private final PhysicalContractUploadRepository physicalUploadRepository;
+    private final FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
     private final InvestmentAccessGuard accessGuard;
 
@@ -99,14 +108,97 @@ public class AdminInvestmentFinanceController {
         String sealUrl = request != null && request.sealUrl() != null && !request.sealUrl().isBlank()
                 ? request.sealUrl() : defaultSealUrl;
 
+        applyCountersign(investment, user, sealUrl);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    /**
+     * Countersign bằng chữ ký vẽ tay (canvas) — giống hệt cách investor e-sign ở
+     * Stage 4 (xem SignatureModal.tsx phía portal), thay vì dùng con dấu cấu hình sẵn.
+     * FE convert canvas.toDataURL() → Blob rồi gửi multipart, KHÔNG gửi base64 qua JSON
+     * (giữ endpoint nhất quán kiểu multipart với physical-contract/upload ở trên).
+     */
+    @PostMapping("/{id}/countersign/draw")
+    public ResponseEntity<?> countersignWithDrawnSignature(@PathVariable Integer id, @RequestParam("file") MultipartFile file,
+                                                            @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
+        if (investment.getCurrentStage() < 5) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "success", false, "message", "Investor chưa ký hợp đồng điện tử."));
+        }
+
+        String sealUrl = fileService.saveFile(file, "investor/seals");
+        applyCountersign(investment, user, sealUrl);
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    private void applyCountersign(Investment investment, User user, String sealUrl) {
         investment.setCountersignedBy(user != null ? Long.valueOf(user.getId()) : null);
         investment.setCountersignedAt(LocalDateTime.now());
         investment.setCountersignSealUrl(sealUrl);
         investmentRepository.save(investment);
 
-        eventPublisher.publishEvent(new PortalNotificationEvent(id, PortalNotificationType.CONTRACT_COUNTERSIGNED));
+        eventPublisher.publishEvent(new PortalNotificationEvent(investment.getId(), PortalNotificationType.CONTRACT_COUNTERSIGNED));
+    }
 
-        return ResponseEntity.ok(Map.of("success", true));
+    // ──────────────────── C3b — Admin/kế toán upload thay hợp đồng giấy đã ký ────────────────────
+    // Case: investor gửi bản giấy qua bưu điện/email thay vì tự upload trong portal.
+    // Mirror PortalContractController#uploadPhysicalContract (investor tự upload) — cùng
+    // effect (upsert PhysicalContractUpload + advance stage 5→6), khác actor.
+
+    @PostMapping("/{id}/physical-contract/upload")
+    public ResponseEntity<?> uploadPhysicalContractOnBehalf(@PathVariable Integer id, @RequestParam("file") MultipartFile file,
+                                                             @AuthenticationPrincipal User user) {
+        Investment investment = investmentRepository.findById(id).orElse(null);
+        if (investment == null) return ResponseEntity.notFound().build();
+        if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
+        if (investment.getCurrentStage() < 5) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                    "success", false, "message", "Investor chưa ký hợp đồng điện tử."));
+        }
+
+        String realUrl = fileService.saveFile(file, "investor/contracts");
+        String originalName = file.getOriginalFilename();
+        String extension = "";
+        if (originalName != null && originalName.contains(".")) {
+            extension = originalName.substring(originalName.lastIndexOf("."));
+        }
+        String storedName = realUrl.contains("/") ? realUrl.substring(realUrl.lastIndexOf("/") + 1) : realUrl;
+
+        PhysicalContractUpload upload = physicalUploadRepository.findByInvestmentId(id).orElse(null);
+        if (upload == null) {
+            upload = new PhysicalContractUpload();
+            upload.setInvestmentId(id);
+            upload.setCreatedAt(LocalDateTime.now());
+        }
+
+        upload.setFilePath(realUrl);
+        upload.setOriginalFileName(originalName);
+        upload.setStoredFileName(storedName);
+        upload.setFileExtension(extension);
+        upload.setContentType(file.getContentType());
+        upload.setFileSize(file.getSize());
+        upload.setUploadedAt(LocalDateTime.now());
+        upload.setUpdatedAt(LocalDateTime.now());
+        upload.setStatus("PENDING_REVIEW");
+        physicalUploadRepository.save(upload);
+
+        InvestmentJourney journey = journeyRepository.findByInvestmentId(id).orElse(null);
+        if (journey != null && journey.getCurrentStage() == 5) {
+            journey.setCurrentStage(6);
+            journey.setCompleted(true);
+            journeyRepository.save(journey);
+
+            investment.setCurrentStage(6);
+            investment.setJourneyCompleted(true);
+            investmentRepository.save(investment);
+        }
+
+        eventPublisher.publishEvent(new PortalNotificationEvent(id, PortalNotificationType.PHYSICAL_CONTRACT_UPLOADED));
+
+        return ResponseEntity.ok(Map.of("success", true, "message", "Đã tải lên hợp đồng giấy đã ký"));
     }
 
     // ──────────────────── C4 — Thu tiền đầu tư ────────────────────

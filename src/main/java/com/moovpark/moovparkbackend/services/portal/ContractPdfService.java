@@ -12,10 +12,14 @@ import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -39,6 +43,10 @@ public class ContractPdfService {
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final String TEMPLATE_PATH = "/documents/Master_Licensing_Agreement.pdf";
 
+    /** Cùng base-dir với FileService — nơi countersign/draw lưu ảnh chữ ký admin vẽ tay. */
+    @Value("${app.upload.base-dir:wwwroot}")
+    private String uploadBaseDir;
+
     /** Khoảng cách (points) từ cuối nhãn "Signature:"/"Name:"/"Date:" tới nơi dán nội dung. */
     private static final float LABEL_GAP = 3f;
 
@@ -55,9 +63,10 @@ public class ContractPdfService {
             try (PDPageContentStream cs = new PDPageContentStream(
                     doc, signaturePage, PDPageContentStream.AppendMode.APPEND, true, true)) {
 
-                // ── Khối 1 (index 0) = Licensor/MoovPark — con dấu vector + ngày countersign ──
+                // ── Khối 1 (index 0) = Licensor/MoovPark — chữ ký vẽ tay (nếu có) hoặc con dấu vector + ngày countersign ──
                 if (inv.getCountersignedAt() != null) {
-                    stampSealAndDate(cs, font, signatureAnchors, dateAnchors, 0, inv.getCountersignedAt().format(FMT));
+                    stampSealAndDate(cs, doc, font, signatureAnchors, dateAnchors, 0,
+                            inv.getCountersignedAt().format(FMT), inv.getCountersignSealUrl());
                 }
 
                 // ── Khối 2 (index 1) = Master Licensee/investor — dán chữ ký + tên + ngày ──
@@ -99,14 +108,48 @@ public class ContractPdfService {
         }
     }
 
-    private void stampSealAndDate(PDPageContentStream cs, PDFont font,
+    private void stampSealAndDate(PDPageContentStream cs, PDDocument doc, PDFont font,
                                    List<Anchor> signatureAnchors, List<Anchor> dateAnchors,
-                                   int blockIndex, String dateStr) throws IOException {
+                                   int blockIndex, String dateStr, String sealUrl) throws IOException {
         if (blockIndex < signatureAnchors.size()) {
-            drawSeal(cs, font, signatureAnchors.get(blockIndex));
+            Anchor a = signatureAnchors.get(blockIndex);
+            byte[] sealBytes = loadSealBytes(sealUrl);
+            if (sealBytes != null) {
+                // Admin vẽ tay (AdminSignatureModal) → PNG nền trong suốt thật, dán y hệt cách
+                // dán chữ ký investor (stampInvestorSignature) thay vì con dấu vector cố định.
+                PDImageXObject img = PDImageXObject.createFromByteArray(doc, sealBytes, "seal");
+                float h = 24f;
+                float w = h * img.getWidth() / (float) img.getHeight();
+                cs.drawImage(img, a.x + LABEL_GAP, a.y - 2, w, h);
+            } else {
+                drawSeal(cs, font, a);
+            }
         }
         if (blockIndex < dateAnchors.size()) {
             drawText(cs, font, dateAnchors.get(blockIndex), dateStr, 0, 0, 0);
+        }
+    }
+
+    /**
+     * Đọc file ảnh chữ ký admin từ disk (path tương đối FileService trả, vd
+     * "/investor/seals/xxx.png"). Trả null nếu không có sealUrl hoặc file không tồn tại
+     * (vd countersign kiểu cũ dùng con dấu vector, hoặc property preset trỏ URL ngoài) —
+     * để caller fallback về con dấu vector, không làm vỡ cả PDF.
+     */
+    private byte[] loadSealBytes(String sealUrl) {
+        if (sealUrl == null || sealUrl.isBlank()) return null;
+        if (sealUrl.startsWith("http://") || sealUrl.startsWith("https://")) return null;
+        try {
+            String rel = sealUrl.startsWith("/") ? sealUrl.substring(1) : sealUrl;
+            Path p = Paths.get(uploadBaseDir, rel).toAbsolutePath().normalize();
+            if (!Files.exists(p)) {
+                log.warn("Seal image not found for countersign render: {}", p);
+                return null;
+            }
+            return Files.readAllBytes(p);
+        } catch (Exception e) {
+            log.warn("Cannot load seal image [{}]: {}", sealUrl, e.getMessage());
+            return null;
         }
     }
 
