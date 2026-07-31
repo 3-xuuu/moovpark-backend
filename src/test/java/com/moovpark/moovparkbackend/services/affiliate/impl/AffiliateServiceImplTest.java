@@ -4,17 +4,20 @@ import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.AffiliateRule;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
 import com.moovpark.moovparkbackend.models.enums.AffiliateProductLine;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.RoyaltyPeriodStatus;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +52,7 @@ class AffiliateServiceImplTest {
     private AffiliateReferralRepository referralRepository;
     private AffiliateRuleRepository ruleRepository;
     private AffiliateCommissionRepository commissionRepository;
+    private PartnerRepository partnerRepository;
     private PlanQuotaValidator quotaValidator;
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
@@ -60,9 +64,10 @@ class AffiliateServiceImplTest {
         referralRepository = mock(AffiliateReferralRepository.class);
         ruleRepository = mock(AffiliateRuleRepository.class);
         commissionRepository = mock(AffiliateCommissionRepository.class);
+        partnerRepository = mock(PartnerRepository.class);
         quotaValidator = mock(PlanQuotaValidator.class);
         eventPublisher = mock(org.springframework.context.ApplicationEventPublisher.class);
-        service = new AffiliateServiceImpl(accountRepository, referralRepository, ruleRepository, commissionRepository, quotaValidator, eventPublisher);
+        service = new AffiliateServiceImpl(accountRepository, referralRepository, ruleRepository, commissionRepository, partnerRepository, quotaValidator, eventPublisher);
 
         // Mac dinh: affiliate ACTIVE, referrer duoc phep dung feature AFFILIATE.
         when(quotaValidator.snapshot(REFERRER_PARTNER_ID)).thenReturn(
@@ -285,9 +290,31 @@ class AffiliateServiceImplTest {
                 .build();
     }
 
+    private AffiliateRule licensingRule(BigDecimal percent, Integer recurringMonths) {
+        return AffiliateRule.builder()
+                .id(3L)
+                .productLine(AffiliateProductLine.MOOVPARK_LICENSING)
+                .commissionPercent(percent)
+                .recurringMonths(recurringMonths)
+                .isActive(true)
+                .validFrom(LocalDateTime.now().minusDays(1))
+                .build();
+    }
+
+    /** CENTER goi Hyper License — nhanh MOOVOS_FRANCHISE (mirror AdminInvestmentController isFranchise=true). */
+    private Partner hyperCenterPartner() {
+        return Partner.builder().id(REFERRED_PARTNER_ID).type(PartnerType.CENTER).build();
+    }
+
+    /** COMPLEX — nhanh MOOVPARK_LICENSING (mirror AdminInvestmentController isFranchise=false). */
+    private Partner complexPartner() {
+        return Partner.builder().id(REFERRED_PARTNER_ID).type(PartnerType.COMPLEX).build();
+    }
+
     private void stubHappyPathRoyalty(Integer recurringMonths, long paidSoFar) {
         when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
                 .thenReturn(Optional.of(referral()));
+        when(partnerRepository.findById(REFERRED_PARTNER_ID)).thenReturn(Optional.of(hyperCenterPartner()));
         when(ruleRepository.findActiveRule(eq(AffiliateProductLine.MOOVOS_FRANCHISE), any()))
                 .thenReturn(Optional.of(franchiseRule(new BigDecimal("10.00"), recurringMonths)));
         when(commissionRepository.countByReferralIdAndSourceType(REFERRAL_ID, AffiliateCommissionSourceType.FRANCHISE_ROYALTY))
@@ -313,12 +340,46 @@ class AffiliateServiceImplTest {
     }
 
     @Test
+    void accrueRoyalty_complexPartner_usesLicensingRule_notFranchiseRule() {
+        // F4: COMPLEX (MoovPark Licensing) phai tra rule MOOVPARK_LICENSING, KHONG
+        // phai MOOVOS_FRANCHISE dung chung nhu truoc — 2 dong san pham gia tri hop
+        // dong khac han nhau can dam phan % rieng.
+        when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
+                .thenReturn(Optional.of(referral()));
+        when(partnerRepository.findById(REFERRED_PARTNER_ID)).thenReturn(Optional.of(complexPartner()));
+        when(ruleRepository.findActiveRule(eq(AffiliateProductLine.MOOVPARK_LICENSING), any()))
+                .thenReturn(Optional.of(licensingRule(new BigDecimal("15.00"), null)));
+        when(commissionRepository.countByReferralIdAndSourceType(REFERRAL_ID, AffiliateCommissionSourceType.FRANCHISE_ROYALTY))
+                .thenReturn(0L);
+        when(accountRepository.findById(AFFILIATE_ID)).thenReturn(Optional.of(activeAffiliate()));
+
+        service.accrueRoyalty(collectedPeriod(5_000_000L));
+
+        var captor = ArgumentCaptor.forClass(com.moovpark.moovparkbackend.models.AffiliateCommission.class);
+        verify(commissionRepository).save(captor.capture());
+        // 15% cua 5tr = 750,000 — KHONG phai 10% (muc franchiseRule) neu lo tra nham rule.
+        assertThat(captor.getValue().getCommissionAmount()).isEqualTo(750_000L);
+        verify(ruleRepository, never()).findActiveRule(eq(AffiliateProductLine.MOOVOS_FRANCHISE), any());
+    }
+
+    @Test
     void accrueRoyalty_noReferral_doesNothing() {
         when(referralRepository.findByReferredTypeAndReferredRefId(any(), any())).thenReturn(Optional.empty());
 
         service.accrueRoyalty(collectedPeriod(5_000_000L));
 
         verifyNoInteractions(commissionRepository);
+    }
+
+    @Test
+    void accrueRoyalty_partnerNotFound_doesNothing() {
+        when(referralRepository.findByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, REFERRED_PARTNER_ID))
+                .thenReturn(Optional.of(referral()));
+        when(partnerRepository.findById(REFERRED_PARTNER_ID)).thenReturn(Optional.empty());
+
+        service.accrueRoyalty(collectedPeriod(5_000_000L));
+
+        verify(commissionRepository, never()).save(any());
     }
 
     @Test

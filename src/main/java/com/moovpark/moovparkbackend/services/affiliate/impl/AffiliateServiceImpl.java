@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.AffiliateCommission;
 import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.AffiliateRule;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
@@ -12,11 +13,13 @@ import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
 import com.moovpark.moovparkbackend.models.enums.AffiliateProductLine;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionAccruedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
@@ -43,6 +46,7 @@ public class AffiliateServiceImpl implements AffiliateService {
     private final AffiliateReferralRepository referralRepository;
     private final AffiliateRuleRepository ruleRepository;
     private final AffiliateCommissionRepository commissionRepository;
+    private final PartnerRepository partnerRepository;
     private final PlanQuotaValidator quotaValidator;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -233,16 +237,41 @@ public class AffiliateServiceImpl implements AffiliateService {
         if (maybeReferral.isEmpty()) return;
         AffiliateReferral referral = maybeReferral.get();
 
+        // WHY chon product line theo Partner.type thay vi luon dung MOOVOS_FRANCHISE?
+        // -> 2 dong san pham dung CHUNG co che royalty hang thang (cung bang
+        //    royalty_periods, cung markCollected) nhung GIA TRI HOP DONG khac han
+        //    nhau: MOOVPARK_LICENSING (COMPLEX, park vat ly nhieu khu) vs
+        //    MOOVOS_FRANCHISE (CENTER goi Hyper License, phan mem 1 center). Truoc
+        //    day accrueRoyalty luon tra rule MOOVOS_FRANCHISE cho CA HAI -> khong co
+        //    duong dat % rieng cho Licensing du gia tri hop dong chenh xa. Partner o
+        //    day CHAC CHAN la COMPLEX hoac CENTER Hyper (RoyaltyServiceImpl.
+        //    getOrRefreshDraft da guard chargesPlatformFee truoc khi period ton tai).
+        Partner partner = partnerRepository.findById(period.getPartnerId()).orElse(null);
+        if (partner == null) {
+            log.warn("Affiliate accrueRoyalty: partner not found partnerId={}, skip periodId={}",
+                    period.getPartnerId(), period.getId());
+            return;
+        }
+        AffiliateProductLine productLine = partner.getType() == PartnerType.COMPLEX
+                ? AffiliateProductLine.MOOVPARK_LICENSING
+                : AffiliateProductLine.MOOVOS_FRANCHISE;
+
         LocalDateTime now = LocalDateTime.now();
-        Optional<AffiliateRule> maybeRule = ruleRepository.findActiveRule(
-                AffiliateProductLine.MOOVOS_FRANCHISE, now);
+        Optional<AffiliateRule> maybeRule = ruleRepository.findActiveRule(productLine, now);
         if (maybeRule.isEmpty()) {
-            log.warn("Affiliate accrueRoyalty: no active rule for MOOVOS_FRANCHISE, skip periodId={}", period.getId());
+            log.warn("Affiliate accrueRoyalty: no active rule for {}, skip periodId={}", productLine, period.getId());
             return;
         }
         AffiliateRule rule = maybeRule.get();
 
         // Tran so ky tra (recurringMonths=NULL = tron doi hop dong, khong chan).
+        // WHY van dung sourceType=FRANCHISE_ROYALTY (khong tach theo productLine)?
+        // -> Day la PHAN LOAI NGUON PHAT SINH (tu royalty_periods, khac SAAS_INVOICE),
+        //    khong phai phan loai san pham — ca Licensing lan Franchise deu di qua
+        //    accrueRoyalty/markCollected. Tach rieng se phai doi enum DB da co du
+        //    lieu that (AffiliateCommissionSourceType), khong can thiet cho muc dich
+        //    dem tran recurringMonths (query nay da loc theo referralId, la 1 partner
+        //    duy nhat, tu nhien chi CUNG mot productLine roi).
         if (rule.getRecurringMonths() != null) {
             long paidSoFar = commissionRepository.countByReferralIdAndSourceType(
                     referral.getId(), AffiliateCommissionSourceType.FRANCHISE_ROYALTY);
