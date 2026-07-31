@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateClickDailyRepository;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountRegisteredEvent;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -13,6 +14,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -43,6 +45,7 @@ public class PublicAffiliateController {
 
     private final AffiliateAccountRepository accountRepository;
     private final AffiliateClickDailyRepository clickRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * Log 1 click. KHÔNG validate mã tồn tại/active trước khi đếm — mã sai chỉ
@@ -105,6 +108,10 @@ public class PublicAffiliateController {
                 .createdAt(LocalDateTime.now())
                 .build();
         accountRepository.save(account);
+        // Bao SYSTEM_ADMIN co ho so KOL moi cho duyet — truoc day im lang hoan
+        // toan, chi phat hien khi admin tinh co mo trang Accounts (mirror
+        // AffiliateEmailListener.onCommissionAccrued da vá cùng bệnh này).
+        eventPublisher.publishEvent(new AffiliateAccountRegisteredEvent(account.getId()));
 
         log.info("Affiliate self-registration submitted: id={}, email={}", account.getId(), email);
         return ResponseEntity.ok(Map.of("success", true));

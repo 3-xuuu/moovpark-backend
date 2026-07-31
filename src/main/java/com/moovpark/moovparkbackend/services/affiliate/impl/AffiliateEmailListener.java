@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountDecidedEvent;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountRegisteredEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionAccruedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
@@ -161,16 +162,30 @@ public class AffiliateEmailListener {
         AffiliateReferral referral = referralRepository.findById(event.referralId()).orElse(null);
         if (referral == null) return;
         AffiliateAccount affiliate = accountRepository.findById(referral.getAffiliateId()).orElse(null);
-        String recipient = resolveEmail(affiliate);
-        if (recipient == null) return;
-
+        if (affiliate == null) return;
         String referredName = resolveReferredName(referral);
-        String body = ("Hi %s,<br><br><b>%s</b> just signed up through your referral code <b>%s</b>. "
-                + "Commission will be recorded once they upgrade to a paid plan.")
-                .formatted(affiliate.getDisplayName(), referredName, affiliate.getCode());
 
-        emailService.sendEmail(recipient, "New referral signed up — MoovPark Affiliate", wrapHtml(body));
-        log.info("Affiliate referral-created email queued: referralId={}, to={}", event.referralId(), recipient);
+        // 1. Mail cho KOL
+        String recipient = resolveEmail(affiliate);
+        if (recipient != null) {
+            String body = ("Hi %s,<br><br><b>%s</b> just signed up through your referral code <b>%s</b>. "
+                    + "Commission will be recorded once they upgrade to a paid plan.")
+                    .formatted(affiliate.getDisplayName(), referredName, affiliate.getCode());
+
+            emailService.sendEmail(recipient, "New referral signed up — MoovPark Affiliate", wrapHtml(body));
+            log.info("Affiliate referral-created email queued: referralId={}, to={}", event.referralId(), recipient);
+        }
+
+        // 2. Mail nội bộ cho admin — biết mã đang chạy, dò gian lận sớm hơn là
+        // đợi tới lúc commission phát sinh (có thể vài tháng sau).
+        String adminBody = ("A new referral was attributed to an affiliate.<br><br>"
+                + "Affiliate: <b>%s</b> (code %s)<br>"
+                + "Referred: %s<br>"
+                + "Source: %s")
+                .formatted(affiliate.getDisplayName(), affiliate.getCode(), referredName, referral.getSource());
+        for (String admin : adminRecipients()) {
+            emailService.sendEmail(admin, "New affiliate referral recorded — MoovPark", wrapHtml(adminBody));
+        }
     }
 
     @Async
@@ -189,6 +204,32 @@ public class AffiliateEmailListener {
 
         emailService.sendEmail(recipient, "Commission payout sent — MoovPark Affiliate", wrapHtml(body));
         log.info("Affiliate payout-paid email queued: payoutId={}, to={}", event.payoutId(), recipient);
+    }
+
+    /**
+     * KOL vừa tự nộp hồ sơ đăng ký (status=PENDING) — báo SYSTEM_ADMIN có việc
+     * cần duyệt. Trước đây hồ sơ nằm im tuyệt đối, không ai biết có KOL mới
+     * cho tới khi admin tình cờ mở tab Accounts (cùng bệnh với commission
+     * trước khi vá — xem onCommissionAccrued). Không gửi gì cho KOL ở bước
+     * này vì họ vừa tự bấm submit, biết rõ hồ sơ đã nộp.
+     */
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public void onAccountRegistered(AffiliateAccountRegisteredEvent event) {
+        AffiliateAccount affiliate = accountRepository.findById(event.accountId()).orElse(null);
+        if (affiliate == null) return;
+
+        String body = ("A new affiliate application is awaiting review.<br><br>"
+                + "Name: <b>%s</b><br>"
+                + "Email: %s<br>"
+                + "Code (inactive until approved): %s<br><br>"
+                + "Review it at %s/admin/system/affiliate")
+                .formatted(affiliate.getDisplayName(), affiliate.getEmail(), affiliate.getCode(), siteUrl);
+        for (String admin : adminRecipients()) {
+            emailService.sendEmail(admin, "New affiliate application awaiting review — MoovPark", wrapHtml(body));
+        }
+        log.info("Affiliate account-registered email queued: accountId={}", event.accountId());
     }
 
     /**
