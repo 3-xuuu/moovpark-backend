@@ -13,6 +13,7 @@ import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyAdjustmentRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator;
 import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
@@ -64,6 +65,19 @@ public class RoyaltyServiceImpl implements RoyaltyService {
     public RoyaltyPeriod getOrRefreshDraft(Integer partnerId, String period) {
         Partner partner = partnerRepository.findById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+
+        // WHY guard o day: PlatformFeeCalculator.chargesPlatformFee la NGUON CHAN LY
+        // DUY NHAT cho "ai chiu phi nen tang" (bai hoc R2 2026-07-28 — truoc day 3 noi
+        // hardcode rieng, lech nhau). Truoc khi vá, endpoint nay nhan partnerId BAT KY
+        // (ke ca tu o nhap tay o FE cho "Center Hyper License") — go nham ID 1 CENTER
+        // goi Trial/Professional van tao duoc period + sinh hoa hong affiliate tren
+        // khoan tien MoovPark KHONG HE thu, trong khi /admin/system/revenue bao phi=0
+        // cho center do → 2 man lech nhau, dung benh R2 tai dien.
+        if (!PlatformFeeCalculator.chargesPlatformFee(partner)) {
+            throw new BusinessException(
+                    "Partner #" + partnerId + " (" + partner.getType() + ") không chịu phí nền tảng — "
+                    + "chỉ COMPLEX hoặc CENTER gói Hyper License mới có kỳ đối soát royalty.");
+        }
 
         RoyaltyPeriod row = periodRepository.findByPartnerIdAndPeriod(partnerId, period).orElse(null);
         if (row == null) {

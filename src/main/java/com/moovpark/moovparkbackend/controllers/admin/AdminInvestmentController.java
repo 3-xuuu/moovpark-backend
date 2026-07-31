@@ -280,13 +280,26 @@ public class AdminInvestmentController {
         affiliateService.attribute(AffiliateReferredType.PARTNER, result.partnerId(),
                 investment.getReferralCode(), source,
                 investment.getEmail(), investment.getPhone(), landingPage, null);
+
         // Xoá referral "lead" tạm (INVESTMENT) tạo lúc submit form — nếu không xoá,
-        // 1 người bị đếm 2 lần trong dashboard đối tác (referrals.size() cộng cả
-        // INVESTMENT lẫn PARTNER cho cùng 1 người). Referral INVESTMENT chưa từng
-        // sinh commission nào (accrueSaas/accrueRoyalty chỉ tra theo PARTNER) nên
-        // xoá an toàn tuyệt đối.
-        affiliateReferralRepository.deleteByReferredTypeAndReferredRefId(
-                AffiliateReferredType.INVESTMENT, investment.getId());
+        // 1 người bị đếm 2 lần trong dashboard đối tác. CHỈ xoá khi referral PARTNER
+        // ở trên THẬT SỰ được tạo (kiểm tra lại, không tin attribute() luôn thành
+        // công). attribute() no-op im lặng nếu affiliate bị SUSPENDED giữa lúc — có
+        // thể vài THÁNG từ lúc submit form tới lúc initializeCenter (ký hợp đồng,
+        // countersign). Xoá vô điều kiện trong trường hợp đó = mất referral duy
+        // nhất còn lại, khách biến mất khỏi dashboard KOL vĩnh viễn không cách nào
+        // khôi phục. Referral INVESTMENT chưa từng sinh commission (accrueSaas/
+        // accrueRoyalty chỉ tra theo PARTNER) nên GIỮ LẠI nó vẫn an toàn tuyệt đối.
+        boolean partnerReferralCreated = affiliateReferralRepository
+                .existsByReferredTypeAndReferredRefId(AffiliateReferredType.PARTNER, result.partnerId());
+        if (partnerReferralCreated) {
+            affiliateReferralRepository.deleteByReferredTypeAndReferredRefId(
+                    AffiliateReferredType.INVESTMENT, investment.getId());
+        } else if (originalReferral.isPresent()) {
+            log.warn("initializeCenter: giữ lại referral INVESTMENT tạm — attribute(PARTNER) không tạo được "
+                    + "referral (affiliate suspended/mã hỏng?) investmentId={}, partnerId={}",
+                    investment.getId(), result.partnerId());
+        }
 
         eventPublisher.publishEvent(new PortalNotificationEvent(
                 investment.getId(), PortalNotificationType.TENANT_INITIALIZED,

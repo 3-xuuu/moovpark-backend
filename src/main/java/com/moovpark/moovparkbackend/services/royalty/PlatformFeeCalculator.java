@@ -75,8 +75,15 @@ public class PlatformFeeCalculator {
             boolean isKey
     ) {}
 
-    /** COMPLEX luôn chịu phí; CENTER chỉ chịu khi ở gói Hyper License. */
-    public boolean chargesPlatformFee(Partner p) {
+    /**
+     * COMPLEX luôn chịu phí; CENTER chỉ chịu khi ở gói Hyper License.
+     *
+     * WHY static? -> Không đụng field nào của instance. Giữ static để
+     * RoyaltyServiceImpl gọi được mà KHÔNG cần inject PlatformFeeCalculator —
+     * inject ngược sẽ tạo vòng phụ thuộc (PlatformFeeCalculator đã inject
+     * RoyaltyService).
+     */
+    public static boolean chargesPlatformFee(Partner p) {
         boolean isHyperLicenseCenter = p.getType() == PartnerType.CENTER
                 && PlanType.fromDisplayName(p.getPlanName()) == PlanType.HYPER_LICENSE;
         return p.getType() == PartnerType.COMPLEX || isHyperLicenseCenter;
