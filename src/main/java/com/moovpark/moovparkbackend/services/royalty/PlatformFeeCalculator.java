@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.royalty;
 
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
@@ -12,6 +13,8 @@ import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.PlatformFeeRuleRepository;
+import com.moovpark.moovparkbackend.services.royalty.impl.RoyaltyServiceImpl;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -43,6 +46,13 @@ import java.util.stream.Collectors;
  * <p><b>Ai chịu phí:</b> COMPLEX luôn chịu. CENTER thường (Trial/Pro/Plus) MIỄN
  * — họ mua gói subscription, không chịu phí nền tảng. Riêng CENTER gói Hyper
  * License = full quyền ngang COMPLEX nên cũng gạch phí.</p>
+ *
+ * <p><b>2 caller (bài học F3 2026-07-31):</b> {@code AdminRevenueService}
+ * ({@code computeAll}) dựng trang {@code /admin/system/revenue}, và
+ * {@code RoyaltyServiceImpl} ({@code computeForPartner}) dựng kỳ đối soát
+ * royalty. Trước đây 2 nơi đọc 2 nguồn dữ liệu khác nhau (bên kia đọc thẳng
+ * {@code revenue_ledger}) → gross lệch nhau ở 3 điểm (Event, MoovPass top-up,
+ * giá key snapshot cũ). Cả 2 giờ CHỈ gọi qua đây — không còn cách nào lệch.</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -53,7 +63,15 @@ public class PlatformFeeCalculator {
     private final CenterKeyConfigRepository keyConfigRepository;
     private final InvoiceRepository invoiceRepository;
     private final EventRegistrationRepository eventRegistrationRepository;
-    private final RoyaltyService royaltyService;
+    // WHY PlatformFeeRuleRepository truc tiep, KHONG phai RoyaltyService?
+    // -> RoyaltyServiceImpl.recompute() can goi computeForPartner() o class nay de
+    //    ky doi soat khop CHINH XAC /admin/system/revenue (xem javadoc computeForPartner).
+    //    Neu class nay inject nguoc RoyaltyService (interface do RoyaltyServiceImpl
+    //    implement) se tao VONG PHU THUOC luc Spring khoi tao ca 2 bean bang
+    //    constructor injection. Goi logic resolve fee rate qua static method
+    //    RoyaltyServiceImpl.resolveFeeRatePercent (khong phai qua Spring DI) —
+    //    chia se 1 nguon logic ma khong tao cycle trong bean graph.
+    private final PlatformFeeRuleRepository feeRuleRepository;
 
     /**
      * 1 khoản phí đã tính sẵn từ 1 giao dịch của 1 complex.
@@ -78,10 +96,9 @@ public class PlatformFeeCalculator {
     /**
      * COMPLEX luôn chịu phí; CENTER chỉ chịu khi ở gói Hyper License.
      *
-     * WHY static? -> Không đụng field nào của instance. Giữ static để
-     * RoyaltyServiceImpl gọi được mà KHÔNG cần inject PlatformFeeCalculator —
-     * inject ngược sẽ tạo vòng phụ thuộc (PlatformFeeCalculator đã inject
-     * RoyaltyService).
+     * WHY static? -> Không đụng field nào của instance. Gọi được từ
+     * RoyaltyServiceImpl (và bất kỳ nơi nào khác) mà không cần tạo/inject
+     * instance PlatformFeeCalculator chỉ để check 1 điều kiện.
      */
     public static boolean chargesPlatformFee(Partner p) {
         boolean isHyperLicenseCenter = p.getType() == PartnerType.CENTER
@@ -91,11 +108,11 @@ public class PlatformFeeCalculator {
 
     /**
      * % phí đang áp cho 1 partner, dạng PHÂN SỐ (0.05 = 5%).
-     * resolveFeeRate trả về percent (5.00) nên chia 100 tại đây — mọi caller
-     * nhân trực tiếp, không ai phải nhớ chia.
+     * resolveFeeRatePercent trả về percent (5.00) nên chia 100 tại đây — mọi
+     * caller nhân trực tiếp, không ai phải nhớ chia.
      */
     public BigDecimal resolveFeeRateFraction(Integer partnerId) {
-        return royaltyService.resolveFeeRate(partnerId, LocalDateTime.now())
+        return RoyaltyServiceImpl.resolveFeeRatePercent(feeRuleRepository, partnerId, LocalDateTime.now())
                 .divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
     }
 
@@ -109,50 +126,80 @@ public class PlatformFeeCalculator {
                 .collect(Collectors.groupingBy(Partner::getParentId,
                         Collectors.mapping(Partner::getId, Collectors.toList())));
 
-        Map<String, CenterKeyConfig> cfgMap = keyConfigRepository.findByEffectiveToIsNull().stream()
-                .collect(Collectors.toMap(
-                        c -> c.getCenterId() + "_" + c.getPassType(),
-                        c -> c,
-                        (existing, replacement) -> existing));
+        Map<String, CenterKeyConfig> cfgMap = loadActiveKeyConfigs();
 
         List<FeeAccrual> out = new ArrayList<>();
         for (Partner complex : all) {
             if (!chargesPlatformFee(complex)) continue;
+            List<Integer> zoneIds = zonesByParent.getOrDefault(complex.getId(), List.of());
+            out.addAll(accrualsForComplex(complex, zoneIds, from, to, cfgMap));
+        }
+        return out;
+    }
 
-            Integer rootId = complex.getId();
-            String cur = CurrencyResolver.fromCountry(complex.getCountry());
-            String name = complex.getName() != null ? complex.getName() : "Unknown";
-            String type = complex.getType() != null ? complex.getType().name() : "UNKNOWN";
-            List<Integer> zoneIds = zonesByParent.getOrDefault(rootId, List.of());
-            BigDecimal feeRate = resolveFeeRateFraction(rootId);
+    /**
+     * Tính accrual cho ĐÚNG 1 partner — dùng bởi RoyaltyServiceImpl.recompute()
+     * để 1 kỳ đối soát royalty khớp CHÍNH XÁC con số /admin/system/revenue hiển
+     * thị, thay vì recompute() tự đọc lại {@code revenue_ledger} độc lập (nguồn
+     * dữ liệu KHÁC — từng lệch nhau ở 3 điểm: thiếu doanh thu Event, thừa
+     * MoovPass top-up mà PlatformFeeCalculator không tính, giá key snapshot lúc
+     * ghi ledger khác giá {@code CenterKeyConfig} hiện tại). Gộp về 1 nguồn duy
+     * nhất loại bỏ khả năng lệch bằng thiết kế, đúng tinh thần "NGUỒN CHÂN LÝ
+     * DUY NHẤT" đã nêu ở class javadoc.
+     */
+    public List<FeeAccrual> computeForPartner(Integer partnerId, LocalDateTime from, LocalDateTime to) {
+        Partner partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+        List<Integer> zoneIds = partnerRepository.findIdsByParentId(partnerId);
+        return accrualsForComplex(partner, zoneIds, from, to, loadActiveKeyConfigs());
+    }
 
-            // SOURCE 1: MoovPass keys của chính complex (zone không tạo key).
-            for (MoovPassKey k : keyRepository.findWithDetailsByPartnerIds(List.of(rootId))) {
-                if (k.getGeneratedAt().isBefore(from) || k.getGeneratedAt().isAfter(to)) continue;
-                BigDecimal base = calculateKeyRevenue(cfgMap.get(rootId + "_" + k.getPassType()), k);
-                out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), cur, rootId, name, type,
-                        base, feeRate, base.multiply(feeRate), true));
-            }
+    private Map<String, CenterKeyConfig> loadActiveKeyConfigs() {
+        return keyConfigRepository.findByEffectiveToIsNull().stream()
+                .collect(Collectors.toMap(
+                        c -> c.getCenterId() + "_" + c.getPassType(),
+                        c -> c,
+                        (existing, replacement) -> existing));
+    }
 
-            // SOURCE 2: Invoice CONFIRMED của các zone con (học phí).
-            if (!zoneIds.isEmpty()) {
-                for (Invoice inv : invoiceRepository.findConfirmedInRange(
-                        zoneIds, InvoiceStatus.CONFIRMED, from, to)) {
-                    BigDecimal base = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
-                    out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
-                            base, feeRate, base.multiply(feeRate), false));
-                }
-            }
+    /** Lõi tính 3 nguồn doanh thu chịu phí cho 1 complex — dùng chung bởi computeAll/computeForPartner. */
+    private List<FeeAccrual> accrualsForComplex(Partner complex, List<Integer> zoneIds,
+            LocalDateTime from, LocalDateTime to, Map<String, CenterKeyConfig> cfgMap) {
+        Integer rootId = complex.getId();
+        String cur = CurrencyResolver.fromCountry(complex.getCountry());
+        String name = complex.getName() != null ? complex.getName() : "Unknown";
+        String type = complex.getType() != null ? complex.getType().name() : "UNKNOWN";
+        BigDecimal feeRate = resolveFeeRateFraction(rootId);
 
-            // SOURCE 3: Event CONFIRMED (complex tổ chức trực tiếp + zones).
-            List<Integer> poolIds = new ArrayList<>(zoneIds);
-            poolIds.add(rootId);
-            for (var reg : eventRegistrationRepository.findConfirmedRevenueInRange(poolIds, from, to)) {
-                BigDecimal base = reg.getAmount() != null ? reg.getAmount() : BigDecimal.ZERO;
-                out.add(new FeeAccrual(reg.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
+        List<FeeAccrual> out = new ArrayList<>();
+
+        // SOURCE 1: MoovPass keys của chính complex (zone không tạo key).
+        for (MoovPassKey k : keyRepository.findWithDetailsByPartnerIds(List.of(rootId))) {
+            if (k.getGeneratedAt().isBefore(from) || k.getGeneratedAt().isAfter(to)) continue;
+            BigDecimal base = calculateKeyRevenue(cfgMap.get(rootId + "_" + k.getPassType()), k);
+            out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), cur, rootId, name, type,
+                    base, feeRate, base.multiply(feeRate), true));
+        }
+
+        // SOURCE 2: Invoice CONFIRMED của các zone con (học phí).
+        if (!zoneIds.isEmpty()) {
+            for (Invoice inv : invoiceRepository.findConfirmedInRange(
+                    zoneIds, InvoiceStatus.CONFIRMED, from, to)) {
+                BigDecimal base = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
+                out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
                         base, feeRate, base.multiply(feeRate), false));
             }
         }
+
+        // SOURCE 3: Event CONFIRMED (complex tổ chức trực tiếp + zones).
+        List<Integer> poolIds = new ArrayList<>(zoneIds);
+        poolIds.add(rootId);
+        for (var reg : eventRegistrationRepository.findConfirmedRevenueInRange(poolIds, from, to)) {
+            BigDecimal base = reg.getAmount() != null ? reg.getAmount() : BigDecimal.ZERO;
+            out.add(new FeeAccrual(reg.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
+                    base, feeRate, base.multiply(feeRate), false));
+        }
+
         return out;
     }
 

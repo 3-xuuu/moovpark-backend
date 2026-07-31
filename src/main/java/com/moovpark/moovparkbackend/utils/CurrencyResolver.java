@@ -91,4 +91,14 @@ public final class CurrencyResolver {
                 : java.math.BigDecimal.valueOf(minorAmount)
                         .divide(java.math.BigDecimal.valueOf(factor), 2, java.math.RoundingMode.HALF_UP);
     }
+
+    /**
+     * Quy đổi số tiền lưu ở đơn vị chính về đơn vị nhỏ nhất (S$120 → 12000 cents).
+     * Chiều ngược lại minorToMajor — dùng khi 1 số tiền vốn ở đơn vị chính (vd
+     * royalty_periods.fee_amount) cần ghi vào cột theo quy ước đơn vị nhỏ nhất
+     * (vd affiliate_commissions.commission_amount, cùng quy ước với SaaS invoice).
+     */
+    public static long majorToMinor(long majorAmount, String currencyCode) {
+        return majorAmount * minorUnitsPerMajor(currencyCode);
+    }
 }

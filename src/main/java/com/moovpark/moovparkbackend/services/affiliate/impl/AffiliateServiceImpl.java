@@ -22,6 +22,7 @@ import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedE
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -260,8 +261,18 @@ public class AffiliateServiceImpl implements AffiliateService {
         // -> Dung nguyen van spec: "doi tac nhan 10% CUA PHAN Moov Park nhan duoc",
         //    khong phai 10% tren doanh thu goc cua trung tam. feeAmount DA la
         //    (gross+adjustment) x feeRateSnapshot — phan MoovPark thuc su thu.
-        long baseAmount = period.getFeeAmount() != null ? period.getFeeAmount() : 0L;
-        if (baseAmount <= 0) return;
+        //
+        // WHY quy doi qua CurrencyResolver.majorToMinor o day?
+        // -> period.feeAmount luu DON VI CHINH (mirror phi nen tang/hoc phi/MoovPass:
+        //    S$3 -> luu 3), trong khi affiliate_commissions.commission_amount VA
+        //    accrueSaas (Luong 1) deu luu DON VI NHO NHAT (S$120 -> 12000 cents, mirror
+        //    plan_pricing/invoice_subscriptions). Khong quy doi -> hoa hong Luong 2 sai
+        //    100 lan cho SGD/MYR/THB/PHP (VND/IDR khong lo vi factor=1). Moi noi doc lai
+        //    commission_amount (FE dashboard KOL, /admin/system/affiliate,
+        //    AdminRevenueService.buildCommissions) deu gia dinh dung 1 quy uoc duy nhat.
+        long baseAmountMajor = period.getFeeAmount() != null ? period.getFeeAmount() : 0L;
+        if (baseAmountMajor <= 0) return;
+        long baseAmount = CurrencyResolver.majorToMinor(baseAmountMajor, period.getCurrency());
 
         long commissionAmount = BigDecimal.valueOf(baseAmount)
                 .multiply(effectivePercent)

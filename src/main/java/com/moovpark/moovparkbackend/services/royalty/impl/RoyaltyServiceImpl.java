@@ -9,7 +9,6 @@ import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
 import com.moovpark.moovparkbackend.models.enums.RoyaltyPeriodStatus;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlatformFeeRuleRepository;
-import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyAdjustmentRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
@@ -26,6 +25,7 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -44,13 +44,30 @@ public class RoyaltyServiceImpl implements RoyaltyService {
     private final PlatformFeeRuleRepository feeRuleRepository;
     private final RoyaltyPeriodRepository periodRepository;
     private final RoyaltyAdjustmentRepository adjustmentRepository;
-    private final RevenueLedgerRepository ledgerRepository;
     private final PartnerRepository partnerRepository;
     private final AffiliateService affiliateService;
+    // WHY inject duoc PlatformFeeCalculator o day nhung KHONG duoc inject nguoc
+    // RoyaltyService/RoyaltyServiceImpl o PlatformFeeCalculator?
+    // -> Chieu phu thuoc chi 1 ho: RoyaltyServiceImpl -> PlatformFeeCalculator.
+    //    PlatformFeeCalculator KHONG con phu thuoc Spring nao ve lai RoyaltyService
+    //    (da doi sang goi resolveFeeRatePercent qua STATIC method, khong qua DI) —
+    //    xem comment field feeRuleRepository trong PlatformFeeCalculator.
+    private final PlatformFeeCalculator platformFeeCalculator;
 
     @Override
     @Transactional(readOnly = true)
     public BigDecimal resolveFeeRate(Integer partnerId, LocalDateTime at) {
+        return resolveFeeRatePercent(feeRuleRepository, partnerId, at);
+    }
+
+    /**
+     * Logic thuan resolve % phi (override partner → default → fallback hang so)
+     * — tach static de PlatformFeeCalculator.resolveFeeRateFraction goi duoc
+     * CUNG 1 nguon logic ma khong can inject RoyaltyService (tranh vong phu
+     * thuoc, xem comment field platformFeeCalculator o tren).
+     */
+    public static BigDecimal resolveFeeRatePercent(
+            PlatformFeeRuleRepository feeRuleRepository, Integer partnerId, LocalDateTime at) {
         if (partnerId != null) {
             var override = feeRuleRepository.findActiveOverride(partnerId, at);
             if (override.isPresent()) return override.get().getFeePercent();
@@ -174,9 +191,20 @@ public class RoyaltyServiceImpl implements RoyaltyService {
     }
 
     /**
-     * Tính lại gross_snapshot (từ revenue_ledger) + adjustment_total + fee_rate_snapshot
-     * + fee_amount cho 1 period DRAFT. Gọi mỗi lần admin mở trang hoặc thêm adjustment
-     * — doanh thu trong tháng đang chạy có thể còn phát sinh entry mới.
+     * Tính lại gross_snapshot + adjustment_total + fee_rate_snapshot + fee_amount
+     * cho 1 period DRAFT. Gọi mỗi lần admin mở trang hoặc thêm adjustment — doanh
+     * thu trong tháng đang chạy có thể còn phát sinh entry mới.
+     *
+     * WHY gross lấy từ PlatformFeeCalculator.computeForPartner, KHÔNG tự đọc lại
+     * revenue_ledger? -> Trước đây recompute() tự query revenue_ledger độc lập
+     * với /admin/system/revenue (dùng PlatformFeeCalculator) — 2 nguồn lệch nhau
+     * ở 3 điểm: (1) revenue_ledger KHÔNG có doanh thu Event, PlatformFeeCalculator
+     * CÓ; (2) revenue_ledger CÓ MoovPass top-up, PlatformFeeCalculator KHÔNG tính;
+     * (3) revenue_ledger lưu giá key SNAPSHOT lúc ghi, PlatformFeeCalculator tính
+     * lại theo CenterKeyConfig HIỆN TẠI (đổi giá sau khi phát hành key → lệch
+     * tiếp). Gộp về 1 nguồn duy nhất loại bỏ khả năng lệch bằng thiết kế — đúng
+     * kỳ đối soát này giờ khớp CHÍNH XÁC con số complex nhìn thấy ở trang doanh
+     * thu, và hoa hồng affiliate Luồng 2 (tính trên feeAmount) không còn lệch theo.
      */
     private void recompute(RoyaltyPeriod period) {
         YearMonth ym;
@@ -188,12 +216,13 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         LocalDateTime from = ym.atDay(1).atStartOfDay();
         LocalDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay();
 
-        // Gross = tổng grossAmount mọi source_type trong tháng — mirror cách
-        // RevenueLedgerServiceImpl.getSummaryForPartner cộng dồn breakdown rows.
-        long gross = 0L;
-        for (Object[] row : ledgerRepository.breakdownComplex(period.getPartnerId(), from, to)) {
-            gross += ((BigDecimal) row[1]).longValue();
-        }
+        List<PlatformFeeCalculator.FeeAccrual> accruals =
+                platformFeeCalculator.computeForPartner(period.getPartnerId(), from, to);
+        long gross = accruals.stream()
+                .map(PlatformFeeCalculator.FeeAccrual::base)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValue();
 
         long adjustmentTotal = adjustmentRepository.findAllByPeriodIdOrderByCreatedAtDesc(period.getId())
                 .stream().mapToLong(RoyaltyAdjustment::getAmount).sum();
