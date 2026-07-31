@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PlatformFeeRule;
 import com.moovpark.moovparkbackend.models.RoyaltyAdjustment;
 import com.moovpark.moovparkbackend.models.RoyaltyPeriod;
@@ -8,6 +9,36 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public class AdminRoyaltyResponses {
+
+    /**
+     * 1 partner ĐỦ ĐIỀU KIỆN có kỳ đối soát royalty — COMPLEX (MoovPark
+     * Licensing) hoặc CENTER gói Hyper License (MoovOS Franchise).
+     *
+     * <p><b>WHY endpoint riêng thay vì tái dùng {@code /partners/admin/complexes}?</b>
+     * Endpoint đó CHỈ trả COMPLEX nên nhánh Franchise (CENTER Hyper) không bao
+     * giờ xuất hiện trong dropdown — admin phải tự đi tra partnerId rồi gõ tay
+     * vào ô số, dễ gõ nhầm sang 1 CENTER thường. Danh sách ở đây lọc bằng ĐÚNG
+     * {@code PlatformFeeCalculator.chargesPlatformFee} mà
+     * {@code RoyaltyServiceImpl.getOrRefreshDraft} dùng để guard → những gì
+     * dropdown cho chọn LUÔN tạo được period, không có khoảng lệch.</p>
+     */
+    public record RoyaltyEligiblePartnerView(
+            Integer id,
+            String name,
+            String type,
+            String planName,
+            String country
+    ) {
+        public static RoyaltyEligiblePartnerView of(Partner p) {
+            return new RoyaltyEligiblePartnerView(
+                    p.getId(),
+                    p.getName(),
+                    p.getType() != null ? p.getType().name() : null,
+                    p.getPlanName(),
+                    p.getCountry()
+            );
+        }
+    }
 
     public record FeeRuleView(
             Long id,

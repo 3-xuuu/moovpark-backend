@@ -13,6 +13,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlatformFeeRuleRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyAdjustmentRepository;
 import com.moovpark.moovparkbackend.repositories.RoyaltyPeriodRepository;
+import com.moovpark.moovparkbackend.services.royalty.PlatformFeeCalculator;
 import com.moovpark.moovparkbackend.services.royalty.RoyaltyService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -122,6 +124,26 @@ public class AdminRoyaltyController {
     // ===================================================
     // PERIODS — đối soát tháng
     // ===================================================
+
+    /**
+     * Danh sách partner được phép tạo kỳ đối soát — nạp dropdown "Đối tác" ở
+     * {@code /admin/system/royalty}. Gồm CẢ 2 nhánh: COMPLEX (MoovPark
+     * Licensing) và CENTER gói Hyper License (MoovOS Franchise).
+     *
+     * <p>Lọc bằng ĐÚNG {@code chargesPlatformFee} mà {@code getOrRefreshDraft}
+     * dùng để guard — dropdown và guard không thể lệch nhau.</p>
+     */
+    @Operation(summary = "List partner đủ điều kiện đối soát royalty (COMPLEX + CENTER Hyper License)")
+    @GetMapping("/eligible-partners")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<RoyaltyEligiblePartnerView>> listEligiblePartners() {
+        List<RoyaltyEligiblePartnerView> result = partnerRepository.findByParentIdIsNull().stream()
+                .filter(PlatformFeeCalculator::chargesPlatformFee)
+                .sorted(Comparator.comparing(p -> p.getName() != null ? p.getName() : ""))
+                .map(RoyaltyEligiblePartnerView::of)
+                .toList();
+        return ResponseEntity.ok(result);
+    }
 
     @Operation(summary = "List all royalty periods, filter theo partnerId/status")
     @GetMapping("/periods")
