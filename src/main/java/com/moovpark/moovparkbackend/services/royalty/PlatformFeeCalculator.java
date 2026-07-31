@@ -40,7 +40,7 @@ import java.util.stream.Collectors;
  * Gom về đây để không thể lệch lần nữa.</p>
  *
  * <p><b>3 nguồn doanh thu chịu phí</b> (khớp Center Revenue page của chính
- * complex): MoovPass keys của root + Invoice CONFIRMED của các zone con (học
+ * complex): MoovPass keys của root + Invoice CONFIRMED (root + zone con, học
  * phí) + Event CONFIRMED (root + zones).</p>
  *
  * <p><b>Ai chịu phí:</b> COMPLEX luôn chịu. CENTER thường (Trial/Pro/Plus) MIỄN
@@ -181,19 +181,24 @@ public class PlatformFeeCalculator {
                     base, feeRate, base.multiply(feeRate), true));
         }
 
-        // SOURCE 2: Invoice CONFIRMED của các zone con (học phí).
-        if (!zoneIds.isEmpty()) {
-            for (Invoice inv : invoiceRepository.findConfirmedInRange(
-                    zoneIds, InvoiceStatus.CONFIRMED, from, to)) {
-                BigDecimal base = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
-                out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
-                        base, feeRate, base.multiply(feeRate), false));
-            }
+        // Complex/Center TRỰC TIẾP tổ chức lớp/sự kiện (không qua zone) VẪN tính —
+        // chỉ CENTER/COMPLEX không có chi nhánh con mới lộ ra: zoneIds rỗng thì
+        // SOURCE 2 cũ (chỉ query zoneIds) bỏ sót TOÀN BỘ học phí ghi thẳng lên
+        // chính nó. Bug có từ truoc, phat hien 2026-07-31 khi 1 CENTER Hyper
+        // License khong co chi nhanh con hoc phi S$1000 chi hien S$10 (khoan le
+        // tu MoovPass/Event) — SOURCE 2 return rong vi zoneIds.isEmpty().
+        List<Integer> poolIds = new ArrayList<>(zoneIds);
+        poolIds.add(rootId);
+
+        // SOURCE 2: Invoice CONFIRMED của chính complex + zone con (học phí).
+        for (Invoice inv : invoiceRepository.findConfirmedInRange(
+                poolIds, InvoiceStatus.CONFIRMED, from, to)) {
+            BigDecimal base = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
+            out.add(new FeeAccrual(inv.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
+                    base, feeRate, base.multiply(feeRate), false));
         }
 
         // SOURCE 3: Event CONFIRMED (complex tổ chức trực tiếp + zones).
-        List<Integer> poolIds = new ArrayList<>(zoneIds);
-        poolIds.add(rootId);
         for (var reg : eventRegistrationRepository.findConfirmedRevenueInRange(poolIds, from, to)) {
             BigDecimal base = reg.getAmount() != null ? reg.getAmount() : BigDecimal.ZERO;
             out.add(new FeeAccrual(reg.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
