@@ -81,12 +81,13 @@ public class AdminInvestmentQueryController {
         var negotiations = negotiationRepository.findByInvestmentId(id);
         var physicalUpload = physicalUploadRepository.findByInvestmentId(id).orElse(null);
 
-        return ResponseEntity.ok(Map.of(
-                "investment", investment,
-                "negotiations", negotiations,
-                "physicalUpload", physicalUpload != null ? physicalUpload : Map.of(),
-                "referral", resolveReferralInfo(investment)
-        ));
+        Map<String, Object> response = new java.util.HashMap<>();
+        response.put("investment", investment);
+        response.put("negotiations", negotiations);
+        response.put("physicalUpload", physicalUpload != null ? physicalUpload : Map.of());
+        response.put("referral", resolveReferralInfo(investment));
+
+        return ResponseEntity.ok(response);
     }
 
     /**
