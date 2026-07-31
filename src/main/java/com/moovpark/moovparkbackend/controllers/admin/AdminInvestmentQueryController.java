@@ -1,8 +1,13 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
+import com.moovpark.moovparkbackend.models.AffiliateAccount;
+import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.Investment;
 import com.moovpark.moovparkbackend.models.InvestmentDocumentAcceptance;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
+import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.ContractNegotiationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentDocumentAcceptanceRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentPaymentRepository;
@@ -24,6 +29,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -51,6 +57,8 @@ public class AdminInvestmentQueryController {
     private final InvestmentDocumentAcceptanceRepository documentAcceptanceRepository;
     private final ContractPdfService contractPdfService;
     private final InvestmentAccessGuard accessGuard;
+    private final AffiliateReferralRepository affiliateReferralRepository;
+    private final AffiliateAccountRepository affiliateAccountRepository;
 
     private static final Set<String> ALLOWED_DOC_TYPES = Set.of("nda", "terms", "contract");
 
@@ -76,9 +84,55 @@ public class AdminInvestmentQueryController {
         return ResponseEntity.ok(Map.of(
                 "investment", investment,
                 "negotiations", negotiations,
-                "physicalUpload", physicalUpload != null ? physicalUpload : Map.of()
+                "physicalUpload", physicalUpload != null ? physicalUpload : Map.of(),
+                "referral", resolveReferralInfo(investment)
         ));
     }
+
+    /**
+     * "Đầu tư này qua KOL nào?" — investment.referralCode chỉ là mã THÔ snapshot
+     * lúc submit (có thể sai/hết hạn), affiliate_referrals mới là nguồn chân lý
+     * đã gắn được thật hay chưa. Trước khi initializeCenter tra theo INVESTMENT,
+     * sau đó tra theo PARTNER (attribute() đã retarget, xem
+     * AdminInvestmentController#initializeCenter) — cùng 1 con người nhưng referral
+     * row đổi loại theo mốc này.
+     */
+    private ReferralInfoView resolveReferralInfo(Investment investment) {
+        if (investment.getReferralCode() == null || investment.getReferralCode().isBlank()) return null;
+
+        Optional<AffiliateReferral> referral = investment.getPartnerId() != null
+                ? affiliateReferralRepository.findByReferredTypeAndReferredRefId(
+                        AffiliateReferredType.PARTNER, investment.getPartnerId())
+                : affiliateReferralRepository.findByReferredTypeAndReferredRefId(
+                        AffiliateReferredType.INVESTMENT, investment.getId());
+
+        AffiliateAccount affiliate = referral
+                .flatMap(r -> affiliateAccountRepository.findById(r.getAffiliateId()))
+                .orElse(null);
+
+        return new ReferralInfoView(
+                investment.getReferralCode(),
+                referral.isPresent(),
+                affiliate != null ? affiliate.getId() : null,
+                affiliate != null ? affiliate.getDisplayName() : null,
+                affiliate != null ? affiliate.getStatus() : null
+        );
+    }
+
+    /**
+     * @param code        mã KOL thô nhập lúc submit — luôn hiện nếu có, kể cả khi
+     *                    KHÔNG gắn được (mã sai/hết hạn/tự giới thiệu).
+     * @param attributed  true nếu có row affiliate_referrals thật — false nghĩa là
+     *                    mã tồn tại nhưng attribute() đã no-op (xem log backend
+     *                    "Affiliate attribute: ..." tại thời điểm đăng ký/khởi tạo).
+     */
+    public record ReferralInfoView(
+            String code,
+            boolean attributed,
+            Long affiliateId,
+            String affiliateName,
+            String affiliateStatus
+    ) {}
 
     @GetMapping("/{id}/timeline")
     public ResponseEntity<?> getTimeline(@PathVariable Integer id, @AuthenticationPrincipal User user) {
