@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateDashboardBuilder;
+import com.moovpark.moovparkbackend.utils.AffiliateAuthI18n;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -82,14 +84,16 @@ public class AffiliateSelfController {
     @Transactional
     public ResponseEntity<Map<String, Object>> changePassword(
             @AuthenticationPrincipal UserDetails principal,
-            @Valid @RequestBody ChangePasswordRequest request) {
+            @Valid @RequestBody ChangePasswordRequest request,
+            @RequestParam(required = false) String lang) {
         AffiliateAccount account = resolveSelf(principal);
 
         // Bắt buộc xác nhận mật khẩu cũ — token bị lộ không đủ để chiếm vĩnh viễn
         // tài khoản (kẻ tấn công vẫn phải biết mật khẩu hiện tại để đổi).
         if (account.getPassword() == null
                 || !passwordEncoder.matches(request.currentPassword(), account.getPassword())) {
-            throw new BusinessException("Mật khẩu hiện tại không đúng.");
+            throw new BusinessException(AffiliateAuthI18n.t(
+                    LocalizationHelper.resolveLangCode(lang), AffiliateAuthI18n.Key.ERR_CURRENT_PASSWORD_WRONG));
         }
         account.setPassword(passwordEncoder.encode(request.newPassword()));
         accountRepository.save(account);

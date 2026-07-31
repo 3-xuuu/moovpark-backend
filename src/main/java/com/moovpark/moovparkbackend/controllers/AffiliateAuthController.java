@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.security.JwtService;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.utils.AffiliateAuthI18n;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -51,7 +53,9 @@ public class AffiliateAuthController {
 
     @Operation(summary = "[PUBLIC] Đăng nhập affiliate")
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request,
+                                    @RequestParam(required = false) String lang) {
+        String resolvedLang = LocalizationHelper.resolveLangCode(lang);
         // Normalize lowercase: đăng ký lưu email lowercase, Postgres so sánh phân
         // biệt hoa/thường → không normalize sẽ fail oan khi user gõ khác case.
         String email = request.email() == null ? null : request.email().trim().toLowerCase();
@@ -86,7 +90,8 @@ public class AffiliateAuthController {
         } catch (BadCredentialsException ex) {
             log.warn("Failed affiliate login attempt for email: {}", email);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
-                    "success", false, "message", "Email hoặc mật khẩu không đúng."));
+                    "success", false,
+                    "message", AffiliateAuthI18n.t(resolvedLang, AffiliateAuthI18n.Key.ERR_BAD_CREDENTIALS)));
         } catch (org.springframework.security.core.userdetails.UsernameNotFoundException ex) {
             // affiliateUserDetailsService ném khi: không tồn tại, chưa có password,
             // hoặc status ≠ ACTIVE (PENDING/REJECTED/SUSPENDED). Trả message phân
@@ -94,11 +99,12 @@ public class AffiliateAuthController {
             log.warn("Affiliate login rejected (not active/not found): {}", email);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
                     "success", false,
-                    "message", "Tài khoản không tồn tại hoặc chưa được duyệt."));
+                    "message", AffiliateAuthI18n.t(resolvedLang, AffiliateAuthI18n.Key.ERR_NOT_ACTIVE)));
         } catch (Exception ex) {
             log.error("Error during affiliate login", ex);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
-                    "success", false, "message", "Đã có lỗi xảy ra."));
+                    "success", false,
+                    "message", AffiliateAuthI18n.t(resolvedLang, AffiliateAuthI18n.Key.ERR_GENERIC)));
         }
     }
 
@@ -108,10 +114,13 @@ public class AffiliateAuthController {
      */
     @Operation(summary = "[PUBLIC] Quên mật khẩu affiliate")
     @PostMapping("/forgot-password")
-    public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
+    public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request,
+                                             @RequestParam(required = false) String lang) {
+        String resolvedLang = LocalizationHelper.resolveLangCode(lang);
         String email = request.email() != null ? request.email().trim().toLowerCase() : null;
         if (email == null || email.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Email is required"));
+            return ResponseEntity.badRequest().body(Map.of("success", false,
+                    "message", AffiliateAuthI18n.t(resolvedLang, AffiliateAuthI18n.Key.ERR_EMAIL_REQUIRED)));
         }
 
         accountRepository.findByEmailIgnoreCase(email)
@@ -129,7 +138,7 @@ public class AffiliateAuthController {
 
         return ResponseEntity.ok(Map.of(
                 "success", true,
-                "message", "If that email is registered, a new password has been sent."));
+                "message", AffiliateAuthI18n.t(resolvedLang, AffiliateAuthI18n.Key.MSG_FORGOT_SENT)));
     }
 
     @Operation(summary = "Đăng xuất (stateless — client tự xoá token)")
