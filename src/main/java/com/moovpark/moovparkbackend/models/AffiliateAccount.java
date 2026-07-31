@@ -1,10 +1,13 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.AffiliateEntityKind;
+import com.moovpark.moovparkbackend.models.enums.AffiliateKycStatus;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -50,12 +53,102 @@ public class AffiliateAccount {
     @Column(name = "phone", length = 15)
     private String phone;
 
-    /** Snapshot JSON thông tin ngân hàng nhận chi — mirror Partner.bankAccounts. */
-    @Column(name = "bank_info", columnDefinition = "TEXT")
-    private String bankInfo;
-
     @Column(name = "tax_id", length = 20)
     private String taxId;
+
+    /**
+     * Tư cách pháp lý — TRỤC ĐỘC LẬP với {@link #referrerType}. Quyết định bộ
+     * field pháp lý nào bắt buộc trên FE (cá nhân: CCCD/ngày sinh; tổ chức:
+     * ĐKKD/người đại diện) và gợi ý mặc định {@link #withholdingPercent} lúc
+     * admin tạo account. Xem {@link AffiliateEntityKind}.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "entity_kind", nullable = false, length = 20)
+    @Builder.Default
+    private AffiliateEntityKind entityKind = AffiliateEntityKind.INDIVIDUAL;
+
+    // ===================== Địa chỉ (chung cho cả 2 tư cách) =====================
+    @Column(name = "address_line", length = 255)
+    private String addressLine;
+
+    @Column(name = "ward", length = 100)
+    private String ward;
+
+    @Column(name = "district", length = 100)
+    private String district;
+
+    @Column(name = "province", length = 100)
+    private String province;
+
+    @Column(name = "country_code", length = 2)
+    private String countryCode;
+
+    @Column(name = "postal_code", length = 20)
+    private String postalCode;
+
+    // ===================== Pháp lý CÁ NHÂN (entityKind=INDIVIDUAL) =====================
+    @Column(name = "id_number", length = 50)
+    private String idNumber;
+
+    @Column(name = "id_issued_date")
+    private LocalDate idIssuedDate;
+
+    @Column(name = "id_issued_place", length = 255)
+    private String idIssuedPlace;
+
+    @Column(name = "date_of_birth")
+    private LocalDate dateOfBirth;
+
+    // ===================== Pháp lý TỔ CHỨC (entityKind=ORGANIZATION) =====================
+    /** Tên trên ĐKKD — khác {@link #displayName} (tên thường gọi trên UI/mail). */
+    @Column(name = "legal_name", length = 255)
+    private String legalName;
+
+    @Column(name = "business_reg_no", length = 50)
+    private String businessRegNo;
+
+    @Column(name = "rep_name", length = 255)
+    private String repName;
+
+    @Column(name = "rep_title", length = 100)
+    private String repTitle;
+
+    // ===================== Ngân hàng — cột thật, chi vào ĐÚNG 1 tài khoản =====================
+    @Column(name = "bank_name", length = 255)
+    private String bankName;
+
+    @Column(name = "bank_account_no", length = 50)
+    private String bankAccountNo;
+
+    @Column(name = "bank_account_holder", length = 255)
+    private String bankAccountHolder;
+
+    @Column(name = "bank_branch", length = 255)
+    private String bankBranch;
+
+    /** SWIFT/BIC — KOL quốc tế (SG/MY...) chuyển khoản không có sẽ không chuyển được. */
+    @Column(name = "swift_code", length = 20)
+    private String swiftCode;
+
+    /**
+     * % khấu trừ thuế tại nguồn trước khi chi payout — NULL = admin chưa cấu
+     * hình (gợi ý mặc định: 10 cho INDIVIDUAL / 0 cho ORGANIZATION lúc tạo,
+     * sửa được tuỳ hợp đồng/quốc gia). KHÔNG ảnh hưởng affiliate_commissions
+     * (luôn lưu số GỘP) — chỉ trừ ở AffiliatePayout lúc gộp chi.
+     */
+    @Column(name = "withholding_percent", precision = 5, scale = 2)
+    private BigDecimal withholdingPercent;
+
+    /**
+     * Trạng thái thẩm định hồ sơ — TÁCH KHỎI {@link #status}. status quyết
+     * định được giới thiệu khách + ăn hoa hồng (không đổi); kycStatus chỉ
+     * quyết định được CHI TIỀN (gate ở AdminAffiliateController#markPayoutPaid).
+     * Xem {@link AffiliateKycStatus}.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "kyc_status", nullable = false, length = 20)
+    @Builder.Default
+    private AffiliateKycStatus kycStatus = AffiliateKycStatus.NONE;
 
     @Column(name = "status", nullable = false, length = 20)
     @Builder.Default

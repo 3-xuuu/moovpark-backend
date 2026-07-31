@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import com.moovpark.moovparkbackend.models.enums.AffiliateDocType;
+import com.moovpark.moovparkbackend.models.enums.AffiliateEntityKind;
 import com.moovpark.moovparkbackend.models.enums.AffiliateProductLine;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
@@ -8,8 +10,10 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -48,11 +52,49 @@ public class AdminAffiliateRequests {
             /** NULL chỉ hợp lệ khi referrerType=STANDALONE. */
             Integer referrerRefId,
 
+            /** Tư cách pháp lý — mặc định INDIVIDUAL nếu không truyền. Xem AffiliateEntityKind. */
+            AffiliateEntityKind entityKind,
+
             @NotBlank String displayName,
             String email,
             String phone,
-            String bankInfo,
             String taxId,
+
+            // ----- Địa chỉ (chung) -----
+            String addressLine,
+            String ward,
+            String district,
+            String province,
+            @Size(max = 2) String countryCode,
+            String postalCode,
+
+            // ----- Pháp lý CÁ NHÂN (entityKind=INDIVIDUAL) -----
+            String idNumber,
+            LocalDate idIssuedDate,
+            String idIssuedPlace,
+            LocalDate dateOfBirth,
+
+            // ----- Pháp lý TỔ CHỨC (entityKind=ORGANIZATION) -----
+            String legalName,
+            String businessRegNo,
+            String repName,
+            String repTitle,
+
+            // ----- Ngân hàng -----
+            String bankName,
+            String bankAccountNo,
+            String bankAccountHolder,
+            String bankBranch,
+            String swiftCode,
+
+            /**
+             * % khấu trừ thuế tại nguồn trước khi chi payout. NULL = tự động gợi ý
+             * theo entityKind lúc tạo (10 cho INDIVIDUAL, 0 cho ORGANIZATION) —
+             * xem AdminAffiliateController#defaultWithholdingPercent.
+             */
+            @DecimalMin(value = "0", message = "withholdingPercent phải >= 0")
+            @DecimalMax(value = "100", message = "withholdingPercent phải <= 100")
+            BigDecimal withholdingPercent,
 
             /**
              * % giảm giá cho KHÁCH khi dùng mã của KOL này lúc checkout — mức đàm
@@ -75,11 +117,39 @@ public class AdminAffiliateRequests {
 
     /** PATCH — null = giữ nguyên. */
     public record UpdateAccountRequest(
+            AffiliateEntityKind entityKind,
             String displayName,
             String email,
             String phone,
-            String bankInfo,
             String taxId,
+
+            String addressLine,
+            String ward,
+            String district,
+            String province,
+            @Size(max = 2) String countryCode,
+            String postalCode,
+
+            String idNumber,
+            LocalDate idIssuedDate,
+            String idIssuedPlace,
+            LocalDate dateOfBirth,
+
+            String legalName,
+            String businessRegNo,
+            String repName,
+            String repTitle,
+
+            String bankName,
+            String bankAccountNo,
+            String bankAccountHolder,
+            String bankBranch,
+            String swiftCode,
+
+            @DecimalMin(value = "0", message = "withholdingPercent phải >= 0")
+            @DecimalMax(value = "100", message = "withholdingPercent phải <= 100")
+            BigDecimal withholdingPercent,
+
             String status, // ACTIVE | SUSPENDED
 
             /** PATCH — null = giữ nguyên. Truyền 0 tường minh để TẮT giảm giá. */
@@ -91,6 +161,23 @@ public class AdminAffiliateRequests {
             @DecimalMin(value = "0", message = "commissionPercentOverride phải >= 0")
             @DecimalMax(value = "100", message = "commissionPercentOverride phải <= 100")
             BigDecimal commissionPercentOverride
+    ) {}
+
+    /** Admin quyết định KYC — VERIFIED mở khoá chi tiền, REJECTED kèm lý do. */
+    public record DecideKycRequest(
+            @NotNull com.moovpark.moovparkbackend.models.enums.AffiliateKycStatus status, // VERIFIED | REJECTED
+            String reason
+    ) {}
+
+    /** Upload 1 chứng từ hồ sơ — file đã lên storage trước qua endpoint upload chung, đây chỉ lưu URL. */
+    public record UploadDocumentRequest(
+            @NotNull AffiliateDocType docType,
+            @NotBlank String fileUrl
+    ) {}
+
+    /** Admin từ chối 1 chứng từ cụ thể (yêu cầu nộp lại), khác reject toàn bộ KYC. */
+    public record RejectDocumentRequest(
+            @NotBlank String reason
     ) {}
 
     /** Admin Override — gán tay 1 khách cho affiliate (chốt deal qua điện thoại/Hyper Live). */

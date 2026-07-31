@@ -1,10 +1,16 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.AdminAffiliateRequests.UploadDocumentRequest;
+import com.moovpark.moovparkbackend.dto.response.AdminAffiliateResponses.AffiliateDocumentView;
 import com.moovpark.moovparkbackend.dto.response.PartnerAffiliateResponses.MyAffiliateDashboard;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
+import com.moovpark.moovparkbackend.models.AffiliateDocument;
+import com.moovpark.moovparkbackend.models.enums.AffiliateEntityKind;
+import com.moovpark.moovparkbackend.models.enums.AffiliateKycStatus;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateDocumentRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateDashboardBuilder;
 import com.moovpark.moovparkbackend.utils.AffiliateAuthI18n;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
@@ -22,6 +28,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -46,6 +55,7 @@ import java.util.Map;
 public class AffiliateSelfController {
 
     private final AffiliateAccountRepository accountRepository;
+    private final AffiliateDocumentRepository documentRepository;
     private final AffiliateDashboardBuilder dashboardBuilder;
     private final PasswordEncoder passwordEncoder;
 
@@ -66,17 +76,81 @@ public class AffiliateSelfController {
             @Valid @RequestBody UpdateProfileRequest request) {
         AffiliateAccount account = resolveSelf(principal);
 
+        if (request.entityKind() != null) account.setEntityKind(request.entityKind());
         if (request.displayName() != null) account.setDisplayName(request.displayName());
         if (request.phone() != null) account.setPhone(request.phone());
-        if (request.bankInfo() != null) account.setBankInfo(request.bankInfo());
         if (request.taxId() != null) account.setTaxId(request.taxId());
         if (request.channelUrl() != null) account.setChannelUrl(request.channelUrl());
+
+        if (request.addressLine() != null) account.setAddressLine(request.addressLine());
+        if (request.ward() != null) account.setWard(request.ward());
+        if (request.district() != null) account.setDistrict(request.district());
+        if (request.province() != null) account.setProvince(request.province());
+        if (request.countryCode() != null) account.setCountryCode(request.countryCode());
+        if (request.postalCode() != null) account.setPostalCode(request.postalCode());
+
+        if (request.idNumber() != null) account.setIdNumber(request.idNumber());
+        if (request.idIssuedDate() != null) account.setIdIssuedDate(request.idIssuedDate());
+        if (request.idIssuedPlace() != null) account.setIdIssuedPlace(request.idIssuedPlace());
+        if (request.dateOfBirth() != null) account.setDateOfBirth(request.dateOfBirth());
+
+        if (request.legalName() != null) account.setLegalName(request.legalName());
+        if (request.businessRegNo() != null) account.setBusinessRegNo(request.businessRegNo());
+        if (request.repName() != null) account.setRepName(request.repName());
+        if (request.repTitle() != null) account.setRepTitle(request.repTitle());
+
+        if (request.bankName() != null) account.setBankName(request.bankName());
+        if (request.bankAccountNo() != null) account.setBankAccountNo(request.bankAccountNo());
+        if (request.bankAccountHolder() != null) account.setBankAccountHolder(request.bankAccountHolder());
+        if (request.bankBranch() != null) account.setBankBranch(request.bankBranch());
+        if (request.swiftCode() != null) account.setSwiftCode(request.swiftCode());
         // KHÔNG cho tự sửa: email (username đăng nhập), code (mã đã phát ra ngoài),
-        // status (chỉ admin duyệt/khoá) — sửa được sẽ vỡ đăng nhập hoặc tự mở khoá.
+        // status/kycStatus/withholdingPercent (chỉ admin quyết định) — sửa được sẽ
+        // vỡ đăng nhập, tự mở khoá, hoặc tự đổi mức thuế khấu trừ của chính mình.
         accountRepository.save(account);
 
         log.info("Affiliate self-updated profile: id={}", account.getId());
         return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    @Operation(summary = "List chứng từ hồ sơ của chính mình")
+    @GetMapping("/me/documents")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AffiliateDocumentView>> myDocuments(@AuthenticationPrincipal UserDetails principal) {
+        AffiliateAccount account = resolveSelf(principal);
+        return ResponseEntity.ok(documentRepository.findAllByAffiliateIdOrderByUploadedAtDesc(account.getId())
+                .stream().map(AffiliateDocumentView::of).toList());
+    }
+
+    /**
+     * Nộp 1 chứng từ hồ sơ (CCCD, ĐKKD, xác nhận ngân hàng...) — file đã lên
+     * storage trước qua endpoint upload chung, đây chỉ lưu URL. Nộp chứng từ
+     * đầu tiên tự chuyển kycStatus NONE → SUBMITTED để admin biết có hồ sơ chờ
+     * xem, KHÔNG tự động VERIFIED (vẫn phải admin duyệt tay).
+     */
+    @Operation(summary = "Nộp 1 chứng từ hồ sơ (CCCD/ĐKKD/xác nhận ngân hàng...)")
+    @PostMapping("/me/documents")
+    @Transactional
+    public ResponseEntity<AffiliateDocumentView> uploadDocument(
+            @AuthenticationPrincipal UserDetails principal,
+            @Valid @RequestBody UploadDocumentRequest request) {
+        AffiliateAccount account = resolveSelf(principal);
+
+        AffiliateDocument doc = AffiliateDocument.builder()
+                .affiliateId(account.getId())
+                .docType(request.docType())
+                .fileUrl(request.fileUrl())
+                .uploadedAt(LocalDateTime.now())
+                .build();
+        documentRepository.save(doc);
+
+        if (account.getKycStatus() == AffiliateKycStatus.NONE) {
+            account.setKycStatus(AffiliateKycStatus.SUBMITTED);
+            accountRepository.save(account);
+        }
+
+        log.info("Affiliate self-uploaded document: affiliateId={}, docType={}", account.getId(), request.docType());
+        return ResponseEntity.ok(AffiliateDocumentView.of(doc));
     }
 
     @Operation(summary = "Đổi mật khẩu")
@@ -111,11 +185,34 @@ public class AffiliateSelfController {
     }
 
     public record UpdateProfileRequest(
+            AffiliateEntityKind entityKind,
             @Size(max = 255) String displayName,
             @Size(max = 15) String phone,
-            String bankInfo,
             @Size(max = 20) String taxId,
-            @Size(max = 500) String channelUrl
+            @Size(max = 500) String channelUrl,
+
+            @Size(max = 255) String addressLine,
+            @Size(max = 100) String ward,
+            @Size(max = 100) String district,
+            @Size(max = 100) String province,
+            @Size(max = 2) String countryCode,
+            @Size(max = 20) String postalCode,
+
+            @Size(max = 50) String idNumber,
+            LocalDate idIssuedDate,
+            @Size(max = 255) String idIssuedPlace,
+            LocalDate dateOfBirth,
+
+            @Size(max = 255) String legalName,
+            @Size(max = 50) String businessRegNo,
+            @Size(max = 255) String repName,
+            @Size(max = 100) String repTitle,
+
+            @Size(max = 255) String bankName,
+            @Size(max = 50) String bankAccountNo,
+            @Size(max = 255) String bankAccountHolder,
+            @Size(max = 255) String bankBranch,
+            @Size(max = 20) String swiftCode
     ) {}
 
     public record ChangePasswordRequest(

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
+import com.moovpark.moovparkbackend.models.enums.AffiliateEntityKind;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateClickDailyRepository;
@@ -98,6 +99,7 @@ public class PublicAffiliateController {
         AffiliateAccount account = AffiliateAccount.builder()
                 .referrerType(AffiliateReferrerType.STANDALONE)
                 .referrerRefId(null)
+                .entityKind(request.entityKind() != null ? request.entityKind() : AffiliateEntityKind.INDIVIDUAL)
                 .code(generateUniqueCode())
                 .displayName(request.fullName().trim())
                 .email(email)
@@ -118,6 +120,8 @@ public class PublicAffiliateController {
     }
 
     public record RegisterRequest(
+            /** Tư cách pháp lý KOL tự khai — mặc định INDIVIDUAL, sửa được sau khi đăng nhập. */
+            AffiliateEntityKind entityKind,
             @NotBlank @Size(max = 255) String fullName,
             @NotBlank @Email @Size(max = 100) String email,
             @Size(max = 15) String phone,

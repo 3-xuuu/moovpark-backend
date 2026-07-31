@@ -6,14 +6,18 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.models.AffiliateCommission;
+import com.moovpark.moovparkbackend.models.AffiliateDocument;
 import com.moovpark.moovparkbackend.models.AffiliatePayout;
 import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.AffiliateRule;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
+import com.moovpark.moovparkbackend.models.enums.AffiliateEntityKind;
+import com.moovpark.moovparkbackend.models.enums.AffiliateKycStatus;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
+import com.moovpark.moovparkbackend.repositories.AffiliateDocumentRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliatePayoutRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
@@ -33,6 +37,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -65,6 +71,7 @@ public class AdminAffiliateController {
     private final AffiliateReferralRepository referralRepository;
     private final AffiliateCommissionRepository commissionRepository;
     private final AffiliatePayoutRepository payoutRepository;
+    private final AffiliateDocumentRepository documentRepository;
     private final AffiliateService affiliateService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -165,24 +172,52 @@ public class AdminAffiliateController {
     @PostMapping("/accounts")
     @Transactional
     public ResponseEntity<AffiliateAccountView> createAccount(@Valid @RequestBody CreateAccountRequest request) {
+        AffiliateEntityKind entityKind = request.entityKind() != null ? request.entityKind() : AffiliateEntityKind.INDIVIDUAL;
         AffiliateAccount account = AffiliateAccount.builder()
                 .referrerType(request.referrerType())
                 .referrerRefId(request.referrerRefId())
+                .entityKind(entityKind)
                 .code(generateUniqueCode())
                 .displayName(request.displayName())
                 .email(request.email())
                 .phone(request.phone())
-                .bankInfo(request.bankInfo())
                 .taxId(request.taxId())
+                .addressLine(request.addressLine())
+                .ward(request.ward())
+                .district(request.district())
+                .province(request.province())
+                .countryCode(request.countryCode())
+                .postalCode(request.postalCode())
+                .idNumber(request.idNumber())
+                .idIssuedDate(request.idIssuedDate())
+                .idIssuedPlace(request.idIssuedPlace())
+                .dateOfBirth(request.dateOfBirth())
+                .legalName(request.legalName())
+                .businessRegNo(request.businessRegNo())
+                .repName(request.repName())
+                .repTitle(request.repTitle())
+                .bankName(request.bankName())
+                .bankAccountNo(request.bankAccountNo())
+                .bankAccountHolder(request.bankAccountHolder())
+                .bankBranch(request.bankBranch())
+                .swiftCode(request.swiftCode())
+                .withholdingPercent(request.withholdingPercent() != null
+                        ? request.withholdingPercent() : defaultWithholdingPercent(entityKind))
                 .customerDiscountPercent(request.customerDiscountPercent())
                 .commissionPercentOverride(request.commissionPercentOverride())
                 .status("ACTIVE")
+                .kycStatus(AffiliateKycStatus.NONE)
                 .createdAt(LocalDateTime.now())
                 .build();
         accountRepository.save(account);
         log.info("Affiliate account created: id={}, code={}, referrerType={}, referrerRefId={}",
                 account.getId(), account.getCode(), request.referrerType(), request.referrerRefId());
         return ResponseEntity.ok(AffiliateAccountView.of(account));
+    }
+
+    /** Gợi ý % khấu trừ thuế mặc định theo tư cách pháp lý — admin sửa được tuỳ hợp đồng/quốc gia. */
+    private BigDecimal defaultWithholdingPercent(AffiliateEntityKind entityKind) {
+        return entityKind == AffiliateEntityKind.ORGANIZATION ? BigDecimal.ZERO : BigDecimal.valueOf(10);
     }
 
     @Operation(summary = "Update affiliate account (PATCH — null = giữ nguyên)")
@@ -193,11 +228,36 @@ public class AdminAffiliateController {
         AffiliateAccount account = accountRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
 
+        if (request.entityKind() != null) account.setEntityKind(request.entityKind());
         if (request.displayName() != null) account.setDisplayName(request.displayName());
         if (request.email() != null) account.setEmail(request.email());
         if (request.phone() != null) account.setPhone(request.phone());
-        if (request.bankInfo() != null) account.setBankInfo(request.bankInfo());
         if (request.taxId() != null) account.setTaxId(request.taxId());
+
+        if (request.addressLine() != null) account.setAddressLine(request.addressLine());
+        if (request.ward() != null) account.setWard(request.ward());
+        if (request.district() != null) account.setDistrict(request.district());
+        if (request.province() != null) account.setProvince(request.province());
+        if (request.countryCode() != null) account.setCountryCode(request.countryCode());
+        if (request.postalCode() != null) account.setPostalCode(request.postalCode());
+
+        if (request.idNumber() != null) account.setIdNumber(request.idNumber());
+        if (request.idIssuedDate() != null) account.setIdIssuedDate(request.idIssuedDate());
+        if (request.idIssuedPlace() != null) account.setIdIssuedPlace(request.idIssuedPlace());
+        if (request.dateOfBirth() != null) account.setDateOfBirth(request.dateOfBirth());
+
+        if (request.legalName() != null) account.setLegalName(request.legalName());
+        if (request.businessRegNo() != null) account.setBusinessRegNo(request.businessRegNo());
+        if (request.repName() != null) account.setRepName(request.repName());
+        if (request.repTitle() != null) account.setRepTitle(request.repTitle());
+
+        if (request.bankName() != null) account.setBankName(request.bankName());
+        if (request.bankAccountNo() != null) account.setBankAccountNo(request.bankAccountNo());
+        if (request.bankAccountHolder() != null) account.setBankAccountHolder(request.bankAccountHolder());
+        if (request.bankBranch() != null) account.setBankBranch(request.bankBranch());
+        if (request.swiftCode() != null) account.setSwiftCode(request.swiftCode());
+        if (request.withholdingPercent() != null) account.setWithholdingPercent(request.withholdingPercent());
+
         if (request.customerDiscountPercent() != null) account.setCustomerDiscountPercent(request.customerDiscountPercent());
         if (request.commissionPercentOverride() != null) {
             account.setCommissionPercentOverride(request.commissionPercentOverride());
@@ -211,6 +271,71 @@ public class AdminAffiliateController {
         accountRepository.save(account);
         log.info("Affiliate account updated: id={}, status={}", id, account.getStatus());
         return ResponseEntity.ok(AffiliateAccountView.of(account));
+    }
+
+    // ===================================================
+    // KYC — thẩm định hồ sơ, chặn CHI TIỀN khi chưa VERIFIED (tách khỏi status
+    // hoạt động — xem AffiliateKycStatus).
+    // ===================================================
+
+    @Operation(summary = "List chứng từ hồ sơ của 1 affiliate")
+    @GetMapping("/accounts/{id}/documents")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<AffiliateDocumentView>> listDocuments(@PathVariable Long id) {
+        return ResponseEntity.ok(documentRepository.findAllByAffiliateIdOrderByUploadedAtDesc(id).stream()
+                .map(AffiliateDocumentView::of).toList());
+    }
+
+    /**
+     * Duyệt/từ chối KYC. VERIFIED mở khoá {@code mark-paid}; REJECTED yêu cầu
+     * KOL bổ sung/nộp lại — cả 2 KHÔNG đụng {@code status} (vẫn giới thiệu
+     * khách + ăn hoa hồng bình thường trong lúc bổ sung hồ sơ).
+     */
+    @Operation(summary = "Duyệt/từ chối KYC — VERIFIED mở khoá payout, không đụng status hoạt động")
+    @PatchMapping("/accounts/{id}/kyc")
+    @Transactional
+    public ResponseEntity<AffiliateAccountView> decideKyc(
+            @PathVariable Long id, @Valid @RequestBody DecideKycRequest request,
+            @AuthenticationPrincipal User user) {
+        AffiliateAccount account = accountRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
+        if (request.status() != AffiliateKycStatus.VERIFIED && request.status() != AffiliateKycStatus.REJECTED) {
+            throw new BusinessException("status phải là VERIFIED hoặc REJECTED.");
+        }
+        account.setKycStatus(request.status());
+        account.setRejectReason(request.status() == AffiliateKycStatus.REJECTED ? request.reason() : account.getRejectReason());
+        accountRepository.save(account);
+        log.info("Affiliate KYC decided: id={}, status={}, byUserId={}", id, request.status(),
+                user != null ? user.getId() : null);
+        return ResponseEntity.ok(AffiliateAccountView.of(account));
+    }
+
+    @Operation(summary = "Duyệt 1 chứng từ")
+    @PatchMapping("/documents/{docId}/verify")
+    @Transactional
+    public ResponseEntity<AffiliateDocumentView> verifyDocument(
+            @PathVariable Long docId, @AuthenticationPrincipal User user) {
+        AffiliateDocument doc = documentRepository.findById(docId)
+                .orElseThrow(() -> new ResourceNotFoundException("Document not found: " + docId));
+        doc.setVerifiedAt(LocalDateTime.now());
+        doc.setVerifiedByUserId(user != null ? user.getId() : null);
+        doc.setRejectReason(null);
+        documentRepository.save(doc);
+        return ResponseEntity.ok(AffiliateDocumentView.of(doc));
+    }
+
+    @Operation(summary = "Từ chối 1 chứng từ — yêu cầu KOL nộp lại")
+    @PatchMapping("/documents/{docId}/reject")
+    @Transactional
+    public ResponseEntity<AffiliateDocumentView> rejectDocument(
+            @PathVariable Long docId, @Valid @RequestBody RejectDocumentRequest request) {
+        AffiliateDocument doc = documentRepository.findById(docId)
+                .orElseThrow(() -> new ResourceNotFoundException("Document not found: " + docId));
+        doc.setVerifiedAt(null);
+        doc.setVerifiedByUserId(null);
+        doc.setRejectReason(request.reason());
+        documentRepository.save(doc);
+        return ResponseEntity.ok(AffiliateDocumentView.of(doc));
     }
 
     /**
@@ -451,12 +576,23 @@ public class AdminAffiliateController {
 
         long total = approved.stream().mapToLong(AffiliateCommission::getCommissionAmount).sum();
 
+        BigDecimal withholdingPercent = account.getWithholdingPercent() != null
+                ? account.getWithholdingPercent() : BigDecimal.ZERO;
+        long withholdingAmount = BigDecimal.valueOf(total)
+                .multiply(withholdingPercent)
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
+                .longValue();
+        long netAmount = total - withholdingAmount;
+
         AffiliatePayout payout = AffiliatePayout.builder()
                 .affiliateId(request.affiliateId())
                 .currency(request.currency())
                 .totalAmount(total)
+                .withholdingPercent(withholdingPercent)
+                .withholdingAmount(withholdingAmount)
+                .netAmount(netAmount)
                 .status("DRAFT")
-                .bankInfoSnapshot(account.getBankInfo())
+                .bankInfoSnapshot(formatBankSnapshot(account))
                 .note(request.note())
                 .adminId(user != null ? user.getId() : null)
                 .createdAt(LocalDateTime.now())
@@ -490,6 +626,15 @@ public class AdminAffiliateController {
             throw new BusinessException("Payout đã được đánh dấu PAID trước đó.");
         }
 
+        // Gate KYC — chỉ chặn CHI TIỀN, không đụng status hoạt động (xem
+        // AffiliateKycStatus). Affiliate thiếu hồ sơ vẫn giới thiệu khách/ăn hoa
+        // hồng bình thường, chỉ riêng bước chuyển khoản thật bị khoá lại.
+        AffiliateAccount payee = accountRepository.findById(payout.getAffiliateId())
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + payout.getAffiliateId()));
+        if (payee.getKycStatus() != AffiliateKycStatus.VERIFIED) {
+            throw new BusinessException("Chưa thể chi tiền — hồ sơ KYC của đối tác chưa được duyệt (VERIFIED).");
+        }
+
         LocalDateTime now = LocalDateTime.now();
         payout.setStatus("PAID");
         payout.setProofUrl(request.proofUrl());
@@ -506,8 +651,7 @@ public class AdminAffiliateController {
 
         eventPublisher.publishEvent(new AffiliatePayoutPaidEvent(id));
         log.info("Affiliate payout marked PAID: id={}, commissions={}", id, linked.size());
-        AffiliateAccount account = accountRepository.findById(payout.getAffiliateId()).orElse(null);
-        return ResponseEntity.ok(AffiliatePayoutView.of(payout, account, linked.size()));
+        return ResponseEntity.ok(AffiliatePayoutView.of(payout, payee, linked.size()));
     }
 
     /**
@@ -552,5 +696,16 @@ public class AdminAffiliateController {
             }
         }
         throw new BusinessException("Failed to generate a unique affiliate code after " + MAX_CODE_RETRIES + " retries.");
+    }
+
+    /** Snapshot text ngân hàng lúc tạo payout — số tài khoản có thể đổi sau, giữ nguyên lúc chi. */
+    private String formatBankSnapshot(AffiliateAccount a) {
+        StringBuilder sb = new StringBuilder();
+        if (a.getBankName() != null) sb.append(a.getBankName());
+        if (a.getBankBranch() != null) sb.append(" - ").append(a.getBankBranch());
+        if (a.getBankAccountNo() != null) sb.append(" | STK: ").append(a.getBankAccountNo());
+        if (a.getBankAccountHolder() != null) sb.append(" | CTK: ").append(a.getBankAccountHolder());
+        if (a.getSwiftCode() != null) sb.append(" | SWIFT: ").append(a.getSwiftCode());
+        return sb.length() > 0 ? sb.toString() : null;
     }
 }

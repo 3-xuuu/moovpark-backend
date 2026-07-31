@@ -28,8 +28,25 @@ public class AffiliatePayout {
     @Column(name = "currency", nullable = false, length = 10)
     private String currency;
 
+    /** Tổng GỘP (sum commissionAmount) — KHÔNG đổi ý nghĩa khi thêm khấu trừ thuế.
+     * Đây cũng là con số "CHI — hoa hồng" trên /admin/system/revenue: MoovPark
+     * chi hộ phần thuế cho KOL chứ không giữ lại, nên chi phí nền tảng không đổi. */
     @Column(name = "total_amount", nullable = false)
     private Long totalAmount;
+
+    /** % khấu trừ thuế áp dụng — snapshot từ AffiliateAccount.withholdingPercent lúc tạo payout. */
+    @Column(name = "withholding_percent", nullable = false)
+    @Builder.Default
+    private java.math.BigDecimal withholdingPercent = java.math.BigDecimal.ZERO;
+
+    /** totalAmount × withholdingPercent / 100, làm tròn xuống. */
+    @Column(name = "withholding_amount", nullable = false)
+    @Builder.Default
+    private Long withholdingAmount = 0L;
+
+    /** SỐ THỰC SỰ CHUYỂN KHOẢN = totalAmount − withholdingAmount. */
+    @Column(name = "net_amount", nullable = false)
+    private Long netAmount;
 
     @Column(name = "status", nullable = false, length = 20)
     @Builder.Default

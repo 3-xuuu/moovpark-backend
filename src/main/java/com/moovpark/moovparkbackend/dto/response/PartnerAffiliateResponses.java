@@ -27,11 +27,15 @@ public class PartnerAffiliateResponses {
             Long id,
             String code,
             String displayName,
+            String entityKind,
             String status,
+            /** VERIFIED = đủ điều kiện được chi tiền, xem AffiliateKycStatus. */
+            String kycStatus,
             LocalDateTime createdAt
     ) {
         public static MyAffiliateView of(AffiliateAccount a) {
-            return new MyAffiliateView(a.getId(), a.getCode(), a.getDisplayName(), a.getStatus(), a.getCreatedAt());
+            return new MyAffiliateView(a.getId(), a.getCode(), a.getDisplayName(),
+                    a.getEntityKind().name(), a.getStatus(), a.getKycStatus().name(), a.getCreatedAt());
         }
     }
 
