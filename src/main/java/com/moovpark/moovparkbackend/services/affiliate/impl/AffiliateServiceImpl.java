@@ -299,9 +299,8 @@ public class AffiliateServiceImpl implements AffiliateService {
         //    100 lan cho SGD/MYR/THB/PHP (VND/IDR khong lo vi factor=1). Moi noi doc lai
         //    commission_amount (FE dashboard KOL, /admin/system/affiliate,
         //    AdminRevenueService.buildCommissions) deu gia dinh dung 1 quy uoc duy nhat.
-        long baseAmountMajor = period.getFeeAmount() != null ? period.getFeeAmount() : 0L;
-        if (baseAmountMajor <= 0) return;
-        long baseAmount = CurrencyResolver.majorToMinor(baseAmountMajor, period.getCurrency());
+        long baseAmount = period.getFeeAmount() != null ? period.getFeeAmount() : 0L;
+        if (baseAmount <= 0) return;
 
         long commissionAmount = BigDecimal.valueOf(baseAmount)
                 .multiply(effectivePercent)
