@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.AffiliateEntityKind;
 import com.moovpark.moovparkbackend.models.enums.AffiliateKycStatus;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateDocumentRepository;
+import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateDashboardBuilder;
 import com.moovpark.moovparkbackend.utils.AffiliateAuthI18n;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
@@ -18,15 +19,19 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Past;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -58,6 +63,7 @@ public class AffiliateSelfController {
     private final AffiliateDocumentRepository documentRepository;
     private final AffiliateDashboardBuilder dashboardBuilder;
     private final PasswordEncoder passwordEncoder;
+    private final FileService fileService;
 
     @Operation(summary = "Dashboard của chính KOL đang đăng nhập")
     @GetMapping("/me")
@@ -120,6 +126,26 @@ public class AffiliateSelfController {
         AffiliateAccount account = resolveSelf(principal);
         return ResponseEntity.ok(documentRepository.findAllByAffiliateIdOrderByUploadedAtDesc(account.getId())
                 .stream().map(AffiliateDocumentView::of).toList());
+    }
+
+    /**
+     * Upload file chứng từ KYC (ảnh CCCD/PDF ĐKKD...) rồi trả URL — dùng riêng
+     * cho affiliate thay vì {@code /api/upload/**} chung, vì endpoint đó nằm
+     * trong AUTHENTICATED_ROUTES validate bằng UserDetailsService của bảng
+     * {@code users}; KOL không có row ở đó nên request luôn 401 rồi bị FE
+     * redirect nhầm sang trang login admin.
+     */
+    @Operation(summary = "Upload file chứng từ KYC (ảnh hoặc PDF)")
+    @PostMapping(value = "/me/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Map<String, String>> uploadFile(
+            @AuthenticationPrincipal UserDetails principal,
+            @RequestPart("file") MultipartFile file) {
+        resolveSelf(principal);
+        String contentType = file.getContentType();
+        String url = "application/pdf".equals(contentType)
+                ? fileService.saveDocumentFile(file, "affiliate", 20 * 1024 * 1024)
+                : fileService.saveImageFile(file, "affiliate", 10 * 1024 * 1024);
+        return ResponseEntity.ok(Map.of("url", url));
     }
 
     /**
@@ -187,32 +213,32 @@ public class AffiliateSelfController {
     public record UpdateProfileRequest(
             AffiliateEntityKind entityKind,
             @Size(max = 255) String displayName,
-            @Size(max = 15) String phone,
-            @Size(max = 20) String taxId,
+            @Pattern(regexp = "^[0-9+\\-\\s]{8,15}$", message = "SĐT không hợp lệ") String phone,
+            @Pattern(regexp = "^[A-Za-z0-9\\-]{5,20}$", message = "Mã số thuế không hợp lệ") String taxId,
             @Size(max = 500) String channelUrl,
 
             @Size(max = 255) String addressLine,
             @Size(max = 100) String ward,
             @Size(max = 100) String district,
             @Size(max = 100) String province,
-            @Size(max = 2) String countryCode,
+            @Pattern(regexp = "^[A-Za-z]{2}$", message = "Mã quốc gia phải gồm 2 ký tự") String countryCode,
             @Size(max = 20) String postalCode,
 
-            @Size(max = 50) String idNumber,
-            LocalDate idIssuedDate,
+            @Pattern(regexp = "^[A-Za-z0-9]{6,20}$", message = "Số CCCD/hộ chiếu không hợp lệ") String idNumber,
+            @Past(message = "Ngày cấp phải trong quá khứ") LocalDate idIssuedDate,
             @Size(max = 255) String idIssuedPlace,
-            LocalDate dateOfBirth,
+            @Past(message = "Ngày sinh phải trong quá khứ") LocalDate dateOfBirth,
 
             @Size(max = 255) String legalName,
-            @Size(max = 50) String businessRegNo,
+            @Pattern(regexp = "^[A-Za-z0-9\\-]{5,20}$", message = "Số ĐKKD không hợp lệ") String businessRegNo,
             @Size(max = 255) String repName,
             @Size(max = 100) String repTitle,
 
             @Size(max = 255) String bankName,
-            @Size(max = 50) String bankAccountNo,
+            @Pattern(regexp = "^[0-9]{6,20}$", message = "Số tài khoản chỉ gồm chữ số") String bankAccountNo,
             @Size(max = 255) String bankAccountHolder,
             @Size(max = 255) String bankBranch,
-            @Size(max = 20) String swiftCode
+            @Pattern(regexp = "^[A-Z0-9]{8}([A-Z0-9]{3})?$", message = "SWIFT/BIC không hợp lệ (8 hoặc 11 ký tự)") String swiftCode
     ) {}
 
     public record ChangePasswordRequest(
