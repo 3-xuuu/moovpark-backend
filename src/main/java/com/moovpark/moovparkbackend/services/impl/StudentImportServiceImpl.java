@@ -222,6 +222,13 @@ public class StudentImportServiceImpl implements StudentImportService {
         Map<String, Integer> createdParentIdByEmail = new HashMap<>(); // commit: email moi -> id PH vua tao.
         Set<String> seenStudentKeysInFile = new HashSet<>();    // chong trung hoc vien ngay trong file.
 
+        // Hash mat khau mac dinh tinh 1 LAN cho ca file, khong encode lai moi dong CREATE.
+        // WHY: BCrypt co tinh cham (~60-100ms/lan). File vai tram dong CREATE ma encode() nam
+        // trong vong lap -> hang chuc giay chi rieng hash, cong don voi INSERT DB -> vuot
+        // timeout 60s cua FE (xem student.service.ts) -> import "khong chay duoc" voi file lon.
+        // Vi moi PH import deu chung 1 mat khau mac dinh -> hash 1 lan roi tai su dung an toan.
+        String defaultPasswordHash = commit ? passwordEncoder.encode(DEFAULT_PARENT_PASSWORD) : null;
+
         List<RowResult> results = new ArrayList<>();
         int toCreate = 0, toLink = 0, duplicates = 0, errors = 0, imported = 0;
 
@@ -230,6 +237,24 @@ public class StudentImportServiceImpl implements StudentImportService {
             Map<Col, Integer> colIndex = mapColumns(sheet.getRow(sheet.getFirstRowNum()), lng);
 
             DataFormatter formatter = new DataFormatter();
+
+            // Preload 1 LAN: email nao trong file da bi user khac chiem username/email.
+            // WHY: truoc day check nay nam trong vong lap chinh, moi dong CREATE ban
+            // 2 query rieng (existsByUsername + existsByEmail) -> file vai nghin dong
+            // CREATE = hang chuc nghin round-trip DB. Doc truoc cot email 1 luot (khong
+            // ton kem, sheet da nam san trong RAM), gom lai roi hoi DB dung 1 query IN.
+            Set<String> emailsInFile = new HashSet<>();
+            for (int r = sheet.getFirstRowNum() + 1; r <= sheet.getLastRowNum(); r++) {
+                String raw = cell(sheet.getRow(r), colIndex.get(Col.PARENT_EMAIL), formatter);
+                if (!raw.isBlank()) emailsInFile.add(normEmail(raw));
+            }
+            Set<String> takenEmailKeys = new HashSet<>();
+            if (!emailsInFile.isEmpty()) {
+                for (User u : userRepository.findByUsernameInOrEmailIn(emailsInFile, emailsInFile)) {
+                    if (u.getUsername() != null) takenEmailKeys.add(normEmail(u.getUsername()));
+                    if (u.getEmail() != null) takenEmailKeys.add(normEmail(u.getEmail()));
+                }
+            }
 
             for (int r = sheet.getFirstRowNum() + 1; r <= sheet.getLastRowNum(); r++) {
                 Row row = sheet.getRow(r);
@@ -278,7 +303,7 @@ public class StudentImportServiceImpl implements StudentImportService {
 
                 if (createNew) {
                     // Email moi voi tenant -> phai tao tai khoan. Chan xung dot username/email toan he thong.
-                    if (userRepository.existsByUsername(emailKey) || userRepository.existsByEmail(emailKey)) {
+                    if (takenEmailKeys.contains(emailKey)) {
                         results.add(error(excelRowNo, studentName, parentEmail,
                                 StudentImportI18n.t(lng, Key.ERR_EMAIL_TAKEN))); errors++; continue;
                     }
@@ -327,7 +352,7 @@ public class StudentImportServiceImpl implements StudentImportService {
                 if (commit) {
                     Integer parentId = resolveParentIdForCommit(
                             createNew, emailKey, parentName, parentPhone, parentAddr,
-                            rootTenantId, tenantParentByEmail, createdParentIdByEmail);
+                            rootTenantId, tenantParentByEmail, createdParentIdByEmail, defaultPasswordHash);
                     studentRepository.save(buildStudent(studentName, genderRaw, dob, rootTenantId, parentId, homeBranch));
                     // Sau khi tao, khoa hoc vien moi gia nhap pool -> chong trung cho dong sau cung file.
                     existingStudentKeys.add(studentName.toLowerCase() + "|" + dobPart + "|" + parentId);
@@ -436,7 +461,8 @@ public class StudentImportServiceImpl implements StudentImportService {
             String parentName, String parentPhone, String parentAddr,
             int rootTenantId,
             Map<String, Integer> tenantParentByEmail,
-            Map<String, Integer> createdParentIdByEmail) {
+            Map<String, Integer> createdParentIdByEmail,
+            String defaultPasswordHash) {
 
         if (!createNew) {
             Integer existing = tenantParentByEmail.get(emailKey);
@@ -447,7 +473,7 @@ public class StudentImportServiceImpl implements StudentImportService {
         // tri nay de trung khop voi check existsBy o pha classify + unique index users.email.
         User user = userRepository.save(User.builder()
                 .username(emailKey)
-                .password(passwordEncoder.encode(DEFAULT_PARENT_PASSWORD))
+                .password(defaultPasswordHash)
                 .email(emailKey)
                 .fullName(parentName)
                 .roles(Set.of(UserRole.PARENT))

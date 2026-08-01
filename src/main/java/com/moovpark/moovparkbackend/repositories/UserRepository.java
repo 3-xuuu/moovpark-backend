@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,6 +21,14 @@ public interface UserRepository extends JpaRepository<User, Integer> {
     boolean existsByUsername(String username);
 
     boolean existsByEmail(String email);
+
+    /**
+     * Bulk exists-check cho import Excel: thay vi 2 query/dong (existsByUsername +
+     * existsByEmail) x hang nghin dong, preload 1 LAN toan bo user co username/email
+     * trung khop danh sach email trong file. Ca 2 tham so cung truyen 1 collection
+     * (username == email == emailKey o luong tao PH qua import).
+     */
+    List<User> findByUsernameInOrEmailIn(Collection<String> usernames, Collection<String> emails);
 
     /**
      * List user theo 1 role cụ thể (vd SYSTEM_ACCOUNTANT) — phục vụ trang quản lý
