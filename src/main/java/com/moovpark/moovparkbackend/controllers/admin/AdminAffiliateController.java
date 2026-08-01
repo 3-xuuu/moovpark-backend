@@ -302,6 +302,10 @@ public class AdminAffiliateController {
         if (request.status() != AffiliateKycStatus.VERIFIED && request.status() != AffiliateKycStatus.REJECTED) {
             throw new BusinessException("status phải là VERIFIED hoặc REJECTED.");
         }
+        if (request.status() == AffiliateKycStatus.VERIFIED
+                && !documentRepository.existsByAffiliateIdAndVerifiedAtIsNotNull(id)) {
+            throw new BusinessException("Chưa có chứng từ nào được duyệt — không thể set VERIFIED.");
+        }
         account.setKycStatus(request.status());
         account.setRejectReason(request.status() == AffiliateKycStatus.REJECTED ? request.reason() : account.getRejectReason());
         accountRepository.save(account);

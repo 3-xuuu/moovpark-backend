@@ -31,11 +31,45 @@ public class PartnerAffiliateResponses {
             String status,
             /** VERIFIED = đủ điều kiện được chi tiền, xem AffiliateKycStatus. */
             String kycStatus,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+
+            String phone,
+            String taxId,
+            String channelUrl,
+
+            String addressLine,
+            String ward,
+            String district,
+            String province,
+            String countryCode,
+            String postalCode,
+
+            String idNumber,
+            LocalDate idIssuedDate,
+            String idIssuedPlace,
+            LocalDate dateOfBirth,
+
+            String legalName,
+            String businessRegNo,
+            String repName,
+            String repTitle,
+
+            String bankName,
+            String bankAccountNo,
+            String bankAccountHolder,
+            String bankBranch,
+            String swiftCode
     ) {
         public static MyAffiliateView of(AffiliateAccount a) {
             return new MyAffiliateView(a.getId(), a.getCode(), a.getDisplayName(),
-                    a.getEntityKind().name(), a.getStatus(), a.getKycStatus().name(), a.getCreatedAt());
+                    a.getEntityKind().name(), a.getStatus(), a.getKycStatus().name(), a.getCreatedAt(),
+                    a.getPhone(), a.getTaxId(), a.getChannelUrl(),
+                    a.getAddressLine(), a.getWard(), a.getDistrict(), a.getProvince(),
+                    a.getCountryCode(), a.getPostalCode(),
+                    a.getIdNumber(), a.getIdIssuedDate(), a.getIdIssuedPlace(), a.getDateOfBirth(),
+                    a.getLegalName(), a.getBusinessRegNo(), a.getRepName(), a.getRepTitle(),
+                    a.getBankName(), a.getBankAccountNo(), a.getBankAccountHolder(),
+                    a.getBankBranch(), a.getSwiftCode());
         }
     }
 

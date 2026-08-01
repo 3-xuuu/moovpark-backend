@@ -10,4 +10,6 @@ public interface AffiliateDocumentRepository extends JpaRepository<AffiliateDocu
     List<AffiliateDocument> findAllByAffiliateIdOrderByUploadedAtDesc(Long affiliateId);
 
     List<AffiliateDocument> findAllByAffiliateIdInOrderByUploadedAtDesc(List<Long> affiliateIds);
+
+    boolean existsByAffiliateIdAndVerifiedAtIsNotNull(Long affiliateId);
 }
