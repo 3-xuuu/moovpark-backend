@@ -89,10 +89,11 @@ public class PortalJourneyController {
                     true,
                     physicalUpload.getOriginalFileName(),
                     String.valueOf(physicalUpload.getFileSize()),
-                    physicalUpload.getUploadedAt() != null ? physicalUpload.getUploadedAt().toString() : null
+                    physicalUpload.getUploadedAt() != null ? physicalUpload.getUploadedAt().toString() : null,
+                    physicalUpload.getFilePath()
             );
         } else if (currentStage >= 5) {
-             physicalRes = new PhysicalContractUploadResponse(false, null, null, null);
+             physicalRes = new PhysicalContractUploadResponse(false, null, null, null, null);
         }
 
         return ResponseEntity.ok(new JourneyStatusResponse(

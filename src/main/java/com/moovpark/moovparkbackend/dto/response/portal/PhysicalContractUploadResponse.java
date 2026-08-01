@@ -4,5 +4,7 @@ public record PhysicalContractUploadResponse(
         boolean uploaded,
         String fileName,
         String fileSize,
-        String uploadedAt
+        String uploadedAt,
+        /** Đường dẫn file (raw, chưa qua getFileUrl) — investor tự xem lại bản giấy đã nộp. */
+        String fileUrl
 ) {}
