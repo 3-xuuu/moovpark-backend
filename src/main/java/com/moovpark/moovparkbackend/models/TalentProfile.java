@@ -1,0 +1,74 @@
+package com.moovpark.moovparkbackend.models;
+
+import jakarta.persistence.*;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.Nationalized;
+
+/**
+ * TalentProfile — hồ sơ ứng viên trên talent.moovpark.com.
+ *
+ * WHY KHÔNG gắn User/Auth (khác applyAsTeacher cũ): ứng viên chưa cần tài
+ * khoản đăng nhập để apply — TalentProfile là identity nhẹ, khoá bằng email
+ * UNIQUE (mirror cách dedupe phụ huynh theo email ở Student Excel Import).
+ * Login OTP thật cho ứng viên là subsystem riêng, CHƯA làm ở lần này.
+ *
+ * WHY convertedUserId: khi 1 ứng viên được HIRE lần đầu, ta tạo User+Teacher/
+ * Staff và lưu lại userId ở đây — nếu ứng viên đó được hire tiếp ở tin khác,
+ * tái dùng User cũ thay vì tạo trùng account.
+ */
+@Entity
+@Table(name = "talent_profiles")
+@Getter
+@Setter
+@SuperBuilder
+@NoArgsConstructor
+@AllArgsConstructor
+public class TalentProfile extends BaseEntity {
+
+    @Column(nullable = false, unique = true, length = 255)
+    private String email;
+
+    @Nationalized
+    @Column(name = "full_name", nullable = false, length = 150)
+    private String fullName;
+
+    @Column(length = 30)
+    private String phone;
+
+    @Nationalized
+    @Column(length = 150)
+    private String headline;
+
+    @Column(name = "years_exp")
+    private Integer yearsExp;
+
+    @Nationalized
+    @Column(columnDefinition = "TEXT")
+    private String bio;
+
+    /** Comma-separated — đủ dùng cho hiển thị chip, không cần bảng con. */
+    @Nationalized
+    @Column(columnDefinition = "TEXT")
+    private String skills;
+
+    @Column(name = "cv_url", length = 500)
+    private String cvUrl;
+
+    @Column(name = "video_url", length = 500)
+    private String videoUrl;
+
+    @Column(length = 2)
+    private String country;
+
+    @Nationalized
+    @Column(length = 120)
+    private String province;
+
+    @Column(name = "open_to_work", nullable = false)
+    @Builder.Default
+    private Boolean openToWork = true;
+
+    @Column(name = "converted_user_id")
+    private Integer convertedUserId;
+}

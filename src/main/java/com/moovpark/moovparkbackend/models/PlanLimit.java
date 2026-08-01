@@ -64,6 +64,10 @@ public class PlanLimit {
     @Builder.Default
     private Integer maxBankAccounts = -1;
 
+    @Column(name = "max_job_posts", nullable = false)
+    @Builder.Default
+    private Integer maxJobPosts = -1;
+
     @Column(name = "allow_moovpass", nullable = false)
     @Builder.Default
     private Boolean allowMoovpass = true;

@@ -1,0 +1,37 @@
+package com.moovpark.moovparkbackend.dto.response;
+
+import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
+
+import java.time.LocalDateTime;
+
+public class JobApplicationResponses {
+
+    /** Admin kanban card — FE tự group theo `stage`. */
+    public record JobApplicationSummary(
+            Integer id,
+            Integer talentProfileId,
+            ApplicationStage stage,
+            String fullName,
+            String email,
+            String phone,
+            String headline,
+            Integer yearsExp,
+            String cvUrl,
+            String videoUrl,
+            String note,
+            Integer rating,
+            LocalDateTime appliedAt,
+            LocalDateTime respondedAt
+    ) {}
+
+    /**
+     * Kết quả Hire — createdNewAccount=false nghĩa là ứng viên đã có tài khoản
+     * từ lần hire trước (TalentProfile.convertedUserId), không tạo trùng.
+     */
+    public record HireResult(
+            Integer applicationId,
+            Integer userId,
+            String role,
+            boolean createdNewAccount
+    ) {}
+}

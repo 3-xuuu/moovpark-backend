@@ -42,6 +42,9 @@ public class AdminPlanLimitRequests {
             @Min(value = -1, message = "maxBankAccounts phải >= -1 (-1 = không giới hạn)")
             Integer maxBankAccounts,
 
+            @Min(value = -1, message = "maxJobPosts phải >= -1 (-1 = không giới hạn)")
+            Integer maxJobPosts,
+
             Boolean allowMoovpass,
             Boolean allowEvents,
             Boolean allowRecruitment,

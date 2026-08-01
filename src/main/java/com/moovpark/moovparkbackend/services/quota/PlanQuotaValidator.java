@@ -45,6 +45,7 @@ public class PlanQuotaValidator {
     private final ClassRepository classRepository;
     private final AcademicProgramRepository programRepository;
     private final MessageRepository messageRepository;
+    private final JobPostRepository jobPostRepository;
 
     /**
      * Chan tao moi 1 resource neu da cham tran cua goi.
@@ -201,6 +202,7 @@ public class PlanQuotaValidator {
             case PROGRAM -> programRepository.countByRootScope(rootId);
             case BANK_ACCOUNT -> root.getBankAccounts() == null ? 0 : root.getBankAccounts().size();
             case ATTACHMENT_STORAGE_MB -> messageRepository.sumAttachmentBytesByRootScope(rootId) / 1024 / 1024;
+            case JOB_POST -> jobPostRepository.countByPartnerId(rootId);
         };
     }
 

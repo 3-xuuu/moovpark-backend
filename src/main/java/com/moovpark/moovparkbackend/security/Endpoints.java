@@ -21,6 +21,7 @@ public class Endpoints {
             //   KidsmoovController). Chức năng chuyển sang GET /api/partners/active.
             //   Whitelist trỏ vào path không còn handler → chỉ gây nhiễu.
             "/api/public/tenants/**",
+            "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
             "/api/public/schedules/**",
             "/api/public/faqs/**",
@@ -80,6 +81,7 @@ public class Endpoints {
             "/api/payments/callback/stripe",
             "/api/payments/webhook/stripe",
             "/api/public/tenants/{slug}/franchise-inquiries",
+            "/api/public/job-posts/{slug}/apply", // talent.moovpark.com — ứng viên nộp hồ sơ
             // Form tư vấn trên trang tenant đẩy thẳng vào phễu (trước 2026-07-10 là
             // /consultations, một bảng riêng không gán được SALES — đã gộp vào leads).
             "/api/public/tenants/{slug}/leads",

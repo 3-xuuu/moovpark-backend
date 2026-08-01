@@ -1,0 +1,57 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.JobApplicationRequests.MoveStageRequest;
+import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
+import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.JobApplicationService;
+import com.moovpark.moovparkbackend.services.PartnerService;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+/**
+ * Partner-scoped — kanban ứng viên của 1 JobPost + Hire (sinh Teacher/Staff).
+ */
+@RestController
+@RequestMapping("/api/partner/job-posts/{jobPostId}/applications")
+@RequiredArgsConstructor
+@Tag(name = "Job Application", description = "Center/complex candidate kanban + hire")
+public class JobApplicationController {
+
+    private final JobApplicationService jobApplicationService;
+    private final PartnerService partnerService;
+
+    @GetMapping
+    public ResponseEntity<Page<JobApplicationSummary>> list(
+            @PathVariable Integer jobPostId, Pageable pageable, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(jobApplicationService.listApplications(jobPostId, getPartnerId(user), pageable));
+    }
+
+    @PatchMapping("/{applicationId}/stage")
+    public ResponseEntity<Void> moveStage(
+            @PathVariable Integer jobPostId,
+            @PathVariable Integer applicationId,
+            @Valid @RequestBody MoveStageRequest request,
+            @AuthenticationPrincipal User user) {
+        jobApplicationService.moveStage(jobPostId, applicationId, getPartnerId(user), request.stage(), request.note());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{applicationId}/hire")
+    public ResponseEntity<HireResult> hire(
+            @PathVariable Integer jobPostId,
+            @PathVariable Integer applicationId,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(jobApplicationService.hire(jobPostId, applicationId, getPartnerId(user)));
+    }
+
+    private Integer getPartnerId(User user) {
+        return partnerService.findByUserId(user.getId()).id();
+    }
+}
