@@ -165,8 +165,15 @@ public class JobPostServiceImpl implements JobPostService {
                     cb.isNull(root.get("expiresAt")),
                     cb.greaterThan(root.get("expiresAt"), LocalDateTime.now())));
 
+            // country là mã ISO 2 ký tự (chọn từ danh sách) → so khớp chính xác được.
             if (hasText(country)) predicates.add(cb.equal(root.get("country"), country));
-            if (hasText(province)) predicates.add(cb.equal(root.get("province"), province));
+            // province thì NGƯỢC LẠI: người tìm việc gõ tay ("TP.HCM", "Hồ Chí Minh",
+            // "Ho Chi Minh"), còn trung tâm đăng tin gõ kiểu khác — so khớp chính xác
+            // gần như luôn trượt và trông y hệt "không có việc nào".
+            if (hasText(province)) {
+                predicates.add(cb.like(cb.lower(root.get("province")),
+                        "%" + province.trim().toLowerCase() + "%"));
+            }
             if (roleKind != null) predicates.add(cb.equal(root.get("roleKind"), roleKind));
             if (employmentType != null) predicates.add(cb.equal(root.get("employmentType"), employmentType));
             if (hasText(keyword)) {
