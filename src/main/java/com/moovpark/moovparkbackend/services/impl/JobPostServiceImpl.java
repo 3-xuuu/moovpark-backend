@@ -19,12 +19,17 @@ import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -131,12 +136,51 @@ public class JobPostServiceImpl implements JobPostService {
     public Page<PublicJobSummary> searchPublicJobs(
             String country, String province, JobRoleKind roleKind,
             EmploymentType employmentType, String keyword, Pageable pageable) {
-        Page<JobPost> page = jobPostRepository.searchPublic(
-                JobPostStatus.PUBLISHED, LocalDateTime.now(),
-                country, province, roleKind, employmentType, keyword, pageable);
+        Page<JobPost> page = jobPostRepository.findAll(
+                publishedJobSpec(country, province, roleKind, employmentType, keyword),
+                withDefaultSort(pageable));
 
         Map<Integer, String> centerNames = loadCenterNames(page.getContent());
         return page.map(jp -> toPublicSummary(jp, centerNames.get(jp.getPartnerId())));
+    }
+
+    /**
+     * Filter chỉ được thêm khi có giá trị thật — xem WHY ở JobPostRepository:
+     * bind một param null vào so sánh khiến PostgreSQL không suy được kiểu và
+     * ném lỗi, nên cách duy nhất an toàn là KHÔNG bind nó.
+     */
+    private Specification<JobPost> publishedJobSpec(
+            String country, String province, JobRoleKind roleKind,
+            EmploymentType employmentType, String keyword) {
+        return (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("status"), JobPostStatus.PUBLISHED));
+            // Tin hết hạn không hiện; expiresAt null = không đặt hạn.
+            predicates.add(cb.or(
+                    cb.isNull(root.get("expiresAt")),
+                    cb.greaterThan(root.get("expiresAt"), LocalDateTime.now())));
+
+            if (hasText(country)) predicates.add(cb.equal(root.get("country"), country));
+            if (hasText(province)) predicates.add(cb.equal(root.get("province"), province));
+            if (roleKind != null) predicates.add(cb.equal(root.get("roleKind"), roleKind));
+            if (employmentType != null) predicates.add(cb.equal(root.get("employmentType"), employmentType));
+            if (hasText(keyword)) {
+                predicates.add(cb.like(cb.lower(root.get("title")),
+                        "%" + keyword.trim().toLowerCase() + "%"));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+    }
+
+    /** Tin mới đăng lên trước — trước đây do ORDER BY trong @Query lo, giờ query đã bỏ. */
+    private Pageable withDefaultSort(Pageable pageable) {
+        if (pageable.getSort().isSorted()) return pageable;
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Direction.DESC, "publishedAt"));
+    }
+
+    private static boolean hasText(String s) {
+        return s != null && !s.isBlank();
     }
 
     @Override

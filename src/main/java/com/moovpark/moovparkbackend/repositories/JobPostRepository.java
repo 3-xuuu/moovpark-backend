@@ -5,15 +5,24 @@ import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
 import java.util.Optional;
 
+/**
+ * WHY {@link JpaSpecificationExecutor} cho search public (thay vì 1 @Query có
+ * nhiều filter nullable): pattern {@code (:param IS NULL OR cột = :param)} VỠ
+ * trên PostgreSQL — PG không suy được kiểu của bind param khi so sánh với NULL,
+ * request nào bỏ trống filter đều ăn 500 (sự cố prod 2026-08-03; truyền ĐỦ 5
+ * filter thì 200, thiếu 1 cái là 500). Specification chỉ thêm predicate cho
+ * filter thật sự có giá trị nên KHÔNG bao giờ bind một param null.
+ * Xem thêm AttendanceRepository#aggregateByStudentIdsInRange — cùng gotcha,
+ * xử bằng cách tách method (ở đây 5 filter → 32 tổ hợp, không tách được).
+ */
 @Repository
-public interface JobPostRepository extends JpaRepository<JobPost, Integer> {
+public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
+        JpaSpecificationExecutor<JobPost> {
 
     Optional<JobPost> findByIdAndPartnerId(Integer id, Integer partnerId);
 
@@ -25,25 +34,4 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer> {
     boolean existsBySlug(String slug);
 
     Optional<JobPost> findBySlugAndStatus(String slug, JobPostStatus status);
-
-    @Query("""
-            SELECT jp FROM JobPost jp
-            WHERE jp.status = :status
-              AND (jp.expiresAt IS NULL OR jp.expiresAt > :now)
-              AND (:country IS NULL OR jp.country = :country)
-              AND (:province IS NULL OR jp.province = :province)
-              AND (:roleKind IS NULL OR jp.roleKind = :roleKind)
-              AND (:employmentType IS NULL OR jp.employmentType = :employmentType)
-              AND (:keyword IS NULL OR LOWER(jp.title) LIKE LOWER(CONCAT('%', :keyword, '%')))
-            ORDER BY jp.publishedAt DESC
-            """)
-    Page<JobPost> searchPublic(
-            @Param("status") JobPostStatus status,
-            @Param("now") LocalDateTime now,
-            @Param("country") String country,
-            @Param("province") String province,
-            @Param("roleKind") com.moovpark.moovparkbackend.models.enums.JobRoleKind roleKind,
-            @Param("employmentType") com.moovpark.moovparkbackend.models.enums.EmploymentType employmentType,
-            @Param("keyword") String keyword,
-            Pageable pageable);
 }
