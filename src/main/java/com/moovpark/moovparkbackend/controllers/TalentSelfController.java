@@ -1,0 +1,161 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.JobApplication;
+import com.moovpark.moovparkbackend.models.JobPost;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.TalentProfile;
+import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
+import com.moovpark.moovparkbackend.repositories.JobPostRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
+import com.moovpark.moovparkbackend.services.FileService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Size;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * Hồ sơ + đơn ứng tuyển của chính ứng viên đang đăng nhập — talent.moovpark.com/me/**.
+ * Mirror AffiliateSelfController (principal là UserDetails email-only, tra ngược
+ * bảng TalentProfile qua email vì talent_profiles không gắn users).
+ */
+@RestController
+@RequestMapping("/api/talent")
+@RequiredArgsConstructor
+@Slf4j
+@Tag(name = "Talent - Self", description = "Hồ sơ & đơn ứng tuyển của ứng viên đang đăng nhập")
+public class TalentSelfController {
+
+    private final TalentProfileRepository talentProfileRepository;
+    private final JobApplicationRepository jobApplicationRepository;
+    private final JobPostRepository jobPostRepository;
+    private final PartnerRepository partnerRepository;
+    private final FileService fileService;
+
+    @Operation(summary = "Hồ sơ của chính ứng viên đang đăng nhập")
+    @GetMapping("/me")
+    @Transactional(readOnly = true)
+    public ResponseEntity<ProfileView> me(@AuthenticationPrincipal UserDetails principal) {
+        return ResponseEntity.ok(ProfileView.of(resolveSelf(principal)));
+    }
+
+    @Operation(summary = "Cập nhật hồ sơ ứng viên")
+    @PutMapping("/me")
+    @Transactional
+    public ResponseEntity<ProfileView> updateMe(
+            @AuthenticationPrincipal UserDetails principal,
+            @org.springframework.web.bind.annotation.RequestBody UpdateProfileRequest request) {
+        TalentProfile profile = resolveSelf(principal);
+
+        if (request.fullName() != null && !request.fullName().isBlank()) profile.setFullName(request.fullName());
+        if (request.headline() != null) profile.setHeadline(request.headline());
+        if (request.yearsExp() != null) profile.setYearsExp(request.yearsExp());
+        if (request.bio() != null) profile.setBio(request.bio());
+        if (request.skills() != null) profile.setSkills(String.join(",", request.skills()));
+        if (request.videoUrl() != null) profile.setVideoUrl(request.videoUrl());
+        if (request.country() != null) profile.setCountry(request.country());
+        if (request.province() != null) profile.setProvince(request.province());
+        if (request.openToWork() != null) profile.setOpenToWork(request.openToWork());
+        // KHÔNG cho tự sửa: email (định danh đăng nhập), convertedUserId (chỉ set lúc Hire).
+        talentProfileRepository.save(profile);
+
+        log.info("Talent self-updated profile: id={}", profile.getId());
+        return ResponseEntity.ok(ProfileView.of(profile));
+    }
+
+    @Operation(summary = "Upload CV (PDF) — trả URL để gắn vào hồ sơ qua PUT /me")
+    @PostMapping(value = "/me/cv", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public ResponseEntity<Map<String, String>> uploadCv(
+            @AuthenticationPrincipal UserDetails principal,
+            @RequestPart("file") MultipartFile file) {
+        TalentProfile profile = resolveSelf(principal);
+        String url = fileService.saveDocumentFile(file, "talent-cv", 10 * 1024 * 1024);
+        profile.setCvUrl(url);
+        talentProfileRepository.save(profile);
+        return ResponseEntity.ok(Map.of("url", url));
+    }
+
+    @Operation(summary = "Đơn ứng tuyển của chính ứng viên đang đăng nhập")
+    @GetMapping("/me/applications")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<ApplicationView>> myApplications(@AuthenticationPrincipal UserDetails principal) {
+        TalentProfile profile = resolveSelf(principal);
+        List<JobApplication> applications =
+                jobApplicationRepository.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId());
+
+        Map<Integer, JobPost> jobPosts = jobPostRepository
+                .findAllById(applications.stream().map(JobApplication::getJobPostId).distinct().toList())
+                .stream().collect(Collectors.toMap(JobPost::getId, jp -> jp));
+        Map<Integer, String> centerNames = partnerRepository
+                .findAllById(jobPosts.values().stream().map(JobPost::getPartnerId).distinct().toList())
+                .stream().collect(Collectors.toMap(Partner::getId, Partner::getName));
+
+        return ResponseEntity.ok(applications.stream()
+                .map(app -> {
+                    JobPost jp = jobPosts.get(app.getJobPostId());
+                    return new ApplicationView(
+                            app.getId(),
+                            jp != null ? jp.getSlug() : null,
+                            jp != null ? jp.getTitle() : null,
+                            jp != null ? centerNames.get(jp.getPartnerId()) : null,
+                            app.getStage(),
+                            app.getCreatedAt());
+                })
+                .toList());
+    }
+
+    private TalentProfile resolveSelf(UserDetails principal) {
+        if (principal == null) {
+            throw new ResourceNotFoundException("Không xác định được ứng viên đang đăng nhập.");
+        }
+        return talentProfileRepository.findByEmail(principal.getUsername())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ ứng viên."));
+    }
+
+    public record ProfileView(
+            Integer id, String email, String fullName, String phone, String headline,
+            Integer yearsExp, String bio, List<String> skills, String cvUrl, String videoUrl,
+            String country, String province, boolean openToWork) {
+
+        static ProfileView of(TalentProfile p) {
+            List<String> skillList = p.getSkills() == null || p.getSkills().isBlank()
+                    ? List.of()
+                    : List.of(p.getSkills().split(","));
+            return new ProfileView(p.getId(), p.getEmail(), p.getFullName(), p.getPhone(), p.getHeadline(),
+                    p.getYearsExp(), p.getBio(), skillList, p.getCvUrl(), p.getVideoUrl(),
+                    p.getCountry(), p.getProvince(), Boolean.TRUE.equals(p.getOpenToWork()));
+        }
+    }
+
+    public record UpdateProfileRequest(
+            @Size(max = 150) String fullName,
+            @Size(max = 150) String headline,
+            Integer yearsExp,
+            String bio,
+            List<String> skills,
+            String videoUrl,
+            @Size(max = 2) String country,
+            @Size(max = 120) String province,
+            Boolean openToWork) {
+    }
+
+    public record ApplicationView(
+            Integer id, String jobSlug, String jobTitle, String centerName,
+            com.moovpark.moovparkbackend.models.enums.ApplicationStage stage,
+            LocalDateTime appliedAt) {
+    }
+}

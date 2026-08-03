@@ -34,6 +34,7 @@ public class SecurityConfig {
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
     private final org.springframework.security.core.userdetails.UserDetailsService investorUserDetailsService;
     private final org.springframework.security.core.userdetails.UserDetailsService affiliateUserDetailsService;
+    private final org.springframework.security.core.userdetails.UserDetailsService talentUserDetailsService;
 
     // ──────────────────── Security Filter Chain ────────────────────
 
@@ -100,8 +101,42 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /**
+     * Chain riêng cho ứng viên (talent.moovpark.com) — mirror affiliateSecurityFilterChain.
+     *
+     * WHY tách chain: talent_profiles không có row `users`, JWT của ứng viên
+     * phải validate bằng talentUserDetailsService, không phải global UDS.
+     *
+     * WHY /api/talent/auth/** permitAll: request-otp/verify-otp phải gọi được
+     * khi CHƯA có token. Endpoint public khác của module này (search job, apply)
+     * nằm ở /api/public/job-posts/** — đã permitAll qua Endpoints.PUBLIC_*.
+     */
     @Bean
     @org.springframework.core.annotation.Order(3)
+    public SecurityFilterChain talentSecurityFilterChain(HttpSecurity http) throws Exception {
+        JwtAuthenticationFilter talentJwtAuthFilter =
+                new JwtAuthenticationFilter(jwtService, talentUserDetailsService, objectMapper);
+
+        http.securityMatcher("/api/talent/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(jwtAuthEntryPoint)
+                        .accessDeniedHandler(jwtAccessDeniedHandler)
+                )
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/talent/auth/**").permitAll()
+                        .anyRequest().hasRole("TALENT")
+                )
+                .addFilterBefore(talentJwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    @org.springframework.core.annotation.Order(4)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 // 1. Disable CSRF — không cần vì stateless JWT

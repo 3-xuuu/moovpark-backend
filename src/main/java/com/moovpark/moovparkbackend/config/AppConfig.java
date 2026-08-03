@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.config;
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
+import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -152,6 +153,29 @@ public class AppConfig {
                         .roles("AFFILIATE")
                         .build())
                 .orElseThrow(() -> new UsernameNotFoundException("Affiliate not found or not active: " + email));
+    }
+
+    /**
+     * Ứng viên (talent.moovpark.com) resolver — CHỈ bảng talent_profiles.
+     *
+     * WHY không có AuthenticationManager riêng như affiliate/investor:
+     * -> Đăng nhập bằng OTP (TalentAuthServiceImpl), không qua
+     *    DaoAuthenticationProvider so password. Bean này chỉ phục vụ
+     *    JwtAuthenticationFilter resolve lại principal cho các request SAU
+     *    khi đã có access token (xem JwtAuthenticationFilter#loadUserByUsername).
+     *
+     * WHY password "N/A": UserDetails.builder() bắt buộc non-null password dù
+     *   không dùng tới — không có DaoAuthenticationProvider nào so sánh nó.
+     */
+    @Bean
+    public UserDetailsService talentUserDetailsService(TalentProfileRepository talentProfileRepository) {
+        return email -> talentProfileRepository.findByEmail(email)
+                .map(profile -> org.springframework.security.core.userdetails.User.builder()
+                        .username(profile.getEmail())
+                        .password("N/A")
+                        .roles("TALENT")
+                        .build())
+                .orElseThrow(() -> new UsernameNotFoundException("Talent profile not found: " + email));
     }
 
     /**

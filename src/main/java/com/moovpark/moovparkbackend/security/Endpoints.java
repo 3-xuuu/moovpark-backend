@@ -100,6 +100,9 @@ public class Endpoints {
             "/api/public/affiliate/clicks",
             // KOL tự nộp hồ sơ làm đối tác giới thiệu — tạo account PENDING chờ duyệt.
             "/api/public/affiliate/register",
+            // Trung tâm quan tâm đăng tin tuyển dụng — talent.moovpark.com/employer.
+            // Không gắn partner_id (chưa là khách MoovPark), xem EmployerInquiry.java.
+            "/api/public/talent/employer-inquiries",
     };
 
     // ──────────────────── ROLE-BASED ROUTES ────────────────────
@@ -109,7 +112,8 @@ public class Endpoints {
             "/api/key-configs/**",
             "/api/partners/admin/**",
             "/api/statistics/admin/**",
-            "/api/partner/teachers/admin/**"
+            "/api/partner/teachers/admin/**",
+            "/api/admin/talent/**"
     };
 
     // Center or Partner
