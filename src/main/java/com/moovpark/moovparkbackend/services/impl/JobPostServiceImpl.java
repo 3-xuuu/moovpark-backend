@@ -65,7 +65,7 @@ public class JobPostServiceImpl implements JobPostService {
                 .salaryMin(request.salaryMin())
                 .salaryMax(request.salaryMax())
                 .salaryCurrency(request.salaryCurrency())
-                .country(request.country())
+                .country(normalizeCountry(request.country()))
                 .province(request.province())
                 .description(request.description())
                 .requirements(joinLines(request.requirements()))
@@ -93,7 +93,7 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.salaryMin() != null) jobPost.setSalaryMin(request.salaryMin());
         if (request.salaryMax() != null) jobPost.setSalaryMax(request.salaryMax());
         if (request.salaryCurrency() != null) jobPost.setSalaryCurrency(request.salaryCurrency());
-        if (request.country() != null) jobPost.setCountry(request.country());
+        if (request.country() != null) jobPost.setCountry(normalizeCountry(request.country()));
         if (request.province() != null) jobPost.setProvince(request.province());
         if (request.description() != null) jobPost.setDescription(request.description());
         if (request.requirements() != null) jobPost.setRequirements(joinLines(request.requirements()));
@@ -205,6 +205,23 @@ public class JobPostServiceImpl implements JobPostService {
             throw new BusinessException("Vui lòng nhập tên nhóm vai trò khi chọn \"Khác\".");
         }
         return roleOther.trim();
+    }
+
+    /**
+     * Cột country là VARCHAR(2) (mã ISO). Gửi "Việt Nam" thì Postgres ném
+     * "value too long for type character varying(2)" → client chỉ nhận 500 mù
+     * (sự cố prod 2026-08-03). Chặn sớm ở đây để trả 400 kèm lý do đọc được.
+     */
+    private static String normalizeCountry(String country) {
+        if (!hasText(country)) {
+            throw new BusinessException("Vui lòng chọn quốc gia.");
+        }
+        String code = country.trim().toUpperCase();
+        if (code.length() != 2) {
+            throw new BusinessException(
+                    "Quốc gia phải là mã 2 ký tự (VN, SG, TH, ID, MY, CN) — nhận được: \"" + country + "\".");
+        }
+        return code;
     }
 
     @Override
