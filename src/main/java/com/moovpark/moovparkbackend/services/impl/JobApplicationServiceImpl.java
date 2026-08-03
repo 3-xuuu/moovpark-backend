@@ -41,6 +41,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final UserRepository userRepository;
     private final TeacherRepository teacherRepository;
     private final StaffRepository staffRepository;
+    private final PartnerRepository partnerRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordGeneratorService passwordGenerator;
     private final FileService fileService;
@@ -157,15 +158,21 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                     .orElseThrow(() -> new ResourceNotFoundException("User not found."));
             createdNewAccount = false;
         } else {
-            if (userRepository.existsByUsername(profile.getEmail())) {
-                throw new BusinessException(
-                        "An account with email '%s' already exists outside the recruitment flow — resolve manually before hiring."
-                                .formatted(profile.getEmail()));
+            User existing = findExistingAccount(profile.getEmail());
+            if (existing != null) {
+                assertBelongsToTenant(existing, partnerId, profile.getEmail());
+                // Người của chính trung tâm ứng tuyển thêm vị trí khác — dùng lại
+                // tài khoản đang có, chỉ gắn thêm vai trò mới ở assignRole().
+                user = existing;
+                profile.setConvertedUserId(user.getId());
+                talentProfileRepository.save(profile);
+                createdNewAccount = false;
+            } else {
+                user = createUserForHire(profile, effectiveRole);
+                profile.setConvertedUserId(user.getId());
+                talentProfileRepository.save(profile);
+                createdNewAccount = true;
             }
-            user = createUserForHire(profile, effectiveRole);
-            profile.setConvertedUserId(user.getId());
-            talentProfileRepository.save(profile);
-            createdNewAccount = true;
         }
 
         assignRole(user, profile, effectiveRole, partnerId);
@@ -192,6 +199,52 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found."));
     }
 
+    /**
+     * Tài khoản đã tồn tại mang email này, null nếu chưa có.
+     *
+     * <p>PHẢI tra CẢ username LẪN email: chỉ user do chính luồng hire sinh ra mới
+     * có {@code username == email}. User tạo tay hoặc import Excel thường có
+     * username riêng ("gv001") — chỉ kiểm username sẽ lọt, rồi vỡ ở ràng buộc
+     * UNIQUE của cột email và trả 500 mù cho người đăng tin.</p>
+     */
+    private User findExistingAccount(String email) {
+        return userRepository.findByEmail(email)
+                .orElseGet(() -> userRepository.findByUsername(email).orElse(null));
+    }
+
+    /**
+     * Chỉ cho tái dùng tài khoản khi người đó ĐÃ thuộc chính tenant đang tuyển
+     * (Staff của center/zone con, hoặc Teacher trong pool của center).
+     *
+     * <p>WHY chặn phần còn lại: trùng email có thể là người của trung tâm khác,
+     * là phụ huynh, hoặc đơn giản là gõ nhầm. Gắn bừa vào tài khoản đó = cấp
+     * quyền vận hành tenant này cho người ngoài.</p>
+     */
+    private void assertBelongsToTenant(User existing, Integer partnerId, String email) {
+        boolean isStaffHere = staffRepository.findByUserId(existing.getId())
+                .filter(s -> belongsToScope(s.getPartnerId(), partnerId))
+                .isPresent();
+        boolean isTeacherHere = teacherRepository.findByUserId(existing.getId())
+                .filter(t -> partnerId.equals(t.getRootTenantId()))
+                .isPresent();
+
+        if (!isStaffHere && !isTeacherHere) {
+            throw new BusinessException(
+                    ("Email \"%s\" đã có tài khoản trong hệ thống nhưng không thuộc trung tâm của bạn. "
+                            + "Hãy đề nghị ứng viên dùng email khác, hoặc liên hệ quản trị viên MoovPark "
+                            + "nếu đây đúng là người của trung tâm.").formatted(email));
+        }
+    }
+
+    /** Staff có thể nằm ở chính root hoặc ở chi nhánh con — mirror StaffRepository root-scope. */
+    private boolean belongsToScope(Integer staffPartnerId, Integer rootPartnerId) {
+        if (staffPartnerId == null) return false;
+        if (staffPartnerId.equals(rootPartnerId)) return true;
+        return partnerRepository.findById(staffPartnerId)
+                .map(p -> rootPartnerId.equals(p.getParentId()))
+                .orElse(false);
+    }
+
     /** Tạo User mới cho ứng viên trúng tuyển — mirror TeacherManagementServiceImpl.applyAsTeacher. */
     private User createUserForHire(TalentProfile profile, JobRoleKind roleKind) {
         String rawPassword = passwordGenerator.generate(16);
@@ -214,6 +267,16 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     /** Branch theo roleKind: TEACHER -> Teacher entity; còn lại -> Staff(role=StaffRole tương ứng). */
     private void assignRole(User user, TalentProfile profile, JobRoleKind roleKind, Integer partnerId) {
+        // Tài khoản tạo mới đã mang sẵn role (createUserForHire), nhưng tài khoản
+        // TÁI DÙNG thì chưa: lễ tân cũ trúng tuyển vị trí học vụ mà roles vẫn chỉ
+        // có RECEPTION thì đăng nhập xong vẫn ra quyền lễ tân, không vào được
+        // trang học vụ. Thêm role mới vào (giữ role cũ — họ có thể kiêm nhiệm).
+        UserRole newRole = mapToUserRole(roleKind);
+        if (!user.getRoles().contains(newRole)) {
+            user.getRoles().add(newRole);
+            userRepository.save(user);
+        }
+
         if (roleKind == JobRoleKind.TEACHER) {
             quotaValidator.assertCanAdd(QuotaResource.TEACHER, partnerId);
             // Đã là Teacher (hire lần nữa vào tin GV khác của cùng center) — bỏ qua, tránh trùng.
@@ -233,8 +296,24 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             return;
         }
 
-        quotaValidator.assertCanAdd(QuotaResource.STAFF, partnerId);
         StaffRole staffRole = mapToStaffRole(roleKind);
+
+        // Đã là nhân viên ở đây (ứng tuyển thêm vị trí khác) → ĐỔI vai trò trên bản
+        // ghi cũ, tuyệt đối KHÔNG tạo dòng thứ hai: StaffRepository#findByUserId trả
+        // Optional và được gọi ngay lúc đăng nhập (TokenClaimsBuilder), nên 2 Staff
+        // active cùng userId sẽ ném NonUniqueResultException — người vừa trúng tuyển
+        // mất luôn khả năng đăng nhập.
+        var existingStaff = staffRepository.findByUserIdAndPartnerId(user.getId(), partnerId);
+        if (existingStaff.isPresent()) {
+            var staff = existingStaff.get();
+            staff.setRole(staffRole);
+            if (profile.getHeadline() != null) staff.setPosition(profile.getHeadline());
+            staff.setActive(true);
+            staffRepository.save(staff);
+            return;
+        }
+
+        quotaValidator.assertCanAdd(QuotaResource.STAFF, partnerId);
         var staff = Staff.builder()
                 .userId(user.getId())
                 .partnerId(partnerId)
