@@ -251,6 +251,11 @@ public class Endpoints {
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/partner/tenant-map", "/api/partner/tenant-map/**",
             "/api/partner/registrations", "/api/partner/registrations/**",
+            // Tuyển dụng: đăng tin, kanban ứng viên, đặt lịch + host phòng phỏng vấn.
+            // Trước đây chỉ rơi vào anyRequest().authenticated() nên token TEACHER/PARENT
+            // cũng gọi tới được (service ném lỗi vì không resolve ra partner, nhưng đó là
+            // chặn nhờ may chứ không phải nhờ thiết kế).
+            "/api/partner/job-posts", "/api/partner/job-posts/**",
             "/api/partner/custom-domain", "/api/partner/custom-domain/**",
             "/api/reception", "/api/reception/**",
             "/api/certificate-templates", "/api/certificate-templates/**",

@@ -1,7 +1,11 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.integration.proguidepass.HybeLiveSessionClient;
+import com.moovpark.moovparkbackend.integration.proguidepass.ProGuidePassTokenFactory;
 import com.moovpark.moovparkbackend.models.JobApplication;
+import com.moovpark.moovparkbackend.models.JobInterview;
 import com.moovpark.moovparkbackend.models.JobPost;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TalentProfile;
@@ -44,6 +48,9 @@ public class TalentSelfController {
     private final JobPostRepository jobPostRepository;
     private final PartnerRepository partnerRepository;
     private final FileService fileService;
+    private final com.moovpark.moovparkbackend.services.JobInterviewService interviewService;
+    private final ProGuidePassTokenFactory tokenFactory;
+    private final HybeLiveSessionClient hybeLiveClient;
 
     @Operation(summary = "Hồ sơ của chính ứng viên đang đăng nhập")
     @GetMapping("/me")
@@ -118,6 +125,63 @@ public class TalentSelfController {
                 .toList());
     }
 
+    @Operation(summary = "Lịch phỏng vấn của chính ứng viên đang đăng nhập")
+    @GetMapping("/me/interviews")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<InterviewView>> myInterviews(@AuthenticationPrincipal UserDetails principal) {
+        TalentProfile profile = resolveSelf(principal);
+        List<JobInterview> interviews = interviewService.listForTalent(profile.getId());
+
+        Map<Integer, JobApplication> applications = jobApplicationRepository
+                .findAllById(interviews.stream().map(JobInterview::getJobApplicationId).distinct().toList())
+                .stream().collect(Collectors.toMap(JobApplication::getId, a -> a));
+        Map<Integer, JobPost> jobPosts = jobPostRepository
+                .findAllById(applications.values().stream().map(JobApplication::getJobPostId).distinct().toList())
+                .stream().collect(Collectors.toMap(JobPost::getId, jp -> jp));
+        Map<Integer, String> centerNames = partnerRepository
+                .findAllById(jobPosts.values().stream().map(JobPost::getPartnerId).distinct().toList())
+                .stream().collect(Collectors.toMap(Partner::getId, Partner::getName));
+
+        return ResponseEntity.ok(interviews.stream().map(iv -> {
+            JobApplication app = applications.get(iv.getJobApplicationId());
+            JobPost jp = app == null ? null : jobPosts.get(app.getJobPostId());
+            return new InterviewView(
+                    iv.getId(),
+                    jp != null ? jp.getTitle() : null,
+                    jp != null ? centerNames.get(jp.getPartnerId()) : null,
+                    iv.getScheduledAt(), iv.getDurationMinutes(), iv.getNote(),
+                    iv.getStatus(), iv.getHybeliveCode());
+        }).toList());
+    }
+
+    /**
+     * Token ProGuidePass để ứng viên vào phòng phỏng vấn.
+     *
+     * <p><b>WHY sub namespaced {@code "moovpark:talent:<profileId>"}:</b> ứng viên
+     * KHÔNG có row trong {@code users}, và phải khác hẳn namespace của người phỏng
+     * vấn ({@code moovpark:interviewer:<userId>}) để host-check bên HybeLive không
+     * nhầm ứng viên thành chủ phòng.</p>
+     */
+    @Operation(summary = "Token vào phòng phỏng vấn (chỉ khi phòng đã mở)")
+    @PostMapping("/me/interviews/{interviewId}/join-token")
+    @Transactional(readOnly = true)
+    public ResponseEntity<JoinTokenResponse> joinToken(
+            @AuthenticationPrincipal UserDetails principal,
+            @PathVariable Integer interviewId) {
+        TalentProfile profile = resolveSelf(principal);
+        JobInterview interview = interviewService.findOwnedByTalent(interviewId, profile.getId());
+
+        if (interview.getHybeliveCode() == null || interview.getHybeliveCode().isBlank()) {
+            throw new BusinessException("Phòng phỏng vấn chưa được mở. Vui lòng chờ người phỏng vấn.");
+        }
+
+        String sub = "moovpark:talent:" + profile.getId();
+        String token = tokenFactory.mintToken(sub, profile.getFullName(), profile.getFullName(), profile.getEmail());
+        return ResponseEntity.ok(new JoinTokenResponse(
+                token, hybeLiveClient.getBaseUrl(), tokenFactory.getAccessTokenMinutes(),
+                interview.getHybeliveCode(), profile.getFullName()));
+    }
+
     private TalentProfile resolveSelf(UserDetails principal) {
         if (principal == null) {
             throw new ResourceNotFoundException("Không xác định được ứng viên đang đăng nhập.");
@@ -157,5 +221,17 @@ public class TalentSelfController {
             Integer id, String jobSlug, String jobTitle, String centerName,
             com.moovpark.moovparkbackend.models.enums.ApplicationStage stage,
             LocalDateTime appliedAt) {
+    }
+
+    public record InterviewView(
+            Integer id, String jobTitle, String centerName,
+            LocalDateTime scheduledAt, Integer durationMinutes, String note,
+            com.moovpark.moovparkbackend.models.enums.InterviewStatus status,
+            String hybeliveCode) {
+    }
+
+    public record JoinTokenResponse(
+            String accessToken, String hybeLiveBaseUrl, long tokenExpiresMinutes,
+            String code, String displayName) {
     }
 }
