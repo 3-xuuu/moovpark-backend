@@ -34,6 +34,11 @@ public class JobPost extends BaseEntity {
     @Column(name = "role_kind", nullable = false, length = 20)
     private JobRoleKind roleKind;
 
+    /** Chỉ dùng khi roleKind = OTHER — tên nhóm vai trò do trung tâm tự gõ. */
+    @Nationalized
+    @Column(name = "role_other", length = 100)
+    private String roleOther;
+
     @Nationalized
     @Column(nullable = false, length = 200)
     private String title;

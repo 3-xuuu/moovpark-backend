@@ -12,6 +12,8 @@ public class JobPostRequests {
 
     public record CreateJobPostRequest(
             @NotNull JobRoleKind roleKind,
+            /** Bắt buộc khi roleKind = OTHER — tên nhóm vai trò tự do. */
+            String roleOther,
             @NotBlank String title,
             @NotNull EmploymentType employmentType,
             Integer salaryMin,
@@ -27,6 +29,7 @@ public class JobPostRequests {
 
     public record UpdateJobPostRequest(
             JobRoleKind roleKind,
+            String roleOther,
             String title,
             EmploymentType employmentType,
             Integer salaryMin,

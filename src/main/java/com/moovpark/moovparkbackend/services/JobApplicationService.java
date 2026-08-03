@@ -19,5 +19,10 @@ public interface JobApplicationService {
     void moveStage(Integer jobPostId, Integer applicationId, Integer partnerId, ApplicationStage stage, String note);
 
     /** Trúng tuyển — sinh User+Teacher (roleKind=TEACHER) hoặc User+Staff (còn lại). */
-    HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId);
+    /**
+     *  roleOverride vai trò hệ thống muốn cấp — BẮT BUỘC khi tin có
+     *                     roleKind = OTHER, bỏ qua với các tin còn lại.
+     */
+    HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
+                    com.moovpark.moovparkbackend.models.enums.JobRoleKind roleOverride);
 }

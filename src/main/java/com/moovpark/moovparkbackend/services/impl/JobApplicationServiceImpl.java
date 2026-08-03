@@ -137,11 +137,14 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     @Override
     @Transactional
-    public HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId) {
+    public HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
+                           JobRoleKind roleOverride) {
         var jobPost = findOwnedJobPost(jobPostId, partnerId);
         var application = findApplication(jobPostId, applicationId);
         var profile = talentProfileRepository.findById(application.getTalentProfileId())
                 .orElseThrow(() -> new ResourceNotFoundException("Talent profile not found."));
+
+        JobRoleKind effectiveRole = resolveHireRole(jobPost.getRoleKind(), roleOverride);
 
         boolean createdNewAccount;
         User user;
@@ -155,20 +158,20 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                         "An account with email '%s' already exists outside the recruitment flow — resolve manually before hiring."
                                 .formatted(profile.getEmail()));
             }
-            user = createUserForHire(profile, jobPost.getRoleKind());
+            user = createUserForHire(profile, effectiveRole);
             profile.setConvertedUserId(user.getId());
             talentProfileRepository.save(profile);
             createdNewAccount = true;
         }
 
-        assignRole(user, profile, jobPost.getRoleKind(), partnerId);
+        assignRole(user, profile, effectiveRole, partnerId);
 
         application.moveTo(ApplicationStage.HIRED);
         jobApplicationRepository.save(application);
 
         log.info("JobApplication hired: application={}, jobPost={}, user={}, roleKind={}",
-                applicationId, jobPostId, user.getId(), jobPost.getRoleKind());
-        return new HireResult(applicationId, user.getId(), jobPost.getRoleKind().name(), createdNewAccount);
+                applicationId, jobPostId, user.getId(), effectiveRole);
+        return new HireResult(applicationId, user.getId(), effectiveRole.name(), createdNewAccount);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -238,6 +241,20 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         staffRepository.save(staff);
     }
 
+    /**
+     * Tin OTHER (bảo vệ, tạp vụ...) không map được sang vai trò hệ thống nào,
+     * nên người duyệt phải chọn lúc bấm Trúng tuyển. Tin có vai trò cố định thì
+     * bỏ qua override — tránh việc đăng tin Giáo viên nhưng cấp nhầm quyền Kế toán.
+     */
+    private JobRoleKind resolveHireRole(JobRoleKind postRole, JobRoleKind roleOverride) {
+        if (postRole != JobRoleKind.OTHER) return postRole;
+        if (roleOverride == null || roleOverride == JobRoleKind.OTHER) {
+            throw new BusinessException(
+                    "Tin tuyển dụng thuộc nhóm \"Khác\" — hãy chọn vai trò hệ thống muốn cấp cho ứng viên.");
+        }
+        return roleOverride;
+    }
+
     private UserRole mapToUserRole(JobRoleKind roleKind) {
         return switch (roleKind) {
             case TEACHER -> UserRole.TEACHER;
@@ -246,6 +263,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             case SALES -> UserRole.SALES;
             case ACCOUNTANT -> UserRole.ACCOUNTANT;
             case GATE_SCANNER -> UserRole.GATE_SCANNER;
+            // resolveHireRole() đã loại OTHER trước khi tới đây.
+            case OTHER -> throw new IllegalStateException("OTHER must be resolved before mapping to UserRole.");
         };
     }
 
@@ -257,6 +276,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             case ACCOUNTANT -> StaffRole.ACCOUNTANT;
             case GATE_SCANNER -> StaffRole.GATE_SCANNER;
             case TEACHER -> throw new IllegalStateException("TEACHER handled separately, not a StaffRole.");
+            case OTHER -> throw new IllegalStateException("OTHER must be resolved before mapping to StaffRole.");
         };
     }
 

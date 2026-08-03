@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.JobApplicationRequests.HireRequest;
 import com.moovpark.moovparkbackend.dto.request.JobApplicationRequests.MoveStageRequest;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
@@ -43,12 +44,15 @@ public class JobApplicationController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Body chỉ cần khi tin có roleKind = OTHER — xem JobApplicationService#hire. */
     @PostMapping("/{applicationId}/hire")
     public ResponseEntity<HireResult> hire(
             @PathVariable Integer jobPostId,
             @PathVariable Integer applicationId,
+            @RequestBody(required = false) HireRequest request,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(jobApplicationService.hire(jobPostId, applicationId, getPartnerId(user)));
+        return ResponseEntity.ok(jobApplicationService.hire(jobPostId, applicationId, getPartnerId(user),
+                request == null ? null : request.roleOverride()));
     }
 
     private Integer getPartnerId(User user) {

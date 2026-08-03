@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.request.JobPostRequests.CreateJobPostRequest;
 import com.moovpark.moovparkbackend.dto.request.JobPostRequests.UpdateJobPostRequest;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.*;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.JobPost;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -57,6 +58,7 @@ public class JobPostServiceImpl implements JobPostService {
         var jobPost = JobPost.builder()
                 .partnerId(partnerId)
                 .roleKind(request.roleKind())
+                .roleOther(normalizeRoleOther(request.roleKind(), request.roleOther()))
                 .title(request.title())
                 .slug(generateUniqueSlug(request.title()))
                 .employmentType(request.employmentType())
@@ -83,6 +85,9 @@ public class JobPostServiceImpl implements JobPostService {
         var jobPost = findOwnedJobPost(id, partnerId);
 
         if (request.roleKind() != null) jobPost.setRoleKind(request.roleKind());
+        // Đổi sang vai trò hệ thống thì roleOther cũ phải biến mất, kẻo tin hiện
+        // nhãn "Bảo vệ" trong khi roleKind đã là TEACHER.
+        jobPost.setRoleOther(normalizeRoleOther(jobPost.getRoleKind(), request.roleOther()));
         if (request.title() != null) jobPost.setTitle(request.title());
         if (request.employmentType() != null) jobPost.setEmploymentType(request.employmentType());
         if (request.salaryMin() != null) jobPost.setSalaryMin(request.salaryMin());
@@ -183,6 +188,18 @@ public class JobPostServiceImpl implements JobPostService {
         return s != null && !s.isBlank();
     }
 
+    /**
+     * roleOther CHỈ có nghĩa khi roleKind = OTHER. Vai trò hệ thống thì ép null
+     * để không bao giờ tồn tại tin mang nhãn tự do lẫn vai trò cố định.
+     */
+    private static String normalizeRoleOther(JobRoleKind roleKind, String roleOther) {
+        if (roleKind != JobRoleKind.OTHER) return null;
+        if (!hasText(roleOther)) {
+            throw new BusinessException("Vui lòng nhập tên nhóm vai trò khi chọn \"Khác\".");
+        }
+        return roleOther.trim();
+    }
+
     @Override
     @Transactional
     public PublicJobDetail getPublicJobBySlug(String slug) {
@@ -241,7 +258,7 @@ public class JobPostServiceImpl implements JobPostService {
 
     private JobPostSummary toSummary(JobPost jp, long applicationCount) {
         return new JobPostSummary(
-                jp.getId(), jp.getTitle(), jp.getSlug(), jp.getRoleKind(), jp.getEmploymentType(),
+                jp.getId(), jp.getTitle(), jp.getSlug(), jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
                 jp.getStatus(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), applicationCount, jp.getViewCount(),
                 jp.getPublishedAt(), jp.getCreatedAt());
@@ -250,7 +267,7 @@ public class JobPostServiceImpl implements JobPostService {
     private JobPostDetail toDetail(JobPost jp) {
         long applicationCount = jobApplicationRepository.countByJobPostId(jp.getId());
         return new JobPostDetail(
-                jp.getId(), jp.getRoleKind(), jp.getTitle(), jp.getSlug(), jp.getEmploymentType(),
+                jp.getId(), jp.getRoleKind(), jp.getRoleOther(), jp.getTitle(), jp.getSlug(), jp.getEmploymentType(),
                 jp.getStatus(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), jp.getDescription(),
                 splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
@@ -259,14 +276,14 @@ public class JobPostServiceImpl implements JobPostService {
 
     private PublicJobSummary toPublicSummary(JobPost jp, String centerName) {
         return new PublicJobSummary(
-                jp.getSlug(), jp.getTitle(), centerName, jp.getRoleKind(), jp.getEmploymentType(),
+                jp.getSlug(), jp.getTitle(), centerName, jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), jp.getPublishedAt());
     }
 
     private PublicJobDetail toPublicDetail(JobPost jp, String centerName) {
         return new PublicJobDetail(
-                jp.getSlug(), jp.getTitle(), centerName, jp.getRoleKind(), jp.getEmploymentType(),
+                jp.getSlug(), jp.getTitle(), centerName, jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), jp.getDescription(),
                 splitLines(jp.getRequirements()), splitLines(jp.getBenefits()), jp.getPublishedAt());
