@@ -33,5 +33,7 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
 
     boolean existsBySlug(String slug);
 
+    Optional<JobPost> findBySlug(String slug);
+
     Optional<JobPost> findBySlugAndStatus(String slug, JobPostStatus status);
 }

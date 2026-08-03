@@ -51,6 +51,7 @@ public class TalentSelfController {
     private final com.moovpark.moovparkbackend.services.JobInterviewService interviewService;
     private final ProGuidePassTokenFactory tokenFactory;
     private final HybeLiveSessionClient hybeLiveClient;
+    private final com.moovpark.moovparkbackend.repositories.SavedJobRepository savedJobRepository;
 
     @Operation(summary = "Hồ sơ của chính ứng viên đang đăng nhập")
     @GetMapping("/me")
@@ -123,6 +124,62 @@ public class TalentSelfController {
                             app.getCreatedAt());
                 })
                 .toList());
+    }
+
+    @Operation(summary = "Tin tuyển dụng đã lưu")
+    @GetMapping("/me/saved-jobs")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<SavedJobView>> mySavedJobs(@AuthenticationPrincipal UserDetails principal) {
+        TalentProfile profile = resolveSelf(principal);
+        var saved = savedJobRepository.findByTalentProfileIdOrderByCreatedAtDesc(profile.getId());
+
+        Map<Integer, JobPost> jobPosts = jobPostRepository
+                .findAllById(saved.stream().map(com.moovpark.moovparkbackend.models.SavedJob::getJobPostId).toList())
+                .stream().collect(Collectors.toMap(JobPost::getId, jp -> jp));
+        Map<Integer, String> centerNames = partnerRepository
+                .findAllById(jobPosts.values().stream().map(JobPost::getPartnerId).distinct().toList())
+                .stream().collect(Collectors.toMap(Partner::getId, Partner::getName));
+
+        return ResponseEntity.ok(saved.stream()
+                .map(s -> jobPosts.get(s.getJobPostId()))
+                .filter(java.util.Objects::nonNull)
+                .map(jp -> new SavedJobView(
+                        jp.getId(), jp.getSlug(), jp.getTitle(),
+                        centerNames.get(jp.getPartnerId()),
+                        jp.getEmploymentType(), jp.getSalaryMin(), jp.getSalaryMax(),
+                        jp.getSalaryCurrency(), jp.getCountry(), jp.getProvince(),
+                        // Tin đã đóng vẫn hiện trong danh sách đã lưu, nhưng gắn cờ để
+                        // FE làm mờ + ẩn nút ứng tuyển — im lặng bỏ đi thì ứng viên
+                        // tưởng hệ thống làm mất tin họ đánh dấu.
+                        jp.getStatus() == com.moovpark.moovparkbackend.models.enums.JobPostStatus.PUBLISHED))
+                .toList());
+    }
+
+    /**
+     * Nhận slug chứ không phải id: trang công khai chỉ biết slug (PublicJobDetail
+     * cố ý không lộ id nội bộ), và slug là thứ đã nằm sẵn trên URL.
+     */
+    @Operation(summary = "Lưu / bỏ lưu 1 tin — trả về trạng thái sau thao tác")
+    @PostMapping("/me/saved-jobs/{slug}/toggle")
+    @Transactional
+    public ResponseEntity<Map<String, Boolean>> toggleSavedJob(
+            @AuthenticationPrincipal UserDetails principal,
+            @PathVariable String slug) {
+        TalentProfile profile = resolveSelf(principal);
+        Integer jobPostId = jobPostRepository.findBySlug(slug)
+                .map(JobPost::getId)
+                .orElseThrow(() -> new ResourceNotFoundException("Job post not found."));
+
+        var existing = savedJobRepository.findByTalentProfileIdAndJobPostId(profile.getId(), jobPostId);
+        if (existing.isPresent()) {
+            savedJobRepository.delete(existing.get());
+            return ResponseEntity.ok(Map.of("saved", false));
+        }
+        savedJobRepository.save(com.moovpark.moovparkbackend.models.SavedJob.builder()
+                .talentProfileId(profile.getId())
+                .jobPostId(jobPostId)
+                .build());
+        return ResponseEntity.ok(Map.of("saved", true));
     }
 
     @Operation(summary = "Lịch phỏng vấn của chính ứng viên đang đăng nhập")
@@ -228,6 +285,15 @@ public class TalentSelfController {
             LocalDateTime scheduledAt, Integer durationMinutes, String note,
             com.moovpark.moovparkbackend.models.enums.InterviewStatus status,
             String hybeliveCode) {
+    }
+
+    public record SavedJobView(
+            Integer jobPostId, String slug, String title, String centerName,
+            com.moovpark.moovparkbackend.models.enums.EmploymentType employmentType,
+            Integer salaryMin, Integer salaryMax, String salaryCurrency,
+            String country, String province,
+            /** false = tin đã đóng/gỡ — FE làm mờ và ẩn nút ứng tuyển. */
+            boolean stillOpen) {
     }
 
     public record JoinTokenResponse(
