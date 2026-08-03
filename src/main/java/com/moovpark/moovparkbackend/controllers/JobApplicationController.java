@@ -52,10 +52,18 @@ public class JobApplicationController {
             @RequestBody(required = false) HireRequest request,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(jobApplicationService.hire(jobPostId, applicationId, getPartnerId(user),
-                request == null ? null : request.roleOverride()));
+                request == null ? null : request.roleOverride(), isOwner(user)));
     }
 
     private Integer getPartnerId(User user) {
         return partnerService.findByUserId(user.getId()).id();
+    }
+
+    /** Chủ trường = có role gắn trực tiếp vào tenant, khác HR (nhân viên được thuê quản lý). */
+    private boolean isOwner(User user) {
+        return user.getRoles().stream().anyMatch(r ->
+                r == com.moovpark.moovparkbackend.models.enums.UserRole.CENTER
+                        || r == com.moovpark.moovparkbackend.models.enums.UserRole.COMPLEX
+                        || r == com.moovpark.moovparkbackend.models.enums.UserRole.PARTNER);
     }
 }

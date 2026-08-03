@@ -13,6 +13,7 @@ public enum JobRoleKind {
     ACADEMIC,       // Học vụ — Hire sinh Staff(role=ACADEMIC)
     SALES,          // Kinh doanh — Hire sinh Staff(role=SALES)
     ACCOUNTANT,     // Kế toán — Hire sinh Staff(role=ACCOUNTANT)
+    HR,             // Nhân sự — Hire sinh Staff(role=HR)
     GATE_SCANNER,   // Nhân viên quét cổng — Hire sinh Staff(role=GATE_SCANNER)
 
     /**

@@ -192,6 +192,10 @@ public class SecurityConfig {
                         // WHY đặt SAU SYSTEM_ADMIN_ROUTES: /api/partner/teachers/admin/** phải
                         //   match SYSTEM_ADMIN trước, phần còn lại /api/partner/teachers/** mới
                         //   rơi vào staff+admin. requestMatchers xét theo THỨ TỰ, match đầu thắng.
+                        // Tuyển dụng: chỉ HR + chủ trường — hẹp hơn STAFF_ROLES (xem Endpoints).
+                        // PHẢI đứng TRƯỚC STAFF_ROUTES vì không nằm trong mảng đó.
+                        .requestMatchers(Endpoints.RECRUITMENT_ROUTES)
+                        .hasAnyRole("HR", "CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         .requestMatchers(Endpoints.STAFF_OR_ADMIN_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "SYSTEM_ADMIN")

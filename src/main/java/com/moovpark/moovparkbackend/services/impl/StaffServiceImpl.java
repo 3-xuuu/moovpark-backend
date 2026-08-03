@@ -210,6 +210,7 @@ public class StaffServiceImpl implements StaffService {
             case ACADEMIC -> UserRole.ACADEMIC;
             case SALES -> UserRole.SALES;
             case ACCOUNTANT -> UserRole.ACCOUNTANT;
+            case HR -> UserRole.HR;
             case GATE_SCANNER -> UserRole.GATE_SCANNER;
         };
     }

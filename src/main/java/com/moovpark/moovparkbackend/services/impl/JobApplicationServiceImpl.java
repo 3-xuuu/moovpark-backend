@@ -138,13 +138,17 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     @Transactional
     public HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
-                           JobRoleKind roleOverride) {
+                           JobRoleKind roleOverride, boolean callerIsOwner) {
         var jobPost = findOwnedJobPost(jobPostId, partnerId);
         var application = findApplication(jobPostId, applicationId);
         var profile = talentProfileRepository.findById(application.getTalentProfileId())
                 .orElseThrow(() -> new ResourceNotFoundException("Talent profile not found."));
 
         JobRoleKind effectiveRole = resolveHireRole(jobPost.getRoleKind(), roleOverride);
+        if (effectiveRole == JobRoleKind.ACCOUNTANT && !callerIsOwner) {
+            throw new BusinessException(
+                    "Chỉ chủ trường mới được cấp quyền Kế toán. Vui lòng nhờ chủ trường duyệt hồ sơ này.");
+        }
 
         boolean createdNewAccount;
         User user;
@@ -262,6 +266,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             case ACADEMIC -> UserRole.ACADEMIC;
             case SALES -> UserRole.SALES;
             case ACCOUNTANT -> UserRole.ACCOUNTANT;
+            case HR -> UserRole.HR;
             case GATE_SCANNER -> UserRole.GATE_SCANNER;
             // resolveHireRole() đã loại OTHER trước khi tới đây.
             case OTHER -> throw new IllegalStateException("OTHER must be resolved before mapping to UserRole.");
@@ -274,6 +279,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             case ACADEMIC -> StaffRole.ACADEMIC;
             case SALES -> StaffRole.SALES;
             case ACCOUNTANT -> StaffRole.ACCOUNTANT;
+            case HR -> StaffRole.HR;
             case GATE_SCANNER -> StaffRole.GATE_SCANNER;
             case TEACHER -> throw new IllegalStateException("TEACHER handled separately, not a StaffRole.");
             case OTHER -> throw new IllegalStateException("OTHER must be resolved before mapping to StaffRole.");

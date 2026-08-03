@@ -14,6 +14,7 @@ public enum UserRole {
     ACADEMIC,           // Học vụ
     SALES,              // Kinh doanh
     ACCOUNTANT,         // Kế toán center/complex — quản lý hóa đơn của tenant
+    HR,                 // Nhân sự center/complex — quản lý tin tuyển dụng + ứng viên (KHÁC SALES = phễu tuyển sinh phụ huynh)
     GATE_SCANNER,       // Nhân viên quét cổng MoovPass (App)
     TEACHER,            // Giáo viên (mobile app)
     PARENT              // Phụ huynh (mobile app)

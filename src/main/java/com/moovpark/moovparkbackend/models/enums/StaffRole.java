@@ -10,5 +10,6 @@ public enum StaffRole {
     ACADEMIC,       // Học vụ — quản lý chương trình, khóa học, bài học
     SALES,          // Kinh doanh — quản lý bán hàng, marketplace
     ACCOUNTANT,     // Kế toán — quản lý hóa đơn (học phí/MoovPass + lịch sử mua gói)
+    HR,             // Nhân sự — đăng tin tuyển dụng, hồ sơ ứng viên, phỏng vấn, hire
     GATE_SCANNER    // Nhân viên quét cổng — scan MoovPass tại điểm vào
 }

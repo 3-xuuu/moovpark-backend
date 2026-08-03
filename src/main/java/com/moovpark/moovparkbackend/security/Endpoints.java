@@ -133,14 +133,14 @@ public class Endpoints {
     // sót ở đây, nên mọi tài khoản kế toán đăng nhập school-web đều ăn 403 ở mọi
     // endpoint staff. Không cần migration: giá trị enum đã tồn tại trong DB.
     public static final String[] STAFF_ROLES =
-            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT"};
+            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "HR"};
 
     // STAFF_ROLES + GATE_SCANNER — dùng riêng cho các endpoint quét cổng (read-only)
     // mà nhân viên GATE_SCANNER phải gọi được. GATE_SCANNER KHÔNG nằm trong STAFF_ROLES
     // (không được đụng quản trị tenant: phát hành vé, bank, tenant page...) nên phải
     // liệt kê tách bạch cho đúng phạm vi tối thiểu.
     public static final String[] SCANNER_ROLES =
-            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "GATE_SCANNER"};
+            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "HR", "GATE_SCANNER"};
 
     // ──────────────────── CONTROLLER GUARDS GOM VỀ ĐÂY ────────────────────
     // WHY: các controller dưới có @PreAuthorize ĐỒNG NHẤT (mọi method cùng 1 bộ role,
@@ -246,16 +246,23 @@ public class Endpoints {
             "/api/moovpass/lookup", "/api/moovpass/lookup/**",
     };
 
+    /**
+     * Tuyển dụng: đăng tin, kanban ứng viên, đặt lịch + host phòng phỏng vấn.
+     * Tách riêng khỏi STAFF_ONLY_ROUTES (mở cho toàn bộ STAFF_ROLES) vì đây là
+     * việc của HR + chủ trường — kế toán/lễ tân/học vụ không cần đụng vào.
+     * Trước 2026-08-03 chỉ rơi vào anyRequest().authenticated() nên token
+     * TEACHER/PARENT cũng gọi tới được (service ném lỗi vì không resolve ra
+     * partner, nhưng đó là chặn nhờ may chứ không phải nhờ thiết kế).
+     */
+    public static final String[] RECRUITMENT_ROUTES = {
+            "/api/partner/job-posts", "/api/partner/job-posts/**",
+    };
+
     public static final String[] STAFF_ONLY_ROUTES = {
             "/api/partner/bank-accounts", "/api/partner/bank-accounts/**",
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/partner/tenant-map", "/api/partner/tenant-map/**",
             "/api/partner/registrations", "/api/partner/registrations/**",
-            // Tuyển dụng: đăng tin, kanban ứng viên, đặt lịch + host phòng phỏng vấn.
-            // Trước đây chỉ rơi vào anyRequest().authenticated() nên token TEACHER/PARENT
-            // cũng gọi tới được (service ném lỗi vì không resolve ra partner, nhưng đó là
-            // chặn nhờ may chứ không phải nhờ thiết kế).
-            "/api/partner/job-posts", "/api/partner/job-posts/**",
             "/api/partner/custom-domain", "/api/partner/custom-domain/**",
             "/api/reception", "/api/reception/**",
             "/api/certificate-templates", "/api/certificate-templates/**",
