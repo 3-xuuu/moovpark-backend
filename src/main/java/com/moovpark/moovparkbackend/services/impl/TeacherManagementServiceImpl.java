@@ -192,6 +192,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         teacher.setYearsOfExperience(request.yearsOfExperience());
         teacher.setPortfolioUrl(request.portfolioUrl());
         teacher.setTellUs(request.tellUs());
+        teacher.setJobCategoryId(request.jobCategoryId());
 
         if (avatarFile != null && !avatarFile.isEmpty()) {
             teacher.setAvatar(uploadAvatar(avatarFile));
@@ -502,6 +503,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 .yearsOfExperience(request.yearsOfExperience())
                 .portfolioUrl(request.portfolioUrl())
                 .tellUs(request.tellUs())
+                .jobCategoryId(request.jobCategoryId())
                 .isActive(true)
                 .build();
         return teacherRepository.save(teacher);
@@ -617,7 +619,8 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 t.isActive(),
                 t.isShowOnWeb(),
                 t.getRootTenant() != null ? t.getRootTenant().getName() : null,
-                t.getCertificates() != null ? t.getCertificates().size() : 0
+                t.getCertificates() != null ? t.getCertificates().size() : 0,
+                t.getJobCategoryId()
         );
     }
 
@@ -633,6 +636,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 t.getDegree(), t.isActive(), t.isShowOnWeb(), t.getDateOfBirth(), t.getGender(),
                 t.getAddress(), t.getAvatar(), t.getAreaOfExpertise(),
                 t.getYearsOfExperience(), t.getPortfolioUrl(), t.getTellUs(),
+                t.getJobCategoryId(),
                 certs
         );
     }

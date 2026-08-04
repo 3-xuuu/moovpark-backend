@@ -1,7 +1,6 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
-import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
@@ -13,9 +12,8 @@ import java.time.LocalDate;
 public class JobPostRequests {
 
     public record CreateJobPostRequest(
-            @NotNull JobRoleKind roleKind,
-            /** Bắt buộc khi roleKind = OTHER — tên nhóm vai trò tự do. */
-            String roleOther,
+            /** job_categories.id — taxonomy 5 khối, xem V20260804_01. */
+            @NotNull Integer jobCategoryId,
             @NotBlank String title,
             @NotNull EmploymentType employmentType,
             Integer salaryMin,
@@ -37,12 +35,13 @@ public class JobPostRequests {
             String description,
             /** Mỗi phần tử = 1 dòng yêu cầu — service join bằng "\n" khi lưu. */
             java.util.List<String> requirements,
-            java.util.List<String> benefits
+            java.util.List<String> benefits,
+            /** "Hot / Việc làm gấp" — null ở Update = KHÔNG đổi (PATCH semantics). */
+            Boolean urgent
     ) {}
 
     public record UpdateJobPostRequest(
-            JobRoleKind roleKind,
-            String roleOther,
+            Integer jobCategoryId,
             String title,
             EmploymentType employmentType,
             Integer salaryMin,
@@ -60,6 +59,8 @@ public class JobPostRequests {
             LocalDate expiresOn,
             String description,
             java.util.List<String> requirements,
-            java.util.List<String> benefits
+            java.util.List<String> benefits,
+            /** "Hot / Việc làm gấp" — null = KHÔNG đổi (PATCH semantics). */
+            Boolean urgent
     ) {}
 }

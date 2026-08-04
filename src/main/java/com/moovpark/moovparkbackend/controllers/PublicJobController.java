@@ -3,7 +3,6 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.PublicJobDetail;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.PublicJobSummary;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
-import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 import com.moovpark.moovparkbackend.services.JobPostService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -28,12 +27,17 @@ public class PublicJobController {
     public ResponseEntity<Page<PublicJobSummary>> search(
             @RequestParam(required = false) String country,
             @RequestParam(required = false) String province,
-            @RequestParam(required = false) JobRoleKind roleKind,
+            /** job_categories.group_code — lọc theo khối (chip trên /jobs), xem V20260804_01. */
+            @RequestParam(required = false) String groupCode,
+            /** job_categories.slug — lọc chính xác 1 chức danh (trang facet SEO /jobs/category/{slug}). */
+            @RequestParam(required = false) String categorySlug,
             @RequestParam(required = false) EmploymentType employmentType,
             @RequestParam(required = false) String keyword,
+            /** "Từ X" — job đạt ngưỡng nếu salaryMax (hoặc salaryMin khi không có max) >= giá trị này. */
+            @RequestParam(required = false) Integer salaryMin,
             Pageable pageable) {
         return ResponseEntity.ok(jobPostService.searchPublicJobs(
-                country, province, roleKind, employmentType, keyword, pageable));
+                country, province, groupCode, categorySlug, employmentType, keyword, salaryMin, pageable));
     }
 
     @GetMapping("/{slug}")
@@ -46,6 +50,13 @@ public class PublicJobController {
             @PathVariable String slug,
             @RequestParam(defaultValue = "4") int limit) {
         return ResponseEntity.ok(jobPostService.getJobsAtSameCenter(slug, Math.min(limit, 12)));
+    }
+
+    /** "Nhà tuyển dụng nổi bật" — trang chủ talent.moovpark.com. */
+    @GetMapping("/featured-employers")
+    public ResponseEntity<java.util.List<com.moovpark.moovparkbackend.dto.response.JobPostResponses.FeaturedEmployer>> featuredEmployers(
+            @RequestParam(defaultValue = "8") int limit) {
+        return ResponseEntity.ok(jobPostService.getFeaturedEmployers(Math.min(limit, 20)));
     }
 
     // Nộp hồ sơ đã chuyển sang POST /api/talent/jobs/{slug}/apply (TalentSelfController):

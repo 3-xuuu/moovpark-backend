@@ -15,11 +15,11 @@ public class JobApplicationRequests {
     ) {}
 
     /**
-     * Body của Hire — chỉ cần khi tin có roleKind = OTHER (vị trí tự do không map
-     * được sang vai trò hệ thống nào). Các tin còn lại gửi body rỗng/không gửi,
-     * vai trò lấy thẳng từ tin.
+     * Body của Hire — chỉ cần khi category của tin KHÔNG có defaultStaffRole
+     * (Bảo mẫu/IT Support/Thủ kho/Tạp vụ/Bảo trì). Các tin còn lại gửi body
+     * rỗng/không gửi, vai trò lấy thẳng từ category.defaultStaffRole.
      */
     public record HireRequest(
-            com.moovpark.moovparkbackend.models.enums.JobRoleKind roleOverride
+            com.moovpark.moovparkbackend.models.enums.StaffRole staffRoleOverride
     ) {}
 }

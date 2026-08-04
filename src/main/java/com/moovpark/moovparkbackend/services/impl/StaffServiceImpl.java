@@ -5,11 +5,13 @@ import com.moovpark.moovparkbackend.dto.request.StaffRequests.UpdateStaffRequest
 import com.moovpark.moovparkbackend.dto.response.StaffResponses.StaffSummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.JobCategory;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
@@ -36,6 +38,7 @@ public class StaffServiceImpl implements StaffService {
     private final StaffRepository staffRepository;
     private final UserRepository userRepository;
     private final PartnerRepository partnerRepository;
+    private final JobCategoryRepository jobCategoryRepository;
     private final DelegationGuard delegationGuard;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
@@ -53,16 +56,46 @@ public class StaffServiceImpl implements StaffService {
         //   branch nao cung tru vao han muc chung cua goi root. Khop quyet dinh
         //   "quota gop root" (xem project_branch_delegation).
         quotaValidator.assertCanAdd(QuotaResource.STAFF, callerPartnerId);
-        validateEmailNotTaken(request.email());
 
+        JobCategory category = jobCategoryRepository.findById(request.jobCategoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Job category not found: " + request.jobCategoryId()));
         Integer targetPartnerId = resolveTargetBranch(request.branchId(), callerPartnerId);
 
-        User user = createUserAccount(request);
-        Staff staff = assignToPartner(user, targetPartnerId, request.role(), request.position());
+        Staff staff;
+        if (category.isNeedsSystemAccount()) {
+            if (!hasText(request.email())) {
+                throw new BusinessException("Vui lòng nhập email — chức danh này cần tài khoản đăng nhập.");
+            }
+            if (request.role() == null) {
+                throw new BusinessException("Vui lòng chọn vai trò hệ thống — chức danh này cần tài khoản đăng nhập.");
+            }
+            validateEmailNotTaken(request.email());
+            User user = createUserAccount(request);
+            staff = assignToPartner(user, targetPartnerId, request.role(), request.position(), category.getId());
+        } else {
+            // Nhân sự không tài khoản (Bảo mẫu/IT Support/Thủ kho/Tạp vụ/Bảo trì) —
+            // KHÔNG tạo User, KHÔNG gán role hệ thống (không có quyền nào để gán).
+            // Danh tính lưu trực tiếp trên Staff (fallback columns), xem Staff.java.
+            staff = Staff.builder()
+                    .partnerId(targetPartnerId)
+                    .role(null)
+                    .position(request.position())
+                    .jobCategoryId(category.getId())
+                    .fullNameFallback(request.fullName())
+                    .emailFallback(hasText(request.email()) ? request.email() : null)
+                    .phoneFallback(request.phone())
+                    .isActive(true)
+                    .build();
+            staffRepository.save(staff);
+        }
 
-        log.info("Staff [{}] created: {} (branchId={}, caller={})",
-                request.role(), request.email(), targetPartnerId, callerPartnerId);
+        log.info("Staff created: {} (category={}, needsAccount={}, branchId={}, caller={})",
+                request.fullName(), category.getCode(), category.isNeedsSystemAccount(), targetPartnerId, callerPartnerId);
         return toSummary(staff);
+    }
+
+    private static boolean hasText(String s) {
+        return s != null && !s.isBlank();
     }
 
     /**
@@ -96,16 +129,26 @@ public class StaffServiceImpl implements StaffService {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_STAFF);
         Staff staff = findOrThrow(staffId, partnerId);
 
-        // WHY: Cập nhật thông tin cá nhân trên User (Single Source of Truth)
-        User user = staff.getUser();
-        if (request.fullName() != null) user.setFullName(request.fullName());
-        if (request.email() != null) user.setEmail(request.email());
-        if (request.phone() != null) user.setPhoneNumber(request.phone());
-        userRepository.save(user);
+        // Có tài khoản: User là Single Source of Truth. Không tài khoản (nhân sự
+        // taxonomy needsSystemAccount=false): sửa thẳng cột fallback trên Staff —
+        // KHÔNG tự tạo tài khoản ở đây dù đổi jobCategoryId sang loại cần account,
+        // đó là luồng riêng (tạo staff mới), tránh Update âm thầm cấp login mới.
+        if (staff.getUser() != null) {
+            User user = staff.getUser();
+            if (request.fullName() != null) user.setFullName(request.fullName());
+            if (request.email() != null) user.setEmail(request.email());
+            if (request.phone() != null) user.setPhoneNumber(request.phone());
+            userRepository.save(user);
+        } else {
+            if (request.fullName() != null) staff.setFullNameFallback(request.fullName());
+            if (request.email() != null) staff.setEmailFallback(request.email());
+            if (request.phone() != null) staff.setPhoneFallback(request.phone());
+        }
 
         // Cập nhật staff-specific fields
         if (request.position() != null) staff.setPosition(request.position());
         if (request.role() != null) staff.setRole(request.role());
+        if (request.jobCategoryId() != null) staff.setJobCategoryId(request.jobCategoryId());
         if (request.isActive() != null) staff.setActive(request.isActive());
 
         // Chuyển chi nhánh (= staff.partnerId): null → root (toàn chuỗi); <id> → zone.
@@ -174,12 +217,13 @@ public class StaffServiceImpl implements StaffService {
         return user;
     }
 
-    private Staff assignToPartner(User user, Integer partnerId, StaffRole role, String position) {
+    private Staff assignToPartner(User user, Integer partnerId, StaffRole role, String position, Integer jobCategoryId) {
         Staff staff = Staff.builder()
                 .userId(user.getId())
                 .partnerId(partnerId)
                 .role(role)
                 .position(position)
+                .jobCategoryId(jobCategoryId)
                 .isActive(true)
                 .build();
         Staff saved = staffRepository.save(staff);
@@ -222,7 +266,7 @@ public class StaffServiceImpl implements StaffService {
         return new StaffSummary(
                 s.getId(), s.getUserId(),
                 s.getFullName(), s.getEmail(), s.getPhone(),
-                s.getRole(), s.getPosition(), s.isActive(),
+                s.getRole(), s.getPosition(), s.getJobCategoryId(), s.isActive(),
                 s.getPartnerId(), branchName,
                 s.getCreatedAt()
         );

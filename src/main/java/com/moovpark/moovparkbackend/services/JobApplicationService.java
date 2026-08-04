@@ -27,15 +27,16 @@ public interface JobApplicationService {
     void moveStage(Integer jobPostId, Integer applicationId, Integer partnerId, ApplicationStage stage, String note);
 
     /**
-     * Trúng tuyển — sinh User+Teacher (roleKind=TEACHER) hoặc User+Staff (còn lại).
+     * Trúng tuyển — sinh User+Teacher (category.track=TEACHER) hoặc User+Staff (còn lại).
      *
-     * @param roleOverride  vai trò hệ thống muốn cấp — BẮT BUỘC khi tin có
-     *                      roleKind = OTHER, bỏ qua với các tin còn lại.
-     * @param callerIsOwner true nếu người gọi là chủ trường (CENTER/COMPLEX/PARTNER).
-     *                      HR (false) không được cấp vai trò ACCOUNTANT — tự phong
-     *                      quyền xem hoá đơn/tiền cho người khác là việc chỉ chủ mới quyết.
+     * @param staffRoleOverride vai trò hệ thống muốn cấp — BẮT BUỘC khi category
+     *                          không có defaultStaffRole (Bảo mẫu/IT Support/Thủ
+     *                          kho/Tạp vụ/Bảo trì), bỏ qua với category còn lại.
+     * @param callerIsOwner     true nếu người gọi là chủ trường (CENTER/COMPLEX/PARTNER).
+     *                          HR (false) không được cấp vai trò ACCOUNTANT — tự phong
+     *                          quyền xem hoá đơn/tiền cho người khác là việc chỉ chủ mới quyết.
      */
     HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
-                    com.moovpark.moovparkbackend.models.enums.JobRoleKind roleOverride,
+                    com.moovpark.moovparkbackend.models.enums.StaffRole staffRoleOverride,
                     boolean callerIsOwner);
 }

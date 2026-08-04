@@ -6,8 +6,8 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
+import com.moovpark.moovparkbackend.models.enums.JobCategoryTrack;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
-import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -41,6 +41,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final TeacherRepository teacherRepository;
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
+    private final JobCategoryRepository jobCategoryRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordGeneratorService passwordGenerator;
     private final FileService fileService;
@@ -125,17 +126,33 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     @Transactional
     public HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
-                           JobRoleKind roleOverride, boolean callerIsOwner) {
+                           StaffRole staffRoleOverride, boolean callerIsOwner) {
         var jobPost = findOwnedJobPost(jobPostId, partnerId);
         var application = findApplication(jobPostId, applicationId);
         var profile = talentProfileRepository.findById(application.getTalentProfileId())
                 .orElseThrow(() -> new ResourceNotFoundException("Talent profile not found."));
 
-        JobRoleKind effectiveRole = resolveHireRole(jobPost.getRoleKind(), roleOverride);
-        if (effectiveRole == JobRoleKind.ACCOUNTANT && !callerIsOwner) {
+        if (jobPost.getJobCategoryId() == null) {
+            throw new BusinessException(
+                    "Tin tuyển dụng này chưa gán chức danh — vào Sửa tin để chọn chức danh trước khi tuyển.");
+        }
+        var category = jobCategoryRepository.findById(jobPost.getJobCategoryId())
+                .orElseThrow(() -> new ResourceNotFoundException("Job category not found."));
+
+        // Category không cần tài khoản (Bảo mẫu/IT Support/Thủ kho/Tạp vụ/Bảo trì)
+        // — KHÔNG tạo User, KHÔNG hỏi vai trò hệ thống (không có quyền nào để gán).
+        // Mirror StaffServiceImpl.createStaff nhánh needsSystemAccount=false.
+        if (!category.isNeedsSystemAccount()) {
+            return hireWithoutAccount(application, profile, category, partnerId, applicationId, jobPostId);
+        }
+
+        boolean isTeacherHire = category.getTrack() == JobCategoryTrack.TEACHER;
+        StaffRole effectiveStaffRole = isTeacherHire ? null : resolveEffectiveStaffRole(category, staffRoleOverride);
+        if (effectiveStaffRole == StaffRole.ACCOUNTANT && !callerIsOwner) {
             throw new BusinessException(
                     "Chỉ chủ trường mới được cấp quyền Kế toán. Vui lòng nhờ chủ trường duyệt hồ sơ này.");
         }
+        UserRole newUserRole = isTeacherHire ? UserRole.TEACHER : mapStaffRoleToUserRole(effectiveStaffRole);
 
         boolean createdNewAccount;
         User user;
@@ -154,21 +171,50 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 talentProfileRepository.save(profile);
                 createdNewAccount = false;
             } else {
-                user = createUserForHire(profile, effectiveRole);
+                user = createUserForHire(profile, newUserRole);
                 profile.setConvertedUserId(user.getId());
                 talentProfileRepository.save(profile);
                 createdNewAccount = true;
             }
         }
 
-        assignRole(user, profile, effectiveRole, partnerId);
+        assignRole(user, profile, category, effectiveStaffRole, newUserRole, partnerId);
 
         application.moveTo(ApplicationStage.HIRED);
         jobApplicationRepository.save(application);
 
-        log.info("JobApplication hired: application={}, jobPost={}, user={}, roleKind={}",
-                applicationId, jobPostId, user.getId(), effectiveRole);
-        return new HireResult(applicationId, user.getId(), effectiveRole.name(), createdNewAccount);
+        log.info("JobApplication hired: application={}, jobPost={}, user={}, category={}",
+                applicationId, jobPostId, user.getId(), category.getCode());
+        return new HireResult(applicationId, user.getId(), newUserRole.name(), createdNewAccount);
+    }
+
+    /**
+     * Nhánh hire cho category needsSystemAccount=false — tạo Staff KHÔNG tài
+     * khoản trực tiếp từ TalentProfile (danh tính lưu vào cột fallback, xem
+     * Staff.java), không đụng User/UserRole. userId=null trong HireResult báo
+     * FE biết đây không phải 1 tài khoản đăng nhập được.
+     */
+    private HireResult hireWithoutAccount(JobApplication application, TalentProfile profile, JobCategory category,
+                                           Integer partnerId, Integer applicationId, Integer jobPostId) {
+        quotaValidator.assertCanAdd(QuotaResource.STAFF, partnerId);
+        var staff = Staff.builder()
+                .partnerId(partnerId)
+                .role(null)
+                .position(profile.getHeadline())
+                .jobCategoryId(category.getId())
+                .fullNameFallback(profile.getFullName())
+                .emailFallback(profile.getEmail())
+                .phoneFallback(profile.getPhone())
+                .isActive(true)
+                .build();
+        staffRepository.save(staff);
+
+        application.moveTo(ApplicationStage.HIRED);
+        jobApplicationRepository.save(application);
+
+        log.info("JobApplication hired (no-account staff): application={}, jobPost={}, category={}",
+                applicationId, jobPostId, category.getCode());
+        return new HireResult(applicationId, null, category.getName(), false);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -232,7 +278,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     }
 
     /** Tạo User mới cho ứng viên trúng tuyển — mirror TeacherManagementServiceImpl.applyAsTeacher. */
-    private User createUserForHire(TalentProfile profile, JobRoleKind roleKind) {
+    private User createUserForHire(TalentProfile profile, UserRole userRole) {
         String rawPassword = passwordGenerator.generate(16);
         var user = User.builder()
                 .username(profile.getEmail())
@@ -241,32 +287,39 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .fullName(profile.getFullName())
                 .password(passwordEncoder.encode(rawPassword))
                 .isActive(true)
-                .roles(Set.of(mapToUserRole(roleKind)))
+                .roles(Set.of(userRole))
                 .build();
         userRepository.save(user);
 
         // WHY gửi email SAU persist: đảm bảo user tồn tại trước khi gửi credential
         // (persist fail -> rollback -> không gửi email rác chứa credential vô nghĩa).
-        emailService.sendNewAccountEmail(profile.getEmail(), profile.getEmail(), rawPassword, roleKind.name());
+        emailService.sendNewAccountEmail(profile.getEmail(), profile.getEmail(), rawPassword, userRole.name());
         return user;
     }
 
-    /** Branch theo roleKind: TEACHER -> Teacher entity; còn lại -> Staff(role=StaffRole tương ứng). */
-    private void assignRole(User user, TalentProfile profile, JobRoleKind roleKind, Integer partnerId) {
+    /** Branch theo category.track: TEACHER -> Teacher entity; STAFF -> Staff(role=effectiveStaffRole). */
+    private void assignRole(User user, TalentProfile profile, JobCategory category,
+                             StaffRole effectiveStaffRole, UserRole newUserRole, Integer partnerId) {
         // Tài khoản tạo mới đã mang sẵn role (createUserForHire), nhưng tài khoản
         // TÁI DÙNG thì chưa: lễ tân cũ trúng tuyển vị trí học vụ mà roles vẫn chỉ
         // có RECEPTION thì đăng nhập xong vẫn ra quyền lễ tân, không vào được
         // trang học vụ. Thêm role mới vào (giữ role cũ — họ có thể kiêm nhiệm).
-        UserRole newRole = mapToUserRole(roleKind);
-        if (!user.getRoles().contains(newRole)) {
-            user.getRoles().add(newRole);
+        if (!user.getRoles().contains(newUserRole)) {
+            user.getRoles().add(newUserRole);
             userRepository.save(user);
         }
 
-        if (roleKind == JobRoleKind.TEACHER) {
+        if (category.getTrack() == JobCategoryTrack.TEACHER) {
             quotaValidator.assertCanAdd(QuotaResource.TEACHER, partnerId);
-            // Đã là Teacher (hire lần nữa vào tin GV khác của cùng center) — bỏ qua, tránh trùng.
-            if (teacherRepository.findByUserId(user.getId()).isPresent()) return;
+            var existingTeacher = teacherRepository.findByUserId(user.getId());
+            if (existingTeacher.isPresent()) {
+                // Đã là Teacher (hire lần nữa vào tin GV khác của cùng center) —
+                // cập nhật chức danh theo tin mới nhất, không tạo dòng thứ hai.
+                var teacher = existingTeacher.get();
+                teacher.setJobCategoryId(category.getId());
+                teacherRepository.save(teacher);
+                return;
+            }
             var teacher = Teacher.builder()
                     .userId(user.getId())
                     .rootTenantId(partnerId)
@@ -276,13 +329,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                     .areaOfExpertise(profile.getHeadline())
                     .yearsOfExperience(profile.getYearsExp() == null ? null : String.valueOf(profile.getYearsExp()))
                     .tellUs(profile.getBio())
+                    .jobCategoryId(category.getId())
                     .isActive(true)
                     .build();
             teacherRepository.save(teacher);
             return;
         }
-
-        StaffRole staffRole = mapToStaffRole(roleKind);
 
         // Đã là nhân viên ở đây (ứng tuyển thêm vị trí khác) → ĐỔI vai trò trên bản
         // ghi cũ, tuyệt đối KHÔNG tạo dòng thứ hai: StaffRepository#findByUserId trả
@@ -292,7 +344,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         var existingStaff = staffRepository.findByUserIdAndPartnerId(user.getId(), partnerId);
         if (existingStaff.isPresent()) {
             var staff = existingStaff.get();
-            staff.setRole(staffRole);
+            staff.setRole(effectiveStaffRole);
+            staff.setJobCategoryId(category.getId());
             if (profile.getHeadline() != null) staff.setPosition(profile.getHeadline());
             staff.setActive(true);
             staffRepository.save(staff);
@@ -303,51 +356,37 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         var staff = Staff.builder()
                 .userId(user.getId())
                 .partnerId(partnerId)
-                .role(staffRole)
+                .role(effectiveStaffRole)
                 .position(profile.getHeadline())
+                .jobCategoryId(category.getId())
                 .isActive(true)
                 .build();
         staffRepository.save(staff);
     }
 
     /**
-     * Tin OTHER (bảo vệ, tạp vụ...) không map được sang vai trò hệ thống nào,
-     * nên người duyệt phải chọn lúc bấm Trúng tuyển. Tin có vai trò cố định thì
-     * bỏ qua override — tránh việc đăng tin Giáo viên nhưng cấp nhầm quyền Kế toán.
+     * Category không có defaultStaffRole (Bảo mẫu/IT Support/Thủ kho/Tạp vụ/Bảo
+     * trì — không role hệ thống nào khớp ngữ nghĩa) → người duyệt BẮT BUỘC chọn
+     * tay lúc Hire, mirror hành vi cũ của JobRoleKind.OTHER.
      */
-    private JobRoleKind resolveHireRole(JobRoleKind postRole, JobRoleKind roleOverride) {
-        if (postRole != JobRoleKind.OTHER) return postRole;
-        if (roleOverride == null || roleOverride == JobRoleKind.OTHER) {
+    private StaffRole resolveEffectiveStaffRole(JobCategory category, StaffRole staffRoleOverride) {
+        if (category.getDefaultStaffRole() != null) return category.getDefaultStaffRole();
+        if (staffRoleOverride == null) {
             throw new BusinessException(
-                    "Tin tuyển dụng thuộc nhóm \"Khác\" — hãy chọn vai trò hệ thống muốn cấp cho ứng viên.");
+                    ("Chức danh \"%s\" không có vai trò hệ thống mặc định — hãy chọn vai trò muốn cấp cho ứng viên.")
+                            .formatted(category.getName()));
         }
-        return roleOverride;
+        return staffRoleOverride;
     }
 
-    private UserRole mapToUserRole(JobRoleKind roleKind) {
-        return switch (roleKind) {
-            case TEACHER -> UserRole.TEACHER;
+    private UserRole mapStaffRoleToUserRole(StaffRole staffRole) {
+        return switch (staffRole) {
             case RECEPTION -> UserRole.RECEPTION;
             case ACADEMIC -> UserRole.ACADEMIC;
             case SALES -> UserRole.SALES;
             case ACCOUNTANT -> UserRole.ACCOUNTANT;
             case HR -> UserRole.HR;
             case GATE_SCANNER -> UserRole.GATE_SCANNER;
-            // resolveHireRole() đã loại OTHER trước khi tới đây.
-            case OTHER -> throw new IllegalStateException("OTHER must be resolved before mapping to UserRole.");
-        };
-    }
-
-    private StaffRole mapToStaffRole(JobRoleKind roleKind) {
-        return switch (roleKind) {
-            case RECEPTION -> StaffRole.RECEPTION;
-            case ACADEMIC -> StaffRole.ACADEMIC;
-            case SALES -> StaffRole.SALES;
-            case ACCOUNTANT -> StaffRole.ACCOUNTANT;
-            case HR -> StaffRole.HR;
-            case GATE_SCANNER -> StaffRole.GATE_SCANNER;
-            case TEACHER -> throw new IllegalStateException("TEACHER handled separately, not a StaffRole.");
-            case OTHER -> throw new IllegalStateException("OTHER must be resolved before mapping to StaffRole.");
         };
     }
 

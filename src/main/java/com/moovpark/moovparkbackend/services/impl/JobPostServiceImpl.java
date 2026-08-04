@@ -9,8 +9,8 @@ import com.moovpark.moovparkbackend.models.JobPost;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
-import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
+import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
 import com.moovpark.moovparkbackend.repositories.JobPostRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.GoogleIndexingService;
@@ -46,6 +46,7 @@ public class JobPostServiceImpl implements JobPostService {
     private final JobPostRepository jobPostRepository;
     private final JobApplicationRepository jobApplicationRepository;
     private final PartnerRepository partnerRepository;
+    private final JobCategoryRepository jobCategoryRepository;
     private final PlanQuotaValidator quotaValidator;
     private final GoogleIndexingService googleIndexingService;
 
@@ -62,11 +63,11 @@ public class JobPostServiceImpl implements JobPostService {
     public JobPostSummary createJobPost(CreateJobPostRequest request, Integer partnerId) {
         guardRecruitmentFeature(partnerId);
         quotaValidator.assertCanAdd(QuotaResource.JOB_POST, partnerId);
+        assertCategoryExists(request.jobCategoryId());
 
         var jobPost = JobPost.builder()
                 .partnerId(partnerId)
-                .roleKind(request.roleKind())
-                .roleOther(normalizeRoleOther(request.roleKind(), request.roleOther()))
+                .jobCategoryId(request.jobCategoryId())
                 .title(request.title())
                 .slug(generateUniqueSlug(request.title()))
                 .employmentType(request.employmentType())
@@ -86,6 +87,7 @@ public class JobPostServiceImpl implements JobPostService {
                 .description(request.description())
                 .requirements(joinLines(request.requirements()))
                 .benefits(joinLines(request.benefits()))
+                .urgent(Boolean.TRUE.equals(request.urgent()))
                 .status(JobPostStatus.DRAFT)
                 .viewCount(0)
                 .build();
@@ -100,10 +102,10 @@ public class JobPostServiceImpl implements JobPostService {
     public JobPostDetail updateJobPost(Integer id, UpdateJobPostRequest request, Integer partnerId) {
         var jobPost = findOwnedJobPost(id, partnerId);
 
-        if (request.roleKind() != null) jobPost.setRoleKind(request.roleKind());
-        // Đổi sang vai trò hệ thống thì roleOther cũ phải biến mất, kẻo tin hiện
-        // nhãn "Bảo vệ" trong khi roleKind đã là TEACHER.
-        jobPost.setRoleOther(normalizeRoleOther(jobPost.getRoleKind(), request.roleOther()));
+        if (request.jobCategoryId() != null) {
+            assertCategoryExists(request.jobCategoryId());
+            jobPost.setJobCategoryId(request.jobCategoryId());
+        }
         if (request.title() != null) jobPost.setTitle(request.title());
         if (request.employmentType() != null) jobPost.setEmploymentType(request.employmentType());
         if (request.salaryMin() != null) jobPost.setSalaryMin(request.salaryMin());
@@ -120,6 +122,7 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.contactPhone() != null) jobPost.setContactPhone(request.contactPhone());
         if (request.expiresOn() != null) jobPost.setExpiresAt(endOfDay(request.expiresOn()));
         if (request.description() != null) jobPost.setDescription(request.description());
+        if (request.urgent() != null) jobPost.setUrgent(request.urgent());
         if (request.requirements() != null) jobPost.setRequirements(joinLines(request.requirements()));
         if (request.benefits() != null) jobPost.setBenefits(joinLines(request.benefits()));
 
@@ -166,10 +169,30 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional(readOnly = true)
     public Page<PublicJobSummary> searchPublicJobs(
-            String country, String province, JobRoleKind roleKind,
-            EmploymentType employmentType, String keyword, Pageable pageable) {
+            String country, String province, String groupCode, String categorySlug,
+            EmploymentType employmentType, String keyword, Integer salaryMin, Pageable pageable) {
+        // Resolve groupCode/categorySlug -> tập job_category_id TRƯỚC khi vào
+        // Specification — job_categories không phải @ManyToOne relation trên
+        // JobPost (chỉ lưu id trần, xem WHY ở JobPost.jobCategoryId), nên lọc
+        // theo group/category phải qua subquery id thay vì join trực tiếp.
+        // categorySlug (trang facet SEO /jobs/category/{slug}) CHÍNH XÁC hơn
+        // groupCode (chip lọc cả khối) — ưu tiên categorySlug nếu cả 2 cùng gửi.
+        List<Integer> categoryIds;
+        if (hasText(categorySlug)) {
+            categoryIds = jobCategoryRepository.findBySlug(categorySlug)
+                    .map(c -> List.of(c.getId()))
+                    .orElse(List.of()); // slug lạ → không tin nào khớp, không phải "bỏ qua filter"
+        } else if (hasText(groupCode)) {
+            categoryIds = jobCategoryRepository.findByIsActiveTrueOrderByGroupCodeAscSortOrderAsc().stream()
+                    .filter(c -> c.getGroupCode().equals(groupCode))
+                    .map(c -> c.getId())
+                    .toList();
+        } else {
+            categoryIds = null;
+        }
+
         Page<JobPost> page = jobPostRepository.findAll(
-                publishedJobSpec(country, province, roleKind, employmentType, keyword),
+                publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin),
                 withDefaultSort(pageable));
 
         Map<Integer, Partner> centers = loadCenters(page.getContent());
@@ -182,8 +205,8 @@ public class JobPostServiceImpl implements JobPostService {
      * ném lỗi, nên cách duy nhất an toàn là KHÔNG bind nó.
      */
     private Specification<JobPost> publishedJobSpec(
-            String country, String province, JobRoleKind roleKind,
-            EmploymentType employmentType, String keyword) {
+            String country, String province, List<Integer> categoryIds,
+            EmploymentType employmentType, String keyword, Integer salaryMin) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("status"), JobPostStatus.PUBLISHED));
@@ -200,21 +223,40 @@ public class JobPostServiceImpl implements JobPostService {
                 predicates.add(cb.like(cb.lower(root.get("province")),
                         "%" + province.trim().toLowerCase() + "%"));
             }
-            if (roleKind != null) predicates.add(cb.equal(root.get("roleKind"), roleKind));
+            // categoryIds == null → không lọc (chưa chọn khối). categoryIds rỗng
+            // (groupCode lạ, không khớp category nào) → ép false, không trả bừa cả list.
+            if (categoryIds != null) {
+                predicates.add(categoryIds.isEmpty()
+                        ? cb.disjunction()
+                        : root.get("jobCategoryId").in(categoryIds));
+            }
             if (employmentType != null) predicates.add(cb.equal(root.get("employmentType"), employmentType));
             if (hasText(keyword)) {
                 predicates.add(cb.like(cb.lower(root.get("title")),
                         "%" + keyword.trim().toLowerCase() + "%"));
+            }
+            // "Từ X" — job đạt ngưỡng nếu salaryMax >= X, hoặc (không có salaryMax
+            // nhưng salaryMin >= X). WHY không normalize theo currency: model hiện
+            // không ràng buộc 1 currency cho public search (nhiều quốc gia/tiền tệ),
+            // so số thô — chấp nhận được vì thị trường chính là VN (dict FE ghi rõ
+            // "Khoảng lương (VND)"), tin ngoại tệ vẫn hiện currency cạnh số cho
+            // ứng viên tự đối chiếu.
+            if (salaryMin != null) {
+                predicates.add(cb.or(
+                        cb.greaterThanOrEqualTo(root.get("salaryMax"), salaryMin),
+                        cb.and(cb.isNull(root.get("salaryMax")), cb.greaterThanOrEqualTo(root.get("salaryMin"), salaryMin))
+                ));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
     }
 
     /** Tin mới đăng lên trước — trước đây do ORDER BY trong @Query lo, giờ query đã bỏ. */
+    /** Tin "Hot" nổi lên trước (spec Phần 4.1: card "Việc làm gấp" ưu tiên hiển thị), rồi mới tới mới nhất. */
     private Pageable withDefaultSort(Pageable pageable) {
         if (pageable.getSort().isSorted()) return pageable;
         return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
-                Sort.by(Sort.Direction.DESC, "publishedAt"));
+                Sort.by(Sort.Direction.DESC, "urgent").and(Sort.by(Sort.Direction.DESC, "publishedAt")));
     }
 
     private static boolean hasText(String s) {
@@ -230,16 +272,10 @@ public class JobPostServiceImpl implements JobPostService {
         return jp.getExpiresAt() != null && jp.getExpiresAt().isBefore(LocalDateTime.now());
     }
 
-    /**
-     * roleOther CHỈ có nghĩa khi roleKind = OTHER. Vai trò hệ thống thì ép null
-     * để không bao giờ tồn tại tin mang nhãn tự do lẫn vai trò cố định.
-     */
-    private static String normalizeRoleOther(JobRoleKind roleKind, String roleOther) {
-        if (roleKind != JobRoleKind.OTHER) return null;
-        if (!hasText(roleOther)) {
-            throw new BusinessException("Vui lòng nhập tên nhóm vai trò khi chọn \"Khác\".");
+    private void assertCategoryExists(Integer jobCategoryId) {
+        if (!jobCategoryRepository.existsById(jobCategoryId)) {
+            throw new ResourceNotFoundException("Job category not found: " + jobCategoryId);
         }
-        return roleOther.trim();
     }
 
     /**
@@ -287,6 +323,28 @@ public class JobPostServiceImpl implements JobPostService {
         return page.getContent().stream().map(jp -> toPublicSummary(jp, center)).toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<FeaturedEmployer> getFeaturedEmployers(int limit) {
+        var counts = jobPostRepository.findPartnerJobCounts(JobPostStatus.PUBLISHED, PageRequest.of(0, limit));
+        if (counts.isEmpty()) return List.of();
+
+        Map<Integer, Partner> partners = partnerRepository
+                .findAllById(counts.stream().map(JobPostRepository.PartnerJobCount::getPartnerId).toList())
+                .stream()
+                .collect(java.util.stream.Collectors.toMap(Partner::getId, Function.identity()));
+
+        return counts.stream()
+                .map(c -> {
+                    Partner p = partners.get(c.getPartnerId());
+                    // Partner bị xoá giữa lúc đếm và load (hiếm) — bỏ qua thay vì NPE.
+                    if (p == null) return null;
+                    return new FeaturedEmployer(p.getName(), p.getAvatarUrl(), c.getJobCount());
+                })
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
     // ══════════════════════════════════════════════════════════
     //                    PRIVATE HELPERS
     // ══════════════════════════════════════════════════════════
@@ -331,8 +389,8 @@ public class JobPostServiceImpl implements JobPostService {
 
     private JobPostSummary toSummary(JobPost jp, long applicationCount) {
         return new JobPostSummary(
-                jp.getId(), jp.getTitle(), jp.getSlug(), jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
-                jp.getStatus(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
+                jp.getId(), jp.getTitle(), jp.getSlug(), jp.getJobCategoryId(), jp.getEmploymentType(),
+                jp.getStatus(), jp.isUrgent(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), applicationCount, jp.getViewCount(),
                 jp.getPublishedAt(), jp.getCreatedAt());
     }
@@ -341,8 +399,8 @@ public class JobPostServiceImpl implements JobPostService {
         long applicationCount = jobApplicationRepository.countByJobPostId(jp.getId());
         LocalDate expiresOn = jp.getExpiresAt() == null ? null : jp.getExpiresAt().toLocalDate();
         return new JobPostDetail(
-                jp.getId(), jp.getRoleKind(), jp.getRoleOther(), jp.getTitle(), jp.getSlug(), jp.getEmploymentType(),
-                jp.getStatus(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
+                jp.getId(), jp.getJobCategoryId(), jp.getTitle(), jp.getSlug(), jp.getEmploymentType(),
+                jp.getStatus(), jp.isUrgent(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(),
                 jp.getHeadcount(), jp.getWorkAddress(), jp.getMinYearsExp(), jp.getWorkingHours(),
                 jp.getStartsOn(), jp.getContactName(), jp.getContactPhone(), expiresOn,
@@ -355,7 +413,7 @@ public class JobPostServiceImpl implements JobPostService {
         String centerLogoUrl = center != null ? center.getAvatarUrl() : null;
         return new PublicJobSummary(
                 jp.getSlug(), jp.getTitle(), centerName, centerLogoUrl,
-                jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
+                jp.getJobCategoryId(), jp.getEmploymentType(), jp.isUrgent(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), jp.getPublishedAt(), isExpired(jp));
     }
@@ -373,7 +431,7 @@ public class JobPostServiceImpl implements JobPostService {
         return new PublicJobDetail(
                 jp.getSlug(), jp.getTitle(), centerName, centerLogoUrl, centerIntroduction,
                 centerAddress, centerPhone,
-                jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
+                jp.getJobCategoryId(), jp.getEmploymentType(), jp.isUrgent(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(),
                 jp.getHeadcount(), workAddress, jp.getMinYearsExp(), jp.getWorkingHours(),

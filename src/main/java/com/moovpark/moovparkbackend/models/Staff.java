@@ -22,23 +22,44 @@ import org.hibernate.annotations.Nationalized;
 @AllArgsConstructor
 public class Staff extends BaseEntity {
 
-    @Column(name = "user_id", nullable = false)
+    /** NULL = nhân sự không tài khoản (category.needsSystemAccount=false — Bảo mẫu/IT Support/Thủ kho/Tạp vụ/Bảo trì). */
+    @Column(name = "user_id")
     private Integer userId;
 
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
+    /** NULL khi userId NULL — nhân sự không tài khoản thì không có quyền hệ thống nào để gán. */
     @Enumerated(EnumType.STRING)
-    @Column(name = "role", nullable = false, length = 20)
+    @Column(name = "role", length = 20)
     private StaffRole role;
 
     @Nationalized
     @Column(length = 100)
     private String position;
 
+    /**
+     * Chức danh thực tế (khối/nghề) — TRỤC KHÁC với `role` (quyền hệ thống).
+     * NULL = chưa gán (data cũ trước migration taxonomy, hoặc staff tạo mà
+     * admin bỏ trống). Xem V20260804_01__create_job_categories.sql.
+     */
+    @Column(name = "job_category_id")
+    private Integer jobCategoryId;
+
     @Column(name = "is_active")
     @Builder.Default
     private boolean isActive = false;
+
+    /** Fallback identity khi userId NULL (không tài khoản) — User vẫn là SSoT khi có. */
+    @Nationalized
+    @Column(name = "full_name", length = 150)
+    private String fullNameFallback;
+
+    @Column(name = "email", length = 255)
+    private String emailFallback;
+
+    @Column(name = "phone", length = 30)
+    private String phoneFallback;
 
     // --- Relationships ---
 
@@ -52,18 +73,16 @@ public class Staff extends BaseEntity {
 
     // --- Domain helpers ---
 
-    /** Lấy tên từ User (Single Source of Truth). */
+    /** User là Single Source of Truth khi có tài khoản; không thì đọc fallback trên chính Staff. */
     public String getFullName() {
-        return user != null ? user.getFullName() : null;
+        return user != null ? user.getFullName() : fullNameFallback;
     }
 
-    /** Lấy email từ User. */
     public String getEmail() {
-        return user != null ? user.getEmail() : null;
+        return user != null ? user.getEmail() : emailFallback;
     }
 
-    /** Lấy phone từ User. */
     public String getPhone() {
-        return user != null ? user.getPhoneNumber() : null;
+        return user != null ? user.getPhoneNumber() : phoneFallback;
     }
 }

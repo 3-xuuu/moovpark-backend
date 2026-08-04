@@ -7,7 +7,6 @@ import com.moovpark.moovparkbackend.dto.response.JobPostResponses.JobPostSummary
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.PublicJobDetail;
 import com.moovpark.moovparkbackend.dto.response.JobPostResponses.PublicJobSummary;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
-import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -32,8 +31,8 @@ public interface JobPostService {
     // ──── Public (talent.moovpark.com) ────
 
     Page<PublicJobSummary> searchPublicJobs(
-            String country, String province, JobRoleKind roleKind,
-            EmploymentType employmentType, String keyword, Pageable pageable);
+            String country, String province, String groupCode, String categorySlug,
+            EmploymentType employmentType, String keyword, Integer salaryMin, Pageable pageable);
 
     PublicJobDetail getPublicJobBySlug(String slug);
 
@@ -46,4 +45,7 @@ public interface JobPostService {
      * để mà lọc. Nhận slug rồi tự tra ngược giữ được điều đó.</p>
      */
     List<PublicJobSummary> getJobsAtSameCenter(String slug, int limit);
+
+    /** "Nhà tuyển dụng nổi bật" trên trang chủ — trung tâm đang có nhiều tin PUBLISHED nhất. */
+    List<com.moovpark.moovparkbackend.dto.response.JobPostResponses.FeaturedEmployer> getFeaturedEmployers(int limit);
 }

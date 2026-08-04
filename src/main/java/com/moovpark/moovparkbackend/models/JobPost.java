@@ -2,7 +2,6 @@ package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
-import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
@@ -31,14 +30,13 @@ public class JobPost extends BaseEntity {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "role_kind", nullable = false, length = 20)
-    private JobRoleKind roleKind;
-
-    /** Chỉ dùng khi roleKind = OTHER — tên nhóm vai trò do trung tâm tự gõ. */
-    @Nationalized
-    @Column(name = "role_other", length = 100)
-    private String roleOther;
+    /**
+     * Chức danh (job_categories) — thay role_kind/role_other enum cũ. NULL chỉ
+     * xảy ra với data cũ chưa migrate được (role_kind=OTHER); tin MỚI bắt buộc
+     * có category (CreateJobPostRequest @NotNull). Xem V20260804_02.
+     */
+    @Column(name = "job_category_id")
+    private Integer jobCategoryId;
 
     @Nationalized
     @Column(nullable = false, length = 200)
@@ -123,6 +121,11 @@ public class JobPost extends BaseEntity {
     @Column(name = "view_count", nullable = false)
     @Builder.Default
     private Integer viewCount = 0;
+
+    /** "Hot / Việc làm gấp" — trung tâm tự đánh dấu, không suy luận tự động. */
+    @Column(name = "is_urgent", nullable = false)
+    @Builder.Default
+    private boolean urgent = false;
 
     // ──────────────────────── Domain Behavior ────────────────────────
 

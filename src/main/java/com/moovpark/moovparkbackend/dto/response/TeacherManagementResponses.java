@@ -27,7 +27,9 @@ public class TeacherManagementResponses {
             boolean isActive,
             boolean showOnWeb,
             String partnerName,
-            int certificateCount
+            int certificateCount,
+            /** Chức danh (job_categories) — null = chưa gán. FE join /api/public/job-categories để lấy tên/khối. */
+            Integer jobCategoryId
     ) {}
 
     /** Chi tiết giáo viên — kèm certificates. */
@@ -47,6 +49,7 @@ public class TeacherManagementResponses {
             String yearsOfExperience,
             String portfolioUrl,
             String tellUs,
+            Integer jobCategoryId,
             List<CertificateInfo> certificates
     ) {}
 

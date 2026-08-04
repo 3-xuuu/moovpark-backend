@@ -81,6 +81,14 @@ public class Teacher extends BaseEntity {
     @Column(name = "area_of_expertise")
     private String areaOfExpertise;
 
+    /**
+     * Chức danh (khối/nghề, vd "Giáo viên", "PT", "HLV bộ môn") — lọc
+     * /admin/teachers theo taxonomy. NULL = chưa gán (data cũ). Xem
+     * V20260804_01__create_job_categories.sql.
+     */
+    @Column(name = "job_category_id")
+    private Integer jobCategoryId;
+
     @Nationalized
     @Column(name = "years_of_experience")
     private String yearsOfExperience;

@@ -26,8 +26,12 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
      * Voi zone admin (callerId = zoneId, khong co con) → chi match staff cua zone
      * → cach ly dung, forward-compatible cho Phase 2.
      */
+    // WHY LEFT JOIN (không phải INNER) 3 query bên dưới: nhân sự không tài
+    // khoản (userId NULL — Bảo mẫu/IT Support/Thủ kho/Tạp vụ/Bảo trì, xem
+    // Staff.userId) vẫn phải hiện trong màn quản lý /admin/staff. INNER JOIN sẽ
+    // âm thầm loại họ khỏi danh sách — admin tưởng mình chưa từng tạo.
     @Query("""
-            SELECT s FROM Staff s JOIN FETCH s.user LEFT JOIN FETCH s.partner
+            SELECT s FROM Staff s LEFT JOIN FETCH s.user LEFT JOIN FETCH s.partner
             WHERE s.id = :id
               AND (s.partnerId = :rootId
                    OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
@@ -38,7 +42,7 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
     // --- List queries (JOIN FETCH user for name/contact + partner for branch name) ---
 
     @Query("""
-            SELECT s FROM Staff s JOIN FETCH s.user LEFT JOIN FETCH s.partner
+            SELECT s FROM Staff s LEFT JOIN FETCH s.user LEFT JOIN FETCH s.partner
             WHERE s.partnerId = :partnerId
                OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
             ORDER BY s.createdAt DESC
@@ -51,7 +55,7 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
      * dong bo voi {@link #findWithUserByPartnerId}.
      */
     @Query("""
-            SELECT s FROM Staff s JOIN FETCH s.user LEFT JOIN FETCH s.partner
+            SELECT s FROM Staff s LEFT JOIN FETCH s.user LEFT JOIN FETCH s.partner
             WHERE (s.partnerId = :partnerId
                    OR s.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND s.role = :role

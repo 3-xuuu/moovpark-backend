@@ -2,7 +2,6 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
-import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -15,10 +14,12 @@ public class JobPostResponses {
             Integer id,
             String title,
             String slug,
-            JobRoleKind roleKind,
-            String roleOther,
+            /** job_categories.id — taxonomy 5 khối. */
+            Integer jobCategoryId,
             EmploymentType employmentType,
             JobPostStatus status,
+            /** "Hot / Việc làm gấp". */
+            boolean urgent,
             Integer salaryMin,
             Integer salaryMax,
             String salaryCurrency,
@@ -32,12 +33,13 @@ public class JobPostResponses {
 
     public record JobPostDetail(
             Integer id,
-            JobRoleKind roleKind,
-            String roleOther,
+            /** job_categories.id — taxonomy 5 khối. */
+            Integer jobCategoryId,
             String title,
             String slug,
             EmploymentType employmentType,
             JobPostStatus status,
+            boolean urgent,
             Integer salaryMin,
             Integer salaryMax,
             String salaryCurrency,
@@ -67,9 +69,11 @@ public class JobPostResponses {
             String centerName,
             /** partners.avatar_url — null thì FE vẽ chữ cái đầu tên trung tâm như cũ. */
             String centerLogoUrl,
-            JobRoleKind roleKind,
-            String roleOther,
+            /** job_categories.id — taxonomy 5 khối. */
+            Integer jobCategoryId,
             EmploymentType employmentType,
+            /** "Hot / Việc làm gấp" — trung tâm tự đánh dấu. */
+            boolean urgent,
             Integer salaryMin,
             Integer salaryMax,
             String salaryCurrency,
@@ -95,9 +99,10 @@ public class JobPostResponses {
             /** Địa chỉ TRUNG TÂM (partners.address) — luôn có, để ứng viên biết đang ứng tuyển vào ai. */
             String centerAddress,
             String centerPhone,
-            JobRoleKind roleKind,
-            String roleOther,
+            /** job_categories.id — taxonomy 5 khối. */
+            Integer jobCategoryId,
             EmploymentType employmentType,
+            boolean urgent,
             Integer salaryMin,
             Integer salaryMax,
             String salaryCurrency,
@@ -123,5 +128,13 @@ public class JobPostResponses {
             List<String> requirements,
             List<String> benefits,
             LocalDateTime publishedAt
+    ) {}
+
+    /** "Nhà tuyển dụng nổi bật" — trang chủ talent.moovpark.com. */
+    public record FeaturedEmployer(
+            String name,
+            /** partners.avatar_url — null thì FE vẽ chữ cái đầu tên trung tâm. */
+            String logoUrl,
+            long activeJobCount
     ) {}
 }

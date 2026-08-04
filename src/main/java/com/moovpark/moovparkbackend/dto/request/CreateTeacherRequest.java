@@ -26,5 +26,7 @@ public record CreateTeacherRequest(
         String areaOfExpertise,
         String yearsOfExperience,
         String portfolioUrl,
-        String tellUs
+        String tellUs,
+        /** Chức danh (job_categories) — null = chưa gán, admin gán sau qua Sửa. */
+        Integer jobCategoryId
 ) {}

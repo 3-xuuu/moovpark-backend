@@ -13,13 +13,24 @@ public class StaffRequests {
     public record CreateStaffRequest(
             @NotBlank(message = "Full name is required")
             String fullName,
-            @NotBlank(message = "Email is required")
+            /**
+             * Bắt buộc khi jobCategoryId trỏ tới category có needsSystemAccount=true
+             * (validate ở service, không phải @NotBlank ở đây) — category
+             * needsSystemAccount=false (Bảo mẫu/IT Support/Thủ kho/Tạp vụ/Bảo trì)
+             * KHÔNG tạo tài khoản đăng nhập nên không cần email.
+             */
             @Email(message = "Invalid email format")
             String email,
             String phone,
             String position,
-            @NotNull(message = "Staff role is required")
+            /** Bắt buộc khi category needsSystemAccount=true — validate ở service, xem email. */
             StaffRole role,
+            /**
+             * Chức danh (khối/nghề) — xem job_categories. Quyết định luồng tạo có kèm
+             * tài khoản đăng nhập hay không (category.needsSystemAccount).
+             */
+            @NotNull(message = "Job category is required")
+            Integer jobCategoryId,
             /**
              * Chi nhánh gán nhân viên (Phase 1 — branch delegation).
              *
@@ -40,6 +51,8 @@ public class StaffRequests {
             String position,
             StaffRole role,
             Boolean isActive,
+            /** Chức danh — null = KHÔNG đổi (PATCH semantics, giống fullName/email/...). */
+            Integer jobCategoryId,
             /**
              * Chuyển chi nhánh cho nhân viên (branch delegation — đổi sau khi tạo).
              *

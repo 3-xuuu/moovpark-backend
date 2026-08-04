@@ -17,6 +17,8 @@ public class StaffResponses {
             String phone,
             StaffRole role,
             String position,
+            /** Chức danh (khối/nghề) — null = chưa gán taxonomy. FE join với /api/public/job-categories để lấy tên/khối. */
+            Integer jobCategoryId,
             boolean active,
             /**
              * Chi nhánh nhân viên trực thuộc (= staff.partnerId).

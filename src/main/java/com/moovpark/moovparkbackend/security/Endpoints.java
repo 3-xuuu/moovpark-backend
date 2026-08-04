@@ -22,6 +22,7 @@ public class Endpoints {
             //   Whitelist trỏ vào path không còn handler → chỉ gây nhiễu.
             "/api/public/tenants/**",
             "/api/public/job-posts/**", // talent.moovpark.com — browse job listing (Search + GET by slug)
+            "/api/public/job-categories/**", // taxonomy nganh nghe — dung chung talent site + form Staff/Teacher trong /admin
             "/api/public/ai-context/**", // Moov AI đọc context per-partner (gate service-key ở controller)
             "/api/public/schedules/**",
             "/api/public/faqs/**",
@@ -254,6 +255,15 @@ public class Endpoints {
      * Trước 2026-08-03 chỉ rơi vào anyRequest().authenticated() nên token
      * TEACHER/PARENT cũng gọi tới được (service ném lỗi vì không resolve ra
      * partner, nhưng đó là chặn nhờ may chứ không phải nhờ thiết kế).
+     *
+     * WHY KHÔNG có "PARTNER" (zone/sub-partner): JobPost.partnerId (v1) LUÔN là
+     * root, findOwnedJobPost/listJobPosts khớp CHÍNH XÁC partnerId — không union
+     * root+children như StaffRepository/TeacherRepository. Nếu mở cho PARTNER,
+     * zone đăng tin xong tin đó VÔ HÌNH với root ở /admin/recruitment (root gọi
+     * API bằng partnerId của chính root, không thấy tin zone) — bug im lặng, không
+     * phải giới hạn tính năng. Mở lại CHỈ SAU KHI làm root-scope query (mirror
+     * Staff) + DelegatedCapability riêng (branch delegation), không phải chỉ
+     * thêm role vào đây.
      */
     public static final String[] RECRUITMENT_ROUTES = {
             "/api/partner/job-posts", "/api/partner/job-posts/**",

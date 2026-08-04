@@ -6,8 +6,11 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -44,4 +47,24 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
      */
     Page<JobPost> findByPartnerIdAndStatusAndSlugNot(
             Integer partnerId, JobPostStatus status, String slug, Pageable pageable);
+
+    /**
+     * "Nhà tuyển dụng nổi bật" trên trang chủ talent (spec Phần 4.1) — trung tâm
+     * ĐANG có tin PUBLISHED, xếp theo số tin đang mở giảm dần. Không cần cột
+     * "featured" riêng: đang có tin tuyển dụng thật SỰ là tín hiệu nổi bật hơn
+     * bất kỳ cờ đánh dấu tay nào.
+     */
+    @Query("""
+            SELECT jp.partnerId AS partnerId, COUNT(jp) AS jobCount
+            FROM JobPost jp
+            WHERE jp.status = :status
+            GROUP BY jp.partnerId
+            ORDER BY COUNT(jp) DESC
+            """)
+    List<PartnerJobCount> findPartnerJobCounts(@Param("status") JobPostStatus status, Pageable pageable);
+
+    interface PartnerJobCount {
+        Integer getPartnerId();
+        long getJobCount();
+    }
 }

@@ -20,5 +20,6 @@ public record UpdateTeacherRequest(
         String areaOfExpertise,
         String yearsOfExperience,
         String portfolioUrl,
-        String tellUs
+        String tellUs,
+        Integer jobCategoryId
 ) {}

@@ -44,7 +44,7 @@ public class JobApplicationController {
         return ResponseEntity.noContent().build();
     }
 
-    /** Body chỉ cần khi tin có roleKind = OTHER — xem JobApplicationService#hire. */
+    /** Body chỉ cần khi category của tin không có defaultStaffRole — xem JobApplicationService#hire. */
     @PostMapping("/{applicationId}/hire")
     public ResponseEntity<HireResult> hire(
             @PathVariable Integer jobPostId,
@@ -52,7 +52,7 @@ public class JobApplicationController {
             @RequestBody(required = false) HireRequest request,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(jobApplicationService.hire(jobPostId, applicationId, getPartnerId(user),
-                request == null ? null : request.roleOverride(), isOwner(user)));
+                request == null ? null : request.staffRoleOverride(), isOwner(user)));
     }
 
     private Integer getPartnerId(User user) {
