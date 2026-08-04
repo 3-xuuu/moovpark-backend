@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.JobPost;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
@@ -152,8 +153,23 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional(readOnly = true)
     public Page<JobPostSummary> listJobPosts(Integer partnerId, Pageable pageable) {
-        return jobPostRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId, pageable)
-                .map(jp -> toSummary(jp, jobApplicationRepository.countByJobPostId(jp.getId())));
+        Page<JobPost> page = jobPostRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId, pageable);
+
+        // 1 query GROUP BY cho CẢ trang thay vì countByJobPostId từng dòng
+        // (25 tin = 26 query trước đây). Tin không có hồ sơ nào không xuất
+        // hiện trong kết quả GROUP BY — default 0/0 khi map.get() miss.
+        List<Integer> ids = page.getContent().stream().map(JobPost::getId).toList();
+        Map<Integer, long[]> countsById = ids.isEmpty() ? Map.of()
+                : jobApplicationRepository.countsByJobPostIds(ids, ApplicationStage.NEW).stream()
+                        .collect(java.util.stream.Collectors.toMap(
+                                row -> (Integer) row[0],
+                                row -> new long[]{((Number) row[1]).longValue(),
+                                        row[2] == null ? 0L : ((Number) row[2]).longValue()}));
+
+        return page.map(jp -> {
+            long[] counts = countsById.getOrDefault(jp.getId(), new long[]{0L, 0L});
+            return toSummary(jp, counts[0], counts[1]);
+        });
     }
 
     @Override
@@ -404,10 +420,14 @@ public class JobPostServiceImpl implements JobPostService {
     }
 
     private JobPostSummary toSummary(JobPost jp, long applicationCount) {
+        return toSummary(jp, applicationCount, 0);
+    }
+
+    private JobPostSummary toSummary(JobPost jp, long applicationCount, long newApplicationCount) {
         return new JobPostSummary(
                 jp.getId(), jp.getTitle(), jp.getSlug(), jp.getJobCategoryId(), jp.getEmploymentType(),
                 jp.getStatus(), jp.isUrgent(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
-                jp.getCountry(), jp.getProvince(), applicationCount, jp.getViewCount(),
+                jp.getCountry(), jp.getProvince(), applicationCount, newApplicationCount, jp.getViewCount(),
                 jp.getPublishedAt(), jp.getCreatedAt());
     }
 

@@ -26,6 +26,8 @@ public class JobPostResponses {
             String country,
             String province,
             long applicationCount,
+            /** Hồ sơ còn ở stage NEW (chưa ai xử lý) — badge "N mới" ở trang danh sách tin. */
+            long newApplicationCount,
             Integer viewCount,
             LocalDateTime publishedAt,
             LocalDateTime createdAt
