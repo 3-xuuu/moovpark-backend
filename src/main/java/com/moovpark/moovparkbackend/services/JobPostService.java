@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.util.List;
+
 public interface JobPostService {
 
     // ──── Partner admin (center/complex quản tin của mình) ────
@@ -34,4 +36,14 @@ public interface JobPostService {
             EmploymentType employmentType, String keyword, Pageable pageable);
 
     PublicJobDetail getPublicJobBySlug(String slug);
+
+    /**
+     * Các tin PUBLISHED khác của CÙNG trung tâm với tin {@code slug} (không gồm
+     * chính nó) — khối "Việc làm cùng trung tâm" ở trang chi tiết.
+     *
+     * <p>WHY endpoint riêng thay vì thêm filter partnerId vào searchPublicJobs:
+     * PublicJobSummary cố ý không lộ partnerId ra ngoài, nên client không có ID
+     * để mà lọc. Nhận slug rồi tự tra ngược giữ được điều đó.</p>
+     */
+    List<PublicJobSummary> getJobsAtSameCenter(String slug, int limit);
 }

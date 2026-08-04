@@ -41,6 +41,13 @@ public class PublicJobController {
         return ResponseEntity.ok(jobPostService.getPublicJobBySlug(slug));
     }
 
+    @GetMapping("/{slug}/same-center")
+    public ResponseEntity<java.util.List<PublicJobSummary>> sameCenter(
+            @PathVariable String slug,
+            @RequestParam(defaultValue = "4") int limit) {
+        return ResponseEntity.ok(jobPostService.getJobsAtSameCenter(slug, Math.min(limit, 12)));
+    }
+
     // Nộp hồ sơ đã chuyển sang POST /api/talent/jobs/{slug}/apply (TalentSelfController):
     // chỉ chain /api/talent/** mới validate được JWT ứng viên (talentUserDetailsService),
     // nên để ở đây thì không thể biết ai đang nộp.

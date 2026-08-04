@@ -261,6 +261,22 @@ public class JobPostServiceImpl implements JobPostService {
         return toPublicDetail(jobPost, center);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<PublicJobSummary> getJobsAtSameCenter(String slug, int limit) {
+        var jobPost = jobPostRepository.findBySlug(slug).orElse(null);
+        // Tin không tồn tại/đã bị xoá → trả rỗng thay vì 404: khối này chỉ là gợi ý
+        // phụ ở cuối trang, không đáng làm vỡ cả trang chi tiết đang xem dở.
+        if (jobPost == null) return List.of();
+
+        Partner center = partnerRepository.findById(jobPost.getPartnerId()).orElse(null);
+        Page<JobPost> page = jobPostRepository.findByPartnerIdAndStatusAndSlugNot(
+                jobPost.getPartnerId(), JobPostStatus.PUBLISHED, slug,
+                PageRequest.of(0, limit, Sort.by(Sort.Direction.DESC, "publishedAt")));
+
+        return page.getContent().stream().map(jp -> toPublicSummary(jp, center)).toList();
+    }
+
     // ══════════════════════════════════════════════════════════
     //                    PRIVATE HELPERS
     // ══════════════════════════════════════════════════════════
