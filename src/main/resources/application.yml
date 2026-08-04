@@ -233,6 +233,14 @@ app:
   talent:
     url: ${TALENT_BASE_URL:https://talent.moovpark.com}
 
+  # Google Indexing API — báo Google crawl ngay khi publish tin tuyển dụng mới
+  # (xem GoogleIndexingServiceImpl). Rỗng → no-op, KHÔNG chặn publish. Chỉ chạy
+  # thật khi đã: (1) tạo service account bật Web Search Indexing API, (2) thêm
+  # email service account làm Owner property talent.moovpark.com trên Google
+  # Search Console. Cùng pattern GCS_CREDENTIALS_JSON (dán JSON key vào 1 biến env).
+  google-indexing:
+    credentials-json: ${GOOGLE_INDEXING_CREDENTIALS_JSON:}
+
   # Base URL portal investor — build link join trong email "phòng đã mở".
   portal:
     url: ${PORTAL_BASE_URL:https://portal.moovpark.com}

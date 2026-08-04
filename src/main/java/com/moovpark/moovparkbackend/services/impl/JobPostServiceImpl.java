@@ -13,6 +13,7 @@ import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
 import com.moovpark.moovparkbackend.repositories.JobPostRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.GoogleIndexingService;
 import com.moovpark.moovparkbackend.services.JobPostService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
@@ -21,6 +22,7 @@ import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -45,6 +47,11 @@ public class JobPostServiceImpl implements JobPostService {
     private final JobApplicationRepository jobApplicationRepository;
     private final PartnerRepository partnerRepository;
     private final PlanQuotaValidator quotaValidator;
+    private final GoogleIndexingService googleIndexingService;
+
+    /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
+    @Value("${app.talent.url:https://talent.moovpark.com}")
+    private String talentBaseUrl;
 
     // ══════════════════════════════════════════════════════════
     //                    PARTNER ADMIN
@@ -126,6 +133,9 @@ public class JobPostServiceImpl implements JobPostService {
         var jobPost = findOwnedJobPost(id, partnerId);
         jobPost.publish();
         jobPostRepository.save(jobPost);
+        // Fire-and-forget (xem GoogleIndexingServiceImpl) — không chặn response
+        // nếu Google API chậm/lỗi, và no-op an toàn nếu chưa cấu hình credentials.
+        googleIndexingService.notifyUrlUpdated(talentBaseUrl + "/jobs/" + jobPost.getSlug());
     }
 
     @Override
