@@ -162,8 +162,8 @@ public class JobPostServiceImpl implements JobPostService {
                 publishedJobSpec(country, province, roleKind, employmentType, keyword),
                 withDefaultSort(pageable));
 
-        Map<Integer, String> centerNames = loadCenterNames(page.getContent());
-        return page.map(jp -> toPublicSummary(jp, centerNames.get(jp.getPartnerId())));
+        Map<Integer, Partner> centers = loadCenters(page.getContent());
+        return page.map(jp -> toPublicSummary(jp, centers.get(jp.getPartnerId())));
     }
 
     /**
@@ -295,13 +295,12 @@ public class JobPostServiceImpl implements JobPostService {
         return List.of(text.split("\n"));
     }
 
-    private Map<Integer, String> loadCenterNames(List<JobPost> jobPosts) {
+    /** Giữ nguyên Partner (không rút riêng tên) vì listing còn cần logo để vẽ avatar. */
+    private Map<Integer, Partner> loadCenters(List<JobPost> jobPosts) {
         List<Integer> partnerIds = jobPosts.stream().map(JobPost::getPartnerId).distinct().toList();
         if (partnerIds.isEmpty()) return Map.of();
         return partnerRepository.findAllById(partnerIds).stream()
-                .collect(java.util.stream.Collectors.toMap(Partner::getId, Function.identity()))
-                .entrySet().stream()
-                .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, e -> e.getValue().getName()));
+                .collect(java.util.stream.Collectors.toMap(Partner::getId, Function.identity()));
     }
 
     private JobPostSummary toSummary(JobPost jp, long applicationCount) {
@@ -325,15 +324,20 @@ public class JobPostServiceImpl implements JobPostService {
                 applicationCount, jp.getViewCount(), jp.getPublishedAt(), jp.getCreatedAt());
     }
 
-    private PublicJobSummary toPublicSummary(JobPost jp, String centerName) {
+    private PublicJobSummary toPublicSummary(JobPost jp, Partner center) {
+        String centerName = center != null ? center.getName() : "";
+        String centerLogoUrl = center != null ? center.getAvatarUrl() : null;
         return new PublicJobSummary(
-                jp.getSlug(), jp.getTitle(), centerName, jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
+                jp.getSlug(), jp.getTitle(), centerName, centerLogoUrl,
+                jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(), jp.getPublishedAt(), isExpired(jp));
     }
 
     private PublicJobDetail toPublicDetail(JobPost jp, Partner center) {
         String centerName = center != null ? center.getName() : "";
+        String centerLogoUrl = center != null ? center.getAvatarUrl() : null;
+        String centerIntroduction = center != null ? center.getIntroduction() : null;
         String centerAddress = center != null ? center.getAddress() : null;
         String centerPhone = center != null ? center.getPhone() : null;
         // Chưa đặt địa chỉ làm việc riêng → mặc định làm việc tại địa chỉ trung tâm.
@@ -341,13 +345,27 @@ public class JobPostServiceImpl implements JobPostService {
         LocalDate expiresOn = jp.getExpiresAt() == null ? null : jp.getExpiresAt().toLocalDate();
 
         return new PublicJobDetail(
-                jp.getSlug(), jp.getTitle(), centerName, centerAddress, centerPhone,
+                jp.getSlug(), jp.getTitle(), centerName, centerLogoUrl, centerIntroduction,
+                centerAddress, centerPhone,
                 jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
                 jp.getCountry(), jp.getProvince(),
                 jp.getHeadcount(), workAddress, jp.getMinYearsExp(), jp.getWorkingHours(),
-                jp.getStartsOn(), jp.getContactName(), jp.getContactPhone(), expiresOn, isExpired(jp),
+                jp.getStartsOn(), jp.getContactName(), jp.getContactPhone(), expiresOn,
+                daysRemaining(jp), isExpired(jp),
                 jp.getDescription(), splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
                 jp.getPublishedAt());
+    }
+
+    /**
+     * Số ngày còn lại tới hạn nộp hồ sơ. Tính ở server để mọi ứng viên thấy cùng
+     * một con số bất kể máy họ đặt múi giờ nào. Âm (đã quá hạn) kẹp về 0 —
+     * "còn -3 ngày" vô nghĩa, phía FE đã có nhãn Hết hạn riêng.
+     */
+    private static Integer daysRemaining(JobPost jp) {
+        if (jp.getExpiresAt() == null) return null;
+        long days = java.time.temporal.ChronoUnit.DAYS.between(
+                LocalDate.now(), jp.getExpiresAt().toLocalDate());
+        return (int) Math.max(0, days);
     }
 }

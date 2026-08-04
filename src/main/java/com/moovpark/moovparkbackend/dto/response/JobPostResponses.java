@@ -65,6 +65,8 @@ public class JobPostResponses {
             String slug,
             String title,
             String centerName,
+            /** partners.avatar_url — null thì FE vẽ chữ cái đầu tên trung tâm như cũ. */
+            String centerLogoUrl,
             JobRoleKind roleKind,
             String roleOther,
             EmploymentType employmentType,
@@ -82,6 +84,14 @@ public class JobPostResponses {
             String slug,
             String title,
             String centerName,
+            /** partners.avatar_url — null thì FE vẽ chữ cái đầu tên trung tâm như cũ. */
+            String centerLogoUrl,
+            /**
+             * partners.introduction — bản gốc theo sourceLang của trung tâm. Endpoint public
+             * chưa nhận tham số lang nên chưa chọn được bản dịch trong introductionI18n;
+             * ứng viên xem bằng ngôn ngữ khác vẫn thấy bản gốc.
+             */
+            String centerIntroduction,
             /** Địa chỉ TRUNG TÂM (partners.address) — luôn có, để ứng viên biết đang ứng tuyển vào ai. */
             String centerAddress,
             String centerPhone,
@@ -102,6 +112,11 @@ public class JobPostResponses {
             String contactName,
             String contactPhone,
             LocalDate expiresOn,
+            /**
+             * Số ngày còn lại tới hạn nộp — server tính để FE khỏi so ngày ở múi giờ máy
+             * người dùng. null khi tin không đặt hạn; 0 nghĩa là hết hạn hôm nay.
+             */
+            Integer daysRemaining,
             /** Server tính sẵn — FE không tự so ngày (múi giờ lệch sẽ ra kết quả khác nhau giữa client và BE). */
             boolean expired,
             String description,
