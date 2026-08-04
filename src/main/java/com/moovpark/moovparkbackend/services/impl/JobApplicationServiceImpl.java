@@ -14,11 +14,14 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.JobApplicationService;
+import com.moovpark.moovparkbackend.services.JobApplicationStageChangedEvent;
+import com.moovpark.moovparkbackend.services.JobApplicationSubmittedEvent;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -47,6 +50,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final FileService fileService;
     private final EmailService emailService;
     private final PlanQuotaValidator quotaValidator;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ══════════════════════════════════════════════════════════
     //                    PUBLIC — APPLY
@@ -92,6 +96,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .build();
         jobApplicationRepository.save(application);
 
+        // AFTER_COMMIT (xem JobApplicationEmailListener) — báo center chủ tin qua email.
+        eventPublisher.publishEvent(new JobApplicationSubmittedEvent(application.getId()));
         log.info("JobApplication created: jobPost={}, talentProfile={}", jobPost.getId(), profile.getId());
     }
 
@@ -121,6 +127,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         application.moveTo(stage);
         if (note != null) application.setNote(note);
         jobApplicationRepository.save(application);
+
+        // AFTER_COMMIT (xem JobApplicationEmailListener) — báo candidate qua email.
+        eventPublisher.publishEvent(new JobApplicationStageChangedEvent(applicationId, stage));
     }
 
     @Override
@@ -212,9 +221,27 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         application.moveTo(ApplicationStage.HIRED);
         jobApplicationRepository.save(application);
 
+        // Nhánh này KHÔNG tạo tài khoản nên không có email credential nào khác báo
+        // tin — gửi thẳng thư chúc mừng ở đây (mirror createUserForHire, cũng gửi
+        // trong transaction vì sendEmail đã @Async, không chặn request).
+        if (profile.getEmail() != null && !profile.getEmail().isBlank()) {
+            String html = """
+                    <h2>Congratulations!</h2>
+                    <p>Hi %s,</p>
+                    <p>You have been hired for the <b>%s</b> position. Welcome aboard!</p>
+                    <p>The center will contact you directly with onboarding details.</p>
+                    """.formatted(esc(profile.getFullName()), esc(category.getName()));
+            emailService.sendEmail(profile.getEmail(), "You're hired — " + category.getName(), html);
+        }
+
         log.info("JobApplication hired (no-account staff): application={}, jobPost={}, category={}",
                 applicationId, jobPostId, category.getCode());
         return new HireResult(applicationId, null, category.getName(), false);
+    }
+
+    private static String esc(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     // ══════════════════════════════════════════════════════════

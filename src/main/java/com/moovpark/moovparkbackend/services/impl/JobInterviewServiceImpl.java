@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Phỏng vấn video cho luồng tuyển dụng — mirror MeetingBookingService (lịch hẹn
@@ -33,7 +34,7 @@ import java.util.List;
 @Slf4j
 public class JobInterviewServiceImpl implements JobInterviewService {
 
-    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", Locale.ENGLISH);
 
     private final JobInterviewRepository interviewRepository;
     private final JobApplicationRepository jobApplicationRepository;
@@ -188,22 +189,22 @@ public class JobInterviewServiceImpl implements JobInterviewService {
         TalentProfile profile = profileOf(application);
         String center = centerNameOf(jobPost);
         String html = """
-                <h2>Lời mời phỏng vấn 🎥</h2>
-                <p>Chào %s,</p>
-                <p><b>%s</b> mời bạn phỏng vấn cho vị trí <b>%s</b>.</p>
-                <p>Thời gian: <b>%s</b> (%d phút)</p>
+                <h2>Interview invitation 🎥</h2>
+                <p>Hi %s,</p>
+                <p><b>%s</b> would like to interview you for the <b>%s</b> position.</p>
+                <p>Time: <b>%s</b> (%d minutes)</p>
                 %s
-                <p>Đến giờ, hãy mở trang <a href="%s/me/interviews">Lịch phỏng vấn</a> để vào phòng.
-                   Chúng tôi cũng sẽ gửi email khi phòng được mở.</p>
-                <p>Chúc bạn buổi phỏng vấn thuận lợi,<br/>%s</p>
+                <p>When it's time, open the <a href="%s/me/interviews">Interviews</a> page to join the room.
+                   We'll also email you as soon as the room opens.</p>
+                <p>Good luck with your interview,<br/>%s</p>
                 """.formatted(
                 esc(profile.getFullName()), esc(center), esc(jobPost.getTitle()),
                 interview.getScheduledAt().format(FMT), interview.getDurationMinutes(),
                 interview.getNote() != null && !interview.getNote().isBlank()
-                        ? "<p>Ghi chú: " + esc(interview.getNote()) + "</p>" : "",
+                        ? "<p>Note: " + esc(interview.getNote()) + "</p>" : "",
                 talentUrl, esc(center));
         emailService.sendEmail(profile.getEmail(),
-                "🎥 Lời mời phỏng vấn — " + jobPost.getTitle(), html);
+                "🎥 Interview invitation — " + jobPost.getTitle(), html);
     }
 
     /**
@@ -215,17 +216,17 @@ public class JobInterviewServiceImpl implements JobInterviewService {
         String center = centerNameOf(jobPost);
         String joinUrl = talentUrl + "/me/interviews?code=" + esc(interview.getHybeliveCode());
         String html = """
-                <h2>Phòng phỏng vấn đã mở 🎥</h2>
-                <p>Chào %s,</p>
-                <p><b>%s</b> đã sẵn sàng phỏng vấn bạn cho vị trí <b>%s</b>.</p>
-                <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#074694;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Vào phòng ngay</a></p>
-                <p>Hoặc mở trang Lịch phỏng vấn và nhập mã phòng: <b>%s</b></p>
-                <p>Trân trọng,<br/>%s</p>
+                <h2>The interview room is open 🎥</h2>
+                <p>Hi %s,</p>
+                <p><b>%s</b> is ready to interview you for the <b>%s</b> position.</p>
+                <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#074694;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Join now</a></p>
+                <p>Or open the Interviews page and enter room code: <b>%s</b></p>
+                <p>Best regards,<br/>%s</p>
                 """.formatted(
                 esc(profile.getFullName()), esc(center), esc(jobPost.getTitle()),
                 joinUrl, esc(interview.getHybeliveCode()), esc(center));
         emailService.sendEmail(profile.getEmail(),
-                "🎥 Phòng phỏng vấn đã mở — " + jobPost.getTitle(), html);
+                "🎥 Interview room is open — " + jobPost.getTitle(), html);
     }
 
     /** Escape tối thiểu để chèn vào HTML email an toàn (mirror MeetingBookingService). */
