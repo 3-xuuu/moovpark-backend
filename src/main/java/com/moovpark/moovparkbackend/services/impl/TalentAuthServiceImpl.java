@@ -108,8 +108,12 @@ public class TalentAuthServiceImpl implements TalentAuthService {
         log.info("Talent login successful: profileId={}, email={}, newProfile={}",
                 profile.getId(), email, !existed);
 
+        // WHY isComplete() thay vì `existed`: profile "đã tồn tại" không có nghĩa là
+        // đủ để nộp đơn — ứng viên login lần đầu rồi bỏ dở ở /me/profile vẫn có row
+        // TalentProfile (existed=true) nhưng chưa có SĐT/CV. FE dùng cờ này để biết
+        // có cần đẩy sang trang hồ sơ trước khi apply hay không.
         return new TalentAuthResult(accessToken, profile.getId(), profile.getEmail(),
-                profile.getFullName(), existed);
+                profile.getFullName(), profile.isComplete());
     }
 
     private String normalize(String email) {

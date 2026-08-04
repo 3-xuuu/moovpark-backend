@@ -1,6 +1,5 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.dto.request.JobApplicationRequests.ApplyToJobRequest;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
 import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
@@ -10,8 +9,17 @@ import org.springframework.web.multipart.MultipartFile;
 
 public interface JobApplicationService {
 
-    /** Public — ứng viên nộp hồ sơ vào 1 JobPost (theo slug, phải đang PUBLISHED). */
-    void apply(String jobPostSlug, ApplyToJobRequest request, MultipartFile cvFile);
+    /**
+     * Ứng viên ĐANG ĐĂNG NHẬP nộp hồ sơ vào 1 JobPost (theo slug, phải đang PUBLISHED).
+     *
+     * <p>Danh tính lấy từ JWT chứ không từ body: trước 2026-08-04 endpoint này là
+     * public và tự tạo TalentProfile theo email gõ tay, nên bất kỳ ai cũng nộp
+     * được dưới email người khác và trung tâm không có cách nào biết.</p>
+     *
+     * @param talentEmail email trong JWT ứng viên (TalentProfile#email).
+     * @param cvFile      CV mới, tuỳ chọn — bỏ trống thì dùng lại CV trong hồ sơ.
+     */
+    void apply(String jobPostSlug, String talentEmail, MultipartFile cvFile);
 
     /** Partner admin — kanban. */
     Page<JobApplicationSummary> listApplications(Integer jobPostId, Integer partnerId, Pageable pageable);

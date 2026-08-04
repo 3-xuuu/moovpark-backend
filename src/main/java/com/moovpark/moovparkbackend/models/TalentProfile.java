@@ -71,4 +71,23 @@ public class TalentProfile extends BaseEntity {
 
     @Column(name = "converted_user_id")
     private Integer convertedUserId;
+
+    /**
+     * Hồ sơ đã đủ để nộp đơn chưa — tên, số điện thoại và CV.
+     *
+     * <p>Đây là mức tối thiểu để trung tâm chấm được: thiếu CV thì người tuyển
+     * chỉ nhận về một cái tên và không có gì để đánh giá, thiếu số điện thoại
+     * thì không gọi mời phỏng vấn được.</p>
+     *
+     * <p>Lưu ý fullName gần như luôn pass: lần đăng nhập đầu tiên hệ thống điền
+     * tạm phần trước @ của email (xem TalentAuthServiceImpl) vì cột NOT NULL.
+     * Cổng thật sự nằm ở phone + cvUrl.</p>
+     */
+    public boolean isComplete() {
+        return hasText(fullName) && hasText(phone) && hasText(cvUrl);
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
 }

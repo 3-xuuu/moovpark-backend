@@ -1,6 +1,5 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.dto.request.JobApplicationRequests.ApplyToJobRequest;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -54,7 +53,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     @Override
     @Transactional
-    public void apply(String jobPostSlug, ApplyToJobRequest request, MultipartFile cvFile) {
+    public void apply(String jobPostSlug, String talentEmail, MultipartFile cvFile) {
         var jobPost = jobPostRepository.findBySlugAndStatus(jobPostSlug, JobPostStatus.PUBLISHED)
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found or not published."));
 
@@ -65,15 +64,24 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             throw new BusinessException("This job posting is no longer accepting applications.");
         }
 
-        var profile = findOrCreateTalentProfile(request);
+        var profile = talentProfileRepository.findByEmail(talentEmail)
+                .orElseThrow(() -> new ResourceNotFoundException("Talent profile not found."));
 
-        if (jobApplicationRepository.existsByJobPostIdAndTalentProfileId(jobPost.getId(), profile.getId())) {
-            throw new BusinessException("You have already applied to this job post.");
-        }
-
+        // CV mới gửi kèm được ghi vào hồ sơ TRƯỚC khi chấm đủ/thiếu: ứng viên đã
+        // có tên + SĐT chỉ thiếu CV thì nộp kèm CV ngay tại đây là hợp lệ, bắt họ
+        // quay lại trang hồ sơ tải lên rồi mới cho nộp là thừa một vòng.
         if (cvFile != null && !cvFile.isEmpty()) {
             profile.setCvUrl(fileService.saveFile(cvFile, "job-applications"));
             talentProfileRepository.save(profile);
+        }
+
+        if (!profile.isComplete()) {
+            throw new BusinessException(
+                    "Vui lòng hoàn thiện hồ sơ (họ tên, số điện thoại và CV) trước khi ứng tuyển.");
+        }
+
+        if (jobApplicationRepository.existsByJobPostIdAndTalentProfileId(jobPost.getId(), profile.getId())) {
+            throw new BusinessException("You have already applied to this job post.");
         }
 
         var application = JobApplication.builder()
@@ -84,35 +92,6 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         jobApplicationRepository.save(application);
 
         log.info("JobApplication created: jobPost={}, talentProfile={}", jobPost.getId(), profile.getId());
-    }
-
-    private TalentProfile findOrCreateTalentProfile(ApplyToJobRequest request) {
-        var existing = talentProfileRepository.findByEmail(request.email());
-        if (existing.isPresent()) {
-            var profile = existing.get();
-            profile.setFullName(request.fullName());
-            profile.setPhone(request.phone());
-            if (request.headline() != null) profile.setHeadline(request.headline());
-            if (request.yearsExp() != null) profile.setYearsExp(request.yearsExp());
-            if (request.bio() != null) profile.setBio(request.bio());
-            if (request.videoUrl() != null) profile.setVideoUrl(request.videoUrl());
-            if (request.country() != null) profile.setCountry(request.country());
-            if (request.province() != null) profile.setProvince(request.province());
-            return talentProfileRepository.save(profile);
-        }
-        var profile = TalentProfile.builder()
-                .email(request.email())
-                .fullName(request.fullName())
-                .phone(request.phone())
-                .headline(request.headline())
-                .yearsExp(request.yearsExp())
-                .bio(request.bio())
-                .videoUrl(request.videoUrl())
-                .country(request.country())
-                .province(request.province())
-                .openToWork(true)
-                .build();
-        return talentProfileRepository.save(profile);
     }
 
     // ══════════════════════════════════════════════════════════

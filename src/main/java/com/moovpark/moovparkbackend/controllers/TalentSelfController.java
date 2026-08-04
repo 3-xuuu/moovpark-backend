@@ -52,6 +52,7 @@ public class TalentSelfController {
     private final ProGuidePassTokenFactory tokenFactory;
     private final HybeLiveSessionClient hybeLiveClient;
     private final com.moovpark.moovparkbackend.repositories.SavedJobRepository savedJobRepository;
+    private final com.moovpark.moovparkbackend.services.JobApplicationService jobApplicationService;
 
     @Operation(summary = "Hồ sơ của chính ứng viên đang đăng nhập")
     @GetMapping("/me")
@@ -69,6 +70,7 @@ public class TalentSelfController {
         TalentProfile profile = resolveSelf(principal);
 
         if (request.fullName() != null && !request.fullName().isBlank()) profile.setFullName(request.fullName());
+        if (request.phone() != null) profile.setPhone(request.phone());
         if (request.headline() != null) profile.setHeadline(request.headline());
         if (request.yearsExp() != null) profile.setYearsExp(request.yearsExp());
         if (request.bio() != null) profile.setBio(request.bio());
@@ -95,6 +97,26 @@ public class TalentSelfController {
         profile.setCvUrl(url);
         talentProfileRepository.save(profile);
         return ResponseEntity.ok(Map.of("url", url));
+    }
+
+    /**
+     * Nộp hồ sơ vào 1 JobPost — BẮT BUỘC đăng nhập (JWT chain /api/talent/**).
+     *
+     * <p>Trước 2026-08-04 đây là endpoint public (/api/public/job-posts/{slug}/apply),
+     * nhận fullName/email/phone thẳng từ body — ai cũng nộp được dưới email người
+     * khác. Giờ danh tính lấy từ JWT, ứng viên phải OTP đăng nhập trước, và service
+     * chặn nếu hồ sơ chưa đủ tên+SĐT+CV (TalentProfile#isComplete).</p>
+     */
+    @Operation(summary = "Nộp hồ sơ vào 1 tin tuyển dụng (yêu cầu đăng nhập)")
+    @PostMapping(value = "/jobs/{slug}/apply", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Transactional
+    public ResponseEntity<Void> applyToJob(
+            @AuthenticationPrincipal UserDetails principal,
+            @PathVariable String slug,
+            @RequestPart(value = "cvFile", required = false) MultipartFile cvFile) {
+        TalentProfile profile = resolveSelf(principal);
+        jobApplicationService.apply(slug, profile.getEmail(), cvFile);
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).build();
     }
 
     @Operation(summary = "Đơn ứng tuyển của chính ứng viên đang đăng nhập")
@@ -250,7 +272,9 @@ public class TalentSelfController {
     public record ProfileView(
             Integer id, String email, String fullName, String phone, String headline,
             Integer yearsExp, String bio, List<String> skills, String cvUrl, String videoUrl,
-            String country, String province, boolean openToWork) {
+            String country, String province, boolean openToWork,
+            /** Server tự chấm (TalentProfile#isComplete) — FE đừng suy lại kẻo lệch luật khi đổi. */
+            boolean profileComplete) {
 
         static ProfileView of(TalentProfile p) {
             List<String> skillList = p.getSkills() == null || p.getSkills().isBlank()
@@ -258,12 +282,15 @@ public class TalentSelfController {
                     : List.of(p.getSkills().split(","));
             return new ProfileView(p.getId(), p.getEmail(), p.getFullName(), p.getPhone(), p.getHeadline(),
                     p.getYearsExp(), p.getBio(), skillList, p.getCvUrl(), p.getVideoUrl(),
-                    p.getCountry(), p.getProvince(), Boolean.TRUE.equals(p.getOpenToWork()));
+                    p.getCountry(), p.getProvince(), Boolean.TRUE.equals(p.getOpenToWork()),
+                    p.isComplete());
         }
     }
 
     public record UpdateProfileRequest(
             @Size(max = 150) String fullName,
+            /** Bắt buộc để nộp đơn (TalentProfile#isComplete) — trước đây không có ô này nên ứng viên không tự điền được. */
+            @Size(max = 30) String phone,
             @Size(max = 150) String headline,
             Integer yearsExp,
             String bio,

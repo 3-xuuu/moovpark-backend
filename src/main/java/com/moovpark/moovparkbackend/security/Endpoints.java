@@ -81,7 +81,8 @@ public class Endpoints {
             "/api/payments/callback/stripe",
             "/api/payments/webhook/stripe",
             "/api/public/tenants/{slug}/franchise-inquiries",
-            "/api/public/job-posts/{slug}/apply", // talent.moovpark.com — ứng viên nộp hồ sơ
+            // Nộp hồ sơ chuyển sang /api/talent/jobs/{slug}/apply (bắt buộc đăng
+            // nhập) — xem TalentSelfController#applyToJob.
             // Form tư vấn trên trang tenant đẩy thẳng vào phễu (trước 2026-07-10 là
             // /consultations, một bảng riêng không gán được SALES — đã gộp vào leads).
             "/api/public/tenants/{slug}/leads",
