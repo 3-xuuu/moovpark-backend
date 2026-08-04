@@ -20,8 +20,16 @@ import com.moovpark.moovparkbackend.services.JobApplicationSubmittedEvent;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
+import com.moovpark.moovparkbackend.utils.ExcelImportSupport;
+import com.moovpark.moovparkbackend.utils.JobApplicationExportI18n;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -30,6 +38,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayOutputStream;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,12 +58,23 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
     private final JobCategoryRepository jobCategoryRepository;
+    private final JobInterviewRepository jobInterviewRepository;
     private final PasswordEncoder passwordEncoder;
     private final PasswordGeneratorService passwordGenerator;
     private final FileService fileService;
     private final EmailService emailService;
     private final PlanQuotaValidator quotaValidator;
     private final ApplicationEventPublisher eventPublisher;
+
+    /**
+     * Base URL public của chính backend — CV/video lưu local storage chỉ có
+     * relative path (mirror FileServiceImpl "wwwroot pattern"), phải nối tiền
+     * tố này mới thành link bấm được trong Excel. Cloudinary URL đã tuyệt đối
+     * sẵn nên bỏ qua (xem resolvePublicUrl). Mirror getFileUrl() phía FE
+     * (image-utils.ts) — 2 nơi phải đồng bộ logic nếu 1 bên đổi.
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.backend.url:https://api.moovpark.com}")
+    private String backendUrl;
 
     // ══════════════════════════════════════════════════════════
     //                    PUBLIC — APPLY
@@ -166,6 +188,123 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         var application = findApplication(jobPostId, applicationId);
         application.setViewedAt(java.time.LocalDateTime.now());
         jobApplicationRepository.save(application);
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                    EXPORT EXCEL
+    // ══════════════════════════════════════════════════════════
+
+    private static final DateTimeFormatter EXPORT_DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] exportApplicationsExcel(Integer jobPostId, Integer partnerId, List<Integer> applicationIds,
+                                           String lang, String exportedByName) {
+        findOwnedJobPost(jobPostId, partnerId);
+
+        List<JobApplication> all = jobApplicationRepository
+                .findByJobPostIdOrderByCreatedAtDesc(jobPostId, Pageable.unpaged()).getContent();
+        // ids != tin này (typo/tenant khác) bị lọc bỏ ÂM THẦM ở đây, không phải lỗi —
+        // ownership thật sự vẫn nằm ở "all" (đã lọc theo jobPostId phía trên).
+        List<JobApplication> targets = (applicationIds == null || applicationIds.isEmpty())
+                ? all
+                : all.stream().filter(a -> applicationIds.contains(a.getId())).toList();
+
+        Map<Integer, TalentProfile> profilesById = targets.isEmpty() ? Map.of()
+                : talentProfileRepository.findAllById(
+                        targets.stream().map(JobApplication::getTalentProfileId).distinct().toList())
+                        .stream().collect(java.util.stream.Collectors.toMap(TalentProfile::getId, p -> p));
+
+        // Buổi phỏng vấn GẦN NHẤT của mỗi hồ sơ (list đã ORDER BY scheduledAt DESC ở
+        // repository) — cột export chỉ cần 1 dòng, không phải cả lịch sử nhiều vòng.
+        Map<Integer, JobInterview> latestInterviewByApplication = targets.isEmpty() ? Map.of()
+                : jobInterviewRepository
+                        .findByJobApplicationIdInOrderByScheduledAtDesc(targets.stream().map(JobApplication::getId).toList())
+                        .stream().collect(java.util.stream.Collectors.toMap(
+                                JobInterview::getJobApplicationId, iv -> iv, (first, dup) -> first));
+
+        try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream os = new ByteArrayOutputStream()) {
+            CellStyle headerStyle = ExcelImportSupport.headerStyle(wb);
+            Sheet sheet = wb.createSheet(JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.SHEET_NAME));
+
+            String[] headers = {
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_NAME),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_HEADLINE),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_EMAIL),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_PHONE),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_YEARS_EXP),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_STAGE),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_APPLIED_AT),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_VIEWED),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_RATING),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_NOTE),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_CV_URL),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_VIDEO_URL),
+                    JobApplicationExportI18n.t(lang, JobApplicationExportI18n.Key.H_INTERVIEW_AT),
+            };
+            ExcelImportSupport.writeHeader(sheet, headers, headerStyle);
+
+            int rowIdx = 1;
+            for (JobApplication app : targets) {
+                TalentProfile profile = profilesById.get(app.getTalentProfileId());
+                JobInterview interview = latestInterviewByApplication.get(app.getId());
+                Row row = sheet.createRow(rowIdx++);
+                int col = 0;
+                setCell(row, col++, profile == null ? null : profile.getFullName());
+                setCell(row, col++, profile == null ? null : profile.getHeadline());
+                setCell(row, col++, profile == null ? null : profile.getEmail());
+                setCell(row, col++, profile == null ? null : profile.getPhone());
+                setCell(row, col++, profile == null ? null : profile.getYearsExp());
+                setCell(row, col++, JobApplicationExportI18n.stageLabel(lang, app.getStage()));
+                setCell(row, col++, app.getCreatedAt() == null ? null : app.getCreatedAt().format(EXPORT_DT_FMT));
+                setCell(row, col++, JobApplicationExportI18n.t(lang, app.getViewedAt() != null
+                        ? JobApplicationExportI18n.Key.YES : JobApplicationExportI18n.Key.NO));
+                setCell(row, col++, app.getRating());
+                setCell(row, col++, app.getNote());
+                setCell(row, col++, resolvePublicUrl(profile == null ? null : profile.getCvUrl()));
+                setCell(row, col++, resolvePublicUrl(profile == null ? null : profile.getVideoUrl()));
+                setCell(row, col, interview == null || interview.getScheduledAt() == null
+                        ? null : interview.getScheduledAt().format(EXPORT_DT_FMT));
+            }
+
+            // Dòng truy vết — cách data 1 dòng trống cho dễ phân biệt, không lẫn vào
+            // dữ liệu ứng viên nếu ai đó sort/filter cột trong Excel sau khi tải về.
+            rowIdx++;
+            Row footer = sheet.createRow(rowIdx);
+            footer.createCell(0).setCellValue(JobApplicationExportI18n.t(
+                    lang, JobApplicationExportI18n.Key.EXPORTED_BY,
+                    exportedByName == null ? "" : exportedByName,
+                    LocalDateTime.now().format(EXPORT_DT_FMT)));
+
+            wb.write(os);
+            return os.toByteArray();
+        } catch (java.io.IOException e) {
+            log.error("Failed to export job applications Excel (jobPostId={}): {}", jobPostId, e.getMessage(), e);
+            throw new IllegalStateException("Could not export applications", e);
+        }
+    }
+
+    /** Số/text vào đúng kiểu ô — mirror setCell ở AttendanceReportServiceImpl. */
+    private static void setCell(Row row, int col, Object value) {
+        Cell cell = row.createCell(col);
+        if (value == null) {
+            cell.setBlank();
+        } else if (value instanceof Number n) {
+            cell.setCellValue(n.doubleValue());
+        } else {
+            cell.setCellValue(String.valueOf(value));
+        }
+    }
+
+    /**
+     * CV/video lưu Cloudinary đã là URL tuyệt đối → giữ nguyên. Lưu local storage
+     * chỉ có relative path → nối {@code backendUrl}. Mirror getFileUrl() phía FE
+     * (image-utils.ts) vì export chạy server-side, không đi qua code đó được.
+     */
+    private String resolvePublicUrl(String stored) {
+        if (stored == null || stored.isBlank()) return null;
+        if (stored.startsWith("http://") || stored.startsWith("https://")) return stored;
+        return backendUrl + (stored.startsWith("/") ? stored : "/" + stored);
     }
 
     @Override

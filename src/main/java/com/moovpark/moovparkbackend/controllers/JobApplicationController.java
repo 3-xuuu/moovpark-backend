@@ -9,14 +9,18 @@ import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobAppl
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.JobApplicationService;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 /**
  * Partner-scoped — kanban ứng viên của 1 JobPost + Hire (sinh Teacher/Staff).
@@ -44,6 +48,28 @@ public class JobApplicationController {
             @AuthenticationPrincipal User user) {
         jobApplicationService.moveStage(jobPostId, applicationId, getPartnerId(user), request.stage(), request.note());
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * ids rỗng/không gửi = xuất TOÀN BỘ hồ sơ của tin; có giá trị = chỉ những hồ sơ
+     * được chọn (bulk checkbox ở kanban FE). exportedByName lấy từ user đăng nhập,
+     * không nhận từ client — tránh giả mạo dòng "Xuất bởi" trong file.
+     */
+    @Operation(summary = "[STAFF] Xuất Excel danh sách hồ sơ ứng tuyển")
+    @GetMapping(value = "/export.xlsx",
+            produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public ResponseEntity<byte[]> exportExcel(
+            @PathVariable Integer jobPostId,
+            @RequestParam(required = false) List<Integer> ids,
+            @RequestParam(defaultValue = "vi") String lang,
+            @AuthenticationPrincipal User user) {
+        String exportedByName = (user.getFullName() != null && !user.getFullName().isBlank())
+                ? user.getFullName() : user.getUsername();
+        byte[] body = jobApplicationService.exportApplicationsExcel(
+                jobPostId, getPartnerId(user), ids, lang, exportedByName);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"applicants-" + jobPostId + ".xlsx\"")
+                .body(body);
     }
 
     @PatchMapping("/bulk-stage")

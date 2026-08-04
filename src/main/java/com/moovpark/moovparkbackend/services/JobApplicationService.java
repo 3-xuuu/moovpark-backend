@@ -40,6 +40,17 @@ public interface JobApplicationService {
     void markViewed(Integer jobPostId, Integer applicationId, Integer partnerId);
 
     /**
+     * Xuất Excel danh sách hồ sơ ứng tuyển của 1 tin.
+     *
+     * @param applicationIds null/rỗng = xuất TOÀN BỘ hồ sơ của tin; có giá trị = chỉ
+     *                       những hồ sơ được chọn (bulk checkbox ở kanban). Id không
+     *                       thuộc tin này bị lọc bỏ âm thầm (không phải lỗi).
+     * @param exportedByName tên người xuất — ghi vào dòng cuối sheet để truy vết.
+     */
+    byte[] exportApplicationsExcel(Integer jobPostId, Integer partnerId, List<Integer> applicationIds,
+                                    String lang, String exportedByName);
+
+    /**
      * Trúng tuyển — sinh User+Teacher (category.track=TEACHER) hoặc User+Staff (còn lại).
      *
      * @param staffRoleOverride vai trò hệ thống muốn cấp — BẮT BUỘC khi category
