@@ -8,6 +8,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.Nationalized;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -65,6 +66,35 @@ public class JobPost extends BaseEntity {
     @Nationalized
     @Column(length = 120)
     private String province;
+
+    /** Số vị trí cần tuyển cho tin này. NULL = không công bố số lượng. */
+    @Column
+    private Integer headcount;
+
+    /**
+     * Địa chỉ NƠI LÀM VIỆC thật sự — KHÁC partners.address (địa chỉ trung tâm).
+     * NULL = làm việc tại địa chỉ trung tâm (đã trả kèm trong PublicJobDetail).
+     */
+    @Nationalized
+    @Column(name = "work_address", length = 255)
+    private String workAddress;
+
+    @Column(name = "min_years_exp")
+    private Integer minYearsExp;
+
+    @Nationalized
+    @Column(name = "working_hours", length = 255)
+    private String workingHours;
+
+    @Column(name = "starts_on")
+    private LocalDate startsOn;
+
+    @Nationalized
+    @Column(name = "contact_name", length = 150)
+    private String contactName;
+
+    @Column(name = "contact_phone", length = 50)
+    private String contactPhone;
 
     @Nationalized
     @Column(columnDefinition = "TEXT")

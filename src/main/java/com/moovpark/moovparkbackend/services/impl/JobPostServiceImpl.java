@@ -29,6 +29,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -67,6 +68,14 @@ public class JobPostServiceImpl implements JobPostService {
                 .salaryCurrency(request.salaryCurrency())
                 .country(normalizeCountry(request.country()))
                 .province(request.province())
+                .headcount(request.headcount())
+                .workAddress(request.workAddress())
+                .minYearsExp(request.minYearsExp())
+                .workingHours(request.workingHours())
+                .startsOn(request.startsOn())
+                .contactName(request.contactName())
+                .contactPhone(request.contactPhone())
+                .expiresAt(endOfDay(request.expiresOn()))
                 .description(request.description())
                 .requirements(joinLines(request.requirements()))
                 .benefits(joinLines(request.benefits()))
@@ -95,6 +104,14 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.salaryCurrency() != null) jobPost.setSalaryCurrency(request.salaryCurrency());
         if (request.country() != null) jobPost.setCountry(normalizeCountry(request.country()));
         if (request.province() != null) jobPost.setProvince(request.province());
+        if (request.headcount() != null) jobPost.setHeadcount(request.headcount());
+        if (request.workAddress() != null) jobPost.setWorkAddress(request.workAddress());
+        if (request.minYearsExp() != null) jobPost.setMinYearsExp(request.minYearsExp());
+        if (request.workingHours() != null) jobPost.setWorkingHours(request.workingHours());
+        if (request.startsOn() != null) jobPost.setStartsOn(request.startsOn());
+        if (request.contactName() != null) jobPost.setContactName(request.contactName());
+        if (request.contactPhone() != null) jobPost.setContactPhone(request.contactPhone());
+        if (request.expiresOn() != null) jobPost.setExpiresAt(endOfDay(request.expiresOn()));
         if (request.description() != null) jobPost.setDescription(request.description());
         if (request.requirements() != null) jobPost.setRequirements(joinLines(request.requirements()));
         if (request.benefits() != null) jobPost.setBenefits(joinLines(request.benefits()));
@@ -160,10 +177,9 @@ public class JobPostServiceImpl implements JobPostService {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("status"), JobPostStatus.PUBLISHED));
-            // Tin hết hạn không hiện; expiresAt null = không đặt hạn.
-            predicates.add(cb.or(
-                    cb.isNull(root.get("expiresAt")),
-                    cb.greaterThan(root.get("expiresAt"), LocalDateTime.now())));
+            // Tin hết hạn VẪN hiện (gắn nhãn "Hết hạn" ở FE, chặn ứng tuyển ở
+            // JobApplicationServiceImpl#apply) — trung tâm chưa đóng tin thủ công
+            // thì ứng viên vẫn nên thấy nó từng tồn tại, không biến mất im lặng.
 
             // country là mã ISO 2 ký tự (chọn từ danh sách) → so khớp chính xác được.
             if (hasText(country)) predicates.add(cb.equal(root.get("country"), country));
@@ -193,6 +209,15 @@ public class JobPostServiceImpl implements JobPostService {
 
     private static boolean hasText(String s) {
         return s != null && !s.isBlank();
+    }
+
+    /** Hạn nộp là 1 NGÀY (form chỉ hỏi ngày), lưu tới 23:59:59 để còn hiệu lực suốt ngày đó. */
+    private static LocalDateTime endOfDay(LocalDate date) {
+        return date == null ? null : date.atTime(23, 59, 59);
+    }
+
+    private static boolean isExpired(JobPost jp) {
+        return jp.getExpiresAt() != null && jp.getExpiresAt().isBefore(LocalDateTime.now());
     }
 
     /**
@@ -232,9 +257,8 @@ public class JobPostServiceImpl implements JobPostService {
         jobPost.incrementViewCount();
         jobPostRepository.save(jobPost);
 
-        String centerName = partnerRepository.findById(jobPost.getPartnerId())
-                .map(Partner::getName).orElse("");
-        return toPublicDetail(jobPost, centerName);
+        Partner center = partnerRepository.findById(jobPost.getPartnerId()).orElse(null);
+        return toPublicDetail(jobPost, center);
     }
 
     // ══════════════════════════════════════════════════════════
@@ -290,11 +314,14 @@ public class JobPostServiceImpl implements JobPostService {
 
     private JobPostDetail toDetail(JobPost jp) {
         long applicationCount = jobApplicationRepository.countByJobPostId(jp.getId());
+        LocalDate expiresOn = jp.getExpiresAt() == null ? null : jp.getExpiresAt().toLocalDate();
         return new JobPostDetail(
                 jp.getId(), jp.getRoleKind(), jp.getRoleOther(), jp.getTitle(), jp.getSlug(), jp.getEmploymentType(),
                 jp.getStatus(), jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
-                jp.getCountry(), jp.getProvince(), jp.getDescription(),
-                splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
+                jp.getCountry(), jp.getProvince(),
+                jp.getHeadcount(), jp.getWorkAddress(), jp.getMinYearsExp(), jp.getWorkingHours(),
+                jp.getStartsOn(), jp.getContactName(), jp.getContactPhone(), expiresOn,
+                jp.getDescription(), splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
                 applicationCount, jp.getViewCount(), jp.getPublishedAt(), jp.getCreatedAt());
     }
 
@@ -302,14 +329,25 @@ public class JobPostServiceImpl implements JobPostService {
         return new PublicJobSummary(
                 jp.getSlug(), jp.getTitle(), centerName, jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
-                jp.getCountry(), jp.getProvince(), jp.getPublishedAt());
+                jp.getCountry(), jp.getProvince(), jp.getPublishedAt(), isExpired(jp));
     }
 
-    private PublicJobDetail toPublicDetail(JobPost jp, String centerName) {
+    private PublicJobDetail toPublicDetail(JobPost jp, Partner center) {
+        String centerName = center != null ? center.getName() : "";
+        String centerAddress = center != null ? center.getAddress() : null;
+        String centerPhone = center != null ? center.getPhone() : null;
+        // Chưa đặt địa chỉ làm việc riêng → mặc định làm việc tại địa chỉ trung tâm.
+        String workAddress = hasText(jp.getWorkAddress()) ? jp.getWorkAddress() : centerAddress;
+        LocalDate expiresOn = jp.getExpiresAt() == null ? null : jp.getExpiresAt().toLocalDate();
+
         return new PublicJobDetail(
-                jp.getSlug(), jp.getTitle(), centerName, jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
+                jp.getSlug(), jp.getTitle(), centerName, centerAddress, centerPhone,
+                jp.getRoleKind(), jp.getRoleOther(), jp.getEmploymentType(),
                 jp.getSalaryMin(), jp.getSalaryMax(), jp.getSalaryCurrency(),
-                jp.getCountry(), jp.getProvince(), jp.getDescription(),
-                splitLines(jp.getRequirements()), splitLines(jp.getBenefits()), jp.getPublishedAt());
+                jp.getCountry(), jp.getProvince(),
+                jp.getHeadcount(), workAddress, jp.getMinYearsExp(), jp.getWorkingHours(),
+                jp.getStartsOn(), jp.getContactName(), jp.getContactPhone(), expiresOn, isExpired(jp),
+                jp.getDescription(), splitLines(jp.getRequirements()), splitLines(jp.getBenefits()),
+                jp.getPublishedAt());
     }
 }

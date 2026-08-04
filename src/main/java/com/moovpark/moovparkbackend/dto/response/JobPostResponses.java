@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.JobRoleKind;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -42,6 +43,14 @@ public class JobPostResponses {
             String salaryCurrency,
             String country,
             String province,
+            Integer headcount,
+            String workAddress,
+            Integer minYearsExp,
+            String workingHours,
+            LocalDate startsOn,
+            String contactName,
+            String contactPhone,
+            LocalDate expiresOn,
             String description,
             List<String> requirements,
             List<String> benefits,
@@ -64,13 +73,18 @@ public class JobPostResponses {
             String salaryCurrency,
             String country,
             String province,
-            LocalDateTime publishedAt
+            LocalDateTime publishedAt,
+            /** Server tính sẵn — FE dùng để làm mờ + gắn nhãn, KHÔNG tự so ngày (lệch múi giờ). */
+            boolean expired
     ) {}
 
     public record PublicJobDetail(
             String slug,
             String title,
             String centerName,
+            /** Địa chỉ TRUNG TÂM (partners.address) — luôn có, để ứng viên biết đang ứng tuyển vào ai. */
+            String centerAddress,
+            String centerPhone,
             JobRoleKind roleKind,
             String roleOther,
             EmploymentType employmentType,
@@ -79,6 +93,17 @@ public class JobPostResponses {
             String salaryCurrency,
             String country,
             String province,
+            Integer headcount,
+            /** Địa chỉ NƠI LÀM VIỆC thật sự — đã fallback về centerAddress nếu tin không đặt riêng. */
+            String workAddress,
+            Integer minYearsExp,
+            String workingHours,
+            LocalDate startsOn,
+            String contactName,
+            String contactPhone,
+            LocalDate expiresOn,
+            /** Server tính sẵn — FE không tự so ngày (múi giờ lệch sẽ ra kết quả khác nhau giữa client và BE). */
+            boolean expired,
             String description,
             List<String> requirements,
             List<String> benefits,

@@ -58,6 +58,13 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         var jobPost = jobPostRepository.findBySlugAndStatus(jobPostSlug, JobPostStatus.PUBLISHED)
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found or not published."));
 
+        // Tin hết hạn VẪN hiện trên /jobs (gắn nhãn, không biến mất im lặng) nhưng
+        // không nhận hồ sơ mới — center chưa kịp bấm Đóng tin không có nghĩa là còn
+        // tuyển. Search public không lọc theo expiresAt nữa (xem publishedJobSpec).
+        if (jobPost.getExpiresAt() != null && jobPost.getExpiresAt().isBefore(java.time.LocalDateTime.now())) {
+            throw new BusinessException("This job posting is no longer accepting applications.");
+        }
+
         var profile = findOrCreateTalentProfile(request);
 
         if (jobApplicationRepository.existsByJobPostIdAndTalentProfileId(jobPost.getId(), profile.getId())) {
