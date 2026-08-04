@@ -170,7 +170,8 @@ public class JobPostServiceImpl implements JobPostService {
     @Transactional(readOnly = true)
     public Page<PublicJobSummary> searchPublicJobs(
             String country, String province, String groupCode, String categorySlug,
-            EmploymentType employmentType, String keyword, Integer salaryMin, Pageable pageable) {
+            EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,
+            Pageable pageable) {
         // Resolve groupCode/categorySlug -> tập job_category_id TRƯỚC khi vào
         // Specification — job_categories không phải @ManyToOne relation trên
         // JobPost (chỉ lưu id trần, xem WHY ở JobPost.jobCategoryId), nên lọc
@@ -192,7 +193,7 @@ public class JobPostServiceImpl implements JobPostService {
         }
 
         Page<JobPost> page = jobPostRepository.findAll(
-                publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin),
+                publishedJobSpec(country, province, categoryIds, employmentType, keyword, salaryMin, salaryCurrency),
                 withDefaultSort(pageable));
 
         Map<Integer, Partner> centers = loadCenters(page.getContent());
@@ -206,7 +207,7 @@ public class JobPostServiceImpl implements JobPostService {
      */
     private Specification<JobPost> publishedJobSpec(
             String country, String province, List<Integer> categoryIds,
-            EmploymentType employmentType, String keyword, Integer salaryMin) {
+            EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             predicates.add(cb.equal(root.get("status"), JobPostStatus.PUBLISHED));
@@ -236,12 +237,27 @@ public class JobPostServiceImpl implements JobPostService {
                         "%" + keyword.trim().toLowerCase() + "%"));
             }
             // "Từ X" — job đạt ngưỡng nếu salaryMax >= X, hoặc (không có salaryMax
-            // nhưng salaryMin >= X). WHY không normalize theo currency: model hiện
-            // không ràng buộc 1 currency cho public search (nhiều quốc gia/tiền tệ),
-            // so số thô — chấp nhận được vì thị trường chính là VN (dict FE ghi rõ
-            // "Khoảng lương (VND)"), tin ngoại tệ vẫn hiện currency cạnh số cho
-            // ứng viên tự đối chiếu.
-            if (salaryMin != null) {
+            // nhưng salaryMin >= X).
+            //
+            // WHY thêm currency match: trước đây so số thô bất kể tiền tệ — tin
+            // "4000 SGD" (~76tr VNĐ) bị loại khỏi preset "Từ 5.000.000" vì
+            // 4000 < 5000000. FE giờ gửi kèm salaryCurrency theo country đang chọn
+            // (xem CURRENCY_BY_COUNTRY ở TalentJobsClient), nên lọc đúng thị trường.
+            //
+            // WHY "VND" khớp CẢ tin salaryCurrency null: model cũ không bắt buộc
+            // currency, phần lớn tin VN cũ để trống ngầm hiểu là VNĐ — coi null là
+            // VND để không làm biến mất tin cũ khi filter mặc định VN chạy.
+            if (salaryMin != null && hasText(salaryCurrency)) {
+                String cur = salaryCurrency.trim().toUpperCase();
+                Predicate currencyMatch = "VND".equals(cur)
+                        ? cb.or(cb.isNull(root.get("salaryCurrency")), cb.equal(cb.upper(root.get("salaryCurrency")), cur))
+                        : cb.equal(cb.upper(root.get("salaryCurrency")), cur);
+                predicates.add(cb.and(currencyMatch, cb.or(
+                        cb.greaterThanOrEqualTo(root.get("salaryMax"), salaryMin),
+                        cb.and(cb.isNull(root.get("salaryMax")), cb.greaterThanOrEqualTo(root.get("salaryMin"), salaryMin))
+                )));
+            } else if (salaryMin != null) {
+                // Fallback (không currency đi kèm) — mirror hành vi cũ, so số thô.
                 predicates.add(cb.or(
                         cb.greaterThanOrEqualTo(root.get("salaryMax"), salaryMin),
                         cb.and(cb.isNull(root.get("salaryMax")), cb.greaterThanOrEqualTo(root.get("salaryMin"), salaryMin))

@@ -32,7 +32,8 @@ public interface JobPostService {
 
     Page<PublicJobSummary> searchPublicJobs(
             String country, String province, String groupCode, String categorySlug,
-            EmploymentType employmentType, String keyword, Integer salaryMin, Pageable pageable);
+            EmploymentType employmentType, String keyword, Integer salaryMin, String salaryCurrency,
+            Pageable pageable);
 
     PublicJobDetail getPublicJobBySlug(String slug);
 

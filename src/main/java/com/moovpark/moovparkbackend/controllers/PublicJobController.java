@@ -35,9 +35,15 @@ public class PublicJobController {
             @RequestParam(required = false) String keyword,
             /** "Từ X" — job đạt ngưỡng nếu salaryMax (hoặc salaryMin khi không có max) >= giá trị này. */
             @RequestParam(required = false) Integer salaryMin,
+            /**
+             * Bắt buộc đi kèm salaryMin để lọc đúng thị trường (VN preset là VNĐ,
+             * SG là SGD...) — không có currency thì so số thô sẽ lẫn lộn tin ngoại
+             * tệ (vd 4000 SGD lọt lưới "Từ 5.000.000"). Xem WHY ở publishedJobSpec.
+             */
+            @RequestParam(required = false) String salaryCurrency,
             Pageable pageable) {
         return ResponseEntity.ok(jobPostService.searchPublicJobs(
-                country, province, groupCode, categorySlug, employmentType, keyword, salaryMin, pageable));
+                country, province, groupCode, categorySlug, employmentType, keyword, salaryMin, salaryCurrency, pageable));
     }
 
     @GetMapping("/{slug}")
