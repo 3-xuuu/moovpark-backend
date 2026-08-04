@@ -48,6 +48,10 @@ public class JobApplication extends BaseEntity {
     @Column(name = "responded_at")
     private LocalDateTime respondedAt;
 
+    /** NULL = chưa từng mở card này lần nào — kanban dùng để tô nổi hồ sơ chưa xem. */
+    @Column(name = "viewed_at")
+    private LocalDateTime viewedAt;
+
     // ──────────────────────── Domain Behavior ────────────────────────
 
     public void moveTo(ApplicationStage newStage) {

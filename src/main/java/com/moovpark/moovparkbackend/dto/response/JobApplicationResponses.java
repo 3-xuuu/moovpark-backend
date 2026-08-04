@@ -21,7 +21,9 @@ public class JobApplicationResponses {
             String note,
             Integer rating,
             LocalDateTime appliedAt,
-            LocalDateTime respondedAt
+            LocalDateTime respondedAt,
+            /** NULL = chưa từng mở card này — kanban tô nổi hồ sơ chưa xem. */
+            LocalDateTime viewedAt
     ) {}
 
     /**
@@ -34,4 +36,7 @@ public class JobApplicationResponses {
             String role,
             boolean createdNewAccount
     ) {}
+
+    /** Kết quả chuyển stage hàng loạt — skipped đếm hồ sơ đã ở stage terminal (HIRED/REJECTED) bị bỏ qua. */
+    public record BulkStageResult(int moved, int skipped) {}
 }

@@ -1,7 +1,10 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+
+import java.util.List;
 
 /**
  * Request DTOs cho luồng ứng tuyển (yêu cầu đăng nhập, xem TalentSelfController)
@@ -12,6 +15,12 @@ public class JobApplicationRequests {
     public record MoveStageRequest(
             @NotNull ApplicationStage stage,
             String note
+    ) {}
+
+    /** Chuyển stage hàng loạt (bulk action kanban) — mirror MoveStageRequest, không có note riêng từng hồ sơ. */
+    public record BulkMoveStageRequest(
+            @NotEmpty List<Integer> applicationIds,
+            @NotNull ApplicationStage stage
     ) {}
 
     /**

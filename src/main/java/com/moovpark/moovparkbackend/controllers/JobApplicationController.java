@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.JobApplicationRequests.BulkMoveStageRequest;
 import com.moovpark.moovparkbackend.dto.request.JobApplicationRequests.HireRequest;
 import com.moovpark.moovparkbackend.dto.request.JobApplicationRequests.MoveStageRequest;
+import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.BulkStageResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
 import com.moovpark.moovparkbackend.models.User;
@@ -41,6 +43,24 @@ public class JobApplicationController {
             @Valid @RequestBody MoveStageRequest request,
             @AuthenticationPrincipal User user) {
         jobApplicationService.moveStage(jobPostId, applicationId, getPartnerId(user), request.stage(), request.note());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PatchMapping("/bulk-stage")
+    public ResponseEntity<BulkStageResult> bulkMoveStage(
+            @PathVariable Integer jobPostId,
+            @Valid @RequestBody BulkMoveStageRequest request,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(jobApplicationService.bulkMoveStage(
+                jobPostId, getPartnerId(user), request.applicationIds(), request.stage()));
+    }
+
+    @PatchMapping("/{applicationId}/viewed")
+    public ResponseEntity<Void> markViewed(
+            @PathVariable Integer jobPostId,
+            @PathVariable Integer applicationId,
+            @AuthenticationPrincipal User user) {
+        jobApplicationService.markViewed(jobPostId, applicationId, getPartnerId(user));
         return ResponseEntity.noContent().build();
     }
 

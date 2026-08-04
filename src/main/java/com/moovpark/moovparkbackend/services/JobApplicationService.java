@@ -1,11 +1,14 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.BulkStageResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
 import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
 
 public interface JobApplicationService {
 
@@ -25,6 +28,16 @@ public interface JobApplicationService {
     Page<JobApplicationSummary> listApplications(Integer jobPostId, Integer partnerId, Pageable pageable);
 
     void moveStage(Integer jobPostId, Integer applicationId, Integer partnerId, ApplicationStage stage, String note);
+
+    /**
+     * Chuyển stage hàng loạt (bulk action kanban). Hồ sơ đã ở stage terminal
+     * (HIRED/REJECTED) bị BỎ QUA thay vì làm hỏng cả batch — {@code skipped}
+     * báo lại số đó để FE toast rõ ràng ("Đã chuyển 8, bỏ qua 2 hồ sơ đã chốt").
+     */
+    BulkStageResult bulkMoveStage(Integer jobPostId, Integer partnerId, List<Integer> applicationIds, ApplicationStage stage);
+
+    /** Đánh dấu 1 hồ sơ "đã xem" — kanban gọi khi admin mở/click vào card lần đầu. */
+    void markViewed(Integer jobPostId, Integer applicationId, Integer partnerId);
 
     /**
      * Trúng tuyển — sinh User+Teacher (category.track=TEACHER) hoặc User+Staff (còn lại).

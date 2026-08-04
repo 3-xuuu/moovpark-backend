@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.BulkStageResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -130,6 +132,40 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
         // AFTER_COMMIT (xem JobApplicationEmailListener) — báo candidate qua email.
         eventPublisher.publishEvent(new JobApplicationStageChangedEvent(applicationId, stage));
+    }
+
+    @Override
+    @Transactional
+    public BulkStageResult bulkMoveStage(Integer jobPostId, Integer partnerId, List<Integer> applicationIds, ApplicationStage stage) {
+        findOwnedJobPost(jobPostId, partnerId);
+        int moved = 0;
+        int skipped = 0;
+        for (Integer applicationId : applicationIds) {
+            try {
+                var application = findApplication(jobPostId, applicationId);
+                application.moveTo(stage);
+                jobApplicationRepository.save(application);
+                // Mirror moveStage() — mỗi hồ sơ chuyển thật sự phải kích cùng
+                // email candidate, bulk không phải đường tắt né thông báo.
+                eventPublisher.publishEvent(new JobApplicationStageChangedEvent(applicationId, stage));
+                moved++;
+            } catch (BusinessException | ResourceNotFoundException e) {
+                // Hồ sơ đã terminal (HIRED/REJECTED) hoặc không thuộc tin này —
+                // bỏ qua từng dòng thay vì hỏng cả batch (rollback toàn bộ vì 1
+                // hồ sơ lỗi sẽ rất khó chịu khi chọn 30 dòng cùng lúc).
+                skipped++;
+            }
+        }
+        return new BulkStageResult(moved, skipped);
+    }
+
+    @Override
+    @Transactional
+    public void markViewed(Integer jobPostId, Integer applicationId, Integer partnerId) {
+        findOwnedJobPost(jobPostId, partnerId);
+        var application = findApplication(jobPostId, applicationId);
+        application.setViewedAt(java.time.LocalDateTime.now());
+        jobApplicationRepository.save(application);
     }
 
     @Override
@@ -427,6 +463,6 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 profile == null ? null : profile.getYearsExp(),
                 profile == null ? null : profile.getCvUrl(),
                 profile == null ? null : profile.getVideoUrl(),
-                app.getNote(), app.getRating(), app.getCreatedAt(), app.getRespondedAt());
+                app.getNote(), app.getRating(), app.getCreatedAt(), app.getRespondedAt(), app.getViewedAt());
     }
 }
