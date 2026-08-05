@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PlanLimit;
 import com.moovpark.moovparkbackend.models.PlanPricing;
+import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -202,7 +203,10 @@ public class PlanQuotaValidator {
             case PROGRAM -> programRepository.countByRootScope(rootId);
             case BANK_ACCOUNT -> root.getBankAccounts() == null ? 0 : root.getBankAccounts().size();
             case ATTACHMENT_STORAGE_MB -> messageRepository.sumAttachmentBytesByRootScope(rootId) / 1024 / 1024;
-            case JOB_POST -> jobPostRepository.countByPartnerId(rootId);
+            // Chỉ đếm PUBLISHED — DRAFT được soạn thoải mái, trần chỉ chặn lúc BẤM ĐĂNG
+            // (xem JobPostServiceImpl.publishJobPost).
+            case JOB_POST -> jobPostRepository.countByPartnerIdAndStatus(rootId, JobPostStatus.PUBLISHED);
+            case JOB_POST_URGENT -> jobPostRepository.countByPartnerIdAndStatusAndUrgentTrue(rootId, JobPostStatus.PUBLISHED);
         };
     }
 

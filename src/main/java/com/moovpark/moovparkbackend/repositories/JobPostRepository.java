@@ -34,6 +34,12 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
     /** Quota usage — v1: partnerId trong JobPost LUÔN là root (chưa mở delegation). */
     long countByPartnerId(Integer partnerId);
 
+    /** Quota usage tin PUBLISHED — trần 20 tin chỉ tính tin đang đăng, DRAFT không tính. */
+    long countByPartnerIdAndStatus(Integer partnerId, JobPostStatus status);
+
+    /** Quota usage tin "gấp" PUBLISHED — trần 5 tin, subset của countByPartnerIdAndStatus. */
+    long countByPartnerIdAndStatusAndUrgentTrue(Integer partnerId, JobPostStatus status);
+
     boolean existsBySlug(String slug);
 
     Optional<JobPost> findBySlug(String slug);

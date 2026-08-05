@@ -68,6 +68,11 @@ public class PlanLimit {
     @Builder.Default
     private Integer maxJobPosts = -1;
 
+    /** Trần tin "gấp"/hot (JobPost.urgent=true) trong số PUBLISHED — subset của maxJobPosts. */
+    @Column(name = "max_urgent_job_posts", nullable = false)
+    @Builder.Default
+    private Integer maxUrgentJobPosts = -1;
+
     @Column(name = "allow_moovpass", nullable = false)
     @Builder.Default
     private Boolean allowMoovpass = true;

@@ -63,7 +63,9 @@ public class JobPostServiceImpl implements JobPostService {
     @Transactional
     public JobPostSummary createJobPost(CreateJobPostRequest request, Integer partnerId) {
         guardRecruitmentFeature(partnerId);
-        quotaValidator.assertCanAdd(QuotaResource.JOB_POST, partnerId);
+        // Không chặn quota JOB_POST ở đây — trần 20/5 chỉ đếm tin PUBLISHED (xem
+        // PlanQuotaValidator.currentUsage), soạn DRAFT thoải mái. Chặn thật ở
+        // publishJobPost, đúng lúc tin sắp lên thành PUBLISHED.
         assertCategoryExists(request.jobCategoryId());
 
         var jobPost = JobPost.builder()
@@ -123,7 +125,15 @@ public class JobPostServiceImpl implements JobPostService {
         if (request.contactPhone() != null) jobPost.setContactPhone(request.contactPhone());
         if (request.expiresOn() != null) jobPost.setExpiresAt(endOfDay(request.expiresOn()));
         if (request.description() != null) jobPost.setDescription(request.description());
-        if (request.urgent() != null) jobPost.setUrgent(request.urgent());
+        if (request.urgent() != null) {
+            // Bật "gấp" trên tin ĐANG PUBLISHED tính vào trần 5 ngay lập tức — tin
+            // còn DRAFT thì tự do, trần chỉ áp dụng khi đang hiển thị công khai.
+            boolean turningUrgentOn = request.urgent() && !jobPost.isUrgent();
+            if (turningUrgentOn && jobPost.getStatus() == JobPostStatus.PUBLISHED) {
+                quotaValidator.assertCanAdd(QuotaResource.JOB_POST_URGENT, partnerId);
+            }
+            jobPost.setUrgent(request.urgent());
+        }
         if (request.requirements() != null) jobPost.setRequirements(joinLines(request.requirements()));
         if (request.benefits() != null) jobPost.setBenefits(joinLines(request.benefits()));
 
@@ -135,6 +145,14 @@ public class JobPostServiceImpl implements JobPostService {
     @Transactional
     public void publishJobPost(Integer id, Integer partnerId) {
         var jobPost = findOwnedJobPost(id, partnerId);
+        // Đã PUBLISHED rồi (vd bấm đăng 2 lần) thì bỏ qua check quota — tin này
+        // đã nằm trong current usage, assertCanAdd sẽ tính nó 2 lần và tự chặn oan.
+        if (jobPost.getStatus() != JobPostStatus.PUBLISHED) {
+            quotaValidator.assertCanAdd(QuotaResource.JOB_POST, partnerId);
+            if (jobPost.isUrgent()) {
+                quotaValidator.assertCanAdd(QuotaResource.JOB_POST_URGENT, partnerId);
+            }
+        }
         jobPost.publish();
         jobPostRepository.save(jobPost);
         // Fire-and-forget (xem GoogleIndexingServiceImpl) — không chặn response
