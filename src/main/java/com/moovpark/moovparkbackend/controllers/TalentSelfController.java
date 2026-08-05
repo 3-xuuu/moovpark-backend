@@ -158,22 +158,26 @@ public class TalentSelfController {
         Map<Integer, JobPost> jobPosts = jobPostRepository
                 .findAllById(saved.stream().map(com.moovpark.moovparkbackend.models.SavedJob::getJobPostId).toList())
                 .stream().collect(Collectors.toMap(JobPost::getId, jp -> jp));
-        Map<Integer, String> centerNames = partnerRepository
+        Map<Integer, Partner> centers = partnerRepository
                 .findAllById(jobPosts.values().stream().map(JobPost::getPartnerId).distinct().toList())
-                .stream().collect(Collectors.toMap(Partner::getId, Partner::getName));
+                .stream().collect(Collectors.toMap(Partner::getId, p -> p));
 
         return ResponseEntity.ok(saved.stream()
                 .map(s -> jobPosts.get(s.getJobPostId()))
                 .filter(java.util.Objects::nonNull)
-                .map(jp -> new SavedJobView(
+                .map(jp -> {
+                    Partner center = centers.get(jp.getPartnerId());
+                    return new SavedJobView(
                         jp.getId(), jp.getSlug(), jp.getTitle(),
-                        centerNames.get(jp.getPartnerId()),
+                        center != null ? center.getName() : null,
+                        center != null ? center.getAvatarUrl() : null,
                         jp.getEmploymentType(), jp.getSalaryMin(), jp.getSalaryMax(),
                         jp.getSalaryCurrency(), jp.getCountry(), jp.getProvince(),
                         // Tin đã đóng vẫn hiện trong danh sách đã lưu, nhưng gắn cờ để
                         // FE làm mờ + ẩn nút ứng tuyển — im lặng bỏ đi thì ứng viên
                         // tưởng hệ thống làm mất tin họ đánh dấu.
-                        jp.getStatus() == com.moovpark.moovparkbackend.models.enums.JobPostStatus.PUBLISHED))
+                        jp.getStatus() == com.moovpark.moovparkbackend.models.enums.JobPostStatus.PUBLISHED);
+                })
                 .toList());
     }
 
@@ -315,7 +319,7 @@ public class TalentSelfController {
     }
 
     public record SavedJobView(
-            Integer jobPostId, String slug, String title, String centerName,
+            Integer jobPostId, String slug, String title, String centerName, String centerLogoUrl,
             com.moovpark.moovparkbackend.models.enums.EmploymentType employmentType,
             Integer salaryMin, Integer salaryMax, String salaryCurrency,
             String country, String province,
