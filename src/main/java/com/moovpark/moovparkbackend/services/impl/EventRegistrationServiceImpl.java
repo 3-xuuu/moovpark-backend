@@ -447,55 +447,55 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
                 : "—";
         String eventLocation = event.getLocation() != null ? event.getLocation() : partnerAddress;
 
-        String subject = "[%s] - Xác nhận đăng ký sự kiện / Event Confirmation - %s"
+        String subject = "[%s] - Event registration confirmed - %s"
                 .formatted(partnerName, reg.getTicketCode());
 
         String html = """
             <div style="max-width:620px; margin:0 auto; font-family:Arial,sans-serif; color:#333; line-height:1.55;">
                 <div style="background:#074694; color:white; padding:24px 32px; border-radius:16px 16px 0 0;">
-                    <h1 style="margin:0; font-size:22px;">🎉 Xác nhận đăng ký sự kiện thành công</h1>
-                    <p style="margin:6px 0 0; opacity:0.85; font-size:14px;">Mã vé: <strong>%s</strong></p>
+                    <h1 style="margin:0; font-size:22px;">🎉 Your event registration is confirmed</h1>
+                    <p style="margin:6px 0 0; opacity:0.85; font-size:14px;">Ticket code: <strong>%s</strong></p>
                 </div>
 
                 <div style="padding:28px 32px; background:white; border:1px solid #eee; border-top:none;">
-                    <p style="font-size:15px;">Chào bạn <strong>%s</strong>,</p>
+                    <p style="font-size:15px;">Hi <strong>%s</strong>,</p>
                     <p style="font-size:15px;">
-                        Cảm ơn bạn đã đăng ký tham gia sự kiện tại <strong>%s</strong>.
-                        Đăng ký của bạn đã được xác nhận thành công.
+                        Thank you for registering for an event at <strong>%s</strong>.
+                        Your registration has been confirmed.
                     </p>
 
-                    <h3 style="margin:22px 0 10px; font-size:15px; color:#074694;">Thông tin sự kiện:</h3>
+                    <h3 style="margin:22px 0 10px; font-size:15px; color:#074694;">Event details:</h3>
                     <table style="width:100%%; border-collapse:collapse; font-size:14px;">
-                        <tr><td style="padding:8px 0; color:#666; width:160px;">Tên sự kiện</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Thời gian</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Số người tham gia</td><td style="padding:8px 0; font-weight:bold;">%d người</td></tr>
-                        <tr><td style="padding:8px 0; color:#666; vertical-align:top;">Địa điểm</td><td style="padding:8px 0;">%s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666; width:160px;">Event</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666;">Date &amp; time</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666;">Attendees</td><td style="padding:8px 0; font-weight:bold;">%d</td></tr>
+                        <tr><td style="padding:8px 0; color:#666; vertical-align:top;">Location</td><td style="padding:8px 0;">%s</td></tr>
                     </table>
 
-                    <h3 style="margin:24px 0 10px; font-size:15px; color:#074694;">Hướng dẫn tham gia:</h3>
+                    <h3 style="margin:24px 0 10px; font-size:15px; color:#074694;">How to check in:</h3>
                     <ol style="font-size:14px; padding-left:20px; margin:0;">
-                        <li style="margin-bottom:8px;">Nhấn vào nút bên dưới để mở <strong>vé sự kiện (mã QR)</strong>.</li>
-                        <li style="margin-bottom:8px;">Khi đến sự kiện, vui lòng xuất trình mã QR tại quầy <strong>Lễ tân</strong> để check-in.</li>
-                        <li style="margin-bottom:8px;"><strong>Lưu ý:</strong> Vé chỉ có hiệu lực đến hết ngày diễn ra sự kiện. Vui lòng đến đúng giờ để có trải nghiệm tốt nhất.</li>
+                        <li style="margin-bottom:8px;">Tap the button below to open your <strong>event ticket (QR code)</strong>.</li>
+                        <li style="margin-bottom:8px;">On arrival, show the QR code at the <strong>reception desk</strong> to check in.</li>
+                        <li style="margin-bottom:8px;"><strong>Note:</strong> The ticket is only valid through the event date. Please arrive on time for the best experience.</li>
                     </ol>
 
                     <div style="text-align:center; margin:28px 0;">
                         <a href="%s" style="display:inline-block; background:#ff924e; color:white; font-weight:bold; font-size:15px; padding:14px 36px; border-radius:12px; text-decoration:none; box-shadow:0 4px 12px rgba(255,146,78,0.3);">
-                            📱 Xem vé sự kiện (Mã QR)
+                            📱 View event ticket (QR code)
                         </a>
                         <p style="margin:12px 0 0; font-size:12px; color:#999;">
-                            Hoặc copy đường dẫn:<br>
+                            Or copy this link:<br>
                             <a href="%s" style="color:#074694; word-break:break-all;">%s</a>
                         </p>
                     </div>
 
                     <div style="background:#fff8f0; padding:14px 18px; border-radius:10px; border-left:4px solid #ff924e; margin:20px 0;">
                         <p style="margin:0; font-size:13px; color:#666;">
-                            Nếu cần hỗ trợ, vui lòng liên hệ hotline: <strong style="color:#074694;">%s</strong>.
+                            Need help? Call our hotline: <strong style="color:#074694;">%s</strong>.
                         </p>
                     </div>
 
-                    <p style="font-size:14px; margin-top:20px;">Hẹn gặp bạn tại sự kiện!</p>
+                    <p style="font-size:14px; margin-top:20px;">See you at the event!</p>
                 </div>
 
                 <div style="padding:16px 32px; background:#f9f9f9; border-radius:0 0 16px 16px; text-align:center; font-size:12px; color:#999;">

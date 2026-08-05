@@ -64,7 +64,7 @@ public class SystemAccountantService {
         userRepository.save(user);
 
         // Tái dùng template "tài khoản mới" — role hiển thị để user biết quyền.
-        emailService.sendNewAccountEmail(request.email(), request.email(), rawPassword, "Kế toán hệ thống");
+        emailService.sendNewAccountEmail(request.email(), request.email(), rawPassword, "System Accountant");
 
         log.info("System accountant created: {}", request.email());
         return toItem(user);

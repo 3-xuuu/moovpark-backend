@@ -416,56 +416,56 @@ public class GuestOrderServiceImpl implements GuestOrderService {
         String passViewUrl = "%s://%s.%s/passes/%s".formatted(
                 tenantScheme, partnerSlug, tenantBaseDomain, order.getOrderCode());
 
-        String subject = "[%s] - Xác nhận đặt vé thành công / Ticket Confirmation - %s"
+        String subject = "[%s] - Ticket confirmation - %s"
                 .formatted(partnerName, order.getOrderCode());
 
         String html = """
             <div style="max-width:620px; margin:0 auto; font-family:Arial,sans-serif; color:#333; line-height:1.55;">
                 <div style="background:#074694; color:white; padding:24px 32px; border-radius:16px 16px 0 0;">
-                    <h1 style="margin:0; font-size:22px;">🎟️ Xác nhận đặt vé thành công</h1>
-                    <p style="margin:6px 0 0; opacity:0.85; font-size:14px;">Mã đơn hàng: <strong>%s</strong></p>
+                    <h1 style="margin:0; font-size:22px;">🎟️ Your booking is confirmed</h1>
+                    <p style="margin:6px 0 0; opacity:0.85; font-size:14px;">Order code: <strong>%s</strong></p>
                 </div>
 
                 <div style="padding:28px 32px; background:white; border:1px solid #eee; border-top:none;">
-                    <p style="font-size:15px;">Chào bạn <strong>%s</strong>,</p>
+                    <p style="font-size:15px;">Hi <strong>%s</strong>,</p>
                     <p style="font-size:15px;">
-                        Cảm ơn bạn đã tin tưởng lựa chọn <strong>%s</strong> cho hành trình trải nghiệm của bé.
-                        Đơn hàng của bạn đã được xác nhận thành công.
+                        Thank you for choosing <strong>%s</strong> for your child's play experience.
+                        Your order has been confirmed.
                     </p>
 
-                    <h3 style="margin:22px 0 10px; font-size:15px; color:#074694;">Thông tin chi tiết:</h3>
+                    <h3 style="margin:22px 0 10px; font-size:15px; color:#074694;">Order details:</h3>
                     <table style="width:100%%; border-collapse:collapse; font-size:14px;">
-                        <tr><td style="padding:8px 0; color:#666; width:160px;">Loại vé</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Số lượng</td><td style="padding:8px 0; font-weight:bold;">%d vé</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Ngày sử dụng</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Tổng thanh toán</td><td style="padding:8px 0; font-weight:bold; color:#ff924e;">%s %s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666; vertical-align:top;">Địa điểm</td><td style="padding:8px 0;">%s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666; width:160px;">Pass type</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666;">Quantity</td><td style="padding:8px 0; font-weight:bold;">%d pass(es)</td></tr>
+                        <tr><td style="padding:8px 0; color:#666;">Visit date</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666;">Total paid</td><td style="padding:8px 0; font-weight:bold; color:#ff924e;">%s %s</td></tr>
+                        <tr><td style="padding:8px 0; color:#666; vertical-align:top;">Location</td><td style="padding:8px 0;">%s</td></tr>
                     </table>
 
-                    <h3 style="margin:24px 0 10px; font-size:15px; color:#074694;">Hướng dẫn sử dụng:</h3>
+                    <h3 style="margin:24px 0 10px; font-size:15px; color:#074694;">How to use your pass:</h3>
                     <ol style="font-size:14px; padding-left:20px; margin:0;">
-                        <li style="margin-bottom:8px;">Vui lòng nhấn vào nút bên dưới để nhận <strong>Moov Pass (Mã QR)</strong>.</li>
-                        <li style="margin-bottom:8px;">Khi đến trung tâm, bạn chỉ cần xuất trình mã QR này tại quầy <strong>Lễ tân</strong>. Đội ngũ của chúng tôi sẽ hỗ trợ check-in và hướng dẫn bé vào khu vực trải nghiệm.</li>
-                        <li style="margin-bottom:8px;"><strong>Lưu ý:</strong> Bé và phụ huynh vui lòng mang theo <strong>tất (vớ) chống trượt</strong> để đảm bảo an toàn vận động.</li>
+                        <li style="margin-bottom:8px;">Tap the button below to open your <strong>Moov Pass (QR code)</strong>.</li>
+                        <li style="margin-bottom:8px;">On arrival, show the QR code at the <strong>reception desk</strong>. Our team will check you in and guide your child to the play area.</li>
+                        <li style="margin-bottom:8px;"><strong>Note:</strong> Children and parents should bring <strong>non-slip socks</strong> for safe play.</li>
                     </ol>
 
                     <div style="text-align:center; margin:28px 0;">
                         <a href="%s" style="display:inline-block; background:#ff924e; color:white; font-weight:bold; font-size:15px; padding:14px 36px; border-radius:12px; text-decoration:none; box-shadow:0 4px 12px rgba(255,146,78,0.3);">
-                            📱 Nhận Moov Pass (Mã QR)
+                            📱 Get your Moov Pass (QR code)
                         </a>
                         <p style="margin:12px 0 0; font-size:12px; color:#999;">
-                            Hoặc copy đường dẫn:<br>
+                            Or copy this link:<br>
                             <a href="%s" style="color:#074694; word-break:break-all;">%s</a>
                         </p>
                     </div>
 
                     <div style="background:#fff8f0; padding:14px 18px; border-radius:10px; border-left:4px solid #ff924e; margin:20px 0;">
                         <p style="margin:0; font-size:13px; color:#666;">
-                            Nếu cần hỗ trợ gấp, vui lòng liên hệ hotline: <strong style="color:#074694;">%s</strong>.
+                            Need urgent help? Call our hotline: <strong style="color:#074694;">%s</strong>.
                         </p>
                     </div>
 
-                    <p style="font-size:14px; margin-top:20px;">Hẹn gặp lại gia đình tại <strong>%s</strong>!</p>
+                    <p style="font-size:14px; margin-top:20px;">See you and your family at <strong>%s</strong>!</p>
                 </div>
 
                 <div style="padding:16px 32px; background:#f9f9f9; border-radius:0 0 16px 16px; text-align:center; font-size:12px; color:#999;">

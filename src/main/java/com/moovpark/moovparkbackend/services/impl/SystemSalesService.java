@@ -61,7 +61,7 @@ public class SystemSalesService {
         userRepository.save(user);
 
         // Tái dùng template "tài khoản mới" — role hiển thị để user biết quyền.
-        emailService.sendNewAccountEmail(request.email(), request.email(), rawPassword, "Sales hệ thống");
+        emailService.sendNewAccountEmail(request.email(), request.email(), rawPassword, "System Sales");
 
         log.info("System sales created: {}", request.email());
         return toItem(user);
