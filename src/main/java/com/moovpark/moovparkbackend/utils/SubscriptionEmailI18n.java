@@ -59,9 +59,11 @@ public final class SubscriptionEmailI18n {
                 "MoovPark - ยืนยันการชำระเงินคำสั่งซื้อ {0}",
                 "MoovPark - Konfirmasi pembayaran pesanan {0}",
                 "MoovPark - Pengesahan pembayaran pesanan {0}");
+        // KHONG dung emoji: render lech font giua cac mail client, va lam mail giao dich
+        // trong thieu nghiem tuc. Xem ghi chu cung chu de o EmailLayout.
         reg(Key.TITLE,
-                "Thanh toán thành công 🎉", "Payment successful 🎉", "付款成功 🎉",
-                "ชำระเงินสำเร็จ 🎉", "Pembayaran berhasil 🎉", "Pembayaran berjaya 🎉");
+                "Thanh toán thành công", "Payment successful", "付款成功",
+                "ชำระเงินสำเร็จ", "Pembayaran berhasil", "Pembayaran berjaya");
         // GREETING (param {0}=name — KHONG dung dau nhay don)
         reg(Key.GREETING,
                 "Xin chào {0},", "Hello {0},", "您好 {0}，",
@@ -107,12 +109,12 @@ public final class SubscriptionEmailI18n {
 
         // ── Khoi xac nhan: khach DA yeu cau xuat hoa don ──
         reg(Key.REQ_HEADING,
-                "Yêu cầu xuất hóa đơn VAT đã được ghi nhận ✅",
-                "Your VAT invoice request has been recorded ✅",
-                "您的增值税发票申请已登记 ✅",
-                "บันทึกคำขอใบกำกับภาษีของคุณแล้ว ✅",
-                "Permintaan faktur PPN Anda telah dicatat ✅",
-                "Permintaan invois VAT anda telah direkodkan ✅");
+                "Yêu cầu xuất hóa đơn VAT đã được ghi nhận",
+                "Your VAT invoice request has been recorded",
+                "您的增值税发票申请已登记",
+                "บันทึกคำขอใบกำกับภาษีของคุณแล้ว",
+                "Permintaan faktur PPN Anda telah dicatat",
+                "Permintaan invois VAT anda telah direkodkan");
         reg(Key.REQ_COMPANY, "Công ty", "Company", "公司", "บริษัท", "Perusahaan", "Syarikat");
         reg(Key.REQ_TAX, "Mã số thuế", "Tax code", "税号", "เลขประจำตัวผู้เสียภาษี", "NPWP", "Nombor cukai");
         reg(Key.REQ_BODY,

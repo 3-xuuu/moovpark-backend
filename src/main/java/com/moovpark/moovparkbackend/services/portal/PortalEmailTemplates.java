@@ -1,20 +1,24 @@
 package com.moovpark.moovparkbackend.services.portal;
 
 import com.moovpark.moovparkbackend.models.Investment;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 
 import java.util.Map;
 
 /**
- * Build subject + HTML cho 10 loại {@link PortalNotificationType} — xem
- * PORTAL_NOTIFICATIONS_PLAN.md mục 4. Tách khỏi listener để dễ đọc/sửa nội dung
- * mà không đụng logic gửi.
+ * Build subject + HTML cho cac loai {@link PortalNotificationType} — xem
+ * PORTAL_NOTIFICATIONS_PLAN.md muc 4. Tach khoi listener de de doc/sua noi dung
+ * ma khong dung logic gui.
  *
- * WHY tiếng Việt, không i18n theo country?
- *   Investment KHÔNG có trường country (chỉ admin chọn tay lúc initialize-center,
- *   không lưu lại). Không có cơ sở để resolve lang trước đó. Mail tạo tài khoản
- *   (EmailServiceImpl.sendNewAccountEmail) và mail booking (MeetingBookingService)
- *   — 2 luồng mail investor hiện có — đều KHÔNG i18n, mirror pattern có sẵn thay vì
- *   dựng cơ chế mới không có dữ liệu nuôi nó.
+ * <p><b>WHY tieng Anh, khong i18n theo country?</b> Investment KHONG co truong
+ * country (chi admin chon tay luc initialize-center, khong luu lai) → khong co
+ * co so de resolve lang. Toan bo mail he thong khong nam trong luong
+ * subscription/affiliate deu dung tieng Anh (brand quoc te) — xem
+ * {@code EmailServiceImpl}, {@code MeetingBookingService}.</p>
+ *
+ * <p><b>WHY moi mail deu di qua {@link EmailLayout#wrap}?</b> De khach nhan duoc
+ * cung 1 khung thuong hieu (logo header, footer phap ly) o MOI email, thay vi moi
+ * template mot kieu HTML tho nhu truoc.</p>
  */
 final class PortalEmailTemplates {
 
@@ -25,198 +29,195 @@ final class PortalEmailTemplates {
     static Mail build(PortalNotificationType type, Investment inv, Map<String, String> p, String adminBaseUrl, String portalBaseUrl) {
         return switch (type) {
             case NEW_REGISTRATION -> new Mail(
-                    "🆕 New investor registration #%d — %s".formatted(inv.getId(), inv.getFullName()),
-                    """
-                    <h2>A new investor has registered</h2>
-                    <p><b>Full name:</b> %s</p>
-                    <p><b>Contact:</b> %s%s</p>
-                    <p><b>Track:</b> %s</p>
-                    %s
-                    <hr/><p style="color:#888">Investment #%d (draft, not submitted yet) • Go to Admin → Investments
-                    to review and <b>assign a sales owner</b>. Reaching out to nudge them to finish the profile is recommended.</p>
-                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()),
-                            inv.getPhone() != null ? " · " + esc(inv.getPhone()) : "",
-                            trackLabel(inv),
-                            inv.getSpecialRequirements() != null && !inv.getSpecialRequirements().isBlank()
-                                    ? "<p><b>Message:</b> " + esc(inv.getSpecialRequirements()) + "</p>" : "",
-                            inv.getId())
+                    "New investor registration #%d — %s".formatted(inv.getId(), inv.getFullName()),
+                    EmailLayout.wrap("New investor registration",
+                            EmailLayout.badge("Draft — not submitted")
+                                    + EmailLayout.p("A new investor has registered on the portal.")
+                                    + EmailLayout.table(
+                                            "Full name", EmailLayout.esc(inv.getFullName()),
+                                            "Contact", EmailLayout.esc(inv.getEmail())
+                                                    + (inv.getPhone() != null ? "<br>" + EmailLayout.esc(inv.getPhone()) : ""),
+                                            "Track", trackLabel(inv),
+                                            "Message", inv.getSpecialRequirements() != null && !inv.getSpecialRequirements().isBlank()
+                                                    ? EmailLayout.esc(inv.getSpecialRequirements()) : "—",
+                                            "Investment", "#" + inv.getId())
+                                    + EmailLayout.small("Go to Admin &rarr; Investments to review and <strong>assign a "
+                                            + "sales owner</strong>. Reaching out to nudge them to finish the profile "
+                                            + "is recommended."))
             );
 
             case PROFILE_SUBMITTED -> new Mail(
-                    "📋 New investment profile #%d — %s".formatted(inv.getId(), inv.getFullName()),
-                    """
-                    <h2>New investment profile awaiting review</h2>
-                    <p><b>Investor:</b> %s (%s)</p>
-                    <p><b>Track:</b> %s</p>
-                    <hr/><p style="color:#888">Investment #%d • Go to Admin → Investments to review and approve.</p>
-                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()), trackLabel(inv), inv.getId())
+                    "New investment profile #%d — %s".formatted(inv.getId(), inv.getFullName()),
+                    EmailLayout.wrap("New investment profile awaiting review",
+                            EmailLayout.p("An investor has submitted their profile for review.")
+                                    + EmailLayout.table(
+                                            "Investor", EmailLayout.esc(inv.getFullName()),
+                                            "Email", EmailLayout.esc(inv.getEmail()),
+                                            "Track", trackLabel(inv),
+                                            "Investment", "#" + inv.getId())
+                                    + EmailLayout.small("Go to Admin &rarr; Investments to review and approve."))
             );
 
             case PROFILE_APPROVED -> new Mail(
                     "Your investment profile has been approved",
-                    """
-                    <h2>Profile approved ✅</h2>
-                    <p>Hi %s,</p>
-                    <p>MoovPark has approved your investment profile. You can continue with the next
-                    steps in the Portal.</p>
-                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Open Portal</a></p>
-                    <p>Best regards,<br/>MoovPark Team</p>
-                    """.formatted(esc(inv.getFullName()), portalBaseUrl)
+                    EmailLayout.wrap("Your profile is approved",
+                            EmailLayout.p("Hi " + EmailLayout.esc(inv.getFullName()) + ",")
+                                    + EmailLayout.p("MoovPark has approved your investment profile. You can now "
+                                            + "continue with the next steps in the Portal.")
+                                    + EmailLayout.button(portalBaseUrl, "Open the Portal")
+                                    + EmailLayout.signature())
             );
 
             case PROFILE_REJECTED -> new Mail(
                     "Your investment profile needs more information",
-                    """
-                    <h2>Additional information required</h2>
-                    <p>Hi %s,</p>
-                    <p>Your investment profile needs updates before it can be approved:</p>
-                    <p style="background:#fef2f2;padding:12px;border-radius:8px;color:#991b1b">%s</p>
-                    <p>Please update it in the Portal.</p>
-                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Open Portal</a></p>
-                    <p>Best regards,<br/>MoovPark Team</p>
-                    """.formatted(esc(inv.getFullName()), esc(p.getOrDefault("reason", "Please contact MoovPark for details.")), portalBaseUrl)
+                    EmailLayout.wrap("Additional information required",
+                            EmailLayout.p("Hi " + EmailLayout.esc(inv.getFullName()) + ",")
+                                    + EmailLayout.p("Your investment profile needs updates before it can be approved:")
+                                    + EmailLayout.callout(EmailLayout.esc(p.getOrDefault("reason",
+                                            "Please contact MoovPark for details.")))
+                                    + EmailLayout.p("Please update your profile in the Portal and resubmit.")
+                                    + EmailLayout.button(portalBaseUrl, "Open the Portal")
+                                    + EmailLayout.signature())
             );
 
             case CONTRACT_SIGNED -> new Mail(
-                    "✍️ %s signed the e-contract #%d".formatted(inv.getFullName(), inv.getId()),
-                    """
-                    <h2>E-contract has been signed</h2>
-                    <p><b>Investor:</b> %s (%s)</p>
-                    <p><b>Track:</b> %s</p>
-                    <hr/><p style="color:#888">Investment #%d • Check the tenant initialization criteria in Admin.</p>
-                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()), trackLabel(inv), inv.getId())
+                    "%s signed the e-contract #%d".formatted(inv.getFullName(), inv.getId()),
+                    EmailLayout.wrap("E-contract has been signed",
+                            EmailLayout.p("An investor has signed their contract electronically.")
+                                    + EmailLayout.table(
+                                            "Investor", EmailLayout.esc(inv.getFullName()),
+                                            "Email", EmailLayout.esc(inv.getEmail()),
+                                            "Track", trackLabel(inv),
+                                            "Investment", "#" + inv.getId())
+                                    + EmailLayout.small("Check the tenant initialization criteria in Admin."))
             );
 
             case PHYSICAL_CONTRACT_UPLOADED -> new Mail(
-                    "📎 %s uploaded a wet-signed contract #%d".formatted(inv.getFullName(), inv.getId()),
-                    """
-                    <h2>Wet-signed contract uploaded</h2>
-                    <p><b>Investor:</b> %s (%s)</p>
-                    <hr/><p style="color:#888">Investment #%d • Go to Admin → Investments to view the uploaded file.</p>
-                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()), inv.getId())
+                    "%s uploaded a wet-signed contract #%d".formatted(inv.getFullName(), inv.getId()),
+                    EmailLayout.wrap("Wet-signed contract uploaded",
+                            EmailLayout.p("An investor has uploaded a physically signed contract.")
+                                    + EmailLayout.table(
+                                            "Investor", EmailLayout.esc(inv.getFullName()),
+                                            "Email", EmailLayout.esc(inv.getEmail()),
+                                            "Investment", "#" + inv.getId())
+                                    + EmailLayout.small("Go to Admin &rarr; Investments to view the uploaded file."))
             );
 
             case CLAUSE_COMMENT_FROM_INVESTOR -> new Mail(
-                    "💬 %s commented on a clause (%s)".formatted(inv.getFullName(), p.getOrDefault("clauseRef", "—")),
-                    """
-                    <h2>New clause comment from the investor</h2>
-                    <p><b>Investor:</b> %s (%s)</p>
-                    <p><b>Document:</b> %s · <b>Clause:</b> %s</p>
-                    <p style="background:#fffbeb;padding:12px;border-radius:8px">%s</p>
-                    <hr/><p style="color:#888">Investment #%d • Go to Admin → Investments to reply.</p>
-                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()),
-                            esc(p.getOrDefault("documentType", "—")), esc(p.getOrDefault("clauseRef", "—")),
-                            esc(p.getOrDefault("body", "")), inv.getId())
+                    "%s commented on a clause (%s)".formatted(inv.getFullName(), p.getOrDefault("clauseRef", "—")),
+                    EmailLayout.wrap("New clause comment from the investor",
+                            EmailLayout.table(
+                                            "Investor", EmailLayout.esc(inv.getFullName()),
+                                            "Email", EmailLayout.esc(inv.getEmail()),
+                                            "Document", EmailLayout.esc(p.getOrDefault("documentType", "—")),
+                                            "Clause", EmailLayout.esc(p.getOrDefault("clauseRef", "—")),
+                                            "Investment", "#" + inv.getId())
+                                    + EmailLayout.callout(EmailLayout.esc(p.getOrDefault("body", "")))
+                                    + EmailLayout.small("Go to Admin &rarr; Investments to reply."))
             );
 
             case CLAUSE_REPLY_FROM_ADMIN -> new Mail(
                     "MoovPark replied to a contract clause",
-                    """
-                    <h2>New reply on a contract clause</h2>
-                    <p>Hi %s,</p>
-                    <p><b>Document:</b> %s · <b>Clause:</b> %s</p>
-                    <p style="background:#eef2ff;padding:12px;border-radius:8px">%s</p>
-                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">View in Portal</a></p>
-                    <p>Best regards,<br/>MoovPark Team</p>
-                    """.formatted(esc(inv.getFullName()), esc(p.getOrDefault("documentType", "—")),
-                            esc(p.getOrDefault("clauseRef", "—")), esc(p.getOrDefault("body", "")), portalBaseUrl)
+                    EmailLayout.wrap("New reply on a contract clause",
+                            EmailLayout.p("Hi " + EmailLayout.esc(inv.getFullName()) + ",")
+                                    + EmailLayout.table(
+                                            "Document", EmailLayout.esc(p.getOrDefault("documentType", "—")),
+                                            "Clause", EmailLayout.esc(p.getOrDefault("clauseRef", "—")))
+                                    + EmailLayout.callout(EmailLayout.esc(p.getOrDefault("body", "")))
+                                    + EmailLayout.button(portalBaseUrl, "View in the Portal")
+                                    + EmailLayout.signature())
             );
 
             case DOCUMENT_VERSION_UPLOADED -> new Mail(
                     "A new contract version is available (v%s)".formatted(p.getOrDefault("versionNo", "?")),
-                    """
-                    <h2>New contract version</h2>
-                    <p>Hi %s,</p>
-                    <p>MoovPark has uploaded a new version of the document <b>%s</b> (v%s).</p>
-                    %s
-                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">View in Portal</a></p>
-                    <p>Best regards,<br/>MoovPark Team</p>
-                    """.formatted(esc(inv.getFullName()), esc(p.getOrDefault("documentType", "—")),
-                            p.getOrDefault("versionNo", "?"),
-                            p.get("changeNote") != null && !p.get("changeNote").isBlank()
-                                    ? "<p><b>Change note:</b> " + esc(p.get("changeNote")) + "</p>" : "",
-                            portalBaseUrl)
+                    EmailLayout.wrap("New contract version",
+                            EmailLayout.p("Hi " + EmailLayout.esc(inv.getFullName()) + ",")
+                                    + EmailLayout.p("MoovPark has uploaded a new version of your contract document.")
+                                    + EmailLayout.table(
+                                            "Document", EmailLayout.esc(p.getOrDefault("documentType", "—")),
+                                            "Version", "v" + EmailLayout.esc(p.getOrDefault("versionNo", "?")),
+                                            "Change note", p.get("changeNote") != null && !p.get("changeNote").isBlank()
+                                                    ? EmailLayout.esc(p.get("changeNote")) : "—")
+                                    + EmailLayout.button(portalBaseUrl, "View in the Portal")
+                                    + EmailLayout.signature())
             );
 
             case TENANT_INITIALIZED -> new Mail(
-                    "Your operations account is ready 🎉",
-                    """
-                    <h2>Operations account initialized</h2>
-                    <p>Hi %s,</p>
-                    <p>MoovPark has initialized your <b>%s</b> operations account. From now on you have
-                    <b>two places to sign in</b>:</p>
-                    <ul>
-                      <li><b>Investor Portal</b> (%s) — track your profile, documents, and contracts.</li>
-                      <li><b>Operations dashboard</b> (%s) — manage the actual center; login
-                      credentials were sent in a separate email during setup.</li>
-                    </ul>
-                    <p>Best regards,<br/>MoovPark Team</p>
-                    """.formatted(esc(inv.getFullName()), esc(p.getOrDefault("tenantType", "center")),
-                            portalBaseUrl, adminBaseUrl)
+                    "Your operations account is ready",
+                    EmailLayout.wrap("Your operations account is ready",
+                            EmailLayout.p("Hi " + EmailLayout.esc(inv.getFullName()) + ",")
+                                    + EmailLayout.p("MoovPark has initialized your <strong>"
+                                            + EmailLayout.esc(p.getOrDefault("tenantType", "center"))
+                                            + "</strong> operations account. From now on you have two places to sign in:")
+                                    + EmailLayout.ul(
+                                            "<strong>Investor Portal</strong> (" + portalBaseUrl
+                                                    + ") — track your profile, documents, and contracts.",
+                                            "<strong>Operations dashboard</strong> (" + adminBaseUrl
+                                                    + ") — manage the actual center. Login credentials were sent "
+                                                    + "in a separate email during setup.")
+                                    + EmailLayout.signature())
             );
 
             case SUCCESS_MANAGER_ASSIGNED -> new Mail(
                     "Your success manager: %s".formatted(p.getOrDefault("managerName", "")),
-                    """
-                    <h2>Meet your Customer Success Manager (CSM)</h2>
-                    <p>Hi %s,</p>
-                    <p>From now on, <b>%s</b> will support you through the rollout:</p>
-                    <ul>
-                      <li>Email: %s</li>
-                      %s
-                    </ul>
-                    <p>Best regards,<br/>MoovPark Team</p>
-                    """.formatted(esc(inv.getFullName()), esc(p.getOrDefault("managerName", "")),
-                            esc(p.getOrDefault("managerEmail", "")),
-                            p.get("managerPhone") != null && !p.get("managerPhone").isBlank()
-                                    ? "<li>Phone: " + esc(p.get("managerPhone")) + "</li>" : "")
+                    EmailLayout.wrap("Meet your Customer Success Manager",
+                            EmailLayout.p("Hi " + EmailLayout.esc(inv.getFullName()) + ",")
+                                    + EmailLayout.p("From now on, <strong>"
+                                            + EmailLayout.esc(p.getOrDefault("managerName", ""))
+                                            + "</strong> will support you through the rollout.")
+                                    + EmailLayout.table(
+                                            "Name", EmailLayout.esc(p.getOrDefault("managerName", "—")),
+                                            "Email", EmailLayout.esc(p.getOrDefault("managerEmail", "—")),
+                                            "Phone", p.get("managerPhone") != null && !p.get("managerPhone").isBlank()
+                                                    ? EmailLayout.esc(p.get("managerPhone")) : "—")
+                                    + EmailLayout.signature())
             );
 
             case FINANCE_APPROVED -> new Mail(
-                    "✅ Finance approved #%d — %s".formatted(inv.getId(), inv.getFullName()),
-                    """
-                    <h2>Profile passed finance review</h2>
-                    <p><b>Investor:</b> %s (%s)</p>
-                    <hr/><p style="color:#888">Investment #%d • The profile can now be approved in Admin → Investments.</p>
-                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()), inv.getId())
+                    "Finance approved #%d — %s".formatted(inv.getId(), inv.getFullName()),
+                    EmailLayout.wrap("Profile passed finance review",
+                            EmailLayout.badge("Finance approved")
+                                    + EmailLayout.table(
+                                            "Investor", EmailLayout.esc(inv.getFullName()),
+                                            "Email", EmailLayout.esc(inv.getEmail()),
+                                            "Investment", "#" + inv.getId())
+                                    + EmailLayout.small("The profile can now be approved in Admin &rarr; Investments."))
             );
 
             case FINANCE_REJECTED -> new Mail(
-                    "⚠️ Finance rejected #%d — %s".formatted(inv.getId(), inv.getFullName()),
-                    """
-                    <h2>Profile did not pass finance review</h2>
-                    <p><b>Investor:</b> %s (%s)</p>
-                    <p style="background:#fef2f2;padding:12px;border-radius:8px;color:#991b1b">%s</p>
-                    <hr/><p style="color:#888">Investment #%d • The profile cannot be approved until finance signs off again.</p>
-                    """.formatted(esc(inv.getFullName()), esc(inv.getEmail()),
-                            esc(p.getOrDefault("note", "—")), inv.getId())
+                    "Finance rejected #%d — %s".formatted(inv.getId(), inv.getFullName()),
+                    EmailLayout.wrap("Profile did not pass finance review",
+                            EmailLayout.badge("Finance rejected")
+                                    + EmailLayout.table(
+                                            "Investor", EmailLayout.esc(inv.getFullName()),
+                                            "Email", EmailLayout.esc(inv.getEmail()),
+                                            "Investment", "#" + inv.getId())
+                                    + EmailLayout.callout(EmailLayout.esc(p.getOrDefault("note", "—")))
+                                    + EmailLayout.small("The profile cannot be approved until finance signs off again."))
             );
 
             case CONTRACT_COUNTERSIGNED -> new Mail(
-                    "Your contract now has both signatures 🎉",
-                    """
-                    <h2>Contract signed/stamped by MoovPark</h2>
-                    <p>Hi %s,</p>
-                    <p>Your contract now has both parties' signatures. You can download the final version in the Portal.</p>
-                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Open Portal</a></p>
-                    <p>Best regards,<br/>MoovPark Team</p>
-                    """.formatted(esc(inv.getFullName()), portalBaseUrl)
+                    "Your contract now has both signatures",
+                    EmailLayout.wrap("Contract signed by both parties",
+                            EmailLayout.p("Hi " + EmailLayout.esc(inv.getFullName()) + ",")
+                                    + EmailLayout.p("Your contract has been signed and stamped by MoovPark, so it now "
+                                            + "carries both parties' signatures. You can download the final version "
+                                            + "in the Portal.")
+                                    + EmailLayout.button(portalBaseUrl, "Open the Portal")
+                                    + EmailLayout.signature())
             );
 
             case NEGOTIATION_REPLY_FROM_ADMIN -> new Mail(
                     "MoovPark replied to your negotiation request \"%s\"".formatted(p.getOrDefault("title", "")),
-                    """
-                    <h2>Reply to your contract negotiation request</h2>
-                    <p>Hi %s,</p>
-                    <p><b>Request:</b> %s (%s)</p>
-                    <p><b>Outcome:</b> %s</p>
-                    <p style="background:#eef2ff;padding:12px;border-radius:8px">%s</p>
-                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">View in Portal</a></p>
-                    <p>Best regards,<br/>MoovPark Team</p>
-                    """.formatted(esc(inv.getFullName()), esc(p.getOrDefault("title", "")),
-                            esc(p.getOrDefault("category", "")),
-                            esc(statusLabel(p.getOrDefault("status", ""))),
-                            esc(p.getOrDefault("adminResponse", "")), portalBaseUrl)
+                    EmailLayout.wrap("Reply to your negotiation request",
+                            EmailLayout.p("Hi " + EmailLayout.esc(inv.getFullName()) + ",")
+                                    + EmailLayout.table(
+                                            "Request", EmailLayout.esc(p.getOrDefault("title", "—")),
+                                            "Category", EmailLayout.esc(p.getOrDefault("category", "—")),
+                                            "Outcome", EmailLayout.esc(statusLabel(p.getOrDefault("status", "—"))))
+                                    + EmailLayout.callout(EmailLayout.esc(p.getOrDefault("adminResponse", "")))
+                                    + EmailLayout.button(portalBaseUrl, "View in the Portal")
+                                    + EmailLayout.signature())
             );
         };
     }
@@ -234,11 +235,5 @@ final class PortalEmailTemplates {
         return "MOOVOS_FRANCHISE".equals(inv.getProductLine())
                 ? "MoovOS Franchise Ecosystem"
                 : "MoovPark Center Licensing";
-    }
-
-    /** Escape tối thiểu để chèn vào HTML email an toàn — mirror MeetingBookingService.esc(). */
-    private static String esc(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 }

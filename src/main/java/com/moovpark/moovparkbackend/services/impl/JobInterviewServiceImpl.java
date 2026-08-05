@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.JobInterviewService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -188,23 +189,24 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     private void sendInviteEmail(JobInterview interview, JobPost jobPost, JobApplication application) {
         TalentProfile profile = profileOf(application);
         String center = centerNameOf(jobPost);
-        String html = """
-                <h2>Interview invitation 🎥</h2>
-                <p>Hi %s,</p>
-                <p><b>%s</b> would like to interview you for the <b>%s</b> position.</p>
-                <p>Time: <b>%s</b> (%d minutes)</p>
-                %s
-                <p>When it's time, open the <a href="%s/me/interviews">Interviews</a> page to join the room.
-                   We'll also email you as soon as the room opens.</p>
-                <p>Good luck with your interview,<br/>%s</p>
-                """.formatted(
-                esc(profile.getFullName()), esc(center), esc(jobPost.getTitle()),
-                interview.getScheduledAt().format(FMT), interview.getDurationMinutes(),
-                interview.getNote() != null && !interview.getNote().isBlank()
-                        ? "<p>Note: " + esc(interview.getNote()) + "</p>" : "",
-                talentUrl, esc(center));
+        String body = EmailLayout.p("Hi " + esc(profile.getFullName()) + ",")
+                + EmailLayout.p("<strong>" + esc(center) + "</strong> would like to interview you for the "
+                        + "<strong>" + esc(jobPost.getTitle()) + "</strong> position.")
+                + EmailLayout.table(
+                        "Position", esc(jobPost.getTitle()),
+                        "Center", esc(center),
+                        "Scheduled", interview.getScheduledAt().format(FMT),
+                        "Duration", interview.getDurationMinutes() + " minutes",
+                        "Note", interview.getNote() != null && !interview.getNote().isBlank()
+                                ? esc(interview.getNote()) : "—")
+                + EmailLayout.p("When it is time, open the Interviews page to join the room. We will also "
+                        + "email you as soon as the room opens.")
+                + EmailLayout.button(talentUrl + "/me/interviews", "View my interviews")
+                + EmailLayout.p("Good luck with your interview.")
+                + EmailLayout.signature();
         emailService.sendEmail(profile.getEmail(),
-                "🎥 Interview invitation — " + jobPost.getTitle(), html);
+                "Interview invitation — " + jobPost.getTitle(),
+                EmailLayout.wrap("Interview invitation", body));
     }
 
     /**
@@ -215,18 +217,16 @@ public class JobInterviewServiceImpl implements JobInterviewService {
         TalentProfile profile = profileOf(application);
         String center = centerNameOf(jobPost);
         String joinUrl = talentUrl + "/me/interviews?code=" + esc(interview.getHybeliveCode());
-        String html = """
-                <h2>The interview room is open 🎥</h2>
-                <p>Hi %s,</p>
-                <p><b>%s</b> is ready to interview you for the <b>%s</b> position.</p>
-                <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#074694;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Join now</a></p>
-                <p>Or open the Interviews page and enter room code: <b>%s</b></p>
-                <p>Best regards,<br/>%s</p>
-                """.formatted(
-                esc(profile.getFullName()), esc(center), esc(jobPost.getTitle()),
-                joinUrl, esc(interview.getHybeliveCode()), esc(center));
+        String body = EmailLayout.p("Hi " + esc(profile.getFullName()) + ",")
+                + EmailLayout.p("<strong>" + esc(center) + "</strong> is ready to interview you for the "
+                        + "<strong>" + esc(jobPost.getTitle()) + "</strong> position.")
+                + EmailLayout.button(joinUrl, "Join the interview")
+                + EmailLayout.table("Room code", esc(interview.getHybeliveCode()))
+                + EmailLayout.small("You can also open the Interviews page and enter the room code manually.")
+                + EmailLayout.signature();
         emailService.sendEmail(profile.getEmail(),
-                "🎥 Interview room is open — " + jobPost.getTitle(), html);
+                "Interview room is open — " + jobPost.getTitle(),
+                EmailLayout.wrap("The interview room is open", body));
     }
 
     /** Escape tối thiểu để chèn vào HTML email an toàn (mirror MeetingBookingService). */

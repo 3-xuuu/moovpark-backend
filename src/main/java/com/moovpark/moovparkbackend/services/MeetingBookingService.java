@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.MeetingBookingRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -155,68 +156,64 @@ public class MeetingBookingService {
         // Ưu tiên sales đang phụ trách; admin luôn nhận bản sao để không mất dấu
         // yêu cầu khi sales nghỉ / chưa gán ai.
         String salesEmail = resolveSalesEmail(b);
-        String ownerLine = salesEmail != null
-                ? "<p style=\"color:#4f46e5\"><b>This investor is assigned to you.</b></p>"
-                : "<p style=\"color:#b45309\"><b>No sales owner assigned to this profile yet.</b></p>";
-        String adminHtml = """
-                <h2>New meeting booking from the Investor Portal</h2>
-                %s
-                <p><b>Booked by:</b> %s (%s%s)</p>
-                <p><b>Scheduled:</b> %s — %d minutes</p>
-                <p><b>Note:</b><br/>%s</p>
-                <hr/><p style="color:#888">Booking #%d • Go to Admin → Meeting Bookings and hit Start at the scheduled time to open the room.</p>
-                """.formatted(
-                ownerLine,
-                esc(b.getFullName()), esc(b.getEmail()),
-                b.getPhone() != null ? " • " + esc(b.getPhone()) : "",
-                when, b.getDurationMinutes(),
-                b.getNote() != null ? esc(b.getNote()) : "—",
-                b.getId());
-        String subject = "📅 New meeting booking #" + b.getId() + " — " + b.getFullName();
+        String adminBody = EmailLayout.badge(salesEmail != null ? "Assigned to you" : "Unassigned")
+                + EmailLayout.p(salesEmail != null
+                        ? "A new meeting has been booked by an investor you are responsible for."
+                        : "A new meeting has been booked. This profile has no sales owner assigned yet.")
+                + EmailLayout.table(
+                        "Booked by", esc(b.getFullName()),
+                        "Contact", esc(b.getEmail()) + (b.getPhone() != null ? "<br>" + esc(b.getPhone()) : ""),
+                        "Scheduled", when,
+                        "Duration", b.getDurationMinutes() + " minutes",
+                        "Note", b.getNote() != null ? esc(b.getNote()) : "—",
+                        "Booking", "#" + b.getId())
+                + EmailLayout.small("Go to Admin &rarr; Meeting Bookings and hit Start at the scheduled "
+                        + "time to open the room.");
+        String adminHtml = EmailLayout.wrap("New meeting booking", adminBody);
+        String subject = "New meeting booking #" + b.getId() + " — " + b.getFullName();
         // EmailService không có API CC → gửi 2 lượt (fire-and-forget, @Async).
         if (salesEmail != null) emailService.sendEmail(salesEmail, subject, adminHtml);
         emailService.sendEmail(notifyEmail, subject, adminHtml);
 
         // (b) Xác nhận cho investor — chưa có link join (phòng mở lúc đến giờ).
-        String userHtml = """
-                <h2>Your meeting is booked</h2>
-                <p>Hi %s,</p>
-                <p>We have received your meeting request:</p>
-                <p><b>Scheduled:</b> %s (%d minutes)</p>
-                <p>At the scheduled time, the MoovPark team will open the room and you will receive
-                an email <b>with the join link</b>. You can also track this booking in the Portal.</p>
-                <p>Best regards,<br/>MoovPark Team</p>
-                """.formatted(esc(b.getFullName()), when, b.getDurationMinutes());
-        emailService.sendEmail(b.getEmail(), "Your MoovPark meeting is confirmed", userHtml);
+        String userBody = EmailLayout.p("Hi " + esc(b.getFullName()) + ",")
+                + EmailLayout.p("We have received your meeting request.")
+                + EmailLayout.table(
+                        "Scheduled", when,
+                        "Duration", b.getDurationMinutes() + " minutes")
+                + EmailLayout.p("At the scheduled time, the MoovPark team will open the room and you will "
+                        + "receive an email with the join link. You can also track this booking in the Portal.")
+                + EmailLayout.signature();
+        emailService.sendEmail(b.getEmail(), "Your MoovPark meeting is confirmed",
+                EmailLayout.wrap("Your meeting is booked", userBody));
     }
 
     /** Lúc admin START phòng — gửi link join cho investor (có thể họ không đang ở Portal). */
     private void sendLiveEmail(MeetingBooking b) {
         // Link đưa investor vào trang join của portal, mang theo code phòng.
         String joinUrl = portalUrl + "/meeting?code=" + (b.getHybeliveCode() != null ? b.getHybeliveCode() : "");
-        String html = """
-                <h2>Your meeting room is open 🎥</h2>
-                <p>Hi %s,</p>
-                <p>The MoovPark team is ready for your meeting. Click to join:</p>
-                <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Join now</a></p>
-                <p>Or open the Portal and enter room code: <b>%s</b></p>
-                <p>Best regards,<br/>MoovPark Team</p>
-                """.formatted(esc(b.getFullName()), joinUrl, esc(b.getHybeliveCode()));
-        emailService.sendEmail(b.getEmail(), "🎥 Your MoovPark meeting room is open — join now", html);
+        String body = EmailLayout.p("Hi " + esc(b.getFullName()) + ",")
+                + EmailLayout.p("The MoovPark team is ready for your meeting. Click below to join:")
+                + EmailLayout.button(joinUrl, "Join the meeting")
+                + EmailLayout.table("Room code", esc(b.getHybeliveCode()))
+                + EmailLayout.small("You can also open the Portal and enter the room code manually.")
+                + EmailLayout.signature();
+        emailService.sendEmail(b.getEmail(), "Your MoovPark meeting room is open",
+                EmailLayout.wrap("Your meeting room is open", body));
 
         // Sales phụ trách nhận bản sao: phòng mở rồi thì họ vào cùng khách được ngay,
         // không phải chờ admin báo tay.
         String salesEmail = resolveSalesEmail(b);
         if (salesEmail != null) {
-            String salesHtml = """
-                    <h2>Meeting room is open 🎥</h2>
-                    <p><b>%s</b> (%s) is assigned to you — the room has just been opened.</p>
-                    <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Enter room</a></p>
-                    <p>Room code: <b>%s</b> • Booking #%d</p>
-                    """.formatted(esc(b.getFullName()), esc(b.getEmail()), joinUrl,
-                    esc(b.getHybeliveCode()), b.getId());
+            String salesBody = EmailLayout.p("<strong>" + esc(b.getFullName()) + "</strong> (" + esc(b.getEmail())
+                            + ") is assigned to you — the room has just been opened.")
+                    + EmailLayout.button(joinUrl, "Enter the room")
+                    + EmailLayout.table(
+                            "Room code", esc(b.getHybeliveCode()),
+                            "Booking", "#" + b.getId());
             emailService.sendEmail(salesEmail,
-                    "🎥 Meeting room #" + b.getId() + " is open — " + b.getFullName(), salesHtml);
+                    "Meeting room #" + b.getId() + " is open — " + b.getFullName(),
+                    EmailLayout.wrap("Meeting room is open", salesBody));
         }
     }
 

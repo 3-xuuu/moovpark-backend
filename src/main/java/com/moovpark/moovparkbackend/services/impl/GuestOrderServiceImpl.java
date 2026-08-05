@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.repositories.GuestOrderRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.services.GuestOrderService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
 import lombok.RequiredArgsConstructor;
@@ -419,79 +420,34 @@ public class GuestOrderServiceImpl implements GuestOrderService {
         String subject = "[%s] - Ticket confirmation - %s"
                 .formatted(partnerName, order.getOrderCode());
 
-        String html = """
-            <div style="max-width:620px; margin:0 auto; font-family:Arial,sans-serif; color:#333; line-height:1.55;">
-                <div style="background:#074694; color:white; padding:24px 32px; border-radius:16px 16px 0 0;">
-                    <h1 style="margin:0; font-size:22px;">🎟️ Your booking is confirmed</h1>
-                    <p style="margin:6px 0 0; opacity:0.85; font-size:14px;">Order code: <strong>%s</strong></p>
-                </div>
-
-                <div style="padding:28px 32px; background:white; border:1px solid #eee; border-top:none;">
-                    <p style="font-size:15px;">Hi <strong>%s</strong>,</p>
-                    <p style="font-size:15px;">
-                        Thank you for choosing <strong>%s</strong> for your child's play experience.
-                        Your order has been confirmed.
-                    </p>
-
-                    <h3 style="margin:22px 0 10px; font-size:15px; color:#074694;">Order details:</h3>
-                    <table style="width:100%%; border-collapse:collapse; font-size:14px;">
-                        <tr><td style="padding:8px 0; color:#666; width:160px;">Pass type</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Quantity</td><td style="padding:8px 0; font-weight:bold;">%d pass(es)</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Visit date</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Total paid</td><td style="padding:8px 0; font-weight:bold; color:#ff924e;">%s %s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666; vertical-align:top;">Location</td><td style="padding:8px 0;">%s</td></tr>
-                    </table>
-
-                    <h3 style="margin:24px 0 10px; font-size:15px; color:#074694;">How to use your pass:</h3>
-                    <ol style="font-size:14px; padding-left:20px; margin:0;">
-                        <li style="margin-bottom:8px;">Tap the button below to open your <strong>Moov Pass (QR code)</strong>.</li>
-                        <li style="margin-bottom:8px;">On arrival, show the QR code at the <strong>reception desk</strong>. Our team will check you in and guide your child to the play area.</li>
-                        <li style="margin-bottom:8px;"><strong>Note:</strong> Children and parents should bring <strong>non-slip socks</strong> for safe play.</li>
-                    </ol>
-
-                    <div style="text-align:center; margin:28px 0;">
-                        <a href="%s" style="display:inline-block; background:#ff924e; color:white; font-weight:bold; font-size:15px; padding:14px 36px; border-radius:12px; text-decoration:none; box-shadow:0 4px 12px rgba(255,146,78,0.3);">
-                            📱 Get your Moov Pass (QR code)
-                        </a>
-                        <p style="margin:12px 0 0; font-size:12px; color:#999;">
-                            Or copy this link:<br>
-                            <a href="%s" style="color:#074694; word-break:break-all;">%s</a>
-                        </p>
-                    </div>
-
-                    <div style="background:#fff8f0; padding:14px 18px; border-radius:10px; border-left:4px solid #ff924e; margin:20px 0;">
-                        <p style="margin:0; font-size:13px; color:#666;">
-                            Need urgent help? Call our hotline: <strong style="color:#074694;">%s</strong>.
-                        </p>
-                    </div>
-
-                    <p style="font-size:14px; margin-top:20px;">See you and your family at <strong>%s</strong>!</p>
-                </div>
-
-                <div style="padding:16px 32px; background:#f9f9f9; border-radius:0 0 16px 16px; text-align:center; font-size:12px; color:#999;">
-                    <p style="margin:0;">Powered by MoovPark • %s</p>
-                </div>
-            </div>
-        """.formatted(
-                order.getOrderCode(),
-                order.getGuestName(),
-                partnerName,
-                passTypeName,
-                order.getQuantity(),
-                visitDateStr,
-                order.getTotalAmount().toPlainString(),
-                order.getCurrencyCode(),
-                partnerAddress,
-                passViewUrl,
-                passViewUrl,
-                passViewUrl,
-                partnerHotline,
-                partnerName,
-                partnerName
-        );
+        String body = EmailLayout.p("Hi <strong>" + EmailLayout.esc(order.getGuestName()) + "</strong>,")
+                + EmailLayout.p("Thank you for choosing <strong>" + EmailLayout.esc(partnerName)
+                        + "</strong> for your child's play experience. Your order is confirmed.")
+                + EmailLayout.table(
+                        "Order code", EmailLayout.esc(order.getOrderCode()),
+                        "Pass type", EmailLayout.esc(passTypeName),
+                        "Quantity", order.getQuantity() + " pass(es)",
+                        "Visit date", visitDateStr,
+                        "Total paid", order.getTotalAmount().toPlainString() + " "
+                                + EmailLayout.esc(order.getCurrencyCode()),
+                        "Location", EmailLayout.esc(partnerAddress))
+                + EmailLayout.h2("How to use your pass")
+                + EmailLayout.ol(
+                        "Tap the button below to open your Moov Pass (QR code).",
+                        "On arrival, show the QR code at the reception desk. Our team will check you in "
+                                + "and guide your child to the play area.",
+                        "Children and parents should bring non-slip socks for safe play.")
+                + EmailLayout.button(passViewUrl, "Get your Moov Pass")
+                + EmailLayout.small("Or copy this link:<br><a href=\"" + passViewUrl
+                        + "\" style=\"color:#127BF9;word-break:break-all\">" + passViewUrl + "</a>")
+                + EmailLayout.callout("Need urgent help? Call our hotline: <strong>"
+                        + EmailLayout.esc(partnerHotline) + "</strong>.")
+                + EmailLayout.p("See you and your family at <strong>" + EmailLayout.esc(partnerName) + "</strong>.")
+                + EmailLayout.signature();
 
         // Không còn inline images → dùng sendEmail thông thường, body nhẹ hơn nhiều.
-        emailService.sendEmail(order.getGuestEmail(), subject, html);
+        emailService.sendEmail(order.getGuestEmail(), subject,
+                EmailLayout.wrap("Your booking is confirmed", body));
 
         log.info("Sent MoovPass confirmation email to {} for order {} (link: {})",
                 order.getGuestEmail(), order.getOrderCode(), passViewUrl);

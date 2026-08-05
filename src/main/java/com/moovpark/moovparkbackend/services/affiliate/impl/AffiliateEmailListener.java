@@ -25,6 +25,7 @@ import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionAccrue
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedEvent;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -104,30 +105,37 @@ public class AffiliateEmailListener {
         // 1. Mail cho KOL
         String recipient = resolveEmail(affiliate);
         if (recipient != null) {
-            String body = ("Hi %s,<br><br>Good news — a customer you referred has just paid. "
-                    + "A new commission of <b>%s</b> (%s) has been recorded on your account "
-                    + "(code %s) at <b>%s%%</b>.<br><br>"
-                    + "It is now pending review by our team. You will be notified again once it is "
-                    + "approved and once the payout is sent.<br><br>"
-                    + "Track it anytime at %s/affiliate")
-                    .formatted(affiliate.getDisplayName(), amount, sourceLabel, affiliate.getCode(),
-                            commission.getCommissionPercent(), siteUrl);
-            emailService.sendEmail(recipient, "New commission recorded — MoovPark Affiliate", wrapHtml(body));
+            String body = EmailLayout.p("Hi " + EmailLayout.esc(affiliate.getDisplayName()) + ",")
+                    + EmailLayout.p("Good news — a customer you referred has just paid, so a new commission "
+                            + "has been recorded on your account.")
+                    + EmailLayout.table(
+                            "Commission", amount,
+                            "Rate", commission.getCommissionPercent() + "%",
+                            "Source", sourceLabel,
+                            "Your code", EmailLayout.esc(affiliate.getCode()))
+                    + EmailLayout.p("It is now pending review by our team. You will be notified again once it "
+                            + "is approved and once the payout is sent.")
+                    + EmailLayout.button(siteUrl + "/affiliate", "Open your dashboard")
+                    + EmailLayout.signature();
+            emailService.sendEmail(recipient, "New commission recorded — MoovPark Affiliate",
+                    EmailLayout.wrap("New commission recorded", body));
             log.info("Affiliate commission-accrued email queued: commissionId={}, to={}",
                     event.commissionId(), recipient);
         }
 
         // 2. Mail nội bộ cho admin — có việc cần duyệt
-        String adminBody = ("A new affiliate commission is awaiting approval.<br><br>"
-                + "Affiliate: <b>%s</b> (code %s)<br>"
-                + "Amount: <b>%s</b> at %s%%<br>"
-                + "Source: %s<br>"
-                + "Commission ID: %d<br><br>"
-                + "Review it at %s/admin/system/affiliate")
-                .formatted(affiliate.getDisplayName(), affiliate.getCode(), amount,
-                        commission.getCommissionPercent(), sourceLabel, commission.getId(), siteUrl);
+        String adminBody = EmailLayout.p("A new affiliate commission is awaiting approval.")
+                + EmailLayout.table(
+                        "Affiliate", EmailLayout.esc(affiliate.getDisplayName()),
+                        "Code", EmailLayout.esc(affiliate.getCode()),
+                        "Amount", amount,
+                        "Rate", commission.getCommissionPercent() + "%",
+                        "Source", sourceLabel,
+                        "Commission ID", String.valueOf(commission.getId()))
+                + EmailLayout.button(siteUrl + "/admin/system/affiliate", "Review the commission");
         for (String admin : adminRecipients()) {
-            emailService.sendEmail(admin, "Affiliate commission awaiting approval — MoovPark", wrapHtml(adminBody));
+            emailService.sendEmail(admin, "Affiliate commission awaiting approval — MoovPark",
+                    EmailLayout.wrap("Commission awaiting approval", adminBody));
         }
     }
 
@@ -142,10 +150,16 @@ public class AffiliateEmailListener {
         if (recipient == null) return;
 
         String amount = formatAmount(commission.getCommissionAmount(), commission.getCurrency());
-        String body = "Hi %s,<br><br>Your commission of <b>%s</b> (code %s) has been approved and is pending payout."
-                .formatted(affiliate.getDisplayName(), amount, affiliate.getCode());
+        String body = EmailLayout.p("Hi " + EmailLayout.esc(affiliate.getDisplayName()) + ",")
+                + EmailLayout.p("Your commission has been approved and is now pending payout.")
+                + EmailLayout.table(
+                        "Commission", amount,
+                        "Your code", EmailLayout.esc(affiliate.getCode()))
+                + EmailLayout.button(siteUrl + "/affiliate", "Open your dashboard")
+                + EmailLayout.signature();
 
-        emailService.sendEmail(recipient, "Commission approved — MoovPark Affiliate", wrapHtml(body));
+        emailService.sendEmail(recipient, "Commission approved — MoovPark Affiliate",
+                EmailLayout.wrap("Commission approved", body));
         log.info("Affiliate commission-approved email queued: commissionId={}, to={}", event.commissionId(), recipient);
     }
 
@@ -168,23 +182,32 @@ public class AffiliateEmailListener {
         // 1. Mail cho KOL
         String recipient = resolveEmail(affiliate);
         if (recipient != null) {
-            String body = ("Hi %s,<br><br><b>%s</b> just signed up through your referral code <b>%s</b>. "
-                    + "Commission will be recorded once they upgrade to a paid plan.")
-                    .formatted(affiliate.getDisplayName(), referredName, affiliate.getCode());
+            String body = EmailLayout.p("Hi " + EmailLayout.esc(affiliate.getDisplayName()) + ",")
+                    + EmailLayout.p("<strong>" + EmailLayout.esc(referredName) + "</strong> just signed up through "
+                            + "your referral code.")
+                    + EmailLayout.table(
+                            "Referred", EmailLayout.esc(referredName),
+                            "Your code", EmailLayout.esc(affiliate.getCode()))
+                    + EmailLayout.p("Commission will be recorded once they upgrade to a paid plan.")
+                    + EmailLayout.button(siteUrl + "/affiliate", "Open your dashboard")
+                    + EmailLayout.signature();
 
-            emailService.sendEmail(recipient, "New referral signed up — MoovPark Affiliate", wrapHtml(body));
+            emailService.sendEmail(recipient, "New referral signed up — MoovPark Affiliate",
+                    EmailLayout.wrap("New referral signed up", body));
             log.info("Affiliate referral-created email queued: referralId={}, to={}", event.referralId(), recipient);
         }
 
         // 2. Mail nội bộ cho admin — biết mã đang chạy, dò gian lận sớm hơn là
         // đợi tới lúc commission phát sinh (có thể vài tháng sau).
-        String adminBody = ("A new referral was attributed to an affiliate.<br><br>"
-                + "Affiliate: <b>%s</b> (code %s)<br>"
-                + "Referred: %s<br>"
-                + "Source: %s")
-                .formatted(affiliate.getDisplayName(), affiliate.getCode(), referredName, referral.getSource());
+        String adminBody = EmailLayout.p("A new referral was attributed to an affiliate.")
+                + EmailLayout.table(
+                        "Affiliate", EmailLayout.esc(affiliate.getDisplayName()),
+                        "Code", EmailLayout.esc(affiliate.getCode()),
+                        "Referred", EmailLayout.esc(referredName),
+                        "Source", EmailLayout.esc(String.valueOf(referral.getSource())));
         for (String admin : adminRecipients()) {
-            emailService.sendEmail(admin, "New affiliate referral recorded — MoovPark", wrapHtml(adminBody));
+            emailService.sendEmail(admin, "New affiliate referral recorded — MoovPark",
+                    EmailLayout.wrap("New affiliate referral", adminBody));
         }
     }
 
@@ -199,10 +222,16 @@ public class AffiliateEmailListener {
         if (recipient == null) return;
 
         String amount = formatAmount(payout.getTotalAmount(), payout.getCurrency());
-        String body = "Hi %s,<br><br>MoovPark has sent <b>%s</b> to your account (code %s). Thank you for partnering with us!"
-                .formatted(affiliate.getDisplayName(), amount, affiliate.getCode());
+        String body = EmailLayout.p("Hi " + EmailLayout.esc(affiliate.getDisplayName()) + ",")
+                + EmailLayout.p("MoovPark has sent your commission payout. Thank you for partnering with us.")
+                + EmailLayout.table(
+                        "Payout amount", amount,
+                        "Your code", EmailLayout.esc(affiliate.getCode()))
+                + EmailLayout.button(siteUrl + "/affiliate", "Open your dashboard")
+                + EmailLayout.signature();
 
-        emailService.sendEmail(recipient, "Commission payout sent — MoovPark Affiliate", wrapHtml(body));
+        emailService.sendEmail(recipient, "Commission payout sent — MoovPark Affiliate",
+                EmailLayout.wrap("Commission payout sent", body));
         log.info("Affiliate payout-paid email queued: payoutId={}, to={}", event.payoutId(), recipient);
     }
 
@@ -220,14 +249,15 @@ public class AffiliateEmailListener {
         AffiliateAccount affiliate = accountRepository.findById(event.accountId()).orElse(null);
         if (affiliate == null) return;
 
-        String body = ("A new affiliate application is awaiting review.<br><br>"
-                + "Name: <b>%s</b><br>"
-                + "Email: %s<br>"
-                + "Code (inactive until approved): %s<br><br>"
-                + "Review it at %s/admin/system/affiliate")
-                .formatted(affiliate.getDisplayName(), affiliate.getEmail(), affiliate.getCode(), siteUrl);
+        String body = EmailLayout.p("A new affiliate application is awaiting review.")
+                + EmailLayout.table(
+                        "Name", EmailLayout.esc(affiliate.getDisplayName()),
+                        "Email", EmailLayout.esc(affiliate.getEmail()),
+                        "Code", EmailLayout.esc(affiliate.getCode()) + " (inactive until approved)")
+                + EmailLayout.button(siteUrl + "/admin/system/affiliate", "Review the application");
         for (String admin : adminRecipients()) {
-            emailService.sendEmail(admin, "New affiliate application awaiting review — MoovPark", wrapHtml(body));
+            emailService.sendEmail(admin, "New affiliate application awaiting review — MoovPark",
+                    EmailLayout.wrap("New affiliate application", body));
         }
         log.info("Affiliate account-registered email queued: accountId={}", event.accountId());
     }
@@ -248,25 +278,34 @@ public class AffiliateEmailListener {
         if (recipient == null) return;
 
         String subject;
-        String body;
+        String html;
 
         if (event.approved()) {
             subject = "Your affiliate application is approved — MoovPark";
-            body = ("Hi %s,<br><br>Your affiliate application has been approved.<br><br>"
-                    + "<b>Your referral code: %s</b><br>"
-                    + "Referral link: %s/r/%s<br><br>"
-                    + "Sign in at %s/affiliate<br>Email: %s<br>Password: <b>%s</b><br><br>"
-                    + "Please change your password after first sign-in.")
-                    .formatted(affiliate.getDisplayName(), affiliate.getCode(),
-                            siteUrl, affiliate.getCode(), siteUrl, recipient, event.rawPassword());
+            html = EmailLayout.wrap("Your affiliate application is approved",
+                    EmailLayout.p("Hi " + EmailLayout.esc(affiliate.getDisplayName()) + ",")
+                            + EmailLayout.p("Your affiliate application has been approved. Here is everything "
+                                    + "you need to get started:")
+                            + EmailLayout.table(
+                                    "Your referral code", EmailLayout.esc(affiliate.getCode()),
+                                    "Referral link", siteUrl + "/r/" + EmailLayout.esc(affiliate.getCode()),
+                                    "Sign-in email", EmailLayout.esc(recipient),
+                                    "Password", EmailLayout.esc(event.rawPassword()))
+                            + EmailLayout.button(siteUrl + "/affiliate", "Sign in to your dashboard")
+                            + EmailLayout.callout("For your account security, please change this password "
+                                    + "after your first sign-in.")
+                            + EmailLayout.signature());
         } else {
             subject = "Your affiliate application was not approved — MoovPark";
             String reason = affiliate.getRejectReason() != null ? affiliate.getRejectReason() : "—";
-            body = "Hi %s,<br><br>Unfortunately your affiliate application was not approved.<br><br>Reason: %s"
-                    .formatted(affiliate.getDisplayName(), reason);
+            html = EmailLayout.wrap("Your affiliate application was not approved",
+                    EmailLayout.p("Hi " + EmailLayout.esc(affiliate.getDisplayName()) + ",")
+                            + EmailLayout.p("Unfortunately your affiliate application was not approved.")
+                            + EmailLayout.callout(EmailLayout.esc(reason))
+                            + EmailLayout.signature());
         }
 
-        emailService.sendEmail(recipient, subject, wrapHtml(body));
+        emailService.sendEmail(recipient, subject, html);
         log.info("Affiliate account-decided email queued: accountId={}, approved={}, to={}",
                 event.accountId(), event.approved(), recipient);
     }
@@ -319,19 +358,4 @@ public class AffiliateEmailListener {
         return NumberFormat.getNumberInstance(new Locale("vi", "VN")).format(v) + " ₫";
     }
 
-    /** Wrapper HTML tối giản — mirror phong cách card trắng bo góc của EmailServiceImpl, không cần i18n key catalog. */
-    private String wrapHtml(String bodyHtml) {
-        return """
-                <div style="background-color:#f8fafc;padding:40px 16px;font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-                  <div style="max-width:560px;margin:0 auto;background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 10px 15px -3px rgba(0,0,0,0.05);border:1px solid #e2e8f0">
-                    <div style="padding:28px 32px;text-align:center;border-bottom:1px solid #f1f5f9">
-                      <div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#127BF9">MoovPark Affiliate</div>
-                    </div>
-                    <div style="padding:32px;font-size:14px;line-height:1.7;color:#1e293b">
-                      %s
-                    </div>
-                  </div>
-                </div>
-                """.formatted(bodyHtml);
-    }
 }

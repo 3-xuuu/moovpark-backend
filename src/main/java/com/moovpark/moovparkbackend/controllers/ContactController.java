@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -39,15 +40,18 @@ public class ContactController {
         try {
             // Send Email to Admin/Sales
             String adminEmail = "contact@moovpark.com";
-            String subject = "New Inquiry: " + request.inquiryType() + " from " + request.fullName();
-            String html = "<h3>New Contact Inquiry Received</h3>"
-                    + "<p><b>Name:</b> " + request.fullName() + "</p>"
-                    + "<p><b>Email:</b> " + request.email() + "</p>"
-                    + "<p><b>Country:</b> " + request.country() + "</p>"
-                    + "<p><b>Company:</b> " + (request.company() != null && !request.company().trim().isEmpty() ? request.company() : "N/A") + "</p>"
-                    + "<p><b>Type:</b> " + request.inquiryType() + "</p>"
-                    + "<p><b>Message:</b></p>"
-                    + "<p>" + request.message().replace("\n", "<br>") + "</p>";
+            String subject = "New inquiry: " + request.inquiryType() + " from " + request.fullName();
+            String html = EmailLayout.wrap("New contact inquiry",
+                    EmailLayout.p("A new inquiry was submitted through the website contact form.")
+                            + EmailLayout.table(
+                                    "Name", EmailLayout.esc(request.fullName()),
+                                    "Email", EmailLayout.esc(request.email()),
+                                    "Country", EmailLayout.esc(request.country()),
+                                    "Company", request.company() != null && !request.company().trim().isEmpty()
+                                            ? EmailLayout.esc(request.company()) : "—",
+                                    "Inquiry type", EmailLayout.esc(request.inquiryType()))
+                            + EmailLayout.h2("Message")
+                            + EmailLayout.callout(EmailLayout.esc(request.message()).replace("\n", "<br>")));
 
             emailService.sendEmail(adminEmail, subject, html);
 

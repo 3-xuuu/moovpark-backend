@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.security.JwtService;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.utils.AffiliateAuthI18n;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -132,7 +133,14 @@ public class AffiliateAuthController {
                     account.setPassword(passwordEncoder.encode(newPassword));
                     accountRepository.save(account);
                     emailService.sendEmail(email, "Your new password — MoovPark Affiliate",
-                            "Your new password: <b>" + newPassword + "</b>");
+                            EmailLayout.wrap("Your new password",
+                                    EmailLayout.p("Hi " + EmailLayout.esc(account.getDisplayName()) + ",")
+                                            + EmailLayout.p("Your affiliate account password has been reset. "
+                                                    + "Here is your new password:")
+                                            + EmailLayout.table("New password", EmailLayout.esc(newPassword))
+                                            + EmailLayout.callout("For your account security, please sign in and "
+                                                    + "change this password immediately.")
+                                            + EmailLayout.signature()));
                     log.info("Affiliate password reset issued: id={}", account.getId());
                 });
 

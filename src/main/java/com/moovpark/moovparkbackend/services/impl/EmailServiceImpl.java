@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.email.SubscriptionPaidEmailData;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.utils.SubscriptionEmailI18n;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -30,8 +31,12 @@ public class EmailServiceImpl implements EmailService {
     //   setFrom("resend") = dia chi From sai, mail bi tu choi. From phai la 1 dia chi
     //   @moovpark.com da verify. Default = spring.mail.username de giu hanh vi cu (khi
     //   van dung emailserver.vn co username chinh la contact@moovpark.com).
-    @Value("${app.mail.from:${spring.mail.username}}")
+    @Value("${app.mail.from:noreply@moovpark.com}")
     private String fromAddress;
+
+    // Hop thu van hanh co nguoi doc — dich den khi khach bam Reply tren mail noreply.
+    @Value("${app.mail.reply-to:contact@moovpark.com}")
+    private String replyToAddress;
 
 
     public EmailServiceImpl(JavaMailSender mailSender) {
@@ -43,7 +48,10 @@ public class EmailServiceImpl implements EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(fromAddress, "MoovPark System");
+            helper.setFrom(fromAddress, "MoovPark");
+            // Mail di tu noreply@ (khong ai doc). Khach bam Reply van den duoc hop thu
+            // van hanh contact@ thay vi roi vao khoang khong.
+            helper.setReplyTo(replyToAddress);
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true); // true = isHtml
@@ -68,7 +76,10 @@ public class EmailServiceImpl implements EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-            helper.setFrom(fromAddress, "MoovPark System");
+            helper.setFrom(fromAddress, "MoovPark");
+            // Mail di tu noreply@ (khong ai doc). Khach bam Reply van den duoc hop thu
+            // van hanh contact@ thay vi roi vao khoang khong.
+            helper.setReplyTo(replyToAddress);
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true);
@@ -92,7 +103,10 @@ public class EmailServiceImpl implements EmailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_RELATED, "UTF-8");
-            helper.setFrom(fromAddress, "MoovPark System");
+            helper.setFrom(fromAddress, "MoovPark");
+            // Mail di tu noreply@ (khong ai doc). Khach bam Reply van den duoc hop thu
+            // van hanh contact@ thay vi roi vao khoang khong.
+            helper.setReplyTo(replyToAddress);
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(htmlContent, true);
@@ -140,28 +154,27 @@ public class EmailServiceImpl implements EmailService {
         String loginLinkHtml = "";
         String roleUpper = role != null ? role.toUpperCase() : "";
         java.util.List<String> excludedRoles = java.util.List.of("TEACHER", "PARENT", "GATE_SCANNER");
-        
+
         if ("INVESTOR".equals(roleUpper)) {
-            loginLinkHtml = "<p>You can log in to your investor portal here: <a href=\"https://portal.moovpark.com/\">https://portal.moovpark.com/</a></p>";
+            loginLinkHtml = EmailLayout.button("https://portal.moovpark.com/", "Go to Investor Portal");
         } else if (!excludedRoles.contains(roleUpper)) {
-            loginLinkHtml = "<p>You can log in to your dashboard here: <a href=\"https://admin.moovpark.com/\">https://admin.moovpark.com/</a></p>";
+            loginLinkHtml = EmailLayout.button("https://admin.moovpark.com/", "Go to Dashboard");
         }
 
-        String html = """
-                <p>Dear %s,</p>
-                <p>You have been registered as a <strong>%s</strong> in the <strong>MoovPark</strong> system.</p>
-                <p>Here are your login credentials:</p>
-                <ul>
-                  <li><strong>Email (Username):</strong> %s</li>
-                  <li><strong>Password:</strong> %s</li>
-                </ul>
-                %s
-                <p>Please log in and change your password immediately to ensure account security.</p>
-                <p>If you were not expecting this email, you can safely ignore it.</p>
-                <p>Best regards,<br><strong>The MoovPark Team</strong></p>
-                """.formatted(username, role, username, password, loginLinkHtml);
+        String body = EmailLayout.p("Dear " + EmailLayout.esc(username) + ",")
+                + EmailLayout.p("You have been registered as a <strong>" + EmailLayout.esc(role)
+                        + "</strong> in the MoovPark system. Here are your login credentials:")
+                + EmailLayout.table(
+                        "Email (username)", EmailLayout.esc(username),
+                        "Temporary password", EmailLayout.esc(password))
+                + loginLinkHtml
+                + EmailLayout.callout("For your account security, please log in and change this "
+                        + "password immediately.")
+                + EmailLayout.small("If you were not expecting this email, you can safely ignore it.")
+                + EmailLayout.signature();
 
-        sendEmail(toEmail, "Your MoovPark Account Has Been Created", html);
+        sendEmail(toEmail, "Your MoovPark account has been created",
+                EmailLayout.wrap("Your account is ready", body));
     }
 
     /**
@@ -170,18 +183,18 @@ public class EmailServiceImpl implements EmailService {
     @Async
     public void sendPasswordResetEmail(String toEmail, String role,
                                        String resetUrl, String newPassword) {
-        String html = """
-                <p>Dear %s,</p>
-                <p>We received a request to reset your account password.</p>
-                <p>Click the link below to reset it automatically:</p>
-                <p><a href='%s' style='color:#127BF9'>Reset My Password</a></p>
-                <p><strong>New Password:</strong> <b>%s</b></p>
-                <p><strong>Note:</strong> This link is valid for <b>5 minutes</b> only.</p>
-                <p>If you did not request this, please ignore this email.</p>
-                <p>Best regards,<br>The Support Team</p>
-                """.formatted(role, resetUrl, newPassword);
+        String body = EmailLayout.p("Dear " + EmailLayout.esc(role) + ",")
+                + EmailLayout.p("We received a request to reset your account password. "
+                        + "Click the button below to confirm the reset:")
+                + EmailLayout.button(resetUrl, "Reset my password")
+                + EmailLayout.table("New password", EmailLayout.esc(newPassword))
+                + EmailLayout.callout("This link is valid for <strong>5 minutes</strong> only.")
+                + EmailLayout.small("If you did not request this, you can safely ignore this email — "
+                        + "your password stays unchanged until the link is used.")
+                + EmailLayout.signature();
 
-        sendEmail(toEmail, "Reset Your Password", html);
+        sendEmail(toEmail, "Reset your MoovPark password",
+                EmailLayout.wrap("Password reset request", body));
     }
 
     /**
@@ -189,20 +202,19 @@ public class EmailServiceImpl implements EmailService {
      */
     @Async
     public void sendTeacherPasswordResetEmail(String toEmail, String username, String newPassword) {
-        String html = """
-                <p>Dear Teacher,</p>
-                <p>Your password has been reset. Here is your new login password:</p>
-                <h2 style='color:#127BF9'>%s</h2>
-                <p>For your account's security, please log in and change your password immediately.</p>
-                <ul>
-                  <li>Username: <b>%s</b></li>
-                  <li>Email: <b>%s</b></li>
-                </ul>
-                <p>If you did not request this, please contact the administrator immediately.</p>
-                <p>Best regards,<br>The MoovPark Team</p>
-                """.formatted(newPassword, username, toEmail);
+        String body = EmailLayout.p("Dear Teacher,")
+                + EmailLayout.p("Your password has been reset. Here are your updated credentials:")
+                + EmailLayout.table(
+                        "Username", EmailLayout.esc(username),
+                        "Email", EmailLayout.esc(toEmail),
+                        "New password", EmailLayout.esc(newPassword))
+                + EmailLayout.callout("For your account security, please log in and change this "
+                        + "password immediately.")
+                + EmailLayout.small("If you did not request this, contact your administrator immediately.")
+                + EmailLayout.signature();
 
-        sendEmail(toEmail, "Password Reset - Teacher Account", html);
+        sendEmail(toEmail, "Your MoovPark teacher password was reset",
+                EmailLayout.wrap("Password reset", body));
     }
 
     /**
@@ -251,89 +263,26 @@ public class EmailServiceImpl implements EmailService {
                 ? buildInvoiceRequestedBlock(lang, data)
                 : buildInvoiceHintBlock(lang);
 
-        String html = """
-                <div style="background-color:#f8fafc;padding:40px 16px;font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;min-height:100%%;box-sizing:border-box">
-                  <div style="max-width:580px;margin:0 auto;background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 10px 15px -3px rgba(0,0,0,0.05),0 4px 6px -4px rgba(0,0,0,0.05);border:1px solid #e2e8f0">
-                    
-                    <!-- Top Bar with Logo -->
-                    <div style="padding:32px 32px 24px;text-align:center;border-bottom:1px solid #f1f5f9">
-                      <div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#127BF9;margin-bottom:8px">MoovPark System</div>
-                      <h2 style="margin:0;font-size:22px;color:#0f172a;font-weight:700;letter-spacing:-0.5px">%s</h2>
-                    </div>
-
-                    <!-- Main Content Body -->
-                    <div style="padding:32px">
-                      <p style="margin:0 0 12px 0;font-size:16px;line-height:1.5;color:#1e293b;font-weight:600">%s</p>
-                      <p style="margin:0 0 24px 0;font-size:14px;line-height:1.6;color:#64748b">%s</p>
-                      
-                      <!-- Transaction details card -->
-                      <div style="background-color:#f8fafc;border-radius:12px;padding:24px;border:1px solid #e2e8f0;margin-bottom:24px">
-                        <table style="width:100%%;border-collapse:collapse;font-size:14px">
-                          <!-- Order ID -->
-                          <tr>
-                            <td style="padding:8px 0;color:#64748b;font-weight:500">%s</td>
-                            <td style="padding:8px 0;text-align:right;color:#0f172a;font-weight:600;font-family:monospace;font-size:13px">%s</td>
-                          </tr>
-                          <!-- Purchase Type -->
-                          <tr>
-                            <td style="padding:8px 0;color:#64748b;font-weight:500">%s</td>
-                            <td style="padding:8px 0;text-align:right;color:#0f172a;font-weight:500">%s</td>
-                          </tr>
-                          <!-- Plan Name -->
-                          <tr>
-                            <td style="padding:8px 0;color:#64748b;font-weight:500">%s</td>
-                            <td style="padding:8px 0;text-align:right;color:#0f172a;font-weight:600">%s (%s)</td>
-                          </tr>
-                          <!-- Paid At -->
-                          <tr>
-                            <td style="padding:8px 0;color:#64748b;font-weight:500">%s</td>
-                            <td style="padding:8px 0;text-align:right;color:#0f172a;font-weight:500">%s</td>
-                          </tr>
-                          <!-- Divider -->
-                          <tr>
-                            <td colspan="2" style="padding:16px 0 8px"><div style="border-top:1px solid #e2e8f0;width:100%%"></div></td>
-                          </tr>
-                          <!-- Total -->
-                          <tr>
-                            <td style="padding:12px 0 0;color:#475569;font-weight:600;font-size:14px">%s</td>
-                            <td style="padding:12px 0 0;text-align:right;font-size:20px;color:#127BF9;font-weight:700">%s</td>
-                          </tr>
-                        </table>
-                      </div>
-
-                      <!-- Invoice Block -->
-                      %s
-                      
-                      <!-- Auto generated notice -->
-                      <p style="color:#94a3b8;font-size:12px;line-height:1.6;margin:32px 0 0;text-align:center;border-top:1px solid #f1f5f9;padding-top:20px">%s</p>
-                    </div>
-
-                    <!-- Footer regards -->
-                    <div style="background-color:#f8fafc;padding:24px 32px;text-align:center;border-top:1px solid #f1f5f9">
-                      <p style="margin:0;font-size:13px;color:#475569;line-height:1.6">
-                        %s<br>
-                        <strong style="color:#0f172a;font-size:14px">%s</strong>
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                """.formatted(
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.TITLE),
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.GREETING, escape(data.buyerName())),
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.INTRO),
+        String body = EmailLayout.p("<strong>"
+                        + SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.GREETING, escape(data.buyerName()))
+                        + "</strong>")
+                + EmailLayout.p(SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.INTRO))
+                + EmailLayout.table(
                         SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_ORDER_ID), escape(data.orderId()),
                         SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_TXN_TYPE), purchaseLabel,
                         SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_PLAN),
-                        escape(data.planName()), periodLabel,
+                        escape(data.planName()) + " (" + periodLabel + ")",
                         SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_PAID_AT), paidAt,
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_TOTAL), amount,
-                        invoiceBlockHtml,
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.FOOTER_AUTO),
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.FOOTER_REGARDS),
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.FOOTER_TEAM));
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.L_TOTAL),
+                        "<span style=\"font-size:17px;color:#127BF9\">" + amount + "</span>")
+                + invoiceBlockHtml
+                + "<p style=\"margin:24px 0 0;font-size:15px;line-height:1.65;color:#1f2937\">"
+                        + SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.FOOTER_REGARDS) + "<br><strong>"
+                        + SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.FOOTER_TEAM) + "</strong></p>";
 
         sendEmail(data.recipientEmail(),
-                SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.SUBJECT, data.orderId()), html);
+                SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.SUBJECT, data.orderId()),
+                EmailLayout.wrap(SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.TITLE), body));
     }
 
     private static final java.time.format.DateTimeFormatter DATE_TIME_FMT =
@@ -345,46 +294,20 @@ public class EmailServiceImpl implements EmailService {
      * su mua goi). Email chi nhac, khong gan link → tranh be mat token public.
      */
     private String buildInvoiceHintBlock(String lang) {
-        return """
-                <div style="background-color:#eff6ff;border:1px solid #dbeafe;border-radius:12px;padding:20px;margin:16px 0">
-                  <p style="margin:0 0 8px 0;color:#1e40af;font-size:14px;font-weight:700">
-                    <span style="margin-right:6px">💡</span>%s
-                  </p>
-                  <p style="margin:0;color:#475569;font-size:13px;line-height:1.6">%s</p>
-                </div>
-                """.formatted(
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.CTA_HEADING),
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.CTA_BODY));
+        return EmailLayout.callout(
+                "<strong>" + SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.CTA_HEADING) + "</strong><br>"
+                        + SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.CTA_BODY));
     }
 
     /** Khoi xac nhan khi khach DA yeu cau xuat hoa don luc checkout. */
     private String buildInvoiceRequestedBlock(String lang, SubscriptionPaidEmailData data) {
         String company = data.companyName() != null ? escape(data.companyName()) : "—";
         String tax = data.taxCode() != null ? escape(data.taxCode()) : "—";
-        return """
-                <div style="background-color:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:20px;margin:16px 0">
-                  <p style="margin:0 0 12px 0;color:#166534;font-size:14px;font-weight:700">
-                    <span style="margin-right:6px">✅</span>%s
-                  </p>
-                  <div style="background-color:#ffffff;border-radius:8px;padding:12px 16px;border:1px solid #dcfce7;font-size:13px;line-height:1.6;color:#374151">
-                    <table style="width:100%%;border-collapse:collapse">
-                      <tr>
-                        <td style="color:#6b7280;padding:2px 0;width:30%%;vertical-align:top">%s</td>
-                        <td style="color:#1f2937;padding:2px 0;font-weight:600">%s</td>
-                      </tr>
-                      <tr>
-                        <td style="color:#6b7280;padding:2px 0;width:30%%;vertical-align:top">%s</td>
-                        <td style="color:#1f2937;padding:2px 0;font-weight:600">%s</td>
-                      </tr>
-                    </table>
-                  </div>
-                  <p style="margin:12px 0 0 0;color:#166534;font-size:13px;line-height:1.6">%s</p>
-                </div>
-                """.formatted(
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_HEADING),
+        return EmailLayout.h2(SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_HEADING))
+                + EmailLayout.table(
                         SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_COMPANY), company,
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_TAX), tax,
-                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_BODY));
+                        SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_TAX), tax)
+                + EmailLayout.small(SubscriptionEmailI18n.t(lang, SubscriptionEmailI18n.Key.REQ_BODY));
     }
 
     /**

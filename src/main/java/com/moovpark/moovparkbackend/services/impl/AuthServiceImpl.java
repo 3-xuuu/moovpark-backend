@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.security.TokenClaimsBuilder;
 import com.moovpark.moovparkbackend.services.AuthService;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -243,8 +244,14 @@ public class AuthServiceImpl implements AuthService {
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
 
-        String html = "<p>Your password has been reset to: <b>" + newPassword + "</b></p>";
-        emailService.sendEmail(email, "Password Reset - Teacher", html);
+        emailService.sendEmail(email, "Your MoovPark password was reset",
+                EmailLayout.wrap("Password reset",
+                        EmailLayout.p("Dear Teacher,")
+                                + EmailLayout.p("Your account password has been reset. Here is your new password:")
+                                + EmailLayout.table("New password", EmailLayout.esc(newPassword))
+                                + EmailLayout.callout("For your account security, please log in and change this "
+                                        + "password immediately.")
+                                + EmailLayout.signature()));
     }
 
     @Override
@@ -260,8 +267,14 @@ public class AuthServiceImpl implements AuthService {
         user.setPassword(passwordEncoder.encode(newPassword));
         userRepository.save(user);
 
-        String html = "<p>Your password has been reset to: <b>" + newPassword + "</b></p>";
-        emailService.sendEmail(email, "Password Reset - Parent", html);
+        emailService.sendEmail(email, "Your MoovPark password was reset",
+                EmailLayout.wrap("Password reset",
+                        EmailLayout.p("Dear Parent,")
+                                + EmailLayout.p("Your account password has been reset. Here is your new password:")
+                                + EmailLayout.table("New password", EmailLayout.esc(newPassword))
+                                + EmailLayout.callout("For your account security, please log in and change this "
+                                        + "password immediately.")
+                                + EmailLayout.signature()));
     }
 
     @Override
@@ -317,12 +330,17 @@ public class AuthServiceImpl implements AuthService {
 
         String resetUrl = baseUrl + "/auth/confirm-reset?token=" + token;
 
-        String html = "<p>Dear " + role + ",</p>"
-                + "<p>Click the link below to reset your password:</p>"
-                + "<p><a href='" + resetUrl + "'>Reset My Password</a></p>"
-                + "<p>New Password: <b>" + newPassword + "</b></p>";
+        String body = EmailLayout.p("Dear " + EmailLayout.esc(role) + ",")
+                + EmailLayout.p("We received a request to reset your account password. Click the button "
+                        + "below to confirm the reset:")
+                + EmailLayout.button(resetUrl, "Reset my password")
+                + EmailLayout.table("New password", EmailLayout.esc(newPassword))
+                + EmailLayout.small("If you did not request this, you can safely ignore this email — your "
+                        + "password stays unchanged until the link is used.")
+                + EmailLayout.signature();
 
-        emailService.sendEmail(email, "Reset Your Password", html);
+        emailService.sendEmail(email, "Reset your MoovPark password",
+                EmailLayout.wrap("Password reset request", body));
         return Optional.of(resetUrl);
     }
 

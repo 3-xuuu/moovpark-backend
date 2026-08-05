@@ -111,16 +111,25 @@ application:
         expiration: 604800000         # 7 ngày (milliseconds)
 
 app:
-  # Dia chi From cua mail gui di. Default = spring.mail.username (giu hanh vi cu voi
-  # emailserver.vn). Voi Resend PHAI set = dia chi @moovpark.com da verify.
+  # Dia chi From cua MOI mail he thong gui di = noreply@moovpark.com.
+  #   WHY tach khoi spring.mail.username (contact@moovpark.com): contact@ la HOP THU
+  #   NHAN (form lien he, thong bao noi bo, booking) — co nguoi doc. Mail tu dong gui
+  #   di phai tu dia chi khong nhan reply, tranh reply cua khach roi vao khoang khong
+  #   / lam nhieu hop thu van hanh. Dia chi nay PHAI duoc verify tren SMTP provider.
   mail:
-    from: ${APP_MAIL_FROM:${spring.mail.username}}
+    from: ${APP_MAIL_FROM:noreply@moovpark.com}
+    # Khach bam Reply tren mail tu dong → ve hop thu van hanh (co nguoi doc).
+    reply-to: ${APP_MAIL_REPLY_TO:contact@moovpark.com}
 
   # Web chinh — dung dung link trong mail affiliate (link gioi thieu /r/CODE +
   # trang dang nhap /affiliate). Default prod vi mail chi gui that o prod;
   # dev override qua env neu can test link localhost.
   affiliate:
     site-url: ${APP_AFFILIATE_SITE_URL:https://moovpark.com}
+    # Hop thu noi bo nhan canh bao affiliate (hoa hong cho duyet, ho so KOL moi...).
+    # Rong -> fallback moi user SYSTEM_ADMIN trong DB (xem AffiliateEmailListener).
+    # Dat = contact@ cho dong nhat voi booking/portal: 1 hop thu van hanh duy nhat.
+    admin-notification-email: ${APP_AFFILIATE_ADMIN_NOTIFICATION_EMAIL:contact@moovpark.com}
 
   jwt:
     secret: ${APP_JWT_TOKEN}

@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
 import com.moovpark.moovparkbackend.services.PartnerScopeResolver;
 import com.moovpark.moovparkbackend.services.QRCodeService;
@@ -450,74 +451,31 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         String subject = "[%s] - Event registration confirmed - %s"
                 .formatted(partnerName, reg.getTicketCode());
 
-        String html = """
-            <div style="max-width:620px; margin:0 auto; font-family:Arial,sans-serif; color:#333; line-height:1.55;">
-                <div style="background:#074694; color:white; padding:24px 32px; border-radius:16px 16px 0 0;">
-                    <h1 style="margin:0; font-size:22px;">🎉 Your event registration is confirmed</h1>
-                    <p style="margin:6px 0 0; opacity:0.85; font-size:14px;">Ticket code: <strong>%s</strong></p>
-                </div>
+        String body = EmailLayout.p("Hi <strong>" + EmailLayout.esc(reg.getCustomerName()) + "</strong>,")
+                + EmailLayout.p("Thank you for registering for an event at <strong>"
+                        + EmailLayout.esc(partnerName) + "</strong>. Your registration is confirmed.")
+                + EmailLayout.table(
+                        "Ticket code", EmailLayout.esc(reg.getTicketCode()),
+                        "Event", EmailLayout.esc(event.getTitle()),
+                        "Date &amp; time", eventDateStr,
+                        "Attendees", String.valueOf(reg.getNumberOfPeople()),
+                        "Location", EmailLayout.esc(eventLocation))
+                + EmailLayout.h2("How to check in")
+                + EmailLayout.ol(
+                        "Tap the button below to open your event ticket (QR code).",
+                        "On arrival, show the QR code at the reception desk to check in.",
+                        "The ticket is only valid through the event date. Please arrive on time "
+                                + "for the best experience.")
+                + EmailLayout.button(ticketUrl, "View event ticket")
+                + EmailLayout.small("Or copy this link:<br><a href=\"" + ticketUrl
+                        + "\" style=\"color:#127BF9;word-break:break-all\">" + ticketUrl + "</a>")
+                + EmailLayout.callout("Need help? Call our hotline: <strong>"
+                        + EmailLayout.esc(partnerHotline) + "</strong>.")
+                + EmailLayout.p("See you at the event.")
+                + EmailLayout.signature();
 
-                <div style="padding:28px 32px; background:white; border:1px solid #eee; border-top:none;">
-                    <p style="font-size:15px;">Hi <strong>%s</strong>,</p>
-                    <p style="font-size:15px;">
-                        Thank you for registering for an event at <strong>%s</strong>.
-                        Your registration has been confirmed.
-                    </p>
-
-                    <h3 style="margin:22px 0 10px; font-size:15px; color:#074694;">Event details:</h3>
-                    <table style="width:100%%; border-collapse:collapse; font-size:14px;">
-                        <tr><td style="padding:8px 0; color:#666; width:160px;">Event</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Date &amp; time</td><td style="padding:8px 0; font-weight:bold;">%s</td></tr>
-                        <tr><td style="padding:8px 0; color:#666;">Attendees</td><td style="padding:8px 0; font-weight:bold;">%d</td></tr>
-                        <tr><td style="padding:8px 0; color:#666; vertical-align:top;">Location</td><td style="padding:8px 0;">%s</td></tr>
-                    </table>
-
-                    <h3 style="margin:24px 0 10px; font-size:15px; color:#074694;">How to check in:</h3>
-                    <ol style="font-size:14px; padding-left:20px; margin:0;">
-                        <li style="margin-bottom:8px;">Tap the button below to open your <strong>event ticket (QR code)</strong>.</li>
-                        <li style="margin-bottom:8px;">On arrival, show the QR code at the <strong>reception desk</strong> to check in.</li>
-                        <li style="margin-bottom:8px;"><strong>Note:</strong> The ticket is only valid through the event date. Please arrive on time for the best experience.</li>
-                    </ol>
-
-                    <div style="text-align:center; margin:28px 0;">
-                        <a href="%s" style="display:inline-block; background:#ff924e; color:white; font-weight:bold; font-size:15px; padding:14px 36px; border-radius:12px; text-decoration:none; box-shadow:0 4px 12px rgba(255,146,78,0.3);">
-                            📱 View event ticket (QR code)
-                        </a>
-                        <p style="margin:12px 0 0; font-size:12px; color:#999;">
-                            Or copy this link:<br>
-                            <a href="%s" style="color:#074694; word-break:break-all;">%s</a>
-                        </p>
-                    </div>
-
-                    <div style="background:#fff8f0; padding:14px 18px; border-radius:10px; border-left:4px solid #ff924e; margin:20px 0;">
-                        <p style="margin:0; font-size:13px; color:#666;">
-                            Need help? Call our hotline: <strong style="color:#074694;">%s</strong>.
-                        </p>
-                    </div>
-
-                    <p style="font-size:14px; margin-top:20px;">See you at the event!</p>
-                </div>
-
-                <div style="padding:16px 32px; background:#f9f9f9; border-radius:0 0 16px 16px; text-align:center; font-size:12px; color:#999;">
-                    <p style="margin:0;">Powered by MoovPark • %s</p>
-                </div>
-            </div>
-        """.formatted(
-                reg.getTicketCode(),
-                reg.getCustomerName(),
-                partnerName,
-                event.getTitle(),
-                eventDateStr,
-                reg.getNumberOfPeople(),
-                eventLocation,
-                ticketUrl,
-                ticketUrl,
-                ticketUrl,
-                partnerHotline,
-                partnerName
-        );
-
-        emailService.sendEmail(reg.getCustomerEmail(), subject, html);
+        emailService.sendEmail(reg.getCustomerEmail(), subject,
+                EmailLayout.wrap("Your event registration is confirmed", body));
         log.info("Sent event ticket email to {} for registration {} (link: {})",
                 reg.getCustomerEmail(), reg.getId(), ticketUrl);
     }

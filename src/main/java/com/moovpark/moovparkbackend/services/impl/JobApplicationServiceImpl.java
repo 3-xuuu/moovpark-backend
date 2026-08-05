@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.services.JobApplicationSubmittedEvent;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.utils.ExcelImportSupport;
 import com.moovpark.moovparkbackend.utils.JobApplicationExportI18n;
 import lombok.RequiredArgsConstructor;
@@ -400,13 +401,14 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         // tin — gửi thẳng thư chúc mừng ở đây (mirror createUserForHire, cũng gửi
         // trong transaction vì sendEmail đã @Async, không chặn request).
         if (profile.getEmail() != null && !profile.getEmail().isBlank()) {
-            String html = """
-                    <h2>Congratulations!</h2>
-                    <p>Hi %s,</p>
-                    <p>You have been hired for the <b>%s</b> position. Welcome aboard!</p>
-                    <p>The center will contact you directly with onboarding details.</p>
-                    """.formatted(esc(profile.getFullName()), esc(category.getName()));
-            emailService.sendEmail(profile.getEmail(), "You're hired — " + category.getName(), html);
+            String body = EmailLayout.p("Hi " + esc(profile.getFullName()) + ",")
+                    + EmailLayout.p("You have been hired for the <strong>" + esc(category.getName())
+                            + "</strong> position. Welcome aboard.")
+                    + EmailLayout.table("Position", esc(category.getName()))
+                    + EmailLayout.p("The center will contact you directly with onboarding details.")
+                    + EmailLayout.signature();
+            emailService.sendEmail(profile.getEmail(), "You're hired — " + category.getName(),
+                    EmailLayout.wrap("Congratulations, you're hired", body));
         }
 
         log.info("JobApplication hired (no-account staff): application={}, jobPost={}, category={}",

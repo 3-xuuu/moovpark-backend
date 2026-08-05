@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
 import com.moovpark.moovparkbackend.security.JwtService;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.TalentAuthService;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -56,7 +57,15 @@ public class TalentAuthServiceImpl implements TalentAuthService {
         otpCodeRepository.save(otp);
 
         emailService.sendEmail(email, "Your MoovPark Talent login code",
-                "Your login code is <b>" + code + "</b>. It expires in " + OTP_TTL_MINUTES + " minutes.");
+                EmailLayout.wrap("Your login code",
+                        EmailLayout.p("Use the code below to sign in to MoovPark Talent:")
+                                + "<p style=\"margin:0 0 18px;font-size:34px;font-weight:700;letter-spacing:8px;"
+                                        + "color:#0b1f3a;background-color:#fafafa;border:1px solid #e5e7eb;"
+                                        + "padding:18px;text-align:center\">" + code + "</p>"
+                                + EmailLayout.callout("This code expires in <strong>" + OTP_TTL_MINUTES
+                                        + " minutes</strong> and can only be used once.")
+                                + EmailLayout.small("If you did not request this code, you can safely ignore "
+                                        + "this email.")));
         log.info("Talent OTP issued for email={}", email);
     }
 

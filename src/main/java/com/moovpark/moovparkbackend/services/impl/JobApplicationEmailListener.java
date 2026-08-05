@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.JobApplicationStageChangedEvent;
 import com.moovpark.moovparkbackend.services.JobApplicationSubmittedEvent;
+import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -98,18 +99,18 @@ public class JobApplicationEmailListener {
                     + "We encourage you to apply for other openings on MoovPark.";
             default -> "Your application status has been updated.";
         };
-        String html = """
-                <h2>Application update</h2>
-                <p>Hi %s,</p>
-                <p>%s</p>
-                <p>Position: <b>%s</b> at <b>%s</b></p>
-                <p>You can track this application anytime on your <a href="%s/me/applications">Applications</a> page.</p>
-                <p>Best regards,<br/>%s</p>
-                """.formatted(
-                esc(profile.getFullName()), bodyLine, esc(jobPost.getTitle()), esc(center),
-                talentUrl, esc(center));
+        String body = EmailLayout.p("Hi " + esc(profile.getFullName()) + ",")
+                + EmailLayout.p(bodyLine)
+                + EmailLayout.table(
+                        "Position", esc(jobPost.getTitle()),
+                        "Center", esc(center),
+                        "Status", stage.name().charAt(0) + stage.name().substring(1).toLowerCase())
+                + EmailLayout.p("You can track this application anytime on your Applications page.")
+                + EmailLayout.button(talentUrl + "/me/applications", "View my applications")
+                + EmailLayout.signature();
 
-        emailService.sendEmail(profile.getEmail(), subject, html);
+        emailService.sendEmail(profile.getEmail(), subject,
+                EmailLayout.wrap("Application update", body));
         log.info("StageChangedEmail sent: application={}, stage={}, to={}",
                 event.applicationId(), stage, profile.getEmail());
     }
@@ -141,21 +142,18 @@ public class JobApplicationEmailListener {
 
         String kanbanUrl = adminUrl + "/recruitment/" + jobPost.getId();
         String subject = "New application — " + jobPost.getTitle();
-        String html = """
-                <h2>New application received</h2>
-                <p>%s applied for <b>%s</b>.</p>
-                <ul>
-                  <li>Name: %s</li>
-                  <li>Email: %s</li>
-                  <li>Phone: %s</li>
-                </ul>
-                <p><a href="%s" style="display:inline-block;padding:12px 24px;background:#074694;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">View application</a></p>
-                """.formatted(
-                esc(profile.getFullName()), esc(jobPost.getTitle()),
-                esc(profile.getFullName()), esc(profile.getEmail()), esc(profile.getPhone()),
-                kanbanUrl);
+        String body = EmailLayout.p("<strong>" + esc(profile.getFullName()) + "</strong> applied for "
+                        + "<strong>" + esc(jobPost.getTitle()) + "</strong>.")
+                + EmailLayout.table(
+                        "Position", esc(jobPost.getTitle()),
+                        "Candidate", esc(profile.getFullName()),
+                        "Email", esc(profile.getEmail()),
+                        "Phone", profile.getPhone() != null && !profile.getPhone().isBlank()
+                                ? esc(profile.getPhone()) : "—")
+                + EmailLayout.button(kanbanUrl, "View the application");
 
-        emailService.sendEmail(partner.getEmail(), subject, html);
+        emailService.sendEmail(partner.getEmail(), subject,
+                EmailLayout.wrap("New application received", body));
         log.info("SubmittedEmail sent: application={}, jobPost={}, to={}",
                 event.applicationId(), jobPost.getId(), partner.getEmail());
     }
