@@ -97,6 +97,11 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowCertificates = true;
 
+    /** Academy Phase 7 — CENTER/COMPLEX tự soạn khoá nội bộ cho nhân sự của mình. */
+    @Column(name = "allow_tenant_academy", nullable = false)
+    @Builder.Default
+    private Boolean allowTenantAcademy = true;
+
     @Column(name = "allow_advanced_reports", nullable = false)
     @Builder.Default
     private Boolean allowAdvancedReports = true;

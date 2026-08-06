@@ -1,15 +1,11 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.OnboardingStatusResponse;
-import com.moovpark.moovparkbackend.exceptions.BusinessException;
-import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
-import com.moovpark.moovparkbackend.models.Attachment;
-import com.moovpark.moovparkbackend.models.Partner;
-import com.moovpark.moovparkbackend.models.TrainingMaterialRead;
-import com.moovpark.moovparkbackend.models.enums.AttachableType;
-import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
-import com.moovpark.moovparkbackend.repositories.TrainingMaterialReadRepository;
+import com.moovpark.moovparkbackend.models.AcademyCourse;
+import com.moovpark.moovparkbackend.models.AcademyEnrollment;
+import com.moovpark.moovparkbackend.models.enums.AcademyEnrollmentStatus;
+import com.moovpark.moovparkbackend.repositories.AcademyCourseRepository;
+import com.moovpark.moovparkbackend.repositories.AcademyEnrollmentRepository;
 import com.moovpark.moovparkbackend.services.OnboardingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,101 +13,57 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
+/**
+ * Cổng đào tạo vận hành — nguồn dữ liệu là khoá học Academy bắt buộc.
+ *
+ * <p>WHY đổi nguồn khỏi {@code training_material_reads}?
+ * → Mô hình cũ đo sai thứ cần đo: "đã tick vào file" không phải "đã học". Người
+ * dùng mở trang, tick hết checkbox trong 5 giây và cổng mở ra. Mô hình mới đòi
+ * hoàn thành từng bài trong khoá — vẫn có thể bấm nhanh, nhưng ít nhất phải đi
+ * qua đúng nội dung, và sang Phase 4 sẽ có quiz chặn ở cuối chương.</p>
+ *
+ * <p>WHY vẫn tính theo USER chứ không theo PARTNER?
+ * → Enrollment gắn với người học. Một trung tâm có thể có nhiều người cùng vào
+ * dashboard; đào tạo là của từng người, không phải "trung tâm đã đào tạo hộ".</p>
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class OnboardingServiceImpl implements OnboardingService {
 
-    private final PartnerRepository partnerRepository;
-    private final AttachmentRepository attachmentRepository;
-    private final TrainingMaterialReadRepository readRepository;
+    private final AcademyCourseRepository courseRepository;
+    private final AcademyEnrollmentRepository enrollmentRepository;
 
     @Override
     @Transactional(readOnly = true)
     public OnboardingStatusResponse getStatus(Integer userId) {
-        Partner partner = resolvePartner(userId);
+        List<AcademyCourse> required = courseRepository
+                .findByIsMandatoryTrueAndIsPublishedTrueAndPartnerIdIsNull();
 
-        // Tập file BẮT BUỘC = mandatory + ngôn ngữ phù hợp partner.
-        Set<Integer> requiredIds = mandatoryMaterialIds(partner);
-
-        // Tập file partner đã đọc, giao với tập bắt buộc (file không bắt buộc không tính).
-        Set<Integer> readIds = readRepository.findByPartnerId(partner.getId()).stream()
-                .map(TrainingMaterialRead::getAttachmentId)
-                .filter(requiredIds::contains)
-                .collect(Collectors.toSet());
-
-        // WHY completed khi requiredIds rỗng: chưa có file bắt buộc nào -> không chặn ai.
-        boolean completed = readIds.size() >= requiredIds.size();
-
-        return new OnboardingStatusResponse(
-                completed,
-                requiredIds.size(),
-                readIds.size(),
-                List.copyOf(readIds)
-        );
-    }
-
-    @Override
-    @Transactional
-    public void markRead(Integer userId, Integer attachmentId) {
-        Partner partner = resolvePartner(userId);
-        assertTrainingMaterial(attachmentId);
-
-        // Idempotent: tick lại file đã đọc không tạo bản ghi trùng (unique constraint chặn,
-        // nhưng check trước để khỏi ném lỗi DB không cần thiết).
-        if (readRepository.existsByPartnerIdAndAttachmentId(partner.getId(), attachmentId)) {
-            return;
+        // WHY completed=true khi không có khoá bắt buộc nào: giữ nguyên hành vi
+        // fail-open của cổng cũ. Chưa cấu hình khoá nào thì không được chặn ai.
+        if (required.isEmpty()) {
+            return new OnboardingStatusResponse(true, 0, 0, List.of());
         }
 
-        readRepository.save(TrainingMaterialRead.builder()
-                .partnerId(partner.getId())
-                .attachmentId(attachmentId)
-                .build());
-    }
-
-    @Override
-    @Transactional
-    public void unmarkRead(Integer userId, Integer attachmentId) {
-        Partner partner = resolvePartner(userId);
-        readRepository.deleteByPartnerIdAndAttachmentId(partner.getId(), attachmentId);
-    }
-
-    // ──────────────────────────── helpers ────────────────────────────
-
-    private Partner resolvePartner(Integer userId) {
-        return partnerRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Không tìm thấy partner cho user ID: " + userId));
-    }
-
-    /**
-     * ID các file đào tạo BẮT BUỘC partner phải đọc.
-     * Lọc ngôn ngữ: chỉ tính file cùng sourceLang của partner HOẶC 'all'
-     * (file đa ngữ dùng chung). Mirror filter ngôn ngữ phía FE TrainClient.
-     */
-    private Set<Integer> mandatoryMaterialIds(Partner partner) {
-        String lang = partner.getSourceLang() != null ? partner.getSourceLang() : "vi";
-        return attachmentRepository
-                .findByAttachableTypeAndMandatoryTrue(AttachableType.TRAINING_MATERIAL)
+        Map<Integer, AcademyEnrollment> byCourse = enrollmentRepository
+                .findByUserIdOrderByUpdatedAtDesc(userId)
                 .stream()
-                .filter(a -> {
-                    String fileLang = a.getLanguage() != null ? a.getLanguage() : "all";
-                    return "all".equals(fileLang) || lang.equals(fileLang);
-                })
-                .map(Attachment::getId)
-                .collect(Collectors.toSet());
-    }
+                .collect(Collectors.toMap(AcademyEnrollment::getCourseId, Function.identity(), (a, b) -> a));
 
-    /** Đảm bảo attachment tồn tại VÀ đúng là tài liệu đào tạo (chống tick nhầm attachment khác). */
-    private void assertTrainingMaterial(Integer attachmentId) {
-        Attachment a = attachmentRepository.findById(attachmentId)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Không tìm thấy tài liệu đào tạo ID: " + attachmentId));
-        if (a.getAttachableType() != AttachableType.TRAINING_MATERIAL) {
-            throw new BusinessException("Attachment không phải tài liệu đào tạo.");
-        }
+        List<String> pending = required.stream()
+                .filter(c -> {
+                    AcademyEnrollment e = byCourse.get(c.getId());
+                    return e == null || e.getStatus() != AcademyEnrollmentStatus.COMPLETED;
+                })
+                .map(AcademyCourse::getSlug)
+                .toList();
+
+        int done = required.size() - pending.size();
+        return new OnboardingStatusResponse(pending.isEmpty(), required.size(), done, pending);
     }
 }

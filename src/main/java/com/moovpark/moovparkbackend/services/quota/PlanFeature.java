@@ -21,6 +21,7 @@ public enum PlanFeature {
     BANNERS("Banner quảng cáo", PlanLimit::getAllowBanners),
     NOTIFICATIONS("Thông báo tự động", PlanLimit::getAllowNotifications),
     CERTIFICATES("Chứng chỉ học viên", PlanLimit::getAllowCertificates),
+    TENANT_ACADEMY("Tự soạn khoá đào tạo nội bộ (Academy)", PlanLimit::getAllowTenantAcademy),
     ADVANCED_REPORTS("Báo cáo nâng cao (mẫu báo cáo)", PlanLimit::getAllowAdvancedReports),
     LIVE_SESSIONS("Gọi video & phòng học trực tuyến", PlanLimit::getAllowLiveSessions),
     CUSTOM_DOMAIN("Website + tên miền riêng", PlanLimit::getAllowCustomDomain),

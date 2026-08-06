@@ -3,16 +3,21 @@ package com.moovpark.moovparkbackend.dto.response;
 import java.util.List;
 
 /**
- * Trạng thái hoàn tất đào tạo vận hành của partner hiện tại.
+ * Trạng thái hoàn tất đào tạo vận hành của người dùng hiện tại.
  *
- * @param completed     true nếu đã đọc hết file bắt buộc (hoặc không có file bắt buộc nào).
- * @param requiredTotal tổng số file bắt buộc (đã lọc theo ngôn ngữ partner + 'all').
- * @param readCount     số file bắt buộc partner đã tick "đã đọc".
- * @param readIds       danh sách id file partner đã đọc (để FE đánh dấu checkbox).
+ * <p>Từ 2026-08-06 nguồn dữ liệu là KHOÁ HỌC Academy (khoá bật cờ
+ * {@code is_mandatory}), không còn là từng file tài liệu của train.moovpark.com.
+ * "Hoàn tất" giờ có nghĩa là học xong khoá, không phải tick vào một file PDF.</p>
+ *
+ * @param completed     true nếu đã hoàn thành hết khoá bắt buộc (hoặc không có khoá nào).
+ * @param requiredTotal tổng số khoá bắt buộc áp dụng cho người dùng này.
+ * @param completedCount số khoá bắt buộc đã hoàn thành.
+ * @param pendingSlugs  slug các khoá còn dang dở — FE dựng thẳng link "Học ngay"
+ *                      tới đúng khoá đầu tiên thay vì đổ người dùng ra trang chủ.
  */
 public record OnboardingStatusResponse(
         boolean completed,
         int requiredTotal,
-        int readCount,
-        List<Integer> readIds
+        int completedCount,
+        List<String> pendingSlugs
 ) {}

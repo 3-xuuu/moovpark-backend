@@ -109,6 +109,7 @@ public class AdminPlanLimitController {
         if (request.allowBanners() != null) limit.setAllowBanners(request.allowBanners());
         if (request.allowNotifications() != null) limit.setAllowNotifications(request.allowNotifications());
         if (request.allowCertificates() != null) limit.setAllowCertificates(request.allowCertificates());
+        if (request.allowTenantAcademy() != null) limit.setAllowTenantAcademy(request.allowTenantAcademy());
         if (request.allowAdvancedReports() != null) limit.setAllowAdvancedReports(request.allowAdvancedReports());
         if (request.allowLiveSessions() != null) limit.setAllowLiveSessions(request.allowLiveSessions());
         if (request.allowCustomDomain() != null) limit.setAllowCustomDomain(request.allowCustomDomain());

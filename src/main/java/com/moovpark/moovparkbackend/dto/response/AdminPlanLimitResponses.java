@@ -41,6 +41,7 @@ public class AdminPlanLimitResponses {
             boolean allowBanners,
             boolean allowNotifications,
             boolean allowCertificates,
+            boolean allowTenantAcademy,
             boolean allowAdvancedReports,
             boolean allowLiveSessions,
             boolean allowCustomDomain,
@@ -59,6 +60,7 @@ public class AdminPlanLimitResponses {
                     Boolean.TRUE.equals(l.getAllowBanners()),
                     Boolean.TRUE.equals(l.getAllowNotifications()),
                     Boolean.TRUE.equals(l.getAllowCertificates()),
+                    Boolean.TRUE.equals(l.getAllowTenantAcademy()),
                     Boolean.TRUE.equals(l.getAllowAdvancedReports()),
                     Boolean.TRUE.equals(l.getAllowLiveSessions()),
                     Boolean.TRUE.equals(l.getAllowCustomDomain()),
@@ -73,7 +75,7 @@ public class AdminPlanLimitResponses {
                     plan.getId(), plan.getCode(), plan.getDisplayName(), plan.getSortOrder(),
                     -1, -1, -1, -1, -1, -1, -1,
                     true, true, true, true,
-                    true, true, true, true, true, true,
+                    true, true, true, true, true, true, true,
                     false
             );
         }

@@ -51,6 +51,7 @@ public class AdminPlanLimitRequests {
             Boolean allowBanners,
             Boolean allowNotifications,
             Boolean allowCertificates,
+            Boolean allowTenantAcademy,
             Boolean allowAdvancedReports,
             Boolean allowLiveSessions,
             Boolean allowCustomDomain,

@@ -1,0 +1,304 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.dto.request.AcademyQuizAttemptRequest;
+import com.moovpark.moovparkbackend.dto.request.AcademyQuizRequest;
+import com.moovpark.moovparkbackend.dto.response.AcademyQuizAttemptResponse;
+import com.moovpark.moovparkbackend.dto.response.AcademyQuizResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.AcademyLearnerService;
+import com.moovpark.moovparkbackend.services.AcademyQuizService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Chấm điểm nằm TRỌN ở server.
+ *
+ * <p>WHY: nếu response gửi kèm cờ {@code correct}, bất kỳ ai mở tab Network cũng
+ * đọc được đáp án, và mọi thứ phía sau chỉ còn là trang trí. Vì thế DTO trả cho
+ * người học luôn đi qua {@code stripAnswers()}, và điểm số không bao giờ nhận từ
+ * client.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AcademyQuizServiceImpl implements AcademyQuizService {
+
+    private static final String ET_QUESTION = "academy_quiz_question";
+
+    private final AcademyQuizRepository quizRepository;
+    private final AcademyQuizQuestionRepository questionRepository;
+    private final AcademyQuizAttemptRepository attemptRepository;
+    private final AcademyLessonRepository lessonRepository;
+    private final AcademyModuleRepository moduleRepository;
+    private final AcademyCourseRepository courseRepository;
+    private final AcademyEnrollmentRepository enrollmentRepository;
+    private final AcademyLearnerService learnerService;
+    private final ApplicationEventPublisher eventPublisher;
+    private final ObjectMapper objectMapper;
+
+    /** Hình dạng 1 lựa chọn khi đọc/ghi {@code options_json}. */
+    private record StoredOption(String key, String text, Boolean correct) {}
+
+    // ──────────────────────────── soạn thảo ────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public AcademyQuizResponse getForAuthoring(Integer lessonId, String lang) {
+        AcademyQuiz quiz = quizRepository.findByLessonId(lessonId).orElse(null);
+        if (quiz == null) return null;
+        return toResponse(quiz, lang, sourceLangOfLesson(lessonId), true, 0);
+    }
+
+    @Override
+    @Transactional
+    public AcademyQuizResponse upsert(Integer lessonId, AcademyQuizRequest request) {
+        AcademyLesson lesson = requireLesson(lessonId);
+
+        AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
+                .orElseGet(() -> AcademyQuiz.builder().lessonId(lessonId).build());
+        quiz.setPassScore(clampScore(request.passScore()));
+        quiz.setMaxAttempts(request.maxAttempts() != null && request.maxAttempts() > 0
+                ? request.maxAttempts() : 0);
+        AcademyQuiz saved = quizRepository.save(quiz);
+
+        // WHY xoá sạch rồi ghi lại thay vì diff từng câu?
+        //   Payload không mang id câu hỏi (người soạn kéo-thả, chèn, xoá tự do).
+        //   Diff sẽ phải đoán câu nào là câu nào. Lượt làm bài cũ vẫn còn nguyên
+        //   trong academy_quiz_attempts — chỉ tham chiếu tới quiz, không tới câu.
+        questionRepository.deleteByQuizId(saved.getId());
+
+        List<AcademyQuizRequest.Question> incoming =
+                request.questions() == null ? List.of() : request.questions();
+        int order = 0;
+        for (AcademyQuizRequest.Question q : incoming) {
+            if (q.question() == null || q.question().isBlank()) continue;
+
+            List<StoredOption> options = (q.options() == null ? List.<AcademyQuizRequest.Option>of() : q.options())
+                    .stream()
+                    .filter(o -> o.text() != null && !o.text().isBlank())
+                    .map(o -> new StoredOption(o.key(), o.text(), Boolean.TRUE.equals(o.correct())))
+                    .toList();
+            if (options.isEmpty()) continue;
+
+            AcademyQuizQuestion entity = questionRepository.save(AcademyQuizQuestion.builder()
+                    .quizId(saved.getId())
+                    .question(q.question())
+                    .optionsJson(writeJson(options))
+                    .explanation(q.explanation())
+                    .sortOrder(order++)
+                    .build());
+
+            publishTranslate(entity.getId(), "question", entity.getQuestion());
+            publishTranslate(entity.getId(), "explanation", entity.getExplanation());
+        }
+
+        // Bài có quiz thì loại nội dung phải là QUIZ, kẻo mục lục hiện sai biểu tượng
+        // và người học không biết đây là bài kiểm tra.
+        if (lesson.getLessonType() != com.moovpark.moovparkbackend.models.enums.AcademyLessonType.QUIZ) {
+            lesson.setLessonType(com.moovpark.moovparkbackend.models.enums.AcademyLessonType.QUIZ);
+            lessonRepository.save(lesson);
+        }
+
+        return toResponse(saved, null, null, true, 0);
+    }
+
+    @Override
+    @Transactional
+    public void delete(Integer lessonId) {
+        quizRepository.findByLessonId(lessonId).ifPresent(q -> {
+            questionRepository.deleteByQuizId(q.getId());
+            quizRepository.delete(q);
+        });
+    }
+
+    // ──────────────────────────── làm bài ────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public AcademyQuizResponse getForLearner(Integer lessonId, Integer userId, String lang) {
+        AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
+
+        Integer enrollmentId = findEnrollmentId(lessonId, userId);
+        int used = enrollmentId == null ? 0
+                : (int) attemptRepository.countByEnrollmentIdAndQuizId(enrollmentId, quiz.getId());
+
+        return toResponse(quiz, lang, sourceLangOfLesson(lessonId), false, used);
+    }
+
+    @Override
+    @Transactional
+    public AcademyQuizAttemptResponse submit(Integer lessonId, Integer userId,
+                                             AcademyQuizAttemptRequest request, String lang) {
+        AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
+
+        AcademyEnrollment enrollment = requireEnrollment(lessonId, userId);
+        long used = attemptRepository.countByEnrollmentIdAndQuizId(enrollment.getId(), quiz.getId());
+        if (quiz.getMaxAttempts() > 0 && used >= quiz.getMaxAttempts()) {
+            throw new BusinessException("Bạn đã dùng hết " + quiz.getMaxAttempts() + " lượt làm bài.");
+        }
+
+        List<AcademyQuizQuestion> questions =
+                questionRepository.findByQuizIdOrderBySortOrderAscIdAsc(quiz.getId());
+        if (questions.isEmpty()) {
+            throw new BusinessException("Bài kiểm tra chưa có câu hỏi nào.");
+        }
+
+        Map<Integer, List<String>> answers =
+                request == null || request.answers() == null ? Map.of() : request.answers();
+
+        List<Integer> wrong = new ArrayList<>();
+        List<AcademyQuizAttemptResponse.ReviewItem> review = new ArrayList<>();
+        String srcLang = sourceLangOfLesson(lessonId);
+        int correctCount = 0;
+
+        for (AcademyQuizQuestion q : questions) {
+            List<StoredOption> options = readOptions(q.getOptionsJson());
+            Set<String> expected = options.stream()
+                    .filter(o -> Boolean.TRUE.equals(o.correct()))
+                    .map(StoredOption::key)
+                    .collect(java.util.stream.Collectors.toCollection(HashSet::new));
+            Set<String> given = new HashSet<>(answers.getOrDefault(q.getId(), List.of()));
+
+            // Đúng = trùng KHỚP HOÀN TOÀN. Chọn thừa một đáp án sai vẫn là sai —
+            // câu nhiều lựa chọn mà cho điểm từng phần thì tick hết là qua.
+            if (expected.equals(given)) correctCount++;
+            else wrong.add(q.getId());
+
+            review.add(new AcademyQuizAttemptResponse.ReviewItem(
+                    q.getId(),
+                    List.copyOf(expected),
+                    LocalizationHelper.pick(q.getExplanationI18n(), q.getExplanation(), lang, srcLang)));
+        }
+
+        int score = (int) Math.round(correctCount * 100.0 / questions.size());
+        boolean passed = score >= quiz.getPassScore();
+
+        attemptRepository.save(AcademyQuizAttempt.builder()
+                .enrollmentId(enrollment.getId())
+                .quizId(quiz.getId())
+                .score(score)
+                .passed(passed)
+                .answersJson(writeJson(answers))
+                .build());
+
+        // Đạt → tick hoàn thành bài, để tiến độ khoá và chứng chỉ chạy đúng luồng
+        // chung thay vì có một đường riêng cho bài quiz.
+        if (passed) learnerService.completeLesson(lessonId, userId);
+
+        return new AcademyQuizAttemptResponse(
+                score, passed, quiz.getPassScore(), (int) used + 1, wrong, review);
+    }
+
+    // ──────────────────────────── helpers ────────────────────────────
+
+    private AcademyLesson requireLesson(Integer lessonId) {
+        return lessonRepository.findById(lessonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học #" + lessonId));
+    }
+
+    private AcademyEnrollment requireEnrollment(Integer lessonId, Integer userId) {
+        Integer courseId = courseIdOfLesson(lessonId);
+        return enrollmentRepository.findByUserIdAndCourseId(userId, courseId)
+                .orElseThrow(() -> new BusinessException("Bạn chưa bắt đầu khoá học này."));
+    }
+
+    private Integer findEnrollmentId(Integer lessonId, Integer userId) {
+        Integer courseId = courseIdOfLesson(lessonId);
+        return enrollmentRepository.findByUserIdAndCourseId(userId, courseId)
+                .map(AcademyEnrollment::getId)
+                .orElse(null);
+    }
+
+    private Integer courseIdOfLesson(Integer lessonId) {
+        AcademyLesson lesson = requireLesson(lessonId);
+        return moduleRepository.findById(lesson.getModuleId())
+                .map(AcademyModule::getCourseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài học #" + lessonId + " mất chương cha"));
+    }
+
+    private String sourceLangOfLesson(Integer lessonId) {
+        return courseRepository.findById(courseIdOfLesson(lessonId))
+                .map(AcademyCourse::getSourceLang)
+                .orElse(LocalizationHelper.DEFAULT_LANG);
+    }
+
+    /**
+     * @param includeAnswers CHỈ true ở ngữ cảnh soạn thảo. Với người học, cờ
+     *                       {@code correct} và phần giải thích bị loại bỏ hoàn toàn
+     *                       khỏi response.
+     */
+    private AcademyQuizResponse toResponse(AcademyQuiz quiz, String lang, String sourceLang,
+                                           boolean includeAnswers, int attemptsUsed) {
+        List<AcademyQuizResponse.Question> questions =
+                questionRepository.findByQuizIdOrderBySortOrderAscIdAsc(quiz.getId()).stream()
+                        .map(q -> {
+                            List<StoredOption> stored = readOptions(q.getOptionsJson());
+                            long correctCount = stored.stream()
+                                    .filter(o -> Boolean.TRUE.equals(o.correct())).count();
+                            List<AcademyQuizResponse.Option> options = stored.stream()
+                                    .map(o -> new AcademyQuizResponse.Option(
+                                            o.key(), o.text(), includeAnswers ? o.correct() : null))
+                                    .toList();
+                            return new AcademyQuizResponse.Question(
+                                    q.getId(),
+                                    LocalizationHelper.pick(q.getQuestionI18n(), q.getQuestion(), lang, sourceLang),
+                                    includeAnswers
+                                            ? LocalizationHelper.pick(q.getExplanationI18n(), q.getExplanation(), lang, sourceLang)
+                                            : null,
+                                    correctCount > 1,
+                                    options);
+                        })
+                        .toList();
+
+        return new AcademyQuizResponse(quiz.getId(), quiz.getLessonId(), quiz.getPassScore(),
+                quiz.getMaxAttempts(), attemptsUsed, questions);
+    }
+
+    private int clampScore(Integer raw) {
+        if (raw == null) return 70;
+        return Math.max(1, Math.min(100, raw));
+    }
+
+    private List<StoredOption> readOptions(String json) {
+        if (json == null || json.isBlank()) return List.of();
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<StoredOption>>() {});
+        } catch (Exception e) {
+            // Dữ liệu hỏng ở 1 câu không được làm sập cả bài kiểm tra.
+            log.error("Không đọc được options_json: {}", json, e);
+            return List.of();
+        }
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new BusinessException("Không ghi được dữ liệu bài kiểm tra.");
+        }
+    }
+
+    private void publishTranslate(Integer questionId, String field, String text) {
+        if (text == null || text.isBlank()) return;
+        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                ET_QUESTION, questionId, field, text, null, null));
+    }
+}

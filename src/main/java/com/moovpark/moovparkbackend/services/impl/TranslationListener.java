@@ -65,6 +65,10 @@ public class TranslationListener {
     private final CenterKeyConfigRepository centerKeyConfigRepository;
     private final SubscriptionPlanRepository subscriptionPlanRepository;
     private final AiSuggestedQuestionRepository aiSuggestedQuestionRepository;
+    private final AcademyCourseRepository academyCourseRepository;
+    private final AcademyModuleRepository academyModuleRepository;
+    private final AcademyLessonRepository academyLessonRepository;
+    private final AcademyQuizQuestionRepository academyQuizQuestionRepository;
 
     /**
      * WHY @TransactionalEventListener(AFTER_COMMIT)?
@@ -421,6 +425,43 @@ public class TranslationListener {
                     logUpdated("features_i18n", "subscription_plan", event.entityId(), i18n.size());
                 }
             }
+            case "academy_course" -> {
+                int rows = switch (event.fieldName()) {
+                    case "title" -> academyCourseRepository.updateTitleI18n(event.entityId(), i18n);
+                    case "summary" -> academyCourseRepository.updateSummaryI18n(event.entityId(), i18n);
+                    case "description" -> academyCourseRepository.updateDescriptionI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on academy_course", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("AcademyCourse", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "academy_course", event.entityId(), i18n.size());
+            }
+            case "academy_module" -> {
+                int rows = switch (event.fieldName()) {
+                    case "title" -> academyModuleRepository.updateTitleI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on academy_module", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("AcademyModule", event);
+                else if (rows > 0) logUpdated("title_i18n", "academy_module", event.entityId(), i18n.size());
+            }
+            case "academy_lesson" -> {
+                int rows = switch (event.fieldName()) {
+                    case "title" -> academyLessonRepository.updateTitleI18n(event.entityId(), i18n);
+                    case "contentHtml" -> academyLessonRepository.updateContentHtmlI18n(event.entityId(), i18n);
+                    case "practiceLabel" -> academyLessonRepository.updatePracticeLabelI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on academy_lesson", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("AcademyLesson", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "academy_lesson", event.entityId(), i18n.size());
+            }
+            case "academy_quiz_question" -> {
+                int rows = switch (event.fieldName()) {
+                    case "question" -> academyQuizQuestionRepository.updateQuestionI18n(event.entityId(), i18n);
+                    case "explanation" -> academyQuizQuestionRepository.updateExplanationI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on academy_quiz_question", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("AcademyQuizQuestion", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "academy_quiz_question", event.entityId(), i18n.size());
+            }
             default -> log.warn("Unknown entityType '{}' in TranslatableContentSavedEvent",
                     event.entityType());
         }
@@ -486,6 +527,27 @@ public class TranslationListener {
                     .filter(q -> "question".equals(fieldName))
                     .map(com.moovpark.moovparkbackend.models.AiSuggestedQuestion::getQuestionI18n)
                     .orElse(Map.of());
+            case "academy_course" -> academyCourseRepository.findById(entityId).map(c -> switch (fieldName) {
+                case "title" -> c.getTitleI18n();
+                case "summary" -> c.getSummaryI18n();
+                case "description" -> c.getDescriptionI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "academy_module" -> academyModuleRepository.findById(entityId)
+                    .filter(m -> "title".equals(fieldName))
+                    .map(com.moovpark.moovparkbackend.models.AcademyModule::getTitleI18n)
+                    .orElse(Map.of());
+            case "academy_lesson" -> academyLessonRepository.findById(entityId).map(l -> switch (fieldName) {
+                case "title" -> l.getTitleI18n();
+                case "contentHtml" -> l.getContentHtmlI18n();
+                case "practiceLabel" -> l.getPracticeLabelI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "academy_quiz_question" -> academyQuizQuestionRepository.findById(entityId).map(q -> switch (fieldName) {
+                case "question" -> q.getQuestionI18n();
+                case "explanation" -> q.getExplanationI18n();
+                default -> null;
+            }).orElse(Map.of());
             case "blog" -> blogPostRepository.findById(entityId).map(b -> switch (fieldName) {
                 case "title" -> b.getTitleI18n();
                 case "excerpt" -> b.getExcerptI18n();

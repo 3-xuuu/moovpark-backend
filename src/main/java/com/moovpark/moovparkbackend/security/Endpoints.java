@@ -27,6 +27,7 @@ public class Endpoints {
             "/api/public/schedules/**",
             "/api/public/faqs/**",
             "/api/public/blog/**",
+            "/api/public/academy/**", // catalog + landing academy.moovpark.com (chưa đăng nhập)
             "/api/public/franchise/**",
             "/api/public/about/**",
             "/api/public/testimonials/**",
@@ -115,7 +116,10 @@ public class Endpoints {
             "/api/partners/admin/**",
             "/api/statistics/admin/**",
             "/api/partner/teachers/admin/**",
-            "/api/admin/talent/**"
+            "/api/admin/talent/**",
+            // Soạn nội dung academy.moovpark.com. Bản đọc của người học nằm ở
+            // /api/academy/** (authenticated) và /api/public/academy/** (permitAll).
+            "/api/academy/admin/**"
     };
 
     // Center or Partner

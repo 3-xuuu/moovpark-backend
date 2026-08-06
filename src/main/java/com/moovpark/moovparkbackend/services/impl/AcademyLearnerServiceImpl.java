@@ -1,0 +1,391 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.AcademyCourseResponse;
+import com.moovpark.moovparkbackend.dto.response.AcademyEnrollmentResponse;
+import com.moovpark.moovparkbackend.dto.response.AcademyLearnerCourseResponse;
+import com.moovpark.moovparkbackend.dto.response.AcademyLessonResponse;
+import com.moovpark.moovparkbackend.dto.response.AcademyModuleResponse;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.AcademyEnrollmentStatus;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.AcademyCertificateService;
+import com.moovpark.moovparkbackend.services.AcademyLearnerService;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Phía người học. Đọc nội dung ĐÃ localize theo ngôn ngữ người xem và ghi tiến độ.
+ *
+ * <p>WHY localize bằng cách clone sang DTO (không mutate entity)?
+ * → Entity đang được quản lý trong transaction; gán bản dịch lên nó sẽ khiến
+ * dirty-checking ghi đè nội dung nguồn xuống DB. Đúng vết xe đổ của FaqServiceImpl
+ * ngày trước. Ở đây mọi thứ đi ra ngoài đều là record mới.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AcademyLearnerServiceImpl implements AcademyLearnerService {
+
+    private final AcademyCourseRepository courseRepository;
+    private final AcademyModuleRepository moduleRepository;
+    private final AcademyLessonRepository lessonRepository;
+    private final AcademyEnrollmentRepository enrollmentRepository;
+    private final AcademyLessonProgressRepository progressRepository;
+    private final AttachmentRepository attachmentRepository;
+    private final PartnerRepository partnerRepository;
+    private final StaffRepository staffRepository;
+    private final TeacherRepository teacherRepository;
+    private final AcademyCertificateService certificateService;
+
+    // ──────────────────────────── đọc ────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AcademyLearnerCourseResponse> listMyCourses(Integer userId, String role, String lang) {
+        List<AcademyCourse> courses = new ArrayList<>(courseRepository
+                .findByIsPublishedTrueAndPartnerIdIsNullOrderBySortOrderAscIdDesc());
+
+        // Khoá NỘI BỘ do chính tenant của người học tự soạn (Phase 7) — chỉ hiện
+        // thêm nếu resolve được root tenant; PARENT hay tài khoản không gắn tenant
+        // nào thì bỏ qua nhánh này, không lỗi.
+        Integer rootTenantId = resolveLearnerRootTenantId(userId);
+        if (rootTenantId != null) {
+            courses.addAll(courseRepository.findByPartnerIdOrderBySortOrderAscIdDesc(rootTenantId).stream()
+                    .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
+                    .toList());
+        }
+
+        courses = courses.stream().filter(c -> matchesRole(c, role)).toList();
+        if (courses.isEmpty()) return List.of();
+
+        // 1 query lấy hết enrollment của user → tra bằng map, không N+1.
+        Map<Integer, AcademyEnrollment> byCourse = enrollmentRepository
+                .findByUserIdOrderByUpdatedAtDesc(userId)
+                .stream()
+                .collect(Collectors.toMap(AcademyEnrollment::getCourseId, e -> e, (a, b) -> a));
+
+        List<AcademyLearnerCourseResponse> out = new ArrayList<>();
+        for (AcademyCourse c : courses) {
+            AcademyEnrollment enrollment = byCourse.get(c.getId());
+            out.add(new AcademyLearnerCourseResponse(
+                    toCourseResponse(c, lang, null),
+                    enrollment == null ? null : toEnrollmentResponse(enrollment, c)));
+        }
+        return out;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AcademyCourseResponse getCourse(String slug, Integer userId, String lang) {
+        AcademyCourse course = requirePublishedCourse(slug, userId);
+
+        // Tập bài đã hoàn thành — rỗng khi người học chưa ghi danh.
+        Set<Integer> completed = enrollmentRepository
+                .findByUserIdAndCourseId(userId, course.getId())
+                .map(e -> progressRepository.findByEnrollmentId(e.getId()).stream()
+                        .filter(p -> p.getCompletedAt() != null)
+                        .map(AcademyLessonProgress::getLessonId)
+                        .collect(Collectors.toSet()))
+                .orElseGet(HashSet::new);
+
+        return toCourseResponse(course, lang, buildTree(course, lang, completed, false));
+    }
+
+    @Override
+    @Transactional
+    public AcademyLessonResponse getLesson(String courseSlug, String lessonSlug,
+                                           Integer userId, String lang) {
+        AcademyCourse course = requirePublishedCourse(courseSlug, userId);
+        AcademyLesson lesson = findLessonInCourse(course.getId(), lessonSlug);
+
+        // Mở bài = ý định học → ghi danh luôn, khỏi bắt bấm thêm nút.
+        AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
+        enrollment.setLastLessonId(lesson.getId());
+        enrollmentRepository.save(enrollment);
+
+        boolean done = progressRepository
+                .findByEnrollmentIdAndLessonId(enrollment.getId(), lesson.getId())
+                .map(p -> p.getCompletedAt() != null)
+                .orElse(false);
+
+        return toLessonResponse(lesson, lang, course.getSourceLang(), true, done);
+    }
+
+    // ──────────────────────────── ghi ────────────────────────────
+
+    @Override
+    @Transactional
+    public AcademyEnrollmentResponse enroll(Integer courseId, Integer userId) {
+        AcademyCourse course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
+        return toEnrollmentResponse(ensureEnrollment(courseId, userId), course);
+    }
+
+    @Override
+    @Transactional
+    public AcademyEnrollmentResponse completeLesson(Integer lessonId, Integer userId) {
+        AcademyLesson lesson = requireLesson(lessonId);
+        AcademyCourse course = courseOfLesson(lesson);
+        AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
+
+        AcademyLessonProgress progress = progressRepository
+                .findByEnrollmentIdAndLessonId(enrollment.getId(), lessonId)
+                .orElseGet(() -> AcademyLessonProgress.builder()
+                        .enrollmentId(enrollment.getId())
+                        .lessonId(lessonId)
+                        .build());
+        // Idempotent: tick lại bài đã xong không đổi thời điểm hoàn thành ban đầu.
+        if (progress.getCompletedAt() == null) progress.setCompletedAt(LocalDateTime.now());
+        progressRepository.save(progress);
+
+        enrollment.setLastLessonId(lessonId);
+        AcademyEnrollment recalculated = recalcProgress(enrollment, course);
+        // Cấp chứng chỉ NGAY khi khoá vừa chạm 100% — không bắt người học bấm thêm
+        // nút "Nhận chứng chỉ" cho một điều kiện họ đã đủ.
+        certificateService.issueIfCompleted(recalculated);
+        return toEnrollmentResponse(recalculated, course);
+    }
+
+    @Override
+    @Transactional
+    public AcademyEnrollmentResponse uncompleteLesson(Integer lessonId, Integer userId) {
+        AcademyLesson lesson = requireLesson(lessonId);
+        AcademyCourse course = courseOfLesson(lesson);
+        AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
+
+        progressRepository.findByEnrollmentIdAndLessonId(enrollment.getId(), lessonId)
+                .ifPresent(p -> {
+                    p.setCompletedAt(null);
+                    progressRepository.save(p);
+                });
+
+        return toEnrollmentResponse(recalcProgress(enrollment, course), course);
+    }
+
+    @Override
+    @Transactional
+    public void trackWatched(Integer lessonId, Integer userId, Integer watchedSec) {
+        if (watchedSec == null || watchedSec < 0) return;
+        AcademyLesson lesson = requireLesson(lessonId);
+        AcademyCourse course = courseOfLesson(lesson);
+        AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
+
+        AcademyLessonProgress progress = progressRepository
+                .findByEnrollmentIdAndLessonId(enrollment.getId(), lessonId)
+                .orElseGet(() -> AcademyLessonProgress.builder()
+                        .enrollmentId(enrollment.getId())
+                        .lessonId(lessonId)
+                        .build());
+        // Chỉ tiến, không lùi: tua ngược video không được xoá tiến độ đã xem.
+        progress.setWatchedSec(Math.max(progress.getWatchedSec() == null ? 0 : progress.getWatchedSec(), watchedSec));
+        progressRepository.save(progress);
+    }
+
+    // ──────────────────────────── helpers ────────────────────────────
+
+    /**
+     * WHY nhận thêm {@code userId} kể từ khi có khoá nội bộ tenant (Phase 7)?
+     * → Trước đó MỌI khoá publish đều {@code partnerId IS NULL} (ai xem cũng
+     * được), nên chỉ cần check publish. Giờ khoá tenant riêng tư theo
+     * {@code partnerId} — thiếu check này thì bất kỳ user nào biết slug cũng đọc
+     * được tài liệu nội bộ của trung tâm khác.
+     */
+    private AcademyCourse requirePublishedCourse(String slug, Integer userId) {
+        AcademyCourse course = courseRepository.findBySlug(slug)
+                .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'"));
+
+        if (course.getPartnerId() != null) {
+            Integer rootTenantId = resolveLearnerRootTenantId(userId);
+            if (!course.getPartnerId().equals(rootTenantId)) {
+                throw new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'");
+            }
+        }
+        return course;
+    }
+
+    /**
+     * Root tenant của người học — dùng để hiện + xem được khoá nội bộ tenant
+     * (Phase 7). Thử lần lượt 3 loại tài khoản hay đăng nhập Academy nhất: chủ
+     * trung tâm (Partner), nhân viên (Staff), giáo viên (Teacher). Không khớp
+     * loại nào (vd PARENT) → null, người dùng chỉ thấy khoá global.
+     */
+    private Integer resolveLearnerRootTenantId(Integer userId) {
+        var partner = partnerRepository.findByUserId(userId);
+        if (partner.isPresent()) return partner.get().resolveTenantRootId();
+
+        var staff = staffRepository.findByUserId(userId);
+        if (staff.isPresent() && staff.get().getPartnerId() != null) {
+            return partnerRepository.findById(staff.get().getPartnerId())
+                    .map(Partner::resolveTenantRootId)
+                    .orElse(null);
+        }
+
+        var teacher = teacherRepository.findByUserId(userId);
+        if (teacher.isPresent()) return teacher.get().getRootTenantId();
+
+        return null;
+    }
+
+    private AcademyLesson requireLesson(Integer id) {
+        return lessonRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học #" + id));
+    }
+
+    private AcademyCourse courseOfLesson(AcademyLesson lesson) {
+        AcademyModule module = moduleRepository.findById(lesson.getModuleId())
+                .orElseThrow(() -> new ResourceNotFoundException("Bài học #" + lesson.getId() + " mất chương cha"));
+        return courseRepository.findById(module.getCourseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Chương #" + module.getId() + " mất khoá cha"));
+    }
+
+    private AcademyLesson findLessonInCourse(Integer courseId, String lessonSlug) {
+        return lessonRepository.findAllByCourseId(courseId).stream()
+                .filter(l -> l.getSlug().equals(lessonSlug))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học '" + lessonSlug + "'"));
+    }
+
+    /**
+     * Ghi danh idempotent.
+     *
+     * <p>{@code partnerId} chỉ có với chủ trung tâm (Partner gắn thẳng user). Staff
+     * hay giáo viên không resolve được → để null; enrollment vẫn hợp lệ, chỉ là
+     * không lên được báo cáo theo trung tâm.</p>
+     */
+    private AcademyEnrollment ensureEnrollment(Integer courseId, Integer userId) {
+        return enrollmentRepository.findByUserIdAndCourseId(userId, courseId)
+                .orElseGet(() -> {
+                    Integer partnerId = partnerRepository.findByUserId(userId)
+                            .map(Partner::getId)
+                            .orElse(null);
+                    return enrollmentRepository.save(AcademyEnrollment.builder()
+                            .userId(userId)
+                            .partnerId(partnerId)
+                            .courseId(courseId)
+                            .status(AcademyEnrollmentStatus.IN_PROGRESS)
+                            .progressPct(0)
+                            .startedAt(LocalDateTime.now())
+                            .build());
+                });
+    }
+
+    /** Tính lại % + đóng khoá khi đủ. Trả về enrollment đã lưu. */
+    private AcademyEnrollment recalcProgress(AcademyEnrollment enrollment, AcademyCourse course) {
+        long total = lessonRepository.countByCourseId(course.getId());
+        long done = progressRepository.countCompleted(enrollment.getId());
+
+        int pct = total == 0 ? 0 : (int) Math.min(100, Math.round(done * 100.0 / total));
+        enrollment.setProgressPct(pct);
+
+        boolean finished = total > 0 && done >= total;
+        enrollment.setStatus(finished ? AcademyEnrollmentStatus.COMPLETED : AcademyEnrollmentStatus.IN_PROGRESS);
+        // Bỏ tick một bài sau khi đã xong khoá → mở lại khoá, xoá mốc hoàn thành.
+        enrollment.setCompletedAt(finished ? (enrollment.getCompletedAt() != null
+                ? enrollment.getCompletedAt() : LocalDateTime.now()) : null);
+
+        return enrollmentRepository.save(enrollment);
+    }
+
+    /** Khoá không khai vai trò = dành cho tất cả. */
+    private boolean matchesRole(AcademyCourse course, String role) {
+        String roles = course.getAudienceRoles();
+        if (roles == null || roles.isBlank() || role == null || role.isBlank()) return true;
+        return List.of(roles.split(",")).stream()
+                .map(String::trim)
+                .anyMatch(r -> r.equalsIgnoreCase(role));
+    }
+
+    /**
+     * Cây chương→bài bằng 2 query.
+     *
+     * @param includeContent false ở mục lục — không trả body bài để tránh lộ nội
+     *                       dung và phình response.
+     */
+    private List<AcademyModuleResponse> buildTree(AcademyCourse course, String lang,
+                                                  Set<Integer> completedLessonIds,
+                                                  boolean includeContent) {
+        List<AcademyModule> modules = moduleRepository.findByCourseIdOrderBySortOrderAscIdAsc(course.getId());
+        if (modules.isEmpty()) return List.of();
+
+        List<Integer> moduleIds = modules.stream().map(AcademyModule::getId).toList();
+        Map<Integer, List<AcademyLesson>> byModule = lessonRepository
+                .findByModuleIdInOrderBySortOrderAscIdAsc(moduleIds)
+                .stream()
+                .collect(Collectors.groupingBy(AcademyLesson::getModuleId, HashMap::new, Collectors.toList()));
+
+        List<AcademyModuleResponse> out = new ArrayList<>();
+        for (AcademyModule m : modules) {
+            List<AcademyLessonResponse> lessons = byModule.getOrDefault(m.getId(), List.of()).stream()
+                    .map(l -> toLessonResponse(l, lang, course.getSourceLang(), includeContent,
+                            completedLessonIds.contains(l.getId())))
+                    .toList();
+            out.add(new AcademyModuleResponse(
+                    m.getId(), m.getCourseId(),
+                    LocalizationHelper.pick(m.getTitleI18n(), m.getTitle(), lang, course.getSourceLang()),
+                    m.getSortOrder(), lessons));
+        }
+        return out;
+    }
+
+    private AcademyCourseResponse toCourseResponse(AcademyCourse c, String lang,
+                                                   List<AcademyModuleResponse> modules) {
+        String src = c.getSourceLang();
+        return new AcademyCourseResponse(
+                c.getId(), c.getSlug(),
+                LocalizationHelper.pick(c.getTitleI18n(), c.getTitle(), lang, src),
+                LocalizationHelper.pick(c.getSummaryI18n(), c.getSummary(), lang, src),
+                LocalizationHelper.pick(c.getDescriptionI18n(), c.getDescription(), lang, src),
+                c.getCoverImageUrl(), c.getAudienceRoles(), c.getLevel(), src,
+                c.getPartnerId(), c.getIsPublished(), c.getIsMandatory(),
+                c.getEstimatedMin(), c.getLessonCount(), c.getCertificateTemplateId(),
+                c.getSortOrder(), modules);
+    }
+
+    private AcademyLessonResponse toLessonResponse(AcademyLesson l, String lang, String sourceLang,
+                                                   boolean includeContent, boolean completed) {
+        String attachmentUrl = null;
+        if (l.getAttachmentId() != null) {
+            attachmentUrl = attachmentRepository.findById(l.getAttachmentId())
+                    .map(Attachment::getFileUrl)
+                    .orElse(null);
+        }
+        return new AcademyLessonResponse(
+                l.getId(), l.getModuleId(), l.getSlug(),
+                LocalizationHelper.pick(l.getTitleI18n(), l.getTitle(), lang, sourceLang),
+                l.getLessonType(),
+                includeContent
+                        ? LocalizationHelper.pick(l.getContentHtmlI18n(), l.getContentHtml(), lang, sourceLang)
+                        : null,
+                includeContent ? l.getVideoUrl() : null,
+                l.getAttachmentId(),
+                includeContent ? attachmentUrl : null,
+                l.getPracticePath(),
+                LocalizationHelper.pick(l.getPracticeLabelI18n(), l.getPracticeLabel(), lang, sourceLang),
+                l.getDurationSec(), l.getIsFreePreview(), l.getSortOrder(),
+                completed);
+    }
+
+    private AcademyEnrollmentResponse toEnrollmentResponse(AcademyEnrollment e, AcademyCourse course) {
+        long done = progressRepository.countCompleted(e.getId());
+        String lastSlug = e.getLastLessonId() == null ? null
+                : lessonRepository.findById(e.getLastLessonId()).map(AcademyLesson::getSlug).orElse(null);
+        return new AcademyEnrollmentResponse(
+                e.getCourseId(), e.getStatus(), e.getProgressPct(),
+                (int) done, course.getLessonCount(),
+                e.getLastLessonId(), lastSlug);
+    }
+}
