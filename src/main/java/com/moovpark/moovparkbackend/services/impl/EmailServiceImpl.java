@@ -47,22 +47,24 @@ public class EmailServiceImpl implements EmailService {
     public void sendEmail(String toEmail, String subject, String htmlContent) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            // WHY MULTIPART_MODE_MIXED (khong phai `true` = MIXED_RELATED nhu truoc):
+            //   MIXED_RELATED dung root `multipart/mixed`, Gmail liet ke moi part ben trong
+            //   vao thanh dinh kem — logo cu bi hien thanh file dinh kem thay vi anh header.
+            //   Gio header la wordmark chu (xem EmailLayout), khong con inline resource nao,
+            //   nen chi can MIXED.
+            MimeMessageHelper helper = new MimeMessageHelper(
+                    message, MimeMessageHelper.MULTIPART_MODE_MIXED, "UTF-8");
             helper.setFrom(fromAddress, "MoovPark");
             // Mail di tu noreply@ (khong ai doc). Khach bam Reply van den duoc hop thu
             // van hanh contact@ thay vi roi vao khoang khong.
             helper.setReplyTo(replyToAddress);
             helper.setTo(toEmail);
             helper.setSubject(subject);
-            helper.setText(htmlContent, true); // true = isHtml
-
-            if (htmlContent.contains("cid:logo")) {
-                org.springframework.core.io.ClassPathResource logoResource =
-                        new org.springframework.core.io.ClassPathResource("static/images/logos/logo_moovpark_holding.png");
-                if (logoResource.exists()) {
-                    helper.addInline("logo", logoResource, "image/png");
-                }
-            }
+            // WHY 2 tham so (plain, html) thay vi setText(html, true):
+            //   Sinh ra `multipart/alternative` co ca text/plain. Mail HTML-only cham rule
+            //   MIME_HTML_ONLY cua SpamAssassin — nguyen nhan chinh khien mail OTP roi vao
+            //   Spam. Ban plain sinh tu dong nen khong bao gio lech noi dung voi ban HTML.
+            helper.setText(EmailLayout.toPlainText(htmlContent), htmlContent);
 
             mailSender.send(message);
         } catch (Exception ex) {
@@ -82,7 +84,8 @@ public class EmailServiceImpl implements EmailService {
             helper.setReplyTo(replyToAddress);
             helper.setTo(toEmail);
             helper.setSubject(subject);
-            helper.setText(htmlContent, true);
+            // Kem ban text/plain — xem WHY o sendEmail.
+            helper.setText(EmailLayout.toPlainText(htmlContent), htmlContent);
 
             for (String path : attachmentPaths) {
                 java.io.File file = new java.io.File(path);
@@ -109,7 +112,8 @@ public class EmailServiceImpl implements EmailService {
             helper.setReplyTo(replyToAddress);
             helper.setTo(toEmail);
             helper.setSubject(subject);
-            helper.setText(htmlContent, true);
+            // Kem ban text/plain — xem WHY o sendEmail.
+            helper.setText(EmailLayout.toPlainText(htmlContent), htmlContent);
 
             if (inlineImagesBase64 != null) {
                 for (Map.Entry<String, String> entry : inlineImagesBase64.entrySet()) {

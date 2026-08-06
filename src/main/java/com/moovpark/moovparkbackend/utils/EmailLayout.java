@@ -15,10 +15,13 @@ import java.time.Year;
  * Outlook strip phan lon CSS trong {@code <head>}; chi style inline tren tung the moi
  * song sot. Do la ly do file nay dai va lap — co y, khong phai thieu refactor.</p>
  *
- * <p><b>WHY {@code cid:logo}?</b> {@code EmailServiceImpl.sendEmail} tu dong dinh kem
- * logo dang inline attachment khi thay chuoi nay trong HTML (xem nhanh
- * {@code htmlContent.contains("cid:logo")}). Nho vay logo hien duoc ca khi client chan
- * anh tu domain ngoai — khac han nhung link {@code <img src="https://...">}.</p>
+ * <p><b>WHY header la wordmark CHU, khong phai anh?</b> Truoc day header dung
+ * {@code <img src="cid:logo">} + inline attachment. Ba van de: (1) part anh nam trong
+ * {@code multipart/mixed} nen Gmail liet ke no vao thanh dinh kem — khach thay mail xac
+ * thuc ma co file la; (2) moi client chan anh mac dinh deu ra o vuong vo; (3) body ngan
+ * (vd 6 so OTP) + 1 anh dinh kem la dung khuon mau spam, day diem SpamAssassin len.
+ * Chu thuan render 100% o moi client, khong ton MIME part nao. Doi nhan dien thi sua
+ * mau/chu o {@link #wrap} — van 1 nguon chan ly.</p>
  *
  * <p><b>KHONG dung emoji trong subject/body.</b> Emoji render lech font giua cac mail
  * client, va lam mail giao dich trong thieu nghiem tuc. Dung nhan chu ({@link #badge})
@@ -52,7 +55,7 @@ public final class EmailLayout {
                   <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%%" style="max-width:600px;margin:0 auto;border-collapse:collapse;background-color:#ffffff;border:1px solid %s">
                     <tr>
                       <td style="background-color:%s;padding:24px 32px;text-align:center">
-                        <img src="cid:logo" alt="MoovPark" width="150" style="display:block;margin:0 auto;width:150px;max-width:60%%;height:auto;border:0">
+                        <span style="display:inline-block;font-size:24px;line-height:1;font-weight:700;letter-spacing:0.5px;color:#ffffff">MoovPark</span>
                       </td>
                     </tr>
                     <tr>
@@ -175,5 +178,39 @@ public final class EmailLayout {
     public static String esc(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /**
+     * Sinh ban {@code text/plain} tu HTML da wrap.
+     *
+     * <p><b>WHY bat buoc phai co?</b> Mail chi co mot part {@code text/html} bi
+     * SpamAssassin cham rule {@code MIME_HTML_ONLY} (+0.7~1.5 diem) — cong voi body ngan
+     * kieu OTP la du de Gmail nem vao Spam. Mail hop le phai la {@code multipart/alternative}
+     * gom ca hai ban. Sinh tu dong o day de 10+ cho goi mail khong phai viet tay ban thu hai
+     * (viet tay = chac chan co cho quen, va se lech noi dung theo thoi gian).</p>
+     *
+     * <p><b>WHY regex ma khong parse DOM?</b> Input khong phai HTML tuy y tu internet — no
+     * do chinh file nay sinh ra, cau truc biet truoc va khong long nhau phuc tap. Keo them
+     * jsoup chi de lam viec nay la khong dang.</p>
+     */
+    public static String toPlainText(String html) {
+        if (html == null || html.isBlank()) return "";
+        String s = html;
+        // Giu URL cua link: "<a href="X">Y</a>" -> "Y (X)". Neu chi strip tag thi nguoi doc
+        // ban plain-text mat sach link reset password / CTA.
+        s = s.replaceAll("(?is)<a\\b[^>]*href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", "$2 ($1)");
+        // Ranh gioi block -> xuong dong, de bang/danh sach khong dinh lien thanh mot cuc.
+        s = s.replaceAll("(?i)<br\\s*/?>", "\n");
+        s = s.replaceAll("(?i)</(p|div|tr|h1|h2|h3|li|ul|ol|table)>", "\n");
+        s = s.replaceAll("(?i)</td>", "  ");
+        s = s.replaceAll("(?s)<[^>]+>", "");
+        s = s.replace("&nbsp;", " ").replace("&amp;", "&")
+             .replace("&lt;", "<").replace("&gt;", ">")
+             .replace("&copy;", "(c)").replace("&quot;", "\"");
+        // Gom khoang trang thua do inline style / indent cua text block sinh ra.
+        s = s.replaceAll("[ \\t]+", " ");
+        s = s.replaceAll(" *\\n *", "\n");
+        s = s.replaceAll("\\n{3,}", "\n\n");
+        return s.trim();
     }
 }
