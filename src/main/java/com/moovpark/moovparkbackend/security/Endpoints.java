@@ -69,6 +69,7 @@ public class Endpoints {
             "/api/auth/token/revoke",
             "/api/auth/app/login",          // [APP] Mobile login
             "/api/auth/web/login",          // [WEB] Portal login
+            "/api/auth/academy/login",      // [WEB] Academy login — mọi vai trò
             "/api/auth/reset-password",     // [APP] Reset pw
             "/api/auth/web/reset-password", // [WEB] Reset pw
             "/api/partners/register",

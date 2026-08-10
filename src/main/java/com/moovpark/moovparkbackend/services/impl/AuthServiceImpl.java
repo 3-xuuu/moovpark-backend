@@ -218,6 +218,31 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public LoginResult loginForAcademy(String username, String rawPassword) {
+        LoginResult webResult = loginForWeb(username, rawPassword);
+        if (webResult.success()) return webResult;
+
+        // Gate Scanner bị loginForWeb chặn CÓ CHỦ ĐÍCH (kênh admin không dành cho
+        // họ) — nhưng Academy là kênh đào tạo, mọi role kể cả Gate Scanner đều cần
+        // vào được. processStaffAppLogin (qua loginForApp) không có chặn đó.
+        if ("RESTRICTED_ROLE".equals(webResult.errorCode())) {
+            return loginForApp(username, rawPassword, "Staff");
+        }
+
+        // Không khớp System*/Staff/Partner nào → thử Teacher/Parent. clientType
+        // rỗng để loginForApp tự thử lần lượt Teacher rồi Parent (xem nhánh
+        // fallback trong loginForApp).
+        if ("UNKNOWN_ROLE".equals(webResult.errorCode())) {
+            return loginForApp(username, rawPassword, "");
+        }
+
+        // Sai mật khẩu / tài khoản khoá / partner chưa active: đúng là chặn thật,
+        // retry qua đường khác cũng ra cùng kết quả — trả nguyên lỗi gốc.
+        return webResult;
+    }
+
+    @Override
     @Transactional
     public void changePassword(String username, String currentPassword, String newPassword) {
         User user = userRepository.findByUsername(username)

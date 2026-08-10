@@ -23,6 +23,16 @@ public interface AuthService {
 
     LoginResult loginForApp(String username, String password, String deviceToken);
     LoginResult loginForWeb(String username, String password);
+
+    /**
+     * [ACADEMY] Login cho academy.moovpark.com — MỌI vai trò đều cần vào được
+     * (SYSTEM_ADMIN, Staff kể cả Gate Scanner, Partner/Center/Complex, Teacher,
+     * Parent). Khác {@link #loginForWeb} ở chỗ không chặn Gate Scanner (kênh
+     * admin cố ý chặn vì đó không phải nơi họ làm việc; Academy thì có — họ vẫn
+     * cần học) và có thêm nhánh Teacher/Parent (loginForWeb không có, hai role
+     * này vốn chỉ đăng nhập qua app mobile).
+     */
+    LoginResult loginForAcademy(String username, String password);
     
     void resetTeacherPasswordByEmail(String email);
     void changePassword(String username, String currentPassword, String newPassword);

@@ -104,6 +104,40 @@ public class AuthController {
         ));
     }
 
+    // ──────────────────── Academy Login (mọi vai trò) ────────────────────
+
+    /**
+     * POST /api/auth/academy/login
+     *
+     * [WEB] Login cho academy.moovpark.com — endpoint DUY NHẤT chấp nhận mọi
+     * vai trò (SYSTEM_ADMIN, Staff kể cả Gate Scanner, Partner/Center/Complex,
+     * Teacher, Parent). Tách khỏi /web/login vì cửa đó cố tình chặn Gate Scanner
+     * + không có nhánh Teacher/Parent (hai role vốn chỉ đăng nhập app mobile).
+     */
+    @Operation(summary = "[WEB] Login for academy.moovpark.com — accepts every role")
+    @PostMapping("/academy/login")
+    public ResponseEntity<?> academyLogin(@Valid @RequestBody WebLoginRequest request) {
+        AuthService.LoginResult result = authService.loginForAcademy(
+                request.username(), request.password());
+
+        if (!result.success()) {
+            return ResponseEntity.ok(Map.of(
+                    "success", false,
+                    "message", result.message(),
+                    "errorCode", result.errorCode() != null ? result.errorCode() : "AUTH_FAILED"
+            ));
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", result.message(),
+                "role", result.role(),
+                "data", result.profile(),
+                "token", result.token(),
+                "refreshToken", result.refreshToken()
+        ));
+    }
+
     // ──────────────────── Password Management ────────────────────
 
     /**
