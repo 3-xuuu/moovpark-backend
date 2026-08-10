@@ -131,6 +131,10 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
         AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
 
+        // Câu hỏi quiz LÀ nội dung khoá — phải qua đúng cổng như đọc bài, kẻo đây
+        // thành đường vòng đọc được nội dung khoá nội bộ mà không cần ghi danh.
+        learnerService.assertCourseAccessible(courseIdOfLesson(lessonId), userId);
+
         Integer enrollmentId = findEnrollmentId(courseIdOfLesson(lessonId), userId);
         int used = enrollmentId == null ? 0
                 : (int) attemptRepository.countByEnrollmentIdAndQuizId(enrollmentId, quiz.getId());
@@ -144,6 +148,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
                                              AcademyQuizAttemptRequest request, String lang) {
         AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
+        learnerService.assertCourseAccessible(courseIdOfLesson(lessonId), userId);
         AcademyEnrollment enrollment = requireEnrollment(courseIdOfLesson(lessonId), userId);
 
         GradeResult result = grade(quiz, enrollment, request, lang, sourceLangOfLesson(lessonId));
@@ -164,6 +169,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     public AcademyQuizResponse getFinalExamForLearner(Integer courseId, Integer userId, String lang) {
         AcademyQuiz quiz = quizRepository.findByCourseId(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Khoá này chưa có bài thi cuối khoá"));
+        learnerService.assertCourseAccessible(courseId, userId);
 
         Integer enrollmentId = findEnrollmentId(courseId, userId);
         int used = enrollmentId == null ? 0
@@ -178,6 +184,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
                                                        AcademyQuizAttemptRequest request, String lang) {
         AcademyQuiz quiz = quizRepository.findByCourseId(courseId)
                 .orElseThrow(() -> new ResourceNotFoundException("Khoá này chưa có bài thi cuối khoá"));
+        learnerService.assertCourseAccessible(courseId, userId);
         AcademyEnrollment enrollment = requireEnrollment(courseId, userId);
 
         GradeResult result = grade(quiz, enrollment, request, lang, sourceLangOfCourse(courseId));

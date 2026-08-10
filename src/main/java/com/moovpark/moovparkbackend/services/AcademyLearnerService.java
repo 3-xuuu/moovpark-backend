@@ -61,4 +61,15 @@ public interface AcademyLearnerService {
 
     /** Ghi số giây đã xem — FE throttle 15s/lần, không gọi mỗi tick video. */
     void trackWatched(Integer lessonId, Integer userId, Integer watchedSec);
+
+    /**
+     * Ném {@code ResourceNotFoundException} nếu người học không được truy cập khoá
+     * (khoá chưa publish, khoá riêng của tenant khác, hoặc khoá nội bộ mà người học
+     * là phụ huynh — người ngoài tổ chức).
+     *
+     * <p>Tồn tại để {@code AcademyQuizServiceImpl} dùng chung ĐÚNG một bộ quy tắc
+     * với luồng đọc bài. Nhân đôi logic sang service quiz là cách chắc chắn để hai
+     * bản lệch nhau, và bản bị quên sẽ là bản hở.</p>
+     */
+    void assertCourseAccessible(Integer courseId, Integer userId);
 }

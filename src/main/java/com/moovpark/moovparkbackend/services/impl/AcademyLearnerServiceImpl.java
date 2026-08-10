@@ -41,6 +41,9 @@ import java.util.stream.Collectors;
 @Slf4j
 public class AcademyLearnerServiceImpl implements AcademyLearnerService {
 
+    /** Vai trò trong {@code audienceRoles} đánh dấu khoá mở cho người ngoài tổ chức. */
+    private static final String ROLE_PARENT = "PARENT";
+
     private final AcademyCourseRepository courseRepository;
     private final AcademyModuleRepository moduleRepository;
     private final AcademyLessonRepository lessonRepository;
@@ -49,6 +52,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     private final AcademyQuizRepository quizRepository;
     private final AcademyQuizAttemptRepository quizAttemptRepository;
     private final AttachmentRepository attachmentRepository;
+    private final ParentRepository parentRepository;
     private final PartnerRepository partnerRepository;
     private final StaffRepository staffRepository;
     private final TeacherRepository teacherRepository;
@@ -133,8 +137,9 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     @Override
     @Transactional
     public AcademyEnrollmentResponse enroll(Integer courseId, Integer userId) {
-        AcademyCourse course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
+        // Trước đây chỉ findById: ghi danh được vào khoá CHƯA publish và vào khoá
+        // riêng của tenant khác — thủng đúng lớp cách ly mà getCourse dựng lên.
+        AcademyCourse course = requirePublishedCourseById(courseId, userId);
         return toEnrollmentResponse(ensureEnrollment(courseId, userId), course);
     }
 
@@ -155,7 +160,10 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     }
 
     private AcademyEnrollmentResponse doCompleteLesson(AcademyLesson lesson, Integer userId) {
-        AcademyCourse course = courseOfLesson(lesson);
+        // Guard ở CẢ đường ghi, không chỉ đường đọc: thiếu chỗ này thì phụ huynh
+        // POST thẳng /lessons/{id}/complete cho khoá nội bộ vẫn tích được tiến độ,
+        // đủ 100% là được cấp chứng chỉ khoá mà họ không được phép học.
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), userId);
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         AcademyLessonProgress progress = progressRepository
@@ -180,7 +188,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     @Transactional
     public AcademyEnrollmentResponse uncompleteLesson(Integer lessonId, Integer userId) {
         AcademyLesson lesson = requireLesson(lessonId);
-        AcademyCourse course = courseOfLesson(lesson);
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), userId);
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         progressRepository.findByEnrollmentIdAndLessonId(enrollment.getId(), lessonId)
@@ -201,7 +209,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     public void trackWatched(Integer lessonId, Integer userId, Integer watchedSec) {
         if (watchedSec == null || watchedSec < 0) return;
         AcademyLesson lesson = requireLesson(lessonId);
-        AcademyCourse course = courseOfLesson(lesson);
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), userId);
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         AcademyLessonProgress progress = progressRepository
@@ -213,6 +221,12 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         // Chỉ tiến, không lùi: tua ngược video không được xoá tiến độ đã xem.
         progress.setWatchedSec(Math.max(progress.getWatchedSec() == null ? 0 : progress.getWatchedSec(), watchedSec));
         progressRepository.save(progress);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void assertCourseAccessible(Integer courseId, Integer userId) {
+        requirePublishedCourseById(courseId, userId);
     }
 
     // ──────────────────────────── helpers ────────────────────────────
@@ -228,14 +242,67 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         AcademyCourse course = courseRepository.findBySlug(slug)
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'"));
+        return requireAccessible(course, userId);
+    }
 
+    /** Bản theo id — dùng cho các đường vào nhận {@code courseId} (enroll, recheck). */
+    private AcademyCourse requirePublishedCourseById(Integer courseId, Integer userId) {
+        AcademyCourse course = courseRepository.findById(courseId)
+                .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
+        return requireAccessible(course, userId);
+    }
+
+    /**
+     * Cổng truy cập MỘT khoá — mọi đường vào (đọc nội dung lẫn ghi tiến độ) đều
+     * phải đi qua đây.
+     *
+     * <p>Hai lớp kiểm:</p>
+     * <ol>
+     *   <li><b>Cách ly tenant</b> — khoá nội bộ ({@code partnerId != null}) chỉ
+     *   thuộc về đúng tenant của người học.</li>
+     *   <li><b>Người học NGOÀI tổ chức</b> — phụ huynh là KHÁCH HÀNG, không phải
+     *   nhân sự. Khoá không khai {@code PARENT} trong {@code audienceRoles} là
+     *   tài liệu vận hành nội bộ (tài chính, nhân sự, giá, phễu tuyển sinh) →
+     *   phụ huynh không được đọc. Nhân sự đọc chéo khoá của nhau thì VẪN MỞ, đó
+     *   là điều tốt, không chặn.</li>
+     * </ol>
+     *
+     * <p>WHY ném 404 chứ không 403: 403 xác nhận "khoá này có tồn tại", biến
+     * endpoint thành công cụ dò danh mục nội bộ.</p>
+     */
+    private AcademyCourse requireAccessible(AcademyCourse course, Integer userId) {
         if (course.getPartnerId() != null) {
             Integer rootTenantId = resolveLearnerRootTenantId(userId);
             if (!course.getPartnerId().equals(rootTenantId)) {
-                throw new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'");
+                throw new ResourceNotFoundException("Không tìm thấy khoá học '" + course.getSlug() + "'");
             }
         }
+
+        // Thứ tự CÓ CHỦ ĐÍCH: matchesRole() thuần bộ nhớ, isExternalLearner() tốn
+        // tới 4 truy vấn. Khoá mở cho mọi vai trò (audienceRoles rỗng) hoặc có khai
+        // PARENT sẽ thoát ở vế đầu, không tốn query nào.
+        if (!matchesRole(course, ROLE_PARENT) && isExternalLearner(userId)) {
+            throw new ResourceNotFoundException("Không tìm thấy khoá học '" + course.getSlug() + "'");
+        }
         return course;
+    }
+
+    /**
+     * Người học NGOÀI tổ chức = chỉ có hồ sơ Parent, không có hồ sơ nội bộ nào.
+     *
+     * <p>WHY không đọc {@code user.getRoles()}? Đó là {@code HashSet} nên
+     * {@code findFirst()} trả về vai trò tuỳ ý — dùng cho phân quyền là sai. Hồ sơ
+     * (Partner/Staff/Teacher/Parent) là dữ liệu xác định, kiểm được chắc chắn.</p>
+     *
+     * <p>WHY kiểm hồ sơ nội bộ TRƯỚC: giáo viên có con học tại trung tâm vừa là
+     * Teacher vừa là Parent — họ là người trong tổ chức, không được chặn.</p>
+     */
+    private boolean isExternalLearner(Integer userId) {
+        if (partnerRepository.findByUserId(userId).isPresent()) return false;
+        if (staffRepository.findByUserId(userId).isPresent()) return false;
+        if (teacherRepository.findByUserId(userId).isPresent()) return false;
+        return parentRepository.findByUserId(userId).isPresent();
     }
 
     /**
@@ -338,8 +405,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     @Override
     @Transactional
     public AcademyEnrollmentResponse recheckCourseCompletion(Integer courseId, Integer userId) {
-        AcademyCourse course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
+        AcademyCourse course = requirePublishedCourseById(courseId, userId);
         AcademyEnrollment enrollment = ensureEnrollment(courseId, userId);
         AcademyEnrollment recalculated = recalcProgress(enrollment, course);
         certificateService.issueIfCompleted(recalculated);
