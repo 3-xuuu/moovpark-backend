@@ -10,4 +10,7 @@ import java.util.Optional;
 public interface AcademyQuizRepository extends JpaRepository<AcademyQuiz, Integer> {
 
     Optional<AcademyQuiz> findByLessonId(Integer lessonId);
+
+    /** Bài thi cuối khoá của 1 khoá — null nếu khoá chưa cấu hình final exam. */
+    Optional<AcademyQuiz> findByCourseId(Integer courseId);
 }

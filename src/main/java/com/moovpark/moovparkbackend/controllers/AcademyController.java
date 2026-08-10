@@ -125,6 +125,27 @@ public class AcademyController {
         return ResponseEntity.ok(academyQuizService.submit(lessonId, user.getId(), request, lang));
     }
 
+    // ──────────────────── BÀI THI CUỐI KHOÁ ────────────────────
+
+    @Operation(summary = "Đọc bài thi cuối khoá để làm bài (KHÔNG kèm đáp án đúng)")
+    @GetMapping("/courses/{courseId}/final-exam")
+    public ResponseEntity<AcademyQuizResponse> getFinalExam(
+            @PathVariable Integer courseId,
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String lang) {
+        return ResponseEntity.ok(academyQuizService.getFinalExamForLearner(courseId, user.getId(), lang));
+    }
+
+    @Operation(summary = "Nộp bài thi cuối khoá — chấm ở server, đạt thì chấm lại điều kiện hoàn thành khoá")
+    @PostMapping("/courses/{courseId}/final-exam/attempts")
+    public ResponseEntity<AcademyQuizAttemptResponse> submitFinalExam(
+            @PathVariable Integer courseId,
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String lang,
+            @RequestBody AcademyQuizAttemptRequest request) {
+        return ResponseEntity.ok(academyQuizService.submitFinalExam(courseId, user.getId(), request, lang));
+    }
+
     // ──────────────────── CERTIFICATE ────────────────────
 
     @Operation(summary = "Chứng chỉ đã đạt của người dùng hiện tại")

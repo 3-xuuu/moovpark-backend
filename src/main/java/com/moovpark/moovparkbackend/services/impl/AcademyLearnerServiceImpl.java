@@ -5,9 +5,11 @@ import com.moovpark.moovparkbackend.dto.response.AcademyEnrollmentResponse;
 import com.moovpark.moovparkbackend.dto.response.AcademyLearnerCourseResponse;
 import com.moovpark.moovparkbackend.dto.response.AcademyLessonResponse;
 import com.moovpark.moovparkbackend.dto.response.AcademyModuleResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.AcademyEnrollmentStatus;
+import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AcademyCertificateService;
 import com.moovpark.moovparkbackend.services.AcademyLearnerService;
@@ -44,6 +46,8 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     private final AcademyLessonRepository lessonRepository;
     private final AcademyEnrollmentRepository enrollmentRepository;
     private final AcademyLessonProgressRepository progressRepository;
+    private final AcademyQuizRepository quizRepository;
+    private final AcademyQuizAttemptRepository quizAttemptRepository;
     private final AttachmentRepository attachmentRepository;
     private final PartnerRepository partnerRepository;
     private final StaffRepository staffRepository;
@@ -138,20 +142,33 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     @Transactional
     public AcademyEnrollmentResponse completeLesson(Integer lessonId, Integer userId) {
         AcademyLesson lesson = requireLesson(lessonId);
+        if (lesson.getLessonType() == AcademyLessonType.QUIZ) {
+            throw new BusinessException("Bài kiểm tra phải làm và nộp bài, không thể đánh dấu hoàn thành trực tiếp.");
+        }
+        return doCompleteLesson(lesson, userId);
+    }
+
+    @Override
+    @Transactional
+    public AcademyEnrollmentResponse completeQuizLesson(Integer lessonId, Integer userId) {
+        return doCompleteLesson(requireLesson(lessonId), userId);
+    }
+
+    private AcademyEnrollmentResponse doCompleteLesson(AcademyLesson lesson, Integer userId) {
         AcademyCourse course = courseOfLesson(lesson);
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         AcademyLessonProgress progress = progressRepository
-                .findByEnrollmentIdAndLessonId(enrollment.getId(), lessonId)
+                .findByEnrollmentIdAndLessonId(enrollment.getId(), lesson.getId())
                 .orElseGet(() -> AcademyLessonProgress.builder()
                         .enrollmentId(enrollment.getId())
-                        .lessonId(lessonId)
+                        .lessonId(lesson.getId())
                         .build());
         // Idempotent: tick lại bài đã xong không đổi thời điểm hoàn thành ban đầu.
         if (progress.getCompletedAt() == null) progress.setCompletedAt(LocalDateTime.now());
         progressRepository.save(progress);
 
-        enrollment.setLastLessonId(lessonId);
+        enrollment.setLastLessonId(lesson.getId());
         AcademyEnrollment recalculated = recalcProgress(enrollment, course);
         // Cấp chứng chỉ NGAY khi khoá vừa chạm 100% — không bắt người học bấm thêm
         // nút "Nhận chứng chỉ" cho một điều kiện họ đã đủ.
@@ -172,7 +189,11 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                     progressRepository.save(p);
                 });
 
-        return toEnrollmentResponse(recalcProgress(enrollment, course), course);
+        AcademyEnrollment recalculated = recalcProgress(enrollment, course);
+        // Bỏ tick khiến khoá rớt khỏi 100% → chứng chỉ đã cấp không còn đúng điều
+        // kiện, phải thu hồi cùng nhịp — xem AcademyCertificateService#revokeIfIncomplete.
+        certificateService.revokeIfIncomplete(recalculated);
+        return toEnrollmentResponse(recalculated, course);
     }
 
     @Override
@@ -283,7 +304,13 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                 });
     }
 
-    /** Tính lại % + đóng khoá khi đủ. Trả về enrollment đã lưu. */
+    /**
+     * Tính lại % + đóng khoá khi đủ. Trả về enrollment đã lưu.
+     *
+     * <p>WHY "đủ" không chỉ là 100% bài học? Nếu khoá có bài thi cuối khoá
+     * (xem {@link #finalExamPassed}), phải đạt bài thi đó nữa — thiếu điều kiện
+     * này thì final exam chỉ là trang trí, ai không làm vẫn có chứng chỉ.</p>
+     */
     private AcademyEnrollment recalcProgress(AcademyEnrollment enrollment, AcademyCourse course) {
         long total = lessonRepository.countByCourseId(course.getId());
         long done = progressRepository.countCompleted(enrollment.getId());
@@ -291,13 +318,32 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         int pct = total == 0 ? 0 : (int) Math.min(100, Math.round(done * 100.0 / total));
         enrollment.setProgressPct(pct);
 
-        boolean finished = total > 0 && done >= total;
+        boolean lessonsFinished = total > 0 && done >= total;
+        boolean finished = lessonsFinished && finalExamPassed(course.getId(), enrollment.getId());
         enrollment.setStatus(finished ? AcademyEnrollmentStatus.COMPLETED : AcademyEnrollmentStatus.IN_PROGRESS);
         // Bỏ tick một bài sau khi đã xong khoá → mở lại khoá, xoá mốc hoàn thành.
         enrollment.setCompletedAt(finished ? (enrollment.getCompletedAt() != null
                 ? enrollment.getCompletedAt() : LocalDateTime.now()) : null);
 
         return enrollmentRepository.save(enrollment);
+    }
+
+    /** true nếu khoá không có bài thi cuối khoá, HOẶC người học đã có 1 lượt đạt. */
+    private boolean finalExamPassed(Integer courseId, Integer enrollmentId) {
+        return quizRepository.findByCourseId(courseId)
+                .map(quiz -> quizAttemptRepository.existsByEnrollmentIdAndQuizIdAndPassedTrue(enrollmentId, quiz.getId()))
+                .orElse(true);
+    }
+
+    @Override
+    @Transactional
+    public AcademyEnrollmentResponse recheckCourseCompletion(Integer courseId, Integer userId) {
+        AcademyCourse course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
+        AcademyEnrollment enrollment = ensureEnrollment(courseId, userId);
+        AcademyEnrollment recalculated = recalcProgress(enrollment, course);
+        certificateService.issueIfCompleted(recalculated);
+        return toEnrollmentResponse(recalculated, course);
     }
 
     /** Khoá không khai vai trò = dành cho tất cả. */

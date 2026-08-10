@@ -10,10 +10,12 @@ import java.util.List;
  * nằm sẵn trong response và mọi thứ chấm điểm phía sau trở thành trang trí.</p>
  *
  * @param attemptsUsed số lượt đã làm; so với {@code maxAttempts} để FE khoá nút nộp.
+ * @param courseId     khác null ⇔ đây là bài thi CUỐI KHOÁ (không thuộc bài học nào).
  */
 public record AcademyQuizResponse(
         Integer id,
         Integer lessonId,
+        Integer courseId,
         Integer passScore,
         Integer maxAttempts,
         Integer attemptsUsed,

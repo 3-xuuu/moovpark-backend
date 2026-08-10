@@ -5,12 +5,16 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 /**
- * AcademyQuiz — bài kiểm tra gắn 1-1 với một bài học có {@code lessonType = QUIZ}.
+ * AcademyQuiz — bài kiểm tra, gắn vào ĐÚNG MỘT trong hai nơi (loại trừ lẫn nhau,
+ * ép bằng CHECK constraint ở migration V20260810_02):
  *
- * <p>WHY gắn vào bài học thay vì vào khoá/chương? Bài kiểm tra phải nằm đúng vị
- * trí trong mục lục và được tick hoàn thành như mọi bài khác. Gắn ở cấp khoá sẽ
- * tạo ra loại nội dung thứ hai nằm ngoài cây bài học — kéo theo thứ tự riêng,
- * tiến độ riêng và một nhánh if trong mọi màn hình.</p>
+ * <ul>
+ *   <li>{@code lessonId} — quiz của 1 bài học ({@code lessonType = QUIZ}), nằm
+ *   đúng vị trí trong mục lục, tick hoàn thành như mọi bài khác.</li>
+ *   <li>{@code courseId} — bài thi CUỐI KHOÁ, không thuộc chương nào. Điều kiện
+ *   cổng sau khi 100% bài học, trước khi cấp chứng chỉ. Xem
+ *   {@code AcademyLearnerServiceImpl#finalExamPassed}.</li>
+ * </ul>
  */
 @Entity
 @Table(name = "academy_quizzes")
@@ -21,8 +25,11 @@ import lombok.experimental.SuperBuilder;
 @AllArgsConstructor
 public class AcademyQuiz extends BaseEntity {
 
-    @Column(name = "lesson_id", nullable = false, unique = true)
+    @Column(name = "lesson_id", unique = true)
     private Integer lessonId;
+
+    @Column(name = "course_id", unique = true)
+    private Integer courseId;
 
     /** Điểm tối thiểu để đạt, tính theo %. */
     @Column(name = "pass_score", nullable = false)

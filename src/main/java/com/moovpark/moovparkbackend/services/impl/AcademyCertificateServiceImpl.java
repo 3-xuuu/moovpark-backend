@@ -10,8 +10,12 @@ import com.moovpark.moovparkbackend.models.AcademyEnrollment;
 import com.moovpark.moovparkbackend.models.CertificateTemplate;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.AcademyEnrollmentStatus;
+import com.moovpark.moovparkbackend.models.AcademyQuiz;
+import com.moovpark.moovparkbackend.models.AcademyQuizAttempt;
 import com.moovpark.moovparkbackend.repositories.AcademyCertificateRepository;
 import com.moovpark.moovparkbackend.repositories.AcademyCourseRepository;
+import com.moovpark.moovparkbackend.repositories.AcademyQuizAttemptRepository;
+import com.moovpark.moovparkbackend.repositories.AcademyQuizRepository;
 import com.moovpark.moovparkbackend.repositories.CertificateTemplateRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.AcademyCertificateService;
@@ -48,6 +52,8 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
 
     private final AcademyCertificateRepository certificateRepository;
     private final AcademyCourseRepository courseRepository;
+    private final AcademyQuizRepository quizRepository;
+    private final AcademyQuizAttemptRepository quizAttemptRepository;
     private final CertificateTemplateRepository certificateTemplateRepository;
     private final UserRepository userRepository;
     private final CertificateTemplatePdfService templatePdfService;
@@ -74,10 +80,22 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
                 .recipientName(recipient)
                 .courseTitle(course.getTitle())
                 .issuedAt(LocalDateTime.now())
+                .finalScore(finalExamScore(course.getId(), enrollment.getId()))
                 .build());
 
         log.info("Academy certificate {} issued to user #{} for course '{}'",
                 saved.getCertificateNo(), enrollment.getUserId(), course.getSlug());
+    }
+
+    @Override
+    @Transactional
+    public void revokeIfIncomplete(AcademyEnrollment enrollment) {
+        if (enrollment == null || enrollment.getStatus() == AcademyEnrollmentStatus.COMPLETED) return;
+        certificateRepository.findByEnrollmentId(enrollment.getId()).ifPresent(cert -> {
+            certificateRepository.delete(cert);
+            log.info("Academy certificate {} revoked from user #{} — course '{}' no longer 100% complete",
+                    cert.getCertificateNo(), enrollment.getUserId(), cert.getCourseTitle());
+        });
     }
 
     @Override
@@ -89,7 +107,7 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
                         courseRepository.findById(c.getCourseId())
                                 .map(AcademyCourse::getSlug).orElse(null),
                         c.getCertificateNo(), c.getRecipientName(), c.getCourseTitle(),
-                        c.getIssuedAt()))
+                        c.getIssuedAt(), c.getFinalScore()))
                 .toList();
     }
 
@@ -125,6 +143,16 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
     }
 
     // ──────────────────────────── helpers ────────────────────────────
+
+    /** Điểm lượt đạt cao nhất của bài thi cuối khoá — null nếu khoá không có bài thi. */
+    private Integer finalExamScore(Integer courseId, Integer enrollmentId) {
+        AcademyQuiz finalExam = quizRepository.findByCourseId(courseId).orElse(null);
+        if (finalExam == null) return null;
+        return quizAttemptRepository
+                .findFirstByEnrollmentIdAndQuizIdAndPassedTrueOrderByScoreDesc(enrollmentId, finalExam.getId())
+                .map(AcademyQuizAttempt::getScore)
+                .orElse(null);
+    }
 
     /**
      * Mã tra cứu: MPA-&lt;năm&gt;-&lt;enrollmentId 6 chữ số&gt;.
@@ -187,7 +215,7 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
                     <div class="name">%s</div>
                     <div class="rule"></div>
                     <div class="course">đã hoàn thành khoá học<br/><strong>%s</strong></div>
-                    <div class="meta">Ngày cấp: %s</div>
+                    <div class="meta">Ngày cấp: %s%s</div>
                     <div class="no">Mã chứng chỉ: %s</div>
                   </div>
                 </body></html>
@@ -195,6 +223,7 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
                 esc(cert.getRecipientName()),
                 esc(cert.getCourseTitle()),
                 esc(date),
+                cert.getFinalScore() == null ? "" : " · Điểm bài thi cuối khoá: " + cert.getFinalScore() + "%",
                 esc(cert.getCertificateNo()));
     }
 }

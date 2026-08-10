@@ -30,8 +30,31 @@ public interface AcademyLearnerService {
 
     AcademyEnrollmentResponse enroll(Integer courseId, Integer userId);
 
-    /** Tick hoàn thành → tính lại % → đóng khoá khi đủ 100%. */
+    /**
+     * Tick hoàn thành → tính lại % → đóng khoá khi đủ 100%.
+     *
+     * <p>Từ chối bài loại QUIZ — bài kiểm tra chỉ được đánh dấu xong qua
+     * {@link #completeQuizLesson}, gọi từ {@code AcademyQuizServiceImpl} khi chấm
+     * đạt. Thiếu chặn này thì người học gọi thẳng endpoint này để bỏ qua bài kiểm
+     * tra, có chứng chỉ mà chưa từng làm bài.</p>
+     */
     AcademyEnrollmentResponse completeLesson(Integer lessonId, Integer userId);
+
+    /**
+     * Đường tick hoàn thành DÀNH RIÊNG cho bài QUIZ — không expose qua controller,
+     * chỉ {@code AcademyQuizServiceImpl.submit()} gọi sau khi chấm điểm server-side
+     * và xác nhận {@code passed = true}.
+     */
+    AcademyEnrollmentResponse completeQuizLesson(Integer lessonId, Integer userId);
+
+    /**
+     * Chấm lại điều kiện hoàn thành khoá — gọi từ {@code AcademyQuizServiceImpl}
+     * sau khi người học đạt bài thi CUỐI KHOÁ. Bài thi này không gắn bài học nào
+     * nên không có "tick" nào để kích hoạt lại {@code recalcProgress}; đây là lối
+     * duy nhất để enrollment chuyển COMPLETED trong trường hợp mọi bài học đã
+     * 100% từ trước nhưng còn thiếu đúng điều kiện bài thi.
+     */
+    AcademyEnrollmentResponse recheckCourseCompletion(Integer courseId, Integer userId);
 
     /** Bỏ tick hoàn thành (người học bấm nhầm). */
     AcademyEnrollmentResponse uncompleteLesson(Integer lessonId, Integer userId);

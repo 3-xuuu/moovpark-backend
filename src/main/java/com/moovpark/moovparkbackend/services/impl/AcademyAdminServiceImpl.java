@@ -314,9 +314,19 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
         lesson.setAttachmentId(attachment.getId());
         // Suy loại bài từ MIME để người soạn không phải chọn tay rồi chọn sai.
         String mime = file.getContentType() == null ? "" : file.getContentType();
-        if (mime.startsWith("image/")) lesson.setLessonType(AcademyLessonType.IMAGE);
-        else if (mime.startsWith("video/")) lesson.setLessonType(AcademyLessonType.VIDEO);
-        else lesson.setLessonType(AcademyLessonType.PDF);
+        if (mime.startsWith("image/")) {
+            lesson.setLessonType(AcademyLessonType.IMAGE);
+            lesson.setVideoUrl(null); // dọn videoUrl cũ nếu bài từng là video, đổi loại file
+        } else if (mime.startsWith("video/")) {
+            lesson.setLessonType(AcademyLessonType.VIDEO);
+            // WHY bắt buộc set videoUrl ở đây: LessonBody (FE) chỉ render player khi
+            // videoUrl khác null — thiếu dòng này thì video tự host lên xong không ai
+            // xem được, màn hình trắng. attachmentUrl (PDF/ảnh) không dùng cho video.
+            lesson.setVideoUrl(fileUrl);
+        } else {
+            lesson.setLessonType(AcademyLessonType.PDF);
+            lesson.setVideoUrl(null);
+        }
 
         return toLessonResponse(lessonRepository.save(lesson), true);
     }

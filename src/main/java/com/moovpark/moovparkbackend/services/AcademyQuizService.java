@@ -28,4 +28,25 @@ public interface AcademyQuizService {
     /** Người học: nộp bài, chấm ở server; đạt thì tự tick hoàn thành bài học. */
     AcademyQuizAttemptResponse submit(Integer lessonId, Integer userId,
                                       AcademyQuizAttemptRequest request, String lang);
+
+    // ──────────────────────── bài thi cuối khoá ────────────────────────
+
+    /** Soạn thảo: đọc bài thi cuối khoá KÈM đáp án đúng. Null nếu khoá chưa có. */
+    AcademyQuizResponse getForAuthoringByCourse(Integer courseId, String lang);
+
+    /** Soạn thảo: ghi đè toàn bộ bài thi cuối khoá trong 1 transaction. */
+    AcademyQuizResponse upsertForCourse(Integer courseId, AcademyQuizRequest request);
+
+    void deleteForCourse(Integer courseId);
+
+    /** Người học: đọc bài thi cuối khoá ĐÃ LỌC bỏ cờ correct và phần giải thích. */
+    AcademyQuizResponse getFinalExamForLearner(Integer courseId, Integer userId, String lang);
+
+    /**
+     * Người học: nộp bài thi cuối khoá. Đạt → không tick "bài học" nào (final
+     * exam không thuộc bài học) mà chấm lại điều kiện hoàn thành khoá — nếu mọi
+     * bài học đã 100% từ trước, khoá đóng và chứng chỉ cấp ngay tại đây.
+     */
+    AcademyQuizAttemptResponse submitFinalExam(Integer courseId, Integer userId,
+                                               AcademyQuizAttemptRequest request, String lang);
 }

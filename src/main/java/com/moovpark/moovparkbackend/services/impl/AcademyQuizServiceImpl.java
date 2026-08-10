@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.dto.response.AcademyQuizResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AcademyLearnerService;
 import com.moovpark.moovparkbackend.services.AcademyQuizService;
@@ -25,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Chấm điểm nằm TRỌN ở server.
@@ -33,6 +35,12 @@ import java.util.Set;
  * đọc được đáp án, và mọi thứ phía sau chỉ còn là trang trí. Vì thế DTO trả cho
  * người học luôn đi qua {@code stripAnswers()}, và điểm số không bao giờ nhận từ
  * client.</p>
+ *
+ * <p>WHY cùng service phục vụ cả quiz-của-bài-học lẫn bài-thi-cuối-khoá?
+ * Chấm điểm/chống-lộ-đáp-án là một khối logic duy nhất, chỉ khác điểm gắn
+ * ({@code lessonId} hay {@code courseId}) và hành động SAU khi đạt (tick 1 bài
+ * học, hay chấm lại điều kiện hoàn thành cả khoá). Tách 2 service sẽ nhân đôi
+ * đúng phần dễ sai nhất.</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -55,7 +63,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     /** Hình dạng 1 lựa chọn khi đọc/ghi {@code options_json}. */
     private record StoredOption(String key, String text, Boolean correct) {}
 
-    // ──────────────────────────── soạn thảo ────────────────────────────
+    // ──────────────────────────── soạn thảo — quiz bài học ────────────────────────────
 
     @Override
     @Transactional(readOnly = true)
@@ -69,9 +77,180 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     @Transactional
     public AcademyQuizResponse upsert(Integer lessonId, AcademyQuizRequest request) {
         AcademyLesson lesson = requireLesson(lessonId);
-
         AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
                 .orElseGet(() -> AcademyQuiz.builder().lessonId(lessonId).build());
+        AcademyQuiz saved = saveQuizWithQuestions(quiz, request);
+
+        // Bài có quiz thì loại nội dung phải là QUIZ, kẻo mục lục hiện sai biểu tượng
+        // và người học không biết đây là bài kiểm tra.
+        if (lesson.getLessonType() != AcademyLessonType.QUIZ) {
+            lesson.setLessonType(AcademyLessonType.QUIZ);
+            lessonRepository.save(lesson);
+        }
+
+        return toResponse(saved, null, null, true, 0);
+    }
+
+    @Override
+    @Transactional
+    public void delete(Integer lessonId) {
+        quizRepository.findByLessonId(lessonId).ifPresent(this::deleteQuizEntity);
+    }
+
+    // ──────────────────────────── soạn thảo — bài thi cuối khoá ────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public AcademyQuizResponse getForAuthoringByCourse(Integer courseId, String lang) {
+        AcademyQuiz quiz = quizRepository.findByCourseId(courseId).orElse(null);
+        if (quiz == null) return null;
+        return toResponse(quiz, lang, sourceLangOfCourse(courseId), true, 0);
+    }
+
+    @Override
+    @Transactional
+    public AcademyQuizResponse upsertForCourse(Integer courseId, AcademyQuizRequest request) {
+        requireCourse(courseId);
+        AcademyQuiz quiz = quizRepository.findByCourseId(courseId)
+                .orElseGet(() -> AcademyQuiz.builder().courseId(courseId).build());
+        AcademyQuiz saved = saveQuizWithQuestions(quiz, request);
+        return toResponse(saved, null, null, true, 0);
+    }
+
+    @Override
+    @Transactional
+    public void deleteForCourse(Integer courseId) {
+        quizRepository.findByCourseId(courseId).ifPresent(this::deleteQuizEntity);
+    }
+
+    // ──────────────────────────── làm bài — quiz bài học ────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public AcademyQuizResponse getForLearner(Integer lessonId, Integer userId, String lang) {
+        AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
+
+        Integer enrollmentId = findEnrollmentId(courseIdOfLesson(lessonId), userId);
+        int used = enrollmentId == null ? 0
+                : (int) attemptRepository.countByEnrollmentIdAndQuizId(enrollmentId, quiz.getId());
+
+        return toResponse(quiz, lang, sourceLangOfLesson(lessonId), false, used);
+    }
+
+    @Override
+    @Transactional
+    public AcademyQuizAttemptResponse submit(Integer lessonId, Integer userId,
+                                             AcademyQuizAttemptRequest request, String lang) {
+        AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
+        AcademyEnrollment enrollment = requireEnrollment(courseIdOfLesson(lessonId), userId);
+
+        GradeResult result = grade(quiz, enrollment, request, lang, sourceLangOfLesson(lessonId));
+
+        // Đạt → tick hoàn thành bài, để tiến độ khoá và chứng chỉ chạy đúng luồng
+        // chung thay vì có một đường riêng cho bài quiz. completeQuizLesson (không
+        // completeLesson) vì bài loại QUIZ giờ bị completeLesson từ chối thẳng —
+        // đây là lối đi DUY NHẤT hợp lệ để tick xong một bài kiểm tra.
+        if (result.passed) learnerService.completeQuizLesson(lessonId, userId);
+
+        return result.response;
+    }
+
+    // ──────────────────────────── làm bài — bài thi cuối khoá ────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public AcademyQuizResponse getFinalExamForLearner(Integer courseId, Integer userId, String lang) {
+        AcademyQuiz quiz = quizRepository.findByCourseId(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Khoá này chưa có bài thi cuối khoá"));
+
+        Integer enrollmentId = findEnrollmentId(courseId, userId);
+        int used = enrollmentId == null ? 0
+                : (int) attemptRepository.countByEnrollmentIdAndQuizId(enrollmentId, quiz.getId());
+
+        return toResponse(quiz, lang, sourceLangOfCourse(courseId), false, used);
+    }
+
+    @Override
+    @Transactional
+    public AcademyQuizAttemptResponse submitFinalExam(Integer courseId, Integer userId,
+                                                       AcademyQuizAttemptRequest request, String lang) {
+        AcademyQuiz quiz = quizRepository.findByCourseId(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Khoá này chưa có bài thi cuối khoá"));
+        AcademyEnrollment enrollment = requireEnrollment(courseId, userId);
+
+        GradeResult result = grade(quiz, enrollment, request, lang, sourceLangOfCourse(courseId));
+
+        // Bài thi cuối khoá KHÔNG gắn bài học nào để tick — thay vào đó chấm lại
+        // điều kiện hoàn thành cả khoá. Nếu mọi bài học đã 100% từ trước, đạt bài
+        // thi ở đây là điều kiện cuối cùng còn thiếu → khoá đóng ngay tại lượt nộp.
+        if (result.passed) learnerService.recheckCourseCompletion(courseId, userId);
+
+        return result.response;
+    }
+
+    // ──────────────────────────── helpers dùng chung ────────────────────────────
+
+    private record GradeResult(AcademyQuizAttemptResponse response, boolean passed) {}
+
+    /** Chấm điểm + ghi lượt làm. Dùng chung cho cả quiz bài học và bài thi cuối khoá. */
+    private GradeResult grade(AcademyQuiz quiz, AcademyEnrollment enrollment,
+                              AcademyQuizAttemptRequest request, String lang, String srcLang) {
+        long used = attemptRepository.countByEnrollmentIdAndQuizId(enrollment.getId(), quiz.getId());
+        if (quiz.getMaxAttempts() > 0 && used >= quiz.getMaxAttempts()) {
+            throw new BusinessException("Bạn đã dùng hết " + quiz.getMaxAttempts() + " lượt làm bài.");
+        }
+
+        List<AcademyQuizQuestion> questions =
+                questionRepository.findByQuizIdOrderBySortOrderAscIdAsc(quiz.getId());
+        if (questions.isEmpty()) {
+            throw new BusinessException("Bài kiểm tra chưa có câu hỏi nào.");
+        }
+
+        Map<Integer, List<String>> answers =
+                request == null || request.answers() == null ? Map.of() : request.answers();
+
+        List<Integer> wrong = new ArrayList<>();
+        List<AcademyQuizAttemptResponse.ReviewItem> review = new ArrayList<>();
+        int correctCount = 0;
+
+        for (AcademyQuizQuestion q : questions) {
+            List<StoredOption> options = readOptions(q.getOptionsJson());
+            Set<String> expected = options.stream()
+                    .filter(o -> Boolean.TRUE.equals(o.correct()))
+                    .map(StoredOption::key)
+                    .collect(Collectors.toCollection(HashSet::new));
+            Set<String> given = new HashSet<>(answers.getOrDefault(q.getId(), List.of()));
+
+            // Đúng = trùng KHỚP HOÀN TOÀN. Chọn thừa một đáp án sai vẫn là sai —
+            // câu nhiều lựa chọn mà cho điểm từng phần thì tick hết là qua.
+            if (expected.equals(given)) correctCount++;
+            else wrong.add(q.getId());
+
+            review.add(new AcademyQuizAttemptResponse.ReviewItem(
+                    q.getId(),
+                    List.copyOf(expected),
+                    LocalizationHelper.pick(q.getExplanationI18n(), q.getExplanation(), lang, srcLang)));
+        }
+
+        int score = (int) Math.round(correctCount * 100.0 / questions.size());
+        boolean passed = score >= quiz.getPassScore();
+
+        attemptRepository.save(AcademyQuizAttempt.builder()
+                .enrollmentId(enrollment.getId())
+                .quizId(quiz.getId())
+                .score(score)
+                .passed(passed)
+                .answersJson(writeJson(answers))
+                .build());
+
+        return new GradeResult(new AcademyQuizAttemptResponse(
+                score, passed, quiz.getPassScore(), (int) used + 1, wrong, review), passed);
+    }
+
+    /** Ghi đè toàn bộ câu hỏi của 1 quiz (bài học hoặc cuối khoá) trong 1 transaction. */
+    private AcademyQuiz saveQuizWithQuestions(AcademyQuiz quiz, AcademyQuizRequest request) {
         quiz.setPassScore(clampScore(request.passScore()));
         quiz.setMaxAttempts(request.maxAttempts() != null && request.maxAttempts() > 0
                 ? request.maxAttempts() : 0);
@@ -108,120 +287,30 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
             publishTranslate(entity.getId(), "explanation", entity.getExplanation());
         }
 
-        // Bài có quiz thì loại nội dung phải là QUIZ, kẻo mục lục hiện sai biểu tượng
-        // và người học không biết đây là bài kiểm tra.
-        if (lesson.getLessonType() != com.moovpark.moovparkbackend.models.enums.AcademyLessonType.QUIZ) {
-            lesson.setLessonType(com.moovpark.moovparkbackend.models.enums.AcademyLessonType.QUIZ);
-            lessonRepository.save(lesson);
-        }
-
-        return toResponse(saved, null, null, true, 0);
+        return saved;
     }
 
-    @Override
-    @Transactional
-    public void delete(Integer lessonId) {
-        quizRepository.findByLessonId(lessonId).ifPresent(q -> {
-            questionRepository.deleteByQuizId(q.getId());
-            quizRepository.delete(q);
-        });
+    private void deleteQuizEntity(AcademyQuiz quiz) {
+        questionRepository.deleteByQuizId(quiz.getId());
+        quizRepository.delete(quiz);
     }
 
-    // ──────────────────────────── làm bài ────────────────────────────
-
-    @Override
-    @Transactional(readOnly = true)
-    public AcademyQuizResponse getForLearner(Integer lessonId, Integer userId, String lang) {
-        AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
-                .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
-
-        Integer enrollmentId = findEnrollmentId(lessonId, userId);
-        int used = enrollmentId == null ? 0
-                : (int) attemptRepository.countByEnrollmentIdAndQuizId(enrollmentId, quiz.getId());
-
-        return toResponse(quiz, lang, sourceLangOfLesson(lessonId), false, used);
+    private AcademyCourse requireCourse(Integer courseId) {
+        return courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
     }
-
-    @Override
-    @Transactional
-    public AcademyQuizAttemptResponse submit(Integer lessonId, Integer userId,
-                                             AcademyQuizAttemptRequest request, String lang) {
-        AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
-                .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
-
-        AcademyEnrollment enrollment = requireEnrollment(lessonId, userId);
-        long used = attemptRepository.countByEnrollmentIdAndQuizId(enrollment.getId(), quiz.getId());
-        if (quiz.getMaxAttempts() > 0 && used >= quiz.getMaxAttempts()) {
-            throw new BusinessException("Bạn đã dùng hết " + quiz.getMaxAttempts() + " lượt làm bài.");
-        }
-
-        List<AcademyQuizQuestion> questions =
-                questionRepository.findByQuizIdOrderBySortOrderAscIdAsc(quiz.getId());
-        if (questions.isEmpty()) {
-            throw new BusinessException("Bài kiểm tra chưa có câu hỏi nào.");
-        }
-
-        Map<Integer, List<String>> answers =
-                request == null || request.answers() == null ? Map.of() : request.answers();
-
-        List<Integer> wrong = new ArrayList<>();
-        List<AcademyQuizAttemptResponse.ReviewItem> review = new ArrayList<>();
-        String srcLang = sourceLangOfLesson(lessonId);
-        int correctCount = 0;
-
-        for (AcademyQuizQuestion q : questions) {
-            List<StoredOption> options = readOptions(q.getOptionsJson());
-            Set<String> expected = options.stream()
-                    .filter(o -> Boolean.TRUE.equals(o.correct()))
-                    .map(StoredOption::key)
-                    .collect(java.util.stream.Collectors.toCollection(HashSet::new));
-            Set<String> given = new HashSet<>(answers.getOrDefault(q.getId(), List.of()));
-
-            // Đúng = trùng KHỚP HOÀN TOÀN. Chọn thừa một đáp án sai vẫn là sai —
-            // câu nhiều lựa chọn mà cho điểm từng phần thì tick hết là qua.
-            if (expected.equals(given)) correctCount++;
-            else wrong.add(q.getId());
-
-            review.add(new AcademyQuizAttemptResponse.ReviewItem(
-                    q.getId(),
-                    List.copyOf(expected),
-                    LocalizationHelper.pick(q.getExplanationI18n(), q.getExplanation(), lang, srcLang)));
-        }
-
-        int score = (int) Math.round(correctCount * 100.0 / questions.size());
-        boolean passed = score >= quiz.getPassScore();
-
-        attemptRepository.save(AcademyQuizAttempt.builder()
-                .enrollmentId(enrollment.getId())
-                .quizId(quiz.getId())
-                .score(score)
-                .passed(passed)
-                .answersJson(writeJson(answers))
-                .build());
-
-        // Đạt → tick hoàn thành bài, để tiến độ khoá và chứng chỉ chạy đúng luồng
-        // chung thay vì có một đường riêng cho bài quiz.
-        if (passed) learnerService.completeLesson(lessonId, userId);
-
-        return new AcademyQuizAttemptResponse(
-                score, passed, quiz.getPassScore(), (int) used + 1, wrong, review);
-    }
-
-    // ──────────────────────────── helpers ────────────────────────────
 
     private AcademyLesson requireLesson(Integer lessonId) {
         return lessonRepository.findById(lessonId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học #" + lessonId));
     }
 
-    private AcademyEnrollment requireEnrollment(Integer lessonId, Integer userId) {
-        Integer courseId = courseIdOfLesson(lessonId);
+    private AcademyEnrollment requireEnrollment(Integer courseId, Integer userId) {
         return enrollmentRepository.findByUserIdAndCourseId(userId, courseId)
                 .orElseThrow(() -> new BusinessException("Bạn chưa bắt đầu khoá học này."));
     }
 
-    private Integer findEnrollmentId(Integer lessonId, Integer userId) {
-        Integer courseId = courseIdOfLesson(lessonId);
+    private Integer findEnrollmentId(Integer courseId, Integer userId) {
         return enrollmentRepository.findByUserIdAndCourseId(userId, courseId)
                 .map(AcademyEnrollment::getId)
                 .orElse(null);
@@ -235,7 +324,11 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     }
 
     private String sourceLangOfLesson(Integer lessonId) {
-        return courseRepository.findById(courseIdOfLesson(lessonId))
+        return sourceLangOfCourse(courseIdOfLesson(lessonId));
+    }
+
+    private String sourceLangOfCourse(Integer courseId) {
+        return courseRepository.findById(courseId)
                 .map(AcademyCourse::getSourceLang)
                 .orElse(LocalizationHelper.DEFAULT_LANG);
     }
@@ -268,7 +361,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
                         })
                         .toList();
 
-        return new AcademyQuizResponse(quiz.getId(), quiz.getLessonId(), quiz.getPassScore(),
+        return new AcademyQuizResponse(quiz.getId(), quiz.getLessonId(), quiz.getCourseId(), quiz.getPassScore(),
                 quiz.getMaxAttempts(), attemptsUsed, questions);
     }
 

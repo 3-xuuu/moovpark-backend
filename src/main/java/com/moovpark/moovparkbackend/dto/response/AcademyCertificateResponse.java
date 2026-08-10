@@ -15,6 +15,8 @@ public record AcademyCertificateResponse(
         String certificateNo,
         String recipientName,
         String courseTitle,
-        LocalDateTime issuedAt
+        LocalDateTime issuedAt,
+        /** Null nếu khoá không có bài thi cuối khoá. */
+        Integer finalScore
 ) {
 }

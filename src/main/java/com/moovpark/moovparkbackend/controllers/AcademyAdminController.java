@@ -177,4 +177,27 @@ public class AcademyAdminController {
     public void deleteQuiz(@PathVariable Integer lessonId) {
         academyQuizService.delete(lessonId);
     }
+
+    // ──────────────────── BÀI THI CUỐI KHOÁ ────────────────────
+
+    @Operation(summary = "Đọc bài thi cuối khoá KÈM đáp án đúng (null nếu khoá chưa có)")
+    @GetMapping("/courses/{courseId}/final-exam")
+    public ResponseEntity<AcademyQuizResponse> getFinalExam(@PathVariable Integer courseId) {
+        AcademyQuizResponse quiz = academyQuizService.getForAuthoringByCourse(courseId, null);
+        return quiz == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(quiz);
+    }
+
+    @Operation(summary = "Ghi đè toàn bộ bài thi cuối khoá (tạo mới nếu chưa có)")
+    @PutMapping("/courses/{courseId}/final-exam")
+    public ResponseEntity<AcademyQuizResponse> upsertFinalExam(
+            @PathVariable Integer courseId, @RequestBody AcademyQuizRequest request) {
+        return ResponseEntity.ok(academyQuizService.upsertForCourse(courseId, request));
+    }
+
+    @Operation(summary = "Xoá bài thi cuối khoá")
+    @DeleteMapping("/courses/{courseId}/final-exam")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteFinalExam(@PathVariable Integer courseId) {
+        academyQuizService.deleteForCourse(courseId);
+    }
 }

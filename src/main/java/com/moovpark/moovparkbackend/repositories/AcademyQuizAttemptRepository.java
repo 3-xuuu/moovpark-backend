@@ -12,4 +12,10 @@ public interface AcademyQuizAttemptRepository extends JpaRepository<AcademyQuizA
     List<AcademyQuizAttempt> findByEnrollmentIdAndQuizIdOrderByIdDesc(Integer enrollmentId, Integer quizId);
 
     long countByEnrollmentIdAndQuizId(Integer enrollmentId, Integer quizId);
+
+    boolean existsByEnrollmentIdAndQuizIdAndPassedTrue(Integer enrollmentId, Integer quizId);
+
+    /** Lượt đạt điểm cao nhất — dùng snapshot điểm final exam lên chứng chỉ. */
+    java.util.Optional<AcademyQuizAttempt> findFirstByEnrollmentIdAndQuizIdAndPassedTrueOrderByScoreDesc(
+            Integer enrollmentId, Integer quizId);
 }

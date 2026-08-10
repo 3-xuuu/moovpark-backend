@@ -47,4 +47,8 @@ public class AcademyCertificate extends BaseEntity {
 
     @Column(name = "issued_at")
     private LocalDateTime issuedAt;
+
+    /** Điểm bài thi cuối khoá tại thời điểm cấp. Null nếu khoá không có final exam. */
+    @Column(name = "final_score")
+    private Integer finalScore;
 }

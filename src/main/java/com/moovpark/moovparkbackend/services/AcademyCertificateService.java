@@ -21,6 +21,15 @@ public interface AcademyCertificateService {
      */
     void issueIfCompleted(AcademyEnrollment enrollment);
 
+    /**
+     * Thu hồi chứng chỉ nếu khoá không còn ở trạng thái COMPLETED.
+     *
+     * <p>Gọi tại thời điểm enrollment rớt khỏi COMPLETED (bỏ tick một bài đã học).
+     * Không có thao tác này thì PDF chứng chỉ vẫn tải được dù điều kiện cấp không
+     * còn đúng — "MoovPark Certified" mất giá trị làm bằng chứng.</p>
+     */
+    void revokeIfIncomplete(AcademyEnrollment enrollment);
+
     List<AcademyCertificateResponse> listMine(Integer userId);
 
     /** PDF chứng chỉ. Kiểm tra quyền sở hữu — không ai tải chứng chỉ của người khác. */
