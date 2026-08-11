@@ -35,6 +35,20 @@ public record AcademyCourseResponse(
         Integer lessonCount,
         Integer certificateTemplateId,
         Integer sortOrder,
+        /**
+         * true = người học THẤY khoá này nhưng KHÔNG được vào học (sai vai trò với
+         * khoá {@code ROLE_LOCKED}).
+         *
+         * <p>WHY hiện rồi khoá thay vì giấu hẳn? → Giấu khiến người học không biết
+         * khoá tồn tại để mà xin quyền, và người quản lý không hiểu vì sao nhân
+         * viên báo "không thấy khoá anh giao". Hiện kèm lý do là thông tin, không
+         * phải rò rỉ — {@code modules} luôn null ở trạng thái này nên không một
+         * dòng nội dung nào rời khỏi server.</p>
+         *
+         * <p>Chỉ có nghĩa ở mặt người học đã đăng nhập. Mặt public và mặt admin
+         * luôn trả false.</p>
+         */
+        Boolean locked,
         List<AcademyModuleResponse> modules
 ) {
 }

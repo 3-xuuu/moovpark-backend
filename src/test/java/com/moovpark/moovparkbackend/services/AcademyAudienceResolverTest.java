@@ -99,6 +99,18 @@ class AcademyAudienceResolverTest {
     }
 
     @Test
+    @DisplayName("canAccess=false nghĩa là 'hiện nhưng khoá', không phải 'giấu'")
+    void deniedCourseIsStillVisibleAsLocked() {
+        // Hợp đồng với AcademyLearnerServiceImpl: cùng một false vừa dùng để dựng cờ
+        // locked ở danh sách, vừa dùng để chặn ở getLesson/enroll/complete. Ai đổi
+        // canAccess thành "ẩn khỏi danh sách" sẽ làm hỏng một trong hai chỗ.
+        AcademyCourse c = course(AcademyAccessMode.ROLE_LOCKED, "SALES");
+        assertThat(resolver.canAccess(c, staff("RECEPTION"))).isFalse();
+        // Khoá vẫn phải đọc được metadata để render card khoá — không ném exception.
+        assertThat(c.getAudienceRoles()).isEqualTo("SALES");
+    }
+
+    @Test
     @DisplayName("Đường ghi: không cho lưu khoá ROLE_LOCKED mà bỏ trống vai trò")
     void authoringRejectsLockedCourseWithoutRoles() {
         assertThatThrownBy(() ->

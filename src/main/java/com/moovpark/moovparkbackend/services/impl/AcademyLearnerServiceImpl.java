@@ -76,10 +76,6 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                     .toList());
         }
 
-        // Lọc bằng CHÍNH hàm mà cổng truy cập dùng. Trước đây danh sách lọc theo
-        // một vai trò tuỳ ý còn cổng lại kiểm kiểu khác — khoá hiện trên danh sách
-        // nhưng mở ra thì 404, và ngược lại.
-        courses = courses.stream().filter(c -> audienceResolver.canAccess(c, audience)).toList();
         if (courses.isEmpty()) return List.of();
 
         // 1 query lấy hết enrollment của user → tra bằng map, không N+1.
@@ -91,8 +87,12 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         List<AcademyLearnerCourseResponse> out = new ArrayList<>();
         for (AcademyCourse c : courses) {
             AcademyEnrollment enrollment = byCourse.get(c.getId());
+            // Khoá sai vai trò VẪN nằm trong danh sách, chỉ mang cờ locked: giấu
+            // hẳn thì người học không biết khoá tồn tại để xin quyền, và quản lý
+            // không hiểu vì sao nhân viên báo "không thấy khoá anh giao".
+            boolean locked = !audienceResolver.canAccess(c, audience);
             out.add(new AcademyLearnerCourseResponse(
-                    toCourseResponse(c, lang, null),
+                    toCourseResponse(c, lang, null, locked),
                     enrollment == null ? null : toEnrollmentResponse(enrollment, c)));
         }
         return out;
@@ -101,7 +101,16 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     @Override
     @Transactional(readOnly = true)
     public AcademyCourseResponse getCourse(String slug, Integer userId, String lang) {
-        AcademyCourse course = requirePublishedCourse(slug, userId);
+        // Landing là ĐƯỜNG DUY NHẤT được vào ở trạng thái locked — người học bấm từ
+        // card khoá phải đọc được vì sao mình không vào được. Mọi đường khác (bài
+        // học, ghi tiến độ, quiz) vẫn 404 như cũ.
+        LearnerAudience audience = audienceResolver.resolve(userId);
+        AcademyCourse course = requireVisibleCourse(slug, audience);
+        if (!audienceResolver.canAccess(course, audience)) {
+            // KHÔNG kèm cây chương/bài: người học được biết khoá tồn tại và dành cho
+            // vai trò nào, không được biết bên trong dạy gì.
+            return toCourseResponse(course, lang, null, true);
+        }
 
         // Tập bài đã hoàn thành — rỗng khi người học chưa ghi danh.
         Set<Integer> completed = enrollmentRepository
@@ -112,7 +121,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                         .collect(Collectors.toSet()))
                 .orElseGet(HashSet::new);
 
-        return toCourseResponse(course, lang, buildTree(course, lang, completed, false));
+        return toCourseResponse(course, lang, buildTree(course, lang, completed, false), false);
     }
 
     @Override
@@ -166,7 +175,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         // Guard ở CẢ đường ghi, không chỉ đường đọc: thiếu chỗ này thì phụ huynh
         // POST thẳng /lessons/{id}/complete cho khoá nội bộ vẫn tích được tiến độ,
         // đủ 100% là được cấp chứng chỉ khoá mà họ không được phép học.
-        AcademyCourse course = requireAccessible(courseOfLesson(lesson), userId);
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audienceResolver.resolve(userId));
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         AcademyLessonProgress progress = progressRepository
@@ -191,7 +200,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     @Transactional
     public AcademyEnrollmentResponse uncompleteLesson(Integer lessonId, Integer userId) {
         AcademyLesson lesson = requireLesson(lessonId);
-        AcademyCourse course = requireAccessible(courseOfLesson(lesson), userId);
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audienceResolver.resolve(userId));
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         progressRepository.findByEnrollmentIdAndLessonId(enrollment.getId(), lessonId)
@@ -212,7 +221,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     public void trackWatched(Integer lessonId, Integer userId, Integer watchedSec) {
         if (watchedSec == null || watchedSec < 0) return;
         AcademyLesson lesson = requireLesson(lessonId);
-        AcademyCourse course = requireAccessible(courseOfLesson(lesson), userId);
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audienceResolver.resolve(userId));
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         AcademyLessonProgress progress = progressRepository
@@ -242,10 +251,29 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
      * được tài liệu nội bộ của trung tâm khác.
      */
     private AcademyCourse requirePublishedCourse(String slug, Integer userId) {
+        LearnerAudience audience = audienceResolver.resolve(userId);
+        return requireAccessible(requireVisibleCourse(slug, audience), audience);
+    }
+
+    /**
+     * Khoá người học được THẤY: đã publish và (nếu là khoá nội bộ) thuộc đúng
+     * tenant của họ. KHÔNG kiểm vai trò.
+     *
+     * <p>WHY tách khỏi {@link #requirePublishedCourse}? → "Thấy được" và "học được"
+     * là hai câu hỏi khác nhau kể từ khi khoá sai vai trò hiện ra ở trạng thái
+     * locked. Hai rào ở đây thì KHÔNG bao giờ nới: khoá chưa publish và khoá của
+     * tenant khác vẫn phải 404 tuyệt đối — lộ tiêu đề của chúng là rò rỉ thật,
+     * khác hẳn việc nói cho nhân viên biết công ty có khoá dành cho vai trò khác.</p>
+     */
+    private AcademyCourse requireVisibleCourse(String slug, LearnerAudience audience) {
         AcademyCourse course = courseRepository.findBySlug(slug)
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'"));
-        return requireAccessible(course, userId);
+
+        if (course.getPartnerId() != null && !course.getPartnerId().equals(audience.rootTenantId())) {
+            throw new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'");
+        }
+        return course;
     }
 
     /** Bản theo id — dùng cho các đường vào nhận {@code courseId} (enroll, recheck). */
@@ -253,7 +281,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         AcademyCourse course = courseRepository.findById(courseId)
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
-        return requireAccessible(course, userId);
+        return requireAccessible(course, audienceResolver.resolve(userId));
     }
 
     /**
@@ -272,9 +300,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
      * <p>WHY ném 404 chứ không 403: 403 xác nhận "khoá này có tồn tại", biến
      * endpoint thành công cụ dò danh mục nội bộ.</p>
      */
-    private AcademyCourse requireAccessible(AcademyCourse course, Integer userId) {
-        LearnerAudience audience = audienceResolver.resolve(userId);
-
+    private AcademyCourse requireAccessible(AcademyCourse course, LearnerAudience audience) {
         if (course.getPartnerId() != null && !course.getPartnerId().equals(audience.rootTenantId())) {
             throw new ResourceNotFoundException("Không tìm thấy khoá học '" + course.getSlug() + "'");
         }
@@ -401,7 +427,8 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     }
 
     private AcademyCourseResponse toCourseResponse(AcademyCourse c, String lang,
-                                                   List<AcademyModuleResponse> modules) {
+                                                   List<AcademyModuleResponse> modules,
+                                                   boolean locked) {
         String src = c.getSourceLang();
         return new AcademyCourseResponse(
                 c.getId(), c.getSlug(),
@@ -411,7 +438,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                 c.getCoverImageUrl(), c.getAudienceRoles(), c.getAccessMode(), c.getLevel(), src,
                 c.getPartnerId(), c.getIsPublished(), c.getIsMandatory(),
                 c.getEstimatedMin(), c.getLessonCount(), c.getCertificateTemplateId(),
-                c.getSortOrder(), modules);
+                c.getSortOrder(), locked, modules);
     }
 
     private AcademyLessonResponse toLessonResponse(AcademyLesson l, String lang, String sourceLang,

@@ -377,7 +377,8 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
                 c.getCoverImageUrl(), c.getAudienceRoles(), c.getAccessMode(), c.getLevel(), c.getSourceLang(),
                 c.getPartnerId(), c.getIsPublished(), c.getIsMandatory(),
                 c.getEstimatedMin(), c.getLessonCount(), c.getCertificateTemplateId(),
-                c.getSortOrder(), modules);
+                // locked=false: hai mặt này không có khái niệm người học sai vai trò.
+                c.getSortOrder(), false, modules);
     }
 
     private AcademyModuleResponse toModuleResponse(AcademyModule m, List<AcademyLesson> lessons) {

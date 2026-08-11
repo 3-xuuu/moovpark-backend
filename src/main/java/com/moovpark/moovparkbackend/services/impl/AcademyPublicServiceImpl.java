@@ -147,7 +147,8 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
                 c.getCoverImageUrl(), c.getAudienceRoles(), c.getAccessMode(), c.getLevel(), src,
                 c.getPartnerId(), c.getIsPublished(), c.getIsMandatory(),
                 c.getEstimatedMin(), c.getLessonCount(), c.getCertificateTemplateId(),
-                c.getSortOrder(), modules);
+                // locked=false: hai mặt này không có khái niệm người học sai vai trò.
+                c.getSortOrder(), false, modules);
     }
 
     private AcademyLessonResponse toLessonResponse(AcademyLesson l, String lang, String sourceLang) {
