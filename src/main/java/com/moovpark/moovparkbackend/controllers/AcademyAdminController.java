@@ -86,6 +86,13 @@ public class AcademyAdminController {
         academyAdminService.deleteCourse(id);
     }
 
+    @Operation(summary = "Sắp xếp lại thứ tự khoá học")
+    @PatchMapping("/courses/reorder")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reorderCourses(@RequestBody AcademyReorderRequest request) {
+        academyAdminService.reorderCourses(request);
+    }
+
     // ──────────────── MODULE ────────────────
 
     @Operation(summary = "Tạo chương")

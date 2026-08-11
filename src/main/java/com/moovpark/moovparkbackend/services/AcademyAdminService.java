@@ -35,6 +35,15 @@ public interface AcademyAdminService {
 
     void deleteCourse(Integer id);
 
+    /**
+     * Sắp xếp lại danh sách khoá trong 1 transaction — mirror {@link #reorderModules}.
+     *
+     * <p>WHY 1 request chứa cả danh sách thay vì PATCH từng khoá? Kéo một khoá lên
+     * đầu làm đổi sortOrder của mọi khoá phía sau; N request riêng lẻ sẽ để lại
+     * thứ tự sai giữa chừng nếu một request rớt giữa chừng.</p>
+     */
+    void reorderCourses(AcademyReorderRequest request);
+
     AcademyModuleResponse createModule(AcademyModuleRequest request);
 
     AcademyModuleResponse updateModule(Integer id, AcademyModuleRequest request);

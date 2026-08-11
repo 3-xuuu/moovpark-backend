@@ -160,6 +160,18 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
         log.info("Academy course #{} ({}) deleted", id, course.getSlug());
     }
 
+    @Override
+    @Transactional
+    public void reorderCourses(AcademyReorderRequest request) {
+        if (request == null || request.items() == null) return;
+        for (AcademyReorderRequest.Item item : request.items()) {
+            courseRepository.findById(item.id()).ifPresent(c -> {
+                c.setSortOrder(item.sortOrder());
+                courseRepository.save(c);
+            });
+        }
+    }
+
     // ──────────────────────────── MODULE ────────────────────────────
 
     @Override
