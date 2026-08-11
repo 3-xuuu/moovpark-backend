@@ -10,10 +10,12 @@ import com.moovpark.moovparkbackend.dto.response.AcademyModuleResponse;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.AcademyCourseLevel;
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.AcademyAudienceResolver;
 import com.moovpark.moovparkbackend.services.AcademyTenantService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
@@ -79,6 +81,10 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
         Partner root = resolveRootTenant(userId);
         quotaValidator.assertFeatureAllowed(PlanFeature.TENANT_ACADEMY, root.getId());
 
+        AcademyAccessMode accessMode = request.accessMode() != null
+                ? request.accessMode() : AcademyAccessMode.OPEN;
+        AcademyAudienceResolver.validateAuthoring(accessMode, request.audienceRoles());
+
         AcademyCourse course = AcademyCourse.builder()
                 .slug(ensureUniqueSlug(request.slug(), request.title(), null))
                 .title(request.title())
@@ -86,6 +92,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
                 .description(request.description())
                 .coverImageUrl(request.coverImageUrl())
                 .audienceRoles(request.audienceRoles())
+                .accessMode(accessMode)
                 .level(request.level() != null ? request.level() : AcademyCourseLevel.BEGINNER)
                 .sourceLang(root.getSourceLang() != null ? root.getSourceLang() : "vi")
                 .partnerId(root.getId())
@@ -107,6 +114,9 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
         if (request.description() != null) existing.setDescription(request.description());
         if (request.coverImageUrl() != null) existing.setCoverImageUrl(request.coverImageUrl());
         if (request.audienceRoles() != null) existing.setAudienceRoles(request.audienceRoles());
+        if (request.accessMode() != null) existing.setAccessMode(request.accessMode());
+        // Kiểm SAU khi ghép patch — xem lý do ở AcademyAdminServiceImpl#updateCourse.
+        AcademyAudienceResolver.validateAuthoring(existing.getAccessMode(), existing.getAudienceRoles());
         if (request.level() != null) existing.setLevel(request.level());
         if (request.isPublished() != null) existing.setIsPublished(request.isPublished());
         if (request.sortOrder() != null) existing.setSortOrder(request.sortOrder());
@@ -364,7 +374,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     private AcademyCourseResponse toCourseResponse(AcademyCourse c, List<AcademyModuleResponse> modules) {
         return new AcademyCourseResponse(
                 c.getId(), c.getSlug(), c.getTitle(), c.getSummary(), c.getDescription(),
-                c.getCoverImageUrl(), c.getAudienceRoles(), c.getLevel(), c.getSourceLang(),
+                c.getCoverImageUrl(), c.getAudienceRoles(), c.getAccessMode(), c.getLevel(), c.getSourceLang(),
                 c.getPartnerId(), c.getIsPublished(), c.getIsMandatory(),
                 c.getEstimatedMin(), c.getLessonCount(), c.getCertificateTemplateId(),
                 c.getSortOrder(), modules);

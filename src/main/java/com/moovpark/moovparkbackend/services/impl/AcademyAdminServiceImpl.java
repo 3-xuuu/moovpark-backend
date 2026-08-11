@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.models.AcademyCourse;
 import com.moovpark.moovparkbackend.models.AcademyLesson;
 import com.moovpark.moovparkbackend.models.AcademyModule;
 import com.moovpark.moovparkbackend.models.Attachment;
+import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.AcademyCourseLevel;
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
@@ -20,6 +21,7 @@ import com.moovpark.moovparkbackend.repositories.AcademyLessonRepository;
 import com.moovpark.moovparkbackend.repositories.AcademyModuleRepository;
 import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
 import com.moovpark.moovparkbackend.services.AcademyAdminService;
+import com.moovpark.moovparkbackend.services.AcademyAudienceResolver;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import lombok.RequiredArgsConstructor;
@@ -84,6 +86,10 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Override
     @Transactional
     public AcademyCourseResponse createCourse(AcademyCourseRequest request) {
+        AcademyAccessMode accessMode = request.accessMode() != null
+                ? request.accessMode() : AcademyAccessMode.OPEN;
+        AcademyAudienceResolver.validateAuthoring(accessMode, request.audienceRoles());
+
         AcademyCourse course = AcademyCourse.builder()
                 .slug(ensureUniqueSlug(request.slug(), request.title(), null))
                 .title(request.title())
@@ -91,6 +97,7 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
                 .description(request.description())
                 .coverImageUrl(request.coverImageUrl())
                 .audienceRoles(request.audienceRoles())
+                .accessMode(accessMode)
                 .level(request.level() != null ? request.level() : AcademyCourseLevel.BEGINNER)
                 .isPublished(Boolean.TRUE.equals(request.isPublished()))
                 .isMandatory(Boolean.TRUE.equals(request.isMandatory()))
@@ -118,6 +125,10 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
         if (request.description() != null) existing.setDescription(request.description());
         if (request.coverImageUrl() != null) existing.setCoverImageUrl(request.coverImageUrl());
         if (request.audienceRoles() != null) existing.setAudienceRoles(request.audienceRoles());
+        if (request.accessMode() != null) existing.setAccessMode(request.accessMode());
+        // Kiểm SAU khi ghép patch: request có thể chỉ gửi accessMode, vai trò nằm
+        // sẵn ở bản ghi cũ (và ngược lại). Kiểm trên riêng payload sẽ báo sai.
+        AcademyAudienceResolver.validateAuthoring(existing.getAccessMode(), existing.getAudienceRoles());
         if (request.level() != null) existing.setLevel(request.level());
         if (request.isPublished() != null) existing.setIsPublished(request.isPublished());
         if (request.isMandatory() != null) existing.setIsMandatory(request.isMandatory());
@@ -396,7 +407,7 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     private AcademyCourseResponse toCourseResponse(AcademyCourse c, List<AcademyModuleResponse> modules) {
         return new AcademyCourseResponse(
                 c.getId(), c.getSlug(), c.getTitle(), c.getSummary(), c.getDescription(),
-                c.getCoverImageUrl(), c.getAudienceRoles(), c.getLevel(), c.getSourceLang(),
+                c.getCoverImageUrl(), c.getAudienceRoles(), c.getAccessMode(), c.getLevel(), c.getSourceLang(),
                 c.getPartnerId(), c.getIsPublished(), c.getIsMandatory(),
                 c.getEstimatedMin(), c.getLessonCount(), c.getCertificateTemplateId(),
                 c.getSortOrder(), modules);

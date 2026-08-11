@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.AcademyEnrollment;
 import com.moovpark.moovparkbackend.models.enums.AcademyEnrollmentStatus;
 import com.moovpark.moovparkbackend.repositories.AcademyCourseRepository;
 import com.moovpark.moovparkbackend.repositories.AcademyEnrollmentRepository;
+import com.moovpark.moovparkbackend.services.AcademyAudienceResolver;
 import com.moovpark.moovparkbackend.services.OnboardingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,12 +38,20 @@ public class OnboardingServiceImpl implements OnboardingService {
 
     private final AcademyCourseRepository courseRepository;
     private final AcademyEnrollmentRepository enrollmentRepository;
+    private final AcademyAudienceResolver audienceResolver;
 
     @Override
     @Transactional(readOnly = true)
     public OnboardingStatusResponse getStatus(Integer userId) {
+        // Chỉ đòi những khoá người này THỰC SỰ vào được. Khoá bắt buộc nhưng giới
+        // hạn vai trò khác sẽ không bao giờ hoàn thành nổi — cổng sẽ chặn vĩnh viễn
+        // đúng người đã làm đủ phần của mình, và không có đường tự thoát.
+        var audience = audienceResolver.resolve(userId);
         List<AcademyCourse> required = courseRepository
-                .findByIsMandatoryTrueAndIsPublishedTrueAndPartnerIdIsNull();
+                .findByIsMandatoryTrueAndIsPublishedTrueAndPartnerIdIsNull()
+                .stream()
+                .filter(c -> audienceResolver.canAccess(c, audience))
+                .toList();
 
         // WHY completed=true khi không có khoá bắt buộc nào: giữ nguyên hành vi
         // fail-open của cổng cũ. Chưa cấu hình khoá nào thì không được chặn ai.

@@ -16,8 +16,16 @@ import java.util.List;
  */
 public interface AcademyLearnerService {
 
-    /** Khoá gợi ý theo vai trò + khoá đã ghi danh, kèm tiến độ. */
-    List<AcademyLearnerCourseResponse> listMyCourses(Integer userId, String role, String lang);
+    /**
+     * Khoá người học được phép học + khoá đã ghi danh, kèm tiến độ.
+     *
+     * <p>WHY không còn tham số {@code role}? → Controller từng truyền một vai trò
+     * lấy tuỳ ý từ {@code Set} của user; với người kiêm nhiệm thì kết quả đổi giữa
+     * hai lần gọi. Vai trò giờ do {@code AcademyAudienceResolver} suy từ hồ sơ,
+     * dùng CHUNG với cổng kiểm quyền — danh sách hiện ra và khoá mở được luôn
+     * khớp nhau.</p>
+     */
+    List<AcademyLearnerCourseResponse> listMyCourses(Integer userId, String lang);
 
     /** Chi tiết khoá + cây chương/bài (KHÔNG kèm nội dung bài), đánh dấu bài đã xong. */
     AcademyCourseResponse getCourse(String slug, Integer userId, String lang);

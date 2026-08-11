@@ -10,7 +10,6 @@ import com.moovpark.moovparkbackend.dto.response.AcademyLessonResponse;
 import com.moovpark.moovparkbackend.dto.response.AcademyQuizAttemptResponse;
 import com.moovpark.moovparkbackend.dto.response.AcademyQuizResponse;
 import com.moovpark.moovparkbackend.models.User;
-import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.services.AcademyCertificateService;
 import com.moovpark.moovparkbackend.services.AcademyHelpService;
 import com.moovpark.moovparkbackend.services.AcademyLearnerService;
@@ -45,13 +44,12 @@ public class AcademyController {
     private final AcademyCertificateService academyCertificateService;
     private final AcademyHelpService academyHelpService;
 
-    @Operation(summary = "Khoá gợi ý theo vai trò + khoá đã ghi danh, kèm tiến độ")
+    @Operation(summary = "Khoá người học được phép học + khoá đã ghi danh, kèm tiến độ")
     @GetMapping("/my-courses")
     public ResponseEntity<List<AcademyLearnerCourseResponse>> myCourses(
             @AuthenticationPrincipal User user,
             @RequestParam(required = false) String lang) {
-        return ResponseEntity.ok(
-                academyLearnerService.listMyCourses(user.getId(), primaryRole(user), lang));
+        return ResponseEntity.ok(academyLearnerService.listMyCourses(user.getId(), lang));
     }
 
     @Operation(summary = "Chi tiết khoá + mục lục (không kèm nội dung bài)")
@@ -175,14 +173,4 @@ public class AcademyController {
         return ResponseEntity.ok(academyHelpService.findRelevant(path, lang));
     }
 
-    /**
-     * Vai trò dùng để lọc khoá gợi ý.
-     *
-     * <p>WHY lấy role ĐẦU TIÊN thay vì thử khớp mọi role? → Đây chỉ là gợi ý hiển
-     * thị, không phải phân quyền. Người dùng vẫn mở được mọi khoá đã publish qua
-     * URL; lọc sai chỉ làm danh sách gợi ý kém hợp lý, không hở bảo mật.</p>
-     */
-    private String primaryRole(User user) {
-        return user.getRoles().stream().findFirst().map(UserRole::name).orElse(null);
-    }
 }

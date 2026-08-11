@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.AcademyCourseLevel;
 
 import java.util.List;
@@ -19,6 +20,12 @@ public record AcademyCourseResponse(
         String coverImageUrl,
         /** CSV role, FE tự split để render chip. */
         String audienceRoles,
+        /**
+         * OPEN = chip vai trò chỉ là nhãn "khoá này viết cho ai"; ROLE_LOCKED =
+         * chip là điều kiện vào học. FE dựa vào đây để đổi cách diễn đạt, không
+         * để người học hiểu nhầm khoá mở thành khoá bị khoá.
+         */
+        AcademyAccessMode accessMode,
         AcademyCourseLevel level,
         String sourceLang,
         Integer partnerId,

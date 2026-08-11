@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.AcademyCourseLevel;
 import jakarta.validation.constraints.NotBlank;
 
@@ -19,6 +20,8 @@ public record AcademyCourseRequest(
         String coverImageUrl,
         /** CSV role: "CENTER,TEACHER,PARENT". Null = mọi vai trò. */
         String audienceRoles,
+        /** OPEN = ai cũng học; ROLE_LOCKED = chỉ vai trò trong {@code audienceRoles}. */
+        AcademyAccessMode accessMode,
         AcademyCourseLevel level,
         Boolean isPublished,
         Boolean isMandatory,

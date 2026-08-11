@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.AcademyCourseLevel;
 import jakarta.validation.constraints.NotBlank;
 
@@ -25,6 +26,7 @@ public record AcademyTenantCourseRequest(
         String description,
         String coverImageUrl,
         String audienceRoles,
+        AcademyAccessMode accessMode,
         AcademyCourseLevel level,
         Boolean isPublished,
         Integer sortOrder

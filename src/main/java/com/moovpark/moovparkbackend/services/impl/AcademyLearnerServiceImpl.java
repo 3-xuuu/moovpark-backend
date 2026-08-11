@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.AcademyEnrollmentStatus;
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.AcademyAudienceResolver;
+import com.moovpark.moovparkbackend.services.AcademyAudienceResolver.LearnerAudience;
 import com.moovpark.moovparkbackend.services.AcademyCertificateService;
 import com.moovpark.moovparkbackend.services.AcademyLearnerService;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
@@ -41,9 +43,6 @@ import java.util.stream.Collectors;
 @Slf4j
 public class AcademyLearnerServiceImpl implements AcademyLearnerService {
 
-    /** Vai trò trong {@code audienceRoles} đánh dấu khoá mở cho người ngoài tổ chức. */
-    private static final String ROLE_PARENT = "PARENT";
-
     private final AcademyCourseRepository courseRepository;
     private final AcademyModuleRepository moduleRepository;
     private final AcademyLessonRepository lessonRepository;
@@ -52,31 +51,35 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     private final AcademyQuizRepository quizRepository;
     private final AcademyQuizAttemptRepository quizAttemptRepository;
     private final AttachmentRepository attachmentRepository;
-    private final ParentRepository parentRepository;
     private final PartnerRepository partnerRepository;
-    private final StaffRepository staffRepository;
-    private final TeacherRepository teacherRepository;
     private final AcademyCertificateService certificateService;
+    private final AcademyAudienceResolver audienceResolver;
 
     // ──────────────────────────── đọc ────────────────────────────
 
     @Override
     @Transactional(readOnly = true)
-    public List<AcademyLearnerCourseResponse> listMyCourses(Integer userId, String role, String lang) {
+    public List<AcademyLearnerCourseResponse> listMyCourses(Integer userId, String lang) {
+        // Dò hồ sơ ĐÚNG MỘT LẦN rồi dùng lại cho cả lọc vai trò lẫn khoá nội bộ —
+        // hai câu hỏi này cùng suy ra từ một bộ truy vấn.
+        LearnerAudience audience = audienceResolver.resolve(userId);
+
         List<AcademyCourse> courses = new ArrayList<>(courseRepository
                 .findByIsPublishedTrueAndPartnerIdIsNullOrderBySortOrderAscIdDesc());
 
         // Khoá NỘI BỘ do chính tenant của người học tự soạn (Phase 7) — chỉ hiện
         // thêm nếu resolve được root tenant; PARENT hay tài khoản không gắn tenant
         // nào thì bỏ qua nhánh này, không lỗi.
-        Integer rootTenantId = resolveLearnerRootTenantId(userId);
-        if (rootTenantId != null) {
-            courses.addAll(courseRepository.findByPartnerIdOrderBySortOrderAscIdDesc(rootTenantId).stream()
+        if (audience.rootTenantId() != null) {
+            courses.addAll(courseRepository.findByPartnerIdOrderBySortOrderAscIdDesc(audience.rootTenantId()).stream()
                     .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
                     .toList());
         }
 
-        courses = courses.stream().filter(c -> matchesRole(c, role)).toList();
+        // Lọc bằng CHÍNH hàm mà cổng truy cập dùng. Trước đây danh sách lọc theo
+        // một vai trò tuỳ ý còn cổng lại kiểm kiểu khác — khoá hiện trên danh sách
+        // nhưng mở ra thì 404, và ngược lại.
+        courses = courses.stream().filter(c -> audienceResolver.canAccess(c, audience)).toList();
         if (courses.isEmpty()) return List.of();
 
         // 1 query lấy hết enrollment của user → tra bằng map, không N+1.
@@ -261,71 +264,24 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
      * <ol>
      *   <li><b>Cách ly tenant</b> — khoá nội bộ ({@code partnerId != null}) chỉ
      *   thuộc về đúng tenant của người học.</li>
-     *   <li><b>Người học NGOÀI tổ chức</b> — phụ huynh là KHÁCH HÀNG, không phải
-     *   nhân sự. Khoá không khai {@code PARENT} trong {@code audienceRoles} là
-     *   tài liệu vận hành nội bộ (tài chính, nhân sự, giá, phễu tuyển sinh) →
-     *   phụ huynh không được đọc. Nhân sự đọc chéo khoá của nhau thì VẪN MỞ, đó
-     *   là điều tốt, không chặn.</li>
+     *   <li><b>Vai trò</b> — uỷ cho {@link AcademyAudienceResolver#canAccess}, nơi
+     *   giữ toàn bộ luật: khoá {@code ROLE_LOCKED} chỉ mở cho vai trò được khai,
+     *   khoá {@code OPEN} vẫn chặn phụ huynh khỏi tài liệu vận hành nội bộ.</li>
      * </ol>
      *
      * <p>WHY ném 404 chứ không 403: 403 xác nhận "khoá này có tồn tại", biến
      * endpoint thành công cụ dò danh mục nội bộ.</p>
      */
     private AcademyCourse requireAccessible(AcademyCourse course, Integer userId) {
-        if (course.getPartnerId() != null) {
-            Integer rootTenantId = resolveLearnerRootTenantId(userId);
-            if (!course.getPartnerId().equals(rootTenantId)) {
-                throw new ResourceNotFoundException("Không tìm thấy khoá học '" + course.getSlug() + "'");
-            }
-        }
+        LearnerAudience audience = audienceResolver.resolve(userId);
 
-        // Thứ tự CÓ CHỦ ĐÍCH: matchesRole() thuần bộ nhớ, isExternalLearner() tốn
-        // tới 4 truy vấn. Khoá mở cho mọi vai trò (audienceRoles rỗng) hoặc có khai
-        // PARENT sẽ thoát ở vế đầu, không tốn query nào.
-        if (!matchesRole(course, ROLE_PARENT) && isExternalLearner(userId)) {
+        if (course.getPartnerId() != null && !course.getPartnerId().equals(audience.rootTenantId())) {
+            throw new ResourceNotFoundException("Không tìm thấy khoá học '" + course.getSlug() + "'");
+        }
+        if (!audienceResolver.canAccess(course, audience)) {
             throw new ResourceNotFoundException("Không tìm thấy khoá học '" + course.getSlug() + "'");
         }
         return course;
-    }
-
-    /**
-     * Người học NGOÀI tổ chức = chỉ có hồ sơ Parent, không có hồ sơ nội bộ nào.
-     *
-     * <p>WHY không đọc {@code user.getRoles()}? Đó là {@code HashSet} nên
-     * {@code findFirst()} trả về vai trò tuỳ ý — dùng cho phân quyền là sai. Hồ sơ
-     * (Partner/Staff/Teacher/Parent) là dữ liệu xác định, kiểm được chắc chắn.</p>
-     *
-     * <p>WHY kiểm hồ sơ nội bộ TRƯỚC: giáo viên có con học tại trung tâm vừa là
-     * Teacher vừa là Parent — họ là người trong tổ chức, không được chặn.</p>
-     */
-    private boolean isExternalLearner(Integer userId) {
-        if (partnerRepository.findByUserId(userId).isPresent()) return false;
-        if (staffRepository.findByUserId(userId).isPresent()) return false;
-        if (teacherRepository.findByUserId(userId).isPresent()) return false;
-        return parentRepository.findByUserId(userId).isPresent();
-    }
-
-    /**
-     * Root tenant của người học — dùng để hiện + xem được khoá nội bộ tenant
-     * (Phase 7). Thử lần lượt 3 loại tài khoản hay đăng nhập Academy nhất: chủ
-     * trung tâm (Partner), nhân viên (Staff), giáo viên (Teacher). Không khớp
-     * loại nào (vd PARENT) → null, người dùng chỉ thấy khoá global.
-     */
-    private Integer resolveLearnerRootTenantId(Integer userId) {
-        var partner = partnerRepository.findByUserId(userId);
-        if (partner.isPresent()) return partner.get().resolveTenantRootId();
-
-        var staff = staffRepository.findByUserId(userId);
-        if (staff.isPresent() && staff.get().getPartnerId() != null) {
-            return partnerRepository.findById(staff.get().getPartnerId())
-                    .map(Partner::resolveTenantRootId)
-                    .orElse(null);
-        }
-
-        var teacher = teacherRepository.findByUserId(userId);
-        if (teacher.isPresent()) return teacher.get().getRootTenantId();
-
-        return null;
     }
 
     private AcademyLesson requireLesson(Integer id) {
@@ -412,15 +368,6 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         return toEnrollmentResponse(recalculated, course);
     }
 
-    /** Khoá không khai vai trò = dành cho tất cả. */
-    private boolean matchesRole(AcademyCourse course, String role) {
-        String roles = course.getAudienceRoles();
-        if (roles == null || roles.isBlank() || role == null || role.isBlank()) return true;
-        return List.of(roles.split(",")).stream()
-                .map(String::trim)
-                .anyMatch(r -> r.equalsIgnoreCase(role));
-    }
-
     /**
      * Cây chương→bài bằng 2 query.
      *
@@ -461,7 +408,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                 LocalizationHelper.pick(c.getTitleI18n(), c.getTitle(), lang, src),
                 LocalizationHelper.pick(c.getSummaryI18n(), c.getSummary(), lang, src),
                 LocalizationHelper.pick(c.getDescriptionI18n(), c.getDescription(), lang, src),
-                c.getCoverImageUrl(), c.getAudienceRoles(), c.getLevel(), src,
+                c.getCoverImageUrl(), c.getAudienceRoles(), c.getAccessMode(), c.getLevel(), src,
                 c.getPartnerId(), c.getIsPublished(), c.getIsMandatory(),
                 c.getEstimatedMin(), c.getLessonCount(), c.getCertificateTemplateId(),
                 c.getSortOrder(), modules);

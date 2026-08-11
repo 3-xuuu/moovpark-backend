@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.AcademyCourseLevel;
 import com.moovpark.moovparkbackend.utils.JsonMapConverter;
 import jakarta.persistence.*;
@@ -65,11 +66,29 @@ public class AcademyCourse extends BaseEntity {
     private String coverImageUrl;
 
     /**
-     * CSV role: "CENTER,TEACHER,PARENT...". Chỉ phục vụ LỌC hiển thị, không phải
-     * phân quyền — nên không cần bảng nối.
+     * CSV role: "CENTER,TEACHER,PARENT...".
+     *
+     * <p>Nghĩa của cột phụ thuộc {@link #accessMode}: với {@code OPEN} nó chỉ là
+     * gợi ý hiển thị (khoá vẫn mở cho mọi người), với {@code ROLE_LOCKED} nó là
+     * danh sách vai trò DUY NHẤT được học. Vẫn không cần bảng nối — quan hệ này
+     * đọc nhiều ghi hiếm và không bao giờ join nghiệp vụ.</p>
      */
     @Column(name = "audience_roles", length = 255)
     private String audienceRoles;
+
+    /**
+     * OPEN (mặc định) = ai cũng học; ROLE_LOCKED = chỉ vai trò trong
+     * {@link #audienceRoles}.
+     *
+     * <p>WHY mặc định OPEN: khoá đã tồn tại trước khi có cột này khai
+     * {@code audienceRoles} theo nghĩa "viết cho ai", không phải theo nghĩa phân
+     * quyền. Mặc định ROLE_LOCKED sẽ khoá ngược toàn bộ dữ liệu cũ ngay lúc
+     * deploy.</p>
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "access_mode", nullable = false, length = 20)
+    @Builder.Default
+    private AcademyAccessMode accessMode = AcademyAccessMode.OPEN;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)

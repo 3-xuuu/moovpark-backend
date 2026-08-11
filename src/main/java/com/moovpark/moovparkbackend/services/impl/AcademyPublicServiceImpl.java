@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.AcademyCourse;
 import com.moovpark.moovparkbackend.models.AcademyLesson;
 import com.moovpark.moovparkbackend.models.AcademyModule;
 import com.moovpark.moovparkbackend.models.Attachment;
+import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.repositories.AcademyCourseRepository;
 import com.moovpark.moovparkbackend.repositories.AcademyLessonRepository;
 import com.moovpark.moovparkbackend.repositories.AcademyModuleRepository;
@@ -46,6 +47,7 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
     public List<AcademyCourseResponse> listCatalog(String role, String level, String lang) {
         return courseRepository.findByIsPublishedTrueAndPartnerIdIsNullOrderBySortOrderAscIdDesc()
                 .stream()
+                .filter(AcademyPublicServiceImpl::isPublic)
                 .filter(c -> matchesRole(c, role))
                 .filter(c -> level == null || level.isBlank() || level.equalsIgnoreCase(c.getLevel().name()))
                 .map(c -> toCourseResponse(c, lang, null))
@@ -82,7 +84,22 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
     private AcademyCourse requirePublishedCourse(String slug) {
         return courseRepository.findBySlug(slug)
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()) && c.getPartnerId() == null)
+                .filter(AcademyPublicServiceImpl::isPublic)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'"));
+    }
+
+    /**
+     * Khoá giới hạn theo vai trò KHÔNG xuất hiện ở mặt chưa đăng nhập — kể cả
+     * trang landing lẫn bài "xem thử".
+     *
+     * <p>WHY chặn cả landing chứ không chỉ nội dung bài? Khoá {@code ROLE_LOCKED}
+     * là tài liệu nghiệp vụ nội bộ; riêng tiêu đề + mô tả dài của nó đã là thông
+     * tin không dành cho người ngoài. Và nếu chỉ chặn landing mà quên
+     * {@code isFreePreview}, một bài đánh dấu xem thử trong khoá bị khoá sẽ chảy
+     * thẳng ra ngoài — chính vì thế cả hai đường đều đi qua đúng hàm này.</p>
+     */
+    private static boolean isPublic(AcademyCourse course) {
+        return course.getAccessMode() != AcademyAccessMode.ROLE_LOCKED;
     }
 
     private boolean matchesRole(AcademyCourse course, String role) {
@@ -127,7 +144,7 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
                 LocalizationHelper.pick(c.getTitleI18n(), c.getTitle(), lang, src),
                 LocalizationHelper.pick(c.getSummaryI18n(), c.getSummary(), lang, src),
                 LocalizationHelper.pick(c.getDescriptionI18n(), c.getDescription(), lang, src),
-                c.getCoverImageUrl(), c.getAudienceRoles(), c.getLevel(), src,
+                c.getCoverImageUrl(), c.getAudienceRoles(), c.getAccessMode(), c.getLevel(), src,
                 c.getPartnerId(), c.getIsPublished(), c.getIsMandatory(),
                 c.getEstimatedMin(), c.getLessonCount(), c.getCertificateTemplateId(),
                 c.getSortOrder(), modules);
