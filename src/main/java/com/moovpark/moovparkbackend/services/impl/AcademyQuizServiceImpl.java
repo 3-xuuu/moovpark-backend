@@ -292,6 +292,13 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
 
             publishTranslate(entity.getId(), "question", entity.getQuestion());
             publishTranslate(entity.getId(), "explanation", entity.getExplanation());
+            // Nội dung lựa chọn cũng phải dịch: người học đổi ngôn ngữ mà thấy câu
+            // hỏi đã dịch còn A/B/C/D vẫn tiếng nguồn thì không chọn được đáp án.
+            // Mỗi lựa chọn là một sự kiện riêng, khoá theo `key` chứ không theo vị
+            // trí — chèn/xoá lựa chọn giữa chừng không làm lệch bản dịch đã có.
+            for (StoredOption o : options) {
+                publishTranslate(entity.getId(), AcademyQuizQuestion.optionFieldKey(o.key()), o.text());
+            }
         }
 
         return saved;
@@ -353,9 +360,18 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
                             List<StoredOption> stored = readOptions(q.getOptionsJson());
                             long correctCount = stored.stream()
                                     .filter(o -> Boolean.TRUE.equals(o.correct())).count();
+                            // Nội dung lựa chọn lấy bản dịch theo ngôn ngữ người xem.
+                            // Chưa có bản dịch (câu hỏi tạo trước khi có options_i18n,
+                            // hoặc Azure chưa chạy xong) → pick tự trả về text gốc.
+                            Map<String, Map<String, String>> optI18n = q.getOptionsI18n();
                             List<AcademyQuizResponse.Option> options = stored.stream()
                                     .map(o -> new AcademyQuizResponse.Option(
-                                            o.key(), o.text(), includeAnswers ? o.correct() : null))
+                                            o.key(),
+                                            LocalizationHelper.pick(
+                                                    optI18n == null ? null
+                                                            : optI18n.get(AcademyQuizQuestion.optionFieldKey(o.key())),
+                                                    o.text(), lang, sourceLang),
+                                            includeAnswers ? o.correct() : null))
                                     .toList();
                             return new AcademyQuizResponse.Question(
                                     q.getId(),

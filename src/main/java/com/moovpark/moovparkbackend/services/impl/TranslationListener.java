@@ -454,6 +454,23 @@ public class TranslationListener {
                 else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "academy_lesson", event.entityId(), i18n.size());
             }
             case "academy_quiz_question" -> {
+                // fieldName = "option.<key>" cho nội dung lựa chọn: merge vào MỘT khoá
+                // con của options_i18n, giữ nguyên các lựa chọn khác (mirror about_page).
+                // Tách khỏi nhánh switch bên dưới vì đây là ghi nested map, không phải
+                // update một cột i18n phẳng.
+                if (event.fieldName() != null && event.fieldName().startsWith(AcademyQuizQuestion.OPTION_FIELD_PREFIX)) {
+                    AcademyQuizQuestion q = academyQuizQuestionRepository.findById(event.entityId()).orElse(null);
+                    if (q == null) { warnNotFound("AcademyQuizQuestion", event); return; }
+                    Map<String, Map<String, String>> all = q.getOptionsI18n() != null
+                            ? new HashMap<>(q.getOptionsI18n())
+                            : new HashMap<>();
+                    all.put(event.fieldName(), i18n);
+                    q.setOptionsI18n(all);
+                    academyQuizQuestionRepository.save(q);
+                    logUpdated("options_i18n[" + event.fieldName() + "]",
+                            "academy_quiz_question", event.entityId(), i18n.size());
+                    return;
+                }
                 int rows = switch (event.fieldName()) {
                     case "question" -> academyQuizQuestionRepository.updateQuestionI18n(event.entityId(), i18n);
                     case "explanation" -> academyQuizQuestionRepository.updateExplanationI18n(event.entityId(), i18n);
@@ -546,7 +563,11 @@ public class TranslationListener {
             case "academy_quiz_question" -> academyQuizQuestionRepository.findById(entityId).map(q -> switch (fieldName) {
                 case "question" -> q.getQuestionI18n();
                 case "explanation" -> q.getExplanationI18n();
-                default -> null;
+                // Thiếu nhánh này thì mọi lựa chọn bị coi là CHƯA từng dịch, và mỗi
+                // lần lưu lại bộ câu hỏi sẽ gọi Azure lại từ đầu cho cả 6 ngôn ngữ.
+                default -> fieldName != null && fieldName.startsWith(AcademyQuizQuestion.OPTION_FIELD_PREFIX) && q.getOptionsI18n() != null
+                        ? q.getOptionsI18n().get(fieldName)
+                        : null;
             }).orElse(Map.of());
             case "blog" -> blogPostRepository.findById(entityId).map(b -> switch (fieldName) {
                 case "title" -> b.getTitleI18n();
