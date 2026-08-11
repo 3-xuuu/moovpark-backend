@@ -1,0 +1,74 @@
+package com.moovpark.moovparkbackend.dto.response;
+
+import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
+import com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+public class PayrollResponses {
+
+    private PayrollResponses() {}
+
+    public record CompensationView(
+            Integer id,
+            Integer staffId,
+            String staffName,
+            LocalDate effectiveFrom,
+            LocalDate effectiveTo,
+            BigDecimal baseAmount,
+            String currency,
+            String note
+    ) {}
+
+    public record PeriodSummary(
+            Integer id,
+            LocalDate period,
+            PayrollPeriodStatus status,
+            String currency,
+            BigDecimal totalGross,
+            BigDecimal totalDeduction,
+            BigDecimal totalNet,
+            int staffCount
+    ) {}
+
+    public record ItemView(
+            Integer id,
+            Integer staffId,
+            String staffName,
+            PayrollItemType itemType,
+            String label,
+            BigDecimal amount,
+            String note
+    ) {}
+
+    /** Dòng gộp theo staff cho bảng chính của kỳ lương — không phải mọi item riêng lẻ. */
+    public record StaffRow(
+            Integer staffId,
+            String staffName,
+            String position,
+            BigDecimal base,
+            BigDecimal allowance,
+            BigDecimal commission,
+            BigDecimal bonus,
+            BigDecimal deduction,
+            BigDecimal adjustment,
+            BigDecimal net
+    ) {}
+
+    public record PeriodDetail(
+            PeriodSummary period,
+            List<StaffRow> rows
+    ) {}
+
+    /** Phiếu lương của một người, dùng cho cả UI xem trước lẫn cấp dữ liệu render PDF. */
+    public record Payslip(
+            String staffName,
+            String position,
+            LocalDate period,
+            String currency,
+            List<ItemView> items,
+            BigDecimal net
+    ) {}
+}

@@ -179,6 +179,10 @@ public class Endpoints {
             // school-web: kết nối Facebook/Instagram để hứng lead. Gate root-owner
             // (chủ trung tâm) nằm trong SocialConnectionService, không diễn đạt theo path.
             "/api/partner/social", "/api/partner/social/**",
+            // Payroll P1: lương cứng + kỳ lương. Mọi staff GỌI được (xem payslip của
+            // mình); quản lý (owner/ACCOUNTANT) vs duyệt-chi (owner) enforce trong
+            // PayrollService, không diễn đạt theo path — mirror kpi/message-templates.
+            "/api/partner/payroll", "/api/partner/payroll/**",
     };
 
     // Staff group + SYSTEM_ADMIN — quản lý hồ sơ giáo viên.

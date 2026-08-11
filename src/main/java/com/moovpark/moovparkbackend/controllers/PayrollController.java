@@ -1,0 +1,155 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.AddItemRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.GeneratePeriodRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationRequest;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.PayrollService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/**
+ * Payroll (lương cứng P1). Path prefix {@code /api/partner/payroll} → gated
+ * STAFF_ROLES ở SecurityConfig; quản lý (owner/ACCOUNTANT) vs xem-mình-thôi
+ * (mọi staff) enforce trong {@link PayrollService} — mirror KpiController.
+ */
+@RestController
+@RequestMapping("/api/partner/payroll")
+@RequiredArgsConstructor
+@Tag(name = "Payroll", description = "Lương cứng, kỳ lương tháng, phiếu lương")
+public class PayrollController {
+
+    private final PayrollService service;
+
+    // --- Hợp đồng lương ---
+
+    @Operation(summary = "[MANAGER] Ký/điều chỉnh hợp đồng lương cứng của 1 staff")
+    @PostMapping("/compensations")
+    public ResponseEntity<CompensationView> setCompensation(
+            @AuthenticationPrincipal User user, @Valid @RequestBody SetCompensationRequest request) {
+        return ResponseEntity.ok(service.setCompensation(user, request));
+    }
+
+    @Operation(summary = "[MANAGER] Hợp đồng đang áp dụng của mọi staff")
+    @GetMapping("/compensations/current")
+    public ResponseEntity<List<CompensationView>> currentCompensations(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.currentCompensations(user));
+    }
+
+    @Operation(summary = "[MANAGER] Lịch sử hợp đồng lương của 1 staff")
+    @GetMapping("/compensations/{staffId}/history")
+    public ResponseEntity<List<CompensationView>> compensationHistory(
+            @AuthenticationPrincipal User user, @PathVariable Integer staffId) {
+        return ResponseEntity.ok(service.compensationHistory(user, staffId));
+    }
+
+    // --- Kỳ lương ---
+
+    @Operation(summary = "[MANAGER] Danh sách kỳ lương")
+    @GetMapping("/periods")
+    public ResponseEntity<List<PeriodSummary>> listPeriods(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.listPeriods(user));
+    }
+
+    @Operation(summary = "[MANAGER] Tạo kỳ lương tháng (sinh BASE cho toàn staff active) — idempotent")
+    @PostMapping("/periods/generate")
+    public ResponseEntity<PeriodDetail> generatePeriod(
+            @AuthenticationPrincipal User user, @Valid @RequestBody GeneratePeriodRequest request) {
+        return ResponseEntity.ok(service.generatePeriod(user, request));
+    }
+
+    @Operation(summary = "[MANAGER] Chi tiết 1 kỳ lương — bảng theo staff")
+    @GetMapping("/periods/{periodId}")
+    public ResponseEntity<PeriodDetail> periodDetail(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return ResponseEntity.ok(service.periodDetail(user, periodId));
+    }
+
+    @Operation(summary = "[MANAGER] Thêm dòng lương (phụ cấp/thưởng/trừ/điều chỉnh)")
+    @PostMapping("/periods/{periodId}/items")
+    public ResponseEntity<ItemView> addItem(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId,
+            @Valid @RequestBody AddItemRequest request) {
+        return ResponseEntity.ok(service.addItem(user, periodId, request));
+    }
+
+    @Operation(summary = "[MANAGER] Xoá dòng lương (chỉ khi kỳ còn DRAFT)")
+    @DeleteMapping("/periods/{periodId}/items/{itemId}")
+    public ResponseEntity<Void> removeItem(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer itemId) {
+        service.removeItem(user, periodId, itemId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "[MANAGER] Khoá kỳ (DRAFT → LOCKED)")
+    @PostMapping("/periods/{periodId}/lock")
+    public ResponseEntity<PeriodDetail> lockPeriod(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return ResponseEntity.ok(service.lockPeriod(user, periodId));
+    }
+
+    @Operation(summary = "[OWNER] Duyệt chi (LOCKED → APPROVED)")
+    @PostMapping("/periods/{periodId}/approve")
+    public ResponseEntity<PeriodDetail> approvePeriod(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return ResponseEntity.ok(service.approvePeriod(user, periodId));
+    }
+
+    @Operation(summary = "[OWNER] Đánh dấu đã chi (APPROVED → PAID)")
+    @PostMapping("/periods/{periodId}/mark-paid")
+    public ResponseEntity<PeriodDetail> markPaid(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return ResponseEntity.ok(service.markPaid(user, periodId));
+    }
+
+    // --- Payslip ---
+
+    @Operation(summary = "[STAFF] Phiếu lương của tôi trong 1 kỳ")
+    @GetMapping("/periods/{periodId}/payslip/me")
+    public ResponseEntity<Payslip> myPayslip(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return ResponseEntity.ok(service.myPayslip(user, periodId));
+    }
+
+    @Operation(summary = "[MANAGER] Phiếu lương của 1 staff trong 1 kỳ")
+    @GetMapping("/periods/{periodId}/payslip/{staffId}")
+    public ResponseEntity<Payslip> staffPayslip(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer staffId) {
+        return ResponseEntity.ok(service.staffPayslip(user, periodId, staffId));
+    }
+
+    @Operation(summary = "[STAFF] Phiếu lương của tôi — PDF")
+    @GetMapping(value = "/periods/{periodId}/payslip/me.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> myPayslipPdf(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return payslipPdfResponse(service.payslipPdf(user, periodId, null), periodId);
+    }
+
+    @Operation(summary = "[MANAGER] Phiếu lương của 1 staff — PDF")
+    @GetMapping(value = "/periods/{periodId}/payslip/{staffId}.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> staffPayslipPdf(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer staffId) {
+        return payslipPdfResponse(service.payslipPdf(user, periodId, staffId), periodId);
+    }
+
+    private ResponseEntity<byte[]> payslipPdfResponse(byte[] pdf, Integer periodId) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"payslip-" + periodId + ".pdf\"")
+                .body(pdf);
+    }
+}

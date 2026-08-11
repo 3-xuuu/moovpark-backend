@@ -1,0 +1,84 @@
+package com.moovpark.moovparkbackend.models;
+
+import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+/**
+ * PayrollItem — một dòng trong bảng lương (BASE/ALLOWANCE/COMMISSION/BONUS/
+ * DEDUCTION/ADJUSTMENT). {@code amount} cho phép ÂM — mirror RevenueLedger.
+ * Xem WHY đầy đủ ở V20260811_03__create_payroll.sql.
+ */
+@Entity
+@Table(name = "payroll_items")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class PayrollItem {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
+
+    @Column(name = "period_id", nullable = false)
+    private Integer periodId;
+
+    @Column(name = "partner_id", nullable = false)
+    private Integer partnerId;
+
+    @Column(name = "staff_id", nullable = false)
+    private Integer staffId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "item_type", nullable = false, length = 20)
+    private PayrollItemType itemType;
+
+    @Column(length = 200)
+    private String label;
+
+    @Column(nullable = false, precision = 14, scale = 2)
+    private BigDecimal amount;
+
+    @Column(nullable = false, length = 10)
+    private String currency;
+
+    /** Nguồn tự động (P2). NULL = nhập tay. */
+    @Column(name = "source_type", length = 40)
+    private String sourceType;
+
+    @Column(name = "source_ref_id")
+    private Long sourceRefId;
+
+    @Column(name = "rule_percent", precision = 5, scale = 2)
+    private BigDecimal rulePercent;
+
+    @Column(name = "base_amount", precision = 14, scale = 2)
+    private BigDecimal baseAmount;
+
+    @Column(length = 500)
+    private String note;
+
+    @Column(name = "created_by")
+    private Integer createdBy;
+
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        this.createdAt = LocalDateTime.now();
+        this.updatedAt = LocalDateTime.now();
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
+    }
+}
