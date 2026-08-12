@@ -62,13 +62,31 @@ public class PayrollResponses {
             List<StaffRow> rows
     ) {}
 
-    /** Phiếu lương của một người, dùng cho cả UI xem trước lẫn cấp dữ liệu render PDF. */
+    /**
+     * Phiếu lương của một người, dùng cho cả UI xem trước lẫn cấp dữ liệu render PDF.
+     *
+     * <p>WHY mang cả thông tin trung tâm: phiếu lương là chứng từ nhân sự cầm đi đối chiếu,
+     * nên phải tự nói được nó do đơn vị nào phát hành. Gộp vào đây thay vì để tầng render
+     * tự query lại — service đã có sẵn Partner của kỳ lương.</p>
+     */
     public record Payslip(
             String staffName,
             String position,
             LocalDate period,
             String currency,
             List<ItemView> items,
-            BigDecimal net
+            BigDecimal net,
+            // --- Đơn vị phát hành ---
+            String centerName,
+            String centerAddress,
+            String centerPhone,
+            String centerLogoUrl,
+            // --- Nhận diện nhân sự ---
+            String staffEmail,
+            String staffPhone,
+            // --- Trạng thái kỳ + tổng đã tách sẵn (tránh FE/PDF tự cộng lại lệch nhau) ---
+            PayrollPeriodStatus status,
+            BigDecimal gross,
+            BigDecimal deduction
     ) {}
 }

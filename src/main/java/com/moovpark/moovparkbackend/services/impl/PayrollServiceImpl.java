@@ -36,12 +36,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -382,28 +385,236 @@ public class PayrollServiceImpl implements PayrollService {
     private Payslip buildPayslip(PayrollPeriod period, Staff staff) {
         List<PayrollItem> items = itemRepository.findByPeriodIdAndStaffIdOrderByItemTypeAsc(period.getId(), staff.getId());
         List<ItemView> views = items.stream().map(i -> toItemView(i, staff.getFullName())).toList();
-        BigDecimal net = items.stream()
-                .map(i -> i.getItemType() == PayrollItemType.DEDUCTION ? i.getAmount().abs().negate() : i.getAmount())
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        return new Payslip(staff.getFullName(), staff.getPosition(), period.getPeriod(), period.getCurrency(), views, net);
-    }
 
-    private String renderPayslipHtml(Payslip slip) {
-        StringBuilder rows = new StringBuilder();
-        for (ItemView item : slip.items()) {
-            rows.append("<tr><td>").append(escape(item.label() != null ? item.label() : item.itemType().name()))
-                    .append("</td><td style=\"text-align:right\">").append(item.amount()).append("</td></tr>");
+        // Tách gross/deduction ngay tại nguồn: PDF lẫn UI đều cần cùng 3 con số này,
+        // để mỗi bên tự cộng lại là mở đường cho hai chỗ hiển thị lệch nhau.
+        BigDecimal gross = BigDecimal.ZERO;
+        BigDecimal deduction = BigDecimal.ZERO;
+        for (PayrollItem i : items) {
+            if (i.getItemType() == PayrollItemType.DEDUCTION) {
+                deduction = deduction.add(i.getAmount().abs());
+            } else {
+                gross = gross.add(i.getAmount());
+            }
         }
-        return "<html><head><meta charset=\"UTF-8\"/></head><body>"
-                + "<h2>Phiếu lương " + escape(slip.staffName()) + " — " + slip.period() + "</h2>"
-                + "<p>" + escape(slip.position() != null ? slip.position() : "") + "</p>"
-                + "<table style=\"width:100%;border-collapse:collapse\">" + rows
-                + "<tr><td><b>Thực nhận</b></td><td style=\"text-align:right\"><b>" + slip.net() + " " + slip.currency() + "</b></td></tr>"
-                + "</table></body></html>";
+
+        Partner center = partnerRepository.findById(period.getPartnerId()).orElse(null);
+        return new Payslip(
+                staff.getFullName(), staff.getPosition(), period.getPeriod(), period.getCurrency(),
+                views, gross.subtract(deduction),
+                center != null ? center.getName() : null,
+                center != null ? center.getAddress() : null,
+                center != null ? center.getPhone() : null,
+                center != null ? center.getAvatarUrl() : null,
+                staff.getEmail(), staff.getPhone(),
+                period.getStatus(), gross, deduction);
     }
 
-    private static String escape(String s) {
-        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    // ─────────────────────────── Render PDF ───────────────────────────
+
+    /** Tiền: nhóm hàng nghìn, bỏ đuôi ".00" vô nghĩa của BigDecimal scale 2. */
+    private static final DecimalFormat MONEY =
+            new DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US));
+
+    private static final String INK = "#0b1f3a";
+
+    /**
+     * Nhãn tiếng Việt cho loại khoản mục — dùng khi người nhập không đặt label riêng.
+     * WHY không đọc i18n: PDF render ngoài request scope của MessageSource và payroll P1
+     * mới chỉ phát hành cho tenant VN; khi mở sang TH/SG thì thay bảng này bằng catalog
+     * tĩnh giống {@code StudentImportI18n}.
+     */
+    private static String itemTypeLabel(PayrollItemType type) {
+        return switch (type) {
+            case BASE -> "Lương cơ bản";
+            case ALLOWANCE -> "Phụ cấp";
+            case COMMISSION -> "Hoa hồng";
+            case BONUS -> "Thưởng";
+            case DEDUCTION -> "Khấu trừ";
+            case ADJUSTMENT -> "Điều chỉnh";
+        };
+    }
+
+    private static String statusLabel(PayrollPeriodStatus status) {
+        if (status == null) return "";
+        return switch (status) {
+            case DRAFT -> "Nháp";
+            case LOCKED -> "Đã khoá";
+            case APPROVED -> "Đã duyệt";
+            case PAID -> "Đã chi";
+        };
+    }
+
+    /**
+     * Phiếu lương → XHTML cho OpenHTMLtoPDF.
+     *
+     * <p>WHY {@code font-family:'DejaVu Sans'} là bắt buộc: {@link PdfRenderSupport} chỉ
+     * <i>đăng ký</i> font Unicode, HTML phải tự <i>chọn</i> nó. Không khai báo → renderer
+     * rơi về font mặc định chỉ có Latin-1 → mọi dấu tiếng Việt thành "#"
+     * ("Phiếu lương" → "Phi#u l##ng"). Đây chính là bug đang thấy.</p>
+     *
+     * <p>Layout dùng {@code <table>} chứ không flexbox — renderer không hỗ trợ flexbox.</p>
+     */
+    private String renderPayslipHtml(Payslip slip) {
+        StringBuilder sb = new StringBuilder(2048);
+        sb.append("<html><head><meta charset=\"UTF-8\"/><style>").append(payslipCss()).append("</style></head><body>");
+
+        appendPayslipHeader(sb, slip);
+        appendPayslipInfo(sb, slip);
+        appendPayslipItems(sb, slip);
+
+        sb.append("<div class=\"sign\"><table class=\"sign-tbl\"><tr>")
+                .append("<td>Người lập phiếu<div class=\"sign-line\">(Ký, ghi rõ họ tên)</div></td>")
+                .append("<td>Người nhận<div class=\"sign-line\">(Ký, ghi rõ họ tên)</div></td>")
+                .append("</tr></table></div>");
+        sb.append("<div class=\"foot\">Phiếu lương phát hành tự động từ hệ thống MoovPark — không cần đóng dấu.</div>");
+
+        return sb.append("</body></html>").toString();
+    }
+
+    private void appendPayslipHeader(StringBuilder sb, Payslip slip) {
+        String logo = pdfRenderSupport.resolveImageSrc(slip.centerLogoUrl());
+        sb.append("<table class=\"hdr\"><tr>");
+        sb.append("<td class=\"hdr-left\">");
+        if (logo != null) {
+            sb.append("<img class=\"logo\" src=\"").append(esc(logo)).append("\"/>");
+        }
+        sb.append("<div class=\"center-name\">").append(esc(nvl(slip.centerName(), "—"))).append("</div>");
+        if (isFilled(slip.centerAddress())) {
+            sb.append("<div class=\"center-meta\">").append(esc(slip.centerAddress())).append("</div>");
+        }
+        if (isFilled(slip.centerPhone())) {
+            sb.append("<div class=\"center-meta\">ĐT: ").append(esc(slip.centerPhone())).append("</div>");
+        }
+        sb.append("</td>");
+        sb.append("<td class=\"hdr-right\"><div class=\"banner\">PHIẾU LƯƠNG</div>")
+                .append("<div class=\"period\">Kỳ ").append(formatPeriod(slip.period())).append("</div>")
+                .append("<div class=\"period\">").append(esc(statusLabel(slip.status()))).append("</div>")
+                .append("</td>");
+        sb.append("</tr></table>");
+    }
+
+    private void appendPayslipInfo(StringBuilder sb, Payslip slip) {
+        sb.append("<div class=\"sec-h\">Thông tin nhân sự</div>");
+        sb.append("<table class=\"info\">");
+        appendInfoRow(sb, "Họ và tên", nvl(slip.staffName(), "—"), "Chức danh", nvl(slip.position(), "—"));
+        appendInfoRow(sb, "Email", nvl(slip.staffEmail(), "—"), "Điện thoại", nvl(slip.staffPhone(), "—"));
+        sb.append("</table>");
+    }
+
+    private void appendInfoRow(StringBuilder sb, String l1, String v1, String l2, String v2) {
+        sb.append("<tr>")
+                .append("<td class=\"lbl\">").append(esc(l1)).append("</td><td class=\"val\">").append(esc(v1)).append("</td>")
+                .append("<td class=\"lbl\">").append(esc(l2)).append("</td><td class=\"val\">").append(esc(v2)).append("</td>")
+                .append("</tr>");
+    }
+
+    private void appendPayslipItems(StringBuilder sb, Payslip slip) {
+        List<ItemView> earnings = slip.items().stream()
+                .filter(i -> i.itemType() != PayrollItemType.DEDUCTION).toList();
+        List<ItemView> deductions = slip.items().stream()
+                .filter(i -> i.itemType() == PayrollItemType.DEDUCTION).toList();
+
+        sb.append("<div class=\"sec-h\">Chi tiết khoản mục</div>");
+        sb.append("<table class=\"tbl\"><thead><tr>")
+                .append("<th class=\"l\">Khoản mục</th><th class=\"l\">Loại</th>")
+                .append("<th class=\"l\">Ghi chú</th><th class=\"r\">Số tiền</th>")
+                .append("</tr></thead><tbody>");
+
+        appendItemGroup(sb, "Thu nhập", earnings, false);
+        appendTotalRow(sb, "Tổng thu nhập", slip.gross(), slip.currency(), false);
+
+        if (!deductions.isEmpty()) {
+            appendItemGroup(sb, "Khấu trừ", deductions, true);
+            appendTotalRow(sb, "Tổng khấu trừ", slip.deduction(), slip.currency(), true);
+        }
+
+        sb.append("<tr class=\"net\"><td colspan=\"3\">THỰC NHẬN</td><td class=\"r\">")
+                .append(money(slip.net())).append(" ").append(esc(slip.currency()))
+                .append("</td></tr>");
+        sb.append("</tbody></table>");
+    }
+
+    private void appendItemGroup(StringBuilder sb, String title, List<ItemView> items, boolean negative) {
+        sb.append("<tr class=\"grp\"><td colspan=\"4\">").append(esc(title)).append("</td></tr>");
+        if (items.isEmpty()) {
+            sb.append("<tr><td colspan=\"4\" class=\"muted\">Không có khoản mục.</td></tr>");
+            return;
+        }
+        for (ItemView item : items) {
+            String label = isFilled(item.label()) ? item.label() : itemTypeLabel(item.itemType());
+            sb.append("<tr>")
+                    .append("<td>").append(esc(label)).append("</td>")
+                    .append("<td class=\"muted\">").append(esc(itemTypeLabel(item.itemType()))).append("</td>")
+                    .append("<td class=\"muted\">").append(esc(nvl(item.note(), ""))).append("</td>")
+                    .append("<td class=\"r\">").append(negative ? "-" : "")
+                    .append(money(item.amount() != null ? item.amount().abs() : null)).append("</td>")
+                    .append("</tr>");
+        }
+    }
+
+    private void appendTotalRow(StringBuilder sb, String label, BigDecimal amount, String currency, boolean negative) {
+        sb.append("<tr class=\"sub\"><td colspan=\"3\">").append(esc(label)).append("</td>")
+                .append("<td class=\"r\">").append(negative ? "-" : "").append(money(amount))
+                .append(" ").append(esc(currency)).append("</td></tr>");
+    }
+
+    private String payslipCss() {
+        return "@page{size:A4 portrait;margin:1.4cm;}"
+                // WHY: xem javadoc renderPayslipHtml — thiếu dòng này là chữ Việt vỡ thành "#".
+                + "body{font-family:'DejaVu Sans',Arial,sans-serif;color:#1f2937;font-size:10.5px;margin:0;}"
+                + ".hdr{width:100%;border-collapse:collapse;border-bottom:3px solid " + INK + ";margin-bottom:14px;}"
+                + ".hdr td{vertical-align:top;padding-bottom:10px;}"
+                + ".hdr-right{text-align:right;white-space:nowrap;}"
+                + ".logo{max-height:46px;margin-bottom:6px;}"
+                + ".center-name{font-size:14px;font-weight:bold;color:#111827;}"
+                + ".center-meta{font-size:9.5px;color:#6b7280;margin-top:2px;}"
+                + ".banner{display:inline-block;background:" + INK + ";color:#fff;font-size:16px;font-weight:bold;"
+                + "letter-spacing:1px;padding:6px 14px;border-radius:5px;}"
+                + ".period{font-size:10px;color:#6b7280;margin-top:4px;}"
+                + ".sec-h{font-weight:bold;color:" + INK + ";border-bottom:1px solid #e5e7eb;"
+                + "padding-bottom:3px;margin:16px 0 6px;font-size:11.5px;}"
+                + ".info{width:100%;border-collapse:collapse;table-layout:fixed;}"
+                + ".info td{padding:4px 6px;border-bottom:1px solid #f3f4f6;}"
+                + ".info .lbl{width:16%;color:#6b7280;font-size:9.5px;text-transform:uppercase;letter-spacing:.4px;}"
+                + ".info .val{width:34%;font-weight:bold;color:#111827;}"
+                + ".tbl{width:100%;border-collapse:collapse;table-layout:fixed;}"
+                + ".tbl th{background:#f3f4f6;color:#374151;font-size:9px;text-transform:uppercase;"
+                + "letter-spacing:.4px;padding:5px 6px;border-bottom:1px solid #e5e7eb;}"
+                + ".tbl td{padding:5px 6px;border-bottom:1px solid #f3f4f6;word-wrap:break-word;}"
+                + ".tbl .l{text-align:left;}.tbl .r{text-align:right;}"
+                + ".tbl th.r{text-align:right;}"
+                + ".grp td{background:#fafafa;font-weight:bold;color:" + INK + ";font-size:9.5px;"
+                + "text-transform:uppercase;letter-spacing:.4px;}"
+                + ".sub td{font-weight:bold;background:#fcfcfc;}"
+                + ".net td{background:" + INK + ";color:#fff;font-weight:bold;font-size:12px;padding:8px 6px;}"
+                + ".muted{color:#9ca3af;}"
+                + ".sign{margin-top:28px;}"
+                + ".sign-tbl{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center;}"
+                + ".sign-tbl td{font-weight:bold;font-size:10px;padding-bottom:52px;}"
+                + ".sign-line{font-weight:normal;font-size:9px;color:#9ca3af;margin-top:2px;}"
+                + ".foot{padding-top:8px;border-top:1px solid #e5e7eb;font-size:8.5px;color:#9ca3af;text-align:center;}";
+    }
+
+    /** yyyy-MM-dd (luôn mùng 1) → "MM/yyyy" — người đọc phiếu chỉ quan tâm tháng. */
+    private static String formatPeriod(LocalDate period) {
+        return period == null ? "" : String.format("%02d/%d", period.getMonthValue(), period.getYear());
+    }
+
+    private static String money(BigDecimal v) {
+        return MONEY.format(v != null ? v : BigDecimal.ZERO);
+    }
+
+    private static boolean isFilled(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    private static String nvl(String s, String fallback) {
+        return isFilled(s) ? s : fallback;
+    }
+
+    private static String esc(String s) {
+        return PdfRenderSupport.esc(s);
     }
 
     private String resolvePartnerCountry(Integer rootPartnerId) {
