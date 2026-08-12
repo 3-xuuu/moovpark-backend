@@ -22,27 +22,6 @@ SELECT to_regclass('academy_courses') IS NOT NULL
              AND column_name = 'options_i18n'
        );
 
--- Safe TEXT -> JSONB conversion for legacy/malformed i18n values.
--- A bad old value must not abort the whole seed transaction.
-CREATE OR REPLACE FUNCTION pg_temp.academy_safe_jsonb(value TEXT)
-RETURNS JSONB
-LANGUAGE plpgsql
-IMMUTABLE
-AS 'DECLARE
-    parsed JSONB;
-BEGIN
-    IF value IS NULL OR BTRIM(value) = '''' THEN
-        RETURN ''{}''::jsonb;
-    END IF;
-    parsed := value::jsonb;
-    IF jsonb_typeof(parsed) <> ''object'' THEN
-        RETURN ''{}''::jsonb;
-    END IF;
-    RETURN parsed;
-EXCEPTION WHEN OTHERS THEN
-    RETURN ''{}''::jsonb;
-END';
-
 CREATE TEMP TABLE _academy_seed_courses (
     slug TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT, description TEXT,
     level TEXT NOT NULL, sort_order INTEGER NOT NULL, estimated_min INTEGER NOT NULL,
@@ -69,11 +48,11 @@ SELECT slug, title, jsonb_build_object('vi', title)::text,
 FROM _academy_seed_courses
 ON CONFLICT (slug) DO UPDATE SET
     title = EXCLUDED.title,
-    title_i18n = (pg_temp.academy_safe_jsonb(existing.title_i18n) || jsonb_build_object('vi', EXCLUDED.title))::text,
+    title_i18n = jsonb_build_object('vi', EXCLUDED.title)::text,
     summary = EXCLUDED.summary,
-    summary_i18n = (pg_temp.academy_safe_jsonb(existing.summary_i18n) || jsonb_build_object('vi', EXCLUDED.summary))::text,
+    summary_i18n = jsonb_build_object('vi', EXCLUDED.summary)::text,
     description = EXCLUDED.description,
-    description_i18n = (pg_temp.academy_safe_jsonb(existing.description_i18n) || jsonb_build_object('vi', EXCLUDED.description))::text,
+    description_i18n = jsonb_build_object('vi', EXCLUDED.description)::text,
     audience_roles = 'CENTER', level = EXCLUDED.level, source_lang = 'vi',
     partner_id = NULL, is_published = EXCLUDED.is_published, is_mandatory = FALSE,
     estimated_min = EXCLUDED.estimated_min, lesson_count = EXCLUDED.lesson_count,
@@ -98,7 +77,7 @@ INSERT INTO _academy_seed_modules VALUES
 
 UPDATE academy_modules AS module SET
     title = seed.title,
-    title_i18n = (pg_temp.academy_safe_jsonb(module.title_i18n) || jsonb_build_object('vi', seed.title))::text,
+    title_i18n = jsonb_build_object('vi', seed.title)::text,
     updated_at = CURRENT_TIMESTAMP
 FROM _academy_seed_modules seed
 JOIN academy_courses course ON course.slug = seed.course_slug
@@ -584,12 +563,12 @@ JOIN academy_modules module ON module.id = (
 )
 ON CONFLICT (module_id, slug) DO UPDATE SET
     title = EXCLUDED.title,
-    title_i18n = (pg_temp.academy_safe_jsonb(existing.title_i18n) || jsonb_build_object('vi', EXCLUDED.title))::text,
+    title_i18n = jsonb_build_object('vi', EXCLUDED.title)::text,
     lesson_type = EXCLUDED.lesson_type, content_html = EXCLUDED.content_html,
-    content_html_i18n = (pg_temp.academy_safe_jsonb(existing.content_html_i18n) || jsonb_build_object('vi', EXCLUDED.content_html))::text,
+    content_html_i18n = jsonb_build_object('vi', EXCLUDED.content_html)::text,
     practice_path = EXCLUDED.practice_path, practice_label = EXCLUDED.practice_label,
     practice_label_i18n = CASE WHEN EXCLUDED.practice_label IS NULL THEN existing.practice_label_i18n
-        ELSE (pg_temp.academy_safe_jsonb(existing.practice_label_i18n) || jsonb_build_object('vi', EXCLUDED.practice_label))::text END,
+        ELSE jsonb_build_object('vi', EXCLUDED.practice_label)::text END,
     duration_sec = EXCLUDED.duration_sec, sort_order = EXCLUDED.sort_order, updated_at = CURRENT_TIMESTAMP;
 
 INSERT INTO academy_quizzes AS existing (lesson_id, course_id, pass_score, max_attempts, created_at, updated_at)
@@ -665,17 +644,12 @@ INSERT INTO _academy_seed_questions (course_slug, sort_order, question, options_
 
 UPDATE academy_quiz_questions AS question SET
     question = seed.question,
-    question_i18n = (pg_temp.academy_safe_jsonb(question.question_i18n) || jsonb_build_object('vi', seed.question))::text,
+    question_i18n = jsonb_build_object('vi', seed.question)::text,
     options_json = seed.options_json::text,
-    options_i18n = (
-        SELECT jsonb_object_agg(keys.key,
-            COALESCE(pg_temp.academy_safe_jsonb(question.options_i18n) -> keys.key, '{}')
-            || COALESCE(seed.options_i18n -> keys.key, '{}'))::text
-        FROM jsonb_object_keys(pg_temp.academy_safe_jsonb(question.options_i18n) || seed.options_i18n) AS keys(key)
-    ),
+    options_i18n = seed.options_i18n::text,
     explanation = seed.explanation,
-    explanation_i18n = CASE WHEN seed.explanation IS NULL THEN question.explanation_i18n
-        ELSE (pg_temp.academy_safe_jsonb(question.explanation_i18n) || jsonb_build_object('vi', seed.explanation))::text END,
+    explanation_i18n = CASE WHEN seed.explanation IS NULL THEN NULL
+        ELSE jsonb_build_object('vi', seed.explanation)::text END,
     updated_at = CURRENT_TIMESTAMP
 FROM _academy_seed_questions seed
 JOIN academy_courses course ON course.slug = seed.course_slug
@@ -714,9 +688,9 @@ WITH invalid AS (
         SELECT 'course:' || course.id AS ref
         FROM academy_courses course
         JOIN _academy_seed_courses seed ON seed.slug = course.slug
-        WHERE NOT (pg_temp.academy_safe_jsonb(course.title_i18n) ? 'vi')
-           OR NOT (pg_temp.academy_safe_jsonb(course.summary_i18n) ? 'vi')
-           OR NOT (pg_temp.academy_safe_jsonb(course.description_i18n) ? 'vi')
+        WHERE course.title_i18n IS DISTINCT FROM jsonb_build_object('vi', seed.title)::text
+           OR course.summary_i18n IS DISTINCT FROM jsonb_build_object('vi', seed.summary)::text
+           OR course.description_i18n IS DISTINCT FROM jsonb_build_object('vi', seed.description)::text
         UNION ALL
         SELECT 'module:' || module.id
         FROM academy_modules module
@@ -728,7 +702,7 @@ WITH invalid AS (
             WHERE candidate.course_id = course.id AND candidate.sort_order = seeded_module.sort_order
             ORDER BY candidate.id LIMIT 1
         )
-          AND NOT (pg_temp.academy_safe_jsonb(module.title_i18n) ? 'vi')
+          AND module.title_i18n IS DISTINCT FROM jsonb_build_object('vi', seeded_module.title)::text
         UNION ALL
         SELECT 'lesson:' || lesson.id
         FROM academy_lessons lesson
@@ -741,9 +715,9 @@ WITH invalid AS (
             WHERE candidate.course_id = course.id AND candidate.sort_order = seeded_lesson.module_order
             ORDER BY candidate.id LIMIT 1
         )
-          AND (NOT (pg_temp.academy_safe_jsonb(lesson.title_i18n) ? 'vi')
-           OR NOT (pg_temp.academy_safe_jsonb(lesson.content_html_i18n) ? 'vi')
-           OR (lesson.practice_label IS NOT NULL AND NOT (pg_temp.academy_safe_jsonb(lesson.practice_label_i18n) ? 'vi')))
+          AND (lesson.title_i18n IS DISTINCT FROM jsonb_build_object('vi', seeded_lesson.title)::text
+           OR lesson.content_html_i18n IS DISTINCT FROM jsonb_build_object('vi', seeded_lesson.content_html)::text
+           OR lesson.practice_label_i18n IS DISTINCT FROM CASE WHEN seeded_lesson.practice_label IS NULL THEN NULL ELSE jsonb_build_object('vi', seeded_lesson.practice_label)::text END)
         UNION ALL
         SELECT 'question:' || question.id
         FROM academy_quiz_questions question
@@ -756,13 +730,9 @@ WITH invalid AS (
             WHERE candidate.quiz_id = quiz.id AND candidate.sort_order = seeded_question.sort_order
             ORDER BY candidate.id LIMIT 1
         )
-          AND (NOT (pg_temp.academy_safe_jsonb(question.question_i18n) ? 'vi')
-           OR (question.explanation IS NOT NULL AND NOT (pg_temp.academy_safe_jsonb(question.explanation_i18n) ? 'vi'))
-           OR EXISTS (
-               SELECT 1 FROM jsonb_array_elements(question.options_json::jsonb) option
-               WHERE NOT (pg_temp.academy_safe_jsonb(question.options_i18n) ? ('option.' || option->>'key'))
-                  OR NOT ((pg_temp.academy_safe_jsonb(question.options_i18n) -> ('option.' || option->>'key')) ? 'vi')
-           ))
+          AND (question.question_i18n IS DISTINCT FROM jsonb_build_object('vi', seeded_question.question)::text
+           OR question.options_i18n IS DISTINCT FROM seeded_question.options_i18n::text
+           OR question.explanation_i18n IS DISTINCT FROM CASE WHEN seeded_question.explanation IS NULL THEN NULL ELSE jsonb_build_object('vi', seeded_question.explanation)::text END)
 )
 SELECT
     (SELECT COUNT(*) FROM academy_courses course JOIN _academy_seed_courses seed ON seed.slug = course.slug),
