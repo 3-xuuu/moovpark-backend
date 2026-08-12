@@ -2,7 +2,9 @@ CREATE TABLE IF NOT EXISTS branch_payroll_proposals (
     id SERIAL PRIMARY KEY,
     root_partner_id INTEGER NOT NULL REFERENCES partners(id),
     branch_id INTEGER NOT NULL REFERENCES partners(id),
-    staff_id INTEGER NOT NULL REFERENCES staff(id),
+    -- Entity Staff maps to the plural table `staffs` (@Table(name = "staffs")).
+    -- Using `staff` here makes Flyway fail before Hibernate can start.
+    staff_id INTEGER NOT NULL REFERENCES staffs(id),
     period DATE NOT NULL,
     item_type VARCHAR(20) NOT NULL,
     amount NUMERIC(14,2) NOT NULL,
