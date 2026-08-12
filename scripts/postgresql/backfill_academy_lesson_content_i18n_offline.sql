@@ -12,6 +12,37 @@ CREATE TEMP TABLE _academy_content_i18n (
     ms TEXT NOT NULL
 ) ON COMMIT DROP;
 
+CREATE TEMP TABLE _academy_lesson_metadata_i18n (
+    slug TEXT PRIMARY KEY,
+    title_i18n JSONB NOT NULL,
+    practice_label_i18n JSONB NOT NULL
+) ON COMMIT DROP;
+
+INSERT INTO _academy_lesson_metadata_i18n (slug, title_i18n, practice_label_i18n) VALUES
+('why-you-dont-see-classes-menu', jsonb_build_object('vi','Vì sao bạn không thấy màn Lớp học','en','Why you do not see the Classes screen','zh','为什么您看不到班级页面','th','ทำไมคุณจึงไม่เห็นหน้าชั้นเรียน','id','Mengapa Anda tidak melihat layar Kelas','ms','Mengapa anda tidak melihat skrin Kelas'), jsonb_build_object('vi','Mở Dashboard','en','Open Dashboard','zh','打开仪表板','th','เปิดแดชบอร์ด','id','Buka Dashboard','ms','Buka Papan Pemuka')),
+('reading-the-chain-dashboard', jsonb_build_object('vi','Đọc dashboard chuỗi','en','Read the chain dashboard','zh','阅读连锁仪表板','th','อ่านแดชบอร์ดเครือข่าย','id','Membaca dashboard jaringan','ms','Membaca papan pemuka rangkaian'), jsonb_build_object('vi','Mở Dashboard','en','Open Dashboard','zh','打开仪表板','th','เปิดแดชบอร์ด','id','Buka Dashboard','ms','Buka Papan Pemuka')),
+('opening-a-new-branch', jsonb_build_object('vi','Mở chi nhánh mới','en','Open a new branch','zh','开设新分校','th','เปิดสาขาใหม่','id','Membuka cabang baru','ms','Membuka cawangan baharu'), jsonb_build_object('vi','Mở màn Chi nhánh','en','Open Branches','zh','打开分校页面','th','เปิดหน้าสาขา','id','Buka layar Cabang','ms','Buka skrin Cawangan')),
+('delegating-modules-to-branches', jsonb_build_object('vi','Uỷ quyền từng phần cho chi nhánh','en','Delegate capabilities to branches','zh','向分校逐项授权','th','มอบสิทธิ์แต่ละส่วนให้สาขา','id','Delegasikan kemampuan ke cabang','ms','Wakilkan keupayaan kepada cawangan'), jsonb_build_object('vi','Mở cấu hình chi nhánh','en','Open branch settings','zh','打开分校设置','th','เปิดการตั้งค่าสาขา','id','Buka pengaturan cabang','ms','Buka tetapan cawangan')),
+('teachers-and-students-belong-to-chain', jsonb_build_object('vi','Giáo viên và học viên thuộc chuỗi, không thuộc chi nhánh','en','Teachers and students belong to the chain','zh','教师和学员属于整个连锁','th','ครูและนักเรียนเป็นของทั้งเครือข่าย','id','Guru dan siswa milik jaringan','ms','Guru dan pelajar milik rangkaian'), jsonb_build_object('vi','Mở màn Giáo viên','en','Open Teachers','zh','打开教师页面','th','เปิดหน้าครู','id','Buka layar Guru','ms','Buka skrin Guru')),
+('six-staff-roles', jsonb_build_object('vi','Sáu vai trò nhân viên, chọn cái nào','en','Six staff roles: which one to choose','zh','六种员工角色：如何选择','th','หกบทบาทพนักงาน: ควรเลือกแบบใด','id','Enam peran staf: mana yang dipilih','ms','Enam peranan kakitangan: yang mana dipilih'), jsonb_build_object('vi','Mở màn Nhân viên','en','Open Staff','zh','打开员工页面','th','เปิดหน้าพนักงาน','id','Buka layar Staf','ms','Buka skrin Kakitangan')),
+('recruiting-via-moovpark-channel', jsonb_build_object('vi','Tuyển dụng qua kênh tuyển dụng MoovPark','en','Recruit through the MoovPark channel','zh','通过 MoovPark 渠道招聘','th','รับสมัครผ่านช่องทาง MoovPark','id','Rekrut melalui kanal MoovPark','ms','Ambil pekerja melalui saluran MoovPark'), jsonb_build_object('vi','Mở màn Tuyển dụng','en','Open Recruitment','zh','打开招聘页面','th','เปิดหน้าการสรรหา','id','Buka layar Rekrutmen','ms','Buka skrin Pengambilan')),
+('self-authored-training-materials', jsonb_build_object('vi','Tự soạn tài liệu đào tạo cho nhân sự','en','Create your own staff training materials','zh','编写员工培训材料','th','สร้างสื่ออบรมพนักงาน','id','Buat materi pelatihan staf','ms','Cipta bahan latihan kakitangan'), jsonb_build_object('vi','Mở Academy nội bộ','en','Open internal Academy','zh','打开内部 Academy','th','เปิด Academy ภายใน','id','Buka Academy internal','ms','Buka Academy dalaman')),
+('where-attendance-numbers-come-from', jsonb_build_object('vi','Số điểm danh hình thành từ đâu','en','Where attendance numbers come from','zh','考勤数字的来源','th','ที่มาของตัวเลขการเข้าเรียน','id','Asal angka kehadiran','ms','Asal angka kehadiran'), jsonb_build_object('vi','Mở màn Điểm danh','en','Open Attendance','zh','打开考勤页面','th','เปิดหน้าการเข้าเรียน','id','Buka layar Kehadiran','ms','Buka skrin Kehadiran')),
+('four-attendance-report-tabs', jsonb_build_object('vi','Bốn tab báo cáo điểm danh','en','Four attendance report tabs','zh','四个考勤报表标签','th','สี่แท็บรายงานการเข้าเรียน','id','Empat tab laporan kehadiran','ms','Empat tab laporan kehadiran'), jsonb_build_object('vi','Mở báo cáo Điểm danh','en','Open Attendance reports','zh','打开考勤报表','th','เปิดรายงานการเข้าเรียน','id','Buka laporan Kehadiran','ms','Buka laporan Kehadiran')),
+('where-moovpass-credits-come-from', jsonb_build_object('vi','Lượt MoovPass đến từ đâu','en','Where MoovPass credits come from','zh','MoovPass 点数的来源','th','ที่มาของเครดิต MoovPass','id','Asal kredit MoovPass','ms','Asal kredit MoovPass'), jsonb_build_object('vi','Mở màn MoovPass','en','Open MoovPass','zh','打开 MoovPass','th','เปิด MoovPass','id','Buka MoovPass','ms','Buka MoovPass')),
+('three-common-gate-scan-issues', jsonb_build_object('vi','Ba sự cố quét cổng hay gặp','en','Three common gate-scan issues','zh','三种常见闸机扫码问题','th','สามปัญหาการสแกนประตูที่พบบ่อย','id','Tiga masalah pemindaian gerbang','ms','Tiga masalah imbasan pintu'), jsonb_build_object('vi','Xem lịch sử quét','en','View scan history','zh','查看扫码历史','th','ดูประวัติการสแกน','id','Lihat riwayat pemindaian','ms','Lihat sejarah imbasan')),
+('chain-bank-accounts', jsonb_build_object('vi','Tài khoản ngân hàng của chuỗi','en','Chain bank accounts','zh','连锁银行账户','th','บัญชีธนาคารของเครือข่าย','id','Rekening bank jaringan','ms','Akaun bank rangkaian'), jsonb_build_object('vi','Mở màn Tài khoản ngân hàng','en','Open Bank Accounts','zh','打开银行账户页面','th','เปิดหน้าบัญชีธนาคาร','id','Buka layar Rekening Bank','ms','Buka skrin Akaun Bank')),
+('two-types-of-invoices', jsonb_build_object('vi','Hai loại hoá đơn, đừng đọc nhầm','en','Two invoice types: do not confuse them','zh','两类发票，请勿混淆','th','ใบแจ้งหนี้สองประเภท อย่าสับสน','id','Dua jenis faktur: jangan tertukar','ms','Dua jenis invois: jangan keliru'), jsonb_build_object('vi','Mở màn Hoá đơn','en','Open Invoices','zh','打开发票页面','th','เปิดหน้าใบแจ้งหนี้','id','Buka layar Faktur','ms','Buka skrin Invois')),
+('branch-payroll-preparation-and-root-approval', jsonb_build_object('vi','Chi nhánh chuẩn bị dữ liệu lương, trung tâm duyệt và chi','en','Branches prepare payroll; the center approves and pays','zh','分校准备薪资，中心审批并支付','th','สาขาเตรียมเงินเดือน ศูนย์อนุมัติและจ่าย','id','Cabang menyiapkan gaji; pusat menyetujui dan membayar','ms','Cawangan menyediakan gaji; pusat meluluskan dan membayar'), jsonb_build_object('vi','Mở màn Bảng lương','en','Open Payroll','zh','打开薪资页面','th','เปิดหน้าเงินเดือน','id','Buka layar Penggajian','ms','Buka skrin Gaji')),
+('reading-chainwide-revenue', jsonb_build_object('vi','Đọc doanh thu toàn chuỗi','en','Read chain-wide revenue','zh','阅读全连锁收入','th','อ่านรายได้ทั้งเครือข่าย','id','Membaca pendapatan seluruh jaringan','ms','Membaca hasil seluruh rangkaian'), jsonb_build_object('vi','Mở màn Doanh thu','en','Open Revenue','zh','打开收入页面','th','เปิดหน้ารายได้','id','Buka layar Pendapatan','ms','Buka skrin Hasil')),
+('limits-and-upgrades', jsonb_build_object('vi','Hạn mức, nâng gói và giới thiệu đối tác','en','Limits, upgrades, and partner referrals','zh','限额、升级与合作伙伴推荐','th','ขีดจำกัด การอัปเกรด และการแนะนำพันธมิตร','id','Batas, peningkatan paket, dan referensi mitra','ms','Had, naik taraf dan rujukan rakan kongsi'), jsonb_build_object('vi','Mở màn Gói cước','en','Open Plans','zh','打开套餐页面','th','เปิดหน้าแพ็กเกจ','id','Buka layar Paket','ms','Buka skrin Pelan')),
+('inbox-where-every-request-lands', jsonb_build_object('vi','Inbox: nơi mọi yêu cầu đổ về','en','Inbox: where every request arrives','zh','Inbox：所有请求的入口','th','Inbox: จุดรวมทุกคำขอ','id','Inbox: tempat semua permintaan masuk','ms','Inbox: tempat semua permintaan masuk'), jsonb_build_object('vi','Mở Inbox','en','Open Inbox','zh','打开 Inbox','th','เปิด Inbox','id','Buka Inbox','ms','Buka Inbox')),
+('banner-and-moov-ai', jsonb_build_object('vi','Banner và trợ lý Moov AI','en','Banner and the Moov AI assistant','zh','Banner 与 Moov AI 助手','th','Banner และผู้ช่วย Moov AI','id','Banner dan asisten Moov AI','ms','Banner dan pembantu Moov AI'), jsonb_build_object('vi','Mở Moov AI','en','Open Moov AI','zh','打开 Moov AI','th','เปิด Moov AI','id','Buka Moov AI','ms','Buka Moov AI')),
+('sending-notifications-to-the-right-people', jsonb_build_object('vi','Gửi thông báo đúng người','en','Send notifications to the right people','zh','向正确对象发送通知','th','ส่งการแจ้งเตือนไปยังคนที่ถูกต้อง','id','Kirim notifikasi kepada orang yang tepat','ms','Hantar pemberitahuan kepada orang yang betul'), jsonb_build_object('vi','Mở màn Thông báo','en','Open Notifications','zh','打开通知页面','th','เปิดหน้าการแจ้งเตือน','id','Buka layar Notifikasi','ms','Buka skrin Pemberitahuan')),
+('building-the-report-template', jsonb_build_object('vi','Dựng mẫu báo cáo học tập','en','Build a learning report template','zh','创建学习报表模板','th','สร้างแม่แบบรายงานการเรียนรู้','id','Buat templat laporan pembelajaran','ms','Bina templat laporan pembelajaran'), jsonb_build_object('vi','Mở màn Báo cáo','en','Open Reports','zh','打开报表页面','th','เปิดหน้ารายงาน','id','Buka layar Laporan','ms','Buka skrin Laporan')),
+('course-completion-certificate', jsonb_build_object('vi','Chứng chỉ cuối khoá','en','Course completion certificate','zh','结课证书','th','ใบรับรองจบหลักสูตร','id','Sertifikat penyelesaian kursus','ms','Sijil tamat kursus'), jsonb_build_object('vi','Mở màn Chứng chỉ','en','Open Certificates','zh','打开证书页面','th','เปิดหน้าใบรับรอง','id','Buka layar Sertifikat','ms','Buka skrin Sijil')),
+('reading-reviews-and-feedback', jsonb_build_object('vi','Đọc đánh giá và phản hồi','en','Read reviews and feedback','zh','阅读评价与反馈','th','อ่านรีวิวและข้อเสนอแนะ','id','Membaca ulasan dan masukan','ms','Membaca ulasan dan maklum balas'), jsonb_build_object('vi','Mở màn Đánh giá','en','Open Reviews','zh','打开评价页面','th','เปิดหน้ารีวิว','id','Buka layar Ulasan','ms','Buka skrin Ulasan'));
+
 INSERT INTO _academy_content_i18n (slug, en, zh, th, id_lang, ms) VALUES
 ('why-you-dont-see-classes-menu',
 '## The center manages; branches teach
@@ -372,7 +403,18 @@ Pisahkan tren nilai dari komentar individu dan bandingkan cabang serta periode y
 
 Asingkan trend penarafan daripada komen individu dan bandingkan cawangan serta tempoh setara. Lindungi identiti pengulas dan jangan bertindak balas terhadap kritikan. Kelaskan tema berulang, tetapkan pemilik dan tarikh siap, kemudian maklumkan perubahan. Ukur semula sama ada isu bertambah baik.');
 
--- Preserve Vietnamese source and replace all target translations atomically.
+-- Replace lesson titles and practice labels as one complete offline translation set.
+UPDATE academy_lessons AS lesson
+SET title_i18n = metadata.title_i18n::text,
+    practice_label_i18n = CASE
+        WHEN lesson.practice_label IS NULL THEN NULL
+        ELSE metadata.practice_label_i18n::text
+    END,
+    updated_at = CURRENT_TIMESTAMP
+FROM _academy_lesson_metadata_i18n AS metadata
+WHERE lesson.slug = metadata.slug;
+
+-- Preserve Vietnamese source and replace all target content translations atomically.
 UPDATE academy_lessons AS lesson
 SET content_html_i18n = jsonb_build_object(
         'vi', lesson.content_html,
@@ -389,7 +431,8 @@ WHERE lesson.slug = translation.slug;
 CREATE TEMP TABLE _academy_content_i18n_verification (
     translated_lessons INTEGER NOT NULL CONSTRAINT academy_content_expected_23 CHECK (translated_lessons = 23),
     missing_lessons INTEGER NOT NULL CONSTRAINT academy_content_missing_0 CHECK (missing_lessons = 0),
-    invalid_translations INTEGER NOT NULL CONSTRAINT academy_content_invalid_0 CHECK (invalid_translations = 0)
+    invalid_translations INTEGER NOT NULL CONSTRAINT academy_content_invalid_0 CHECK (invalid_translations = 0),
+    invalid_metadata INTEGER NOT NULL CONSTRAINT academy_metadata_invalid_0 CHECK (invalid_metadata = 0)
 ) ON COMMIT DROP;
 
 INSERT INTO _academy_content_i18n_verification
@@ -404,12 +447,23 @@ SELECT
             SELECT 1 FROM unnest(ARRAY['vi', 'en', 'zh', 'th', 'id', 'ms']) lang
             WHERE NULLIF(BTRIM(lesson.content_html_i18n::jsonb ->> lang), '') IS NULL
         )
+    ),
+    COUNT(*) FILTER (WHERE
+        lesson.title_i18n IS NULL
+        OR NOT (lesson.title_i18n::jsonb ?& ARRAY['vi', 'en', 'zh', 'th', 'id', 'ms'])
+        OR lesson.practice_label_i18n IS NULL
+        OR NOT (lesson.practice_label_i18n::jsonb ?& ARRAY['vi', 'en', 'zh', 'th', 'id', 'ms'])
+        OR EXISTS (
+            SELECT 1 FROM unnest(ARRAY['vi', 'en', 'zh', 'th', 'id', 'ms']) lang
+            WHERE NULLIF(BTRIM(lesson.title_i18n::jsonb ->> lang), '') IS NULL
+               OR NULLIF(BTRIM(lesson.practice_label_i18n::jsonb ->> lang), '') IS NULL
+        )
     )
 FROM academy_lessons lesson
 JOIN _academy_content_i18n translation ON translation.slug = lesson.slug;
 
 SELECT 'Academy lesson content i18n OK' AS status,
-       translated_lessons, missing_lessons, invalid_translations
+       translated_lessons, missing_lessons, invalid_translations, invalid_metadata
 FROM _academy_content_i18n_verification;
 
 COMMIT;
