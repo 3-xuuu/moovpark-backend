@@ -5,22 +5,22 @@
 
 BEGIN;
 
-DO $guard$
-BEGIN
-    IF to_regclass('academy_courses') IS NULL
-       OR to_regclass('academy_quiz_questions') IS NULL THEN
-        RAISE EXCEPTION 'Academy tables are missing. Run Flyway migrations first.';
-    END IF;
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema()
-          AND table_name = 'academy_quiz_questions'
-          AND column_name = 'options_i18n'
-    ) THEN
-        RAISE EXCEPTION 'academy_quiz_questions.options_i18n is missing. Run V20260811_02.';
-    END IF;
-END
-$guard$;
+-- Plain SQL guard: compatible with HeidiSQL's semicolon-based batch splitter.
+CREATE TEMP TABLE _academy_seed_schema_guard (
+    academy_tables_ready BOOLEAN NOT NULL,
+    options_i18n_ready BOOLEAN NOT NULL,
+    CONSTRAINT academy_tables_must_exist CHECK (academy_tables_ready),
+    CONSTRAINT academy_options_i18n_must_exist CHECK (options_i18n_ready)
+) ON COMMIT DROP;
+INSERT INTO _academy_seed_schema_guard
+SELECT to_regclass('academy_courses') IS NOT NULL
+       AND to_regclass('academy_quiz_questions') IS NOT NULL,
+       EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = current_schema()
+             AND table_name = 'academy_quiz_questions'
+             AND column_name = 'options_i18n'
+       );
 
 CREATE TEMP TABLE _academy_seed_courses (
     slug TEXT PRIMARY KEY, title TEXT NOT NULL, summary TEXT, description TEXT,
@@ -680,21 +680,16 @@ WHERE NOT EXISTS (
     WHERE question.quiz_id = quiz.id AND question.sort_order = seed.sort_order
 );
 
-DO $verify$
-DECLARE
-    actual_courses INTEGER;
-    actual_modules INTEGER;
-    actual_lessons INTEGER;
-    actual_quizzes INTEGER;
-    actual_questions INTEGER;
-    invalid_i18n INTEGER;
-BEGIN
-    SELECT COUNT(*) INTO actual_courses FROM academy_courses course JOIN _academy_seed_courses seed ON seed.slug = course.slug;
-    SELECT COUNT(*) INTO actual_modules FROM academy_modules module JOIN academy_courses course ON course.id = module.course_id JOIN _academy_seed_courses seed ON seed.slug = course.slug;
-    SELECT COUNT(*) INTO actual_lessons FROM academy_lessons lesson JOIN academy_modules module ON module.id = lesson.module_id JOIN academy_courses course ON course.id = module.course_id JOIN _academy_seed_courses seed ON seed.slug = course.slug;
-    SELECT COUNT(*) INTO actual_quizzes FROM academy_quizzes quiz JOIN academy_courses course ON course.id = quiz.course_id JOIN _academy_seed_courses seed ON seed.slug = course.slug WHERE quiz.lesson_id IS NULL;
-    SELECT COUNT(*) INTO actual_questions FROM academy_quiz_questions question JOIN academy_quizzes quiz ON quiz.id = question.quiz_id JOIN academy_courses course ON course.id = quiz.course_id JOIN _academy_seed_courses seed ON seed.slug = course.slug;
-    SELECT COUNT(*) INTO invalid_i18n FROM (
+CREATE TEMP TABLE _academy_seed_verification (
+    courses INTEGER NOT NULL CONSTRAINT academy_seed_expected_6_courses CHECK (courses = 6),
+    modules INTEGER NOT NULL CONSTRAINT academy_seed_expected_12_modules CHECK (modules >= 12),
+    lessons INTEGER NOT NULL CONSTRAINT academy_seed_expected_23_lessons CHECK (lessons >= 23),
+    final_quizzes INTEGER NOT NULL CONSTRAINT academy_seed_expected_6_final_quizzes CHECK (final_quizzes = 6),
+    questions INTEGER NOT NULL CONSTRAINT academy_seed_expected_58_questions CHECK (questions >= 58),
+    invalid_i18n INTEGER NOT NULL CONSTRAINT academy_seed_i18n_must_be_valid CHECK (invalid_i18n = 0)
+) ON COMMIT DROP;
+INSERT INTO _academy_seed_verification
+WITH invalid AS (
         SELECT 'course:' || course.id AS ref
         FROM academy_courses course
         JOIN _academy_seed_courses seed ON seed.slug = course.slug
@@ -732,15 +727,15 @@ BEGIN
                WHERE NOT (COALESCE(NULLIF(question.options_i18n, ''), '{}')::jsonb ? ('option.' || option->>'key'))
                   OR NOT ((COALESCE(NULLIF(question.options_i18n, ''), '{}')::jsonb -> ('option.' || option->>'key')) ? 'vi')
            )
-    ) invalid;
-    IF actual_courses <> 6 OR actual_modules < 12 OR actual_lessons < 23
-       OR actual_quizzes <> 6 OR actual_questions < 58 OR invalid_i18n <> 0 THEN
-        RAISE EXCEPTION 'Academy seed verification failed: courses=%, modules=%, lessons=%, final_quizzes=%, questions=%, invalid_i18n=%',
-            actual_courses, actual_modules, actual_lessons, actual_quizzes, actual_questions, invalid_i18n;
-    END IF;
-    RAISE NOTICE 'Academy CENTER seed OK: % courses, % modules, % lessons, % final quizzes, % questions.',
-        actual_courses, actual_modules, actual_lessons, actual_quizzes, actual_questions;
-END
-$verify$;
+)
+SELECT
+    (SELECT COUNT(*) FROM academy_courses course JOIN _academy_seed_courses seed ON seed.slug = course.slug),
+    (SELECT COUNT(*) FROM academy_modules module JOIN academy_courses course ON course.id = module.course_id JOIN _academy_seed_courses seed ON seed.slug = course.slug),
+    (SELECT COUNT(*) FROM academy_lessons lesson JOIN academy_modules module ON module.id = lesson.module_id JOIN academy_courses course ON course.id = module.course_id JOIN _academy_seed_courses seed ON seed.slug = course.slug),
+    (SELECT COUNT(*) FROM academy_quizzes quiz JOIN academy_courses course ON course.id = quiz.course_id JOIN _academy_seed_courses seed ON seed.slug = course.slug WHERE quiz.lesson_id IS NULL),
+    (SELECT COUNT(*) FROM academy_quiz_questions question JOIN academy_quizzes quiz ON quiz.id = question.quiz_id JOIN academy_courses course ON course.id = quiz.course_id JOIN _academy_seed_courses seed ON seed.slug = course.slug),
+    (SELECT COUNT(*) FROM invalid);
+SELECT 'Academy CENTER seed OK' AS status, courses, modules, lessons, final_quizzes, questions, invalid_i18n
+FROM _academy_seed_verification;
 
 COMMIT;
