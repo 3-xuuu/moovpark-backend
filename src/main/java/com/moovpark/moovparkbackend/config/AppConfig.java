@@ -83,10 +83,10 @@ public class AppConfig {
      *   → Tach voi revalidate pool de translation cham (1-2s) khong an het slot
      *     cua webhook revalidate (50-200ms).
      *
-     * WHY core=4, max=8, queue=200?
+     * WHY core=4, max=8, queue=1000?
      *   → 1 admin save thuong fan-out 1-3 event (introduction + slogan + ...).
      *     5 admin save cung luc → 15 event → 8 thread du. Queue 200 hap thu
-     *     burst trong khi Azure rate-limit (Azure Free F0 = 2M chars/month;
+     *     burst + one-off Academy backfill (~450 field events) trong khi Azure rate-limit (Azure Free F0 = 2M chars/month;
      *     Standard S1 unlimited rate). Task chay xong < 2s nen queue rarely sat.
      */
     @Bean(name = "translationExecutor")
@@ -94,7 +94,7 @@ public class AppConfig {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(4);
         executor.setMaxPoolSize(8);
-        executor.setQueueCapacity(200);
+        executor.setQueueCapacity(1000);
         executor.setThreadNamePrefix("translate-");
         executor.initialize();
         return executor;

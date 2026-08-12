@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -69,6 +70,7 @@ public class TranslationListener {
     private final AcademyModuleRepository academyModuleRepository;
     private final AcademyLessonRepository academyLessonRepository;
     private final AcademyQuizQuestionRepository academyQuizQuestionRepository;
+    private final ObjectMapper objectMapper;
 
     /**
      * WHY @TransactionalEventListener(AFTER_COMMIT)?
@@ -459,14 +461,16 @@ public class TranslationListener {
                 // Tách khỏi nhánh switch bên dưới vì đây là ghi nested map, không phải
                 // update một cột i18n phẳng.
                 if (event.fieldName() != null && event.fieldName().startsWith(AcademyQuizQuestion.OPTION_FIELD_PREFIX)) {
-                    AcademyQuizQuestion q = academyQuizQuestionRepository.findById(event.entityId()).orElse(null);
-                    if (q == null) { warnNotFound("AcademyQuizQuestion", event); return; }
-                    Map<String, Map<String, String>> all = q.getOptionsI18n() != null
-                            ? new HashMap<>(q.getOptionsI18n())
-                            : new HashMap<>();
-                    all.put(event.fieldName(), i18n);
-                    q.setOptionsI18n(all);
-                    academyQuizQuestionRepository.save(q);
+                    int rows;
+                    try {
+                        rows = academyQuizQuestionRepository.mergeOptionI18n(
+                                event.entityId(), event.fieldName(), objectMapper.writeValueAsString(i18n));
+                    } catch (Exception exception) {
+                        log.error("Cannot serialize/merge Academy option i18n for question #{} field={}",
+                                event.entityId(), event.fieldName(), exception);
+                        return;
+                    }
+                    if (rows == 0) { warnNotFound("AcademyQuizQuestion", event); return; }
                     logUpdated("options_i18n[" + event.fieldName() + "]",
                             "academy_quiz_question", event.entityId(), i18n.size());
                     return;
