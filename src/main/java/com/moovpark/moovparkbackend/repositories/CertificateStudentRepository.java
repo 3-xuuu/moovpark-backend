@@ -91,6 +91,15 @@ public interface CertificateStudentRepository extends JpaRepository<CertificateS
                                            @Param("search") String search,
                                            Pageable pageable);
 
+    @Query("""
+            SELECT CASE WHEN COUNT(cs) > 0 THEN true ELSE false END
+            FROM CertificateStudent cs
+            WHERE cs.id = :certificateId
+              AND cs.classId IN (SELECT c.id FROM ClassEntity c WHERE c.partnerId = :zoneId)
+            """)
+    boolean existsInZone(@Param("certificateId") Integer certificateId,
+                         @Param("zoneId") Integer zoneId);
+
     /**
      * [APP] Lấy certificate của nhiều student (cho Parent xem certificate các con).
      */

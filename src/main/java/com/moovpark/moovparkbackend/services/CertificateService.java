@@ -59,5 +59,5 @@ public interface CertificateService {
     /** studentId đã được cấp chứng chỉ GENERATED trong 1 lớp (để FE lọc dropdown). */
     List<Integer> getCertifiedStudentIdsForClass(Integer classId);
 
-    void deleteCertificate(Integer id);
+    void deleteCertificate(Integer id, Integer rootTenantId, Integer branchId);
 }

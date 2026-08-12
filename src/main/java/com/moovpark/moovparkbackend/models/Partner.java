@@ -264,6 +264,15 @@ public class Partner extends BaseEntity {
     @Builder.Default
     private List<BankAccount> bankAccounts = new ArrayList<>();
 
+    /** Bản thay đổi STK do branch đề xuất, chỉ có hiệu lực sau khi root duyệt. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "pending_bank_accounts", columnDefinition = "TEXT")
+    @Builder.Default
+    private List<BankAccount> pendingBankAccounts = new ArrayList<>();
+
+    @Column(name = "pending_bank_accounts_submitted_at")
+    private LocalDateTime pendingBankAccountsSubmittedAt;
+
 
     /**
      * WHY: CenterKeyConfig lÃ  pricing config, má»—i partner tá»‘i Ä‘a 3 records (Entry/Day/Session).

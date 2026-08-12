@@ -43,6 +43,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     private final TalentProfileRepository talentProfileRepository;
     private final PartnerRepository partnerRepository;
     private final EmailService emailService;
+    private final com.moovpark.moovparkbackend.services.DelegationGuard delegationGuard;
 
     /** Base URL trang ứng viên — build link vào phòng trong email. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -154,7 +155,9 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     // ══════════════════════════════════════════════════════════
 
     private JobPost findOwnedJobPost(Integer jobPostId, Integer partnerId) {
-        return jobPostRepository.findByIdAndPartnerId(jobPostId, partnerId)
+        delegationGuard.assertDelegated(partnerId,
+                com.moovpark.moovparkbackend.models.enums.DelegatedCapability.MANAGE_RECRUITMENT);
+        return jobPostRepository.findOwnedOrChildJobPost(jobPostId, partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found."));
     }
 

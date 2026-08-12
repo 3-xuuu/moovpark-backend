@@ -109,7 +109,6 @@ public class JobApplicationController {
     private boolean isOwner(User user) {
         return user.getRoles().stream().anyMatch(r ->
                 r == com.moovpark.moovparkbackend.models.enums.UserRole.CENTER
-                        || r == com.moovpark.moovparkbackend.models.enums.UserRole.COMPLEX
-                        || r == com.moovpark.moovparkbackend.models.enums.UserRole.PARTNER);
+                        || r == com.moovpark.moovparkbackend.models.enums.UserRole.COMPLEX);
     }
 }

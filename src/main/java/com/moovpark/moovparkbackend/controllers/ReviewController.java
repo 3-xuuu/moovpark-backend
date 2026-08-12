@@ -3,6 +3,9 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.ReviewResponses.*;
 import com.moovpark.moovparkbackend.models.enums.ReviewTargetType;
 import com.moovpark.moovparkbackend.services.ReviewService;
+import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.models.User;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -33,6 +36,7 @@ import java.util.Map;
 public class ReviewController {
 
     private final ReviewService reviewService;
+    private final PartnerService partnerService;
 
     /** [APP] Phụ huynh gửi/sửa đánh giá. */
     @Operation(summary = "[APP] Parent submits/updates a review")
@@ -80,9 +84,10 @@ public class ReviewController {
     /** [WEB] Toàn bộ review của 1 root tenant — admin dashboard. */
     @Operation(summary = "[WEB] All reviews for a tenant (admin)")
     @GetMapping("/api/reviews/by-partner")
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC','RECEPTION','SYSTEM_ADMIN')")
-    public ResponseEntity<ReviewList> byPartner(@RequestParam Integer partnerId) {
-        return ResponseEntity.ok(reviewService.forPartner(partnerId));
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC','RECEPTION')")
+    public ResponseEntity<ReviewList> byPartner(@AuthenticationPrincipal User user) {
+        Integer callerPartnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(reviewService.forPartner(callerPartnerId));
     }
 
     /** Body submit. rating 1..5 bắt buộc; comment optional. */

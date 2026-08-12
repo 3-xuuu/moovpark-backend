@@ -66,6 +66,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final EmailService emailService;
     private final PlanQuotaValidator quotaValidator;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.moovpark.moovparkbackend.services.DelegationGuard delegationGuard;
 
     /**
      * Base URL public của chính backend — CV/video lưu local storage chỉ có
@@ -313,6 +314,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     public HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
                            StaffRole staffRoleOverride, boolean callerIsOwner) {
         var jobPost = findOwnedJobPost(jobPostId, partnerId);
+        Integer hiringPartnerId = jobPost.getPartnerId();
         var application = findApplication(jobPostId, applicationId);
         var profile = talentProfileRepository.findById(application.getTalentProfileId())
                 .orElseThrow(() -> new ResourceNotFoundException("Talent profile not found."));
@@ -328,7 +330,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         // — KHÔNG tạo User, KHÔNG hỏi vai trò hệ thống (không có quyền nào để gán).
         // Mirror StaffServiceImpl.createStaff nhánh needsSystemAccount=false.
         if (!category.isNeedsSystemAccount()) {
-            return hireWithoutAccount(application, profile, category, partnerId, applicationId, jobPostId);
+            return hireWithoutAccount(application, profile, category, hiringPartnerId, applicationId, jobPostId);
         }
 
         boolean isTeacherHire = category.getTrack() == JobCategoryTrack.TEACHER;
@@ -348,7 +350,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         } else {
             User existing = findExistingAccount(profile.getEmail());
             if (existing != null) {
-                assertBelongsToTenant(existing, partnerId, profile.getEmail());
+                assertBelongsToTenant(existing, hiringPartnerId, profile.getEmail());
                 // Người của chính trung tâm ứng tuyển thêm vị trí khác — dùng lại
                 // tài khoản đang có, chỉ gắn thêm vai trò mới ở assignRole().
                 user = existing;
@@ -363,7 +365,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             }
         }
 
-        assignRole(user, profile, category, effectiveStaffRole, newUserRole, partnerId);
+        assignRole(user, profile, category, effectiveStaffRole, newUserRole, hiringPartnerId);
 
         application.moveTo(ApplicationStage.HIRED);
         jobApplicationRepository.save(application);
@@ -426,7 +428,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     // ══════════════════════════════════════════════════════════
 
     private JobPost findOwnedJobPost(Integer jobPostId, Integer partnerId) {
-        return jobPostRepository.findByIdAndPartnerId(jobPostId, partnerId)
+        delegationGuard.assertDelegated(partnerId,
+                com.moovpark.moovparkbackend.models.enums.DelegatedCapability.MANAGE_RECRUITMENT);
+        return jobPostRepository.findOwnedOrChildJobPost(jobPostId, partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found."));
     }
 

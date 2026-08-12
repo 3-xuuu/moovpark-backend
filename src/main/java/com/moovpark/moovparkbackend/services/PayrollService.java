@@ -3,11 +3,14 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.AddItemRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.GeneratePeriodRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchProposalView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollStaff;
 import com.moovpark.moovparkbackend.models.User;
 
 import java.util.List;
@@ -55,4 +58,10 @@ public interface PayrollService {
     Payslip staffPayslip(User caller, Integer periodId, Integer staffId);
 
     byte[] payslipPdf(User caller, Integer periodId, Integer staffId);
+
+    BranchProposalView submitBranchProposal(User caller, BranchProposalRequest request);
+    List<BranchProposalView> myBranchProposals(User caller);
+    List<BranchProposalView> pendingBranchProposals(User caller);
+    void reviewBranchProposal(User caller, Integer proposalId, boolean approve);
+    List<BranchPayrollStaff> branchPayrollStaff(User caller);
 }

@@ -38,6 +38,7 @@ public class ReviewServiceImpl implements ReviewService {
     private final ClassRepository classRepository;
     private final ClassScheduleRepository scheduleRepository;
     private final StudentClassRepository studentClassRepository;
+    private final PartnerRepository partnerRepository;
 
     @Override
     @Transactional
@@ -60,18 +61,22 @@ public class ReviewServiceImpl implements ReviewService {
         String normComment = (comment == null || comment.isBlank()) ? null : comment.trim();
 
         // Upsert: 1 con / 1 target = 1 review (sua duoc).
+        Integer branchId = resolveBranch(targetType, targetId);
+        Integer rootPartnerId = resolveRootPartnerId(branchId);
         Review r = reviewRepository
                 .findByParentIdAndStudentIdAndTargetTypeAndTargetId(parentId, studentId, targetType, targetId)
                 .orElseGet(() -> Review.builder()
                         .parentId(parentId).studentId(studentId)
                         .targetType(targetType).targetId(targetId)
-                        .partnerId(partnerId)
+                        .partnerId(rootPartnerId)
                         .build());
         r.setRating(rating);
         r.setComment(normComment);
-        if (r.getPartnerId() == null) r.setPartnerId(partnerId);
+        // Tenant scope luôn suy ra từ target đã qua enrollment guard; không tin
+        // partnerId do mobile client gửi lên.
+        r.setPartnerId(rootPartnerId);
         // branch_id = partner so huu target → admin zone con thay review cua minh.
-        r.setBranchId(resolveBranch(targetType, targetId));
+        r.setBranchId(branchId);
         reviewRepository.save(r);
         return toItem(r, new HashCaches());
     }
@@ -140,6 +145,15 @@ public class ReviewServiceImpl implements ReviewService {
             default:
                 return null;
         }
+    }
+
+    private Integer resolveRootPartnerId(Integer branchId) {
+        if (branchId == null) {
+            throw new IllegalArgumentException("Không xác định được trung tâm của nội dung đánh giá.");
+        }
+        return partnerRepository.findById(branchId)
+                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy trung tâm của nội dung đánh giá."));
     }
 
     private boolean studentLearnsTarget(Integer studentId, ReviewTargetType type, Integer targetId) {

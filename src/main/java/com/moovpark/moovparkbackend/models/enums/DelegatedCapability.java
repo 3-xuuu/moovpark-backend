@@ -23,8 +23,11 @@ public enum DelegatedCapability {
     /** Tự cấp/quét MoovPass tại chi nhánh (Phase 3). */
     MANAGE_MOOVPASS("Quản lý MoovPass"),
 
-    /** Tự thiết kế & cấp chứng chỉ riêng của chi nhánh (Phase 4). */
-    MANAGE_CERTIFICATES("Quản lý chứng chỉ"),
+    /** Cấp và thu hồi chứng chỉ cho học viên thuộc phạm vi chi nhánh. */
+    MANAGE_CERTIFICATES("Cấp chứng chỉ"),
+
+    /** Tự tạo/sửa/xóa mẫu chứng chỉ riêng; không ảnh hưởng mẫu kế thừa từ root. */
+    MANAGE_CERTIFICATE_TEMPLATES("Quản lý mẫu chứng chỉ"),
 
     /** Tự xem/lập báo cáo của chi nhánh (Phase 4). */
     MANAGE_REPORTS("Quản lý báo cáo"),
@@ -34,6 +37,12 @@ public enum DelegatedCapability {
 
     /** Tự quản lý tài khoản ngân hàng RIÊNG của chi nhánh để thu học phí (Phase 6). */
     MANAGE_BANK_ACCOUNTS("Quản lý tài khoản ngân hàng"),
+
+    /** Tự đăng tin và xử lý ứng viên của chi nhánh; root vẫn nhìn thấy toàn chuỗi. */
+    MANAGE_RECRUITMENT("Quản lý tuyển dụng"),
+
+    /** Đề xuất phụ cấp/thưởng/trừ cho staff branch; root vẫn là bên duyệt và chi. */
+    PREPARE_BRANCH_PAYROLL("Chuẩn bị dữ liệu lương chi nhánh"),
 
     /** Tự gửi thông báo cho LỚP của chi nhánh (Phase 7 — bắt buộc nhắm theo lớp). */
     MANAGE_NOTIFICATIONS("Quản lý thông báo");

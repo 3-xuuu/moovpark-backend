@@ -31,6 +31,23 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
 
     Page<JobPost> findByPartnerIdOrderByCreatedAtDesc(Integer partnerId, Pageable pageable);
 
+    /** Root thấy tin của chính root + mọi chi nhánh trực thuộc; branch chỉ truyền id của mình. */
+    @Query("""
+            SELECT jp FROM JobPost jp
+            WHERE jp.partnerId = :callerId
+               OR jp.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :callerId)
+            ORDER BY jp.createdAt DESC
+            """)
+    Page<JobPost> findVisibleToCaller(@Param("callerId") Integer callerId, Pageable pageable);
+
+    @Query("""
+            SELECT jp FROM JobPost jp
+            WHERE jp.id = :id
+              AND (jp.partnerId = :callerId
+                   OR jp.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :callerId))
+            """)
+    Optional<JobPost> findOwnedOrChildJobPost(@Param("id") Integer id, @Param("callerId") Integer callerId);
+
     /** Quota usage — v1: partnerId trong JobPost LUÔN là root (chưa mở delegation). */
     long countByPartnerId(Integer partnerId);
 
@@ -39,6 +56,22 @@ public interface JobPostRepository extends JpaRepository<JobPost, Integer>,
 
     /** Quota usage tin "gấp" PUBLISHED — trần 5 tin, subset của countByPartnerIdAndStatus. */
     long countByPartnerIdAndStatusAndUrgentTrue(Integer partnerId, JobPostStatus status);
+
+    @Query("""
+            SELECT COUNT(jp) FROM JobPost jp
+            WHERE jp.status = :status
+              AND (jp.partnerId = :rootId
+                   OR jp.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+            """)
+    long countInRootScopeByStatus(@Param("rootId") Integer rootId, @Param("status") JobPostStatus status);
+
+    @Query("""
+            SELECT COUNT(jp) FROM JobPost jp
+            WHERE jp.status = :status AND jp.urgent = true
+              AND (jp.partnerId = :rootId
+                   OR jp.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+            """)
+    long countUrgentInRootScopeByStatus(@Param("rootId") Integer rootId, @Param("status") JobPostStatus status);
 
     boolean existsBySlug(String slug);
 

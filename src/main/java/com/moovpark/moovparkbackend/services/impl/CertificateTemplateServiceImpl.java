@@ -49,8 +49,7 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
     @Override
     @Transactional
     public CertificateTemplateDetail createTemplate(SaveCertificateTemplateRequest request, Integer rootTenantId, Integer branchId) {
-        // Zone caller phải được uỷ quyền MANAGE_CERTIFICATES. Root (branchId null) bỏ qua.
-        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATE_TEMPLATES);
         CertificateTemplate template = CertificateTemplate.builder()
                 .rootTenantId(rootTenantId)
                 .branchId(branchId)
@@ -63,7 +62,7 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
     @Override
     @Transactional
     public CertificateTemplateDetail updateTemplate(Integer id, SaveCertificateTemplateRequest request, Integer rootTenantId, Integer branchId) {
-        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATE_TEMPLATES);
         CertificateTemplate template = findOwnedOrThrow(id, rootTenantId, branchId);
         applyRequest(template, request);
         return toDetail(templateRepository.save(template));
@@ -72,7 +71,7 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
     @Override
     @Transactional
     public void deleteTemplate(Integer id, Integer rootTenantId, Integer branchId) {
-        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATE_TEMPLATES);
         templateRepository.delete(findOwnedOrThrow(id, rootTenantId, branchId));
     }
 

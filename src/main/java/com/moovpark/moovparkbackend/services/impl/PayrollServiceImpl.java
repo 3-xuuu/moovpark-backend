@@ -3,12 +3,15 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.AddItemRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.GeneratePeriodRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.StaffRow;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchProposalView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollStaff;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -18,6 +21,8 @@ import com.moovpark.moovparkbackend.models.PayrollPeriod;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.StaffCompensation;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.BranchPayrollProposal;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
 import com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
@@ -26,10 +31,12 @@ import com.moovpark.moovparkbackend.repositories.PayrollItemRepository;
 import com.moovpark.moovparkbackend.repositories.PayrollPeriodRepository;
 import com.moovpark.moovparkbackend.repositories.StaffCompensationRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
+import com.moovpark.moovparkbackend.repositories.BranchPayrollProposalRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.PayrollService;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -46,6 +53,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.time.LocalDateTime;
 
 /**
  * Payroll P1 — xem WHY thiết kế "sổ cái, không phải bảng tính" ở
@@ -62,6 +70,86 @@ public class PayrollServiceImpl implements PayrollService {
     private final PartnerRepository partnerRepository;
     private final CallerContextService callerContextService;
     private final PdfRenderSupport pdfRenderSupport;
+    private final BranchPayrollProposalRepository proposalRepository;
+    private final DelegationGuard delegationGuard;
+
+    @Override
+    @Transactional
+    public BranchProposalView submitBranchProposal(User caller, BranchProposalRequest request) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        if (!ctx.isBranchOwner()) throw new ForbiddenException("Only the branch owner can prepare branch payroll.");
+        delegationGuard.assertDelegated(ctx.partnerId(), DelegatedCapability.PREPARE_BRANCH_PAYROLL);
+        if (request.itemType() == PayrollItemType.BASE) throw new BusinessException("Branch cannot propose base salary changes.");
+        Staff staff = staffRepository.findById(request.staffId())
+                .filter(s -> ctx.partnerId().equals(s.getPartnerId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Staff not found in this branch."));
+        LocalDate period = parsePeriod(request.period());
+        BranchPayrollProposal saved = proposalRepository.save(BranchPayrollProposal.builder()
+                .rootPartnerId(ctx.rootId()).branchId(ctx.partnerId()).staffId(staff.getId())
+                .period(period).itemType(request.itemType()).amount(request.amount())
+                .label(request.label()).note(request.note()).createdBy(caller.getId()).build());
+        return toProposalView(saved, ctx.partnerName(), staff.getFullName());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BranchProposalView> myBranchProposals(User caller) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        if (!ctx.isBranchOwner()) throw new ForbiddenException("Only the branch owner can view branch payroll proposals.");
+        delegationGuard.assertDelegated(ctx.partnerId(), DelegatedCapability.PREPARE_BRANCH_PAYROLL);
+        return proposalRepository.findByBranchIdOrderByCreatedAtDesc(ctx.partnerId()).stream()
+                .map(p -> toProposalView(p, ctx.partnerName(), staffRepository.findById(p.getStaffId()).map(Staff::getFullName).orElse(null)))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BranchProposalView> pendingBranchProposals(User caller) {
+        CallerContext ctx = requireManager(caller);
+        return proposalRepository.findByRootPartnerIdAndStatusOrderByCreatedAtAsc(ctx.rootId(), "PENDING").stream()
+                .map(p -> toProposalView(p,
+                        partnerRepository.findById(p.getBranchId()).map(Partner::getName).orElse(null),
+                        staffRepository.findById(p.getStaffId()).map(Staff::getFullName).orElse(null)))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public void reviewBranchProposal(User caller, Integer proposalId, boolean approve) {
+        CallerContext ctx = requireManager(caller);
+        BranchPayrollProposal proposal = proposalRepository.findForReview(proposalId)
+                .filter(p -> ctx.rootId().equals(p.getRootPartnerId()) && "PENDING".equals(p.getStatus()))
+                .orElseThrow(() -> new ResourceNotFoundException("Pending payroll proposal not found."));
+        if (approve) {
+            PayrollPeriod period = periodRepository.findByPartnerIdAndPeriod(ctx.rootId(), proposal.getPeriod())
+                    .orElseThrow(() -> new BusinessException("Generate the payroll period before approving this proposal."));
+            if (period.getStatus() != PayrollPeriodStatus.DRAFT) throw new BusinessException("Payroll period is no longer DRAFT.");
+            itemRepository.save(PayrollItem.builder().periodId(period.getId()).partnerId(ctx.rootId())
+                    .staffId(proposal.getStaffId()).itemType(proposal.getItemType()).amount(proposal.getAmount())
+                    .currency(period.getCurrency()).label(proposal.getLabel()).note(proposal.getNote())
+                    .sourceType("BRANCH_PROPOSAL").sourceRefId(proposal.getId().longValue()).createdBy(caller.getId()).build());
+            recomputeTotals(period);
+            proposal.setStatus("APPROVED");
+        } else proposal.setStatus("REJECTED");
+        proposal.setReviewedBy(caller.getId());
+        proposal.setReviewedAt(LocalDateTime.now());
+        proposalRepository.save(proposal);
+    }
+
+    private BranchProposalView toProposalView(BranchPayrollProposal p, String branchName, String staffName) {
+        return new BranchProposalView(p.getId(), p.getBranchId(), branchName, p.getStaffId(), staffName,
+                p.getPeriod(), p.getItemType(), p.getAmount(), p.getLabel(), p.getNote(), p.getStatus(), p.getCreatedAt());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BranchPayrollStaff> branchPayrollStaff(User caller) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        if (!ctx.isBranchOwner()) throw new ForbiddenException("Only the branch owner can prepare branch payroll.");
+        delegationGuard.assertDelegated(ctx.partnerId(), DelegatedCapability.PREPARE_BRANCH_PAYROLL);
+        return staffRepository.findActiveWithUserByPartnerId(ctx.partnerId()).stream()
+                .map(s -> new BranchPayrollStaff(s.getId(), s.getFullName())).toList();
+    }
 
     // ─────────────────────────── Hợp đồng lương ───────────────────────────
 

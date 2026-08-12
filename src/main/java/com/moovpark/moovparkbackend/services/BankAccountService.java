@@ -27,4 +27,10 @@ public interface BankAccountService {
     void saveBankAccount(SaveBankAccountRequest request, MultipartFile qrImage, Integer partnerId);
 
     void deleteBankAccount(Integer partnerId, int index);
+
+    List<BankAccountResponses.PendingBankAccountChange> listPendingChanges(Integer rootPartnerId);
+
+    void approvePendingChange(Integer rootPartnerId, Integer branchId);
+
+    void rejectPendingChange(Integer rootPartnerId, Integer branchId);
 }

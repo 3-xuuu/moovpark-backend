@@ -152,8 +152,9 @@ public class CertificateController {
     @Operation(summary = "[WEB] Delete a certificate and its image file")
     @DeleteMapping("/api/certificates/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteCertificate(@PathVariable Integer id) {
-        certificateService.deleteCertificate(id);
+    public void deleteCertificate(@PathVariable Integer id,
+                                  @AuthenticationPrincipal User user) {
+        certificateService.deleteCertificate(id, resolveRootTenantId(user, null), resolveBranchId(user));
     }
 
     // ══════════════════════════════════════════════════════════════

@@ -15,6 +15,8 @@ import com.moovpark.moovparkbackend.services.CertificateService;
 import com.moovpark.moovparkbackend.services.CertificateTemplateService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.StudentScopeGuard;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +47,7 @@ public class CertificateServiceImpl implements CertificateService {
     private final CertificateTemplateService templateService;
     private final CertificateTemplatePdfService pdfService;
     private final StudentScopeGuard studentScopeGuard;
+    private final DelegationGuard delegationGuard;
 
     @Override
     @Transactional(readOnly = true)
@@ -114,6 +117,7 @@ public class CertificateServiceImpl implements CertificateService {
     @Transactional
     public CertificateStudentDetail createCertificate(Integer studentId, String title, MultipartFile imageFile,
                                                       Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
         // Guard IDOR: HS phải thuộc scope caller (root pool / zone nhà+khách) —
         // chặn cấp cert cho HS zone khác qua crafted request. Kiểm TRƯỚC mọi I/O.
         studentScopeGuard.assertInScope(studentId, rootTenantId, branchId);
@@ -149,6 +153,7 @@ public class CertificateServiceImpl implements CertificateService {
     @Transactional
     public CertificateStudentDetail issueCertificate(IssueCertificateRequest request,
                                                      Integer rootTenantId, Integer branchId) {
+        if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
         // Guard IDOR: chặn cấp cert GENERATED cho HS ngoài phạm vi caller.
         studentScopeGuard.assertInScope(request.studentId(), rootTenantId, branchId);
 
@@ -216,8 +221,18 @@ public class CertificateServiceImpl implements CertificateService {
 
     @Override
     @Transactional
-    public void deleteCertificate(Integer id) {
+    public void deleteCertificate(Integer id, Integer rootTenantId, Integer branchId) {
+        if (branchId != null) {
+            delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATES);
+            if (!certificateRepository.existsInZone(id, branchId)) {
+                throw new ResourceNotFoundException("Certificate not found for ID: " + id);
+            }
+        }
         CertificateStudent cert = findOrThrow(id);
+        if (branchId == null && (cert.getStudent() == null
+                || !Objects.equals(cert.getStudent().getRootTenantId(), rootTenantId))) {
+            throw new ResourceNotFoundException("Certificate not found for ID: " + id);
+        }
         // Generated cert (template) không có file ảnh → bỏ qua xoá file.
         if (cert.getImage() != null && !cert.getImage().isBlank()) {
             fileService.deleteFile(cert.getImage());

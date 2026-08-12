@@ -196,7 +196,7 @@ public class SecurityConfig {
                         // Endpoints.RECRUITMENT_ROUTES) — hẹp hơn STAFF_ROLES.
                         // PHẢI đứng TRƯỚC STAFF_ROUTES vì không nằm trong mảng đó.
                         .requestMatchers(Endpoints.RECRUITMENT_ROUTES)
-                        .hasAnyRole("HR", "CENTER", "COMPLEX")
+                        .hasAnyRole("HR", "CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         .requestMatchers(Endpoints.STAFF_OR_ADMIN_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "SYSTEM_ADMIN")
@@ -288,4 +288,3 @@ public class SecurityConfig {
         return source;
     }
 }
-

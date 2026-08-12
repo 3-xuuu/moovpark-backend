@@ -33,4 +33,13 @@ public class PayrollRequests {
             String label,
             String note
     ) {}
+
+    public record BranchProposalRequest(
+            @NotNull Integer staffId,
+            @NotBlank String period,
+            @NotNull PayrollItemType itemType,
+            @NotNull @Positive BigDecimal amount,
+            String label,
+            String note
+    ) {}
 }

@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -65,8 +66,29 @@ public class BankAccountController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "Root lists pending branch bank-account changes")
+    @GetMapping("/pending")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    public ResponseEntity<List<com.moovpark.moovparkbackend.dto.response.BankAccountResponses.PendingBankAccountChange>> pending(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(bankService.listPendingChanges(getPartnerId(user)));
+    }
+
+    @PostMapping("/pending/{branchId}/approve")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    public ResponseEntity<Void> approve(@PathVariable Integer branchId, @AuthenticationPrincipal User user) {
+        bankService.approvePendingChange(getPartnerId(user), branchId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/pending/{branchId}/reject")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    public ResponseEntity<Void> reject(@PathVariable Integer branchId, @AuthenticationPrincipal User user) {
+        bankService.rejectPendingChange(getPartnerId(user), branchId);
+        return ResponseEntity.noContent().build();
+    }
+
     private Integer getPartnerId(User user) {
         return partnerService.findByUserId(user.getId()).id();
     }
 }
-

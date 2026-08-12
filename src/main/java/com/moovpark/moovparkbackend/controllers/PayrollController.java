@@ -3,11 +3,14 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.AddItemRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.GeneratePeriodRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchProposalView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollStaff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PayrollService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -151,5 +154,38 @@ public class PayrollController {
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"payslip-" + periodId + ".pdf\"")
                 .body(pdf);
+    }
+
+    @PostMapping("/branch-proposals")
+    public ResponseEntity<BranchProposalView> submitBranchProposal(
+            @AuthenticationPrincipal User user, @Valid @RequestBody BranchProposalRequest request) {
+        return ResponseEntity.ok(service.submitBranchProposal(user, request));
+    }
+
+    @GetMapping("/branch-proposals/staff")
+    public ResponseEntity<List<BranchPayrollStaff>> branchPayrollStaff(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.branchPayrollStaff(user));
+    }
+
+    @GetMapping("/branch-proposals/mine")
+    public ResponseEntity<List<BranchProposalView>> myBranchProposals(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.myBranchProposals(user));
+    }
+
+    @GetMapping("/branch-proposals/pending")
+    public ResponseEntity<List<BranchProposalView>> pendingBranchProposals(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.pendingBranchProposals(user));
+    }
+
+    @PostMapping("/branch-proposals/{id}/approve")
+    public ResponseEntity<Void> approveBranchProposal(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        service.reviewBranchProposal(user, id, true);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/branch-proposals/{id}/reject")
+    public ResponseEntity<Void> rejectBranchProposal(@AuthenticationPrincipal User user, @PathVariable Integer id) {
+        service.reviewBranchProposal(user, id, false);
+        return ResponseEntity.noContent().build();
     }
 }

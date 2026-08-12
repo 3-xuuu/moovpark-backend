@@ -118,6 +118,10 @@ public class Endpoints {
             "/api/statistics/admin/**",
             "/api/partner/teachers/admin/**",
             "/api/admin/talent/**",
+            // Legacy partner self-service dashboard đã ẩn khỏi CENTER. Chặn API
+            // trực tiếp ở SYSTEM_ADMIN boundary; cổng KOL /api/affiliate/** dùng
+            // security chain riêng và không bị ảnh hưởng.
+            "/api/partner/affiliate/**",
             // Soạn nội dung academy.moovpark.com. Bản đọc của người học nằm ở
             // /api/academy/** (authenticated) và /api/public/academy/** (permitAll).
             "/api/academy/admin/**"
@@ -265,14 +269,8 @@ public class Endpoints {
      * TEACHER/PARENT cũng gọi tới được (service ném lỗi vì không resolve ra
      * partner, nhưng đó là chặn nhờ may chứ không phải nhờ thiết kế).
      *
-     * WHY KHÔNG có "PARTNER" (zone/sub-partner): JobPost.partnerId (v1) LUÔN là
-     * root, findOwnedJobPost/listJobPosts khớp CHÍNH XÁC partnerId — không union
-     * root+children như StaffRepository/TeacherRepository. Nếu mở cho PARTNER,
-     * zone đăng tin xong tin đó VÔ HÌNH với root ở /admin/recruitment (root gọi
-     * API bằng partnerId của chính root, không thấy tin zone) — bug im lặng, không
-     * phải giới hạn tính năng. Mở lại CHỈ SAU KHI làm root-scope query (mirror
-     * Staff) + DelegatedCapability riêng (branch delegation), không phải chỉ
-     * thêm role vào đây.
+     * PARTNER chỉ gọi được khi root đã cấp MANAGE_RECRUITMENT. JobPost giữ partnerId
+     * là nơi đăng thực tế; repository union root + children để root thấy toàn chuỗi.
      */
     public static final String[] RECRUITMENT_ROUTES = {
             "/api/partner/job-posts", "/api/partner/job-posts/**",

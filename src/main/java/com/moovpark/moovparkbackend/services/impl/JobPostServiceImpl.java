@@ -10,12 +10,14 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
 import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
 import com.moovpark.moovparkbackend.repositories.JobPostRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.GoogleIndexingService;
 import com.moovpark.moovparkbackend.services.JobPostService;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
@@ -50,6 +52,7 @@ public class JobPostServiceImpl implements JobPostService {
     private final JobCategoryRepository jobCategoryRepository;
     private final PlanQuotaValidator quotaValidator;
     private final GoogleIndexingService googleIndexingService;
+    private final DelegationGuard delegationGuard;
 
     /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -62,6 +65,7 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional
     public JobPostSummary createJobPost(CreateJobPostRequest request, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
         guardRecruitmentFeature(partnerId);
         // Không chặn quota JOB_POST ở đây — trần 20/5 chỉ đếm tin PUBLISHED (xem
         // PlanQuotaValidator.currentUsage), soạn DRAFT thoải mái. Chặn thật ở
@@ -103,6 +107,7 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional
     public JobPostDetail updateJobPost(Integer id, UpdateJobPostRequest request, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
         var jobPost = findOwnedJobPost(id, partnerId);
 
         if (request.jobCategoryId() != null) {
@@ -144,6 +149,7 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional
     public void publishJobPost(Integer id, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
         var jobPost = findOwnedJobPost(id, partnerId);
         // Đã PUBLISHED rồi (vd bấm đăng 2 lần) thì bỏ qua check quota — tin này
         // đã nằm trong current usage, assertCanAdd sẽ tính nó 2 lần và tự chặn oan.
@@ -163,6 +169,7 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional
     public void closeJobPost(Integer id, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
         var jobPost = findOwnedJobPost(id, partnerId);
         jobPost.close();
         jobPostRepository.save(jobPost);
@@ -171,7 +178,8 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional(readOnly = true)
     public Page<JobPostSummary> listJobPosts(Integer partnerId, Pageable pageable) {
-        Page<JobPost> page = jobPostRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId, pageable);
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
+        Page<JobPost> page = jobPostRepository.findVisibleToCaller(partnerId, pageable);
 
         // 1 query GROUP BY cho CẢ trang thay vì countByJobPostId từng dòng
         // (25 tin = 26 query trước đây). Tin không có hồ sơ nào không xuất
@@ -193,6 +201,7 @@ public class JobPostServiceImpl implements JobPostService {
     @Override
     @Transactional(readOnly = true)
     public JobPostDetail getJobPost(Integer id, Integer partnerId) {
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
         return toDetail(findOwnedJobPost(id, partnerId));
     }
 
@@ -405,7 +414,7 @@ public class JobPostServiceImpl implements JobPostService {
     }
 
     JobPost findOwnedJobPost(Integer id, Integer partnerId) {
-        return jobPostRepository.findByIdAndPartnerId(id, partnerId)
+        return jobPostRepository.findOwnedOrChildJobPost(id, partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found."));
     }
 

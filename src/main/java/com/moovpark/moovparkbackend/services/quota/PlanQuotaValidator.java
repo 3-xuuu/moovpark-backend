@@ -201,13 +201,22 @@ public class PlanQuotaValidator {
             case STAFF -> staffRepository.countByRootScope(rootId);
             case CLASS -> classRepository.countByRootScope(rootId);
             case PROGRAM -> programRepository.countByRootScope(rootId);
-            case BANK_ACCOUNT -> root.getBankAccounts() == null ? 0 : root.getBankAccounts().size();
+            case BANK_ACCOUNT -> bankAccountUsage(rootId, root);
             case ATTACHMENT_STORAGE_MB -> messageRepository.sumAttachmentBytesByRootScope(rootId) / 1024 / 1024;
             // Chỉ đếm PUBLISHED — DRAFT được soạn thoải mái, trần chỉ chặn lúc BẤM ĐĂNG
             // (xem JobPostServiceImpl.publishJobPost).
-            case JOB_POST -> jobPostRepository.countByPartnerIdAndStatus(rootId, JobPostStatus.PUBLISHED);
-            case JOB_POST_URGENT -> jobPostRepository.countByPartnerIdAndStatusAndUrgentTrue(rootId, JobPostStatus.PUBLISHED);
+            case JOB_POST -> jobPostRepository.countInRootScopeByStatus(rootId, JobPostStatus.PUBLISHED);
+            case JOB_POST_URGENT -> jobPostRepository.countUrgentInRootScopeByStatus(rootId, JobPostStatus.PUBLISHED);
         };
+    }
+
+    /** Bank-account quota is shared by the root and all direct branches. */
+    private long bankAccountUsage(Integer rootId, Partner root) {
+        long rootCount = root.getBankAccounts() == null ? 0 : root.getBankAccounts().size();
+        long branchCount = partnerRepository.findByParentId(rootId).stream()
+                .mapToLong(p -> p.getBankAccounts() == null ? 0 : p.getBankAccounts().size())
+                .sum();
+        return rootCount + branchCount;
     }
 
     /**

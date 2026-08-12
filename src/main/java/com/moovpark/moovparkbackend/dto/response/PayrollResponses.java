@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public class PayrollResponses {
@@ -42,6 +43,14 @@ public class PayrollResponses {
             BigDecimal amount,
             String note
     ) {}
+
+    public record BranchProposalView(
+            Integer id, Integer branchId, String branchName, Integer staffId, String staffName,
+            LocalDate period, PayrollItemType itemType, BigDecimal amount, String label,
+            String note, String status, LocalDateTime createdAt
+    ) {}
+
+    public record BranchPayrollStaff(Integer id, String name) {}
 
     /** Dòng gộp theo staff cho bảng chính của kỳ lương — không phải mọi item riêng lẻ. */
     public record StaffRow(
