@@ -70,7 +70,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     public AcademyQuizResponse getForAuthoring(Integer lessonId, String lang) {
         AcademyQuiz quiz = quizRepository.findByLessonId(lessonId).orElse(null);
         if (quiz == null) return null;
-        return toResponse(quiz, lang, sourceLangOfLesson(lessonId), true, 0);
+        return toResponse(quiz, lang, sourceLangOfLesson(lessonId), true, LearnerState.AUTHORING);
     }
 
     @Override
@@ -88,7 +88,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
             lessonRepository.save(lesson);
         }
 
-        return toResponse(saved, null, null, true, 0);
+        return toResponse(saved, null, null, true, LearnerState.AUTHORING);
     }
 
     @Override
@@ -104,7 +104,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     public AcademyQuizResponse getForAuthoringByCourse(Integer courseId, String lang) {
         AcademyQuiz quiz = quizRepository.findByCourseId(courseId).orElse(null);
         if (quiz == null) return null;
-        return toResponse(quiz, lang, sourceLangOfCourse(courseId), true, 0);
+        return toResponse(quiz, lang, sourceLangOfCourse(courseId), true, LearnerState.AUTHORING);
     }
 
     @Override
@@ -114,7 +114,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
         AcademyQuiz quiz = quizRepository.findByCourseId(courseId)
                 .orElseGet(() -> AcademyQuiz.builder().courseId(courseId).build());
         AcademyQuiz saved = saveQuizWithQuestions(quiz, request);
-        return toResponse(saved, null, null, true, 0);
+        return toResponse(saved, null, null, true, LearnerState.AUTHORING);
     }
 
     @Override
@@ -136,10 +136,9 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
         learnerService.assertCourseAccessible(courseIdOfLesson(lessonId), userId);
 
         Integer enrollmentId = findEnrollmentId(courseIdOfLesson(lessonId), userId);
-        int used = enrollmentId == null ? 0
-                : (int) attemptRepository.countByEnrollmentIdAndQuizId(enrollmentId, quiz.getId());
 
-        return toResponse(quiz, lang, sourceLangOfLesson(lessonId), false, used);
+        return toResponse(quiz, lang, sourceLangOfLesson(lessonId), false,
+                learnerState(enrollmentId, quiz.getId()));
     }
 
     @Override
@@ -172,10 +171,9 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
         learnerService.assertCourseAccessible(courseId, userId);
 
         Integer enrollmentId = findEnrollmentId(courseId, userId);
-        int used = enrollmentId == null ? 0
-                : (int) attemptRepository.countByEnrollmentIdAndQuizId(enrollmentId, quiz.getId());
 
-        return toResponse(quiz, lang, sourceLangOfCourse(courseId), false, used);
+        return toResponse(quiz, lang, sourceLangOfCourse(courseId), false,
+                learnerState(enrollmentId, quiz.getId()));
     }
 
     @Override
@@ -353,7 +351,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
      *                       khỏi response.
      */
     private AcademyQuizResponse toResponse(AcademyQuiz quiz, String lang, String sourceLang,
-                                           boolean includeAnswers, int attemptsUsed) {
+                                           boolean includeAnswers, LearnerState state) {
         List<AcademyQuizResponse.Question> questions =
                 questionRepository.findByQuizIdOrderBySortOrderAscIdAsc(quiz.getId()).stream()
                         .map(q -> {
@@ -385,7 +383,28 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
                         .toList();
 
         return new AcademyQuizResponse(quiz.getId(), quiz.getLessonId(), quiz.getCourseId(), quiz.getPassScore(),
-                quiz.getMaxAttempts(), attemptsUsed, questions);
+                quiz.getMaxAttempts(), state.attemptsUsed(), state.passed(), state.bestScore(), questions);
+    }
+
+    /**
+     * Trạng thái làm bài của MỘT học viên với MỘT quiz.
+     *
+     * <p>Ngữ cảnh soạn thảo không có học viên nào → {@link #AUTHORING}.</p>
+     */
+    private record LearnerState(int attemptsUsed, boolean passed, Integer bestScore) {
+        static final LearnerState AUTHORING = new LearnerState(0, false, null);
+    }
+
+    /** Gom 3 truy vấn trạng thái vào một chỗ — mọi đường đọc quiz của học viên dùng chung. */
+    private LearnerState learnerState(Integer enrollmentId, Integer quizId) {
+        if (enrollmentId == null) return LearnerState.AUTHORING;
+        int used = (int) attemptRepository.countByEnrollmentIdAndQuizId(enrollmentId, quizId);
+        if (used == 0) return LearnerState.AUTHORING;
+        boolean passed = attemptRepository.existsByEnrollmentIdAndQuizIdAndPassedTrue(enrollmentId, quizId);
+        Integer best = attemptRepository.findFirstByEnrollmentIdAndQuizIdOrderByScoreDesc(enrollmentId, quizId)
+                .map(AcademyQuizAttempt::getScore)
+                .orElse(null);
+        return new LearnerState(used, passed, best);
     }
 
     private int clampScore(Integer raw) {

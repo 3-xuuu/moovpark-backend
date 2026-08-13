@@ -11,6 +11,11 @@ import java.util.List;
  *
  * @param attemptsUsed số lượt đã làm; so với {@code maxAttempts} để FE khoá nút nộp.
  * @param courseId     khác null ⇔ đây là bài thi CUỐI KHOÁ (không thuộc bài học nào).
+ * @param passed       true = học viên ĐÃ đạt bài này ở một lượt trước. Thiếu cờ này
+ *                     thì mỗi lần tải lại trang, bài đã đạt lại hiện như chưa làm —
+ *                     {@code attemptsUsed} chỉ nói ĐÃ LÀM, không nói ĐÃ ĐẠT.
+ * @param bestScore    điểm cao nhất từng đạt (null khi chưa làm lượt nào).
+ *                     Chỉ có nghĩa ở ngữ cảnh làm bài; ngữ cảnh soạn thảo luôn null.
  */
 public record AcademyQuizResponse(
         Integer id,
@@ -19,6 +24,8 @@ public record AcademyQuizResponse(
         Integer passScore,
         Integer maxAttempts,
         Integer attemptsUsed,
+        Boolean passed,
+        Integer bestScore,
         List<Question> questions
 ) {
 

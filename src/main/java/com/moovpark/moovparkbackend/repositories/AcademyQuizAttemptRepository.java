@@ -15,6 +15,10 @@ public interface AcademyQuizAttemptRepository extends JpaRepository<AcademyQuizA
 
     boolean existsByEnrollmentIdAndQuizIdAndPassedTrue(Integer enrollmentId, Integer quizId);
 
+    /** Điểm cao nhất từng làm (đạt hay chưa) — hiển thị lại cho học viên khi mở lại bài. */
+    java.util.Optional<AcademyQuizAttempt> findFirstByEnrollmentIdAndQuizIdOrderByScoreDesc(
+            Integer enrollmentId, Integer quizId);
+
     /** Lượt đạt điểm cao nhất — dùng snapshot điểm final exam lên chứng chỉ. */
     java.util.Optional<AcademyQuizAttempt> findFirstByEnrollmentIdAndQuizIdAndPassedTrueOrderByScoreDesc(
             Integer enrollmentId, Integer quizId);
