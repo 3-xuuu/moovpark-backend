@@ -223,6 +223,16 @@ JOIN academy_courses course ON course.slug = course_seed.slug AND course.id = mo
 DELETE FROM academy_quiz_questions question
 USING _center_target_quizzes target
 WHERE question.quiz_id = target.quiz_id
+  AND (
+      question.question_i18n IS NULL OR question.question_i18n IS NOT JSON OBJECT
+      OR question.explanation_i18n IS NULL OR question.explanation_i18n IS NOT JSON OBJECT
+      OR question.options_json IS NULL OR question.options_json IS NOT JSON ARRAY
+      OR question.options_i18n IS NULL OR question.options_i18n IS NOT JSON OBJECT
+  );
+
+DELETE FROM academy_quiz_questions question
+USING _center_target_quizzes target
+WHERE question.quiz_id = target.quiz_id
   AND NOT EXISTS (
       SELECT 1 FROM _center_questions seed
       WHERE seed.module_order = target.module_order
@@ -279,6 +289,7 @@ CREATE TEMP TABLE _center_verify (
     lessons INT CHECK(lessons=29),
     quizzes INT CHECK(quizzes=6),
     questions INT CHECK(questions=58),
+    invalid_json INT CHECK(invalid_json=0),
     invalid_i18n INT CHECK(invalid_i18n=0),
     invalid_option_keys INT CHECK(invalid_option_keys=0)
 ) ON COMMIT DROP;
@@ -291,22 +302,42 @@ SELECT
     (SELECT COUNT(*) FROM academy_quiz_questions x JOIN academy_quizzes q ON q.id=x.quiz_id JOIN academy_lessons l ON l.id=q.lesson_id JOIN academy_modules m ON m.id=l.module_id JOIN academy_courses c ON c.id=m.course_id JOIN _center_courses s ON s.slug=c.slug),
     (SELECT COUNT(*) FROM (
         SELECT 'c'||c.id ref FROM academy_courses c JOIN _center_courses s ON s.slug=c.slug
-        WHERE NOT(c.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
-           OR NOT(c.summary_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
-           OR NOT(c.description_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
+        WHERE c.title_i18n IS NULL OR c.title_i18n IS NOT JSON OBJECT
+           OR c.summary_i18n IS NULL OR c.summary_i18n IS NOT JSON OBJECT
+           OR c.description_i18n IS NULL OR c.description_i18n IS NOT JSON OBJECT
         UNION ALL
         SELECT 'm'||m.id FROM academy_modules m JOIN academy_courses c ON c.id=m.course_id JOIN _center_courses s ON s.slug=c.slug
-        WHERE NOT(m.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
+        WHERE m.title_i18n IS NULL OR m.title_i18n IS NOT JSON OBJECT
         UNION ALL
         SELECT 'l'||l.id FROM academy_lessons l JOIN academy_modules m ON m.id=l.module_id JOIN academy_courses c ON c.id=m.course_id JOIN _center_courses s ON s.slug=c.slug
-        WHERE NOT(l.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
-           OR (l.lesson_type <> 'QUIZ' AND NOT(l.content_html_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
-           OR (l.practice_label IS NOT NULL AND NOT(l.practice_label_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+        WHERE l.title_i18n IS NULL OR l.title_i18n IS NOT JSON OBJECT
+           OR (l.lesson_type <> 'QUIZ' AND (l.content_html_i18n IS NULL OR l.content_html_i18n IS NOT JSON OBJECT))
+           OR (l.practice_label IS NOT NULL AND (l.practice_label_i18n IS NULL OR l.practice_label_i18n IS NOT JSON OBJECT))
         UNION ALL
         SELECT 'q'||q.id FROM academy_quiz_questions q JOIN academy_quizzes z ON z.id=q.quiz_id JOIN academy_lessons l ON l.id=z.lesson_id JOIN academy_modules m ON m.id=l.module_id JOIN academy_courses c ON c.id=m.course_id JOIN _center_courses s ON s.slug=c.slug
-        WHERE NOT(q.question_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
-           OR NOT(q.explanation_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
-           OR EXISTS (SELECT 1 FROM jsonb_each(q.options_i18n::jsonb) e WHERE NOT(e.value ?& ARRAY['vi','en','zh','th','id','ms']))
+        WHERE q.question_i18n IS NULL OR q.question_i18n IS NOT JSON OBJECT
+           OR q.explanation_i18n IS NULL OR q.explanation_i18n IS NOT JSON OBJECT
+           OR q.options_json IS NULL OR q.options_json IS NOT JSON ARRAY
+           OR q.options_i18n IS NULL OR q.options_i18n IS NOT JSON OBJECT
+    ) invalid_json),
+    (SELECT COUNT(*) FROM (
+        SELECT 'c'||c.id ref FROM academy_courses c JOIN _center_courses s ON s.slug=c.slug
+        WHERE (c.title_i18n IS JSON OBJECT AND NOT(c.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+           OR (c.summary_i18n IS JSON OBJECT AND NOT(c.summary_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+           OR (c.description_i18n IS JSON OBJECT AND NOT(c.description_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+        UNION ALL
+        SELECT 'm'||m.id FROM academy_modules m JOIN academy_courses c ON c.id=m.course_id JOIN _center_courses s ON s.slug=c.slug
+        WHERE m.title_i18n IS JSON OBJECT AND NOT(m.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
+        UNION ALL
+        SELECT 'l'||l.id FROM academy_lessons l JOIN academy_modules m ON m.id=l.module_id JOIN academy_courses c ON c.id=m.course_id JOIN _center_courses s ON s.slug=c.slug
+        WHERE (l.title_i18n IS JSON OBJECT AND NOT(l.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+           OR (l.lesson_type <> 'QUIZ' AND l.content_html_i18n IS JSON OBJECT AND NOT(l.content_html_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+           OR (l.practice_label IS NOT NULL AND l.practice_label_i18n IS JSON OBJECT AND NOT(l.practice_label_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+        UNION ALL
+        SELECT 'q'||q.id FROM academy_quiz_questions q JOIN academy_quizzes z ON z.id=q.quiz_id JOIN academy_lessons l ON l.id=z.lesson_id JOIN academy_modules m ON m.id=l.module_id JOIN academy_courses c ON c.id=m.course_id JOIN _center_courses s ON s.slug=c.slug
+        WHERE (q.question_i18n IS JSON OBJECT AND NOT(q.question_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+           OR (q.explanation_i18n IS JSON OBJECT AND NOT(q.explanation_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+           OR (q.options_i18n IS JSON OBJECT AND EXISTS (SELECT 1 FROM jsonb_each(q.options_i18n::jsonb) e WHERE NOT(e.value ?& ARRAY['vi','en','zh','th','id','ms'])))
     ) invalid),
     (SELECT COUNT(*) FROM academy_quiz_questions q
         JOIN academy_quizzes z ON z.id=q.quiz_id
@@ -314,19 +345,21 @@ SELECT
         JOIN academy_modules m ON m.id=l.module_id
         JOIN academy_courses c ON c.id=m.course_id
         JOIN _center_courses s ON s.slug=c.slug
-        WHERE EXISTS (
-            SELECT 1 FROM jsonb_array_elements(q.options_json::jsonb) opt
-            WHERE NOT(q.options_i18n::jsonb ? ('option.' || opt->>'key'))
-        )
-        OR EXISTS (
-            SELECT 1 FROM jsonb_object_keys(q.options_i18n::jsonb) key
-            WHERE NOT EXISTS (
+        WHERE q.options_json IS NOT JSON ARRAY
+           OR q.options_i18n IS NOT JSON OBJECT
+           OR (q.options_json IS JSON ARRAY AND q.options_i18n IS JSON OBJECT AND EXISTS (
+                SELECT 1 FROM jsonb_array_elements(q.options_json::jsonb) opt
+                WHERE NOT(q.options_i18n::jsonb ? ('option.' || opt->>'key'))
+            ))
+           OR (q.options_json IS JSON ARRAY AND q.options_i18n IS JSON OBJECT AND EXISTS (
+                SELECT 1 FROM jsonb_object_keys(q.options_i18n::jsonb) key
+                WHERE NOT EXISTS (
                 SELECT 1 FROM jsonb_array_elements(q.options_json::jsonb) opt
                 WHERE key = ('option.' || opt->>'key')
-            )
-        )
+                )
+            ))
     );
-SELECT 'Academy CENTER seed OK' AS status, courses, modules, lessons, quizzes, questions, invalid_i18n, invalid_option_keys
+SELECT 'Academy CENTER seed OK' AS status, courses, modules, lessons, quizzes, questions, invalid_json, invalid_i18n, invalid_option_keys
 FROM _center_verify;
 
 COMMIT;
