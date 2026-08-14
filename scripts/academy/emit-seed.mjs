@@ -136,6 +136,10 @@ function optionsJson(question) {
     }));
 }
 
+function hasLangText(expr) {
+    return LANGS.map((lang) => `${expr} LIKE '%"${lang}"%'`).join(" AND ");
+}
+
 function buildSql(course) {
     validateCourse(course);
 
@@ -450,28 +454,22 @@ SELECT
     ) invalid_json),
     (SELECT COUNT(*) FROM (
         SELECT 'c'||c.id ref FROM academy_courses c JOIN ${prefix}_courses s ON s.slug=c.slug
-        WHERE (c.title_i18n IS JSON OBJECT AND NOT(c.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
-           OR (c.summary_i18n IS JSON OBJECT AND NOT(c.summary_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
-           OR (c.description_i18n IS JSON OBJECT AND NOT(c.description_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+        WHERE NOT(${hasLangText("c.title_i18n")})
+           OR NOT(${hasLangText("c.summary_i18n")})
+           OR NOT(${hasLangText("c.description_i18n")})
         UNION ALL
         SELECT 'm'||m.id FROM academy_modules m JOIN academy_courses c ON c.id=m.course_id JOIN ${prefix}_courses s ON s.slug=c.slug
-        WHERE m.title_i18n IS JSON OBJECT AND NOT(m.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms'])
+        WHERE NOT(${hasLangText("m.title_i18n")})
         UNION ALL
         SELECT 'l'||l.id FROM academy_lessons l JOIN academy_modules m ON m.id=l.module_id JOIN academy_courses c ON c.id=m.course_id JOIN ${prefix}_courses s ON s.slug=c.slug
-        WHERE (l.title_i18n IS JSON OBJECT AND NOT(l.title_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
-           OR (l.lesson_type <> 'QUIZ' AND l.content_html_i18n IS JSON OBJECT AND NOT(l.content_html_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
-           OR (l.practice_label IS NOT NULL AND l.practice_label_i18n IS JSON OBJECT AND NOT(l.practice_label_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
+        WHERE NOT(${hasLangText("l.title_i18n")})
+           OR (l.lesson_type <> 'QUIZ' AND NOT(${hasLangText("l.content_html_i18n")}))
+           OR (l.practice_label IS NOT NULL AND NOT(${hasLangText("l.practice_label_i18n")}))
         UNION ALL
         SELECT 'q'||q.id FROM academy_quiz_questions q JOIN academy_quizzes z ON z.id=q.quiz_id JOIN academy_lessons l ON l.id=z.lesson_id JOIN academy_modules m ON m.id=l.module_id JOIN academy_courses c ON c.id=m.course_id JOIN ${prefix}_courses s ON s.slug=c.slug
-        WHERE (q.question_i18n IS JSON OBJECT AND NOT(q.question_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
-           OR (q.explanation_i18n IS JSON OBJECT AND NOT(q.explanation_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
-           OR EXISTS (
-               SELECT 1
-               FROM jsonb_each(
-                   CASE WHEN q.options_i18n IS JSON OBJECT THEN q.options_i18n::jsonb ELSE '{}'::jsonb END
-               ) e
-               WHERE NOT(e.value ?& ARRAY['vi','en','zh','th','id','ms'])
-           )
+        WHERE NOT(${hasLangText("q.question_i18n")})
+           OR NOT(${hasLangText("q.explanation_i18n")})
+           OR NOT(${hasLangText("q.options_i18n")})
     ) invalid),
     (SELECT COUNT(*) FROM academy_quiz_questions q
         JOIN academy_quizzes z ON z.id=q.quiz_id
@@ -486,23 +484,7 @@ SELECT
                 FROM jsonb_array_elements(
                     CASE WHEN q.options_json IS JSON ARRAY THEN q.options_json::jsonb ELSE '[]'::jsonb END
                 ) opt
-                WHERE NOT(
-                    (CASE WHEN q.options_i18n IS JSON OBJECT THEN q.options_i18n::jsonb ELSE '{}'::jsonb END)
-                    ? ('option.' || opt->>'key')
-                )
-            )
-           OR EXISTS (
-                SELECT 1
-                FROM jsonb_object_keys(
-                    CASE WHEN q.options_i18n IS JSON OBJECT THEN q.options_i18n::jsonb ELSE '{}'::jsonb END
-                ) key
-                WHERE NOT EXISTS (
-                    SELECT 1
-                    FROM jsonb_array_elements(
-                        CASE WHEN q.options_json IS JSON ARRAY THEN q.options_json::jsonb ELSE '[]'::jsonb END
-                    ) opt
-                    WHERE key = ('option.' || opt->>'key')
-                )
+                WHERE POSITION(('"option.' || (opt->>'key') || '"') IN q.options_i18n) = 0
             )
     );
 SELECT 'Academy ${role} seed OK' AS status, courses, modules, lessons, quizzes, questions, invalid_json, invalid_i18n, invalid_option_keys
