@@ -316,7 +316,13 @@ SELECT
         SELECT 'q'||q.id FROM academy_quiz_questions q JOIN academy_quizzes z ON z.id=q.quiz_id JOIN academy_lessons l ON l.id=z.lesson_id JOIN academy_modules m ON m.id=l.module_id JOIN academy_courses c ON c.id=m.course_id JOIN _teacher_courses s ON s.slug=c.slug
         WHERE (q.question_i18n IS JSON OBJECT AND NOT(q.question_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
            OR (q.explanation_i18n IS JSON OBJECT AND NOT(q.explanation_i18n::jsonb ?& ARRAY['vi','en','zh','th','id','ms']))
-           OR (q.options_i18n IS JSON OBJECT AND EXISTS (SELECT 1 FROM jsonb_each(q.options_i18n::jsonb) e WHERE NOT(e.value ?& ARRAY['vi','en','zh','th','id','ms'])))
+           OR EXISTS (
+               SELECT 1
+               FROM jsonb_each(
+                   CASE WHEN q.options_i18n IS JSON OBJECT THEN q.options_i18n::jsonb ELSE '{}'::jsonb END
+               ) e
+               WHERE NOT(e.value ?& ARRAY['vi','en','zh','th','id','ms'])
+           )
     ) invalid),
     (SELECT COUNT(*) FROM academy_quiz_questions q
         JOIN academy_quizzes z ON z.id=q.quiz_id
@@ -326,17 +332,29 @@ SELECT
         JOIN _teacher_courses s ON s.slug=c.slug
         WHERE q.options_json IS NOT JSON ARRAY
            OR q.options_i18n IS NOT JSON OBJECT
-           OR (q.options_json IS JSON ARRAY AND q.options_i18n IS JSON OBJECT AND EXISTS (
-                SELECT 1 FROM jsonb_array_elements(q.options_json::jsonb) opt
-                WHERE NOT(q.options_i18n::jsonb ? ('option.' || opt->>'key'))
-            ))
-           OR (q.options_json IS JSON ARRAY AND q.options_i18n IS JSON OBJECT AND EXISTS (
-                SELECT 1 FROM jsonb_object_keys(q.options_i18n::jsonb) key
-                WHERE NOT EXISTS (
-                SELECT 1 FROM jsonb_array_elements(q.options_json::jsonb) opt
-                WHERE key = ('option.' || opt->>'key')
+           OR EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements(
+                    CASE WHEN q.options_json IS JSON ARRAY THEN q.options_json::jsonb ELSE '[]'::jsonb END
+                ) opt
+                WHERE NOT(
+                    (CASE WHEN q.options_i18n IS JSON OBJECT THEN q.options_i18n::jsonb ELSE '{}'::jsonb END)
+                    ? ('option.' || opt->>'key')
                 )
             ))
+           OR EXISTS (
+                SELECT 1
+                FROM jsonb_object_keys(
+                    CASE WHEN q.options_i18n IS JSON OBJECT THEN q.options_i18n::jsonb ELSE '{}'::jsonb END
+                ) key
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM jsonb_array_elements(
+                        CASE WHEN q.options_json IS JSON ARRAY THEN q.options_json::jsonb ELSE '[]'::jsonb END
+                    ) opt
+                    WHERE key = ('option.' || opt->>'key')
+                )
+            )
     );
 SELECT 'Academy TEACHER seed OK' AS status, courses, modules, lessons, quizzes, questions, invalid_json, invalid_i18n, invalid_option_keys
 FROM _teacher_verify;
