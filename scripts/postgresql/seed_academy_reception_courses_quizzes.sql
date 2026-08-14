@@ -341,7 +341,7 @@ SELECT
                     (CASE WHEN q.options_i18n IS JSON OBJECT THEN q.options_i18n::jsonb ELSE '{}'::jsonb END)
                     ? ('option.' || opt->>'key')
                 )
-            ))
+            )
            OR EXISTS (
                 SELECT 1
                 FROM jsonb_object_keys(
