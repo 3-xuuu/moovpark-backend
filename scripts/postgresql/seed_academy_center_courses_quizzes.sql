@@ -212,6 +212,34 @@ INSERT INTO _center_questions (module_order, sort_order, question, question_i18n
     (6, 8, E'Cùng một ý kiến xuất hiện lặp lại ở nhiều chi nhánh khác nhau. Điều đó có nghĩa gì?', E'{"vi":"Cùng một ý kiến xuất hiện lặp lại ở nhiều chi nhánh khác nhau. Điều đó có nghĩa gì?","en":"The same feedback keeps appearing across multiple different branches. What does that mean?","zh":"同样的意见在多个不同分校反复出现，这意味着什么？","th":"ความเห็นเดียวกันเกิดซ้ำในหลายสาขาที่แตกต่างกัน หมายความว่าอย่างไร?","id":"Keluhan yang sama terus muncul di beberapa cabang berbeda. Apa artinya?","ms":"Maklum balas yang sama berulang di beberapa cawangan berbeza. Apakah maksudnya?"}'::jsonb::text, E'[{"key":"A","text":"Một giáo viên đang làm chưa tốt","correct":false},{"key":"B","text":"Vấn đề quy trình của cả chuỗi, nên sửa bằng tài liệu đào tạo nội bộ","correct":true},{"key":"C","text":"Trùng hợp ngẫu nhiên, chưa cần xử lý","correct":false},{"key":"D","text":"Đối thủ đang đánh giá xấu","correct":false}]'::jsonb::text, E'{"option.A":{"vi":"Một giáo viên đang làm chưa tốt","en":"One teacher is underperforming","zh":"某位老师做得不够好","th":"ครูคนหนึ่งทำงานไม่ดี","id":"Ada satu guru yang kurang baik","ms":"Seorang guru berprestasi kurang baik"},"option.B":{"vi":"Vấn đề quy trình của cả chuỗi, nên sửa bằng tài liệu đào tạo nội bộ","en":"A chainwide process problem — fix it with internal training material","zh":"整条连锁的流程问题，应该用内部培训资料来纠正","th":"ปัญหากระบวนการของทั้งเครือข่าย ควรแก้ด้วยสื่อฝึกอบรมภายใน","id":"Masalah proses se-rantai — perbaiki dengan materi pelatihan internal","ms":"Masalah proses seluruh rantaian — betulkan dengan bahan latihan dalaman"},"option.C":{"vi":"Trùng hợp ngẫu nhiên, chưa cần xử lý","en":"Random coincidence, no action needed yet","zh":"随机巧合，暂时不用处理","th":"เป็นเรื่องบังเอิญ ยังไม่ต้องจัดการ","id":"Kebetulan acak, belum perlu ditangani","ms":"Kebetulan rawak, belum perlu diuruskan"},"option.D":{"vi":"Đối thủ đang đánh giá xấu","en":"A competitor is leaving bad reviews","zh":"竞争对手在恶意刷差评","th":"คู่แข่งกำลังให้รีวิวแย่ๆ","id":"Pesaing sedang memberi ulasan buruk","ms":"Pesaing sedang memberi ulasan buruk"}}'::jsonb::text, E'Lặp ở nhiều nơi thì nguyên nhân nằm ở quy trình chung, nhắc nhở từng người không giải quyết được.', E'{"vi":"Lặp ở nhiều nơi thì nguyên nhân nằm ở quy trình chung, nhắc nhở từng người không giải quyết được.","en":"Recurring across multiple places points to a shared process cause; reminding individuals will not fix it.","zh":"在多处反复出现，说明原因在于统一的流程，逐个提醒个人解决不了问题。","th":"เกิดซ้ำในหลายที่แสดงว่าสาเหตุอยู่ที่กระบวนการร่วม การเตือนทีละคนแก้ปัญหาไม่ได้","id":"Berulang di banyak tempat menunjukkan penyebabnya ada di proses bersama; mengingatkan orang satu per satu tidak akan menyelesaikannya.","ms":"Berulang di banyak tempat menunjukkan puncanya pada proses bersama; mengingatkan individu tidak akan menyelesaikannya."}'::jsonb::text),
     (6, 9, E'Branch chỉ có quyền Cấp chứng chỉ nhưng không có quyền Quản lý mẫu sẽ làm được gì?', E'{"vi":"Branch chỉ có quyền Cấp chứng chỉ nhưng không có quyền Quản lý mẫu sẽ làm được gì?","en":"A branch with only the Issue certificates permission but not Manage templates can do what?","zh":"只有颁发证书权限、没有管理模板权限的分校能做什么？","th":"สาขาที่มีเฉพาะสิทธิ์ออกใบรับรองแต่ไม่มีสิทธิ์จัดการแม่แบบ ทำอะไรได้บ้าง?","id":"Cabang yang hanya punya izin Menerbitkan sertifikat tapi tidak punya izin Mengelola templat bisa berbuat apa?","ms":"Cawangan yang hanya mempunyai kebenaran Mengeluarkan sijil tetapi tiada kebenaran Mengurus templat boleh berbuat apa?"}'::jsonb::text, E'[{"key":"A","text":"Không vào được trang Chứng chỉ","correct":false},{"key":"B","text":"Cấp/thu hồi trong phạm vi mình, đọc mẫu dùng được nhưng không tạo/sửa/xoá mẫu","correct":true},{"key":"C","text":"Sửa được mẫu của root","correct":false},{"key":"D","text":"Xoá được chứng chỉ của branch khác","correct":false}]'::jsonb::text, E'{"option.A":{"vi":"Không vào được trang Chứng chỉ","en":"Cannot access the Certificates page at all","zh":"完全进不了证书页面","th":"เข้าหน้าใบรับรองไม่ได้เลย","id":"Sama sekali tidak bisa mengakses halaman Sertifikat","ms":"Langsung tidak dapat mengakses halaman Sijil"},"option.B":{"vi":"Cấp/thu hồi trong phạm vi mình, đọc mẫu dùng được nhưng không tạo/sửa/xoá mẫu","en":"Issue/revoke within its own scope, and read but not create/edit/delete templates","zh":"在自己范围内颁发/撤销，能读取模板但不能创建/编辑/删除模板","th":"ออก/เพิกถอนในขอบเขตของตัวเอง อ่านแม่แบบได้แต่สร้าง/แก้ไข/ลบแม่แบบไม่ได้","id":"Menerbitkan/mencabut dalam cakupannya sendiri, bisa membaca templat tapi tidak bisa membuat/mengedit/menghapus","ms":"Mengeluarkan/membatalkan dalam skopnya sendiri, boleh membaca templat tetapi tidak boleh mencipta/mengubah/memadam"},"option.C":{"vi":"Sửa được mẫu của root","en":"Edit root''s template","zh":"能修改总部的模板","th":"แก้ไขแม่แบบของ root ได้","id":"Mengedit templat milik root","ms":"Mengubah templat root"},"option.D":{"vi":"Xoá được chứng chỉ của branch khác","en":"Delete another branch''s certificates","zh":"能删除其他分校的证书","th":"ลบใบรับรองของสาขาอื่นได้","id":"Menghapus sertifikat cabang lain","ms":"Memadam sijil cawangan lain"}}'::jsonb::text, E'UI giới hạn thao tác và backend kiểm tra cả capability lẫn tenant/branch scope.', E'{"vi":"UI giới hạn thao tác và backend kiểm tra cả capability lẫn tenant/branch scope.","en":"The UI restricts actions and the backend checks both the capability and the tenant/branch scope.","zh":"UI 限制了操作，后端同时校验能力和租户/分校范围。","th":"UI จำกัดการทำงาน และแบ็กเอนด์ตรวจสอบทั้งความสามารถและขอบเขต tenant/สาขา","id":"UI membatasi aksi dan backend memeriksa baik kapabilitas maupun cakupan tenant/cabang.","ms":"UI menyekat tindakan dan bahagian belakang menyemak kedua-dua keupayaan dan skop tenant/cawangan."}'::jsonb::text);
 
+CREATE TEMP TABLE _center_target_quizzes AS
+SELECT quiz.id AS quiz_id, module.sort_order AS module_order
+FROM academy_quizzes quiz
+JOIN academy_lessons lesson ON lesson.id = quiz.lesson_id AND lesson.lesson_type = 'QUIZ'
+JOIN academy_modules module ON module.id = lesson.module_id
+CROSS JOIN _center_courses course_seed
+JOIN academy_courses course ON course.slug = course_seed.slug AND course.id = module.course_id;
+
+DELETE FROM academy_quiz_questions question
+USING _center_target_quizzes target
+WHERE question.quiz_id = target.quiz_id
+  AND NOT EXISTS (
+      SELECT 1 FROM _center_questions seed
+      WHERE seed.module_order = target.module_order
+        AND seed.sort_order = question.sort_order
+  );
+
+DELETE FROM academy_quiz_questions duplicate
+USING _center_target_quizzes target
+WHERE duplicate.quiz_id = target.quiz_id
+  AND EXISTS (
+      SELECT 1
+      FROM academy_quiz_questions keeper
+      WHERE keeper.quiz_id = duplicate.quiz_id
+        AND keeper.sort_order = duplicate.sort_order
+        AND keeper.id < duplicate.id
+  );
+
 UPDATE academy_quiz_questions AS question SET
     question = seed.question, question_i18n = seed.question_i18n,
     options_json = seed.options_json, options_i18n = seed.options_i18n,

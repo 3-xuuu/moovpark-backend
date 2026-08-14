@@ -191,6 +191,34 @@ INSERT INTO _academic_questions (module_order, sort_order, question, question_i1
     (6, 5, E'Mẫu báo cáo học tập dùng chung hạ tầng render PDF với gì?', E'{"vi":"Mẫu báo cáo học tập dùng chung hạ tầng render PDF với gì?","en":"What does the report template share PDF rendering infrastructure with?","zh":"报告模板与什么共用 PDF 渲染基础设施？","th":"แม่แบบรายงานการเรียนใช้โครงสร้างพื้นฐานเรนเดอร์ PDF ร่วมกับอะไร","id":"Templat laporan berbagi infrastruktur rendering PDF dengan apa?","ms":"Templat laporan berkongsi infrastruktur pemaparan PDF dengan apa?"}'::jsonb::text, E'[{"key":"a","text":"Chứng chỉ (certificate)","correct":true},{"key":"b","text":"Hoá đơn subscription","correct":false},{"key":"c","text":"Bảng lương nhân viên","correct":false},{"key":"d","text":"Trang tuyển sinh công khai","correct":false}]'::jsonb::text, E'{"option.a":{"vi":"Chứng chỉ (certificate)","en":"Certificates (certificate)","zh":"证书（certificate）","th":"ใบรับรอง (certificate)","id":"Sertifikat (certificate)","ms":"Sijil (certificate)"},"option.b":{"vi":"Hoá đơn subscription","en":"Subscription invoices","zh":"订阅套餐发票","th":"ใบแจ้งหนี้แพ็กเกจสมาชิก","id":"Faktur langganan","ms":"Invois langganan"},"option.c":{"vi":"Bảng lương nhân viên","en":"Staff payroll","zh":"员工薪资","th":"เงินเดือนพนักงาน","id":"Penggajian staf","ms":"Penggajian kakitangan"},"option.d":{"vi":"Trang tuyển sinh công khai","en":"The public enrollment page","zh":"公开招生页面","th":"หน้าสมัครเรียนสาธารณะ","id":"Halaman pendaftaran publik","ms":"Halaman pendaftaran awam"}}'::jsonb::text, E'Report template và Certificate builder dùng chung cách xử lý font (DejaVu Sans) và resolveImageSrc khi render PDF.', E'{"vi":"Report template và Certificate builder dùng chung cách xử lý font (DejaVu Sans) và resolveImageSrc khi render PDF.","en":"The report template and certificate builder share the same font handling (DejaVu Sans) and resolveImageSrc when rendering PDF.","zh":"报告模板与证书构建器在渲染 PDF 时共用相同的字体处理（DejaVu Sans）和 resolveImageSrc。","th":"แม่แบบรายงานและตัวสร้างใบรับรองใช้วิธีจัดการฟอนต์ (DejaVu Sans) และ resolveImageSrc เดียวกันตอนเรนเดอร์ PDF","id":"Templat laporan dan pembuat sertifikat berbagi penanganan font yang sama (DejaVu Sans) dan resolveImageSrc saat merender PDF.","ms":"Templat laporan dan pembina sijil berkongsi pengendalian fon yang sama (DejaVu Sans) dan resolveImageSrc semasa memaparkan PDF."}'::jsonb::text),
     (6, 6, E'Vai trò nào chỉ được ĐỌC mẫu báo cáo (GET) để soạn kết quả, không được tạo mẫu mới?', E'{"vi":"Vai trò nào chỉ được ĐỌC mẫu báo cáo (GET) để soạn kết quả, không được tạo mẫu mới?","en":"Which role can only READ report templates (GET) to fill in results, not create new templates?","zh":"哪个角色只能读取（GET）报告模板以填写结果，不能创建新模板？","th":"บทบาทใดที่อ่านแม่แบบรายงานได้อย่างเดียว (GET) เพื่อกรอกผลลัพธ์ ไม่สามารถสร้างแม่แบบใหม่ได้","id":"Peran mana yang hanya dapat MEMBACA templat laporan (GET) untuk mengisi hasil, tidak dapat membuat templat baru?","ms":"Peranan manakah yang hanya boleh MEMBACA templat laporan (GET) untuk mengisi keputusan, tidak boleh mencipta templat baharu?"}'::jsonb::text, E'[{"key":"a","text":"TEACHER","correct":true},{"key":"b","text":"ACADEMIC","correct":false},{"key":"c","text":"CENTER","correct":false},{"key":"d","text":"COMPLEX","correct":false}]'::jsonb::text, E'{"option.a":{"vi":"TEACHER","en":"TEACHER","zh":"TEACHER","th":"TEACHER","id":"TEACHER","ms":"TEACHER"},"option.b":{"vi":"ACADEMIC","en":"ACADEMIC","zh":"ACADEMIC","th":"ACADEMIC","id":"ACADEMIC","ms":"ACADEMIC"},"option.c":{"vi":"CENTER","en":"CENTER","zh":"CENTER","th":"CENTER","id":"CENTER","ms":"CENTER"},"option.d":{"vi":"COMPLEX","en":"COMPLEX","zh":"COMPLEX","th":"COMPLEX","id":"COMPLEX","ms":"COMPLEX"}}'::jsonb::text, E'Comment trong ReportTemplateController ghi rõ: GET mở cho TEACHER (teacher-web đọc để soạn report), còn mutation builder chỉ dành cho staff như ACADEMIC.', E'{"vi":"Comment trong ReportTemplateController ghi rõ: GET mở cho TEACHER (teacher-web đọc để soạn report), còn mutation builder chỉ dành cho staff như ACADEMIC.","en":"A comment in ReportTemplateController states clearly: GET is open to TEACHER (teacher-web reads it to fill in reports), while the mutation builder is only for staff like ACADEMIC.","zh":"ReportTemplateController 中的注释明确说明：GET 对 TEACHER 开放（teacher-web 读取以填写报告），而变更构建器仅限 ACADEMIC 等员工角色使用。","th":"คอมเมนต์ใน ReportTemplateController ระบุชัดเจนว่า GET เปิดให้ TEACHER (teacher-web อ่านเพื่อกรอกรายงาน) ส่วนตัวสร้างที่แก้ไขข้อมูลมีไว้สำหรับพนักงานอย่าง ACADEMIC เท่านั้น","id":"Komentar di ReportTemplateController menyatakan dengan jelas: GET terbuka untuk TEACHER (teacher-web membacanya untuk mengisi laporan), sedangkan pembuat mutasi hanya untuk staf seperti ACADEMIC.","ms":"Komen dalam ReportTemplateController menyatakan dengan jelas: GET terbuka untuk TEACHER (teacher-web membacanya untuk mengisi laporan), manakala pembina mutasi hanya untuk kakitangan seperti ACADEMIC."}'::jsonb::text);
 
+CREATE TEMP TABLE _academic_target_quizzes AS
+SELECT quiz.id AS quiz_id, module.sort_order AS module_order
+FROM academy_quizzes quiz
+JOIN academy_lessons lesson ON lesson.id = quiz.lesson_id AND lesson.lesson_type = 'QUIZ'
+JOIN academy_modules module ON module.id = lesson.module_id
+CROSS JOIN _academic_courses course_seed
+JOIN academy_courses course ON course.slug = course_seed.slug AND course.id = module.course_id;
+
+DELETE FROM academy_quiz_questions question
+USING _academic_target_quizzes target
+WHERE question.quiz_id = target.quiz_id
+  AND NOT EXISTS (
+      SELECT 1 FROM _academic_questions seed
+      WHERE seed.module_order = target.module_order
+        AND seed.sort_order = question.sort_order
+  );
+
+DELETE FROM academy_quiz_questions duplicate
+USING _academic_target_quizzes target
+WHERE duplicate.quiz_id = target.quiz_id
+  AND EXISTS (
+      SELECT 1
+      FROM academy_quiz_questions keeper
+      WHERE keeper.quiz_id = duplicate.quiz_id
+        AND keeper.sort_order = duplicate.sort_order
+        AND keeper.id < duplicate.id
+  );
+
 UPDATE academy_quiz_questions AS question SET
     question = seed.question, question_i18n = seed.question_i18n,
     options_json = seed.options_json, options_i18n = seed.options_i18n,

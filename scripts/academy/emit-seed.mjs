@@ -340,6 +340,34 @@ CREATE TEMP TABLE ${prefix}_questions (
 INSERT INTO ${prefix}_questions (module_order, sort_order, question, question_i18n, options_json, options_i18n, explanation, explanation_i18n) VALUES
 ${rows(questionRows)};
 
+CREATE TEMP TABLE ${prefix}_target_quizzes AS
+SELECT quiz.id AS quiz_id, module.sort_order AS module_order
+FROM academy_quizzes quiz
+JOIN academy_lessons lesson ON lesson.id = quiz.lesson_id AND lesson.lesson_type = 'QUIZ'
+JOIN academy_modules module ON module.id = lesson.module_id
+CROSS JOIN ${prefix}_courses course_seed
+JOIN academy_courses course ON course.slug = course_seed.slug AND course.id = module.course_id;
+
+DELETE FROM academy_quiz_questions question
+USING ${prefix}_target_quizzes target
+WHERE question.quiz_id = target.quiz_id
+  AND NOT EXISTS (
+      SELECT 1 FROM ${prefix}_questions seed
+      WHERE seed.module_order = target.module_order
+        AND seed.sort_order = question.sort_order
+  );
+
+DELETE FROM academy_quiz_questions duplicate
+USING ${prefix}_target_quizzes target
+WHERE duplicate.quiz_id = target.quiz_id
+  AND EXISTS (
+      SELECT 1
+      FROM academy_quiz_questions keeper
+      WHERE keeper.quiz_id = duplicate.quiz_id
+        AND keeper.sort_order = duplicate.sort_order
+        AND keeper.id < duplicate.id
+  );
+
 UPDATE academy_quiz_questions AS question SET
     question = seed.question, question_i18n = seed.question_i18n,
     options_json = seed.options_json, options_i18n = seed.options_i18n,
