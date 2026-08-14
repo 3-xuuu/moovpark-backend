@@ -47,7 +47,6 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
     public List<AcademyCourseResponse> listCatalog(String role, String level, String lang) {
         return courseRepository.findByIsPublishedTrueAndPartnerIdIsNullOrderBySortOrderAscIdDesc()
                 .stream()
-                .filter(AcademyPublicServiceImpl::isPublic)
                 .filter(c -> matchesRole(c, role))
                 .filter(c -> level == null || level.isBlank() || level.equalsIgnoreCase(c.getLevel().name()))
                 .map(c -> toCourseResponse(c, lang, null))
@@ -72,6 +71,9 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
 
         // Chốt chặn thật: bài không phải xem thử KHÔNG rời khỏi backend, dù FE có
         // ẩn nút hay không. Đây là điểm khác biệt duy nhất so với luồng có đăng nhập.
+        if (isRoleLocked(course)) {
+            throw new ForbiddenException("Khoá học này yêu cầu đăng nhập đúng vai trò để xem bài.");
+        }
         if (!Boolean.TRUE.equals(lesson.getIsFreePreview())) {
             throw new ForbiddenException("Bài học này yêu cầu đăng nhập để xem.");
         }
@@ -84,22 +86,20 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
     private AcademyCourse requirePublishedCourse(String slug) {
         return courseRepository.findBySlug(slug)
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()) && c.getPartnerId() == null)
-                .filter(AcademyPublicServiceImpl::isPublic)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'"));
     }
 
     /**
-     * Khoá giới hạn theo vai trò KHÔNG xuất hiện ở mặt chưa đăng nhập — kể cả
-     * trang landing lẫn bài "xem thử".
+     * Khoá giới hạn theo vai trò vẫn được phép xuất hiện ở catalog/landing public
+     * để khách thấy card và mục lục trước khi đăng nhập.
      *
-     * <p>WHY chặn cả landing chứ không chỉ nội dung bài? Khoá {@code ROLE_LOCKED}
-     * là tài liệu nghiệp vụ nội bộ; riêng tiêu đề + mô tả dài của nó đã là thông
-     * tin không dành cho người ngoài. Và nếu chỉ chặn landing mà quên
-     * {@code isFreePreview}, một bài đánh dấu xem thử trong khoá bị khoá sẽ chảy
-     * thẳng ra ngoài — chính vì thế cả hai đường đều đi qua đúng hàm này.</p>
+     * <p>Chốt chặn nội dung nằm ở {@link #getFreePreviewLesson}: dù một bài trong
+     * khoá {@code ROLE_LOCKED} bị đánh dấu free preview, endpoint xem bài vẫn trả
+     * 403. Landing chỉ dùng {@link #toLockedLessonResponse} cho mục lục, nên không
+     * trả {@code contentHtml}/{@code videoUrl}/{@code attachmentUrl}.</p>
      */
-    private static boolean isPublic(AcademyCourse course) {
-        return course.getAccessMode() != AcademyAccessMode.ROLE_LOCKED;
+    private static boolean isRoleLocked(AcademyCourse course) {
+        return course.getAccessMode() == AcademyAccessMode.ROLE_LOCKED;
     }
 
     private boolean matchesRole(AcademyCourse course, String role) {
@@ -123,8 +123,9 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
         List<AcademyModuleResponse> out = new ArrayList<>();
         for (AcademyModule m : modules) {
             List<AcademyLessonResponse> lessons = byModule.getOrDefault(m.getId(), List.of()).stream()
-                    // Mục lục public: KHÔNG content/video/attachment cho bài không free preview.
-                    .map(l -> Boolean.TRUE.equals(l.getIsFreePreview())
+                    // Mục lục public: ROLE_LOCKED luôn chỉ lộ tiêu đề/thời lượng.
+                    // Khoá OPEN vẫn cho xem body của bài free preview.
+                    .map(l -> !isRoleLocked(course) && Boolean.TRUE.equals(l.getIsFreePreview())
                             ? toLessonResponse(l, lang, course.getSourceLang())
                             : toLockedLessonResponse(l, lang, course.getSourceLang()))
                     .toList();
