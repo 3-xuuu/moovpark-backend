@@ -296,7 +296,8 @@ public class TenantServiceImpl implements TenantService {
                     null, null, null, null, null, null, null,
                     null, // layoutConfig
                     null, null, null, null, // topBar
-                    null // navConfig
+                    null, // navConfig
+                    null  // contentBlocks
             );
         }
         // Slogan la translatable — pick theo target lang.
@@ -319,6 +320,13 @@ public class TenantServiceImpl implements TenantService {
                 (preview && ts.getNavConfigDraft() != null)
                         ? navSource
                         : localizeNavConfig(navSource, ts.getNavConfigI18n(), targetLang, sourceLang);
+        // Content blocks (Pha C1): cung nguyen tac preview-uu-tien-draft-RAW nhu navConfig.
+        Map<String, com.moovpark.moovparkbackend.models.ContentBlock> blocksSource =
+                (preview && ts.getContentBlocksDraft() != null) ? ts.getContentBlocksDraft() : ts.getContentBlocks();
+        Map<String, com.moovpark.moovparkbackend.models.ContentBlock> localizedContentBlocks =
+                (preview && ts.getContentBlocksDraft() != null)
+                        ? blocksSource
+                        : localizeContentBlocks(blocksSource, ts.getContentBlocksI18n(), targetLang, sourceLang);
         return new BrandingTheme(
                 localizedSlogan,
                 ts.getPrimaryColor(),
@@ -357,8 +365,28 @@ public class TenantServiceImpl implements TenantService {
                 localizedTopBarLinkLabel,
                 ts.getTopBarLinkUrl(),
                 ts.getTopBarTone(),
-                localizedNavConfig
+                localizedNavConfig,
+                localizedContentBlocks
         );
+    }
+
+    /** Ap i18n cho tung ContentBlock theo id (composite key "<id>.label"/"<id>.desc"...). */
+    private Map<String, com.moovpark.moovparkbackend.models.ContentBlock> localizeContentBlocks(
+            Map<String, com.moovpark.moovparkbackend.models.ContentBlock> blocks,
+            Map<String, Map<String, String>> i18n,
+            String targetLang, String sourceLang) {
+        if (blocks == null) return null;
+        Map<String, com.moovpark.moovparkbackend.models.ContentBlock> out = new java.util.LinkedHashMap<>();
+        for (var entry : blocks.entrySet()) {
+            com.moovpark.moovparkbackend.models.ContentBlock b = entry.getValue().copy();
+            for (var field : b.translatableTexts().keySet()) {
+                String key = b.getId() + "." + field;
+                Map<String, String> perKey = i18n != null ? i18n.get(key) : null;
+                b.setText(field, LocalizationHelper.pick(perKey, b.getText(field), targetLang, sourceLang));
+            }
+            out.put(entry.getKey(), b);
+        }
+        return out;
     }
 
     /** Ap i18n cho tung NavItem theo id (composite key "<id>.label"/"<id>.desc") — de quy qua children. */
@@ -471,6 +499,7 @@ public class TenantServiceImpl implements TenantService {
                 ts.getLayoutConfigDraft(),
                 ts.getLandingCopyDraft() != null ? ts.getLandingCopyDraft() : Map.of(),
                 ts.getNavConfigDraft(),
+                ts.getContentBlocksDraft(),
                 ts.getDraftUpdatedAt().toString()
         );
     }
@@ -482,7 +511,8 @@ public class TenantServiceImpl implements TenantService {
     @Override
     @Transactional
     public TenantAdminInfo saveDraft(Integer partnerId, List<LayoutSection> layoutConfig, Map<String, String> landingCopy,
-                                      List<com.moovpark.moovparkbackend.models.NavItem> navConfig) {
+                                      List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
+                                      Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks) {
         Partner partner = findPartner(partnerId);
         assertCanManageTenantPage(partnerId);
 
@@ -506,6 +536,10 @@ public class TenantServiceImpl implements TenantService {
         }
         if (navConfig != null) {
             setting.setNavConfigDraft(navConfig);
+            touched = true;
+        }
+        if (contentBlocks != null) {
+            setting.setContentBlocksDraft(contentBlocks);
             touched = true;
         }
         if (touched) {
@@ -535,6 +569,9 @@ public class TenantServiceImpl implements TenantService {
         if (setting.getNavConfigDraft() != null) {
             com.moovpark.moovparkbackend.utils.NavConfigValidator.validate(setting.getNavConfigDraft());
         }
+        if (setting.getContentBlocksDraft() != null) {
+            com.moovpark.moovparkbackend.utils.ContentBlockValidator.validate(setting.getContentBlocksDraft());
+        }
 
         Map<String, String> changedCopy = new java.util.HashMap<>();
         boolean publishedSomething = false;
@@ -556,6 +593,13 @@ public class TenantServiceImpl implements TenantService {
             changedNav.putAll(diffNavConfigLabels(setting.getNavConfig(), setting.getNavConfigDraft()));
             setting.setNavConfig(setting.getNavConfigDraft());
             setting.setNavConfigDraft(null);
+            publishedSomething = true;
+        }
+        Map<String, String> changedBlocks = new java.util.HashMap<>();
+        if (setting.getContentBlocksDraft() != null) {
+            changedBlocks.putAll(diffContentBlockTexts(setting.getContentBlocks(), setting.getContentBlocksDraft()));
+            setting.setContentBlocks(setting.getContentBlocksDraft());
+            setting.setContentBlocksDraft(null);
             publishedSomething = true;
         }
         setting.setDraftUpdatedAt(null);
@@ -580,8 +624,37 @@ public class TenantServiceImpl implements TenantService {
                         e.getValue(), partner.getSourceLang(), partner.getId()));
             }
         }
+        if (!changedBlocks.isEmpty()) {
+            for (Map.Entry<String, String> e : changedBlocks.entrySet()) {
+                eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                        "tenant_content_blocks", setting.getId(), e.getKey(),
+                        e.getValue(), partner.getSourceLang(), partner.getId()));
+            }
+        }
 
         return buildAdminInfo(partner);
+    }
+
+    /**
+     * So sanh contentBlocks CU (live truoc publish) vs MOI (draft sap publish) —
+     * tra ve Map<"<id>.<field>", textMoi> cho MOI field THAY DOI. Mirror
+     * diffNavConfigLabels — chi publish khi thay doi, tiet kiem Azure quota.
+     */
+    private Map<String, String> diffContentBlockTexts(
+            Map<String, com.moovpark.moovparkbackend.models.ContentBlock> oldBlocks,
+            Map<String, com.moovpark.moovparkbackend.models.ContentBlock> newBlocks) {
+        Map<String, String> changed = new java.util.HashMap<>();
+        if (newBlocks == null) return changed;
+        for (com.moovpark.moovparkbackend.models.ContentBlock b : newBlocks.values()) {
+            com.moovpark.moovparkbackend.models.ContentBlock prev = oldBlocks != null ? oldBlocks.get(b.getId()) : null;
+            for (Map.Entry<String, String> field : b.translatableTexts().entrySet()) {
+                String prevVal = prev != null ? prev.getText(field.getKey()) : null;
+                if (!field.getValue().equals(prevVal)) {
+                    changed.put(b.getId() + "." + field.getKey(), field.getValue());
+                }
+            }
+        }
+        return changed;
     }
 
     /**
@@ -638,6 +711,7 @@ public class TenantServiceImpl implements TenantService {
             setting.setLayoutConfigDraft(null);
             setting.setLandingCopyDraft(null);
             setting.setNavConfigDraft(null);
+            setting.setContentBlocksDraft(null);
             setting.setDraftUpdatedAt(null);
             tenantSettingRepository.save(setting);
         });

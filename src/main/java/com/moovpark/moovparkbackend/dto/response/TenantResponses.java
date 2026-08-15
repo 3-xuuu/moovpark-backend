@@ -94,7 +94,11 @@ public class TenantResponses {
             String topBarTone,
 
             // Nav config (Pha D2/D3) — null = FE tu sinh nav mac dinh (defaultNav()).
-            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig
+            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
+
+            // Content blocks (Pha C1) — khoi tu do, vi tri quyet dinh boi key
+            // "block:<id>" trong layoutConfig o tren, KHONG phai thu tu Map nay.
+            Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks
     ) {}
 
     /**
@@ -250,6 +254,8 @@ public class TenantResponses {
             Map<String, String> landingCopy,
             /** Menu header draft (Pha D4). Null = đang dùng bản live. */
             List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
+            /** Khối tự do draft (Pha C1). Null = đang dùng bản live. */
+            Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
             /** ISO-8601, null nếu chưa từng lưu draft. */
             String updatedAt
     ) {}

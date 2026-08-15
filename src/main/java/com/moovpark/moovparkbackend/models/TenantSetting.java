@@ -272,6 +272,29 @@ public class TenantSetting extends BaseEntity {
     private java.util.Map<String, java.util.Map<String, String>> navConfigI18n;
 
     // ==========================================
+    // CONTENT BLOCKS (Pha C1) — khoi tu do chen giua cac section gan du lieu
+    // ==========================================
+
+    /**
+     * Khoi tu do (richtext/image/spacer) — Map&lt;blockId, ContentBlock&gt;. Vi tri
+     * trong landing quyet dinh boi key {@code "block:<id>"} chen vao {@code layoutConfig}
+     * (KHONG phai thu tu trong map nay) — mirror cach AboutBlock dung array-order,
+     * nhung o day layoutConfig da san co co che thu tu nen tai dung thay vi tu tao
+     * array thu 2 phai dong bo tay voi mang dau tien.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "content_blocks", columnDefinition = "TEXT")
+    private java.util.Map<String, ContentBlock> contentBlocks;
+
+    /**
+     * i18n cache cho content_blocks — Map&lt;"<blockId>.<field>", Map&lt;lang,text&gt;&gt;.
+     * Mirror navConfigI18n/landingCopyI18n.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "content_blocks_i18n", columnDefinition = "TEXT")
+    private java.util.Map<String, java.util.Map<String, String>> contentBlocksI18n;
+
+    // ==========================================
     // LANDING COPY OVERRIDE (text section header/intro do tenant tu chinh)
     // ==========================================
 
@@ -322,6 +345,14 @@ public class TenantSetting extends BaseEntity {
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "nav_config_draft", columnDefinition = "TEXT")
     private java.util.List<NavItem> navConfigDraft;
+
+    /**
+     * Draft cua contentBlocks (Pha C1) — mirror layoutConfigDraft/navConfigDraft.
+     * NULL = khong co draft dang cho.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "content_blocks_draft", columnDefinition = "TEXT")
+    private java.util.Map<String, ContentBlock> contentBlocksDraft;
 
     /**
      * Draft cua landingCopy — mirror kieu du lieu voi cot live (raw source lang,

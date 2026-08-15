@@ -236,7 +236,9 @@ public class PartnerRequests {
             java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
             java.util.Map<String, String> landingCopy,
             /** Menu header (Pha D4) — validate qua NavConfigValidator lúc publish, không lúc save draft. */
-            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig
+            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
+            /** Khối tự do (Pha C1) — validate qua ContentBlockValidator lúc publish, không lúc save draft. */
+            java.util.Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks
     ) {}
 
     /**

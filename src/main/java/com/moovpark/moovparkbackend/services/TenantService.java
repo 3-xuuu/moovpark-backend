@@ -99,7 +99,8 @@ public interface TenantService {
             Integer partnerId,
             java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
             Map<String, String> landingCopy,
-            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig
+            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
+            Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks
     );
 
     /**
