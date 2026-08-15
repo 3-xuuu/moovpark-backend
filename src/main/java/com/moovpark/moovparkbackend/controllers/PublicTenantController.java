@@ -201,6 +201,18 @@ public class PublicTenantController {
         return ResponseEntity.ok(tenantService.getPublicLandingPreview(partnerId, slug, resolved));
     }
 
+    /**
+     * Đếm nội dung theo section (§9.6) — editor cảnh báo "section đang BẬT nhưng
+     * chưa có nội dung". Key = SectionKey (FE), value = số bản ghi đang hiển thị
+     * công khai.
+     */
+    @Operation(summary = "Đếm nội dung theo section — cho editor cảnh báo section bật nhưng rỗng.")
+    @GetMapping("/api/partner/tenant-info/content-counts")
+    public ResponseEntity<java.util.Map<String, Integer>> getContentCounts(@AuthenticationPrincipal User user) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(tenantService.getContentCounts(partnerId));
+    }
+
     /** Request body cho assign-slug. */
     public record AssignSlugRequest(String slug) {}
 

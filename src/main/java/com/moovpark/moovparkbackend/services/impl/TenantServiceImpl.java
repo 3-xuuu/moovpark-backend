@@ -70,6 +70,15 @@ public class TenantServiceImpl implements TenantService {
     private final EventRepository eventRepository;
     private final CenterKeyConfigRepository keyConfigRepository;
     private final TenantMapService tenantMapService;
+    // getContentCounts (§9.6) — dem noi dung theo section, canh bao editor section
+    // BAT nhung rong. Chi doc, dung lai method + filter DA CO trong buildPublicTenant
+    // (khong tu bia query moi — dam bao dem dung khop voi cai khach thay tren trang that).
+    private final FaqRepository faqRepository;
+    private final TestimonialRepository testimonialRepository;
+    private final GalleryImageRepository galleryImageRepository;
+    private final SafetyPillarRepository safetyPillarRepository;
+    private final StatRepository statRepository;
+    private final BlogPostRepository blogPostRepository;
     // Draft (B1): saveDraft/publishDraft doc-ghi truc tiep tenant_settings.
     private final TenantSettingRepository tenantSettingRepository;
     // publishDraft can 2 side-effect giong updateProfile: bust cache (revalidationService)
@@ -533,6 +542,49 @@ public class TenantServiceImpl implements TenantService {
                 buildPublicCourses(partner, lang),
                 buildPublicTeachers(partner)
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Integer> getContentCounts(Integer partnerId) {
+        Partner partner = findPartner(partnerId);
+        Map<String, Integer> counts = new java.util.HashMap<>();
+
+        // Teachers — CUNG filter voi buildPublicTeachers (isActive + isShowOnWeb),
+        // khong phai tong so GV trong pool (co the co GV an khoi web).
+        counts.put("teachers", (int) teacherRepository.findByRootTenantId(partner.getId()).stream()
+                .filter(t -> t.isActive() && t.isShowOnWeb())
+                .count());
+
+        // Programs (signature) — cung query voi buildPublicTenant.signaturePrograms.
+        counts.put("programs", programRepository.findByPartnerId(partner.getId()).size());
+
+        // Tickets — cung query voi buildPublicTenant.tickets (effectiveTo null = dang ban).
+        counts.put("tickets", keyConfigRepository.findByPartnerIdAndEffectiveToIsNull(partner.getId()).size());
+
+        // Events — cung scope (root + sub-partners) + cung filter con-hieu-luc voi buildPublicTenant.
+        List<Integer> eventPartnerIds = new ArrayList<>();
+        eventPartnerIds.add(partner.getId());
+        eventPartnerIds.addAll(partnerRepository.findIdsByParentId(partner.getId()));
+        java.time.LocalDateTime todayStart = java.time.LocalDateTime
+                .now(java.time.ZoneOffset.UTC).plusHours(7)
+                .toLocalDate().atStartOfDay();
+        counts.put("events", eventRepository.findVisibleByPartnerIds(eventPartnerIds, todayStart).size());
+
+        // Faq/Testimonials/Gallery/Safety/Stats — isActive=true, dung cung method
+        // Faq/Testimonial/GalleryImage/SafetyPillar/StatServiceImpl da dung cho public.
+        counts.put("faq", faqRepository.findByPartnerIdAndIsActiveOrderByDisplayOrderAsc(partner.getId(), true).size());
+        counts.put("testimonials", testimonialRepository.findByPartnerIdAndIsActiveOrderByDisplayOrderAsc(partner.getId(), true).size());
+        counts.put("gallery", galleryImageRepository.findByPartnerIdAndIsActiveOrderByDisplayOrderAsc(partner.getId(), true).size());
+        counts.put("safety", safetyPillarRepository.findByPartnerIdAndIsActiveOrderByDisplayOrderAsc(partner.getId(), true).size());
+        counts.put("stats", statRepository.findByPartnerIdAndIsActiveOrderByDisplayOrderAsc(partner.getId(), true).size());
+
+        // Blog — isPublished=true, cung filter voi trang public /blog.
+        counts.put("blog", blogPostRepository
+                .findByPartnerIdAndIsPublishedOrderByDisplayOrderAscPublishedAtDesc(partner.getId(), true)
+                .size());
+
+        return counts;
     }
 
     /**

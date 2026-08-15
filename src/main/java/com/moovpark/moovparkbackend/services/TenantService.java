@@ -120,4 +120,13 @@ public interface TenantService {
      */
     PublicLandingResponse getPublicLandingPreview(
             Integer requesterPartnerId, String slug, String lang);
+
+    /**
+     * Đếm nội dung hiện có theo section (teachers/programs/testimonials/gallery/
+     * safety/faq/events/stats/blog/tickets) — editor dùng để cảnh báo "section
+     * đang BẬT nhưng chưa có nội dung, khách sẽ thấy khoảng trống" (xem §9.6).
+     * Key = SectionKey (FE), value = số bản ghi ĐANG hiển thị công khai (cùng
+     * filter với buildPublicTenant — không phải tổng số bản ghi kể cả ẩn).
+     */
+    Map<String, Integer> getContentCounts(Integer partnerId);
 }
