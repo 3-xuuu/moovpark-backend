@@ -223,7 +223,24 @@ public class TenantResponses {
              * Landing copy override RAW (source lang) — admin form pre-fill. Key =
              * dotted path duoi dict.standard. Rong khi chua override gi.
              */
-            Map<String, String> landingCopy
+            Map<String, String> landingCopy,
+            /**
+             * Draft (B1) đang chờ xuất bản — NULL = không có thay đổi chưa publish.
+             * Editor dùng để: (1) rehydrate đúng state khi mở lại trang (không mất
+             * nháp giữa chừng), (2) hiện banner "bạn có thay đổi chưa xuất bản".
+             */
+            TenantDraftInfo draft
+    ) {}
+
+    /**
+     * Draft đang chờ xuất bản (B1). NULL field bên trong = field đó không có
+     * draft riêng (đang dùng bản live). Mirror BE TenantSetting.*Draft columns.
+     */
+    public record TenantDraftInfo(
+            List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
+            Map<String, String> landingCopy,
+            /** ISO-8601, null nếu chưa từng lưu draft. */
+            String updatedAt
     ) {}
 
     /**

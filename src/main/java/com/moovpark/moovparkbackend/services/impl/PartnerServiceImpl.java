@@ -478,30 +478,7 @@ public class PartnerServiceImpl implements PartnerService {
             //   → Chỉ key thay đổi mới cần dịch lại (tiết kiệm Azure quota). Value
             //     blank = user xoá override → revert về default dictionary FE.
             if (req.landingCopy() != null) {
-                java.util.Map<String, String> current = setting.getLandingCopy() != null
-                        ? new java.util.HashMap<>(setting.getLandingCopy())
-                        : new java.util.HashMap<>();
-                for (java.util.Map.Entry<String, String> e : req.landingCopy().entrySet()) {
-                    String key = e.getKey();
-                    String val = e.getValue();
-                    if (val == null || val.isBlank()) {
-                        current.remove(key); // xoá override
-                    } else if (!val.equals(current.get(key))) {
-                        current.put(key, val);
-                        // Key ".icon" = tên lucide (code token, vd "Heart"/"BookOpen"). KHÔNG
-                        // dịch — Azure sẽ phá token → FE map name→component fail. Lưu raw;
-                        // buildLandingCopy fallback về raw khi thiếu i18n nên render đúng.
-                        if (!key.endsWith(".icon")) changedCopy.put(key, val); // cần dịch lại
-                    }
-                }
-                setting.setLandingCopy(current);
-                // Dọn i18n cache cho key đã bị xoá → không còn override mồ côi.
-                if (setting.getLandingCopyI18n() != null) {
-                    java.util.Map<String, java.util.Map<String, String>> i18n =
-                            new java.util.HashMap<>(setting.getLandingCopyI18n());
-                    i18n.keySet().retainAll(current.keySet());
-                    setting.setLandingCopyI18n(i18n);
-                }
+                changedCopy.putAll(com.moovpark.moovparkbackend.utils.LandingCopyDiff.apply(setting, req.landingCopy()));
             }
 
             tenantSettingRepository.save(setting);

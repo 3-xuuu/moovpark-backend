@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.PartnerRequests.UpdateTenantDraftRequest;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -147,6 +148,57 @@ public class PublicTenantController {
     public ResponseEntity<SlugSuggestionResponse> suggestSlug(@AuthenticationPrincipal User user) {
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
         return ResponseEntity.ok(new SlugSuggestionResponse(tenantService.suggestSlug(partnerId)));
+    }
+
+    // ==========================================
+    // DRAFT (B1) — sua khong dung len trang that, xem truoc roi moi xuat ban
+    // ==========================================
+
+    /**
+     * Ghi đè draft (layoutConfig/landingCopy). PATCH semantics — field null trong
+     * body = không đụng draft field đó. KHÔNG apply lên trang thật.
+     */
+    @Operation(summary = "Save draft (layoutConfig/landingCopy) — KHÔNG apply lên trang thật.")
+    @PatchMapping("/api/partner/tenant-info/draft")
+    public ResponseEntity<TenantAdminInfo> saveDraft(
+            @AuthenticationPrincipal User user,
+            @RequestBody UpdateTenantDraftRequest body) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(tenantService.saveDraft(partnerId, body.layoutConfig(), body.landingCopy()));
+    }
+
+    /** Copy draft → live (chỉ field đang có draft), null draft sau khi xong. */
+    @Operation(summary = "Publish draft hiện tại lên trang thật.")
+    @PostMapping("/api/partner/tenant-info/draft/publish")
+    public ResponseEntity<TenantAdminInfo> publishDraft(@AuthenticationPrincipal User user) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(tenantService.publishDraft(partnerId));
+    }
+
+    /** Xoá draft, KHÔNG đụng trang thật. */
+    @Operation(summary = "Huỷ draft hiện tại — KHÔNG đụng trang thật.")
+    @DeleteMapping("/api/partner/tenant-info/draft")
+    public ResponseEntity<TenantAdminInfo> discardDraft(@AuthenticationPrincipal User user) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(tenantService.discardDraft(partnerId));
+    }
+
+    /**
+     * Preview landing với draft chưa xuất bản — CHỈ tenant xem draft của chính
+     * mình. `slug` truyền tường minh (không suy từ JWT) để chặn đúng trường hợp
+     * admin đang xem nhầm URL preview của tenant khác (xem TenantServiceImpl.
+     * getPublicLandingPreview — so `partner.getId()` với requesterPartnerId, KHÔNG
+     * phải chỉ dựa vào JWT hợp lệ là đủ).
+     */
+    @Operation(summary = "Preview landing page với draft chưa xuất bản (auth, chỉ tenant của chính mình).")
+    @GetMapping("/api/partner/tenant-info/preview")
+    public ResponseEntity<PublicLandingResponse> getLandingPreview(
+            @AuthenticationPrincipal User user,
+            @RequestParam String slug,
+            @RequestParam(required = false) String lang) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        String resolved = (lang != null && !lang.isBlank()) ? lang : LocalizationHelper.DEFAULT_LANG;
+        return ResponseEntity.ok(tenantService.getPublicLandingPreview(partnerId, slug, resolved));
     }
 
     /** Request body cho assign-slug. */

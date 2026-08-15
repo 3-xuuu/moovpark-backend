@@ -247,6 +247,36 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "landing_copy_i18n", columnDefinition = "TEXT")
     private java.util.Map<String, java.util.Map<String, String>> landingCopyI18n;
 
+    // ==========================================
+    // DRAFT (B1) — sua khong dung len live, "Xuat ban" moi apply
+    // ==========================================
+
+    /**
+     * Draft cua layoutConfig — mirror kieu du lieu voi cot live. NULL = khong co
+     * draft dang cho (da xuat ban het hoac chua tung sua). Editor autosave vao
+     * day; publishDraft() copy sang layoutConfig roi null field nay.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "layout_config_draft", columnDefinition = "TEXT")
+    private java.util.List<LayoutSection> layoutConfigDraft;
+
+    /**
+     * Draft cua landingCopy — mirror kieu du lieu voi cot live (raw source lang,
+     * CHUA dich — dich chi chay luc publishDraft() de khong ton Azure quota cho
+     * ban dang go do). NULL = khong co draft dang cho.
+     */
+    @Column(name = "landing_copy_draft", columnDefinition = "TEXT")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> landingCopyDraft;
+
+    /**
+     * Thoi diem draft gan nhat duoc luu — NULL = khong co draft. Khac
+     * {@code updatedAt} (BaseEntity, phan anh moi lan sua bat ke live/draft):
+     * field nay CHI set khi ghi draft, va bi null lai khi publish/discard.
+     */
+    @Column(name = "draft_updated_at")
+    private java.time.LocalDateTime draftUpdatedAt;
+
     @JsonIgnore
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)

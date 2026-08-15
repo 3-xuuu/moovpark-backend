@@ -11,8 +11,11 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.enums.PassConfigType;
+import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TenantMapService;
 import com.moovpark.moovparkbackend.services.TenantService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.utils.LandingCopyDiff;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
 import com.moovpark.moovparkbackend.utils.SlugValidator;
@@ -20,6 +23,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,6 +70,12 @@ public class TenantServiceImpl implements TenantService {
     private final EventRepository eventRepository;
     private final CenterKeyConfigRepository keyConfigRepository;
     private final TenantMapService tenantMapService;
+    // Draft (B1): saveDraft/publishDraft doc-ghi truc tiep tenant_settings.
+    private final TenantSettingRepository tenantSettingRepository;
+    // publishDraft can 2 side-effect giong updateProfile: bust cache (revalidationService)
+    // + fanout dich landingCopy key thay doi (eventPublisher).
+    private final RevalidationService revalidationService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Value("${app.tenant.base-domain:moovpark.com}")
     private String baseDomain;
@@ -98,6 +108,16 @@ public class TenantServiceImpl implements TenantService {
      *     3 lan, va dam bao 3 builder thay nhau dung cung Hibernate Session cache.
      */
     private PublicTenantResponse buildPublicTenant(Partner partner, String lang) {
+        return buildPublicTenant(partner, lang, false);
+    }
+
+    /**
+     * @param preview true → overlay layoutConfigDraft/landingCopyDraft (B1) lên trên
+     *   ket qua live. CHI goi tu getPublicLandingPreview() (da auth-gate o tang tren) —
+     *   KHONG bao gio goi tu getTenantBySlug/getPublicLanding (2 method @Cacheable,
+     *   preview=true di qua cung cache se ro draft cho khach cong khai).
+     */
+    private PublicTenantResponse buildPublicTenant(Partner partner, String lang, boolean preview) {
         // Resolve target lang ngay tu dau de toan bo translatable field cung dung 1 ref.
         String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
         String sourceLang = partner.getSourceLang();
@@ -153,7 +173,7 @@ public class TenantServiceImpl implements TenantService {
 
         List<PublicTeacherResponse> teachers = buildPublicTeachers(partner);
 
-        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), targetLang, sourceLang);
+        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), targetLang, sourceLang, preview);
 
         // Map config — chi populate cho COMPLEX. Null khi:
         //   - Partner khong phai COMPLEX (CENTER khong co section map trong template).
@@ -172,7 +192,7 @@ public class TenantServiceImpl implements TenantService {
 
         // Landing copy override — localize tung key theo target lang.
         Map<String, String> landingCopy = buildLandingCopy(
-                partner.getTenantSetting(), targetLang, sourceLang);
+                partner.getTenantSetting(), targetLang, sourceLang, preview);
 
         return new PublicTenantResponse(
                 partner.getId(),
@@ -206,16 +226,43 @@ public class TenantServiceImpl implements TenantService {
      *     Dong nhat voi cach introduction/slogan localize.
      */
     private Map<String, String> buildLandingCopy(TenantSetting ts, String targetLang, String sourceLang) {
+        return buildLandingCopy(ts, targetLang, sourceLang, false);
+    }
+
+    /**
+     * @param preview true → overlay landingCopyDraft (RAW, CHUA dich) len tren ket
+     *   qua live da resolve theo targetLang. WHY overlay raw thay vi dich draft
+     *   truoc?  publishDraft() moi trigger dich (tiet kiem Azure quota cho ban
+     *   dang go do). Preview o lang khac source van hien dung NOI DUNG dang sua
+     *   (chi chua muot 100% neu targetLang != sourceLang) — chap nhan duoc, uu
+     *   tien "thay dung cai vua go" hon "cau chu muot o ngon ngu khac".
+     */
+    private Map<String, String> buildLandingCopy(TenantSetting ts, String targetLang, String sourceLang, boolean preview) {
+        Map<String, String> live;
         if (ts == null || ts.getLandingCopy() == null || ts.getLandingCopy().isEmpty()) {
-            return Map.of();
+            live = Map.of();
+        } else {
+            Map<String, Map<String, String>> i18n = ts.getLandingCopyI18n();
+            Map<String, String> out = new java.util.HashMap<>();
+            for (Map.Entry<String, String> e : ts.getLandingCopy().entrySet()) {
+                Map<String, String> perKey = i18n != null ? i18n.get(e.getKey()) : null;
+                out.put(e.getKey(), LocalizationHelper.pick(perKey, e.getValue(), targetLang, sourceLang));
+            }
+            live = out;
         }
-        Map<String, Map<String, String>> i18n = ts.getLandingCopyI18n();
-        Map<String, String> out = new java.util.HashMap<>();
-        for (Map.Entry<String, String> e : ts.getLandingCopy().entrySet()) {
-            Map<String, String> perKey = i18n != null ? i18n.get(e.getKey()) : null;
-            out.put(e.getKey(), LocalizationHelper.pick(perKey, e.getValue(), targetLang, sourceLang));
+
+        if (!preview || ts == null || ts.getLandingCopyDraft() == null || ts.getLandingCopyDraft().isEmpty()) {
+            return live;
         }
-        return out;
+        Map<String, String> merged = new java.util.HashMap<>(live);
+        for (Map.Entry<String, String> e : ts.getLandingCopyDraft().entrySet()) {
+            if (e.getValue() == null || e.getValue().isBlank()) {
+                merged.remove(e.getKey());
+            } else {
+                merged.put(e.getKey(), e.getValue());
+            }
+        }
+        return merged;
     }
 
     /**
@@ -227,6 +274,11 @@ public class TenantServiceImpl implements TenantService {
      *     chưa từng cấu hình) → trả về theme toàn null, FE fallback default.
      */
     private BrandingTheme toBrandingTheme(TenantSetting ts, String targetLang, String sourceLang) {
+        return toBrandingTheme(ts, targetLang, sourceLang, false);
+    }
+
+    /** @param preview true → dùng layoutConfigDraft thay vì layoutConfig khi draft có giá trị. */
+    private BrandingTheme toBrandingTheme(TenantSetting ts, String targetLang, String sourceLang, boolean preview) {
         if (ts == null) {
             return new BrandingTheme(
                     null, null, null, null, null, null, null, null, null,
@@ -272,7 +324,7 @@ public class TenantServiceImpl implements TenantService {
                 ts.getZaloUrl(),
                 ts.getLinkedinUrl(),
                 ts.getCustomCss(),
-                ts.getLayoutConfig()
+                (preview && ts.getLayoutConfigDraft() != null) ? ts.getLayoutConfigDraft() : ts.getLayoutConfig()
         );
     }
 
@@ -306,7 +358,15 @@ public class TenantServiceImpl implements TenantService {
     @Override
     @Transactional(readOnly = true)
     public TenantAdminInfo getAdminInfo(Integer partnerId) {
-        Partner partner = findPartner(partnerId);
+        return buildAdminInfo(findPartner(partnerId));
+    }
+
+    /**
+     * Builder thuan cho TenantAdminInfo — tach khoi getAdminInfo() de saveDraft/
+     * publishDraft/discardDraft (B1) tai dung sau khi mutate TenantSetting, thay vi
+     * lap lai 15 dong construct DTO o ca 4 noi.
+     */
+    private TenantAdminInfo buildAdminInfo(Partner partner) {
         boolean isTrial = isTrialPlan(partner);
         boolean isTenantRoot = TENANT_ROOT_TYPES.contains(partner.getType());
 
@@ -325,7 +385,8 @@ public class TenantServiceImpl implements TenantService {
 
         // Admin xem source nguyen ban (khong dich) — sourceLang == targetLang ⇒ pick tra source.
         String adminLang = partner.getSourceLang() != null ? partner.getSourceLang() : LocalizationHelper.DEFAULT_LANG;
-        BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), adminLang, adminLang);
+        TenantSetting ts = partner.getTenantSetting();
+        BrandingTheme theme = toBrandingTheme(ts, adminLang, adminLang);
 
         return new TenantAdminInfo(
                 partner.getId(),
@@ -345,9 +406,132 @@ public class TenantServiceImpl implements TenantService {
                 partner.getSourceLang(),
                 partner.getCountry(),
                 // Admin form sua o source lang → tra raw source map (khong localize).
-                partner.getTenantSetting() != null && partner.getTenantSetting().getLandingCopy() != null
-                        ? partner.getTenantSetting().getLandingCopy()
-                        : Map.of()
+                ts != null && ts.getLandingCopy() != null ? ts.getLandingCopy() : Map.of(),
+                buildDraftInfo(ts)
+        );
+    }
+
+    /** NULL = khong co draft dang cho xuat ban (draftUpdatedAt null). */
+    private TenantDraftInfo buildDraftInfo(TenantSetting ts) {
+        if (ts == null || ts.getDraftUpdatedAt() == null) return null;
+        return new TenantDraftInfo(
+                ts.getLayoutConfigDraft(),
+                ts.getLandingCopyDraft() != null ? ts.getLandingCopyDraft() : Map.of(),
+                ts.getDraftUpdatedAt().toString()
+        );
+    }
+
+    // ==========================================
+    // DRAFT (B1) — sua khong dung len live, xem truoc roi moi xuat ban
+    // ==========================================
+
+    @Override
+    @Transactional
+    public TenantAdminInfo saveDraft(Integer partnerId, List<LayoutSection> layoutConfig, Map<String, String> landingCopy) {
+        Partner partner = findPartner(partnerId);
+        assertCanManageTenantPage(partnerId);
+
+        TenantSetting setting = tenantSettingRepository.findByPartnerId(partnerId).orElseGet(() -> {
+            TenantSetting fresh = new TenantSetting();
+            fresh.setPartnerId(partnerId);
+            return fresh;
+        });
+
+        // PATCH semantics — null = khong dung field draft do.
+        boolean touched = false;
+        if (layoutConfig != null) {
+            setting.setLayoutConfigDraft(layoutConfig);
+            touched = true;
+        }
+        if (landingCopy != null) {
+            setting.setLandingCopyDraft(landingCopy);
+            touched = true;
+        }
+        if (touched) {
+            setting.setDraftUpdatedAt(java.time.LocalDateTime.now());
+            tenantSettingRepository.save(setting);
+        }
+
+        return buildAdminInfo(partner);
+    }
+
+    @Override
+    @Transactional
+    public TenantAdminInfo publishDraft(Integer partnerId) {
+        Partner partner = findPartner(partnerId);
+        assertCanManageTenantPage(partnerId);
+
+        TenantSetting setting = tenantSettingRepository.findByPartnerId(partnerId).orElse(null);
+        if (setting == null || setting.getDraftUpdatedAt() == null) {
+            // Khong co draft nao dang cho — no-op, tra ve state hien tai (khong throw,
+            // FE co the goi publish "cho chac" ma khong can biet truoc co draft hay khong).
+            return buildAdminInfo(partner);
+        }
+
+        Map<String, String> changedCopy = new java.util.HashMap<>();
+        boolean publishedSomething = false;
+
+        if (setting.getLayoutConfigDraft() != null) {
+            setting.setLayoutConfig(setting.getLayoutConfigDraft());
+            setting.setLayoutConfigDraft(null);
+            publishedSomething = true;
+        }
+        if (setting.getLandingCopyDraft() != null) {
+            if (!setting.getLandingCopyDraft().isEmpty()) {
+                changedCopy.putAll(LandingCopyDiff.apply(setting, setting.getLandingCopyDraft()));
+                publishedSomething = true;
+            }
+            setting.setLandingCopyDraft(null);
+        }
+        setting.setDraftUpdatedAt(null);
+        tenantSettingRepository.save(setting);
+
+        // Cùng 2 side-effect với updateProfile (PartnerServiceImpl) sau khi live thay đổi:
+        // bust cache (Caffeine BE + Vercel webhook) + fanout dịch key landingCopy vừa đổi.
+        if (publishedSomething && partner.getSlug() != null && !partner.getSlug().isBlank()) {
+            revalidationService.invalidate(partner.getSlug());
+        }
+        if (!changedCopy.isEmpty()) {
+            for (Map.Entry<String, String> e : changedCopy.entrySet()) {
+                eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                        "tenant_landing_copy", setting.getId(), e.getKey(),
+                        e.getValue(), partner.getSourceLang(), partner.getId()));
+            }
+        }
+
+        return buildAdminInfo(partner);
+    }
+
+    @Override
+    @Transactional
+    public TenantAdminInfo discardDraft(Integer partnerId) {
+        Partner partner = findPartner(partnerId);
+        assertCanManageTenantPage(partnerId);
+
+        tenantSettingRepository.findByPartnerId(partnerId).ifPresent(setting -> {
+            setting.setLayoutConfigDraft(null);
+            setting.setLandingCopyDraft(null);
+            setting.setDraftUpdatedAt(null);
+            tenantSettingRepository.save(setting);
+        });
+
+        return buildAdminInfo(partner);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PublicLandingResponse getPublicLandingPreview(Integer requesterPartnerId, String slug, String lang) {
+        Partner partner = resolveTenantRoot(slug);
+        // Chi chinh tenant do moi xem duoc draft cua minh — KHONG hierarchy/staff o
+        // ban dau (xem TENANT_TEMPLATE_BUILDER_PLAN B1). Sai slug (vd admin dang xem
+        // preview cua tenant khac do gui nham link) → 403, khong ro draft nguoi khac.
+        if (requesterPartnerId == null || !partner.getId().equals(requesterPartnerId)) {
+            throw new BusinessException("Không có quyền xem trước trang của tenant khác.");
+        }
+        return new PublicLandingResponse(
+                buildPublicTenant(partner, lang, true),
+                buildPublicCourses(partner, lang),
+                buildPublicTeachers(partner)
         );
     }
 

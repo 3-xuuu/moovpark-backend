@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
 
 import java.util.List;
+import java.util.Map;
 
 public interface TenantService {
 
@@ -83,4 +84,40 @@ public interface TenantService {
      * UI gọi 1 lần khi mở modal "Choose subdomain" để pre-fill input.
      */
     String suggestSlug(Integer partnerId);
+
+    // ==========================================
+    // DRAFT (B1) — sửa không đụng trang thật, xem trước rồi mới xuất bản
+    // ==========================================
+
+    /**
+     * Ghi đè draft (layoutConfig/landingCopy) — PATCH semantics, null = không đụng
+     * field đó. KHÔNG apply lên trang thật, KHÔNG trigger dịch/revalidate cache.
+     *
+     * @return TenantAdminInfo mới nhất (kèm draft) để editor rehydrate.
+     */
+    TenantAdminInfo saveDraft(
+            Integer partnerId,
+            java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
+            Map<String, String> landingCopy
+    );
+
+    /**
+     * Copy draft → live (chỉ field nào ĐANG có draft), null draft sau khi xong.
+     * Trigger revalidate cache + dịch lại các landingCopy key thật sự thay đổi
+     * (giống hệt semantics update trực tiếp qua UpdateProfileRequest).
+     * No-op an toàn nếu không có draft nào đang chờ.
+     */
+    TenantAdminInfo publishDraft(Integer partnerId);
+
+    /** Xoá draft, KHÔNG đụng live. No-op an toàn nếu không có draft. */
+    TenantAdminInfo discardDraft(Integer partnerId);
+
+    /**
+     * Preview landing với draft chưa xuất bản — CHỈ tenant xem draft của chính
+     * mình (403 nếu requesterPartnerId không khớp tenant của slug). KHÔNG dùng
+     * Spring @Cacheable (khác getPublicLanding) — draft đổi liên tục, cache sẽ
+     * stale ngay và có nguy cơ rò draft sang cache dùng chung với live.
+     */
+    PublicLandingResponse getPublicLandingPreview(
+            Integer requesterPartnerId, String slug, String lang);
 }

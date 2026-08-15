@@ -209,6 +209,20 @@ public class PartnerRequests {
     ) {}
 
     /**
+     * Draft (B1) — sửa layoutConfig/landingCopy KHÔNG apply lên trang thật ngay.
+     * PATCH semantics: null = không đụng field draft đó. Publish qua endpoint
+     * riêng (POST .../draft/publish) mới copy sang cột live.
+     *
+     * WHY 1 record riêng thay vì tái dùng UpdateProfileRequest?
+     *   → Semantics khác hẳn: UpdateProfileRequest ghi THẲNG lên live. Gộp chung
+     *     1 record dễ nhầm field nào đi draft field nào đi live khi đọc code gọi.
+     */
+    public record UpdateTenantDraftRequest(
+            java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
+            java.util.Map<String, String> landingCopy
+    ) {}
+
+    /**
      * Branch delegation (Phase 2): root cập nhật tập capability uỷ quyền cho 1 zone.
      * capabilities null/rỗng = thu hồi hết quyền tự quản của chi nhánh đó.
      */
