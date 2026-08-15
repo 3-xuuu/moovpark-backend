@@ -248,6 +248,8 @@ public class TenantResponses {
     public record TenantDraftInfo(
             List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
             Map<String, String> landingCopy,
+            /** Menu header draft (Pha D4). Null = đang dùng bản live. */
+            List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
             /** ISO-8601, null nếu chưa từng lưu draft. */
             String updatedAt
     ) {}

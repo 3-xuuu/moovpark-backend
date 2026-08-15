@@ -253,6 +253,20 @@ public class TranslationListener {
                 logUpdated("landing_copy_i18n[" + event.fieldName() + "]",
                         "tenant_setting", event.entityId(), i18n.size());
             }
+            case "tenant_nav_config" -> {
+                // fieldName = "<navItemId>.label" hoac "<navItemId>.desc" (Pha D4) —
+                // mirror tenant_landing_copy y het, chi khac ten cot dich.
+                TenantSetting ts = tenantSettingRepository.findById(event.entityId()).orElse(null);
+                if (ts == null) { warnNotFound("TenantSetting", event); return; }
+                Map<String, Map<String, String>> all = ts.getNavConfigI18n() != null
+                        ? new HashMap<>(ts.getNavConfigI18n())
+                        : new HashMap<>();
+                all.put(event.fieldName(), i18n);
+                ts.setNavConfigI18n(all);
+                tenantSettingRepository.save(ts);
+                logUpdated("nav_config_i18n[" + event.fieldName() + "]",
+                        "tenant_setting", event.entityId(), i18n.size());
+            }
             case "event" -> {
                 // WHY partial UPDATE thay vi findById + setter + save?
                 //   → Listener fan-out 2 thread cho title + description song song. Pattern
@@ -526,6 +540,10 @@ public class TranslationListener {
             }
             case "tenant_landing_copy" -> tenantSettingRepository.findById(entityId)
                     .map(ts -> ts.getLandingCopyI18n() != null ? ts.getLandingCopyI18n().get(fieldName) : null)
+                    .filter(java.util.Objects::nonNull)
+                    .orElse(Map.of());
+            case "tenant_nav_config" -> tenantSettingRepository.findById(entityId)
+                    .map(ts -> ts.getNavConfigI18n() != null ? ts.getNavConfigI18n().get(fieldName) : null)
                     .filter(java.util.Objects::nonNull)
                     .orElse(Map.of());
             case "about_page" -> aboutPageRepository.findById(entityId)

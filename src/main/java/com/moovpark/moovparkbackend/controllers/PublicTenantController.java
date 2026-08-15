@@ -164,7 +164,7 @@ public class PublicTenantController {
             @AuthenticationPrincipal User user,
             @RequestBody UpdateTenantDraftRequest body) {
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
-        return ResponseEntity.ok(tenantService.saveDraft(partnerId, body.layoutConfig(), body.landingCopy()));
+        return ResponseEntity.ok(tenantService.saveDraft(partnerId, body.layoutConfig(), body.landingCopy(), body.navConfig()));
     }
 
     /** Copy draft → live (chỉ field đang có draft), null draft sau khi xong. */

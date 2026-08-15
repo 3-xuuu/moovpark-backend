@@ -309,8 +309,16 @@ public class TenantServiceImpl implements TenantService {
                 ts.getTopBarLinkLabelI18n(), ts.getTopBarLinkLabel(), targetLang, sourceLang);
         // Nav config: moi item translatable rieng (label/desc) qua composite key
         // "<itemId>.label" — mirror content_blocks, khac slogan (1 field flat).
-        List<com.moovpark.moovparkbackend.models.NavItem> localizedNavConfig = localizeNavConfig(
-                ts.getNavConfig(), ts.getNavConfigI18n(), targetLang, sourceLang);
+        // preview (Pha D4): uu tien draft giong layoutConfig — chua dich draft (chi
+        // dich luc publishDraft), nen preview hien label RAW (sourceLang) cho item
+        // moi/sua trong draft. Chap nhan duoc: preview la cong cu cho CHINH tenant do
+        // xem, ho doc duoc source lang cua minh.
+        List<com.moovpark.moovparkbackend.models.NavItem> navSource =
+                (preview && ts.getNavConfigDraft() != null) ? ts.getNavConfigDraft() : ts.getNavConfig();
+        List<com.moovpark.moovparkbackend.models.NavItem> localizedNavConfig =
+                (preview && ts.getNavConfigDraft() != null)
+                        ? navSource
+                        : localizeNavConfig(navSource, ts.getNavConfigI18n(), targetLang, sourceLang);
         return new BrandingTheme(
                 localizedSlogan,
                 ts.getPrimaryColor(),
@@ -462,6 +470,7 @@ public class TenantServiceImpl implements TenantService {
         return new TenantDraftInfo(
                 ts.getLayoutConfigDraft(),
                 ts.getLandingCopyDraft() != null ? ts.getLandingCopyDraft() : Map.of(),
+                ts.getNavConfigDraft(),
                 ts.getDraftUpdatedAt().toString()
         );
     }
@@ -472,7 +481,8 @@ public class TenantServiceImpl implements TenantService {
 
     @Override
     @Transactional
-    public TenantAdminInfo saveDraft(Integer partnerId, List<LayoutSection> layoutConfig, Map<String, String> landingCopy) {
+    public TenantAdminInfo saveDraft(Integer partnerId, List<LayoutSection> layoutConfig, Map<String, String> landingCopy,
+                                      List<com.moovpark.moovparkbackend.models.NavItem> navConfig) {
         Partner partner = findPartner(partnerId);
         assertCanManageTenantPage(partnerId);
 
@@ -482,7 +492,9 @@ public class TenantServiceImpl implements TenantService {
             return fresh;
         });
 
-        // PATCH semantics — null = khong dung field draft do.
+        // PATCH semantics — null = khong dung field draft do. navConfig KHONG validate
+        // o day (chi validate luc publishDraft) — cho phep luu trang thai dang do dang
+        // sua (vd item moi chua dat target) ma khong bi chan autosave giua chung.
         boolean touched = false;
         if (layoutConfig != null) {
             setting.setLayoutConfigDraft(layoutConfig);
@@ -490,6 +502,10 @@ public class TenantServiceImpl implements TenantService {
         }
         if (landingCopy != null) {
             setting.setLandingCopyDraft(landingCopy);
+            touched = true;
+        }
+        if (navConfig != null) {
+            setting.setNavConfigDraft(navConfig);
             touched = true;
         }
         if (touched) {
@@ -513,6 +529,13 @@ public class TenantServiceImpl implements TenantService {
             return buildAdminInfo(partner);
         }
 
+        // Validate navConfig TRUOC KHI mutate bat ky field nao — throw giua chung se
+        // rollback ca layoutConfig/landingCopy da publish (transaction chung), tranh
+        // publish-mot-nua.
+        if (setting.getNavConfigDraft() != null) {
+            com.moovpark.moovparkbackend.utils.NavConfigValidator.validate(setting.getNavConfigDraft());
+        }
+
         Map<String, String> changedCopy = new java.util.HashMap<>();
         boolean publishedSomething = false;
 
@@ -527,6 +550,13 @@ public class TenantServiceImpl implements TenantService {
                 publishedSomething = true;
             }
             setting.setLandingCopyDraft(null);
+        }
+        Map<String, String> changedNav = new java.util.HashMap<>();
+        if (setting.getNavConfigDraft() != null) {
+            changedNav.putAll(diffNavConfigLabels(setting.getNavConfig(), setting.getNavConfigDraft()));
+            setting.setNavConfig(setting.getNavConfigDraft());
+            setting.setNavConfigDraft(null);
+            publishedSomething = true;
         }
         setting.setDraftUpdatedAt(null);
         tenantSettingRepository.save(setting);
@@ -543,8 +573,59 @@ public class TenantServiceImpl implements TenantService {
                         e.getValue(), partner.getSourceLang(), partner.getId()));
             }
         }
+        if (!changedNav.isEmpty()) {
+            for (Map.Entry<String, String> e : changedNav.entrySet()) {
+                eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                        "tenant_nav_config", setting.getId(), e.getKey(),
+                        e.getValue(), partner.getSourceLang(), partner.getId()));
+            }
+        }
 
         return buildAdminInfo(partner);
+    }
+
+    /**
+     * So sanh navConfig CU (live truoc publish) vs MOI (draft sap publish) — de quy
+     * qua children — tra ve Map<"<id>.label"|"<id>.desc", textMoi> cho MOI item co
+     * label/desc thay doi. Mirror LandingCopyDiff nhung khong the tai dung thang vi
+     * shape khac han (list long nhau, khong phai flat map).
+     *
+     * WHY chi publish khi THAY DOI (khong publish toan bo moi lan)?
+     *   → Tiet kiem Azure quota — item khong sua van giu nguyen i18n cache cu, dung
+     *     y het nguyen tac LandingCopyDiff.
+     */
+    private Map<String, String> diffNavConfigLabels(
+            List<com.moovpark.moovparkbackend.models.NavItem> oldItems,
+            List<com.moovpark.moovparkbackend.models.NavItem> newItems) {
+        Map<String, String> changed = new java.util.HashMap<>();
+        Map<String, com.moovpark.moovparkbackend.models.NavItem> oldById = flattenNavItems(oldItems);
+        for (com.moovpark.moovparkbackend.models.NavItem item : flattenNavItems(newItems).values()) {
+            com.moovpark.moovparkbackend.models.NavItem prev = oldById.get(item.id());
+            if (item.label() != null && !item.label().isBlank()
+                    && (prev == null || !item.label().equals(prev.label()))) {
+                changed.put(item.id() + ".label", item.label());
+            }
+            if (item.desc() != null && !item.desc().isBlank()
+                    && (prev == null || !item.desc().equals(prev.desc()))) {
+                changed.put(item.id() + ".desc", item.desc());
+            }
+        }
+        return changed;
+    }
+
+    private Map<String, com.moovpark.moovparkbackend.models.NavItem> flattenNavItems(
+            List<com.moovpark.moovparkbackend.models.NavItem> items) {
+        Map<String, com.moovpark.moovparkbackend.models.NavItem> out = new java.util.HashMap<>();
+        if (items == null) return out;
+        for (com.moovpark.moovparkbackend.models.NavItem item : items) {
+            out.put(item.id(), item);
+            if (item.children() != null) {
+                for (com.moovpark.moovparkbackend.models.NavItem child : item.children()) {
+                    out.put(child.id(), child);
+                }
+            }
+        }
+        return out;
     }
 
     @Override
@@ -556,6 +637,7 @@ public class TenantServiceImpl implements TenantService {
         tenantSettingRepository.findByPartnerId(partnerId).ifPresent(setting -> {
             setting.setLayoutConfigDraft(null);
             setting.setLandingCopyDraft(null);
+            setting.setNavConfigDraft(null);
             setting.setDraftUpdatedAt(null);
             tenantSettingRepository.save(setting);
         });

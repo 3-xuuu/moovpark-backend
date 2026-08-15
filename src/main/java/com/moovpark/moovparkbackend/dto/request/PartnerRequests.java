@@ -234,7 +234,9 @@ public class PartnerRequests {
      */
     public record UpdateTenantDraftRequest(
             java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
-            java.util.Map<String, String> landingCopy
+            java.util.Map<String, String> landingCopy,
+            /** Menu header (Pha D4) — validate qua NavConfigValidator lúc publish, không lúc save draft. */
+            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig
     ) {}
 
     /**

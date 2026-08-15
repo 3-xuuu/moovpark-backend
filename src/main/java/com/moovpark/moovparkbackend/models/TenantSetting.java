@@ -314,6 +314,16 @@ public class TenantSetting extends BaseEntity {
     private java.util.List<LayoutSection> layoutConfigDraft;
 
     /**
+     * Draft cua navConfig (Pha D4) — mirror layoutConfigDraft. NULL = khong co draft
+     * dang cho (dang dung ban live). Validate qua NavConfigValidator luc publishDraft(),
+     * KHONG luc saveDraft() — cho phep luu trang thai dang do (co the tam thoi invalid,
+     * vd item moi keo ra chua dat target) ma khong bi chan giua chung.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "nav_config_draft", columnDefinition = "TEXT")
+    private java.util.List<NavItem> navConfigDraft;
+
+    /**
      * Draft cua landingCopy — mirror kieu du lieu voi cot live (raw source lang,
      * CHUA dich — dich chi chay luc publishDraft() de khong ton Azure quota cho
      * ban dang go do). NULL = khong co draft dang cho.
