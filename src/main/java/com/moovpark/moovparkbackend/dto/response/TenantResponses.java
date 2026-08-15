@@ -203,6 +203,11 @@ public class TenantResponses {
             int subPartnerCount,
             boolean tenantActive,   // slug != null && status = ACTIVATE
             boolean isTrial,
+            /**
+             * Template ĐANG hiển thị — đã resolve qua TenantServiceImpl.resolveTemplateModel()
+             * (ưu tiên TenantSetting.templateKey nếu tenant tự chọn, else fallback theo
+             * type/Partner.complexModel). KHÔNG phải Partner.complexModel thô.
+             */
             String complexModel,
             /** Lang code cua noi dung nguon — admin form pre-fill dropdown. Null → "vi". */
             String sourceLang,

@@ -691,12 +691,23 @@ public class TenantServiceImpl implements TenantService {
 
     /**
      * Model template trang public (chuỗi FE dùng chọn Directory component).
-     *   - CENTER → "CENTER" (CenterDirectory, palette Academic Modern). ComplexModel
-     *     enum KHÔNG có CENTER → tổng hợp chuỗi tại đây; page.tsx default 'STANDARD'
-     *     nếu null nên BẮT BUỘC trả "CENTER" cho type CENTER.
-     *   - COMPLEX → STANDARD/FLAGSHIP/RESORT theo complexModel; null nếu chưa set.
+     *   1. Tenant đã TỰ CHỌN (TenantSetting.templateKey) → ưu tiên tuyệt đối. Cho phép
+     *      CENTER chọn STANDARD/FLAGSHIP/RESORT và COMPLEX chọn "CENTER" — templateKey
+     *      tách hẳn khỏi partner.type/complexModel kể từ đây (xem TenantTemplateKeys).
+     *   2. NULL (chưa từng chọn) → fallback logic cũ, GIỮ NGUYÊN để không đổi hành vi
+     *      render của tenant hiện tại:
+     *      - CENTER → "CENTER" (CenterDirectory, palette Academic Modern). ComplexModel
+     *        enum KHÔNG có CENTER → tổng hợp chuỗi tại đây; page.tsx default 'STANDARD'
+     *        nếu null nên BẮT BUỘC trả "CENTER" cho type CENTER.
+     *      - COMPLEX → STANDARD/FLAGSHIP/RESORT theo complexModel; null nếu chưa set.
      */
     private String resolveTemplateModel(Partner partner) {
+        TenantSetting setting = partner.getTenantSetting();
+        String chosen = setting != null ? setting.getTemplateKey() : null;
+        if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(chosen)) {
+            return chosen.toUpperCase();
+        }
+
         if (partner.getType() == PartnerType.CENTER) {
             return "CENTER";
         }

@@ -173,6 +173,14 @@ public class PartnerRequests {
             String complexModel,
 
             /**
+             * Template hiển thị do tenant tự chọn — "STANDARD"|"FLAGSHIP"|"RESORT"|"CENTER".
+             * Null → giữ nguyên. Empty string → xoá lựa chọn (revert về fallback theo
+             * type/complexModel). Giá trị lạ (ngoài whitelist) → BE ném BusinessException.
+             * Xem {@link com.moovpark.moovparkbackend.utils.TenantTemplateKeys}.
+             */
+            String templateKey,
+
+            /**
              * Lang code cua noi dung nguon ma admin nhap ("vi" | "en" | "zh" | "th" | "id" | "ms").
              *
              * WHY can field nay?

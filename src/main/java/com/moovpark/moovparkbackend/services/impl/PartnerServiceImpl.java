@@ -457,6 +457,20 @@ public class PartnerServiceImpl implements PartnerService {
             // Layout (L1): gửi mảng = ghi đè toàn bộ thứ tự/visibility section.
             if (req.layoutConfig() != null) setting.setLayoutConfig(req.layoutConfig());
 
+            // Template (L0): tenant tự chọn giao diện — tách khỏi type/complexModel.
+            //   Empty string = xoá lựa chọn → revert về fallback resolveTemplateModel().
+            //   Giá trị lạ (ngoài whitelist) → chặn sớm, tránh page.tsx render model
+            //   không xác định (không có nhánh else) → trang trắng.
+            if (req.templateKey() != null) {
+                if (req.templateKey().isBlank()) {
+                    setting.setTemplateKey(null);
+                } else if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(req.templateKey())) {
+                    setting.setTemplateKey(req.templateKey().toUpperCase());
+                } else {
+                    throw new BusinessException("Template không hợp lệ: " + req.templateKey());
+                }
+            }
+
             // ==========================================
             // Landing copy override — diff theo key
             // ==========================================

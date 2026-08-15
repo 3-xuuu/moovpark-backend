@@ -183,6 +183,23 @@ public class TenantSetting extends BaseEntity {
     private String linkedinUrl;
 
     // ==========================================
+    // TEMPLATE SELECTION (tách khỏi Partner.type/complexModel)
+    // ==========================================
+
+    /**
+     * Template hiển thị do TENANT tự chọn — "STANDARD" | "FLAGSHIP" | "RESORT" | "CENTER".
+     * NULL = chưa tự chọn → {@code TenantServiceImpl.resolveTemplateModel()} fallback về
+     * logic cũ (type=CENTER → "CENTER"; COMPLEX → complexModel).
+     *
+     * WHY String tự do (không phải enum)?
+     *   → Danh sách hợp lệ sẽ mở rộng khi thêm template mới. Validate whitelist ở
+     *     {@code PartnerServiceImpl} (entrypoint ghi duy nhất) thay vì CHECK constraint DB
+     *     — thêm template mới không cần migration đổi constraint.
+     */
+    @Column(name = "template_key", length = 32)
+    private String templateKey;
+
+    // ==========================================
     // ADVANCED (escape hatch cho power user)
     // ==========================================
 
