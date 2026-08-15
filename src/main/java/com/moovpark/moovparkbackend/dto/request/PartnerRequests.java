@@ -120,6 +120,12 @@ public class PartnerRequests {
             String headerTextColor,
             Boolean headerTransparentOnHero,
 
+            // --- Top bar (Pha D) — "" xoá text = ẩn top bar (topBarText rỗng = null ở BE) ---
+            String topBarText,
+            String topBarLinkLabel,
+            String topBarLinkUrl,
+            String topBarTone,
+
             // --- Footer ---
             String footerColor,
             String footerTextColor,

@@ -358,6 +358,8 @@ public class PartnerServiceImpl implements PartnerService {
         // listener doc i18n chua duoc save). Field se duoc capture truoc khi setter ghi de.
         boolean introChanged = false;
         boolean sloganChanged = false;
+        boolean topBarTextChanged = false;
+        boolean topBarLinkLabelChanged = false;
         // Landing copy keys vua thay doi → publish 1 translation event / key sau commit.
         java.util.Map<String, String> changedCopy = new java.util.HashMap<>();
 
@@ -414,6 +416,20 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.headerColor() != null) setting.setHeaderColor(req.headerColor());
             if (req.headerTextColor() != null) setting.setHeaderTextColor(req.headerTextColor());
             if (req.headerTransparentOnHero() != null) setting.setHeaderTransparentOnHero(req.headerTransparentOnHero());
+
+            // Top bar (Pha D) — cung PATCH semantics voi slogan: "" = xoa (an top bar).
+            if (req.topBarText() != null) {
+                String prev = setting.getTopBarText();
+                topBarTextChanged = !req.topBarText().equals(prev) && !req.topBarText().isBlank();
+                setting.setTopBarText(req.topBarText());
+            }
+            if (req.topBarLinkLabel() != null) {
+                String prev = setting.getTopBarLinkLabel();
+                topBarLinkLabelChanged = !req.topBarLinkLabel().equals(prev) && !req.topBarLinkLabel().isBlank();
+                setting.setTopBarLinkLabel(req.topBarLinkLabel());
+            }
+            if (req.topBarLinkUrl() != null) setting.setTopBarLinkUrl(req.topBarLinkUrl());
+            if (req.topBarTone() != null) setting.setTopBarTone(req.topBarTone());
 
             // Footer
             if (req.footerColor() != null) setting.setFooterColor(req.footerColor());
@@ -529,6 +545,18 @@ public class PartnerServiceImpl implements PartnerService {
                 eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                         "tenant_setting", ts.getId(), "slogan",
                         ts.getSlogan(), saved.getSourceLang(), saved.getId())));
+        }
+        if (topBarTextChanged) {
+            tenantSettingRepository.findByPartnerId(partnerId).ifPresent(ts ->
+                eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                        "tenant_setting", ts.getId(), "topBarText",
+                        ts.getTopBarText(), saved.getSourceLang(), saved.getId())));
+        }
+        if (topBarLinkLabelChanged) {
+            tenantSettingRepository.findByPartnerId(partnerId).ifPresent(ts ->
+                eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                        "tenant_setting", ts.getId(), "topBarLinkLabel",
+                        ts.getTopBarLinkLabel(), saved.getSourceLang(), saved.getId())));
         }
         // Fanout dich cho tung landing copy key vua thay doi. fieldName = dotted key.
         if (!changedCopy.isEmpty()) {

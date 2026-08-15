@@ -220,10 +220,23 @@ public class TranslationListener {
             case "tenant_setting" -> {
                 TenantSetting ts = tenantSettingRepository.findById(event.entityId()).orElse(null);
                 if (ts == null) { warnNotFound("TenantSetting", event); return; }
-                if ("slogan".equals(event.fieldName())) {
-                    ts.setSloganI18n(i18n);
-                    tenantSettingRepository.save(ts);
-                    logUpdated("slogan_i18n", "tenant_setting", event.entityId(), i18n.size());
+                switch (event.fieldName()) {
+                    case "slogan" -> {
+                        ts.setSloganI18n(i18n);
+                        tenantSettingRepository.save(ts);
+                        logUpdated("slogan_i18n", "tenant_setting", event.entityId(), i18n.size());
+                    }
+                    case "topBarText" -> {
+                        ts.setTopBarTextI18n(i18n);
+                        tenantSettingRepository.save(ts);
+                        logUpdated("top_bar_text_i18n", "tenant_setting", event.entityId(), i18n.size());
+                    }
+                    case "topBarLinkLabel" -> {
+                        ts.setTopBarLinkLabelI18n(i18n);
+                        tenantSettingRepository.save(ts);
+                        logUpdated("top_bar_link_label_i18n", "tenant_setting", event.entityId(), i18n.size());
+                    }
+                    default -> { }
                 }
             }
             case "tenant_landing_copy" -> {
@@ -501,9 +514,16 @@ public class TranslationListener {
             case "partner" -> partnerRepository.findById(entityId)
                     .filter(p -> "introduction".equals(fieldName))
                     .map(Partner::getIntroductionI18n).orElse(Map.of());
-            case "tenant_setting" -> tenantSettingRepository.findById(entityId)
-                    .filter(ts -> "slogan".equals(fieldName))
-                    .map(TenantSetting::getSloganI18n).orElse(Map.of());
+            case "tenant_setting" -> {
+                TenantSetting ts = tenantSettingRepository.findById(entityId).orElse(null);
+                Map<String, String> found = ts == null ? null : switch (fieldName) {
+                    case "slogan" -> ts.getSloganI18n();
+                    case "topBarText" -> ts.getTopBarTextI18n();
+                    case "topBarLinkLabel" -> ts.getTopBarLinkLabelI18n();
+                    default -> null;
+                };
+                yield found != null ? found : Map.of();
+            }
             case "tenant_landing_copy" -> tenantSettingRepository.findById(entityId)
                     .map(ts -> ts.getLandingCopyI18n() != null ? ts.getLandingCopyI18n().get(fieldName) : null)
                     .filter(java.util.Objects::nonNull)

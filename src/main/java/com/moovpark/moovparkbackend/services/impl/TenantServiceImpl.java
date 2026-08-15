@@ -294,12 +294,18 @@ public class TenantServiceImpl implements TenantService {
                     null, null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null,
-                    null // layoutConfig
+                    null, // layoutConfig
+                    null, null, null, null // topBar
             );
         }
         // Slogan la translatable — pick theo target lang.
         String localizedSlogan = LocalizationHelper.pick(
                 ts.getSloganI18n(), ts.getSlogan(), targetLang, sourceLang);
+        // Top bar text/link label cung translatable — cung pattern voi slogan.
+        String localizedTopBarText = LocalizationHelper.pick(
+                ts.getTopBarTextI18n(), ts.getTopBarText(), targetLang, sourceLang);
+        String localizedTopBarLinkLabel = LocalizationHelper.pick(
+                ts.getTopBarLinkLabelI18n(), ts.getTopBarLinkLabel(), targetLang, sourceLang);
         return new BrandingTheme(
                 localizedSlogan,
                 ts.getPrimaryColor(),
@@ -333,7 +339,11 @@ public class TenantServiceImpl implements TenantService {
                 ts.getZaloUrl(),
                 ts.getLinkedinUrl(),
                 ts.getCustomCss(),
-                (preview && ts.getLayoutConfigDraft() != null) ? ts.getLayoutConfigDraft() : ts.getLayoutConfig()
+                (preview && ts.getLayoutConfigDraft() != null) ? ts.getLayoutConfigDraft() : ts.getLayoutConfig(),
+                localizedTopBarText,
+                localizedTopBarLinkLabel,
+                ts.getTopBarLinkUrl(),
+                ts.getTopBarTone()
         );
     }
 

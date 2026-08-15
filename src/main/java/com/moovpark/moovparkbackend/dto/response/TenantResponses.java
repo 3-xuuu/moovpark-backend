@@ -85,7 +85,13 @@ public class TenantResponses {
             String customCss,
 
             // Layout (L1) — thu tu + bat/tat section. Null = thu tu mac dinh template.
-            java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig
+            java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
+
+            // Top bar (Pha D) — null topBarText = khong hien top bar.
+            String topBarText,
+            String topBarLinkLabel,
+            String topBarLinkUrl,
+            String topBarTone
     ) {}
 
     /**

@@ -79,6 +79,34 @@ public class TenantSetting extends BaseEntity {
     private Boolean headerTransparentOnHero;
 
     // ==========================================
+    // TOP BAR (dải thông báo trên đầu trang, Pha D) — mirror slogan/sloganI18n.
+    // NULL topBarText = không hiện top bar (mặc định).
+    // ==========================================
+
+    @Column(name = "top_bar_text", length = 200)
+    private String topBarText;
+
+    @Column(name = "top_bar_text_i18n", columnDefinition = "TEXT")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> topBarTextI18n;
+
+    /** Nhãn nút/link trong top bar (vd "Xem ngay"). Null = không hiện link, chỉ có text. */
+    @Column(name = "top_bar_link_label", length = 60)
+    private String topBarLinkLabel;
+
+    @Column(name = "top_bar_link_label_i18n", columnDefinition = "TEXT")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> topBarLinkLabelI18n;
+
+    /** URL đích — KHÔNG dịch (token kỹ thuật, giống pattern key ".icon"). */
+    @Column(name = "top_bar_link_url", length = 500)
+    private String topBarLinkUrl;
+
+    /** "info" | "warning" | "promo" — KHÔNG dịch. Null → FE mặc định "info". */
+    @Column(name = "top_bar_tone", length = 20)
+    private String topBarTone;
+
+    // ==========================================
     // FOOTER
     // ==========================================
 
