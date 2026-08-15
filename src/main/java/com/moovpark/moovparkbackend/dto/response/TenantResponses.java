@@ -91,7 +91,10 @@ public class TenantResponses {
             String topBarText,
             String topBarLinkLabel,
             String topBarLinkUrl,
-            String topBarTone
+            String topBarTone,
+
+            // Nav config (Pha D2/D3) — null = FE tu sinh nav mac dinh (defaultNav()).
+            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig
     ) {}
 
     /**

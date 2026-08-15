@@ -473,6 +473,13 @@ public class PartnerServiceImpl implements PartnerService {
             // Layout (L1): gửi mảng = ghi đè toàn bộ thứ tự/visibility section.
             if (req.layoutConfig() != null) setting.setLayoutConfig(req.layoutConfig());
 
+            // Nav config (Pha D2/D3): gửi mảng = ghi đè toàn bộ menu. Validate trước khi
+            // ghi — surface public (subdomain khách), không chỉ admin-only.
+            if (req.navConfig() != null) {
+                com.moovpark.moovparkbackend.utils.NavConfigValidator.validate(req.navConfig());
+                setting.setNavConfig(req.navConfig());
+            }
+
             // Template (L0): tenant tự chọn giao diện — tách khỏi type/complexModel.
             //   Empty string = xoá lựa chọn → revert về fallback resolveTemplateModel().
             //   Giá trị lạ (ngoài whitelist) → chặn sớm, tránh page.tsx render model

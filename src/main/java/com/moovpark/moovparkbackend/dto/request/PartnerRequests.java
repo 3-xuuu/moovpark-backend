@@ -172,6 +172,15 @@ public class PartnerRequests {
             java.util.List<com.moovpark.moovparkbackend.models.LayoutSection> layoutConfig,
 
             /**
+             * Menu header (Pha D2/D3) — null = không đụng (PATCH semantics); gửi mảng
+             * (kể cả rỗng []) = ghi đè toàn bộ menu. Rỗng ≠ null: [] xoá tuỳ biến, quay
+             * về defaultNav() ở FE — muốn "xoá menu" thì tenant tự ẩn từng mục ở editor,
+             * không có ý nghĩa "trang không menu" nên FE không cho gửi [].
+             * Validate whitelist type + https-only url ở {@code NavConfigValidator}.
+             */
+            java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
+
+            /**
              * Mô hình Complex — chỉ áp dụng khi type=COMPLEX.
              * Giá trị: "STANDARD" | "FLAGSHIP" | "RESORT".
              * Null → giữ nguyên (không ghi đè).

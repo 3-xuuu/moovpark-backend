@@ -247,6 +247,31 @@ public class TenantSetting extends BaseEntity {
     private java.util.List<LayoutSection> layoutConfig;
 
     // ==========================================
+    // NAV CONFIG (Pha D2/D3) — menu header tuy bien
+    // ==========================================
+
+    /**
+     * Menu header do TENANT tu chinh. NULL = chua tuy bien → FE tu sinh nav mac dinh
+     * qua {@code libs/tenant-nav.ts defaultNav()} (giu nguyen link/label/thu tu dang
+     * hardcode hom nay trong 4 header — xem TENANT_TEMPLATE_BUILDER_PLAN §D2).
+     *
+     * WHY List<NavItem> JSON: mirror layoutConfig — list dong, cung lifecycle,
+     * khong query doc lap.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "nav_config", columnDefinition = "TEXT")
+    private java.util.List<NavItem> navConfig;
+
+    /**
+     * i18n cache cho nav_config — Map<"<navItemId>.label", Map<lang,text>>. Source =
+     * field {@code navConfig}. Mirror {@code landingCopyI18n} — composite key vi so
+     * luong nav item dong (khong the 1 cot/key).
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "nav_config_i18n", columnDefinition = "TEXT")
+    private java.util.Map<String, java.util.Map<String, String>> navConfigI18n;
+
+    // ==========================================
     // LANDING COPY OVERRIDE (text section header/intro do tenant tu chinh)
     // ==========================================
 

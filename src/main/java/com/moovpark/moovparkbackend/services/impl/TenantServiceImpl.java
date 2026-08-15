@@ -295,7 +295,8 @@ public class TenantServiceImpl implements TenantService {
                     null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null,
                     null, // layoutConfig
-                    null, null, null, null // topBar
+                    null, null, null, null, // topBar
+                    null // navConfig
             );
         }
         // Slogan la translatable — pick theo target lang.
@@ -306,6 +307,10 @@ public class TenantServiceImpl implements TenantService {
                 ts.getTopBarTextI18n(), ts.getTopBarText(), targetLang, sourceLang);
         String localizedTopBarLinkLabel = LocalizationHelper.pick(
                 ts.getTopBarLinkLabelI18n(), ts.getTopBarLinkLabel(), targetLang, sourceLang);
+        // Nav config: moi item translatable rieng (label/desc) qua composite key
+        // "<itemId>.label" — mirror content_blocks, khac slogan (1 field flat).
+        List<com.moovpark.moovparkbackend.models.NavItem> localizedNavConfig = localizeNavConfig(
+                ts.getNavConfig(), ts.getNavConfigI18n(), targetLang, sourceLang);
         return new BrandingTheme(
                 localizedSlogan,
                 ts.getPrimaryColor(),
@@ -343,8 +348,29 @@ public class TenantServiceImpl implements TenantService {
                 localizedTopBarText,
                 localizedTopBarLinkLabel,
                 ts.getTopBarLinkUrl(),
-                ts.getTopBarTone()
+                ts.getTopBarTone(),
+                localizedNavConfig
         );
+    }
+
+    /** Ap i18n cho tung NavItem theo id (composite key "<id>.label"/"<id>.desc") — de quy qua children. */
+    private List<com.moovpark.moovparkbackend.models.NavItem> localizeNavConfig(
+            List<com.moovpark.moovparkbackend.models.NavItem> items,
+            Map<String, Map<String, String>> i18n,
+            String targetLang, String sourceLang) {
+        if (items == null) return null;
+        return items.stream().map(item -> new com.moovpark.moovparkbackend.models.NavItem(
+                item.id(),
+                LocalizationHelper.pick(
+                        i18n != null ? i18n.get(item.id() + ".label") : null, item.label(), targetLang, sourceLang),
+                item.type(),
+                item.target(),
+                item.icon(),
+                item.desc() == null ? null : LocalizationHelper.pick(
+                        i18n != null ? i18n.get(item.id() + ".desc") : null, item.desc(), targetLang, sourceLang),
+                item.newTab(),
+                localizeNavConfig(item.children(), i18n, targetLang, sourceLang)
+        )).toList();
     }
 
     private PublicEventBrief toPublicEventBrief(Event e) {
