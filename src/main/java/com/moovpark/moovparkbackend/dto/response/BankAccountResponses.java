@@ -12,7 +12,8 @@ public class BankAccountResponses {
             String bankName,
             String accountHolder,
             String qrCodeUrl,
-            boolean active
+            boolean active,
+            String bankBin
     ) {}
 
     public record PendingBankAccountChange(

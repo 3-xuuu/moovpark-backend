@@ -11,5 +11,7 @@ public record SaveBankAccountRequest(
         @NotBlank(message = "Bank account number is required.") String bankAccountNumber,
         @NotBlank(message = "Bank name is required.") String bankName,
         @NotBlank(message = "Account holder is required.") String accountHolder,
-        boolean active
+        boolean active,
+        /** BIN ngân hàng (từ dropdown VN_BANKS) — optional, dùng để sinh VietQR động. */
+        String bankBin
 ) {}

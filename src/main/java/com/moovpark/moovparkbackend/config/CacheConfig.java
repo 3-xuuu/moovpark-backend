@@ -39,6 +39,7 @@ public class CacheConfig {
     public static final String PUBLIC_COURSES = "publicCourses";
     public static final String PUBLIC_TEACHERS = "publicTeachers";
     public static final String PUBLIC_LANDING = "publicLanding";
+    public static final String VN_BANKS = "vnBanks";
 
     @Bean
     public CacheManager cacheManager() {
@@ -55,6 +56,22 @@ public class CacheConfig {
         // WHY allowNullValues=false: tenant không tồn tại → throw 404, không cache null
         // (tránh attacker spam slug random làm cache fill).
         manager.setAllowNullValues(false);
+
+        // WHY registerCustomCache thay vì @Bean CacheManager thứ 2?
+        //   → @EnableCaching resolve @Cacheable qua "primary" CacheManager bean;
+        //     2 bean CacheManager cùng lúc mà không đánh dấu @Primary sẽ
+        //     NoUniqueBeanDefinitionException lúc Spring cố tự động wire. Đăng
+        //     ký thêm 1 cache CÓ SPEC RIÊNG (TTL 24h khác 5' ở trên) vào CHUNG
+        //     manager là cách Caffeine hỗ trợ sẵn cho đúng nhu cầu này.
+        // WHY TTL 24h riêng cho VN_BANKS?
+        //   → Dữ liệu external (VietQR API danh sách ngân hàng), không phải DB
+        //     tự có — gần như không đổi trong ngày. TTL 5' như nhóm trên chỉ
+        //     tốn thêm lệnh gọi mạng vô ích. Xem VnBankDirectoryService.
+        manager.registerCustomCache(VN_BANKS, Caffeine.newBuilder()
+                .expireAfterWrite(Duration.ofHours(24))
+                .maximumSize(1)
+                .recordStats()
+                .build());
         return manager;
     }
 }

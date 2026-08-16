@@ -144,7 +144,8 @@ public class BankAccountServiceImpl implements BankAccountService {
                 request.bankName(),
                 request.accountHolder(),
                 qrUrl,
-                request.active()
+                request.active(),
+                request.bankBin()
         );
 
         if (isUpdate) {
@@ -318,7 +319,8 @@ public class BankAccountServiceImpl implements BankAccountService {
                 b.bankName(),
                 b.accountHolder(),
                 b.qrCodeUrl(),
-                b.active()
+                b.active(),
+                b.bankBin()
         );
     }
 }

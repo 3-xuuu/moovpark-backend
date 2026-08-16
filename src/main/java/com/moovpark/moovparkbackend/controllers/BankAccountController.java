@@ -2,9 +2,11 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.SaveBankAccountRequest;
 import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
+import com.moovpark.moovparkbackend.dto.response.VnBankResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.payment.VnBankDirectoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,11 +28,18 @@ public class BankAccountController {
 
     private final BankAccountService bankService;
     private final PartnerService partnerService;
+    private final VnBankDirectoryService vnBankDirectoryService;
 
     @Operation(summary = "List all bank accounts")
     @GetMapping
     public ResponseEntity<List<BankAccountDetail>> listBankAccounts(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(bankService.listBankAccounts(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Danh sách ngân hàng VN hỗ trợ VietQR — cho dropdown FE lấy đúng BIN")
+    @GetMapping("/vn-banks")
+    public ResponseEntity<List<VnBankResponse>> listVnBanks() {
+        return ResponseEntity.ok(vnBankDirectoryService.listBanks());
     }
 
     @Operation(summary = "List active bank accounts for payment selection (root-resolved)")
