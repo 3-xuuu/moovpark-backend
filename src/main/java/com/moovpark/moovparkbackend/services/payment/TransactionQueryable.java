@@ -20,13 +20,19 @@ import java.time.LocalDateTime;
 public interface TransactionQueryable {
 
     /**
-     * Truy vấn kết quả 1 giao dịch tại cổng (vnp_Command=querydr).
+     * Truy vấn kết quả 1 giao dịch tại cổng (VNPAY: vnp_Command=querydr;
+     * Stripe: Session.retrieve theo providerOrderRef — Stripe KHÔNG có API tra
+     * cứu session theo orderId nội bộ, xem StripeGateway.queryTransaction).
      *
-     * @param orderId          mã đơn nội bộ (vnp_TxnRef)
-     * @param originalTxnDate  thời điểm tạo giao dịch gốc (cho vnp_TransactionDate)
-     * @param clientIp         IP server gọi (null → gateway tự fallback loopback)
+     * @param orderId          mã đơn nội bộ (vnp_TxnRef cho VNPAY)
+     * @param originalTxnDate  thời điểm tạo giao dịch gốc (VNPAY: cho vnp_TransactionDate; Stripe: ignore)
+     * @param clientIp         IP server gọi (null → gateway tự fallback loopback; Stripe: ignore)
+     * @param providerOrderRef ID phía provider snapshot lúc checkout (PaymentInitResult.providerOrderRef,
+     *                         xem InvoiceSubscription.stripeSessionId) — VNPAY: ignore vì orderId đã đủ.
+     *                         Null nếu invoice tạo trước khi field này tồn tại → gateway trả INVALID.
      * @return PaymentVerification đã normalize — outcome INVALID nghĩa là "chưa
      *         xác định được, GIỮ NGUYÊN trạng thái invoice" (an toàn).
      */
-    PaymentVerification queryTransaction(String orderId, LocalDateTime originalTxnDate, String clientIp);
+    PaymentVerification queryTransaction(String orderId, LocalDateTime originalTxnDate, String clientIp,
+                                          String providerOrderRef);
 }

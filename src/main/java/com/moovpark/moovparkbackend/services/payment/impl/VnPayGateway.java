@@ -226,7 +226,10 @@ public class VnPayGateway implements PaymentGateway, TransactionQueryable {
      * lỗi KHÔNG được vô tình đánh dấu FAILED 1 đơn user đang trả dở.
      */
     @Override
-    public PaymentVerification queryTransaction(String orderId, LocalDateTime originalTxnDate, String clientIp) {
+    public PaymentVerification queryTransaction(String orderId, LocalDateTime originalTxnDate, String clientIp,
+                                                  String providerOrderRef) {
+        // providerOrderRef: khong dung — vnp_TxnRef (orderId) da la dinh danh
+        // day du cho querydr, VNPAY khong co khai niem session rieng nhu Stripe.
         ensureConfigured();
 
         String requestId = UUID.randomUUID().toString().replace("-", "");

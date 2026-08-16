@@ -6,13 +6,17 @@ import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutR
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.security.VnPayIpnInterceptor;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.payment.PaymentAdminAlertService;
 import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
 import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
 import com.moovpark.moovparkbackend.services.payment.PaymentService;
 import com.moovpark.moovparkbackend.services.payment.impl.StripeGateway;
+import com.stripe.model.Dispute;
 import com.stripe.model.Event;
 import com.stripe.model.checkout.Session;
+import com.stripe.model.checkout.SessionCollection;
 import com.stripe.net.Webhook;
+import com.stripe.param.checkout.SessionListParams;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,6 +57,7 @@ public class PaymentController {
     private final PaymentService paymentService;
     private final PartnerService partnerService;
     private final PaymentAuditLogger auditLogger;
+    private final PaymentAdminAlertService adminAlertService;
 
     @Value("${app.stripe.webhook-secret}")
     private String stripeWebhookSecret;
@@ -188,27 +193,91 @@ public class PaymentController {
      *    không thể pass-through qua Map<String,String>. Controller verify để
      *    đảm bảo event hợp lệ, sau đó extract sessionId → đẩy vào gateway.verify
      *    (sẽ retrieve lại session để cross-check status).
+     *
+     * Event types xử lý:
+     *   checkout.session.completed / .expired → CÙNG 1 đường (handleSessionEvent):
+     *     gateway tự retrieve lại session mới nhất rồi tự phân loại outcome —
+     *     không cần tin trực tiếp payload webhook (đã verify signature nhưng vẫn
+     *     retrieve để tránh race "event cũ tới sau event mới").
+     *   charge.dispute.created → CHỈ cảnh báo admin (handleDisputeEvent), KHÔNG
+     *     tự động đổi trạng thái invoice — hệ thống không có luồng hoàn tiền,
+     *     và dispute là quyết định của ngân hàng chủ thẻ, không phải MoovPark.
+     *   Event khác → bỏ qua, vẫn ack 200 (Stripe coi non-200 là "chưa nhận",
+     *     sẽ retry vô ích nếu ta trả lỗi cho event mình cố tình không quan tâm).
      */
     @Operation(summary = "Stripe webhook endpoint (Stripe server gọi)")
     @PostMapping("/webhook/stripe")
     public ResponseEntity<?> stripeWebhook(
             @RequestBody String payload,
-            @RequestHeader("Stripe-Signature") String sigHeader) {
+            @RequestHeader("Stripe-Signature") String sigHeader,
+            HttpServletRequest httpRequest) {
         try {
             Event event = Webhook.constructEvent(payload, sigHeader, stripeWebhookSecret);
-            if ("checkout.session.completed".equals(event.getType())) {
-                Session session = (Session) event.getDataObjectDeserializer().getObject().orElse(null);
-                if (session != null) {
-                    Map<String, String> params = Map.of(StripeGateway.KEY_SESSION_ID, session.getId());
-                    CallbackResult result = paymentService.handleCallback(PaymentProvider.STRIPE, params);
-                    log.info("Stripe webhook processed: sessionId={}, status={}",
-                            session.getId(), result.status());
-                }
+            switch (event.getType()) {
+                case "checkout.session.completed", "checkout.session.expired" ->
+                        handleSessionEvent(event, httpRequest);
+                case "charge.dispute.created" -> handleDisputeEvent(event);
+                default -> { /* event khác — không xử lý, vẫn ack 200 */ }
             }
             return ResponseEntity.ok(Map.of("received", true));
         } catch (Exception ex) {
             log.error("Stripe webhook verification failed", ex);
             return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
+    }
+
+    private void handleSessionEvent(Event event, HttpServletRequest httpRequest) {
+        Session session = (Session) event.getDataObjectDeserializer().getObject().orElse(null);
+        if (session == null) return;
+
+        Map<String, String> params = Map.of(StripeGateway.KEY_SESSION_ID, session.getId());
+        CallbackResult result = paymentService.handleCallback(PaymentProvider.STRIPE, params);
+        log.info("Stripe webhook processed: eventType={}, sessionId={}, status={}",
+                event.getType(), session.getId(), result.status());
+
+        // Audit chiều IPN nhận lại — mirror payment_ipn_log của VNPAY (§ ipnVnPay).
+        // ipAllowed=true cố định: Stripe không có whitelist IP như VNPAY, xác thực
+        // đã qua HMAC signature ở Webhook.constructEvent() phía trên.
+        auditLogger.logIpnInbound(PaymentProvider.STRIPE.name(), session.getClientReferenceId(),
+                extractClientIp(httpRequest), true,
+                Map.of("stripeSessionId", session.getId(), "eventType", event.getType()),
+                result.status(), result.message());
+    }
+
+    /**
+     * WHY chỉ log + mail, KHÔNG tự động mark FAILED / hạ gói?
+     * -> Dispute do ngân hàng chủ thẻ khởi tạo, không phải quyết định của
+     *    MoovPark — và có thể sai/gian lận từ phía người mua. Tự động cắt dịch
+     *    vụ 1 center đang dùng hợp lệ chỉ vì 1 dispute (chưa có kết quả cuối)
+     *    là quá tay. Admin cần tự xem + phản hồi bằng chứng trên Stripe Dashboard.
+     */
+    private void handleDisputeEvent(Event event) {
+        Dispute dispute = (Dispute) event.getDataObjectDeserializer().getObject().orElse(null);
+        if (dispute == null) return;
+
+        String orderId = resolveOrderIdByPaymentIntent(dispute.getPaymentIntent());
+        log.warn("Stripe dispute created: chargeId={}, paymentIntent={}, orderId={}, reason={}",
+                dispute.getCharge(), dispute.getPaymentIntent(), orderId, dispute.getReason());
+        adminAlertService.notifyDisputeCreated(
+                orderId, dispute.getCharge(), dispute.getAmount(), dispute.getCurrency(), dispute.getReason());
+    }
+
+    /**
+     * Dispute chỉ mang paymentIntent, không mang orderId nội bộ trực tiếp. Tra
+     * ngược qua Session.list(payment_intent=...) — filter NÀY Stripe có hỗ trợ
+     * (khác client_reference_id, xem StripeGateway.queryTransaction javadoc) —
+     * để mail cảnh báo có orderId đối chiếu luôn, đỡ admin phải tự tra Stripe
+     * Dashboard. Best-effort: null (không throw, không chặn alert) nếu tra hụt.
+     */
+    private String resolveOrderIdByPaymentIntent(String paymentIntentId) {
+        if (paymentIntentId == null) return null;
+        try {
+            SessionCollection sessions = Session.list(
+                    SessionListParams.builder().setPaymentIntent(paymentIntentId).setLimit(1L).build());
+            return sessions.getData().stream().findFirst().map(Session::getClientReferenceId).orElse(null);
+        } catch (Exception ex) {
+            log.warn("Không tra được orderId từ paymentIntent={}: {}", paymentIntentId, ex.getMessage());
+            return null;
         }
     }
 

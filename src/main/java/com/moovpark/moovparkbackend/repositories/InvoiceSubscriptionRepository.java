@@ -1,9 +1,11 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -19,6 +21,25 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
     Optional<InvoiceSubscription> findByOrderId(String orderId);
 
     boolean existsByOrderId(String orderId);
+
+    /**
+     * Như findByOrderId nhưng SELECT ... FOR UPDATE — chặn race 2 transaction
+     * cùng xử lý 1 orderId (vd IPN VNPAY + FE fallback callback, hoặc IPN +
+     * reconcile job cùng lúc).
+     *
+     * WHY PHẢI là lần chạm DB ĐẦU TIÊN tới row này trong transaction?
+     * -> handleCallback/reconcileOrder và applyPaidInvoice/markInvoiceTerminal
+     *    chạy CÙNG persistence context (propagation REQUIRED). Nếu 1 read
+     *    KHÔNG lock (findByOrderId thường) chạm row này trước, Hibernate nạp
+     *    entity vào L1 cache — gọi query lock SAU đó vẫn issue SELECT FOR
+     *    UPDATE, nhưng Hibernate trả về đúng managed instance đã cache thay vì
+     *    hydrate lại, nên PHẢI gọi method này trước bất kỳ read nào khác để
+     *    đảm bảo lock được xác lập trước khi transaction thứ 2 có thể chen vào
+     *    đọc bản PENDING cũ. Xem PaymentServiceImpl.applyVerification().
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM InvoiceSubscription i WHERE i.orderId = :orderId")
+    Optional<InvoiceSubscription> findByOrderIdForUpdate(@Param("orderId") String orderId);
 
     /**
      * Lịch sử mua gói của 1 partner (center) — cho trang Center tự xem hóa đơn

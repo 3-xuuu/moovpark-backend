@@ -75,6 +75,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         // Step 3: gọi gateway
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+        persistProviderOrderRef(prep, initResult);
 
         // Audit chiều khởi tạo (BE→gateway) — yêu cầu go-live VNPAY.
         auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
@@ -101,6 +102,7 @@ public class PaymentServiceImpl implements PaymentService {
         invoiceRepository.save(prep.invoice());
 
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+        persistProviderOrderRef(prep, initResult);
 
         // Audit chiều khởi tạo (BE→gateway) — yêu cầu go-live VNPAY.
         auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
@@ -124,6 +126,7 @@ public class PaymentServiceImpl implements PaymentService {
         invoiceRepository.save(prep.invoice());
 
         PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+        persistProviderOrderRef(prep, initResult);
 
         auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
 
@@ -166,7 +169,8 @@ public class PaymentServiceImpl implements PaymentService {
             return CallbackResult.invalid("Reconcile not supported for provider: " + gateway.provider());
         }
 
-        PaymentVerification v = queryable.queryTransaction(orderId, invoice.getCreatedAt(), clientIp);
+        PaymentVerification v = queryable.queryTransaction(
+                orderId, invoice.getCreatedAt(), clientIp, invoice.getStripeSessionId());
         log.info("Reconcile orderId={}: outcome={}, msg={}", orderId, v.outcome(), v.message());
         return applyVerification(v);
     }
@@ -177,8 +181,24 @@ public class PaymentServiceImpl implements PaymentService {
      * WHY tách riêng? -> handleCallback và reconcileOrder PHẢI dùng chung đúng 1
      * logic xử lý outcome. Nếu copy 2 bản, sửa 1 chỗ quên chỗ kia → lệch hành vi
      * (vd amount-check chỉ chạy ở callback mà không chạy ở reconcile = lỗ hổng).
+     *
+     * WHY lock row ở ĐÂY (đầu method), KHÔNG phải riêng ở đầu handleCallback/
+     * reconcileOrder?
+     * -> Đây là điểm hội tụ DUY NHẤT của cả 2 caller, và quan trọng hơn: cả 2
+     *    caller đều đã xong MỌI network I/O (gateway.verifyCallback/queryTransaction)
+     *    TRƯỚC khi gọi vào đây. Lock ở đây vừa bảo vệ đúng race (IPN × FE callback,
+     *    IPN × reconcile job) vừa KHÔNG bao giờ giữ row lock qua 1 lệnh gọi mạng
+     *    (Stripe API / VNPAY querydr) — giữ lock qua network call là treo connection
+     *    pool nếu gateway chậm/timeout.
+     * -> orderId null khi outcome=INVALID (xem PaymentVerification.invalid()) nên
+     *    bỏ qua lock cho case này — INVALID vốn không mutate gì.
      */
     private CallbackResult applyVerification(PaymentVerification v) {
+        if (v.outcome() != PaymentVerification.Outcome.INVALID) {
+            // Lần chạm DB ĐẦU TIÊN tới row này trong transaction — xem javadoc
+            // findByOrderIdForUpdate để hiểu vì sao thứ tự này bắt buộc.
+            invoiceRepository.findByOrderIdForUpdate(v.orderId());
+        }
         return switch (v.outcome()) {
             case SUCCESS -> {
                 // Verify amount khớp invoice — defence in depth, gateway đã verify hash
@@ -274,6 +294,18 @@ public class PaymentServiceImpl implements PaymentService {
                 .clientIp(clientIp)
                 .metadata(prep.metadata())
                 .build();
+    }
+
+    /**
+     * Snapshot providerOrderRef (Stripe sessionId) vào invoice NGAY sau khi gateway
+     * tạo checkout thành công — cần cho reconcile sau này (StripeGateway không có
+     * API tra cứu session theo orderId, chỉ theo sessionId đã lưu; xem
+     * TransactionQueryable javadoc). No-op cho VNPAY (providerOrderRef luôn null).
+     */
+    private void persistProviderOrderRef(CheckoutPreparation prep, PaymentInitResult initResult) {
+        if (initResult.providerOrderRef() == null) return;
+        prep.invoice().setStripeSessionId(initResult.providerOrderRef());
+        invoiceRepository.save(prep.invoice());
     }
 
     /** Map enum → string lowercase để giữ tương thích với FE/contract cũ ("vnpay"/"stripe"). */

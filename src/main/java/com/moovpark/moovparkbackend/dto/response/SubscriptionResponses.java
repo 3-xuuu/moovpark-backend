@@ -142,7 +142,11 @@ public class SubscriptionResponses {
             //    "ALREADY_PROCESSED" → đơn đã confirm trước (idempotent) → 02
             //    "NOT_FOUND"         → orderId không tồn tại         → 01
             //    "AMOUNT_INVALID"    → chữ ký đúng nhưng sai số tiền → 04
-            //    "INVALID"           → CHỈ còn = sai chữ ký HMAC     → 97
+            //    "INVALID"           → sai chữ ký HMAC (VNPAY)       → 97
+            //                          hoặc "chưa xác định được kết cục, giữ
+            //                          nguyên invoice" (Stripe: session còn
+            //                          "open") — mapping RspCode 97 chỉ áp dụng
+            //                          nhánh VNPAY, Stripe không đi qua ipnVnPay.
             //    "CANCELLED"/"FAILED"→ GD fail thật, đã ghi nhận IPN → 00
             String status,
             String message,

@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.payment.impl;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.services.payment.PaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
+import com.moovpark.moovparkbackend.services.payment.TransactionQueryable;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentInitRequest;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentInitResult;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
@@ -14,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.Map;
 
 /**
@@ -34,7 +36,7 @@ import java.util.Map;
  */
 @Component
 @Slf4j
-public class StripeGateway implements PaymentGateway {
+public class StripeGateway implements PaymentGateway, TransactionQueryable {
 
     /**
      * WHY 2 key chấp nhận đồng thời "sessionId" và "session_id"?
@@ -168,6 +170,26 @@ public class StripeGateway implements PaymentGateway {
             return PaymentVerification.invalid("Failed to retrieve Stripe session: " + ex.getMessage());
         }
 
+        return resolveOutcome(session);
+    }
+
+    /**
+     * Map Session đã retrieve → PaymentVerification chuẩn. Tách khỏi verifyCallback
+     * (thay vì inline) để logic phân nhánh test được trực tiếp bằng cách dựng
+     * Session qua setter — KHÔNG cần gọi Stripe API thật hay mock static.
+     *
+     * WHY status="open" trả INVALID chứ không phải FAILED?
+     * -> FAILED = markInvoiceTerminal = trạng thái CUỐI, không xử lý lại được.
+     *    Session Stripe sống tới 24h — "open" chỉ là "user chưa trả xong", họ có
+     *    thể quay lại link cũ trả tiếp. Từng có bug: FE gọi callback lúc user bấm
+     *    back (status vẫn open) → invoice khoá FAILED → lúc user quay lại trả
+     *    thật, webhook "checkout.session.completed" tới applyPaidInvoice thấy
+     *    FAILED (terminal) → bị chặn, tiền đã trừ nhưng gói không lên. Vì hệ
+     *    thống KHÔNG hoàn tiền, lỗi này biến thành tranh chấp thẳng với khách,
+     *    không có van xả. INVALID = giữ nguyên invoice, đợi lần callback/webhook
+     *    sau xử lý dứt điểm — đúng ngữ nghĩa "chưa xác định được kết cục".
+     */
+    PaymentVerification resolveOutcome(Session session) {
         // Extract orderId: ưu tiên clientReferenceId, fallback metadata
         String orderId = session.getClientReferenceId();
         if (orderId == null && session.getMetadata() != null) {
@@ -193,9 +215,49 @@ public class StripeGateway implements PaymentGateway {
         if ("expired".equals(status)) {
             return PaymentVerification.failed(orderId, status, "Stripe session expired");
         }
-        // status=open nghĩa là user chưa hoàn tất → coi như fail tạm thời
-        return PaymentVerification.failed(orderId, status,
-                "Payment not completed. Status=" + status + ", paymentStatus=" + paymentStatus);
+        return PaymentVerification.invalid(
+                "Stripe session not completed: orderId=" + orderId + ", status=" + status
+                        + ", paymentStatus=" + paymentStatus);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // QUERY TRANSACTION — đối soát chủ động khi webhook miss
+    // ──────────────────────────────────────────────────────────────────────────
+    /**
+     * WHY dùng providerOrderRef (Stripe sessionId) thay vì tự tra cứu theo orderId?
+     * -> Đã xác minh trực tiếp SDK stripe-java: Session.list() KHÔNG filter được
+     *    theo client_reference_id (SessionListParams.Builder chỉ có
+     *    customer/paymentIntent/subscription/status/created/paymentLink), và
+     *    Session không có static search(). Session.retrieve(id) là API DUY NHẤT
+     *    tra lại 1 session — nên caller (PaymentServiceImpl) phải tự truyền
+     *    sessionId đã snapshot lúc checkout (InvoiceSubscription.stripeSessionId).
+     *    Gateway KHÔNG tự query DB — giữ đúng vai "adapter" (xem PaymentGateway
+     *    javadoc), tránh phụ thuộc ngược vào tầng persistence.
+     */
+    @Override
+    public PaymentVerification queryTransaction(String orderId, LocalDateTime originalTxnDate, String clientIp,
+                                                  String providerOrderRef) {
+        if (providerOrderRef == null || providerOrderRef.isBlank()) {
+            // Invoice tạo trước khi có cột stripe_session_id, hoặc checkout tạo
+            // xong nhưng crash trước khi kịp lưu sessionId — không có cách nào
+            // tra lại. INVALID = giữ nguyên invoice, KHÔNG đánh FAILED oan.
+            return PaymentVerification.invalid(
+                    "Reconcile Stripe: thiếu sessionId cho orderId=" + orderId);
+        }
+        ensureConfigured();
+
+        final Session session;
+        try {
+            session = Session.retrieve(providerOrderRef);
+        } catch (Exception ex) {
+            // Lỗi mạng/timeout/sessionId không tồn tại → KHÔNG đổi trạng thái,
+            // để lần reconcile sau hoặc webhook xử lý — cùng nguyên tắc với
+            // VnPayGateway.queryTransaction.
+            log.error("Stripe session retrieval failed (reconcile): sessionId={}, orderId={}",
+                    providerOrderRef, orderId, ex);
+            return PaymentVerification.invalid("Reconcile Stripe error: " + ex.getMessage());
+        }
+        return resolveOutcome(session);
     }
 
     // ──────────────────────────────────────────────────────────────────────────

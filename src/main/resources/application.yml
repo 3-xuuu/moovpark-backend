@@ -228,6 +228,12 @@ app:
     #     tu append "&session_id={CHECKOUT_SESSION_ID}". s
     success-url: ${APP_STRIPE_SUCCESS_URL}
     cancel-url: ${APP_STRIPE_CANCEL_URL}
+
+  payment:
+    # Hop thu noi bo nhan canh bao thanh toan (Stripe dispute/chargeback...).
+    # Rong -> fallback moi user SYSTEM_ADMIN trong DB (xem PaymentAdminAlertService).
+    # Dat = contact@ cho dong nhat voi affiliate/portal: 1 hop thu van hanh duy nhat.
+    admin-notification-email: ${APP_PAYMENT_ADMIN_NOTIFICATION_EMAIL:contact@moovpark.com}
   azure-translator:
     key: ${APP_AZURE_TRANSLATOR_KEY}
     endpoint: https://api.cognitive.microsofttranslator.com/

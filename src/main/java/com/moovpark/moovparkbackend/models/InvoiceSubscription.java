@@ -47,6 +47,16 @@ public class InvoiceSubscription {
     @Column(name = "transaction_id", length = 50)
     private String transactionId;
 
+    /**
+     * Stripe Checkout Session ID — lưu lại lúc tạo checkout (KHÔNG phải lúc PAID).
+     * WHY: Stripe không có API tra cứu session theo orderId (client_reference_id
+     * không filter được qua Session.list, cũng không có Session.search). Đường
+     * DUY NHẤT đối soát lại là Session.retrieve(sessionId) — phải tự giữ ID này
+     * mới reconcile được khi webhook miss. Xem StripeGateway.queryTransaction.
+     */
+    @Column(name = "stripe_session_id", length = 255)
+    private String stripeSessionId;
+
     @Column(name = "payment_status", nullable = false, length = 20)
     @Builder.Default
     private String paymentStatus = "PENDING"; // PENDING | PAID | FAILED
