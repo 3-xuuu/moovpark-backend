@@ -83,6 +83,12 @@ public class Endpoints {
             "/api/payments/callback/vnpay",
             "/api/payments/callback/stripe",
             "/api/payments/webhook/stripe",
+            // PayOS webhook thu HOC PHI per-tenant — KHAC HAN 3 dong tren (do la
+            // subscription cua MoovPark). PayOS goi server-to-server, khong JWT.
+            // Bao mat = chu ky PayOS verify trong PayOsGateway.verifyWebhook (SDK
+            // tu tinh) — {partnerId} trong path chi de biet dung credential nao,
+            // KHONG phai rao chan. Xem TuitionPaymentProviderController.payosWebhook.
+            "/api/partner/tuition-payment-provider/webhook/payos/{partnerId}",
             "/api/public/tenants/{slug}/franchise-inquiries",
             // Nộp hồ sơ chuyển sang /api/talent/jobs/{slug}/apply (bắt buộc đăng
             // nhập) — xem TalentSelfController#applyToJob.

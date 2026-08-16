@@ -1,0 +1,108 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver.Resolved;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentProviderService;
+import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
+import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Trong tam: webhook PHAI luon tra 200 (khong bao gio de PayOS retry vo ich —
+ * xem javadoc payosWebhook), CA KHI resolve/verify that bai — va PHAI ghi
+ * audit log trong ca 2 nhanh (thanh cong lan loi), khong am tham nuot loi.
+ */
+class TuitionPaymentProviderControllerTest {
+
+    private TuitionPaymentProviderService providerService;
+    private TuitionPaymentGatewayResolver gatewayResolver;
+    private PartnerService partnerService;
+    private PaymentAuditLogger auditLogger;
+    private TuitionPaymentProviderController controller;
+    private HttpServletRequest request;
+
+    @BeforeEach
+    void setUp() {
+        providerService = mock(TuitionPaymentProviderService.class);
+        gatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+        partnerService = mock(PartnerService.class);
+        auditLogger = mock(PaymentAuditLogger.class);
+        controller = new TuitionPaymentProviderController(providerService, gatewayResolver, partnerService, auditLogger);
+
+        request = mock(HttpServletRequest.class);
+        when(request.getHeader("X-Forwarded-For")).thenReturn(null);
+        when(request.getRemoteAddr()).thenReturn("203.0.113.1");
+    }
+
+    @Test
+    void payosWebhook_verifiedSuccess_returns200_andAuditsOutcome() {
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        Map<String, String> creds = Map.of("clientId", "c", "apiKey", "a", "checksumKey", "s");
+        when(gatewayResolver.resolveFor(42)).thenReturn(new Resolved(gateway, creds));
+        when(gateway.verifyWebhook(any(), eq(creds)))
+                .thenReturn(PaymentVerification.success("123", "FT001", 500_000L, "00"));
+
+        var response = controller.payosWebhook(42, Map.of("orderCode", 123), request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getBody()).containsEntry("received", true);
+        verify(auditLogger).logIpnInbound(eq("PAYOS"), eq("123"), eq("203.0.113.1"), eq(true),
+                anyMap(), eq("SUCCESS"), anyString());
+    }
+
+    @Test
+    void payosWebhook_partnerNotConfigured_stillReturns200_butAuditsError() {
+        when(gatewayResolver.resolveFor(99)).thenThrow(new RuntimeException("chua ket noi vendor"));
+
+        var response = controller.payosWebhook(99, Map.of(), request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        verify(auditLogger).logIpnInbound(eq("PAYOS"), isNull(), eq("203.0.113.1"), eq(true),
+                anyMap(), eq("ERROR"), contains("chua ket noi vendor"));
+    }
+
+    @Test
+    void payosWebhook_invalidSignature_returns200_auditsInvalidOutcome() {
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        Map<String, String> creds = Map.of();
+        when(gatewayResolver.resolveFor(42)).thenReturn(new Resolved(gateway, creds));
+        when(gateway.verifyWebhook(any(), eq(creds)))
+                .thenReturn(PaymentVerification.invalid("chu ky sai"));
+
+        var response = controller.payosWebhook(42, Map.of(), request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        verify(auditLogger).logIpnInbound(eq("PAYOS"), isNull(), anyString(), eq(true),
+                anyMap(), eq("INVALID"), eq("chu ky sai"));
+    }
+
+    /**
+     * WHY audit log nhan CA chuoi X-Forwarded-For (khong cat con IP dau)?
+     * -> Mirror dung PaymentController.extractClientIp: cat-ve-1-IP la trach
+     *    nhiem cua noi CAN 1 gia tri strict (vd VnPayGateway.normalizeIp luc
+     *    goi API that), khong phai luc trich xuat. Audit log giu nguyen ca
+     *    chuoi proxy chain co ich hon — cat som la mat thong tin khong can.
+     */
+    @Test
+    void payosWebhook_usesXForwardedFor_overRemoteAddr_whenPresent() {
+        when(request.getHeader("X-Forwarded-For")).thenReturn("198.51.100.5, 10.0.0.1");
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        when(gatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, Map.of()));
+        when(gateway.verifyWebhook(any(), any())).thenReturn(PaymentVerification.invalid("x"));
+
+        controller.payosWebhook(1, Map.of(), request);
+
+        verify(auditLogger).logIpnInbound(
+                eq("PAYOS"), any(), eq("198.51.100.5, 10.0.0.1"), eq(true), anyMap(), any(), any());
+    }
+}
