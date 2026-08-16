@@ -43,6 +43,7 @@ public final class SlugValidator {
             "mail", "email", "smtp", "imap", "pop", "webmail",
             // Marketing/site
             "home", "about", "contact", "partners", "pricing", "terms", "privacy",
+            "templates", // /templates = trang demo template công khai (§9.5), static route sẽ che mất slug này
             // Status / monitoring
             "status", "ping", "health", "metrics",
             // CDN / infra
