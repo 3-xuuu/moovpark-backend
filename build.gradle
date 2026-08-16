@@ -51,6 +51,10 @@ dependencies {
     implementation 'io.jsonwebtoken:jjwt-jackson:0.12.6'
     // Stripe — International payment gateway for subscription upgrades
     implementation 'com.stripe:stripe-java:28.2.0'
+    // PayOS — cong thu hoc phi PER-TENANT (moi center tu ket noi tai khoan rieng),
+    // KHAC voi VNPAY/Stripe o tren (merchant la MoovPark, cho subscription).
+    // Official SDK, khong tu viet HMAC signature. Verify Maven Central 2026-08-16.
+    implementation 'vn.payos:payos-java:2.0.1'
     // Google Cloud Storage — blob store cho anh/video/tai lieu (thay Cloudinary).
     // WHY: chi phi luu tru re hon nhieu khi scale; phuc vu qua Cloudflare CDN (SSL + cache free).
     //   Pin version thay vi libraries-bom -> chi keo dung 1 artifact, build nhe.

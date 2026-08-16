@@ -1,0 +1,204 @@
+package com.moovpark.moovparkbackend.services.payment.impl;
+
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
+import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
+import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
+import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import vn.payos.PayOS;
+import vn.payos.model.v2.paymentRequests.CreatePaymentLinkRequest;
+import vn.payos.model.v2.paymentRequests.CreatePaymentLinkResponse;
+import vn.payos.model.v2.paymentRequests.PaymentLink;
+import vn.payos.model.webhooks.WebhookData;
+
+import java.util.Map;
+
+/**
+ * PayOsGateway — implementation dùng SDK CHÍNH THỨC {@code vn.payos:payos-java}
+ * (KHÔNG tự viết HMAC-SHA256 — signature cho cả create-checkout lẫn verify
+ * webhook đều do SDK tự tính, xem RequestOptions.SignatureOptions nội bộ SDK
+ * và {@code PayOS.webhooks().verify(...)}). Đã xác minh trực tiếp bytecode +
+ * sources jar + repo demo chính chủ payOSHQ/payos-demo-java-spring
+ * (2026-08-16), KHÔNG suy đoán từ docs prose (từng bị sai 1 lần với VietQR
+ * Session.list, lần này đi thẳng SDK gốc).
+ *
+ * WHY new PayOS(...) MỖI LẦN GỌI thay vì 1 instance @Component singleton?
+ * -> Credential PER-TENANT (mỗi center 1 bộ client-id/api-key/checksum-key),
+ *    KHÔNG có khái niệm "1 bộ config toàn cục" như VNPAY/Stripe. PayOS client
+ *    nhẹ (constructor thuần, không I/O), tạo mới theo credentials truyền vào
+ *    an toàn hơn hẳn field static/global (chính là vấn đề StripeGateway đang
+ *    có — Stripe.apiKey static — mà thiết kế per-tenant này PHẢI tránh).
+ */
+@Component
+@Slf4j
+public class PayOsGateway implements TuitionPaymentGateway {
+
+    private static final String KEY_CLIENT_ID = "clientId";
+    private static final String KEY_API_KEY = "apiKey";
+    private static final String KEY_CHECKSUM_KEY = "checksumKey";
+
+    @Override
+    public TuitionPaymentProvider provider() {
+        return TuitionPaymentProvider.PAYOS;
+    }
+
+    @Override
+    public TuitionCheckoutResult createCheckout(TuitionCheckoutRequest request, Map<String, String> credentials) {
+        PayOS client = buildClient(credentials);
+
+        CreatePaymentLinkRequest req = CreatePaymentLinkRequest.builder()
+                .orderCode(request.orderCode())
+                .amount(request.amount())
+                .description(safeDescription(request.description()))
+                .returnUrl(request.returnUrl())
+                .cancelUrl(request.cancelUrl())
+                .build();
+
+        try {
+            CreatePaymentLinkResponse resp = client.paymentRequests().create(req);
+            log.info("PayOS checkout created: orderCode={}, paymentLinkId={}, amount={}",
+                    resp.getOrderCode(), resp.getPaymentLinkId(), resp.getAmount());
+            return new TuitionCheckoutResult(resp.getCheckoutUrl(), resp.getQrCode(), resp.getOrderCode());
+        } catch (Exception ex) {
+            // WHY catch Exception (không chỉ PayOSException)?
+            // -> SDK model dùng Lombok @NonNull trên field bắt buộc (vd
+            //    WebhookData.amount) — response thiếu field đó ném thẳng
+            //    NullPointerException từ TẦNG DESERIALIZE, KHÔNG phải
+            //    PayOSException (đã xác minh qua javap: setAmount(null) ném
+            //    NPE trực tiếp). Chỉ bắt PayOSException sẽ để lọt NPE này ra
+            //    ngoài thành lỗi 500 thô thay vì thông báo rõ ràng.
+            log.error("PayOS createCheckout failed: orderCode={}", request.orderCode(), ex);
+            throw new BusinessException("Không thể tạo link thanh toán PayOS: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * WHY nhận Object thay vì String/Map cụ thể?
+     * -> Mirror đúng chữ ký {@code PayOS.webhooks().verify(Object)} của SDK
+     *    (xem payos-demo-java-spring/PaymentController: {@code @RequestBody
+     *    Object body} rồi truyền thẳng — Spring tự deserialize JSON thành
+     *    LinkedHashMap, SDK tự biết cách xử lý). Ép kiểu String/Map ở tầng
+     *    interface sẽ phải tự parse lại JSON, thừa 1 bước rồi lại đưa về
+     *    Object cho SDK — vô nghĩa.
+     */
+    @Override
+    public PaymentVerification verifyWebhook(Object rawPayload, Map<String, String> credentials) {
+        PayOS client = buildClient(credentials);
+        try {
+            WebhookData data = client.webhooks().verify(rawPayload);
+            return mapWebhookData(data);
+        } catch (Exception ex) {
+            // Bắt Exception rộng (không chỉ PayOSException) — cùng lý do
+            // createCheckout: field @NonNull thiếu trong payload ném thẳng
+            // NullPointerException, không đi qua PayOSException. Webhook PHẢI
+            // trả 200 cho vendor (idempotent — không bị retry vô ích), giữ
+            // nguyên trạng thái invoice khi chưa xác định được, KHÔNG throw.
+            log.warn("PayOS webhook verify failed: {}", ex.getMessage());
+            return PaymentVerification.invalid("PayOS webhook verify failed: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Map WebhookData ĐÃ VERIFY chữ ký → PaymentVerification. Tách khỏi
+     * verifyWebhook (thay vì inline) để test được logic map mà KHÔNG cần gọi
+     * PayOS API thật — mirror StripeGateway.resolveOutcome. SDK chỉ trả
+     * WebhookData khi verify() không ném exception, nên tới đây coi là SUCCESS
+     * — PayOS không gửi webhook cho case pending/cancelled (khác VNPAY gộp cả
+     * outcome vào 1 IPN), những case đó phải hỏi qua queryPaymentLink.
+     *
+     * WHY KHÔNG null-check data.getAmount()?
+     * -> Đã xác minh qua javap: WebhookData.amount là Lombok @NonNull — cả
+     *    setter lẫn builder ném NullPointerException nếu null, KHÔNG BAO GIỜ
+     *    tới được đây với giá trị null (chặn từ tầng deserialize của SDK).
+     *    Null-check ở đây sẽ là code chết không test được thật.
+     */
+    PaymentVerification mapWebhookData(WebhookData data) {
+        return PaymentVerification.success(
+                String.valueOf(data.getOrderCode()),
+                data.getReference(),
+                data.getAmount(),
+                data.getCode());
+    }
+
+    /**
+     * Đối soát chủ động qua {@code paymentRequests().get(orderCode)} — dùng khi
+     * webhook miss. status PENDING/UNDERPAID/PROCESSING = chưa xác định, trả
+     * INVALID (giữ nguyên) — CHỈ PAID mới coi là SUCCESS thật.
+     */
+    @Override
+    public PaymentVerification queryPaymentLink(String orderCode, Map<String, String> credentials) {
+        PayOS client = buildClient(credentials);
+        long code;
+        try {
+            code = Long.parseLong(orderCode);
+        } catch (NumberFormatException ex) {
+            return PaymentVerification.invalid("orderCode không hợp lệ: " + orderCode);
+        }
+
+        try {
+            PaymentLink link = client.paymentRequests().get(code);
+            return mapPaymentLinkStatus(orderCode, link);
+        } catch (Exception ex) {
+            // Exception rộng — cùng lý do verifyWebhook (field @NonNull thiếu
+            // ném NPE, không phải PayOSException). Lỗi mạng/timeout/parse ở
+            // đây KHÔNG được đổi trạng thái invoice — để lần reconcile sau xử lý.
+            log.error("PayOS queryPaymentLink failed: orderCode={}", orderCode, ex);
+            return PaymentVerification.invalid("PayOS query error: " + ex.getMessage());
+        }
+    }
+
+    /** Tách khỏi queryPaymentLink để test bằng PaymentLink dựng qua builder — không cần API thật. */
+    PaymentVerification mapPaymentLinkStatus(String orderCode, PaymentLink link) {
+        return switch (link.getStatus()) {
+            case PAID -> PaymentVerification.success(orderCode, null,
+                    link.getAmountPaid() != null ? link.getAmountPaid() : 0L, "PAID");
+            case CANCELLED -> PaymentVerification.cancelled(orderCode, "CANCELLED");
+            case EXPIRED, FAILED -> PaymentVerification.failed(orderCode, link.getStatus().name(),
+                    "PayOS payment link status=" + link.getStatus());
+            // PENDING/UNDERPAID/PROCESSING: chưa xác định kết cục, KHÔNG được
+            // đánh FAILED oan — user có thể đang trả dở (giống bug đã fix ở Stripe).
+            default -> PaymentVerification.invalid("PayOS payment link chưa xác định: " + link.getStatus());
+        };
+    }
+
+    private PayOS buildClient(Map<String, String> credentials) {
+        String clientId = credentials.get(KEY_CLIENT_ID);
+        String apiKey = credentials.get(KEY_API_KEY);
+        String checksumKey = credentials.get(KEY_CHECKSUM_KEY);
+        if (isBlank(clientId) || isBlank(apiKey) || isBlank(checksumKey)) {
+            throw new BusinessException("Thiếu cấu hình PayOS (clientId/apiKey/checksumKey).");
+        }
+        return new PayOS(clientId, apiKey, checksumKey);
+    }
+
+    private boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /**
+     * WHY cắt còn 9 ký tự?
+     * -> Xác minh trực tiếp docs PayOS (api/#tag/payment-request, 2026-08-16):
+     *    "Mô tả thanh toán, với tài khoản ngân hàng không phải liên kết qua
+     *    payOS thì giới hạn ký tự là 9". Không biết trước STK center có
+     *    "liên kết qua PayOS" hay không (phụ thuộc cách họ tự setup tài
+     *    khoản) — dùng giới hạn CHẶT hơn (9) để an toàn cho cả 2 trường hợp,
+     *    tránh API reject vì description dài quá ở case phổ biến hơn.
+     */
+    private static final int DESCRIPTION_MAX_LEN = 9;
+
+    private String safeDescription(String desc) {
+        if (desc == null || desc.isBlank()) return "Hoc phi";
+        return desc.length() > DESCRIPTION_MAX_LEN ? desc.substring(0, DESCRIPTION_MAX_LEN) : desc;
+    }
+
+    /** Credential keys chuẩn dùng chung với TuitionPaymentGatewayResolver khi build map từ JSON. */
+    public static final class CredentialKeys {
+        public static final String CLIENT_ID = KEY_CLIENT_ID;
+        public static final String API_KEY = KEY_API_KEY;
+        public static final String CHECKSUM_KEY = KEY_CHECKSUM_KEY;
+        private CredentialKeys() {}
+    }
+}
