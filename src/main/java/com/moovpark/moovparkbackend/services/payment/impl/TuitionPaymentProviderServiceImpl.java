@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.services.payment.TuitionPaymentProviderServi
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,12 +33,27 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
     private final TokenCipher cipher;
     private final ObjectMapper objectMapper;
 
+    @Value("${app.backend.public-base-url}")
+    private String backendPublicBaseUrl;
+
     @Override
     @Transactional(readOnly = true)
     public ProviderStatus getStatus(Integer partnerId) {
+        String webhookUrl = buildWebhookUrl(partnerId);
         return repository.findByPartnerId(partnerId)
-                .map(p -> new ProviderStatus(true, p.getProvider().name(), p.getClientId()))
-                .orElseGet(ProviderStatus::notConfigured);
+                .map(p -> new ProviderStatus(true, p.getProvider().name(), p.getClientId(), webhookUrl))
+                .orElseGet(() -> ProviderStatus.notConfigured(webhookUrl));
+    }
+
+    /**
+     * WHY dựng URL ở service (server), không để FE tự ghép?
+     * -> FE không có nguồn đáng tin cho "đúng partnerId backend sẽ dùng" —
+     *    JWT có nhiều field partnerId-like (branch, center...) dễ nhầm. Server
+     *    ĐÃ resolve đúng partnerId (tham số method này) nên tự ghép URL ở đây
+     *    loại hẳn khả năng FE hiển thị nhầm URL cho center.
+     */
+    private String buildWebhookUrl(Integer partnerId) {
+        return backendPublicBaseUrl + "/api/partner/tuition-payment-provider/webhook/payos/" + partnerId;
     }
 
     @Override

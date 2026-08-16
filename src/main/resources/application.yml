@@ -186,6 +186,13 @@ app:
     # Base domain dùng để build subdomain URL: {slug}.{base-domain}
     base-domain: ${APP_TENANT_BASE_DOMAIN}
 
+  backend:
+    # URL cong khai cua CHINH backend nay (KHAC app.tenant.base-domain — do la
+    # domain cua FE). Dung de dung webhook URL tra ve FE (vd PayOS webhook —
+    # xem TuitionPaymentProviderServiceImpl), tenant khong tu doan duoc URL
+    # nay vi no khong co san o dau khac. Prod: https://api.moovpark.com
+    public-base-url: ${APP_BACKEND_PUBLIC_BASE_URL:http://localhost:8080}
+
   # ──────────────────────────────────────────────────────────────────────
   # Vercel — custom domain cho tenant (add domain + cap SSL) + Edge Config
   # (map custom-domain → slug cho middleware route o edge).

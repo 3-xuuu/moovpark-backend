@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.utils.TokenCipher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
 
@@ -20,9 +21,12 @@ import static org.mockito.Mockito.*;
  * Trong tam: apiKey/checksumKey KHONG BAO GIO nam trong ProviderStatus tra ve
  * FE (structurally — record khong co field do, xem
  * TuitionPaymentProviderResponses.ProviderStatus). Test tap trung vao wiring:
- * save ma hoa dung field, khong ghi de clientId thanh gia tri ma hoa nham.
+ * save ma hoa dung field, khong ghi de clientId thanh gia tri ma hoa nham,
+ * webhookUrl dung dung partnerId server da resolve (KHONG de FE tu doan).
  */
 class TuitionPaymentProviderServiceImplTest {
+
+    private static final String BASE_URL = "https://api.moovpark.com";
 
     private PartnerPaymentProviderRepository repository;
     private TokenCipher cipher;
@@ -33,6 +37,7 @@ class TuitionPaymentProviderServiceImplTest {
         repository = mock(PartnerPaymentProviderRepository.class);
         cipher = mock(TokenCipher.class);
         service = new TuitionPaymentProviderServiceImpl(repository, cipher, new ObjectMapper());
+        ReflectionTestUtils.setField(service, "backendPublicBaseUrl", BASE_URL);
     }
 
     @Test
@@ -94,7 +99,26 @@ class TuitionPaymentProviderServiceImplTest {
     void getStatus_notConfigured_whenNoRow() {
         when(repository.findByPartnerId(7)).thenReturn(Optional.empty());
 
-        assertThat(service.getStatus(7)).isEqualTo(ProviderStatus.notConfigured());
+        ProviderStatus status = service.getStatus(7);
+
+        assertThat(status.configured()).isFalse();
+        assertThat(status.provider()).isNull();
+        assertThat(status.clientId()).isNull();
+        // webhookUrl van co gia tri du CHUA configured — center can biet URL nay
+        // de dan vao dashboard PayOS TRUOC khi luu credential.
+        assertThat(status.webhookUrl()).isEqualTo(BASE_URL + "/api/partner/tuition-payment-provider/webhook/payos/7");
+    }
+
+    @Test
+    void getStatus_webhookUrl_usesThisPartnerIdOnly_regardlessOfConfiguredState() {
+        PartnerPaymentProvider p = new PartnerPaymentProvider();
+        p.setProvider(TuitionPaymentProvider.PAYOS);
+        p.setClientId("client-abc");
+        when(repository.findByPartnerId(99)).thenReturn(Optional.of(p));
+
+        ProviderStatus status = service.getStatus(99);
+
+        assertThat(status.webhookUrl()).isEqualTo(BASE_URL + "/api/partner/tuition-payment-provider/webhook/payos/99");
     }
 
     @Test
