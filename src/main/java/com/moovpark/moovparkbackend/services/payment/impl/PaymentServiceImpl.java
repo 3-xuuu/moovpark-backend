@@ -60,7 +60,7 @@ public class PaymentServiceImpl implements PaymentService {
                                                     String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
-        String orderId = generateOrderId("SUB", partnerId, gateway.provider());
+        String orderId = generateOrderId("SUB", partnerId);
 
         // Step 1: build invoice + pricing snapshot (business layer)
         CheckoutPreparation prep = subscriptionService.prepareUpgradeCheckout(
@@ -94,7 +94,7 @@ public class PaymentServiceImpl implements PaymentService {
                                             String promoCode, String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
-        String orderId = generateOrderId("TOP", partnerId, gateway.provider());
+        String orderId = generateOrderId("TOP", partnerId);
 
         CheckoutPreparation prep = subscriptionService.prepareTopUpCheckout(
                 partner, additionalPartners, promoCode, orderId);
@@ -118,7 +118,7 @@ public class PaymentServiceImpl implements PaymentService {
                                                    String promoCode, String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
-        String orderId = generateOrderId("STU", partnerId, gateway.provider());
+        String orderId = generateOrderId("STU", partnerId);
 
         CheckoutPreparation prep = subscriptionService.prepareStudentTopUpCheckout(
                 partner, additionalBlocks, promoCode, orderId);
@@ -279,7 +279,7 @@ public class PaymentServiceImpl implements PaymentService {
      *    UUID random 8 char = ~10^12 không gian, đủ an toàn cho scope 1 partner.
      *    substring(0,8) lấy 8 hex đầu của UUID (dấu "-" đầu tiên ở vị trí thứ 9) → sạch.
      */
-    private String generateOrderId(String prefix, Integer partnerId, PaymentProvider provider) {
+    private String generateOrderId(String prefix, Integer partnerId) {
         // Provider hiện không nhúng vào orderId vì callback đã biết provider qua endpoint route.
         return prefix + String.format(PARTNER_ID_PAD, partnerId)
                 + UUID.randomUUID().toString().substring(0, 8);
