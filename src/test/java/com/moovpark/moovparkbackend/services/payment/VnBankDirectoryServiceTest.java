@@ -61,6 +61,28 @@ class VnBankDirectoryServiceTest {
     }
 
     @Test
+    void sortsByShortName_apiOrderIsNotAlphabetical() throws Exception {
+        // Thu tu API that KHONG alphabet (ICB, VCB, BIDV...) — xem comment
+        // VnBankDirectoryService.listBanks(). Mo phong dung thu tu do.
+        String json = """
+            {
+              "code": "00",
+              "data": [
+                {"bin":"970415","code":"ICB","name":"a","shortName":"VietinBank","logo":"x","transferSupported":1},
+                {"bin":"970436","code":"VCB","name":"b","shortName":"Vietcombank","logo":"x","transferSupported":1},
+                {"bin":"970418","code":"BIDV","name":"c","shortName":"BIDV","logo":"x","transferSupported":1}
+              ]
+            }
+            """;
+        when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(parse(json));
+
+        List<VnBankResponse> banks = service.listBanks();
+
+        assertThat(banks).extracting(VnBankResponse::shortName)
+                .containsExactly("BIDV", "Vietcombank", "VietinBank");
+    }
+
+    @Test
     void throws_whenResponseNull() {
         when(restTemplate.getForObject(anyString(), eq(JsonNode.class))).thenReturn(null);
 

@@ -65,6 +65,10 @@ public class VnBankDirectoryService {
             ));
         }
         log.info("VN bank list loaded: {} bank(s) hỗ trợ transfer / {} tổng", result.size(), body.path("data").size());
+        // Sort theo shortName — API trả thứ tự nội bộ (không alphabet), FE dùng
+        // native <select> nên sort sẵn ở đây giúp gõ-nhảy-chữ-cái hoạt động đúng.
+        result.sort(java.util.Comparator.comparing(
+                VnBankResponse::shortName, java.util.Comparator.nullsLast(String::compareTo)));
         return result;
     }
 }
