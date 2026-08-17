@@ -67,10 +67,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
 
-    @Value("${app.payos-checkout.return-url}")
+    @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
 
-    @Value("${app.payos-checkout.cancel-url}")
+    @Value("${app.payos-tuition.cancel-url}")
     private String payOsCancelUrl;
 
     /**

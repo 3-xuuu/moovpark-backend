@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -75,6 +76,10 @@ class GuestOrderServiceImplPaymentIntentTest {
                 new VietQrService());
 
         when(qrCodeService.generateQrCode(anyString())).thenReturn("qr-data");
+
+        // @Value fields — Mockito không chạy Spring context nên phải set tay.
+        ReflectionTestUtils.setField(service, "tenantScheme", "https");
+        ReflectionTestUtils.setField(service, "tenantBaseDomain", "moovpark.test");
     }
 
     private GuestOrder pendingOrder(Integer id, String currency) {
@@ -136,6 +141,46 @@ class GuestOrderServiceImplPaymentIntentTest {
         verify(gateway).createCheckout(captor.capture(), eq(creds));
         assertThat(captor.getValue().orderCode()).isEqualTo(555L);
         assertThat(captor.getValue().amount()).isEqualTo(200_000L);
+    }
+
+    /**
+     * Khách vãng lai xuất phát từ trang public CỦA TENANT, không có tài khoản
+     * family-web — trả họ về family.moovpark.com (URL của luồng học phí) là mất
+     * ngữ cảnh venue vừa mua vé.
+     */
+    @Test
+    void createPaymentIntent_returnsGuestToTenantPassPage_notTuitionFamilyWebUrl() {
+        var order = pendingOrder(1, "VND");
+        when(orderRepository.findById(1)).thenReturn(Optional.of(order));
+        when(tuitionPaymentIntentRepository.save(any(TuitionPaymentIntent.class)))
+                .thenAnswer(inv -> {
+                    TuitionPaymentIntent i = inv.getArgument(0);
+                    if (i.getId() == null) i.setId(555L);
+                    return i;
+                });
+
+        Partner partner = new Partner();
+        partner.setId(1);
+        partner.setSlug("hcm1");
+        when(partnerRepository.findById(1)).thenReturn(Optional.of(partner));
+
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        when(tuitionGatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, Map.of()));
+        when(gateway.createCheckout(any(), any()))
+                .thenReturn(new TuitionCheckoutResult("https://payos/x", "qr", 555L, "link-1"));
+
+        service.createPaymentIntent(1);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(
+                com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest.class);
+        verify(gateway).createCheckout(captor.capture(), any());
+
+        // ?from=payment để trang vé biết chờ webhook thay vì ném 404 vào mặt
+        // người vừa trả tiền (redirect và webhook chạy song song).
+        assertThat(captor.getValue().returnUrl())
+                .isEqualTo("https://hcm1.moovpark.test/passes/MOOV-1-00001?from=payment");
+        assertThat(captor.getValue().cancelUrl())
+                .isEqualTo("https://hcm1.moovpark.test/tickets");
     }
 
     // ── QR động (VietQR) khi tạo đơn ────────────────────────────────────

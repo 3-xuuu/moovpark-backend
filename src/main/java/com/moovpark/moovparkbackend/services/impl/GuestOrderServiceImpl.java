@@ -67,12 +67,6 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
     private final VietQrService vietQrService;
 
-    @org.springframework.beans.factory.annotation.Value("${app.payos-checkout.return-url}")
-    private String payOsReturnUrl;
-
-    @org.springframework.beans.factory.annotation.Value("${app.payos-checkout.cancel-url}")
-    private String payOsCancelUrl;
-
     /**
      * Base domain để build link "View Moov Pass" trong email.
      * <p>Production: {@code moovpark.com} → URL = {@code https://hcm1.moovpark.com/passes/MOOV-1-12345}.
@@ -325,8 +319,8 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                         .orderCode(intent.getId())
                         .amount(order.getTotalAmount().longValueExact())
                         .description("Ve MoovPark")
-                        .returnUrl(payOsReturnUrl)
-                        .cancelUrl(payOsCancelUrl)
+                        .returnUrl(buildPassViewUrl(order))
+                        .cancelUrl(buildTicketsUrl(order))
                         .build(),
                 resolved.credentials());
 
@@ -486,6 +480,42 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         // MOOV-{partnerId}-{last5digits of timestamp}
         long ts = System.currentTimeMillis() % 100000;
         return String.format("MOOV-%d-%05d", partnerId, ts);
+    }
+
+    /**
+     * Nơi PayOS trả khách về SAU KHI trả xong — trang xem vé của CHÍNH tenant đó.
+     *
+     * <p>WHY KHÔNG dùng {@code app.payos-tuition.*} (family.moovpark.com) như luồng
+     * học phí? — Khách vãng lai xuất phát từ trang public của tenant
+     * ({slug}.moovpark.com/tickets), KHÔNG có tài khoản family-web và không liên
+     * quan gì app phụ huynh. Quăng họ sang domain đó là mất luôn ngữ cảnh venue
+     * vừa mua vé. Đây cũng chính là URL đang gửi trong email xác nhận
+     * (sendPassEmail) — khách về đúng chỗ thấy QR vé.</p>
+     *
+     * <p>{@code ?from=payment} để trang vé phân biệt "vừa trả tiền xong, webhook
+     * có thể chưa kịp confirm" với "link hỏng/đơn không tồn tại" — xem
+     * passes/[orderCode]/page.tsx. Redirect trình duyệt và webhook PayOS chạy
+     * SONG SONG nên khách hoàn toàn có thể tới trước khi đơn kịp CONFIRMED.</p>
+     *
+     * <p>Dùng subdomain {slug}.{base-domain} kể cả khi tenant có custom domain —
+     * giống hệt link trong email hiện tại; subdomain luôn hợp lệ, còn custom
+     * domain thì backend không tra ngược được (map domain→slug nằm ở Vercel Edge
+     * Config phía FE).</p>
+     */
+    private String buildPassViewUrl(GuestOrder order) {
+        return tenantBaseUrl(order) + "/passes/" + order.getOrderCode() + "?from=payment";
+    }
+
+    /** Khách bấm huỷ giữa chừng → về lại trang vé của tenant, không phải app khác. */
+    private String buildTicketsUrl(GuestOrder order) {
+        return tenantBaseUrl(order) + "/tickets";
+    }
+
+    private String tenantBaseUrl(GuestOrder order) {
+        String slug = partnerRepository.findById(order.getPartnerId())
+                .map(Partner::getSlug)
+                .orElse("");
+        return "%s://%s.%s".formatted(tenantScheme, slug, tenantBaseDomain);
     }
 
     /**

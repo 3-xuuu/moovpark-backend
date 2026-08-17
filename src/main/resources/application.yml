@@ -242,16 +242,21 @@ app:
     # Dat = contact@ cho dong nhat voi affiliate/portal: 1 hop thu van hanh duy nhat.
     admin-notification-email: ${APP_PAYMENT_ADMIN_NOTIFICATION_EMAIL:contact@moovpark.com}
 
-  payos-checkout:
-    # Redirect sau khi khach tra/huy tren PayOS-hosted checkout — dung CHUNG cho
-    # moi nguon (hoc phi RegistrationServiceImpl.createPaymentIntent, ve khach le
-    # GuestOrderServiceImpl.createPaymentIntent...) vi trang dich (family-web
-    # /payment/success|cancel) chi hien thong bao chung, khong phan biet nguon.
+  payos-tuition:
+    # Redirect sau khi PHU HUYNH tra/huy hoc phi tren PayOS-hosted checkout — xem
+    # RegistrationServiceImpl.createPaymentIntent.
+    #
+    # CHI cho luong HOC PHI. Ve khach vang lai (GuestOrderServiceImpl) KHONG dung
+    # config nay: khach xuat phat tu trang public cua tenant
+    # ({slug}.moovpark.com/tickets), khong co tai khoan family-web — service do tu
+    # dung URL tenant tuong ung. 2 nguon o 2 DOMAIN khac nhau nen khong the dung
+    # chung 1 URL dich.
+    #
     # KHAC app.stripe.success-url (do la subscription, admin.moovpark.com).
     # WHY default = localhost? -> Dev khong can set env, giong pattern Stripe.
     #   Prod BAT BUOC override 2 bien duoi day.
-    return-url: ${APP_PAYOS_RETURN_URL:http://localhost:3000/payment/success}
-    cancel-url: ${APP_PAYOS_CANCEL_URL:http://localhost:3000/payment/cancel}
+    return-url: ${APP_PAYOS_TUITION_RETURN_URL:http://localhost:3000/payment/success}
+    cancel-url: ${APP_PAYOS_TUITION_CANCEL_URL:http://localhost:3000/payment/cancel}
   azure-translator:
     key: ${APP_AZURE_TRANSLATOR_KEY}
     endpoint: https://api.cognitive.microsofttranslator.com/
