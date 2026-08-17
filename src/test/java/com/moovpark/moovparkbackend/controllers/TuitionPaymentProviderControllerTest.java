@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplyDispatcher;
@@ -30,6 +31,7 @@ class TuitionPaymentProviderControllerTest {
     private PartnerService partnerService;
     private PaymentAuditLogger auditLogger;
     private TuitionPaymentApplyDispatcher applyDispatcher;
+    private DelegationGuard delegationGuard;
     private TuitionPaymentProviderController controller;
     private HttpServletRequest request;
 
@@ -40,8 +42,9 @@ class TuitionPaymentProviderControllerTest {
         partnerService = mock(PartnerService.class);
         auditLogger = mock(PaymentAuditLogger.class);
         applyDispatcher = mock(TuitionPaymentApplyDispatcher.class);
+        delegationGuard = mock(DelegationGuard.class);
         controller = new TuitionPaymentProviderController(
-                providerService, gatewayResolver, partnerService, auditLogger, applyDispatcher);
+                providerService, gatewayResolver, partnerService, auditLogger, applyDispatcher, delegationGuard);
 
         request = mock(HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn(null);

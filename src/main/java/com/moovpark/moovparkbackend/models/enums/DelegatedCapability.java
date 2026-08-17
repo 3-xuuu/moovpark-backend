@@ -38,6 +38,22 @@ public enum DelegatedCapability {
     /** Tự quản lý tài khoản ngân hàng RIÊNG của chi nhánh để thu học phí (Phase 6). */
     MANAGE_BANK_ACCOUNTS("Quản lý tài khoản ngân hàng"),
 
+    /**
+     * Tự kết nối cổng thanh toán online RIÊNG (PayOS...) để thu tiền về đúng
+     * tài khoản chi nhánh.
+     *
+     * <p>WHY tách khỏi {@link #MANAGE_BANK_ACCOUNTS} thay vì dùng chung 1 quyền:
+     * STK chỉ là thông tin hiển thị để khách tự chuyển khoản; cổng thanh toán là
+     * CREDENTIAL (api-key/checksum-key) tự động hoá thu tiền — root có thể muốn
+     * cho chi nhánh khai STK riêng nhưng vẫn giữ cổng online tập trung, hoặc
+     * ngược lại. Gộp 1 quyền là ép 2 quyết định khác nhau đi chung.</p>
+     *
+     * <p>Chi nhánh CHƯA được uỷ quyền (hoặc được uỷ quyền nhưng chưa kết nối)
+     * vẫn thu online được — {@code TuitionPaymentGatewayResolver} tự fallback lên
+     * cổng của root, nhưng khi đó tiền về tài khoản ROOT chứ không phải chi nhánh.</p>
+     */
+    MANAGE_PAYMENT_PROVIDER("Kết nối cổng thanh toán"),
+
     /** Tự đăng tin và xử lý ứng viên của chi nhánh; root vẫn nhìn thấy toàn chuỗi. */
     MANAGE_RECRUITMENT("Quản lý tuyển dụng"),
 

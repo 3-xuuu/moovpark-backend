@@ -3,9 +3,11 @@ package com.moovpark.moovparkbackend.services.payment.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SavePayOsRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses.ProviderStatus;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,14 +31,16 @@ class TuitionPaymentProviderServiceImplTest {
     private static final String BASE_URL = "https://api.moovpark.com";
 
     private PartnerPaymentProviderRepository repository;
+    private PartnerRepository partnerRepository;
     private TokenCipher cipher;
     private TuitionPaymentProviderServiceImpl service;
 
     @BeforeEach
     void setUp() {
         repository = mock(PartnerPaymentProviderRepository.class);
+        partnerRepository = mock(PartnerRepository.class);
         cipher = mock(TokenCipher.class);
-        service = new TuitionPaymentProviderServiceImpl(repository, cipher, new ObjectMapper());
+        service = new TuitionPaymentProviderServiceImpl(repository, partnerRepository, cipher, new ObjectMapper());
         ReflectionTestUtils.setField(service, "backendPublicBaseUrl", BASE_URL);
     }
 
@@ -126,5 +130,50 @@ class TuitionPaymentProviderServiceImplTest {
         service.delete(7);
 
         verify(repository).deleteByPartnerId(7);
+    }
+
+    /**
+     * Chi nhanh chua tu ket noi nhung root da co: resolver fallback zone→root
+     * nen tien VAN thu online duoc — chi la ve tai khoan ROOT. Bao "chua cau
+     * hinh" o day la noi SAI ve thu dang that su xay ra voi tien cua ho.
+     */
+    @Test
+    void getStatus_zoneWithoutOwnConfig_reportsInheritedFromRoot() {
+        int zoneId = 100;
+        int rootId = 7;
+        Partner zone = new Partner();
+        zone.setId(zoneId);
+        zone.setParentId(rootId);
+        when(repository.findByPartnerId(zoneId)).thenReturn(Optional.empty());
+        when(partnerRepository.findById(zoneId)).thenReturn(Optional.of(zone));
+
+        PartnerPaymentProvider rootCfg = new PartnerPaymentProvider();
+        rootCfg.setProvider(TuitionPaymentProvider.PAYOS);
+        rootCfg.setClientId("root-client");
+        when(repository.findByPartnerId(rootId)).thenReturn(Optional.of(rootCfg));
+
+        ProviderStatus status = service.getStatus(zoneId);
+
+        assertThat(status.inheritedFromRoot()).isTrue();
+        assertThat(status.configured()).isFalse(); // chua TU ket noi
+        assertThat(status.provider()).isEqualTo("PAYOS");
+        // KHONG lo clientId cua root cho chi nhanh — day la credential cua cap tren.
+        assertThat(status.clientId()).isNull();
+    }
+
+    @Test
+    void getStatus_zoneWithOwnConfig_isNotMarkedInherited() {
+        int zoneId = 100;
+        PartnerPaymentProvider own = new PartnerPaymentProvider();
+        own.setProvider(TuitionPaymentProvider.PAYOS);
+        own.setClientId("zone-client");
+        when(repository.findByPartnerId(zoneId)).thenReturn(Optional.of(own));
+
+        ProviderStatus status = service.getStatus(zoneId);
+
+        assertThat(status.configured()).isTrue();
+        assertThat(status.inheritedFromRoot()).isFalse();
+        assertThat(status.clientId()).isEqualTo("zone-client");
+        verifyNoInteractions(partnerRepository); // co config rieng thi khong can hoi cap tren
     }
 }

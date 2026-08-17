@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SavePayOsRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses.ProviderStatus;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplyDispatcher;
@@ -27,10 +29,17 @@ import java.util.Map;
  * {@code services.payment.TuitionPaymentGateway} javadoc, HOÀN TOÀN tách
  * biệt {@code /api/payments/*} = subscription billing của MoovPark).
  *
- * WHY @PreAuthorize hasAnyRole('CENTER','COMPLEX') cho save/delete?
- * -> Mirror BankAccountController.pending/approve/reject: đây là thao tác
- *    CHẠM CREDENTIAL, chỉ root owner (không phải zone/branch delegate) —
- *    tránh 1 zone tự đổi vendor thu tiền của cả cây.
+ * WHY save/delete gác 2 tầng (@PreAuthorize role + DelegationGuard)?
+ * -> Đây là thao tác CHẠM CREDENTIAL (api-key/checksum-key), nhạy cảm hơn hẳn
+ *    khai STK hiển thị. 2 tầng chặn 2 lớp rủi ro KHÁC nhau, không thừa:
+ *    - @PreAuthorize giữ role vận hành (RECEPTION/ACCOUNTANT/SALES... của
+ *      CHÍNH trung tâm đó) ra ngoài. DelegationGuard KHÔNG chặn được nhóm này
+ *      vì partner của họ là root → guard no-op.
+ *    - DelegationGuard chặn zone (role PARTNER) chưa được root uỷ quyền
+ *      MANAGE_PAYMENT_PROVIDER — role gate không phân biệt được zone nào đã
+ *      được bật quyền.
+ *    Bỏ 1 trong 2 là mở đúng 1 lỗ: bỏ role → lễ tân đổi được cổng thu tiền;
+ *    bỏ guard → mọi zone tự ý đổi cổng thu tiền.
  */
 @RestController
 @RequestMapping("/api/partner/tuition-payment-provider")
@@ -44,6 +53,7 @@ public class TuitionPaymentProviderController {
     private final PartnerService partnerService;
     private final PaymentAuditLogger auditLogger;
     private final TuitionPaymentApplyDispatcher applyDispatcher;
+    private final DelegationGuard delegationGuard;
 
     @Operation(summary = "Trạng thái kết nối hiện tại (không lộ apiKey/checksumKey)")
     @GetMapping
@@ -53,19 +63,23 @@ public class TuitionPaymentProviderController {
 
     @Operation(summary = "Kết nối/cập nhật tài khoản PayOS")
     @PostMapping("/payos")
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     public ResponseEntity<Void> savePayOs(
             @Valid @RequestBody SavePayOsRequest request,
             @AuthenticationPrincipal User user) {
-        providerService.savePayOs(getPartnerId(user), request);
+        Integer partnerId = getPartnerId(user);
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
+        providerService.savePayOs(partnerId, request);
         return ResponseEntity.ok().build();
     }
 
     @Operation(summary = "Ngắt kết nối vendor hiện tại")
     @DeleteMapping
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal User user) {
-        providerService.delete(getPartnerId(user));
+        Integer partnerId = getPartnerId(user);
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
+        providerService.delete(partnerId);
         return ResponseEntity.noContent().build();
     }
 

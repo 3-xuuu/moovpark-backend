@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentProviderService;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import lombok.RequiredArgsConstructor;
@@ -30,19 +31,36 @@ import java.util.Map;
 public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProviderService {
 
     private final PartnerPaymentProviderRepository repository;
+    private final PartnerRepository partnerRepository;
     private final TokenCipher cipher;
     private final ObjectMapper objectMapper;
 
     @Value("${app.backend.public-base-url}")
     private String backendPublicBaseUrl;
 
+    /**
+     * WHY phải kiểm tra cả cổng của root khi chi nhánh chưa tự kết nối?
+     * -> {@code TuitionPaymentGatewayResolver.resolveFor} fallback zone→root, nên
+     *    chi nhánh chưa kết nối VẪN thu online được — chỉ là tiền về tài khoản
+     *    root. Nếu ở đây chỉ trả "chưa cấu hình", màn hình sẽ nói sai hoàn toàn
+     *    về thứ đang thật sự xảy ra với tiền của họ.
+     */
     @Override
     @Transactional(readOnly = true)
     public ProviderStatus getStatus(Integer partnerId) {
         String webhookUrl = buildWebhookUrl(partnerId);
         return repository.findByPartnerId(partnerId)
-                .map(p -> new ProviderStatus(true, p.getProvider().name(), p.getClientId(), webhookUrl))
-                .orElseGet(() -> ProviderStatus.notConfigured(webhookUrl));
+                .map(p -> new ProviderStatus(true, p.getProvider().name(), p.getClientId(), webhookUrl, false))
+                .orElseGet(() -> resolveParentId(partnerId)
+                        .flatMap(repository::findByPartnerId)
+                        .map(rootCfg -> ProviderStatus.inherited(rootCfg.getProvider().name(), webhookUrl))
+                        .orElseGet(() -> ProviderStatus.notConfigured(webhookUrl)));
+    }
+
+    private java.util.Optional<Integer> resolveParentId(Integer partnerId) {
+        return partnerRepository.findById(partnerId)
+                .map(com.moovpark.moovparkbackend.models.Partner::getParentId)
+                .filter(java.util.Objects::nonNull);
     }
 
     /**
