@@ -7,12 +7,14 @@ import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.GuestOrder;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.enums.CustomDomainStatus;
 import com.moovpark.moovparkbackend.models.enums.GuestOrderStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
+import com.moovpark.moovparkbackend.services.TenantPublicUrlResolver;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver.Resolved;
@@ -52,6 +54,8 @@ class GuestOrderServiceImplPaymentIntentTest {
     private TuitionPaymentGatewayResolver tuitionGatewayResolver;
 
     private GuestOrderServiceImpl service;
+    /** Thật (không mock) — chính logic chọn domain riêng vs subdomain là thứ cần test. */
+    private final TenantPublicUrlResolver urlResolver = new TenantPublicUrlResolver();
 
     @BeforeEach
     void setUp() {
@@ -73,13 +77,14 @@ class GuestOrderServiceImplPaymentIntentTest {
                 emailService,
                 tuitionPaymentIntentRepository,
                 tuitionGatewayResolver,
-                new VietQrService());
+                new VietQrService(),
+                urlResolver);
 
         when(qrCodeService.generateQrCode(anyString())).thenReturn("qr-data");
 
         // @Value fields — Mockito không chạy Spring context nên phải set tay.
-        ReflectionTestUtils.setField(service, "tenantScheme", "https");
-        ReflectionTestUtils.setField(service, "tenantBaseDomain", "moovpark.test");
+        ReflectionTestUtils.setField(urlResolver, "tenantScheme", "https");
+        ReflectionTestUtils.setField(urlResolver, "tenantBaseDomain", "moovpark.test");
     }
 
     private GuestOrder pendingOrder(Integer id, String currency) {
@@ -118,6 +123,10 @@ class GuestOrderServiceImplPaymentIntentTest {
     void createPaymentIntent_savesIntentThenUsesItsIdAsOrderCode() {
         var order = pendingOrder(1, "VND");
         when(orderRepository.findById(1)).thenReturn(Optional.of(order));
+        Partner partner = new Partner();
+        partner.setId(1);
+        partner.setSlug("hcm1");
+        when(partnerRepository.findById(1)).thenReturn(Optional.of(partner));
         when(tuitionPaymentIntentRepository.save(any(TuitionPaymentIntent.class)))
                 .thenAnswer(inv -> {
                     TuitionPaymentIntent i = inv.getArgument(0);
@@ -181,6 +190,69 @@ class GuestOrderServiceImplPaymentIntentTest {
                 .isEqualTo("https://hcm1.moovpark.test/passes/MOOV-1-00001?from=payment");
         assertThat(captor.getValue().cancelUrl())
                 .isEqualTo("https://hcm1.moovpark.test/tickets");
+    }
+
+    /**
+     * Tenant đã gắn domain riêng ACTIVE → khách phải về CHÍNH domain đó, không
+     * phải subdomain moovpark. Trả về subdomain là lộ hạ tầng platform cho khách
+     * của 1 thương hiệu đang chạy domain riêng.
+     */
+    @Test
+    void createPaymentIntent_usesCustomDomain_whenActive() {
+        Partner partner = new Partner();
+        partner.setId(1);
+        partner.setSlug("hcm1");
+        partner.setCustomDomain("kidsacademy.com");
+        partner.setCustomDomainStatus(CustomDomainStatus.ACTIVE);
+
+        var checkoutReq = captureCheckoutRequestFor(partner);
+
+        assertThat(checkoutReq.returnUrl())
+                .isEqualTo("https://kidsacademy.com/passes/MOOV-1-00001?from=payment");
+        assertThat(checkoutReq.cancelUrl()).isEqualTo("https://kidsacademy.com/tickets");
+    }
+
+    /**
+     * Domain chưa ACTIVE = DNS chưa trỏ / Vercel chưa cấp SSL → trang chết. Trả
+     * khách vừa trả tiền về đó là mất luôn cái vé họ vừa mua.
+     */
+    @Test
+    void createPaymentIntent_fallsBackToSubdomain_whenCustomDomainNotYetActive() {
+        Partner partner = new Partner();
+        partner.setId(1);
+        partner.setSlug("hcm1");
+        partner.setCustomDomain("kidsacademy.com");
+        partner.setCustomDomainStatus(CustomDomainStatus.VERIFYING_DNS);
+
+        var checkoutReq = captureCheckoutRequestFor(partner);
+
+        assertThat(checkoutReq.returnUrl())
+                .isEqualTo("https://hcm1.moovpark.test/passes/MOOV-1-00001?from=payment");
+    }
+
+    private com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest
+            captureCheckoutRequestFor(Partner partner) {
+        var order = pendingOrder(1, "VND");
+        when(orderRepository.findById(1)).thenReturn(Optional.of(order));
+        when(tuitionPaymentIntentRepository.save(any(TuitionPaymentIntent.class)))
+                .thenAnswer(inv -> {
+                    TuitionPaymentIntent i = inv.getArgument(0);
+                    if (i.getId() == null) i.setId(555L);
+                    return i;
+                });
+        when(partnerRepository.findById(1)).thenReturn(Optional.of(partner));
+
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        when(tuitionGatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, Map.of()));
+        when(gateway.createCheckout(any(), any()))
+                .thenReturn(new TuitionCheckoutResult("https://payos/x", "qr", 555L, "link-1"));
+
+        service.createPaymentIntent(1);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(
+                com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest.class);
+        verify(gateway).createCheckout(captor.capture(), any());
+        return captor.getValue();
     }
 
     // ── QR động (VietQR) khi tạo đơn ────────────────────────────────────

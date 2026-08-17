@@ -23,6 +23,7 @@ import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.services.GuestOrderService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
+import com.moovpark.moovparkbackend.services.TenantPublicUrlResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -66,18 +67,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
     private final VietQrService vietQrService;
-
-    /**
-     * Base domain để build link "View Moov Pass" trong email.
-     * <p>Production: {@code moovpark.com} → URL = {@code https://hcm1.moovpark.com/passes/MOOV-1-12345}.
-     * Local dev: set {@code APP_TENANT_BASE_DOMAIN=localhost:3000} → {@code http://hcm1.localhost:3000/...}
-     * (cần map subdomain qua hosts file hoặc Next.js middleware).</p>
-     */
-    @org.springframework.beans.factory.annotation.Value("${app.tenant.base-domain}")
-    private String tenantBaseDomain;
-
-    @org.springframework.beans.factory.annotation.Value("${app.tenant.scheme:https}")
-    private String tenantScheme;
+    private final TenantPublicUrlResolver tenantPublicUrlResolver;
 
     // ==========================================
     // PUBLIC: Ticket info + create order
@@ -497,10 +487,8 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
      * passes/[orderCode]/page.tsx. Redirect trình duyệt và webhook PayOS chạy
      * SONG SONG nên khách hoàn toàn có thể tới trước khi đơn kịp CONFIRMED.</p>
      *
-     * <p>Dùng subdomain {slug}.{base-domain} kể cả khi tenant có custom domain —
-     * giống hệt link trong email hiện tại; subdomain luôn hợp lệ, còn custom
-     * domain thì backend không tra ngược được (map domain→slug nằm ở Vercel Edge
-     * Config phía FE).</p>
+     * <p>Domain riêng của tenant (nếu đã ACTIVE) hay subdomain đều do
+     * {@link TenantPublicUrlResolver} quyết — xem javadoc class đó.</p>
      */
     private String buildPassViewUrl(GuestOrder order) {
         return tenantBaseUrl(order) + "/passes/" + order.getOrderCode() + "?from=payment";
@@ -512,10 +500,14 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     }
 
     private String tenantBaseUrl(GuestOrder order) {
-        String slug = partnerRepository.findById(order.getPartnerId())
-                .map(Partner::getSlug)
-                .orElse("");
-        return "%s://%s.%s".formatted(tenantScheme, slug, tenantBaseDomain);
+        Partner partner = partnerRepository.findById(order.getPartnerId()).orElse(null);
+        String base = tenantPublicUrlResolver.baseUrl(partner);
+        if (base == null) {
+            // Không dựng được URL hợp lệ (thiếu slug/base-domain) → chặn ngay thay
+            // vì gửi PayOS 1 returnUrl rác rồi khách trả tiền xong lạc vào hư không.
+            throw new BusinessException("Chưa cấu hình domain trang public cho trung tâm này.");
+        }
+        return base;
     }
 
     /**
@@ -592,14 +584,14 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
      * email trông xấu và confused khách. Strategy chuẩn industry (Booking, Klook, Galaxy Cinema):
      * email nhỏ gọn → 1 button "View Pass" → web page hiển thị QR responsive, in được.</p>
      *
-     * <p><b>URL pattern:</b> {@code {scheme}://{slug}.{baseDomain}/passes/{orderCode}}.
-     * Public route, không auth — orderCode là entropy đủ (MOOV-{partnerId}-{5-digit ts}).
-     * Nếu sau này cần secure hơn, thêm {@code view_token} vào GuestOrder và include trong link.</p>
+     * <p><b>URL pattern:</b> {@code {tenant-base}/passes/{orderCode}} — domain riêng
+     * hay subdomain do {@link TenantPublicUrlResolver} quyết. Public route, không
+     * auth — orderCode là entropy đủ (MOOV-{partnerId}-{5-digit ts}). Nếu sau này
+     * cần secure hơn, thêm {@code view_token} vào GuestOrder và include trong link.</p>
      */
     private void sendPassEmail(GuestOrder order, List<MoovPassKey> keys) {
         Partner partner = partnerRepository.findById(order.getPartnerId()).orElse(null);
         String partnerName = partner != null ? partner.getName() : "KIDSmoov";
-        String partnerSlug = partner != null ? partner.getSlug() : "";
         String partnerAddress = partner != null && partner.getAddress() != null ? partner.getAddress() : "—";
         String partnerHotline = partner != null && partner.getPhone() != null ? partner.getPhone() : "—";
 
@@ -608,11 +600,10 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                 : (order.getCreatedAt() != null ? order.getCreatedAt().toLocalDate().toString() : "—");
         String passTypeName = order.getPassTypeName();
 
-        // Build "View Pass" link. Local dev có thể gọi /passes/{orderCode} mà không cần subdomain
-        // bằng cách đặt APP_TENANT_BASE_DOMAIN=localhost:3000/{slug-pass-route} — nhưng prod
-        // chuẩn là subdomain.
-        String passViewUrl = "%s://%s.%s/passes/%s".formatted(
-                tenantScheme, partnerSlug, tenantBaseDomain, order.getOrderCode());
+        // CÙNG URL với chỗ PayOS redirect khách về (buildPassViewUrl) — phải đi
+        // chung resolver, nếu không khách được trả về domain riêng nhưng email lại
+        // trỏ subdomain cho đúng cùng 1 cái vé.
+        String passViewUrl = tenantPublicUrlResolver.baseUrl(partner) + "/passes/" + order.getOrderCode();
 
         String subject = "[%s] - Ticket confirmation - %s"
                 .formatted(partnerName, order.getOrderCode());
