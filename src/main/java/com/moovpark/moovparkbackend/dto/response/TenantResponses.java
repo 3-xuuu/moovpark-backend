@@ -98,7 +98,12 @@ public class TenantResponses {
 
             // Content blocks (Pha C1) — khoi tu do, vi tri quyet dinh boi key
             // "block:<id>" trong layoutConfig o tren, KHONG phai thu tu Map nay.
-            Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks
+            Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
+
+            // Hero variant (Pha B4) — null = "classic". Hero khong nam trong
+            // layoutConfig (khung co dinh) nen la field rieng, KHONG phai 1 key
+            // trong mang section.
+            String heroVariant
     ) {}
 
     /**

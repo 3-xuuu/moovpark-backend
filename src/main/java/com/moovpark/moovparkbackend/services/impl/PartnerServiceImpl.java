@@ -459,6 +459,19 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.heroOverlayColor() != null) setting.setHeroOverlayColor(req.heroOverlayColor());
             if (req.heroOverlayOpacity() != null) setting.setHeroOverlayOpacity(req.heroOverlayOpacity());
 
+            // Hero variant (Pha B4) — "" = xoa (ve "classic"). Whitelist tranh luu
+            // gia tri la: FE switch se fallback "classic" cho gia tri khong nhan ra,
+            // nhung chan som van tot hon de tro thanh du lieu rac trong DB.
+            if (req.heroVariant() != null) {
+                if (req.heroVariant().isBlank()) {
+                    setting.setHeroVariant(null);
+                } else if (java.util.Set.of("classic", "split").contains(req.heroVariant())) {
+                    setting.setHeroVariant(req.heroVariant());
+                } else {
+                    throw new BusinessException("Bien the Hero khong hop le: " + req.heroVariant());
+                }
+            }
+
             // Social
             if (req.facebookUrl() != null) setting.setFacebookUrl(req.facebookUrl());
             if (req.instagramUrl() != null) setting.setInstagramUrl(req.instagramUrl());

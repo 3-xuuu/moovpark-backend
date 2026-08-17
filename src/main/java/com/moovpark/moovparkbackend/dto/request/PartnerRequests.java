@@ -154,6 +154,9 @@ public class PartnerRequests {
             String heroOverlayColor,
             Integer heroOverlayOpacity,
 
+            // --- Hero variant (Pha B4) — "" xoa = ve "classic" ---
+            String heroVariant,
+
             // --- Social ---
             String facebookUrl,
             String instagramUrl,

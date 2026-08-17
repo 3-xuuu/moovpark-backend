@@ -297,7 +297,8 @@ public class TenantServiceImpl implements TenantService {
                     null, // layoutConfig
                     null, null, null, null, // topBar
                     null, // navConfig
-                    null  // contentBlocks
+                    null, // contentBlocks
+                    null  // heroVariant
             );
         }
         // Slogan la translatable — pick theo target lang.
@@ -366,7 +367,8 @@ public class TenantServiceImpl implements TenantService {
                 ts.getTopBarLinkUrl(),
                 ts.getTopBarTone(),
                 localizedNavConfig,
-                localizedContentBlocks
+                localizedContentBlocks,
+                ts.getHeroVariant()
         );
     }
 

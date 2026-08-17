@@ -188,6 +188,14 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "hero_overlay_opacity")
     private Integer heroOverlayOpacity;
 
+    /**
+     * Bien the layout Hero (Pha B4). NULL = "classic" (hien tai). Hero khong
+     * nam trong layoutConfig (khung co dinh, khong cho an/doi cho) nen dung
+     * 1 field rieng thay vi nhet vao options cua 1 LayoutSection khong ton tai.
+     */
+    @Column(name = "hero_variant", length = 20)
+    private String heroVariant;
+
     // ==========================================
     // SOCIAL
     // ==========================================
