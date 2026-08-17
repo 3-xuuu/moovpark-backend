@@ -18,6 +18,7 @@ import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.VietQrService;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.services.GuestOrderService;
@@ -64,6 +65,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     private final EmailService emailService;
     private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
+    private final VietQrService vietQrService;
 
     @org.springframework.beans.factory.annotation.Value("${app.payos-checkout.return-url}")
     private String payOsReturnUrl;
@@ -150,6 +152,15 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         // 4. Generate order code: MOOV-{partnerId}-{timestamp5}
         String orderCode = generateOrderCode(partner.getId());
 
+        // 4b. QR ĐỘNG (VietQR) — khoá sẵn SỐ TIỀN + NỘI DUNG chuyển khoản vào mã.
+        //     Đây là chỗ DUY NHẤT trong luồng khách vãng lai biết đủ 2 thứ đó, nên
+        //     cũng là chỗ QR có giá trị thật: khách quét là xong, không tự gõ sai
+        //     số tiền hay quên ghi orderCode (2 lỗi khiến admin phải đối soát tay).
+        //     Chỉ dùng được khi STK đã khai bankBin; chưa có → giữ nguyên ảnh QR
+        //     tĩnh admin tự upload (không đoán ngân hàng từ bankName free-text,
+        //     xem VietQrService javadoc — đoán sai = QR trỏ sai nơi nhận tiền).
+        String bankQrUrl = resolveBankQrUrl(activeBank, totalAmount, orderCode, config.getCurrencyCode());
+
         // 5. Build entity
         GuestOrder order = GuestOrder.builder()
                 .orderCode(orderCode)
@@ -166,7 +177,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                 .bankName(activeBank != null ? activeBank.bankName() : null)
                 .bankAccountNumber(activeBank != null ? activeBank.bankAccountNumber() : null)
                 .accountHolder(activeBank != null ? activeBank.accountHolder() : null)
-                .bankQrUrl(activeBank != null ? activeBank.qrCodeUrl() : null)
+                .bankQrUrl(bankQrUrl)
                 .status(GuestOrderStatus.PENDING)
                 .note(request.note())
                 .source(request.source())
@@ -475,6 +486,23 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         // MOOV-{partnerId}-{last5digits of timestamp}
         long ts = System.currentTimeMillis() % 100000;
         return String.format("MOOV-%d-%05d", partnerId, ts);
+    }
+
+    /**
+     * QR động (số tiền + nội dung khoá sẵn) nếu đủ điều kiện, ngược lại rơi về
+     * ảnh QR tĩnh admin đã upload.
+     *
+     * <p>WHY chặn currency != VND: VietQR là chuẩn NAPAS trong nước, sinh QR cho
+     * đơn SGD/USD là tạo mã ngân hàng VN không thanh toán được — tệ hơn hẳn việc
+     * chỉ hiện QR tĩnh cũ.</p>
+     */
+    private String resolveBankQrUrl(BankAccount bank, BigDecimal amount, String orderCode, String currencyCode) {
+        if (bank == null) return null;
+        if (!"VND".equalsIgnoreCase(currencyCode)) return bank.qrCodeUrl();
+
+        String dynamicQr = vietQrService.buildQuickLinkUrl(
+                bank.bankBin(), bank.bankAccountNumber(), amount, orderCode);
+        return dynamicQr != null ? dynamicQr : bank.qrCodeUrl();
     }
 
     // ==========================================

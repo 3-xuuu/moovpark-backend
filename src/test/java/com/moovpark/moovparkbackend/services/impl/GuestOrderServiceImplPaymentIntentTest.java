@@ -1,7 +1,11 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.GuestOrderRequests.CreateGuestOrderRequest;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.BankAccount;
+import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.GuestOrder;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.enums.GuestOrderStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
@@ -12,12 +16,15 @@ import com.moovpark.moovparkbackend.services.QRCodeService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver.Resolved;
+import com.moovpark.moovparkbackend.services.payment.VietQrService;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -35,6 +42,8 @@ import static org.mockito.Mockito.*;
 class GuestOrderServiceImplPaymentIntentTest {
 
     private GuestOrderRepository orderRepository;
+    private PartnerRepository partnerRepository;
+    private CenterKeyConfigRepository configRepository;
     private MoovPassKeyRepository keyRepository;
     private QRCodeService qrCodeService;
     private EmailService emailService;
@@ -46,6 +55,8 @@ class GuestOrderServiceImplPaymentIntentTest {
     @BeforeEach
     void setUp() {
         orderRepository = mock(GuestOrderRepository.class);
+        partnerRepository = mock(PartnerRepository.class);
+        configRepository = mock(CenterKeyConfigRepository.class);
         keyRepository = mock(MoovPassKeyRepository.class);
         qrCodeService = mock(QRCodeService.class);
         emailService = mock(EmailService.class);
@@ -54,13 +65,14 @@ class GuestOrderServiceImplPaymentIntentTest {
 
         service = new GuestOrderServiceImpl(
                 orderRepository,
-                mock(PartnerRepository.class),
-                mock(CenterKeyConfigRepository.class),
+                partnerRepository,
+                configRepository,
                 keyRepository,
                 qrCodeService,
                 emailService,
                 tuitionPaymentIntentRepository,
-                tuitionGatewayResolver);
+                tuitionGatewayResolver,
+                new VietQrService());
 
         when(qrCodeService.generateQrCode(anyString())).thenReturn("qr-data");
     }
@@ -124,6 +136,65 @@ class GuestOrderServiceImplPaymentIntentTest {
         verify(gateway).createCheckout(captor.capture(), eq(creds));
         assertThat(captor.getValue().orderCode()).isEqualTo(555L);
         assertThat(captor.getValue().amount()).isEqualTo(200_000L);
+    }
+
+    // ── QR động (VietQR) khi tạo đơn ────────────────────────────────────
+
+    private void stubVenue(BankAccount bank, String currency) {
+        Partner partner = new Partner();
+        partner.setId(1);
+        partner.setSlug("hcm1");
+        partner.setBankAccounts(bank == null ? List.of() : List.of(bank));
+        when(partnerRepository.findBySlug("hcm1")).thenReturn(Optional.of(partner));
+
+        CenterKeyConfig cfg = new CenterKeyConfig();
+        cfg.setPassType(1);
+        cfg.setPrice(BigDecimal.valueOf(200_000));
+        cfg.setCurrencyCode(currency);
+        when(configRepository.findByPartnerIdAndEffectiveToIsNull(1)).thenReturn(List.of(cfg));
+        when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    private CreateGuestOrderRequest orderReq() {
+        return new CreateGuestOrderRequest("Guest", "0900000000", "guest@example.com",
+                1, 1, LocalDate.now(), null, "Ticket Page");
+    }
+
+    @Test
+    void createOrder_withBankBin_generatesDynamicQrLockingAmountAndOrderCode() {
+        stubVenue(new BankAccount("0011001234567", "Vietcombank", "MOOVPARK",
+                "https://cdn/uploaded-static-qr.png", true, "970436"), "VND");
+
+        var res = service.createOrder("hcm1", orderReq());
+
+        // QR động PHẢI khoá sẵn số tiền + orderCode — đó là toàn bộ lý do sinh nó
+        // thay vì dùng ảnh tĩnh admin upload.
+        assertThat(res.bankQrUrl())
+                .startsWith("https://img.vietqr.io/image/970436-0011001234567-compact2.png")
+                .contains("amount=200000")
+                .contains("addInfo=" + res.orderCode());
+    }
+
+    @Test
+    void createOrder_withoutBankBin_fallsBackToUploadedStaticQr() {
+        stubVenue(new BankAccount("0011001234567", "Vietcombank", "MOOVPARK",
+                "https://cdn/uploaded-static-qr.png", true, null), "VND");
+
+        var res = service.createOrder("hcm1", orderReq());
+
+        // KHÔNG đoán ngân hàng từ bankName free-text — đoán sai = QR trỏ sai nơi nhận tiền.
+        assertThat(res.bankQrUrl()).isEqualTo("https://cdn/uploaded-static-qr.png");
+    }
+
+    @Test
+    void createOrder_nonVndCurrency_keepsStaticQr_neverGeneratesVietQr() {
+        stubVenue(new BankAccount("0011001234567", "DBS", "MOOVPARK",
+                "https://cdn/uploaded-static-qr.png", true, "970436"), "SGD");
+
+        var res = service.createOrder("hcm1", orderReq());
+
+        // VietQR là chuẩn NAPAS trong nước — sinh cho đơn SGD là mã không trả được.
+        assertThat(res.bankQrUrl()).isEqualTo("https://cdn/uploaded-static-qr.png");
     }
 
     // ── applyOnlinePayment ──────────────────────────────────────────────
