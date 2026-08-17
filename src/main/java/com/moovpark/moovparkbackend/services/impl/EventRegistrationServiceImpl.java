@@ -14,9 +14,9 @@ import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
 import com.moovpark.moovparkbackend.services.PartnerScopeResolver;
 import com.moovpark.moovparkbackend.services.QRCodeService;
+import com.moovpark.moovparkbackend.services.TenantPublicUrlResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -44,15 +44,11 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     private final EmailService emailService;
 
     /**
-     * Base domain de build link "View Ticket" trong email.
-     * Pattern: {@code {scheme}://{slug}.{base-domain}/events/{eventId}/ticket/{ticketCode}}.
-     * Trung config voi GuestOrderServiceImpl → khong duplicate setting.
+     * Dung link "View Ticket" trong email:
+     * {@code {tenant-base}/events/{eventId}/ticket/{ticketCode}} — domain rieng hay
+     * subdomain do resolver quyet, CUNG quy tac voi link ve khach vang lai.
      */
-    @Value("${app.tenant.base-domain}")
-    private String tenantBaseDomain;
-
-    @Value("${app.tenant.scheme:https}")
-    private String tenantScheme;
+    private final TenantPublicUrlResolver tenantPublicUrlResolver;
 
     @Override
     @Transactional
@@ -423,25 +419,24 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         String partnerAddress = partner != null && partner.getAddress() != null ? partner.getAddress() : "—";
         String partnerHotline = partner != null && partner.getPhone() != null ? partner.getPhone() : "—";
 
-        // WHY resolve slug tu ROOT partner (COMPLEX/CENTER), khong dung partner.slug truc tiep?
+        // WHY resolve ROOT partner (COMPLEX/CENTER), khong dung partner truc tiep?
         //   Event co the duoc tao o zone con (vd "Khu Van Dong" thuoc complex "standard").
-        //   Zone con KHONG co slug — chi root partner (COMPLEX/CENTER) co. Neu dung
-        //   partner.getSlug() truc tiep tren zone con → null → URL thanh "null.moovpark.com".
-        //   resolveCenterId() tra ve root partner id → fetch root → lay slug.
-        String partnerSlug = "";
+        //   Zone con KHONG co slug (va cung khong co custom domain) — chi root partner
+        //   co. Dung zone truc tiep → khong dung duoc URL → link hong.
+        //   resolveCenterId() tra ve root partner id → fetch root.
+        Partner rootPartner = null;
         if (partner != null) {
-            Partner rootPartner = (partner.isComplex() || partner.isCenter())
+            rootPartner = (partner.isComplex() || partner.isCenter())
                     ? partner
                     : partnerRepository.findById(partner.resolveCenterId()).orElse(null);
-            if (rootPartner != null && rootPartner.getSlug() != null) {
-                partnerSlug = rootPartner.getSlug();
-            }
         }
 
-        // URL: {scheme}://{slug}.{baseDomain}/events/{eventId}/ticket/{ticketCode}
-        String ticketUrl = "%s://%s.%s/events/%d/ticket/%s".formatted(
-                tenantScheme, partnerSlug, tenantBaseDomain,
-                event.getId(), reg.getTicketCode());
+        // Domain rieng cua tenant (neu ACTIVE) hay subdomain deu do
+        // TenantPublicUrlResolver quyet — CUNG quy tac voi link ve khach vang lai,
+        // xem javadoc class do.
+        String tenantBase = tenantPublicUrlResolver.baseUrl(rootPartner);
+        String ticketUrl = tenantBase == null ? null
+                : "%s/events/%d/ticket/%s".formatted(tenantBase, event.getId(), reg.getTicketCode());
 
         String eventDateStr = event.getStartDate() != null
                 ? event.getStartDate().format(EVENT_DATE_FMT)
@@ -461,14 +456,22 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
                         "Attendees", String.valueOf(reg.getNumberOfPeople()),
                         "Location", EmailLayout.esc(eventLocation))
                 + EmailLayout.h2("How to check in")
-                + EmailLayout.ol(
-                        "Tap the button below to open your event ticket (QR code).",
-                        "On arrival, show the QR code at the reception desk to check in.",
-                        "The ticket is only valid through the event date. Please arrive on time "
-                                + "for the best experience.")
-                + EmailLayout.button(ticketUrl, "View event ticket")
-                + EmailLayout.small("Or copy this link:<br><a href=\"" + ticketUrl
-                        + "\" style=\"color:#127BF9;word-break:break-all\">" + ticketUrl + "</a>")
+                // Khong dung duoc URL (tenant thieu slug/base-domain) → BO HAN nut +
+                // link thay vi de chuoi "null" vao email khach. Ma ve da nam trong
+                // bang phia tren nen ho van check-in duoc bang ma do.
+                + (ticketUrl == null
+                        ? EmailLayout.ol(
+                                "Show the ticket code above at the reception desk to check in.",
+                                "The ticket is only valid through the event date. Please arrive on time "
+                                        + "for the best experience.")
+                        : EmailLayout.ol(
+                                "Tap the button below to open your event ticket (QR code).",
+                                "On arrival, show the QR code at the reception desk to check in.",
+                                "The ticket is only valid through the event date. Please arrive on time "
+                                        + "for the best experience.")
+                          + EmailLayout.button(ticketUrl, "View event ticket")
+                          + EmailLayout.small("Or copy this link:<br><a href=\"" + ticketUrl
+                                + "\" style=\"color:#127BF9;word-break:break-all\">" + ticketUrl + "</a>"))
                 + EmailLayout.callout("Need help? Call our hotline: <strong>"
                         + EmailLayout.esc(partnerHotline) + "</strong>.")
                 + EmailLayout.p("See you at the event.")
