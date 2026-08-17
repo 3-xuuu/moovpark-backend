@@ -59,6 +59,19 @@ public class Invoice {
     @Column(name = "confirmed_at")
     private LocalDateTime confirmedAt;
 
+    /**
+     * WHY 2 cột này thay vì tái dụng paymentProofUrl?
+     * -> Invoice xác nhận qua cổng thanh toán (PayOS...) không có ẢNH chứng từ
+     *    — bằng chứng là mã giao dịch phía cổng. Null nếu confirm bằng luồng
+     *    tay (paymentProofUrl mới có giá trị) — 2 nhánh loại trừ nhau, xem
+     *    RegistrationServiceImpl.applyConfirmedPayment.
+     */
+    @Column(name = "payment_provider", length = 20)
+    private String paymentProvider;
+
+    @Column(name = "payment_reference")
+    private String paymentReference;
+
     // ──────────────────────────────────────────────────────────────────
     // VAT-invoice export (xuất hóa đơn) — MVP: chỉ lưu yêu cầu + pháp nhân.
     //   invoice_requested=false -> khách không yêu cầu. Mirror InvoiceSubscription.

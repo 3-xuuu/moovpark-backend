@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplyDispatcher;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver.Resolved;
@@ -28,6 +29,7 @@ class TuitionPaymentProviderControllerTest {
     private TuitionPaymentGatewayResolver gatewayResolver;
     private PartnerService partnerService;
     private PaymentAuditLogger auditLogger;
+    private TuitionPaymentApplyDispatcher applyDispatcher;
     private TuitionPaymentProviderController controller;
     private HttpServletRequest request;
 
@@ -37,7 +39,9 @@ class TuitionPaymentProviderControllerTest {
         gatewayResolver = mock(TuitionPaymentGatewayResolver.class);
         partnerService = mock(PartnerService.class);
         auditLogger = mock(PaymentAuditLogger.class);
-        controller = new TuitionPaymentProviderController(providerService, gatewayResolver, partnerService, auditLogger);
+        applyDispatcher = mock(TuitionPaymentApplyDispatcher.class);
+        controller = new TuitionPaymentProviderController(
+                providerService, gatewayResolver, partnerService, auditLogger, applyDispatcher);
 
         request = mock(HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn(null);
@@ -57,6 +61,23 @@ class TuitionPaymentProviderControllerTest {
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).containsEntry("received", true);
         verify(auditLogger).logIpnInbound(eq("PAYOS"), eq("123"), eq("203.0.113.1"), eq(true),
+                anyMap(), eq("SUCCESS"), anyString());
+        verify(applyDispatcher).apply(123L, 500_000L, "FT001", "PAYOS");
+    }
+
+    @Test
+    void payosWebhook_success_intentIdNotNumeric_stillReturns200_doesNotApply() {
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        Map<String, String> creds = Map.of();
+        when(gatewayResolver.resolveFor(42)).thenReturn(new Resolved(gateway, creds));
+        when(gateway.verifyWebhook(any(), eq(creds)))
+                .thenReturn(PaymentVerification.success("not-a-number", "FT001", 500_000L, "00"));
+
+        var response = controller.payosWebhook(42, Map.of(), request);
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        verify(applyDispatcher, never()).apply(any(), anyLong(), any(), any());
+        verify(auditLogger).logIpnInbound(eq("PAYOS"), eq("not-a-number"), anyString(), eq(true),
                 anyMap(), eq("SUCCESS"), anyString());
     }
 

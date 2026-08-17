@@ -61,7 +61,8 @@ public class PayOsGateway implements TuitionPaymentGateway {
             CreatePaymentLinkResponse resp = client.paymentRequests().create(req);
             log.info("PayOS checkout created: orderCode={}, paymentLinkId={}, amount={}",
                     resp.getOrderCode(), resp.getPaymentLinkId(), resp.getAmount());
-            return new TuitionCheckoutResult(resp.getCheckoutUrl(), resp.getQrCode(), resp.getOrderCode());
+            return new TuitionCheckoutResult(resp.getCheckoutUrl(), resp.getQrCode(), resp.getOrderCode(),
+                    resp.getPaymentLinkId());
         } catch (Exception ex) {
             // WHY catch Exception (không chỉ PayOSException)?
             // -> SDK model dùng Lombok @NonNull trên field bắt buộc (vd

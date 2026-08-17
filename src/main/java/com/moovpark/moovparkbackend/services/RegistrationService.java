@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
+import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.models.Attendance;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
@@ -59,6 +61,32 @@ public interface RegistrationService {
 
     /** THE critical workflow: upload proof → create invoice → confirm registration → create StudentClass. */
     void confirmInvoice(ConfirmInvoiceRequest request, MultipartFile proof, Integer partnerId);
+
+    // ──── Thanh toán online (PayOS...) ────
+
+    /**
+     * Staff chốt số tiền (bằng tay — chưa có giá học phí lưu sẵn, xem
+     * TuitionPaymentIntent javadoc) → tạo link thanh toán cho registration đã
+     * PAID (đã duyệt). Gửi link trả về cho phụ huynh tự trả.
+     */
+    PaymentIntentResponse createPaymentIntent(Integer registrationRequestId,
+                                               CreatePaymentIntentRequest request, Integer partnerId);
+
+    /**
+     * Áp dụng 1 giao dịch cổng thanh toán ĐÃ VERIFY CHỮ KÝ (caller — webhook
+     * handler — chịu trách nhiệm verify TRƯỚC khi gọi vào đây) vào đúng
+     * intent. Idempotent: gọi lại (webhook retry) không cấp MoovPass 2 lần.
+     * Amount không khớp → KHÔNG áp dụng, giữ nguyên PENDING (không đoán).
+     *
+     * @param intentId      TuitionPaymentIntent.id (= orderCode phía cổng)
+     * @param paidAmount    số tiền cổng báo đã nhận (đơn vị VND nguyên)
+     * @param transactionId mã giao dịch phía cổng — lưu vào Invoice.paymentReference
+     * @param provider      tên cổng (vd "PAYOS") — lưu vào Invoice.paymentProvider
+     * @return true nếu đã áp dụng thành công (hoặc đã PAID từ trước — idempotent);
+     *         false nếu intent không tồn tại / registration không còn PAID /
+     *         amount không khớp — caller tự quyết log mức nào.
+     */
+    boolean applyOnlinePayment(Long intentId, long paidAmount, String transactionId, String provider);
 
     // ──── Queries ────
     List<RegistrationRequest> getByPartner(Integer partnerId);

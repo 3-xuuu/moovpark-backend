@@ -1,7 +1,9 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
+import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
 import com.moovpark.moovparkbackend.dto.request.RegistrationRequest;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
@@ -136,6 +138,16 @@ public class PartnerRegistrationController {
         assertCanSettlePayments(user);
         registrationService.confirmInvoice(request, proof, getPartnerId(user));
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "Tạo link thanh toán online (PayOS) cho đơn đã PAID — gửi phụ huynh tự trả")
+    @PostMapping("/{id}/payment-intent")
+    public ResponseEntity<PaymentIntentResponse> createPaymentIntent(
+            @PathVariable Integer id,
+            @Valid @RequestBody CreatePaymentIntentRequest request,
+            @AuthenticationPrincipal User user) {
+        assertCanSettlePayments(user);
+        return ResponseEntity.ok(registrationService.createPaymentIntent(id, request, getPartnerId(user)));
     }
 
     private Integer getPartnerId(User user) {

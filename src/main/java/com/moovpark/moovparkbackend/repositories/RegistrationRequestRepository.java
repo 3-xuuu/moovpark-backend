@@ -1,18 +1,32 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface RegistrationRequestRepository extends JpaRepository<RegistrationRequest, Integer> {
 
     @Query("SELECT r FROM RegistrationRequest r WHERE r.partnerId = :partnerId OR r.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
     List<RegistrationRequest> findByPartnerId(@Param("partnerId") Integer partnerId);
+
+    /**
+     * Khoá row TRƯỚC khi tự động xác nhận thanh toán online (webhook) — chống
+     * 2 nguồn xác nhận (2 lần webhook, hoặc webhook × staff xác nhận tay)
+     * cùng transition PAID→CONFIRMED 1 registration, dẫn tới cấp MoovPass +
+     * ghi ledger 2 lần. Mirror InvoiceSubscriptionRepository.findByOrderIdForUpdate
+     * — PHẢI là lần chạm DB đầu tiên tới row này trong transaction.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM RegistrationRequest r WHERE r.id = :id")
+    Optional<RegistrationRequest> findByIdForUpdate(@Param("id") Integer id);
 
     List<RegistrationRequest> findByStudentId(Integer studentId);
 

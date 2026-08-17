@@ -1,19 +1,29 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
+import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
+import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -21,6 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +50,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class RegistrationServiceImpl implements RegistrationService {
+public class RegistrationServiceImpl implements RegistrationService, TuitionPaymentApplier {
 
     private final RegistrationRequestRepository registrationRepository;
     private final StudentRepository studentRepository;
@@ -53,6 +64,38 @@ public class RegistrationServiceImpl implements RegistrationService {
     private final FileService fileService;
     private final MoovPassKeyService moovPassKeyService;
     private final RevenueLedgerService revenueLedgerService;
+    private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
+    private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
+
+    @Value("${app.payos-checkout.return-url}")
+    private String payOsReturnUrl;
+
+    @Value("${app.payos-checkout.cancel-url}")
+    private String payOsCancelUrl;
+
+    /**
+     * Bằng chứng thanh toán — 2 nhánh loại trừ nhau (xem Invoice.paymentProvider
+     * javadoc): tay = ảnh chứng từ + STK snapshot; cổng = provider + mã giao dịch.
+     */
+    private record PaymentEvidence(String proofUrl, BankAccount bankSnapshot,
+                                    String paymentProvider, String paymentReference) {
+        static PaymentEvidence manual(String proofUrl, BankAccount bankSnapshot) {
+            return new PaymentEvidence(proofUrl, bankSnapshot, null, null);
+        }
+
+        static PaymentEvidence online(String provider, String transactionId) {
+            return new PaymentEvidence(null, null, provider, transactionId);
+        }
+    }
+
+    /**
+     * Nội dung hoá đơn dùng chung cho cả 2 luồng xác nhận (tay/cổng) — tách
+     * khỏi ConfirmInvoiceRequest vì luồng cổng đọc từ TuitionPaymentIntent
+     * (snapshot lúc tạo link), không có request gốc nữa khi webhook tới.
+     */
+    private record InvoiceContent(BigDecimal amount, String note, Integer sessions,
+                                   Boolean invoiceRequested, String companyName, String taxCode,
+                                   String invoiceAddress, String invoiceEmail) {}
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -305,35 +348,128 @@ public class RegistrationServiceImpl implements RegistrationService {
 
         String proofUrl = uploadPaymentProof(proof);
         BankAccount bankSnapshot = snapshotBankInfo(partnerId, req.bankAccountIndex());
-        Invoice invoice = createConfirmedInvoice(req, partnerId, proofUrl, bankSnapshot);
-        invoiceRepository.save(invoice);
 
-        // Rich Domain: entity enforces PAID → CONFIRMED transition
-        registration.confirmPayment();
-        registrationRepository.save(registration);
+        InvoiceContent content = new InvoiceContent(req.amount(), req.note(), req.sessions(),
+                req.invoiceRequested(), req.companyName(), req.taxCode(), req.invoiceAddress(), req.invoiceEmail());
+        applyConfirmedPayment(registration, partnerId, content, PaymentEvidence.manual(proofUrl, bankSnapshot));
+    }
 
-        enrollStudentInClass(registration.getStudentId(), registration.getClassId());
+    /**
+     * Tạo link thanh toán online (PayOS) cho đơn đã PAID — Bước 1 (staff chốt
+     * số tiền bằng tay, xem TuitionPaymentIntent javadoc). id vừa tạo dùng
+     * thẳng làm orderCode gửi cổng — không cần sinh mã riêng.
+     */
+    @Override
+    @Transactional
+    public PaymentIntentResponse createPaymentIntent(Integer registrationRequestId,
+                                                       CreatePaymentIntentRequest req, Integer partnerId) {
+        var registration = findOwnedRequest(registrationRequestId, partnerId);
+        if (registration.getStatus() != RegistrationStatus.PAID) {
+            throw new BusinessException("Chỉ tạo link thanh toán cho đơn đã duyệt (PAID).");
+        }
 
-        // Ghi REGISTRATION_FEE vao ledger — cung transaction voi confirmInvoice.
-        // Neu fail (vd: Partner khong ton tai) -> rollback toan bo, tranh state
-        // "da confirm + da enroll + da issue pass nhung khong co dong tien".
-        revenueLedgerService.recordRegistrationRevenue(registration, invoice);
+        TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
+                .sourceType(TuitionPaymentSourceType.REGISTRATION)
+                .sourceRefId(registrationRequestId)
+                .partnerId(partnerId)
+                .provider(TuitionPaymentProvider.PAYOS) // Bước 1: chỉ PayOS — vendor khác wire khi có nhu cầu
+                .amount(req.amount())
+                .sessions(req.sessions())
+                .note(req.note())
+                .invoiceRequested(Boolean.TRUE.equals(req.invoiceRequested()))
+                .companyName(req.companyName())
+                .taxCode(req.taxCode())
+                .invoiceAddress(req.invoiceAddress())
+                .invoiceEmail(req.invoiceEmail())
+                .build();
+        intent = tuitionPaymentIntentRepository.save(intent); // flush id để dùng làm orderCode
 
-        // WHY: Auto-issue 1 session pass NGAY trong cùng transaction.
-        //   - Atomic: nếu issue fail → rollback toàn bộ (invoice + confirm).
-        //     Tránh state "đã confirm nhưng student không có pass vào cổng".
-        //   - Idempotent: service tự guard existsByRegistrationRequestId,
-        //     gọi nhiều lần (retry, replay) không sinh pass thừa.
-        //   - 1 pass duy nhất, totalSessions = số buổi lớp học.
-        //     Gate scanner decrement remainingSessions mỗi lần quét.
-        //   - Bundled pass có issuePrice=0 → KHÔNG ghi revenue ledger ở đây
-        //     (revenue đã ghi qua Invoice học phí phía trên).
-        //   - sessions override: số buổi admin nhập lúc confirm (vd lớp 20, HS
-        //     mua 4). Null → service tự resolve theo lớp.
-        var issuedPassIds = moovPassKeyService.issueBundledForRegistration(registration, req.sessions());
+        var resolved = tuitionGatewayResolver.resolveFor(partnerId);
+        var checkout = resolved.gateway().createCheckout(
+                TuitionCheckoutRequest.builder()
+                        .orderCode(intent.getId())
+                        .amount(req.amount().longValueExact())
+                        .description("Hoc phi")
+                        .returnUrl(payOsReturnUrl)
+                        .cancelUrl(payOsCancelUrl)
+                        .build(),
+                resolved.credentials());
 
-        log.info("Invoice confirmed: registration={}, invoice={}, bundledPassIssued={}",
-                registration.getId(), invoice.getId(), issuedPassIds.size());
+        intent.setCheckoutUrl(checkout.checkoutUrl());
+        intent.setPaymentLinkId(checkout.paymentLinkId());
+        tuitionPaymentIntentRepository.save(intent);
+
+        log.info("Payment intent created: id={}, registration={}, amount={}",
+                intent.getId(), registrationRequestId, req.amount());
+
+        return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
+    }
+
+    /**
+     * Áp 1 giao dịch cổng ĐÃ VERIFY chữ ký vào đúng intent — xem
+     * RegistrationService javadoc cho hợp đồng đầy đủ (idempotent, amount
+     * mismatch → không áp dụng).
+     */
+    @Override
+    public TuitionPaymentSourceType sourceType() {
+        return TuitionPaymentSourceType.REGISTRATION;
+    }
+
+    @Override
+    @Transactional
+    public boolean applyOnlinePayment(Long intentId, long paidAmount, String transactionId, String provider) {
+        var intentOpt = tuitionPaymentIntentRepository.findByIdForUpdate(intentId);
+        if (intentOpt.isEmpty()) {
+            log.warn("applyOnlinePayment: intent not found id={}", intentId);
+            return false;
+        }
+        var intent = intentOpt.get();
+
+        if (intent.getStatus() == TuitionPaymentIntentStatus.PAID) {
+            log.info("applyOnlinePayment: intent {} đã PAID — idempotent no-op (webhook retry)", intentId);
+            return true;
+        }
+        if (intent.getStatus() == TuitionPaymentIntentStatus.CANCELLED) {
+            log.warn("applyOnlinePayment: intent {} đã CANCELLED — bỏ qua", intentId);
+            return false;
+        }
+        if (intent.getAmount().longValueExact() != paidAmount) {
+            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={}, got={}",
+                    intentId, intent.getAmount(), paidAmount);
+            return false;
+        }
+
+        // Khoá registration TRƯỚC khi confirm — chống race với luồng tay
+        // (confirmInvoice) cùng transition PAID→CONFIRMED 1 đơn (xem
+        // RegistrationRequestRepository.findByIdForUpdate javadoc).
+        var registration = registrationRepository.findByIdForUpdate(intent.getSourceRefId())
+                .orElse(null);
+        if (registration == null) {
+            log.warn("applyOnlinePayment: registration {} không tồn tại (intent={})",
+                    intent.getSourceRefId(), intentId);
+            return false;
+        }
+        if (registration.getStatus() != RegistrationStatus.PAID) {
+            // Đã CONFIRMED qua luồng khác (staff xác nhận tay trước) hoặc đã
+            // CANCELLED — không áp lại, tránh cấp MoovPass/ghi ledger 2 lần.
+            log.info("applyOnlinePayment: registration {} status={} != PAID — bỏ qua",
+                    registration.getId(), registration.getStatus());
+            return false;
+        }
+
+        InvoiceContent content = new InvoiceContent(intent.getAmount(), intent.getNote(), intent.getSessions(),
+                intent.getInvoiceRequested(), intent.getCompanyName(), intent.getTaxCode(),
+                intent.getInvoiceAddress(), intent.getInvoiceEmail());
+        applyConfirmedPayment(registration, intent.getPartnerId(), content,
+                PaymentEvidence.online(provider, transactionId));
+
+        intent.setStatus(TuitionPaymentIntentStatus.PAID);
+        intent.setPaidAt(LocalDateTime.now());
+        intent.setPaidTransactionId(transactionId);
+        tuitionPaymentIntentRepository.save(intent);
+
+        log.info("applyOnlinePayment applied: intent={}, registration={}", intentId, registration.getId());
+        return true;
     }
 
     // ══════════════════════════════════════════════════════════
@@ -433,29 +569,71 @@ public class RegistrationServiceImpl implements RegistrationService {
         return banks.get(bankIndex);
     }
 
-    private Invoice createConfirmedInvoice(ConfirmInvoiceRequest req, Integer partnerId,
-                                           String proofUrl, BankAccount bankSnapshot) {
+    /**
+     * Lõi dùng chung cho CẢ 2 luồng xác nhận thanh toán (tay + cổng online):
+     * tạo Invoice CONFIRMED → transition PAID→CONFIRMED (Rich Domain) → enroll
+     * StudentClass → ghi revenue ledger → issue bundled MoovPass. Atomic — fail
+     * bất kỳ bước nào rollback toàn bộ, tránh state nửa vời (đã confirm nhưng
+     * thiếu pass/ledger).
+     */
+    private void applyConfirmedPayment(RegistrationRequest registration, Integer partnerId,
+                                        InvoiceContent content, PaymentEvidence evidence) {
+        Invoice invoice = buildConfirmedInvoice(registration.getId(), partnerId, content, evidence);
+        invoiceRepository.save(invoice);
+
+        // Rich Domain: entity enforces PAID → CONFIRMED transition
+        registration.confirmPayment();
+        registrationRepository.save(registration);
+
+        enrollStudentInClass(registration.getStudentId(), registration.getClassId());
+
+        // Ghi REGISTRATION_FEE vao ledger — cung transaction voi confirm.
+        // Neu fail (vd: Partner khong ton tai) -> rollback toan bo, tranh state
+        // "da confirm + da enroll + da issue pass nhung khong co dong tien".
+        revenueLedgerService.recordRegistrationRevenue(registration, invoice);
+
+        // WHY: Auto-issue 1 session pass NGAY trong cùng transaction.
+        //   - Atomic: nếu issue fail → rollback toàn bộ (invoice + confirm).
+        //     Tránh state "đã confirm nhưng student không có pass vào cổng".
+        //   - Idempotent: service tự guard existsByRegistrationRequestId,
+        //     gọi nhiều lần (retry, replay) không sinh pass thừa.
+        //   - 1 pass duy nhất, totalSessions = số buổi lớp học.
+        //     Gate scanner decrement remainingSessions mỗi lần quét.
+        //   - Bundled pass có issuePrice=0 → KHÔNG ghi revenue ledger ở đây
+        //     (revenue đã ghi qua Invoice học phí phía trên).
+        //   - sessions override: số buổi admin nhập lúc confirm (vd lớp 20, HS
+        //     mua 4). Null → service tự resolve theo lớp.
+        var issuedPassIds = moovPassKeyService.issueBundledForRegistration(registration, content.sessions());
+
+        log.info("Invoice confirmed: registration={}, invoice={}, bundledPassIssued={}",
+                registration.getId(), invoice.getId(), issuedPassIds.size());
+    }
+
+    private Invoice buildConfirmedInvoice(Integer registrationRequestId, Integer partnerId,
+                                           InvoiceContent content, PaymentEvidence evidence) {
         // Xuất hóa đơn VAT (MVP): chỉ giữ thông tin pháp nhân khi khách yêu cầu.
         //   Nếu invoiceRequested=false/null → bỏ qua company/tax dù FE có gửi (tránh
         //   data rác khi khách bỏ tick checkbox sau khi đã nhập).
-        boolean wantInvoice = Boolean.TRUE.equals(req.invoiceRequested());
+        boolean wantInvoice = Boolean.TRUE.equals(content.invoiceRequested());
 
         return Invoice.builder()
-                .registrationRequestId(req.registrationRequestId())
+                .registrationRequestId(registrationRequestId)
                 .partnerId(partnerId)
-                .amount(req.amount())
-                .note(req.note())
+                .amount(content.amount())
+                .note(content.note())
                 .status(InvoiceStatus.CONFIRMED)
-                .paymentProofUrl(proofUrl)
-                .paymentUploadedAt(proofUrl != null ? LocalDateTime.now() : null)
+                .paymentProofUrl(evidence.proofUrl())
+                .paymentUploadedAt(evidence.proofUrl() != null ? LocalDateTime.now() : null)
                 .confirmedAt(LocalDateTime.now())
                 .createdAt(LocalDateTime.now())
-                .bankInfoSnapshot(bankSnapshot)
+                .bankInfoSnapshot(evidence.bankSnapshot())
+                .paymentProvider(evidence.paymentProvider())
+                .paymentReference(evidence.paymentReference())
                 .invoiceRequested(wantInvoice)
-                .companyName(wantInvoice ? req.companyName() : null)
-                .taxCode(wantInvoice ? req.taxCode() : null)
-                .invoiceAddress(wantInvoice ? req.invoiceAddress() : null)
-                .invoiceEmail(wantInvoice ? req.invoiceEmail() : null)
+                .companyName(wantInvoice ? content.companyName() : null)
+                .taxCode(wantInvoice ? content.taxCode() : null)
+                .invoiceAddress(wantInvoice ? content.invoiceAddress() : null)
+                .invoiceEmail(wantInvoice ? content.invoiceEmail() : null)
                 .build();
     }
 

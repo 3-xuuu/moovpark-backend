@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplyDispatcher;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentProviderService;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
@@ -42,6 +43,7 @@ public class TuitionPaymentProviderController {
     private final TuitionPaymentGatewayResolver gatewayResolver;
     private final PartnerService partnerService;
     private final PaymentAuditLogger auditLogger;
+    private final TuitionPaymentApplyDispatcher applyDispatcher;
 
     @Operation(summary = "Trạng thái kết nối hiện tại (không lộ apiKey/checksumKey)")
     @GetMapping
@@ -87,13 +89,13 @@ public class TuitionPaymentProviderController {
      *    key) sẽ chỉ tạo vòng lặp gọi vô ích. Audit log là nơi phát hiện lỗi
      *    thật, không phải HTTP status trả cho PayOS.
      *
-     * WHY CHỈ ghi audit log, CHƯA gọi RegistrationServiceImpl?
-     * -> Xem PAYMENT_PLAN.md §7.4 — cố ý, luồng xác nhận học phí sống chưa
-     *    được refactor để nhận nguồn xác nhận tự động. Endpoint này tồn tại
-     *    để CENTER tự verify credential + kết nối của họ hoạt động thật bằng
-     *    1 giao dịch PayOS thật, trước khi phần nối tiếp được thiết kế xong.
+     * WHY dispatcher thay vì gọi thẳng 1 service cụ thể?
+     * -> orderId chỉ là TuitionPaymentIntent.id — controller không biết đơn
+     *    đó thuộc Registration hay GuestOrder (hay nguồn khác sau này).
+     *    {@link TuitionPaymentApplyDispatcher} tự đọc sourceType rồi route
+     *    đúng chỗ, xem javadoc class đó.
      */
-    @Operation(summary = "PayOS webhook (server-to-server) — CHỈ audit log, chưa tự động xác nhận học phí")
+    @Operation(summary = "PayOS webhook (server-to-server) — verify chữ ký rồi tự động xác nhận nghiệp vụ nguồn")
     @PostMapping("/webhook/payos/{partnerId}")
     public ResponseEntity<Map<String, Object>> payosWebhook(
             @PathVariable Integer partnerId,
@@ -113,13 +115,35 @@ public class TuitionPaymentProviderController {
 
         log.info("PayOS webhook: partnerId={}, outcome={}, orderId={}, amount={}",
                 partnerId, result.outcome(), result.orderId(), result.paidAmount());
+
+        boolean applied = result.isSuccess() && applyToSource(result);
+
         auditLogger.logIpnInbound("PAYOS", result.orderId(), extractClientIp(httpRequest), true,
                 Map.of("partnerId", String.valueOf(partnerId),
                         "amount", String.valueOf(result.paidAmount()),
-                        "transactionId", String.valueOf(result.transactionId())),
+                        "transactionId", String.valueOf(result.transactionId()),
+                        "applied", String.valueOf(applied)),
                 result.outcome().name(), result.message());
 
         return ResponseEntity.ok(Map.of("received", true));
+    }
+
+    /**
+     * orderId PayOS = TuitionPaymentIntent.id (String hoá) — xem
+     * RegistrationServiceImpl/GuestOrderServiceImpl.createPaymentIntent. Lỗi
+     * parse/áp dụng KHÔNG được throw ra ngoài — webhook luôn trả 200 cho
+     * PayOS (idempotent, tránh retry storm), audit log giữ lại để tự đối
+     * soát sau.
+     */
+    private boolean applyToSource(PaymentVerification result) {
+        try {
+            Long intentId = Long.parseLong(result.orderId());
+            long paidAmount = result.paidAmount() != null ? result.paidAmount() : 0L;
+            return applyDispatcher.apply(intentId, paidAmount, result.transactionId(), "PAYOS");
+        } catch (Exception ex) {
+            log.error("PayOS webhook: áp dụng thanh toán thất bại, orderId={}", result.orderId(), ex);
+            return false;
+        }
     }
 
     private Integer getPartnerId(User user) {
