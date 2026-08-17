@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.payment.impl.PayOsGateway;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -33,16 +35,19 @@ public class TuitionPaymentGatewayResolver {
 
     private final Map<TuitionPaymentProvider, TuitionPaymentGateway> gateways;
     private final PartnerPaymentProviderRepository providerRepository;
+    private final PartnerRepository partnerRepository;
     private final TokenCipher cipher;
     private final ObjectMapper objectMapper;
 
     public TuitionPaymentGatewayResolver(List<TuitionPaymentGateway> implementations,
                                           PartnerPaymentProviderRepository providerRepository,
+                                          PartnerRepository partnerRepository,
                                           TokenCipher cipher,
                                           ObjectMapper objectMapper) {
         this.gateways = implementations.stream()
                 .collect(Collectors.toMap(TuitionPaymentGateway::provider, Function.identity()));
         this.providerRepository = providerRepository;
+        this.partnerRepository = partnerRepository;
         this.cipher = cipher;
         this.objectMapper = objectMapper;
         log.info("Registered tuition payment gateways: {}", gateways.keySet());
@@ -51,8 +56,18 @@ public class TuitionPaymentGatewayResolver {
     /** Gateway đã resolve + credential đã giải mã sẵn, gói chung để caller không tự lo thứ tự gọi. */
     public record Resolved(TuitionPaymentGateway gateway, Map<String, String> credentials) {}
 
+    /**
+     * Zone (PARTNER con) KHÔNG tự kết nối vendor riêng được — chỉ CENTER/COMPLEX
+     * (root) mới {@code @PreAuthorize} để savePayOs (xem TuitionPaymentProviderController
+     * javadoc: thao tác chạm credential, tránh 1 zone tự đổi vendor thu tiền cả cây).
+     * Zone gọi resolveFor bằng partnerId CỦA MÌNH → fallback lên parentId nếu
+     * zone chưa có config riêng, mirror đúng
+     * {@code RegistrationServiceImpl.resolvePaymentBankPartnerId} (luồng STK tay
+     * đã có fallback này từ lâu, luồng cổng bị thiếu do mới thêm sau).
+     */
     public Resolved resolveFor(Integer partnerId) {
         PartnerPaymentProvider config = providerRepository.findByPartnerId(partnerId)
+                .or(() -> resolveParentId(partnerId).flatMap(providerRepository::findByPartnerId))
                 .orElseThrow(() -> new BusinessException("Trung tâm chưa kết nối cổng thu học phí nào."));
         if (!"ACTIVE".equalsIgnoreCase(config.getStatus())) {
             throw new BusinessException("Cổng thu học phí đang tạm ngưng.");
@@ -62,6 +77,12 @@ public class TuitionPaymentGatewayResolver {
             throw new BusinessException("Vendor " + config.getProvider() + " chưa được hỗ trợ.");
         }
         return new Resolved(gateway, buildCredentials(config));
+    }
+
+    private Optional<Integer> resolveParentId(Integer partnerId) {
+        return partnerRepository.findById(partnerId)
+                .map(com.moovpark.moovparkbackend.models.Partner::getParentId)
+                .filter(java.util.Objects::nonNull);
     }
 
     /**
