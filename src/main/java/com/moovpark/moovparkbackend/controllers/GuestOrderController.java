@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.GuestOrderRequests.*;
 import com.moovpark.moovparkbackend.dto.response.GuestOrderResponses.*;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.GuestOrderService;
 import com.moovpark.moovparkbackend.services.PartnerService;
@@ -45,6 +46,12 @@ public class GuestOrderController {
             @PathVariable String slug,
             @Valid @RequestBody CreateGuestOrderRequest request) {
         return ResponseEntity.ok(guestOrderService.createOrder(slug, request));
+    }
+
+    @Operation(summary = "Create online payment link (PayOS) for a pending guest order (public, no auth)")
+    @PostMapping("/api/public/guest-orders/{orderId}/payment-intent")
+    public ResponseEntity<PaymentIntentResponse> createPaymentIntent(@PathVariable Integer orderId) {
+        return ResponseEntity.ok(guestOrderService.createPaymentIntent(orderId));
     }
 
     @Operation(summary = "Get pass + QR for a confirmed order (public, no auth, lookup by orderCode)")

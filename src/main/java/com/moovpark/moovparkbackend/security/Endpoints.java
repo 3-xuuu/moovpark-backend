@@ -102,6 +102,10 @@ public class Endpoints {
             //   X-Hub-Signature-256 bang App Secret verify trong service.
             "/api/public/meta/webhook",
             "/api/public/tenants/{slug}/orders",
+            // Tạo link thanh toán online (PayOS) cho guest order PENDING —
+            //   bảo mật = order phải PENDING + PayOS credential đúng center,
+            //   xem GuestOrderServiceImpl.createPaymentIntent.
+            "/api/public/guest-orders/{orderId}/payment-intent",
             "/api/public/testimonials/{partnerId}/submit",
             "/api/public/events/{eventId}/register",
             "/api/public/teachers/apply",

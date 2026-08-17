@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.GuestOrderRequests.*;
 import com.moovpark.moovparkbackend.dto.response.GuestOrderResponses.*;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import org.springframework.data.domain.Page;
 
 public interface GuestOrderService {
@@ -16,6 +17,12 @@ public interface GuestOrderService {
      * Returns: Thông tin bank + mã đơn để khách chuyển khoản.
      */
     GuestOrderCreatedResponse createOrder(String slug, CreateGuestOrderRequest request);
+
+    /**
+     * Public: tạo link thanh toán online (PayOS) cho order PENDING — thay thế
+     * chuyển khoản tay. Chỉ hỗ trợ đơn VND (PayOS không nhận currency khác).
+     */
+    PaymentIntentResponse createPaymentIntent(int orderId);
 
     /**
      * Admin: Danh sách đơn hàng Guest theo partner.

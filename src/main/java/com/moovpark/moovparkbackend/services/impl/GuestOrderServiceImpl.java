@@ -2,15 +2,23 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.GuestOrderRequests.*;
 import com.moovpark.moovparkbackend.dto.response.GuestOrderResponses.*;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.GuestOrderStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.GuestOrderRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.services.GuestOrderService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
@@ -35,11 +43,16 @@ import java.util.UUID;
  * → Guest order = public workflow (no auth).
  *   Registration = admin/internal workflow (has auth + studentId).
  *   Mixing → violates SRP, gây confusion khi scale.
+ *
+ * WHY implements TuitionPaymentApplier?
+ * → Online payment (PayOS) dùng chung 1 webhook cho mọi nguồn, xem
+ *   TuitionPaymentApplyDispatcher javadoc. sourceType()=GUEST_ORDER đăng ký
+ *   applyOnlinePayment vào dispatcher tự động qua Spring component scan.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class GuestOrderServiceImpl implements GuestOrderService {
+public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentApplier {
 
     private static final int MAX_KEY_RETRIES = 10;
 
@@ -49,6 +62,14 @@ public class GuestOrderServiceImpl implements GuestOrderService {
     private final MoovPassKeyRepository keyRepository;
     private final QRCodeService qrCodeService;
     private final EmailService emailService;
+    private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
+    private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
+
+    @org.springframework.beans.factory.annotation.Value("${app.payos-checkout.return-url}")
+    private String payOsReturnUrl;
+
+    @org.springframework.beans.factory.annotation.Value("${app.payos-checkout.cancel-url}")
+    private String payOsCancelUrl;
 
     /**
      * Base domain để build link "View Moov Pass" trong email.
@@ -214,15 +235,6 @@ public class GuestOrderServiceImpl implements GuestOrderService {
     public void confirmOrder(int orderId, int partnerId, ConfirmGuestOrderRequest request) {
         GuestOrder order = findOrderForPartner(orderId, partnerId);
 
-        switch (order.getStatus()) {
-            case PENDING, PAID -> order.setStatus(GuestOrderStatus.CONFIRMED);
-            case CONFIRMED -> throw new BusinessException(
-                    "Order " + order.getOrderCode() + " is already confirmed. " +
-                    "Use the Resend Email action if the guest didn't receive their pass.");
-            default -> throw new BusinessException(
-                    "Cannot confirm order with status: " + order.getStatus());
-        }
-
         if (request.note() != null) {
             order.setNote(request.note());
         }
@@ -232,6 +244,25 @@ public class GuestOrderServiceImpl implements GuestOrderService {
             order.setTaxCode(request.taxCode());
             order.setInvoiceAddress(request.invoiceAddress());
             order.setInvoiceEmail(request.invoiceEmail());
+        }
+
+        applyConfirmedOrder(order);
+    }
+
+    /**
+     * Lõi dùng chung cho CẢ 2 luồng xác nhận (admin xác nhận tay + webhook
+     * PayOS tự động qua {@link #applyOnlinePayment}): transition
+     * PENDING/PAID→CONFIRMED, generate MoovPass keys, gửi email — mirror
+     * RegistrationServiceImpl.applyConfirmedPayment.
+     */
+    private void applyConfirmedOrder(GuestOrder order) {
+        switch (order.getStatus()) {
+            case PENDING, PAID -> order.setStatus(GuestOrderStatus.CONFIRMED);
+            case CONFIRMED -> throw new BusinessException(
+                    "Order " + order.getOrderCode() + " is already confirmed. " +
+                    "Use the Resend Email action if the guest didn't receive their pass.");
+            default -> throw new BusinessException(
+                    "Cannot confirm order with status: " + order.getStatus());
         }
         orderRepository.save(order);
 
@@ -248,6 +279,114 @@ public class GuestOrderServiceImpl implements GuestOrderService {
 
         log.info("Confirmed guest order {} — generated {} MoovPass keys",
                 order.getOrderCode(), generatedKeys.size());
+    }
+
+    /**
+     * Public: tạo link thanh toán online (PayOS) cho order PENDING — id vừa
+     * tạo dùng thẳng làm orderCode gửi cổng, mirror
+     * RegistrationServiceImpl.createPaymentIntent.
+     */
+    @Override
+    @Transactional
+    public PaymentIntentResponse createPaymentIntent(int orderId) {
+        GuestOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+        if (order.getStatus() != GuestOrderStatus.PENDING) {
+            throw new BusinessException("Chỉ tạo link thanh toán cho đơn đang chờ (PENDING).");
+        }
+        if (!"VND".equalsIgnoreCase(order.getCurrencyCode())) {
+            // PayOS chỉ hỗ trợ VND — GuestOrder khác lại đa currency (SGD default).
+            throw new BusinessException("Thanh toán online (PayOS) chỉ hỗ trợ đơn VND.");
+        }
+
+        TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
+                .sourceType(TuitionPaymentSourceType.GUEST_ORDER)
+                .sourceRefId(orderId)
+                .partnerId(order.getPartnerId())
+                .provider(TuitionPaymentProvider.PAYOS)
+                .amount(order.getTotalAmount())
+                .build();
+        intent = tuitionPaymentIntentRepository.save(intent); // flush id để dùng làm orderCode
+
+        var resolved = tuitionGatewayResolver.resolveFor(order.getPartnerId());
+        var checkout = resolved.gateway().createCheckout(
+                TuitionCheckoutRequest.builder()
+                        .orderCode(intent.getId())
+                        .amount(order.getTotalAmount().longValueExact())
+                        .description("Ve MoovPark")
+                        .returnUrl(payOsReturnUrl)
+                        .cancelUrl(payOsCancelUrl)
+                        .build(),
+                resolved.credentials());
+
+        intent.setCheckoutUrl(checkout.checkoutUrl());
+        intent.setPaymentLinkId(checkout.paymentLinkId());
+        tuitionPaymentIntentRepository.save(intent);
+
+        log.info("Guest order payment intent created: id={}, order={}, amount={}",
+                intent.getId(), orderId, order.getTotalAmount());
+
+        return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
+    }
+
+    @Override
+    public TuitionPaymentSourceType sourceType() {
+        return TuitionPaymentSourceType.GUEST_ORDER;
+    }
+
+    /**
+     * Áp 1 giao dịch cổng ĐÃ VERIFY chữ ký vào đúng order — mirror
+     * RegistrationServiceImpl.applyOnlinePayment (idempotent, amount mismatch
+     * → không áp dụng, khoá order TRƯỚC khi confirm chống race với admin xác
+     * nhận tay cùng lúc).
+     */
+    @Override
+    @Transactional
+    public boolean applyOnlinePayment(Long intentId, long paidAmount, String transactionId, String provider) {
+        var intentOpt = tuitionPaymentIntentRepository.findByIdForUpdate(intentId);
+        if (intentOpt.isEmpty()) {
+            log.warn("applyOnlinePayment: intent not found id={}", intentId);
+            return false;
+        }
+        var intent = intentOpt.get();
+
+        if (intent.getStatus() == TuitionPaymentIntentStatus.PAID) {
+            log.info("applyOnlinePayment: intent {} đã PAID — idempotent no-op (webhook retry)", intentId);
+            return true;
+        }
+        if (intent.getStatus() == TuitionPaymentIntentStatus.CANCELLED) {
+            log.warn("applyOnlinePayment: intent {} đã CANCELLED — bỏ qua", intentId);
+            return false;
+        }
+        if (intent.getAmount().longValueExact() != paidAmount) {
+            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={}, got={}",
+                    intentId, intent.getAmount(), paidAmount);
+            return false;
+        }
+
+        var order = orderRepository.findByIdForUpdate(intent.getSourceRefId()).orElse(null);
+        if (order == null) {
+            log.warn("applyOnlinePayment: guest order {} không tồn tại (intent={})",
+                    intent.getSourceRefId(), intentId);
+            return false;
+        }
+        if (order.getStatus() != GuestOrderStatus.PENDING) {
+            // Đã CONFIRMED qua luồng khác (admin xác nhận tay trước) hoặc đã
+            // CANCELLED — không áp lại, tránh cấp MoovPass 2 lần.
+            log.info("applyOnlinePayment: guest order {} status={} != PENDING — bỏ qua",
+                    order.getId(), order.getStatus());
+            return false;
+        }
+
+        applyConfirmedOrder(order);
+
+        intent.setStatus(TuitionPaymentIntentStatus.PAID);
+        intent.setPaidAt(LocalDateTime.now());
+        intent.setPaidTransactionId(transactionId);
+        tuitionPaymentIntentRepository.save(intent);
+
+        log.info("applyOnlinePayment applied: intent={}, guestOrder={}", intentId, order.getId());
+        return true;
     }
 
     /**
