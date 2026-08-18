@@ -411,6 +411,7 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.primaryColor() != null) setting.setPrimaryColor(req.primaryColor());
             if (req.secondaryColor() != null) setting.setSecondaryColor(req.secondaryColor());
             if (req.accentColor() != null) setting.setAccentColor(req.accentColor());
+            if (req.paleColor() != null) setting.setPaleColor(req.paleColor());
 
             // Header
             if (req.headerColor() != null) setting.setHeaderColor(req.headerColor());

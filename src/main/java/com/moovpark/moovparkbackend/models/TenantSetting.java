@@ -60,6 +60,16 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "accent_color", length = 20)
     private String accentColor;
 
+    /**
+     * Mau nhat (border/nen phu, "pale") - dung cho tint nhe nhu border/badge/
+     * placeholder chua co du lieu, KHONG phai low-opacity cua 3 mau tren (B5
+     * token-hoa xac nhan #b0d6f7 mac dinh cua Standard khong the tao bang
+     * color-mix() tu primary/secondary/accent o bat ky ty le nao - mau rieng
+     * that su, xem docs/TENANT_TEMPLATE_BUILDER_PLAN.md B5).
+     */
+    @Column(name = "pale_color", length = 20)
+    private String paleColor;
+
     // ==========================================
     // HEADER
     // ==========================================

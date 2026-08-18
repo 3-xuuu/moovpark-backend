@@ -39,6 +39,7 @@ public class TenantResponses {
             String primaryColor,
             String secondaryColor,
             String accentColor,
+            String paleColor,
 
             // Header
             String headerColor,

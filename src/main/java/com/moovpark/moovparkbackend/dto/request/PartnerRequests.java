@@ -114,6 +114,7 @@ public class PartnerRequests {
             String primaryColor,
             String secondaryColor,
             String accentColor,
+            String paleColor,
 
             // --- Header ---
             String headerColor,

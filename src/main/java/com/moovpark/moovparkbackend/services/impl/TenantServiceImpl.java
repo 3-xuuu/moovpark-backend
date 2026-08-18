@@ -290,7 +290,7 @@ public class TenantServiceImpl implements TenantService {
     private BrandingTheme toBrandingTheme(TenantSetting ts, String targetLang, String sourceLang, boolean preview) {
         if (ts == null) {
             return new BrandingTheme(
-                    null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null,
@@ -334,6 +334,7 @@ public class TenantServiceImpl implements TenantService {
                 ts.getPrimaryColor(),
                 ts.getSecondaryColor(),
                 ts.getAccentColor(),
+                ts.getPaleColor(),
                 ts.getHeaderColor(),
                 ts.getHeaderTextColor(),
                 ts.getHeaderTransparentOnHero(),
