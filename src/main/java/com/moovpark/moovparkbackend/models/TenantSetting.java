@@ -255,6 +255,22 @@ public class TenantSetting extends BaseEntity {
     private java.util.List<LayoutSection> layoutConfig;
 
     // ==========================================
+    // PAGE CONFIGS (Lat 04) — bat/tat + sap xep section cua TUNG TRANG CON
+    // ==========================================
+
+    /**
+     * Page configs — mirror layoutConfig nhung cho 16 trang con (/faq,
+     * /teachers, /gallery, /reviews, /schedule, ...) thay vi chi trang chu.
+     * Map&lt;pageKey, danh sach LayoutSection cua trang do&gt;. NULL hoac
+     * thieu key = trang do dung mac dinh cua template (FE tu tinh, xem
+     * PAGE_DEFAULTS trong tenant-layout.ts). Khong co cot i18n rieng — xem
+     * WHY trong migration V20260818_01.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "page_configs", columnDefinition = "TEXT")
+    private java.util.Map<String, java.util.List<LayoutSection>> pageConfigs;
+
+    // ==========================================
     // NAV CONFIG (Pha D2/D3) — menu header tuy bien
     // ==========================================
 
@@ -343,6 +359,14 @@ public class TenantSetting extends BaseEntity {
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "layout_config_draft", columnDefinition = "TEXT")
     private java.util.List<LayoutSection> layoutConfigDraft;
+
+    /**
+     * Draft cua pageConfigs (Lat 04) — mirror layoutConfigDraft. NULL = khong
+     * co draft dang cho.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "page_configs_draft", columnDefinition = "TEXT")
+    private java.util.Map<String, java.util.List<LayoutSection>> pageConfigsDraft;
 
     /**
      * Draft cua navConfig (Pha D4) — mirror layoutConfigDraft. NULL = khong co draft

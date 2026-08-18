@@ -298,7 +298,8 @@ public class TenantServiceImpl implements TenantService {
                     null, null, null, null, // topBar
                     null, // navConfig
                     null, // contentBlocks
-                    null  // heroVariant
+                    null, // heroVariant
+                    null  // pageConfigs
             );
         }
         // Slogan la translatable — pick theo target lang.
@@ -368,7 +369,8 @@ public class TenantServiceImpl implements TenantService {
                 ts.getTopBarTone(),
                 localizedNavConfig,
                 localizedContentBlocks,
-                ts.getHeroVariant()
+                ts.getHeroVariant(),
+                (preview && ts.getPageConfigsDraft() != null) ? ts.getPageConfigsDraft() : ts.getPageConfigs()
         );
     }
 
@@ -502,6 +504,7 @@ public class TenantServiceImpl implements TenantService {
                 ts.getLandingCopyDraft() != null ? ts.getLandingCopyDraft() : Map.of(),
                 ts.getNavConfigDraft(),
                 ts.getContentBlocksDraft(),
+                ts.getPageConfigsDraft(),
                 ts.getDraftUpdatedAt().toString()
         );
     }
@@ -514,7 +517,8 @@ public class TenantServiceImpl implements TenantService {
     @Transactional
     public TenantAdminInfo saveDraft(Integer partnerId, List<LayoutSection> layoutConfig, Map<String, String> landingCopy,
                                       List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
-                                      Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks) {
+                                      Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
+                                      Map<String, List<LayoutSection>> pageConfigs) {
         Partner partner = findPartner(partnerId);
         assertCanManageTenantPage(partnerId);
 
@@ -542,6 +546,10 @@ public class TenantServiceImpl implements TenantService {
         }
         if (contentBlocks != null) {
             setting.setContentBlocksDraft(contentBlocks);
+            touched = true;
+        }
+        if (pageConfigs != null) {
+            setting.setPageConfigsDraft(pageConfigs);
             touched = true;
         }
         if (touched) {
@@ -581,6 +589,11 @@ public class TenantServiceImpl implements TenantService {
         if (setting.getLayoutConfigDraft() != null) {
             setting.setLayoutConfig(setting.getLayoutConfigDraft());
             setting.setLayoutConfigDraft(null);
+            publishedSomething = true;
+        }
+        if (setting.getPageConfigsDraft() != null) {
+            setting.setPageConfigs(setting.getPageConfigsDraft());
+            setting.setPageConfigsDraft(null);
             publishedSomething = true;
         }
         if (setting.getLandingCopyDraft() != null) {
@@ -714,6 +727,7 @@ public class TenantServiceImpl implements TenantService {
             setting.setLandingCopyDraft(null);
             setting.setNavConfigDraft(null);
             setting.setContentBlocksDraft(null);
+            setting.setPageConfigsDraft(null);
             setting.setDraftUpdatedAt(null);
             tenantSettingRepository.save(setting);
         });

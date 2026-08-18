@@ -241,7 +241,9 @@ public class PartnerRequests {
             /** Menu header (Pha D4) — validate qua NavConfigValidator lúc publish, không lúc save draft. */
             java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
             /** Khối tự do (Pha C1) — validate qua ContentBlockValidator lúc publish, không lúc save draft. */
-            java.util.Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks
+            java.util.Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
+            /** Page configs (Lát 04) — Map&lt;pageKey, danh sách LayoutSection&gt;, mirror layoutConfig cho từng trang con. */
+            java.util.Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs
     ) {}
 
     /**

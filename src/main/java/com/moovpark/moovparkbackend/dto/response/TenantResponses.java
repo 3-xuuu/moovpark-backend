@@ -103,7 +103,13 @@ public class TenantResponses {
             // Hero variant (Pha B4) — null = "classic". Hero khong nam trong
             // layoutConfig (khung co dinh) nen la field rieng, KHONG phai 1 key
             // trong mang section.
-            String heroVariant
+            String heroVariant,
+
+            // Page configs (Lat 04) — Map<pageKey, danh sach LayoutSection cua
+            // trang do>. Mirror layoutConfig nhung cho tung trang con (/faq,
+            // /teachers, /gallery, /reviews, /schedule, ...) thay vi chi trang
+            // chu. NULL hoac thieu key = trang do dung mac dinh cua template.
+            Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs
     ) {}
 
     /**
@@ -261,6 +267,8 @@ public class TenantResponses {
             List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
             /** Khối tự do draft (Pha C1). Null = đang dùng bản live. */
             Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
+            /** Page configs draft (Lát 04). Null = đang dùng bản live. */
+            Map<String, List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
             /** ISO-8601, null nếu chưa từng lưu draft. */
             String updatedAt
     ) {}
