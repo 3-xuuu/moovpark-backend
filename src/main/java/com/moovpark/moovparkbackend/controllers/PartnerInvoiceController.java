@@ -55,6 +55,8 @@ public class PartnerInvoiceController {
             @AuthenticationPrincipal User user,
             @RequestParam(required = false) String sourceType,
             @RequestParam(required = false) Boolean invoiceRequested,
+            @RequestParam(required = false) java.time.LocalDate fromDate,
+            @RequestParam(required = false) java.time.LocalDate toDate,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
@@ -77,6 +79,12 @@ public class PartnerInvoiceController {
                     }
                     if (invoiceRequested != null && !invoiceRequested.equals(inv.getInvoiceRequested())) {
                         return false;
+                    }
+                    if ((fromDate != null || toDate != null)) {
+                        if (inv.getCreatedAt() == null) return false;
+                        java.time.LocalDate createdDate = inv.getCreatedAt().toLocalDate();
+                        if (fromDate != null && createdDate.isBefore(fromDate)) return false;
+                        if (toDate != null && createdDate.isAfter(toDate)) return false;
                     }
                     return true;
                 })
