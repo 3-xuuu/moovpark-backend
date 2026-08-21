@@ -57,7 +57,7 @@ public class ReportTemplateController {
                         scope.branchIds(), courseId));
     }
 
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "Create a report template")
     @PostMapping
     public ResponseEntity<ReportTemplateResponse> createTemplate(
@@ -69,7 +69,7 @@ public class ReportTemplateController {
                 .body(templateService.createTemplate(request, scope.rootTenantId(), scope.branchId()));
     }
 
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "Update a report template")
     @PutMapping("/{id}")
     public ResponseEntity<ReportTemplateResponse> updateTemplate(
@@ -81,7 +81,7 @@ public class ReportTemplateController {
         return ResponseEntity.ok(templateService.updateTemplate(id, request, scope.rootTenantId(), scope.branchId()));
     }
 
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "Delete a report template")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -107,7 +107,7 @@ public class ReportTemplateController {
         return ResponseEntity.ok(templateService.getTemplateDetail(id, scope.rootTenantId()));
     }
 
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "Create a structured template (full snapshot)")
     @PostMapping("/structured")
     public ResponseEntity<ReportTemplateDetail> createStructured(
@@ -119,7 +119,7 @@ public class ReportTemplateController {
                 .body(templateService.createStructured(request, scope.rootTenantId(), scope.branchId()));
     }
 
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "Update a structured template (replaces sections/criteria)")
     @PutMapping("/{id}/structured")
     public ResponseEntity<ReportTemplateDetail> updateStructured(

@@ -176,9 +176,6 @@ public class Endpoints {
             "/api/partner/classes", "/api/partner/classes/**",
             "/api/partner/students", "/api/partner/students/**",
             "/api/course-data", "/api/course-data/**",
-            // school-web Phase 2: phễu tư vấn. SALES + owner (STAFF_ROLES); scope
-            // chi tiết (SALES chỉ thấy lead mình) enforce ở LeadService.
-            "/api/partner/leads", "/api/partner/leads/**",
             // school-web Phase 3: KPI sale. leaderboard/target owner-only ở KpiService.
             "/api/partner/kpi", "/api/partner/kpi/**",
             // school-web: kịch bản trả lời. Staff ĐỌC được; chỉ chủ trường sửa
@@ -197,6 +194,11 @@ public class Endpoints {
             // mình); quản lý (owner/ACCOUNTANT) vs duyệt-chi (owner) enforce trong
             // PayrollService, không diễn đạt theo path — mirror kpi/message-templates.
             "/api/partner/payroll", "/api/partner/payroll/**",
+    };
+
+    /** Phễu tuyển sinh là nghiệp vụ của SALES và chủ trường, không phải mọi staff. */
+    public static final String[] LEAD_ROUTES = {
+            "/api/partner/leads", "/api/partner/leads/**",
     };
 
     // Staff group + SYSTEM_ADMIN — quản lý hồ sơ giáo viên.
@@ -377,7 +379,7 @@ public class Endpoints {
     //
     // ┌─ [D] MIXED — ĐÃ siết method-level (@PreAuthorize trên endpoint GHI; GET giữ cho parent/teacher đọc) ─┐
     //   WalletController         deposits/withdrawals/transfers → CENTER/COMPLEX/PARTNER (GET ví: parent đọc)
-    //   ReportTemplateController CRUD (kể cả /structured) → staff (GET: teacher đọc)
+    //   ReportTemplateController CRUD (kể cả /structured) → owner + ACADEMIC (GET: teacher đọc)
     //   BannerController         POST/PATCH/DELETE → staff (GET list: app/parent đọc)
     //   ReportController         POST/PUT/DELETE /api/reports → TEACHER+staff (GV soạn; GET: parent đọc)
     //   CertificateController    create/issue/delete → staff (GET pdf: parent đọc)

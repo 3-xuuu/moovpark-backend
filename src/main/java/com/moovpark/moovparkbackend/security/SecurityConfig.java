@@ -197,6 +197,10 @@ public class SecurityConfig {
                         // PHẢI đứng TRƯỚC STAFF_ROUTES vì không nằm trong mảng đó.
                         .requestMatchers(Endpoints.RECRUITMENT_ROUTES)
                         .hasAnyRole("HR", "CENTER", "COMPLEX", "PARTNER")
+                        // Phễu tư vấn chỉ dành cho SALES và chủ trường. Đặt trước STAFF_ROUTES
+                        // để RECEPTION/ACADEMIC/ACCOUNTANT/HR không gọi trực tiếp được API lead.
+                        .requestMatchers(Endpoints.LEAD_ROUTES)
+                        .hasAnyRole("SALES", "CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         .requestMatchers(Endpoints.STAFF_OR_ADMIN_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "SYSTEM_ADMIN")
