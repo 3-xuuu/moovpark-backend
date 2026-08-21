@@ -94,8 +94,8 @@ public class LeadServiceImpl implements LeadService {
 
     /**
      * Chủ sở hữu (trung tâm hoặc chi nhánh) thấy mọi lead trong phạm vi node mình.
-     * Staff chỉ thấy lead được gán cho mình — cộng thêm lead CHƯA GÁN trong phạm vi,
-     * để lead từ intake public không nằm chết chờ chủ trường gán tay.
+     * SALES chỉ thấy lead được gán cho mình — cộng thêm lead CHƯA GÁN trong pool của cả
+     * center root. Lead public luôn có thể neo ở root, kể cả khi SALES thuộc một branch con.
      */
     @Override
     @Transactional(readOnly = true)
@@ -107,8 +107,8 @@ public class LeadServiceImpl implements LeadService {
             leads = leadRepository.findAllByRootScope(ctx.partnerId());
         } else {
             leads = new java.util.ArrayList<>(
-                    leadRepository.findAllByRootScopeAndStaff(ctx.partnerId(), ctx.staffId()));
-            leads.addAll(leadRepository.findUnassignedByRootScope(ctx.partnerId()));
+                    leadRepository.findAllByRootScopeAndStaff(ctx.rootId(), ctx.staffId()));
+            leads.addAll(leadRepository.findUnassignedByRootScope(ctx.rootId()));
         }
 
         return leads.stream()
@@ -121,7 +121,8 @@ public class LeadServiceImpl implements LeadService {
     @Transactional(readOnly = true)
     public List<LeadResponse> listUnassigned(User user) {
         CallerContext ctx = callerContextService.resolve(user);
-        return leadRepository.findUnassignedByRootScope(ctx.partnerId())
+        Integer scopeId = ctx.isSales() ? ctx.rootId() : ctx.partnerId();
+        return leadRepository.findUnassignedByRootScope(scopeId)
                 .stream().map(this::toResponse).toList();
     }
 
@@ -422,7 +423,7 @@ public class LeadServiceImpl implements LeadService {
     }
 
     /**
-     * SALES tự nhận một lead CHƯA GÁN trong phạm vi mình.
+     * SALES tự nhận một lead CHƯA GÁN trong pool của cùng center root.
      *
      * <p>WHY: intake public tạo lead với {@code assignedStaffId = null}. Nếu chỉ chủ
      * sở hữu mới gán được thì mọi lead từ form/fanpage đều nghẽn ở một người.</p>
@@ -431,12 +432,12 @@ public class LeadServiceImpl implements LeadService {
     @Transactional
     public LeadResponse claim(User user, Integer id) {
         CallerContext ctx = callerContextService.resolve(user);
-        if (ctx.staffId() == null) {
-            throw new ForbiddenException("Only staff can claim a lead.");
+        if (!ctx.isSales() || ctx.staffId() == null) {
+            throw new ForbiddenException("Only sales staff can claim a lead.");
         }
         Lead lead = leadRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Lead not found: " + id));
-        if (!inScope(ctx, lead)) {
+        if (!inRootScope(ctx, lead)) {
             throw new ForbiddenException("Lead does not belong to your school.");
         }
         // Phép kiểm sớm để trả lỗi tử tế trong trường hợp thường gặp: lead đã có người
@@ -844,7 +845,7 @@ public class LeadServiceImpl implements LeadService {
 
         List<Lead> due = ctx.isOwner()
                 ? leadRepository.findDueFollowUps(ctx.partnerId(), until)
-                : leadRepository.findDueFollowUpsForStaff(ctx.partnerId(), ctx.staffId(), until);
+                : leadRepository.findDueFollowUpsForStaff(ctx.rootId(), ctx.staffId(), until);
 
         return due.stream().map(this::toResponse).toList();
     }
@@ -864,7 +865,7 @@ public class LeadServiceImpl implements LeadService {
 
         List<Lead> stale = ctx.isOwner()
                 ? leadRepository.findStaleLeads(ctx.partnerId(), since)
-                : leadRepository.findStaleLeadsForStaff(ctx.partnerId(), ctx.staffId(), since);
+                : leadRepository.findStaleLeadsForStaff(ctx.rootId(), ctx.staffId(), since);
 
         return stale.stream().map(this::toResponse).toList();
     }
@@ -897,12 +898,25 @@ public class LeadServiceImpl implements LeadService {
         return lead;
     }
 
-    /** Lead thuộc node của caller, hoặc một chi nhánh con của node đó. */
+    /**
+     * Owner bị giới hạn theo node đang sở hữu; staff đã được lọc tiếp theo assignee nên dùng
+     * toàn bộ root. Nhờ vậy SALES ở branch vẫn xử lý được lead public neo tại center root.
+     */
     private boolean inScope(CallerContext ctx, Lead lead) {
-        if (ctx.partnerId().equals(lead.getPartnerId())) return true;
+        Integer scopeId = ctx.isOwner() ? ctx.partnerId() : ctx.rootId();
+        if (scopeId.equals(lead.getPartnerId())) return true;
         return partnerRepository.findById(lead.getPartnerId())
                 .map(Partner::getParentId)
-                .map(ctx.partnerId()::equals)
+                .map(scopeId::equals)
+                .orElse(false);
+    }
+
+    /** Lead nằm ở root hoặc một branch trực tiếp của cùng tenant tree. */
+    private boolean inRootScope(CallerContext ctx, Lead lead) {
+        if (ctx.rootId().equals(lead.getPartnerId())) return true;
+        return partnerRepository.findById(lead.getPartnerId())
+                .map(Partner::getParentId)
+                .map(ctx.rootId()::equals)
                 .orElse(false);
     }
 
