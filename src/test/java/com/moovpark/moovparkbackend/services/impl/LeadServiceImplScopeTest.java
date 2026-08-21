@@ -1,9 +1,12 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.AssignRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.RouteRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Lead;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.LeadSource;
 import com.moovpark.moovparkbackend.models.enums.LeadStage;
@@ -33,6 +36,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -59,53 +63,113 @@ class LeadServiceImplScopeTest {
     @InjectMocks LeadServiceImpl leadService;
 
     @Test
-    void branchSalesListsAssignedLeadsAndUnassignedPoolFromCenterRoot() {
+    void branchSalesListsOnlyAssignedLeadsAndPoolFromOwnBranch() {
         User user = User.builder().id(99).build();
         when(callerContextService.resolve(user)).thenReturn(branchSales());
-        when(leadRepository.findAllByRootScopeAndStaff(1, 7)).thenReturn(List.of());
-        when(leadRepository.findUnassignedByRootScope(1)).thenReturn(List.of());
+        when(leadRepository.findAllByRootScopeAndStaff(22, 7)).thenReturn(List.of());
+        when(leadRepository.findUnassignedByAssignedPartnerId(22)).thenReturn(List.of());
 
         leadService.listLeads(user, null);
 
-        verify(leadRepository).findAllByRootScopeAndStaff(1, 7);
-        verify(leadRepository).findUnassignedByRootScope(1);
+        verify(leadRepository).findAllByRootScopeAndStaff(22, 7);
+        verify(leadRepository).findUnassignedByAssignedPartnerId(22);
     }
 
     @Test
-    void branchSalesCanClaimUnassignedLeadOwnedByCenterRoot() {
+    void branchSalesCanClaimRootSourceLeadAfterItIsRoutedToTheirBranch() {
         User user = User.builder().id(99).build();
-        Lead unassigned = lead(101, null);
-        Lead claimed = lead(101, 7);
+        Lead unassigned = lead(101, 1, 22, null);
+        Lead claimed = lead(101, 1, 22, 7);
 
         when(callerContextService.resolve(user)).thenReturn(branchSales());
         when(leadRepository.findById(101))
                 .thenReturn(Optional.of(unassigned), Optional.of(claimed));
-        when(leadRepository.claimIfUnassigned(101, 7)).thenReturn(1);
+        when(leadRepository.claimIfUnassigned(101, 7, 22)).thenReturn(1);
         when(staffRepository.findById(7)).thenReturn(Optional.empty());
         when(partnerRepository.findById(1))
                 .thenReturn(Optional.of(Partner.builder().id(1).name("Center root").build()));
+        when(partnerRepository.findById(22))
+                .thenReturn(Optional.of(Partner.builder().id(22).parentId(1).name("Branch").build()));
 
         var response = leadService.claim(user, 101);
 
         assertEquals(7, response.assignedStaffId());
-        verify(leadRepository).claimIfUnassigned(101, 7);
+        verify(leadRepository).claimIfUnassigned(101, 7, 22);
     }
 
     @Test
-    void branchSalesCanUpdateAnAssignedLeadOwnedByCenterRoot() {
+    void branchSalesCannotClaimLeadStillInRootPool() {
         User user = User.builder().id(99).build();
-        Lead assigned = lead(102, 7);
+        when(callerContextService.resolve(user)).thenReturn(branchSales());
+        when(leadRepository.findById(101)).thenReturn(Optional.of(lead(101, 1, 1, null)));
+
+        assertThrows(ForbiddenException.class, () -> leadService.claim(user, 101));
+    }
+
+    @Test
+    void branchSalesCanUpdateAssignedLeadWhoseSourceIsCenterRoot() {
+        User user = User.builder().id(99).build();
+        Lead assigned = lead(102, 1, 22, 7);
 
         when(callerContextService.resolve(user)).thenReturn(branchSales());
         when(leadRepository.findById(102)).thenReturn(Optional.of(assigned));
         when(staffRepository.findById(7)).thenReturn(Optional.empty());
         when(partnerRepository.findById(1))
                 .thenReturn(Optional.of(Partner.builder().id(1).name("Center root").build()));
+        when(partnerRepository.findById(22))
+                .thenReturn(Optional.of(Partner.builder().id(22).parentId(1).name("Branch").build()));
 
         var response = leadService.updateStage(user, 102, new UpdateStageRequest("CONTACTED"));
 
         assertEquals("CONTACTED", response.stage());
         verify(leadRepository).save(assigned);
+    }
+
+    @Test
+    void rootOwnerCanRouteLeadToBranchPoolAndClearAssignee() {
+        User user = User.builder().id(1).build();
+        CallerContext rootOwner = new CallerContext(
+                1, 1, true, null, null, true, "Center root", "Center root");
+        Lead lead = lead(103, 1, 1, 7);
+        Partner root = Partner.builder().id(1).name("Center root").build();
+        Partner branch = Partner.builder().id(22).parentId(1).name("Branch").build();
+
+        when(callerContextService.resolve(user)).thenReturn(rootOwner);
+        when(callerContextService.ownsNode(rootOwner, 22)).thenReturn(true);
+        when(leadRepository.findById(103)).thenReturn(Optional.of(lead));
+        when(partnerRepository.findById(1)).thenReturn(Optional.of(root));
+        when(partnerRepository.findById(22)).thenReturn(Optional.of(branch));
+        when(staffRepository.findActiveWithUserByPartnerId(22)).thenReturn(List.of());
+
+        var response = leadService.route(user, 103, new RouteRequest(22));
+
+        assertEquals(22, response.assignedPartnerId());
+        assertNull(response.assignedStaffId());
+        verify(leadRepository).save(lead);
+    }
+
+    @Test
+    void assigningBranchSalesAlsoMovesOperationalOwnershipToThatBranch() {
+        User user = User.builder().id(1).build();
+        CallerContext rootOwner = new CallerContext(
+                1, 1, true, null, null, true, "Center root", "Center root");
+        Lead lead = lead(104, 1, 1, null);
+        Partner root = Partner.builder().id(1).name("Center root").build();
+        Partner branch = Partner.builder().id(22).parentId(1).name("Branch").build();
+        Staff branchSales = Staff.builder().id(9).partnerId(22).role(StaffRole.SALES).build();
+
+        when(callerContextService.resolve(user)).thenReturn(rootOwner);
+        when(leadRepository.findById(104)).thenReturn(Optional.of(lead));
+        when(staffRepository.findByIdAndRootScopeWithUser(9, 1)).thenReturn(Optional.of(branchSales));
+        when(staffRepository.findById(9)).thenReturn(Optional.of(branchSales));
+        when(partnerRepository.findById(1)).thenReturn(Optional.of(root));
+        when(partnerRepository.findById(22)).thenReturn(Optional.of(branch));
+
+        var response = leadService.assign(user, 104, new AssignRequest(9));
+
+        assertEquals(22, response.assignedPartnerId());
+        assertEquals(9, response.assignedStaffId());
+        verify(leadRepository).save(lead);
     }
 
     @Test
@@ -124,10 +188,12 @@ class LeadServiceImplScopeTest {
         return new CallerContext(22, 1, false, 7, StaffRole.SALES, false, "Branch", "Center root");
     }
 
-    private Lead lead(Integer id, Integer assignedStaffId) {
+    private Lead lead(Integer id, Integer sourcePartnerId, Integer assignedPartnerId, Integer assignedStaffId) {
         return Lead.builder()
                 .id(id)
-                .partnerId(1)
+                .partnerId(sourcePartnerId)
+                .sourcePartnerId(sourcePartnerId)
+                .assignedPartnerId(assignedPartnerId)
                 .assignedStaffId(assignedStaffId)
                 .parentName("Parent")
                 .source(LeadSource.WEB_FORM)

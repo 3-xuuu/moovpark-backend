@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.PublicLeadRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.RouteRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.SetFollowUpRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenSecret;
@@ -47,6 +48,9 @@ public interface LeadService {
 
     /** Chủ sở hữu gán/gỡ SALES phụ trách. */
     LeadResponse assign(User user, Integer id, AssignRequest request);
+
+    /** Root owner chuyển lead sang pool của root/branch khác trong cùng tenant tree. */
+    LeadResponse route(User user, Integer id, RouteRequest request);
 
     /**
      * Tải lead hiện tại của từng SALES + pool chưa gán — chủ sở hữu dùng để cân người

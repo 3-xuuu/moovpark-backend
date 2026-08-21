@@ -138,7 +138,10 @@ public class LeadParentProfileService {
         String phone = lead.getParentPhone() != null ? lead.getParentPhone() : "";
         if (email.isBlank() && phone.isBlank()) return List.of();
 
-        return leadRepository.findSiblingLeads(ctx.partnerId(), lead.getId(), email, phone)
+        List<Lead> siblings = ctx.isRootOwner()
+                ? leadRepository.findSiblingLeads(ctx.partnerId(), lead.getId(), email, phone)
+                : leadRepository.findSiblingLeadsAtNode(ctx.partnerId(), lead.getId(), email, phone);
+        return siblings
                 .stream()
                 .map(l -> RelatedLead.builder()
                         .id(l.getId())

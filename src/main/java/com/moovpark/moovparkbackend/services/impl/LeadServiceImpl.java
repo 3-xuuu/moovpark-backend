@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.PublicLeadRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.RouteRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.SetFollowUpRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
@@ -94,8 +95,8 @@ public class LeadServiceImpl implements LeadService {
 
     /**
      * Chủ sở hữu (trung tâm hoặc chi nhánh) thấy mọi lead trong phạm vi node mình.
-     * SALES chỉ thấy lead được gán cho mình — cộng thêm lead CHƯA GÁN trong pool của cả
-     * center root. Lead public luôn có thể neo ở root, kể cả khi SALES thuộc một branch con.
+     * SALES chỉ thấy lead được gán cho mình và pool CHƯA GÁN của đúng node mình.
+     * Root pool và từng Partner pool tách biệt; root owner phải route lead xuống branch trước.
      */
     @Override
     @Transactional(readOnly = true)
@@ -107,12 +108,12 @@ public class LeadServiceImpl implements LeadService {
             leads = leadRepository.findAllByRootScope(ctx.partnerId());
         } else {
             leads = new java.util.ArrayList<>(
-                    leadRepository.findAllByRootScopeAndStaff(ctx.rootId(), ctx.staffId()));
-            leads.addAll(leadRepository.findUnassignedByRootScope(ctx.rootId()));
+                    leadRepository.findAllByRootScopeAndStaff(ctx.partnerId(), ctx.staffId()));
+            leads.addAll(leadRepository.findUnassignedByAssignedPartnerId(ctx.partnerId()));
         }
 
         return leads.stream()
-                .filter(l -> branchId == null || branchId.equals(l.getPartnerId()))
+                .filter(l -> branchId == null || branchId.equals(l.getAssignedPartnerId()))
                 .map(this::toResponse)
                 .toList();
     }
@@ -121,8 +122,10 @@ public class LeadServiceImpl implements LeadService {
     @Transactional(readOnly = true)
     public List<LeadResponse> listUnassigned(User user) {
         CallerContext ctx = callerContextService.resolve(user);
-        Integer scopeId = ctx.isSales() ? ctx.rootId() : ctx.partnerId();
-        return leadRepository.findUnassignedByRootScope(scopeId)
+        List<Lead> leads = ctx.isOwner()
+                ? leadRepository.findUnassignedByRootScope(ctx.partnerId())
+                : leadRepository.findUnassignedByAssignedPartnerId(ctx.partnerId());
+        return leads
                 .stream().map(this::toResponse).toList();
     }
 
@@ -210,12 +213,13 @@ public class LeadServiceImpl implements LeadService {
         if (assignee == null && ctx.isSales()) {
             assignee = ctx.staffId();
         }
-        if (!callerContextService.staffInScope(ctx, assignee)) {
-            throw new ForbiddenException("Assignee is not a staff member of your school.");
-        }
+        Staff assigneeStaff = assignee != null ? requireSalesInScope(ctx, assignee) : null;
+        Integer assignedPartnerId = assigneeStaff != null ? assigneeStaff.getPartnerId() : ownerPartnerId;
 
         Lead lead = Lead.builder()
                 .partnerId(ownerPartnerId)
+                .sourcePartnerId(ownerPartnerId)
+                .assignedPartnerId(assignedPartnerId)
                 .assignedStaffId(assignee)
                 .parentName(request.parentName())
                 .parentPhone(request.parentPhone())
@@ -270,15 +274,34 @@ public class LeadServiceImpl implements LeadService {
         }
         Lead lead = loadAccessible(ctx, id);
 
-        // Không validate ở đây thì lead bị gán cho staff ngoài phạm vi → không SALES
-        // nào query ra được nữa, KPI cũng không đếm. Lead thành mồ côi.
-        if (!callerContextService.staffInScope(ctx, request.staffId())) {
-            throw new ForbiddenException("Assignee is not a staff member of your school.");
+        Staff assignee = request.staffId() != null ? requireSalesInScope(ctx, request.staffId()) : null;
+        if (assignee != null) {
+            // Assignment to a person also moves operational ownership to that person's branch.
+            lead.setAssignedPartnerId(assignee.getPartnerId());
         }
 
         lead.setAssignedStaffId(request.staffId());
         leadRepository.save(lead);
         notifyAssignee(lead, request.staffId());
+        return toResponse(lead);
+    }
+
+    @Override
+    @Transactional
+    public LeadResponse route(User user, Integer id, RouteRequest request) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isRootOwner()) {
+            throw new ForbiddenException("Only the root owner can route leads between branches.");
+        }
+        if (!callerContextService.ownsNode(ctx, request.partnerId())) {
+            throw new ForbiddenException("Target branch does not belong to your school.");
+        }
+
+        Lead lead = loadAccessible(ctx, id);
+        lead.setAssignedPartnerId(request.partnerId());
+        lead.setAssignedStaffId(null);
+        leadRepository.save(lead);
+        notifyUnassignedAtNode(lead);
         return toResponse(lead);
     }
 
@@ -294,7 +317,7 @@ public class LeadServiceImpl implements LeadService {
                 .map(s -> s.getUserId())
                 .filter(Objects::nonNull)
                 .ifPresent(assigneeUserId -> notificationService.notifyStaffUser(
-                        rootOf(lead.getPartnerId()),
+                        rootOf(lead.getAssignedPartnerId()),
                         assigneeUserId,
                         StaffNotice.LEAD_ASSIGNED,
                         lead.getParentName(),
@@ -307,6 +330,25 @@ public class LeadServiceImpl implements LeadService {
         return partnerRepository.findById(nodeId)
                 .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
                 .orElse(nodeId);
+    }
+
+    /** Notify only the SALES and owner of the operational node; sibling branches stay isolated. */
+    private void notifyUnassignedAtNode(Lead lead) {
+        Integer nodeId = lead.getAssignedPartnerId();
+        Integer rootId = rootOf(nodeId);
+
+        staffRepository.findActiveWithUserByPartnerId(nodeId).stream()
+                .filter(s -> s.getRole() == StaffRole.SALES && s.getUserId() != null)
+                .map(Staff::getUserId)
+                .distinct()
+                .forEach(userId -> notificationService.notifyStaffUser(
+                        rootId, userId, StaffNotice.LEAD_UNCLAIMED, lead.getParentName(), "/pipeline"));
+
+        partnerRepository.findById(nodeId)
+                .map(Partner::getUserId)
+                .filter(Objects::nonNull)
+                .ifPresent(userId -> notificationService.notifyStaffUser(
+                        rootId, userId, StaffNotice.LEAD_UNCLAIMED, lead.getParentName(), "/pipeline"));
     }
 
     /**
@@ -363,6 +405,8 @@ public class LeadServiceImpl implements LeadService {
         return StaffWorkload.builder()
                 .staffId(staff.getId())
                 .staffName(staff.getUser() != null ? staff.getUser().getFullName() : "—")
+                .partnerId(staff.getPartnerId())
+                .partnerName(staff.getPartner() != null ? staff.getPartner().getName() : null)
                 .activeLeads(leads.size())
                 .newUnhandled(newUnhandled)
                 .overdueFollowUps(overdue)
@@ -385,10 +429,7 @@ public class LeadServiceImpl implements LeadService {
             throw new ForbiddenException("Only the school owner can reassign leads.");
         }
         Integer toStaffId = request.toStaffId();
-        // null = trả về pool chưa gán; ngược lại người nhận phải thuộc phạm vi.
-        if (toStaffId != null && !callerContextService.staffInScope(ctx, toStaffId)) {
-            throw new ForbiddenException("Assignee is not a staff member of your school.");
-        }
+        Staff targetStaff = toStaffId != null ? requireSalesInScope(ctx, toStaffId) : null;
 
         // Bỏ trùng nhưng giữ thứ tự client gửi — id lặp không được ghi hai lần.
         List<Integer> ids = request.leadIds().stream().filter(Objects::nonNull).distinct().toList();
@@ -397,6 +438,9 @@ public class LeadServiceImpl implements LeadService {
         Lead sample = null;
         for (Integer id : ids) {
             Lead lead = loadAccessible(ctx, id); // enforce scope từng lead
+            if (targetStaff != null) {
+                lead.setAssignedPartnerId(targetStaff.getPartnerId());
+            }
             lead.setAssignedStaffId(toStaffId);
             leadRepository.save(lead);
             changed.add(toResponse(lead));
@@ -415,7 +459,7 @@ public class LeadServiceImpl implements LeadService {
                 .map(Staff::getUserId)
                 .filter(Objects::nonNull)
                 .ifPresent(assigneeUserId -> notificationService.notifyStaffUser(
-                        rootOf(sample.getPartnerId()),
+                        rootOf(sample.getAssignedPartnerId()),
                         assigneeUserId,
                         StaffNotice.LEAD_ASSIGNED,
                         count > 1 ? sample.getParentName() + " +" + (count - 1) : sample.getParentName(),
@@ -423,7 +467,7 @@ public class LeadServiceImpl implements LeadService {
     }
 
     /**
-     * SALES tự nhận một lead CHƯA GÁN trong pool của cùng center root.
+     * SALES tự nhận một lead CHƯA GÁN trong pool của đúng Partner mình.
      *
      * <p>WHY: intake public tạo lead với {@code assignedStaffId = null}. Nếu chỉ chủ
      * sở hữu mới gán được thì mọi lead từ form/fanpage đều nghẽn ở một người.</p>
@@ -437,8 +481,8 @@ public class LeadServiceImpl implements LeadService {
         }
         Lead lead = leadRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Lead not found: " + id));
-        if (!inRootScope(ctx, lead)) {
-            throw new ForbiddenException("Lead does not belong to your school.");
+        if (!ctx.partnerId().equals(lead.getAssignedPartnerId())) {
+            throw new ForbiddenException("Lead is assigned to another branch.");
         }
         // Phép kiểm sớm để trả lỗi tử tế trong trường hợp thường gặp: lead đã có người
         // phụ trách từ lâu. Nó KHÔNG phải thứ chống cuộc đua — chuyện đó ở câu UPDATE.
@@ -448,7 +492,7 @@ public class LeadServiceImpl implements LeadService {
 
         // Người thua cuộc đua nhận đúng thông báo này, thay vì âm thầm tin lead là của
         // mình rồi gọi cho một phụ huynh mà đồng nghiệp vừa gọi xong.
-        if (leadRepository.claimIfUnassigned(id, ctx.staffId()) == 0) {
+        if (leadRepository.claimIfUnassigned(id, ctx.staffId(), ctx.partnerId()) == 0) {
             throw new BusinessException("Someone just claimed this lead.");
         }
 
@@ -586,8 +630,10 @@ public class LeadServiceImpl implements LeadService {
             throw new BusinessException("Student name is required to convert this lead.");
         }
 
-        // Nhà của học viên = node sở hữu lead. Lead của root → học viên cấp chuỗi (branch null).
-        Integer branchId = ctx.rootId().equals(lead.getPartnerId()) ? null : lead.getPartnerId();
+        // Học viên thuộc node đang xử lý lead, không phải node nguồn marketing.
+        Integer branchId = ctx.rootId().equals(lead.getAssignedPartnerId())
+                ? null
+                : lead.getAssignedPartnerId();
 
         Integer parentId = resolveParentForLead(ctx, lead, request.parentId());
 
@@ -671,6 +717,8 @@ public class LeadServiceImpl implements LeadService {
 
         Lead lead = Lead.builder()
                 .partnerId(ownerPartnerId)
+                .sourcePartnerId(ownerPartnerId)
+                .assignedPartnerId(ownerPartnerId)
                 .parentName(request.parentName())
                 .parentPhone(request.parentPhone())
                 .parentEmail(request.parentEmail())
@@ -684,15 +732,7 @@ public class LeadServiceImpl implements LeadService {
         leadRepository.save(lead);
         recordEvent(lead, null, LeadStage.NEW, null);
 
-        // Lead từ form/fanpage chưa gán cho ai — báo cho MỌI SALES (và chủ trường), vì
-        // chưa biết ai sẽ nhận. Im lặng ở đây nghĩa là lead nằm chờ tới khi có người
-        // tình cờ mở pipeline. Lễ tân và kế toán không cần biết, nên không gửi họ.
-        notificationService.notifyStaffRole(
-                rootOf(ownerPartnerId),
-                StaffRole.SALES,
-                StaffNotice.LEAD_UNCLAIMED,
-                lead.getParentName(),
-                "/pipeline");
+        notifyUnassignedAtNode(lead);
     }
 
     // ─────────────────────── Webhook intake (fanpage / Zalo) ───────────────────────
@@ -845,7 +885,7 @@ public class LeadServiceImpl implements LeadService {
 
         List<Lead> due = ctx.isOwner()
                 ? leadRepository.findDueFollowUps(ctx.partnerId(), until)
-                : leadRepository.findDueFollowUpsForStaff(ctx.rootId(), ctx.staffId(), until);
+                : leadRepository.findDueFollowUpsForStaff(ctx.partnerId(), ctx.staffId(), until);
 
         return due.stream().map(this::toResponse).toList();
     }
@@ -865,7 +905,7 @@ public class LeadServiceImpl implements LeadService {
 
         List<Lead> stale = ctx.isOwner()
                 ? leadRepository.findStaleLeads(ctx.partnerId(), since)
-                : leadRepository.findStaleLeadsForStaff(ctx.rootId(), ctx.staffId(), since);
+                : leadRepository.findStaleLeadsForStaff(ctx.partnerId(), ctx.staffId(), since);
 
         return stale.stream().map(this::toResponse).toList();
     }
@@ -899,24 +939,15 @@ public class LeadServiceImpl implements LeadService {
     }
 
     /**
-     * Owner bị giới hạn theo node đang sở hữu; staff đã được lọc tiếp theo assignee nên dùng
-     * toàn bộ root. Nhờ vậy SALES ở branch vẫn xử lý được lead public neo tại center root.
+     * assignedPartnerId là boundary vận hành: root owner phủ cả cây, branch owner/staff chỉ
+     * phủ đúng node mình. Staff còn bị lọc tiếp theo assignedStaffId trong loadAccessible.
      */
     private boolean inScope(CallerContext ctx, Lead lead) {
-        Integer scopeId = ctx.isOwner() ? ctx.partnerId() : ctx.rootId();
-        if (scopeId.equals(lead.getPartnerId())) return true;
-        return partnerRepository.findById(lead.getPartnerId())
+        if (ctx.partnerId().equals(lead.getAssignedPartnerId())) return true;
+        if (!ctx.isOwner()) return false;
+        return partnerRepository.findById(lead.getAssignedPartnerId())
                 .map(Partner::getParentId)
-                .map(scopeId::equals)
-                .orElse(false);
-    }
-
-    /** Lead nằm ở root hoặc một branch trực tiếp của cùng tenant tree. */
-    private boolean inRootScope(CallerContext ctx, Lead lead) {
-        if (ctx.rootId().equals(lead.getPartnerId())) return true;
-        return partnerRepository.findById(lead.getPartnerId())
-                .map(Partner::getParentId)
-                .map(ctx.rootId()::equals)
+                .map(ctx.partnerId()::equals)
                 .orElse(false);
     }
 
@@ -937,16 +968,35 @@ public class LeadServiceImpl implements LeadService {
                 .orElse(null);
     }
 
+    private Staff requireSalesInScope(CallerContext ctx, Integer staffId) {
+        if (!ctx.isOwner() && !Objects.equals(ctx.staffId(), staffId)) {
+            throw new ForbiddenException("Staff cannot assign a lead to another salesperson.");
+        }
+        Staff staff = staffRepository.findByIdAndRootScopeWithUser(staffId, ctx.partnerId())
+                .orElseThrow(() -> new ForbiddenException("Assignee is not a staff member of your school."));
+        if (staff.getRole() != StaffRole.SALES) {
+            throw new BusinessException("Leads can only be assigned to sales staff.");
+        }
+        return staff;
+    }
+
     private LeadResponse toResponse(Lead l) {
         String staffName = staffName(l.getAssignedStaffId());
-        String partnerName = partnerRepository.findById(l.getPartnerId())
+        String sourcePartnerName = partnerRepository.findById(l.getSourcePartnerId())
+                .map(Partner::getName)
+                .orElse(null);
+        String assignedPartnerName = partnerRepository.findById(l.getAssignedPartnerId())
                 .map(Partner::getName)
                 .orElse(null);
 
         return LeadResponse.builder()
                 .id(l.getId())
-                .partnerId(l.getPartnerId())
-                .partnerName(partnerName)
+                .partnerId(l.getAssignedPartnerId())
+                .partnerName(assignedPartnerName)
+                .sourcePartnerId(l.getSourcePartnerId())
+                .sourcePartnerName(sourcePartnerName)
+                .assignedPartnerId(l.getAssignedPartnerId())
+                .assignedPartnerName(assignedPartnerName)
                 .assignedStaffId(l.getAssignedStaffId())
                 .assignedStaffName(staffName)
                 .parentName(l.getParentName())

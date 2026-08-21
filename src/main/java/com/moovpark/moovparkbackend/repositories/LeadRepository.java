@@ -18,8 +18,8 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
      */
     @Query("""
             SELECT l FROM Lead l
-            WHERE l.partnerId = :partnerId
-               OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
+            WHERE l.assignedPartnerId = :partnerId
+               OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)
             ORDER BY l.updatedAt DESC
             """)
     List<Lead> findAllByRootScope(@Param("partnerId") Integer partnerId);
@@ -27,8 +27,8 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
     /** Lead của một SALES cụ thể (trong phạm vi tenant) — SALES chỉ thấy của mình. */
     @Query("""
             SELECT l FROM Lead l
-            WHERE (l.partnerId = :partnerId
-                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+            WHERE (l.assignedPartnerId = :partnerId
+                   OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND l.assignedStaffId = :staffId
             ORDER BY l.updatedAt DESC
             """)
@@ -44,12 +44,21 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
      */
     @Query("""
             SELECT l FROM Lead l
-            WHERE (l.partnerId = :partnerId
-                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+            WHERE (l.assignedPartnerId = :partnerId
+                   OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND l.assignedStaffId IS NULL
             ORDER BY l.createdAt DESC
             """)
     List<Lead> findUnassignedByRootScope(@Param("partnerId") Integer partnerId);
+
+    /** Pool chưa gán của ĐÚNG một node — SALES root không được nhìn pool các branch con. */
+    @Query("""
+            SELECT l FROM Lead l
+            WHERE l.assignedPartnerId = :partnerId
+              AND l.assignedStaffId IS NULL
+            ORDER BY l.createdAt DESC
+            """)
+    List<Lead> findUnassignedByAssignedPartnerId(@Param("partnerId") Integer partnerId);
 
     /**
      * Lead đến hạn liên hệ trong cả phạm vi tenant, tính cả lead đã quá hạn — chủ
@@ -64,8 +73,8 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
      */
     @Query("""
             SELECT l FROM Lead l
-            WHERE (l.partnerId = :partnerId
-                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+            WHERE (l.assignedPartnerId = :partnerId
+                   OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND l.nextFollowUpAt IS NOT NULL
               AND l.nextFollowUpAt <= :until
               AND l.stage NOT IN (com.moovpark.moovparkbackend.models.enums.LeadStage.WON,
@@ -78,8 +87,8 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
     /** Như trên nhưng chỉ lead của một staff — SALES không thấy việc của đồng nghiệp. */
     @Query("""
             SELECT l FROM Lead l
-            WHERE (l.partnerId = :partnerId
-                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+            WHERE (l.assignedPartnerId = :partnerId
+                   OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND l.assignedStaffId = :staffId
               AND l.nextFollowUpAt IS NOT NULL
               AND l.nextFollowUpAt <= :until
@@ -103,8 +112,8 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
      */
     @Query("""
             SELECT l FROM Lead l
-            WHERE (l.partnerId = :partnerId
-                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+            WHERE (l.assignedPartnerId = :partnerId
+                   OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND l.nextFollowUpAt IS NULL
               AND COALESCE(l.lastActivityAt, l.createdAt) < :since
               AND l.stage NOT IN (com.moovpark.moovparkbackend.models.enums.LeadStage.WON,
@@ -117,8 +126,8 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
     /** Như trên nhưng chỉ lead của một staff. Xem ghi chú kiểu tham số ở {@link #findDueFollowUps}. */
     @Query("""
             SELECT l FROM Lead l
-            WHERE (l.partnerId = :partnerId
-                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+            WHERE (l.assignedPartnerId = :partnerId
+                   OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND l.assignedStaffId = :staffId
               AND l.nextFollowUpAt IS NULL
               AND COALESCE(l.lastActivityAt, l.createdAt) < :since
@@ -142,8 +151,8 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
      */
     @Query("""
             SELECT l FROM Lead l
-            WHERE (l.partnerId = :partnerId
-                   OR l.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
+            WHERE (l.assignedPartnerId = :partnerId
+                   OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND l.id <> :excludeLeadId
               AND ((:email <> '' AND LOWER(l.parentEmail) = LOWER(:email))
                 OR (:phone <> '' AND l.parentPhone = :phone))
@@ -153,6 +162,19 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
                                 @Param("excludeLeadId") Integer excludeLeadId,
                                 @Param("email") String email,
                                 @Param("phone") String phone);
+
+    @Query("""
+            SELECT l FROM Lead l
+            WHERE l.assignedPartnerId = :partnerId
+              AND l.id <> :excludeLeadId
+              AND ((:email <> '' AND LOWER(l.parentEmail) = LOWER(:email))
+                OR (:phone <> '' AND l.parentPhone = :phone))
+            ORDER BY l.createdAt DESC
+            """)
+    List<Lead> findSiblingLeadsAtNode(@Param("partnerId") Integer partnerId,
+                                      @Param("excludeLeadId") Integer excludeLeadId,
+                                      @Param("email") String email,
+                                      @Param("phone") String phone);
 
     /** Đếm theo stage cho 1 SALES — nguồn convert-rate KPI (Phase 3). */
     long countByAssignedStaffIdAndStage(Integer assignedStaffId, LeadStage stage);
@@ -178,7 +200,11 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE Lead l SET l.assignedStaffId = :staffId
-            WHERE l.id = :leadId AND l.assignedStaffId IS NULL
+            WHERE l.id = :leadId
+              AND l.assignedPartnerId = :partnerId
+              AND l.assignedStaffId IS NULL
             """)
-    int claimIfUnassigned(@Param("leadId") Integer leadId, @Param("staffId") Integer staffId);
+    int claimIfUnassigned(@Param("leadId") Integer leadId,
+                          @Param("staffId") Integer staffId,
+                          @Param("partnerId") Integer partnerId);
 }

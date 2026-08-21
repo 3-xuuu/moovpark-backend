@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.dto.request;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Builder;
 
@@ -114,6 +115,15 @@ public class LeadRequests {
     /** Gán / đổi SALES phụ trách (chủ trường). */
     public record AssignRequest(
             Integer staffId
+    ) {}
+
+    /**
+     * Chuyển lead sang pool của một node vận hành. Chỉ root owner dùng để phân lead
+     * từ Center xuống Partner; thao tác luôn gỡ SALES cũ để branch tự claim lại.
+     */
+    public record RouteRequest(
+            @NotNull(message = "partnerId is required")
+            Integer partnerId
     ) {}
 
     /**

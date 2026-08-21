@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.request.LeadRequests.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.CreateLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.LogActivityRequest;
+import com.moovpark.moovparkbackend.dto.request.LeadRequests.RouteRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.SetFollowUpRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.UpdateStageRequest;
 import com.moovpark.moovparkbackend.dto.response.LeadResponses.IntakeTokenSecret;
@@ -140,6 +141,15 @@ public class LeadController {
             @PathVariable Integer id,
             @RequestBody AssignRequest request) {
         return ResponseEntity.ok(service.assign(user, id, request));
+    }
+
+    @Operation(summary = "[ROOT OWNER] Chuyển lead sang pool của Center/Partner khác")
+    @PatchMapping("/{id}/route")
+    public ResponseEntity<LeadResponse> route(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id,
+            @Valid @RequestBody RouteRequest request) {
+        return ResponseEntity.ok(service.route(user, id, request));
     }
 
     @Operation(summary = "[OWNER] Dời nhiều lead sang một SALES (hoặc trả về pool) trong một lượt")

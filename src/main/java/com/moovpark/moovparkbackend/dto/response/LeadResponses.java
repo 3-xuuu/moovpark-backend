@@ -11,10 +11,16 @@ public class LeadResponses {
     @Builder
     public record LeadResponse(
             Integer id,
-            /** Node sở hữu lead — root tenant hoặc chi nhánh. */
+            /** Legacy alias của assignedPartnerId để client cũ tiếp tục lọc theo branch. */
             Integer partnerId,
-            /** Tên node sở hữu — chủ trung tâm cần để biết lead thuộc chi nhánh nào. */
+            /** Legacy alias của assignedPartnerName. */
             String partnerName,
+            /** Node nơi lead phát sinh; không đổi khi phân công. */
+            Integer sourcePartnerId,
+            String sourcePartnerName,
+            /** Node đang chịu trách nhiệm xử lý và là boundary hiển thị dữ liệu. */
+            Integer assignedPartnerId,
+            String assignedPartnerName,
             Integer assignedStaffId,
             String assignedStaffName,
             String parentName,
@@ -111,6 +117,8 @@ public class LeadResponses {
     public record StaffWorkload(
             Integer staffId,
             String staffName,
+            Integer partnerId,
+            String partnerName,
             /** Lead còn sống (stage khác WON/LOST) đang gán cho người này. */
             int activeLeads,
             /** Lead NEW chưa chạm lần nào — phần dễ rơi nhất trong tải. */
