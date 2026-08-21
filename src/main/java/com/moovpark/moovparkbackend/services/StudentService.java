@@ -12,31 +12,31 @@ import java.util.List;
 
 public interface StudentService {
 
-    List<StudentResponse.ParentSummary> listParents(Integer partnerId);
+    List<StudentResponse.ParentSummary> listParents(StudentAccessContext context);
 
     /** Typeahead search phu huynh — tra ve top-N khop search (rong = top-N moi nhat). */
-    List<StudentResponse.ParentSummary> searchParents(Integer partnerId, String search, int limit);
+    List<StudentResponse.ParentSummary> searchParents(StudentAccessContext context, String search, int limit);
 
-    /** @deprecated Replaced by {@link #pageStudents(Integer, String, Pageable)}. */
+    /** @deprecated Replaced by {@link #pageStudents(StudentAccessContext, String, Pageable)}. */
     @Deprecated
-    List<StudentResponse.StudentSummary> listStudents(Integer partnerId);
+    List<StudentResponse.StudentSummary> listStudents(StudentAccessContext context);
 
     /**
      * Paginated + searchable student list.
      * @param search optional substring match on fullName/parentName/parentPhone (case-insensitive). Empty = all.
      */
-    Page<StudentResponse.StudentSummary> pageStudents(Integer partnerId, String search, Pageable pageable);
+    Page<StudentResponse.StudentSummary> pageStudents(StudentAccessContext context, String search, Pageable pageable);
 
-    StudentResponse.StudentDetail getStudent(Integer studentId, Integer partnerId);
+    StudentResponse.StudentDetail getStudent(Integer studentId, StudentAccessContext context);
 
     /** @return id học viên vừa tạo — luồng convert lead cần để gán converted_student_id. */
-    Integer createStudent(StudentCreateRequest request, Integer partnerId);
+    Integer createStudent(StudentCreateRequest request, StudentAccessContext context);
 
-    void updateStudent(StudentUpdateRequest request, Integer partnerId);
+    void updateStudent(StudentUpdateRequest request, StudentAccessContext context);
 
-    void toggleStatus(Integer studentId, String status, Integer partnerId);
+    void toggleStatus(Integer studentId, String status, StudentAccessContext context);
 
-    void bulkAssign(BulkAssignRequest request, Integer partnerId);
+    void bulkAssign(BulkAssignRequest request, StudentAccessContext context);
 
-    void withdrawClasses(WithdrawRequest request, Integer partnerId);
+    void withdrawClasses(WithdrawRequest request, StudentAccessContext context);
 }

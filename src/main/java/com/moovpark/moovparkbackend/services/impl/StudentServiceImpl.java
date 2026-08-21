@@ -16,6 +16,7 @@ import com.moovpark.moovparkbackend.models.enums.StudentStatus;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.StudentAccessContext;
 import com.moovpark.moovparkbackend.services.StudentService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
@@ -52,9 +53,9 @@ public class StudentServiceImpl implements StudentService {
     private final PlanQuotaValidator quotaValidator;
     private final DelegationGuard delegationGuard;
 
-    /** Zone caller chỉ thao tác student khi ROOT uỷ quyền MANAGE_STUDENTS. Root bỏ qua. */
-    private void assertStudentDelegation(ScopeInfo scope) {
-        if (scope.isZone()) {
+    /** Chủ tài khoản zone cần uỷ quyền; staff vận hành tại zone dùng quyền theo role. */
+    private void assertStudentDelegation(ScopeInfo scope, StudentAccessContext context) {
+        if (scope.isZone() && context.requiresBranchDelegation()) {
             delegationGuard.assertDelegated(scope.zoneId(), DelegatedCapability.MANAGE_STUDENTS);
         }
     }
@@ -89,8 +90,8 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<StudentResponse.ParentSummary> listParents(Integer partnerId) {
-        return parentRepository.findByPartnerId(partnerId)
+    public List<StudentResponse.ParentSummary> listParents(StudentAccessContext context) {
+        return parentRepository.findByPartnerId(context.partnerId())
                 .stream()
                 .map(p -> new StudentResponse.ParentSummary(
                         p.getId(),
@@ -103,11 +104,11 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<StudentResponse.ParentSummary> searchParents(Integer partnerId, String search, int limit) {
+    public List<StudentResponse.ParentSummary> searchParents(StudentAccessContext context, String search, int limit) {
         String normalized = (search == null) ? "" : search.trim();
         int safeLimit = Math.min(Math.max(limit, 1), 50); // chan abuse: cap 50 ket qua.
         return parentRepository
-                .searchByPartnerId(partnerId, normalized, org.springframework.data.domain.PageRequest.of(0, safeLimit))
+                .searchByPartnerId(context.partnerId(), normalized, org.springframework.data.domain.PageRequest.of(0, safeLimit))
                 .stream()
                 .map(p -> new StudentResponse.ParentSummary(p.getId(), p.getFullName(), p.getPhone(), p.getEmail()))
                 .toList();
@@ -115,9 +116,9 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<StudentResponse.StudentSummary> listStudents(Integer partnerId) {
-        var scope = resolveScope(partnerId);
-        assertStudentDelegation(scope);
+    public List<StudentResponse.StudentSummary> listStudents(StudentAccessContext context) {
+        var scope = resolveScope(context.partnerId());
+        assertStudentDelegation(scope, context);
         // Zone view: HS "nhà" (branch_id=zone) + "khách" (enrolled lớp zone).
         // Root view: toan pool theo rootTenantId.
         var students = scope.isZone()
@@ -148,13 +149,14 @@ public class StudentServiceImpl implements StudentService {
      */
     @Override
     @Transactional(readOnly = true)
-    public Page<StudentResponse.StudentSummary> pageStudents(Integer partnerId, String search, Pageable pageable) {
+    public Page<StudentResponse.StudentSummary> pageStudents(
+            StudentAccessContext context, String search, Pageable pageable) {
         String normalizedSearch = (search == null) ? "" : search.trim();
 
         // Dual-mode: zone caller (PARTNER) -> scope theo enrollment;
         //            root caller (CENTER/COMPLEX) -> scope theo rootTenantId.
-        var scope = resolveScope(partnerId);
-        assertStudentDelegation(scope);
+        var scope = resolveScope(context.partnerId());
+        assertStudentDelegation(scope, context);
         // Zone: HS nhà + khách (pageStudentIdsInZoneScope). Root: toan pool.
         Page<Integer> idPage = scope.isZone()
                 ? studentRepository.pageStudentIdsInZoneScope(scope.zoneId(), normalizedSearch, pageable)
@@ -183,8 +185,8 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional(readOnly = true)
-    public StudentResponse.StudentDetail getStudent(Integer studentId, Integer partnerId) {
-        var student = findReadableStudent(studentId, partnerId);
+    public StudentResponse.StudentDetail getStudent(Integer studentId, StudentAccessContext context) {
+        var student = findReadableStudent(studentId, context.partnerId());
         var descriptions = parseDescriptions(student.getDescriptionJson());
 
         return new StudentResponse.StudentDetail(
@@ -213,9 +215,10 @@ public class StudentServiceImpl implements StudentService {
      */
     @Override
     @Transactional
-    public Integer createStudent(StudentCreateRequest request, Integer partnerId) {
+    public Integer createStudent(StudentCreateRequest request, StudentAccessContext context) {
+        Integer partnerId = context.partnerId();
         var scope = resolveScope(partnerId);
-        assertStudentDelegation(scope);
+        assertStudentDelegation(scope, context);
         // Quota gate (plan_limits): tran HS chi dem status "Currently studying".
         // -> Chi chan khi HS moi VAO trang thai do; tao HS alumni/nghi (status khac)
         //    khong an quota nen khong block du da day tran.
@@ -256,7 +259,8 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional
-    public void updateStudent(StudentUpdateRequest request, Integer partnerId) {
+    public void updateStudent(StudentUpdateRequest request, StudentAccessContext context) {
+        Integer partnerId = context.partnerId();
         var scope = resolveScope(partnerId);
         var student = findWritableStudent(request.id(), partnerId);
 
@@ -288,7 +292,8 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional
-    public void toggleStatus(Integer studentId, String status, Integer partnerId) {
+    public void toggleStatus(Integer studentId, String status, StudentAccessContext context) {
+        Integer partnerId = context.partnerId();
         if (!StudentStatus.isValid(status)) {
             throw new BusinessException("Trạng thái học viên không hợp lệ: " + status);
         }
@@ -309,9 +314,10 @@ public class StudentServiceImpl implements StudentService {
      */
     @Override
     @Transactional
-    public void bulkAssign(BulkAssignRequest request, Integer partnerId) {
+    public void bulkAssign(BulkAssignRequest request, StudentAccessContext context) {
+        Integer partnerId = context.partnerId();
         var scope = resolveScope(partnerId);
-        assertStudentDelegation(scope);
+        assertStudentDelegation(scope, context);
         var clazz = classRepository.findByIdAndPartnerId(request.classId(), partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
 
@@ -330,8 +336,9 @@ public class StudentServiceImpl implements StudentService {
 
     @Override
     @Transactional
-    public void withdrawClasses(WithdrawRequest request, Integer partnerId) {
-        assertStudentDelegation(resolveScope(partnerId));
+    public void withdrawClasses(WithdrawRequest request, StudentAccessContext context) {
+        Integer partnerId = context.partnerId();
+        assertStudentDelegation(resolveScope(partnerId), context);
         var studentClasses = studentClassRepository
                 .findByStudentIdAndPartnerId(request.studentId(), partnerId);
 

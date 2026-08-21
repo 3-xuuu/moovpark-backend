@@ -7,7 +7,9 @@ import com.moovpark.moovparkbackend.dto.request.WithdrawRequest;
 import com.moovpark.moovparkbackend.dto.response.StudentImportResult;
 import com.moovpark.moovparkbackend.dto.response.StudentResponse;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.StudentAccessContext;
 import com.moovpark.moovparkbackend.services.StudentImportService;
 import com.moovpark.moovparkbackend.services.StudentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,7 +44,7 @@ public class StudentController {
     @GetMapping("/parents")
     public ResponseEntity<List<StudentResponse.ParentSummary>> listParents(
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(studentService.listParents(getPartnerId(user)));
+        return ResponseEntity.ok(studentService.listParents(getAccessContext(user)));
     }
 
     @Operation(summary = "Typeahead search parents (top-N, capped 50)")
@@ -51,7 +53,7 @@ public class StudentController {
             @AuthenticationPrincipal User user,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "20") int limit) {
-        return ResponseEntity.ok(studentService.searchParents(getPartnerId(user), search, limit));
+        return ResponseEntity.ok(studentService.searchParents(getAccessContext(user), search, limit));
     }
 
     /**
@@ -63,7 +65,7 @@ public class StudentController {
     @GetMapping("/all")
     public ResponseEntity<List<StudentResponse.StudentSummary>> listStudentsLegacy(
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(studentService.listStudents(getPartnerId(user)));
+        return ResponseEntity.ok(studentService.listStudents(getAccessContext(user)));
     }
 
     /**
@@ -84,7 +86,7 @@ public class StudentController {
             @RequestParam(defaultValue = "") String search) {
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
-        return ResponseEntity.ok(studentService.pageStudents(getPartnerId(user), search, pageable));
+        return ResponseEntity.ok(studentService.pageStudents(getAccessContext(user), search, pageable));
     }
 
     @Operation(summary = "Get student detail")
@@ -92,7 +94,7 @@ public class StudentController {
     public ResponseEntity<StudentResponse.StudentDetail> getStudent(
             @PathVariable Integer id,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(studentService.getStudent(id, getPartnerId(user)));
+        return ResponseEntity.ok(studentService.getStudent(id, getAccessContext(user)));
     }
 
     @Operation(summary = "Create student (dual-mode: existing or new parent)")
@@ -100,7 +102,7 @@ public class StudentController {
     public ResponseEntity<Void> createStudent(
             @Valid @RequestBody StudentCreateRequest request,
             @AuthenticationPrincipal User user) {
-        studentService.createStudent(request, getPartnerId(user));
+        studentService.createStudent(request, getAccessContext(user));
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
@@ -139,7 +141,8 @@ public class StudentController {
             @RequestParam(required = false) String lang,
             @RequestParam(required = false) Integer branchId,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(studentImportService.importStudents(file, getPartnerId(user), commit, lang, branchId));
+        return ResponseEntity.ok(studentImportService.importStudents(
+                file, getAccessContext(user), commit, lang, branchId));
     }
 
     @Operation(summary = "Update student + parent info")
@@ -147,7 +150,7 @@ public class StudentController {
     public ResponseEntity<Void> updateStudent(
             @Valid @RequestBody StudentUpdateRequest request,
             @AuthenticationPrincipal User user) {
-        studentService.updateStudent(request, getPartnerId(user));
+        studentService.updateStudent(request, getAccessContext(user));
         return ResponseEntity.ok().build();
     }
 
@@ -157,7 +160,7 @@ public class StudentController {
             @PathVariable Integer id,
             @RequestParam String status,
             @AuthenticationPrincipal User user) {
-        studentService.toggleStatus(id, status, getPartnerId(user));
+        studentService.toggleStatus(id, status, getAccessContext(user));
         return ResponseEntity.ok().build();
     }
 
@@ -166,7 +169,7 @@ public class StudentController {
     public ResponseEntity<Void> bulkAssign(
             @Valid @RequestBody BulkAssignRequest request,
             @AuthenticationPrincipal User user) {
-        studentService.bulkAssign(request, getPartnerId(user));
+        studentService.bulkAssign(request, getAccessContext(user));
         return ResponseEntity.ok().build();
     }
 
@@ -175,11 +178,16 @@ public class StudentController {
     public ResponseEntity<Void> withdrawClasses(
             @Valid @RequestBody WithdrawRequest request,
             @AuthenticationPrincipal User user) {
-        studentService.withdrawClasses(request, getPartnerId(user));
+        studentService.withdrawClasses(request, getAccessContext(user));
         return ResponseEntity.ok().build();
     }
 
-    private Integer getPartnerId(User user) {
-        return partnerService.findByUserId(user.getId()).id();
+    private StudentAccessContext getAccessContext(User user) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        // Only a branch owner logs in with PARTNER. Operational staff (including
+        // SALES) are authorized by their staff role and must not be rejected by
+        // the owner's delegated-capability switch.
+        boolean requiresBranchDelegation = user.getRoles().contains(UserRole.PARTNER);
+        return new StudentAccessContext(partnerId, requiresBranchDelegation);
     }
 }

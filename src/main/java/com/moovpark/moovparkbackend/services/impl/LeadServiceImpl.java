@@ -46,6 +46,7 @@ import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.LeadParentProfileService;
 import com.moovpark.moovparkbackend.services.LeadService;
 import com.moovpark.moovparkbackend.services.StaffNotice;
+import com.moovpark.moovparkbackend.services.StudentAccessContext;
 import com.moovpark.moovparkbackend.services.StudentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -615,7 +616,9 @@ public class LeadServiceImpl implements LeadService {
                 branchId,
                 List.of());
 
-        return studentService.createStudent(req, ctx.partnerId());
+        return studentService.createStudent(
+                req,
+                new StudentAccessContext(ctx.partnerId(), ctx.isBranchOwner()));
     }
 
     /**

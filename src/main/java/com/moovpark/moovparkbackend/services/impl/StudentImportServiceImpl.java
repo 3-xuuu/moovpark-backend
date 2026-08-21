@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.StudentAccessContext;
 import com.moovpark.moovparkbackend.services.StudentImportService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
@@ -195,13 +196,19 @@ public class StudentImportServiceImpl implements StudentImportService {
     // trung email bi bat thanh loi-dong TRUOC khi INSERT nen khong con nem 23505 -> import
     // hoac thanh cong tron, hoac tra bao loi tung dong, khong bao gio commit nua voi.
     @Transactional(rollbackFor = Exception.class)
-    public StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang, Integer branchId) {
+    public StudentImportResult importStudents(
+            MultipartFile file,
+            StudentAccessContext context,
+            boolean commit,
+            String lang,
+            Integer branchId) {
+        Integer partnerId = context.partnerId();
         String lng = LocalizationHelper.resolveLangCode(lang); // chuan hoa 1 lan, dung xuyen suot method
         validateFile(file, lng);
         int rootTenantId = resolveRootTenantId(partnerId);
-        // Branch delegation P5: zone caller phai duoc uy quyen MANAGE_STUDENTS.
+        // Branch delegation P5: chủ zone cần MANAGE_STUDENTS; staff dùng quyền role.
         //   homeBranch = "center nha" gan cho moi HS import (zone -> zone; root -> param).
-        Integer homeBranch = resolveImportBranch(partnerId, branchId);
+        Integer homeBranch = resolveImportBranch(context, branchId);
 
         // Quota gate (plan_limits): chan import vuot tran HS cua goi — ke ca khi
         // user lach qua import thay vi tao le. Headroom snapshot 1 lan (toan bo
@@ -403,14 +410,19 @@ public class StudentImportServiceImpl implements StudentImportService {
 
     /**
      * Resolve "center nha" cho HS import + guard delegation (branch P5).
-     *   - Zone caller (co parent): bat buoc co quyen MANAGE_STUDENTS; home = chinh zone.
+     *   - Chủ zone: bắt buộc có MANAGE_STUDENTS; staff zone dùng quyền role; home = zone.
      *   - Root caller: home = branchId chon (validate la con truc tiep), null = cap chuoi.
      */
-    private Integer resolveImportBranch(Integer partnerId, Integer requestedBranchId) {
+    private Integer resolveImportBranch(
+            StudentAccessContext context,
+            Integer requestedBranchId) {
+        Integer partnerId = context.partnerId();
         var partner = partnerRepository.findById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
         if (partner.getParentId() != null) {
-            delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_STUDENTS);
+            if (context.requiresBranchDelegation()) {
+                delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_STUDENTS);
+            }
             return partner.getId();
         }
         if (requestedBranchId == null) return null;

@@ -30,5 +30,10 @@ public interface StudentImportService {
      *                 zone caller -> BE ep = zone (bo qua tham so). null = HS cap chuoi.
      * @return bao cao tong hop + chi tiet tung dong.
      */
-    StudentImportResult importStudents(MultipartFile file, Integer partnerId, boolean commit, String lang, Integer branchId);
+    StudentImportResult importStudents(
+            MultipartFile file,
+            StudentAccessContext context,
+            boolean commit,
+            String lang,
+            Integer branchId);
 }
