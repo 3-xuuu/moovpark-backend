@@ -76,9 +76,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public BranchProposalView submitBranchProposal(User caller, BranchProposalRequest request) {
-        CallerContext ctx = callerContextService.resolve(caller);
-        if (!ctx.isBranchOwner()) throw new ForbiddenException("Only the branch owner can prepare branch payroll.");
-        delegationGuard.assertDelegated(ctx.partnerId(), DelegatedCapability.PREPARE_BRANCH_PAYROLL);
+        CallerContext ctx = requireBranchPayrollPreparer(caller);
         if (request.itemType() == PayrollItemType.BASE) throw new BusinessException("Branch cannot propose base salary changes.");
         Staff staff = staffRepository.findById(request.staffId())
                 .filter(s -> ctx.partnerId().equals(s.getPartnerId()))
@@ -94,9 +92,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional(readOnly = true)
     public List<BranchProposalView> myBranchProposals(User caller) {
-        CallerContext ctx = callerContextService.resolve(caller);
-        if (!ctx.isBranchOwner()) throw new ForbiddenException("Only the branch owner can view branch payroll proposals.");
-        delegationGuard.assertDelegated(ctx.partnerId(), DelegatedCapability.PREPARE_BRANCH_PAYROLL);
+        CallerContext ctx = requireBranchPayrollPreparer(caller);
         return proposalRepository.findByBranchIdOrderByCreatedAtDesc(ctx.partnerId()).stream()
                 .map(p -> toProposalView(p, ctx.partnerName(), staffRepository.findById(p.getStaffId()).map(Staff::getFullName).orElse(null)))
                 .toList();
@@ -144,11 +140,21 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional(readOnly = true)
     public List<BranchPayrollStaff> branchPayrollStaff(User caller) {
-        CallerContext ctx = callerContextService.resolve(caller);
-        if (!ctx.isBranchOwner()) throw new ForbiddenException("Only the branch owner can prepare branch payroll.");
-        delegationGuard.assertDelegated(ctx.partnerId(), DelegatedCapability.PREPARE_BRANCH_PAYROLL);
+        CallerContext ctx = requireBranchPayrollPreparer(caller);
         return staffRepository.findActiveWithUserByPartnerId(ctx.partnerId()).stream()
                 .map(s -> new BranchPayrollStaff(s.getId(), s.getFullName())).toList();
+    }
+
+    /** Branch owner or branch ACCOUNTANT, provided the root delegated payroll preparation. */
+    private CallerContext requireBranchPayrollPreparer(User caller) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        boolean allowed = ctx.isBranchOwner()
+                || (!ctx.isRootNode() && ctx.role() == StaffRole.ACCOUNTANT);
+        if (!allowed) {
+            throw new ForbiddenException("Only the branch owner or branch accountant can prepare branch payroll.");
+        }
+        delegationGuard.assertDelegated(ctx.partnerId(), DelegatedCapability.PREPARE_BRANCH_PAYROLL);
+        return ctx;
     }
 
     // ─────────────────────────── Hợp đồng lương ───────────────────────────

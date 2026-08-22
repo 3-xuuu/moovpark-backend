@@ -81,6 +81,13 @@ public class TokenClaimsBuilder {
             // Staff permissions such as root payroll depend on where the account is
             // attached, not only on staffRole. Keep admin UI aligned with CallerContext.
             claims.put("isRootNode", staffPartner != null && staffPartner.getParentId() == null);
+            if (staffPartner != null
+                    && staffPartner.getParentId() != null
+                    && staffPartner.getDelegatedCapabilities() != null
+                    && !staffPartner.getDelegatedCapabilities().isEmpty()) {
+                claims.put("delegatedCaps",
+                        staffPartner.getDelegatedCapabilities().stream().map(Enum::name).toList());
+            }
             String staffRootType = resolveRootType(staffPartner);
             if (staffRootType != null) {
                 claims.put("rootType", staffRootType);
