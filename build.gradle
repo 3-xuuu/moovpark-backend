@@ -78,6 +78,8 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
+    // Isolate Spring context tests from the developer/production PostgreSQL instance.
+    testRuntimeOnly 'com.h2database:h2'
     // WHY test-only: pdfbox den qua openhtmltopdf-pdfbox, nhung la transitive cua mot
     //   `implementation` -> khong len compileClasspath cua test. Test PDF phai BOC CHU
     //   ra khoi file de bat loi font (tieng Viet hoa "#"); chi dem byte thi test van xanh.
