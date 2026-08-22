@@ -78,6 +78,9 @@ public class TokenClaimsBuilder {
             Partner staffPartner = staff.getPartner() != null
                     ? staff.getPartner()
                     : partnerRepository.findById(staff.getPartnerId()).orElse(null);
+            // Staff permissions such as root payroll depend on where the account is
+            // attached, not only on staffRole. Keep admin UI aligned with CallerContext.
+            claims.put("isRootNode", staffPartner != null && staffPartner.getParentId() == null);
             String staffRootType = resolveRootType(staffPartner);
             if (staffRootType != null) {
                 claims.put("rootType", staffRootType);
