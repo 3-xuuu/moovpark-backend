@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
@@ -140,6 +141,41 @@ class RegistrationServiceImplPaymentIntentTest {
         verify(tuitionPaymentIntentRepository, times(2)).save(any(TuitionPaymentIntent.class));
     }
 
+    @Test
+    void createPaymentIntent_rootActingForBranch_keepsBranchOwnershipAndResolvesBranchGateway() {
+        int rootId = 42;
+        int branchId = 100;
+        var registration = paidRegistration(1, branchId);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+
+        var branch = new Partner();
+        branch.setId(branchId);
+        branch.setParentId(rootId);
+        when(partnerRepository.findById(branchId)).thenReturn(Optional.of(branch));
+
+        when(tuitionPaymentIntentRepository.save(any(TuitionPaymentIntent.class)))
+                .thenAnswer(inv -> {
+                    TuitionPaymentIntent intent = inv.getArgument(0);
+                    if (intent.getId() == null) intent.setId(999L);
+                    return intent;
+                });
+
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        Map<String, String> credentials = Map.of("clientId", "branch-or-root-fallback");
+        when(tuitionGatewayResolver.resolveFor(branchId)).thenReturn(new Resolved(gateway, credentials));
+        when(gateway.createCheckout(any(), eq(credentials)))
+                .thenReturn(new TuitionCheckoutResult("https://payos/checkout/999", "qr-data", 999L, "link-1"));
+
+        var request = new CreatePaymentIntentRequest(BigDecimal.valueOf(500_000), null, 4,
+                false, null, null, null, null);
+
+        service.createPaymentIntent(1, request, rootId);
+
+        verify(tuitionGatewayResolver).resolveFor(branchId);
+        verify(tuitionPaymentIntentRepository, times(2)).save(argThat(intent ->
+                Integer.valueOf(branchId).equals(intent.getPartnerId())));
+    }
+
     // ── applyOnlinePayment ──────────────────────────────────────────────
 
     @Test
@@ -230,7 +266,7 @@ class RegistrationServiceImplPaymentIntentTest {
 
         verify(invoiceRepository).save(argThat(inv ->
                 "PAYOS".equals(inv.getPaymentProvider()) && "FT001".equals(inv.getPaymentReference())
-                        && inv.getPaymentProofUrl() == null));
+                        && inv.getPaymentProofUrl() == null && Integer.valueOf(42).equals(inv.getPartnerId())));
         verify(revenueLedgerService).recordRegistrationRevenue(eq(registration), any());
         verify(moovPassKeyService).issueBundledForRegistration(registration, 4);
         verify(tuitionPaymentIntentRepository).save(intent);

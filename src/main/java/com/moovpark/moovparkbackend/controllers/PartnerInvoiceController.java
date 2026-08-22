@@ -8,7 +8,6 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
-import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -43,7 +42,6 @@ import java.util.Set;
 public class PartnerInvoiceController {
 
     private final InvoiceRepository invoiceRepository;
-    private final PartnerService partnerService;
     private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
 
@@ -66,16 +64,25 @@ public class PartnerInvoiceController {
             @RequestParam(required = false) Boolean invoiceRequested,
             @RequestParam(required = false) java.time.LocalDate fromDate,
             @RequestParam(required = false) java.time.LocalDate toDate,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 0);
 
-        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        var ctx = callerContextService.resolve(user);
+        Integer scopePartnerId = ctx.partnerId();
+        if (partnerId != null) {
+            if (!callerContextService.ownsNode(ctx, partnerId)) {
+                throw new ForbiddenException("Selected branch is outside your tenant scope.");
+            }
+            scopePartnerId = partnerId;
+        }
 
-        // Center-aware: load all invoices scoped to this partner (and children).
-        List<Invoice> all = invoiceRepository.findWithDetailsByPartnerId(partnerId);
+        // Null selection = caller scope (root sees cross-branch); selected branch = exact
+        // branch scope. Repository also supports root owner accounts with no staff row.
+        List<Invoice> all = invoiceRepository.findWithDetailsByPartnerId(scopePartnerId);
 
         // Filter in-memory — sourceType + invoiceRequested toggle.
         List<Invoice> filtered = all.stream()
@@ -108,7 +115,7 @@ public class PartnerInvoiceController {
         long total = filtered.size();
         int totalPages = (int) Math.ceil((double) total / safeSize);
 
-        String currency = resolveCurrencyCode(partnerId);
+        String currency = resolveCurrencyCode(scopePartnerId);
         List<PartnerInvoiceItem> items = filtered.stream()
                 .skip((long) safePage * safeSize)
                 .limit(safeSize)

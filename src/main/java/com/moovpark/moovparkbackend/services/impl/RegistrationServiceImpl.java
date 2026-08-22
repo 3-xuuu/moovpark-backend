@@ -347,11 +347,14 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         }
 
         String proofUrl = uploadPaymentProof(proof);
+        Integer ownerPartnerId = registration.getPartnerId();
+        // Danh sách bank trên form được load theo scope của caller; snapshot phải
+        // dùng cùng scope để bankAccountIndex không trỏ nhầm tài khoản.
         BankAccount bankSnapshot = snapshotBankInfo(partnerId, req.bankAccountIndex());
 
         InvoiceContent content = new InvoiceContent(req.amount(), req.note(), req.sessions(),
                 req.invoiceRequested(), req.companyName(), req.taxCode(), req.invoiceAddress(), req.invoiceEmail());
-        applyConfirmedPayment(registration, partnerId, content, PaymentEvidence.manual(proofUrl, bankSnapshot));
+        applyConfirmedPayment(registration, ownerPartnerId, content, PaymentEvidence.manual(proofUrl, bankSnapshot));
     }
 
     /**
@@ -368,10 +371,14 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             throw new BusinessException("Chỉ tạo link thanh toán cho đơn đã duyệt (PAID).");
         }
 
+        // Payment/invoice thuộc chi nhánh sở hữu registration, kể cả khi root là
+        // người thao tác. Gateway resolver sẽ fallback lên cấu hình root nếu zone
+        // chưa kết nối online payment riêng.
+        Integer ownerPartnerId = registration.getPartnerId();
         TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.REGISTRATION)
                 .sourceRefId(registrationRequestId)
-                .partnerId(partnerId)
+                .partnerId(ownerPartnerId)
                 .provider(TuitionPaymentProvider.PAYOS) // Bước 1: chỉ PayOS — vendor khác wire khi có nhu cầu
                 .amount(req.amount())
                 .sessions(req.sessions())
@@ -384,7 +391,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .build();
         intent = tuitionPaymentIntentRepository.save(intent); // flush id để dùng làm orderCode
 
-        var resolved = tuitionGatewayResolver.resolveFor(partnerId);
+        var resolved = tuitionGatewayResolver.resolveFor(ownerPartnerId);
         var checkout = resolved.gateway().createCheckout(
                 TuitionCheckoutRequest.builder()
                         .orderCode(intent.getId())
