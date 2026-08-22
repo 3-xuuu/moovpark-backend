@@ -93,6 +93,21 @@ public class Invoice {
     @Column(name = "invoice_email")
     private String invoiceEmail;
 
+    /** NONE | PENDING | ISSUED | FAILED — mirrors subscription invoice workflow. */
+    @Column(name = "einvoice_status", nullable = false, length = 20)
+    @Builder.Default
+    private String einvoiceStatus = "NONE";
+
+    @PrePersist
+    private void initializeEinvoiceStatus() {
+        if (Boolean.TRUE.equals(invoiceRequested)
+                && (einvoiceStatus == null || "NONE".equals(einvoiceStatus))) {
+            einvoiceStatus = "PENDING";
+        } else if (einvoiceStatus == null) {
+            einvoiceStatus = "NONE";
+        }
+    }
+
     /**
      * WHY: Snapshot thÃ´ng tin bank táº¡i thá»i Ä‘iá»ƒm táº¡o invoice â€” Ä‘áº£m báº£o audit trail
      * ngay cáº£ khi partner thay Ä‘á»•i bank info sau Ä‘Ã³. Thay tháº¿ FK bank_info_id.

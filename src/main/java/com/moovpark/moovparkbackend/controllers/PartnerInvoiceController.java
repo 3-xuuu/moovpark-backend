@@ -4,8 +4,12 @@ import com.moovpark.moovparkbackend.dto.response.PartnerInvoiceResponses.*;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * PartnerInvoiceController — trang /admin/invoices cấp center/partner.
@@ -39,7 +44,11 @@ public class PartnerInvoiceController {
 
     private final InvoiceRepository invoiceRepository;
     private final PartnerService partnerService;
+    private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
+
+    private static final Set<String> ALLOWED_EINVOICE_STATUS =
+            Set.of("PENDING", "ISSUED", "FAILED");
 
     /**
      * List invoices — center-aware, filter theo sourceType + invoiceRequested.
@@ -109,6 +118,32 @@ public class PartnerInvoiceController {
         return ResponseEntity.ok(new PartnerInvoicePage(items, safePage, safeSize, total, totalPages));
     }
 
+    /** Tenant accountant/owner marks the result after issuing on the e-invoice provider. */
+    @PatchMapping("/{invoiceId}/einvoice")
+    @Transactional
+    public ResponseEntity<PartnerInvoiceItem> updateEinvoiceStatus(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer invoiceId,
+            @RequestParam String status) {
+        String normalizedStatus = status == null ? "" : status.trim().toUpperCase();
+        if (!ALLOWED_EINVOICE_STATUS.contains(normalizedStatus)) {
+            throw new BusinessException("Invalid e-invoice status: " + status);
+        }
+
+        Invoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
+        var ctx = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(ctx, invoice.getPartnerId())) {
+            throw new ForbiddenException("Invoice is outside your tenant scope.");
+        }
+        if (!Boolean.TRUE.equals(invoice.getInvoiceRequested())) {
+            throw new BusinessException("Cannot update e-invoice status when no VAT invoice was requested.");
+        }
+
+        invoice.setEinvoiceStatus(normalizedStatus);
+        return ResponseEntity.ok(toItem(invoiceRepository.save(invoice), resolveCurrencyCode(ctx.partnerId())));
+    }
+
     private PartnerInvoiceItem toItem(Invoice inv, String currency) {
         boolean isRegistration = inv.getRegistrationRequestId() != null;
         String srcType = isRegistration ? "REGISTRATION" : "MOOVPASS_TOPUP";
@@ -144,6 +179,7 @@ public class PartnerInvoiceController {
                 inv.getTaxCode(),
                 inv.getInvoiceAddress(),
                 inv.getInvoiceEmail(),
+                inv.getEinvoiceStatus(),
                 studentName,
                 className,
                 keyCode,
