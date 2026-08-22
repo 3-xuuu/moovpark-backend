@@ -41,13 +41,13 @@ public class PartnerController {
      * Scope rules:
      *   - PARTNER (zone) caller: tra ve [{ id: this zone, name: this zone }]
      *     -> FE auto-pick, picker hidden.
-     *   - Root caller (CENTER/COMPLEX/RECEPTION/SALES/ACADEMIC): list all zones
+     *   - Root caller (CENTER/COMPLEX/RECEPTION/SALES/ACADEMIC/ACCOUNTANT): list all zones
      *     where parent_id = caller's root tenant id.
      */
     @Operation(summary = "List zones thuoc root tenant cua caller (cho ZoneSelector)")
     @GetMapping("/zones")
     @org.springframework.security.access.prepost.PreAuthorize(
-            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC', 'ACCOUNTANT')")
     public ResponseEntity<List<ZoneOption>> listZones(
             @org.springframework.security.core.annotation.AuthenticationPrincipal
             com.moovpark.moovparkbackend.models.User user) {
@@ -388,4 +388,3 @@ public class PartnerController {
         return ResponseEntity.ok(partnerService.updateStatus(id, status));
     }
 }
-
