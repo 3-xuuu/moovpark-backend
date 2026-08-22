@@ -41,13 +41,13 @@ public class PartnerController {
      * Scope rules:
      *   - PARTNER (zone) caller: tra ve [{ id: this zone, name: this zone }]
      *     -> FE auto-pick, picker hidden.
-     *   - Root caller (CENTER/COMPLEX/RECEPTION/SALES/ACADEMIC/ACCOUNTANT): list all zones
+     *   - Root caller (CENTER/COMPLEX/RECEPTION/SALES/ACADEMIC/ACCOUNTANT/HR): list all zones
      *     where parent_id = caller's root tenant id.
      */
     @Operation(summary = "List zones thuoc root tenant cua caller (cho ZoneSelector)")
     @GetMapping("/zones")
     @org.springframework.security.access.prepost.PreAuthorize(
-            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC', 'ACCOUNTANT')")
+            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC', 'ACCOUNTANT', 'HR')")
     public ResponseEntity<List<ZoneOption>> listZones(
             @org.springframework.security.core.annotation.AuthenticationPrincipal
             com.moovpark.moovparkbackend.models.User user) {
@@ -195,6 +195,8 @@ public class PartnerController {
 
     @Operation(summary = "Get staff list for partner, optionally filter by role")
     @GetMapping("/{partnerId}/staff")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'HR')")
     public ResponseEntity<List<StaffSummary>> getStaff(
             @PathVariable Integer partnerId,
             @RequestParam(required = false) StaffRole role) {
@@ -206,6 +208,8 @@ public class PartnerController {
 
     @Operation(summary = "Create a new staff member (Reception, Academic, Sales, Gate Scanner)")
     @PostMapping("/{partnerId}/staff")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'HR')")
     public ResponseEntity<StaffSummary> createStaff(
             @PathVariable Integer partnerId,
             @Valid @RequestBody CreateStaffRequest request) {
@@ -215,6 +219,8 @@ public class PartnerController {
 
     @Operation(summary = "Update staff information")
     @PutMapping("/{partnerId}/staff/{staffId}")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'HR')")
     public ResponseEntity<StaffSummary> updateStaff(
             @PathVariable Integer partnerId,
             @PathVariable Integer staffId,
@@ -224,6 +230,8 @@ public class PartnerController {
 
     @Operation(summary = "Toggle staff active status")
     @PatchMapping("/{partnerId}/staff/{staffId}/toggle-status")
+    @org.springframework.security.access.prepost.PreAuthorize(
+            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'HR')")
     public ResponseEntity<Boolean> toggleStaff(
             @PathVariable Integer partnerId,
             @PathVariable Integer staffId) {
