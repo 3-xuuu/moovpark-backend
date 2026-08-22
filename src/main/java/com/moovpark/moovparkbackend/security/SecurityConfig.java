@@ -203,7 +203,7 @@ public class SecurityConfig {
                         .hasAnyRole("SALES", "CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         .requestMatchers(Endpoints.STAFF_OR_ADMIN_ROUTES)
-                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "SYSTEM_ADMIN")
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "HR", "SYSTEM_ADMIN")
                         .requestMatchers(Endpoints.PARTNER_ACADEMIC_ROUTES).hasAnyRole("PARTNER", "ACADEMIC")
                         .requestMatchers(Endpoints.INVOICE_VIEW_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
