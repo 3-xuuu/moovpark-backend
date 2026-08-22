@@ -415,19 +415,21 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             throw new BusinessException("Chỉ Session Pass mới nạp thêm buổi được.");
         }
 
+        boolean paidTopUp = request.amount() != null && request.amount().signum() > 0;
+        if (request.amount() != null && request.amount().signum() < 0) {
+            throw new BusinessException("Số tiền top-up không được âm.");
+        }
+        validateTopUpInvoiceRequest(request, paidTopUp);
+
         key.addSessions(request.additionalSessions());
         keyRepository.save(key);
 
-        // Ghi doanh thu nếu có thu tiền — cùng transaction, atomic với cộng buổi.
-        if (request.amount() != null && request.amount().signum() > 0) {
+        // Mỗi top-up có thu tiền luôn sinh cả ledger và invoice giao dịch. Checkbox
+        // invoiceRequested chỉ điều khiển quy trình xuất VAT.
+        if (paidTopUp) {
             String fullNote = buildTopUpNote(key, request.note(), request.bankAccountIndex());
             revenueLedgerService.recordMoovPassTopUp(key, request.amount(), fullNote);
-        }
-
-        // Tạo Invoice record khi khách yêu cầu xuất hóa đơn VAT.
-        // WHY cùng transaction: nếu invoice persist lỗi thì cả top-up rollback.
-        if (Boolean.TRUE.equals(request.invoiceRequested())) {
-            createTopUpInvoice(key, request, partnerId);
+            createTopUpInvoice(key, request);
         }
 
         log.info("Topped up {} sessions for key={} (total={}, remaining={}), amount={}, bankIndex={}, invoice={}",
@@ -439,7 +441,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      * Tạo Invoice record cho top-up MoovPass — mirror createConfirmedInvoice()
      * ở RegistrationServiceImpl nhưng gắn moovPassKeyId thay vì registrationRequestId.
      */
-    private void createTopUpInvoice(MoovPassKey key, TopUpSessionsRequest request, Integer partnerId) {
+    private void createTopUpInvoice(MoovPassKey key, TopUpSessionsRequest request) {
+        boolean wantVatInvoice = Boolean.TRUE.equals(request.invoiceRequested());
         var bankSnapshot = resolveBankSnapshot(key.getPartnerId(), request.bankAccountIndex());
         var invoice = Invoice.builder()
                 .moovPassKeyId(key.getId())
@@ -450,13 +453,28 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .confirmedAt(java.time.LocalDateTime.now())
                 .createdAt(java.time.LocalDateTime.now())
                 .bankInfoSnapshot(bankSnapshot)
-                .invoiceRequested(true)
-                .companyName(request.companyName())
-                .taxCode(request.taxCode())
-                .invoiceAddress(request.invoiceAddress())
-                .invoiceEmail(request.invoiceEmail())
+                .invoiceRequested(wantVatInvoice)
+                .companyName(wantVatInvoice ? request.companyName().trim() : null)
+                .taxCode(wantVatInvoice ? request.taxCode().trim() : null)
+                .invoiceAddress(wantVatInvoice && request.invoiceAddress() != null
+                        ? request.invoiceAddress().trim() : null)
+                .invoiceEmail(wantVatInvoice ? request.invoiceEmail().trim() : null)
                 .build();
         invoiceRepository.save(invoice);
+    }
+
+    private void validateTopUpInvoiceRequest(TopUpSessionsRequest request, boolean paidTopUp) {
+        if (!Boolean.TRUE.equals(request.invoiceRequested())) return;
+        if (!paidTopUp) {
+            throw new BusinessException("Phải nhập số tiền lớn hơn 0 khi yêu cầu xuất hóa đơn VAT.");
+        }
+        if (isBlank(request.companyName()) || isBlank(request.taxCode()) || isBlank(request.invoiceEmail())) {
+            throw new BusinessException("Tên công ty, mã số thuế và email nhận hóa đơn là bắt buộc.");
+        }
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     /** Resolve BankAccount snapshot từ ROOT tenant theo index. Null-safe. */

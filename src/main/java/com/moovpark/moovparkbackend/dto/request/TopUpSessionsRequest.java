@@ -7,10 +7,11 @@ import java.math.BigDecimal;
 
 /**
  * Request nạp thêm buổi vào 1 MoovPass Session Pass hiện có.
- * {@code amount} optional — có thì ghi nhận doanh thu, không thì chỉ cộng buổi.
+ * {@code amount} optional — lớn hơn 0 thì ghi nhận doanh thu và luôn tạo invoice
+ * giao dịch; không có hoặc bằng 0 thì chỉ cộng buổi.
  *
- * Invoice fields (optional): khi {@code invoiceRequested=true}, FE gửi kèm
- * thông tin pháp nhân — BE tạo Invoice record gắn với moov_pass_key_id.
+ * Invoice fields (optional): {@code invoiceRequested} chỉ thể hiện yêu cầu xuất
+ * VAT. Khi true, FE gửi kèm thông tin pháp nhân và amount phải lớn hơn 0.
  * Mirror pattern của ConfirmInvoiceRequest (registration flow).
  */
 public record TopUpSessionsRequest(
