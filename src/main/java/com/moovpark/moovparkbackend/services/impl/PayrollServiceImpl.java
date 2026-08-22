@@ -349,7 +349,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail approvePeriod(User caller, Integer periodId) {
-        requireRootOwner(caller); // duyệt chi = quyết định chủ trường, không giao ACCOUNTANT
+        requireManager(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.LOCKED) {
             throw new BusinessException("Chỉ duyệt được kỳ đã khoá (LOCKED).");
@@ -364,7 +364,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail markPaid(User caller, Integer periodId) {
-        requireRootOwner(caller);
+        requireManager(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
             throw new BusinessException("Chỉ chi được kỳ đã duyệt (APPROVED).");
@@ -408,21 +408,12 @@ public class PayrollServiceImpl implements PayrollService {
 
     // ─────────────────────────── Internal ───────────────────────────
 
-    /** Chủ trường (root owner) hoặc ACCOUNTANT ở root — được thao tác bảng lương thường ngày. */
+    /** Chủ trường (root owner) hoặc ACCOUNTANT ở root — được quản lý toàn bộ vòng đời bảng lương. */
     private CallerContext requireManager(User caller) {
         CallerContext ctx = callerContextService.resolve(caller);
         boolean allowed = ctx.isRootOwner() || (ctx.isRootNode() && ctx.role() == StaffRole.ACCOUNTANT);
         if (!allowed) {
             throw new ForbiddenException("Chỉ chủ trường hoặc kế toán mới quản lý bảng lương.");
-        }
-        return ctx;
-    }
-
-    /** Duyệt chi/chi tiền: chỉ chủ trường — tách khỏi thao tác thường ngày của ACCOUNTANT. */
-    private CallerContext requireRootOwner(User caller) {
-        CallerContext ctx = callerContextService.resolve(caller);
-        if (!ctx.isRootOwner()) {
-            throw new ForbiddenException("Chỉ chủ trường mới duyệt/chi bảng lương.");
         }
         return ctx;
     }
