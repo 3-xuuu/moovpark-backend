@@ -20,6 +20,7 @@ import com.moovpark.moovparkbackend.repositories.CertificateTemplateRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.AcademyCertificateService;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import com.moovpark.moovparkbackend.utils.AcademyCertificateI18n;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -113,7 +114,7 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] renderPdf(Integer certificateId, Integer userId) {
+    public byte[] renderPdf(Integer certificateId, Integer userId, String lang) {
         AcademyCertificate cert = certificateRepository.findById(certificateId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chứng chỉ #" + certificateId));
 
@@ -139,7 +140,7 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
                     cert.getCourseId(), templateId);
         }
 
-        return pdf.toPdf(defaultHtml(cert), "academy certificate", cert.getId());
+        return pdf.toPdf(defaultHtml(cert, lang), "academy certificate", cert.getId());
     }
 
     // ──────────────────────────── helpers ────────────────────────────
@@ -188,8 +189,10 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
      * <p>Viết XHTML nghiêm ngặt (thẻ tự đóng, khai báo XML) vì OpenHTMLtoPDF parse
      * bằng XML parser: một thẻ không đóng là hỏng cả file, không phải render xấu.</p>
      */
-    private String defaultHtml(AcademyCertificate cert) {
+    private String defaultHtml(AcademyCertificate cert, String lang) {
         String date = cert.getIssuedAt() == null ? "" : cert.getIssuedAt().format(DATE_FMT);
+        String scoreSuffix = cert.getFinalScore() == null ? ""
+                : esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.SCORE_PREFIX)) + cert.getFinalScore() + "%";
         return """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <html xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="UTF-8"/>
@@ -210,20 +213,25 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
                 </style></head><body>
                   <div class="frame">
                     <div class="brand">MOOVPARK ACADEMY</div>
-                    <div class="heading">CHỨNG CHỈ HOÀN THÀNH</div>
-                    <div class="sub">Chứng nhận rằng</div>
+                    <div class="heading">%s</div>
+                    <div class="sub">%s</div>
                     <div class="name">%s</div>
                     <div class="rule"></div>
-                    <div class="course">đã hoàn thành khoá học<br/><strong>%s</strong></div>
-                    <div class="meta">Ngày cấp: %s%s</div>
-                    <div class="no">Mã chứng chỉ: %s</div>
+                    <div class="course">%s<br/><strong>%s</strong></div>
+                    <div class="meta">%s %s%s</div>
+                    <div class="no">%s %s</div>
                   </div>
                 </body></html>
                 """.formatted(
+                esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.HEADING)),
+                esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.SUB)),
                 esc(cert.getRecipientName()),
+                esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.COURSE_PREFIX)),
                 esc(cert.getCourseTitle()),
+                esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.DATE_PREFIX)),
                 esc(date),
-                cert.getFinalScore() == null ? "" : " · Điểm bài thi cuối khoá: " + cert.getFinalScore() + "%",
+                scoreSuffix,
+                esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.CERT_NO_PREFIX)),
                 esc(cert.getCertificateNo()));
     }
 }

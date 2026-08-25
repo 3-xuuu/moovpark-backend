@@ -38,6 +38,7 @@ import com.moovpark.moovparkbackend.services.PayrollService;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+import com.moovpark.moovparkbackend.utils.PayrollI18n;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -400,9 +401,9 @@ public class PayrollServiceImpl implements PayrollService {
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] payslipPdf(User caller, Integer periodId, Integer staffId) {
+    public byte[] payslipPdf(User caller, Integer periodId, Integer staffId, String lang) {
         Payslip slip = staffId != null ? staffPayslip(caller, periodId, staffId) : myPayslip(caller, periodId);
-        String html = renderPayslipHtml(slip);
+        String html = renderPayslipHtml(slip, lang);
         return pdfRenderSupport.toPdf(html, "payslip", periodId);
     }
 
@@ -504,33 +505,6 @@ public class PayrollServiceImpl implements PayrollService {
     private static final String INK = "#0b1f3a";
 
     /**
-     * Nhãn tiếng Việt cho loại khoản mục — dùng khi người nhập không đặt label riêng.
-     * WHY không đọc i18n: PDF render ngoài request scope của MessageSource và payroll P1
-     * mới chỉ phát hành cho tenant VN; khi mở sang TH/SG thì thay bảng này bằng catalog
-     * tĩnh giống {@code StudentImportI18n}.
-     */
-    private static String itemTypeLabel(PayrollItemType type) {
-        return switch (type) {
-            case BASE -> "Lương cơ bản";
-            case ALLOWANCE -> "Phụ cấp";
-            case COMMISSION -> "Hoa hồng";
-            case BONUS -> "Thưởng";
-            case DEDUCTION -> "Khấu trừ";
-            case ADJUSTMENT -> "Điều chỉnh";
-        };
-    }
-
-    private static String statusLabel(PayrollPeriodStatus status) {
-        if (status == null) return "";
-        return switch (status) {
-            case DRAFT -> "Nháp";
-            case LOCKED -> "Đã khoá";
-            case APPROVED -> "Đã duyệt";
-            case PAID -> "Đã chi";
-        };
-    }
-
-    /**
      * Phiếu lương → XHTML cho OpenHTMLtoPDF.
      *
      * <p>WHY {@code font-family:'DejaVu Sans'} là bắt buộc: {@link PdfRenderSupport} chỉ
@@ -538,26 +512,30 @@ public class PayrollServiceImpl implements PayrollService {
      * rơi về font mặc định chỉ có Latin-1 → mọi dấu tiếng Việt thành "#"
      * ("Phiếu lương" → "Phi#u l##ng"). Đây chính là bug đang thấy.</p>
      *
-     * <p>Layout dùng {@code <table>} chứ không flexbox — renderer không hỗ trợ flexbox.</p>
+     * <p>Layout dùng {@code <table>} chứ không flexbox — renderer không hỗ trợ flexbox.
+     * Nhãn cố định qua {@link PayrollI18n} (catalog tĩnh, PDF render ngoài request scope
+     * của MessageSource) — {@code lang} theo locale người xem bấm xuất, null → vi.</p>
      */
-    private String renderPayslipHtml(Payslip slip) {
+    private String renderPayslipHtml(Payslip slip, String lang) {
         StringBuilder sb = new StringBuilder(2048);
         sb.append("<html><head><meta charset=\"UTF-8\"/><style>").append(payslipCss()).append("</style></head><body>");
 
-        appendPayslipHeader(sb, slip);
-        appendPayslipInfo(sb, slip);
-        appendPayslipItems(sb, slip);
+        appendPayslipHeader(sb, slip, lang);
+        appendPayslipInfo(sb, slip, lang);
+        appendPayslipItems(sb, slip, lang);
 
         sb.append("<div class=\"sign\"><table class=\"sign-tbl\"><tr>")
-                .append("<td>Người lập phiếu<div class=\"sign-line\">(Ký, ghi rõ họ tên)</div></td>")
-                .append("<td>Người nhận<div class=\"sign-line\">(Ký, ghi rõ họ tên)</div></td>")
+                .append("<td>").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.SIGN_PREPARER)))
+                .append("<div class=\"sign-line\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.SIGN_HINT))).append("</div></td>")
+                .append("<td>").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.SIGN_RECEIVER)))
+                .append("<div class=\"sign-line\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.SIGN_HINT))).append("</div></td>")
                 .append("</tr></table></div>");
-        sb.append("<div class=\"foot\">Phiếu lương phát hành tự động từ hệ thống MoovPark — không cần đóng dấu.</div>");
+        sb.append("<div class=\"foot\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.FOOTER))).append("</div>");
 
         return sb.append("</body></html>").toString();
     }
 
-    private void appendPayslipHeader(StringBuilder sb, Payslip slip) {
+    private void appendPayslipHeader(StringBuilder sb, Payslip slip, String lang) {
         String logo = pdfRenderSupport.resolveImageSrc(slip.centerLogoUrl());
         sb.append("<table class=\"hdr\"><tr>");
         sb.append("<td class=\"hdr-left\">");
@@ -569,21 +547,25 @@ public class PayrollServiceImpl implements PayrollService {
             sb.append("<div class=\"center-meta\">").append(esc(slip.centerAddress())).append("</div>");
         }
         if (isFilled(slip.centerPhone())) {
-            sb.append("<div class=\"center-meta\">ĐT: ").append(esc(slip.centerPhone())).append("</div>");
+            sb.append("<div class=\"center-meta\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.PHONE_PREFIX)))
+                    .append(" ").append(esc(slip.centerPhone())).append("</div>");
         }
         sb.append("</td>");
-        sb.append("<td class=\"hdr-right\"><div class=\"banner\">PHIẾU LƯƠNG</div>")
-                .append("<div class=\"period\">Kỳ ").append(formatPeriod(slip.period())).append("</div>")
-                .append("<div class=\"period\">").append(esc(statusLabel(slip.status()))).append("</div>")
+        sb.append("<td class=\"hdr-right\"><div class=\"banner\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.BANNER))).append("</div>")
+                .append("<div class=\"period\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.PERIOD_PREFIX)))
+                .append(" ").append(formatPeriod(slip.period())).append("</div>")
+                .append("<div class=\"period\">").append(esc(PayrollI18n.statusLabel(lang, slip.status()))).append("</div>")
                 .append("</td>");
         sb.append("</tr></table>");
     }
 
-    private void appendPayslipInfo(StringBuilder sb, Payslip slip) {
-        sb.append("<div class=\"sec-h\">Thông tin nhân sự</div>");
+    private void appendPayslipInfo(StringBuilder sb, Payslip slip, String lang) {
+        sb.append("<div class=\"sec-h\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.SEC_STAFF_INFO))).append("</div>");
         sb.append("<table class=\"info\">");
-        appendInfoRow(sb, "Họ và tên", nvl(slip.staffName(), "—"), "Chức danh", nvl(slip.position(), "—"));
-        appendInfoRow(sb, "Email", nvl(slip.staffEmail(), "—"), "Điện thoại", nvl(slip.staffPhone(), "—"));
+        appendInfoRow(sb, PayrollI18n.t(lang, PayrollI18n.Key.LBL_FULL_NAME), nvl(slip.staffName(), "—"),
+                PayrollI18n.t(lang, PayrollI18n.Key.LBL_POSITION), nvl(slip.position(), "—"));
+        appendInfoRow(sb, PayrollI18n.t(lang, PayrollI18n.Key.LBL_EMAIL), nvl(slip.staffEmail(), "—"),
+                PayrollI18n.t(lang, PayrollI18n.Key.LBL_PHONE), nvl(slip.staffPhone(), "—"));
         sb.append("</table>");
     }
 
@@ -594,43 +576,45 @@ public class PayrollServiceImpl implements PayrollService {
                 .append("</tr>");
     }
 
-    private void appendPayslipItems(StringBuilder sb, Payslip slip) {
+    private void appendPayslipItems(StringBuilder sb, Payslip slip, String lang) {
         List<ItemView> earnings = slip.items().stream()
                 .filter(i -> i.itemType() != PayrollItemType.DEDUCTION).toList();
         List<ItemView> deductions = slip.items().stream()
                 .filter(i -> i.itemType() == PayrollItemType.DEDUCTION).toList();
 
-        sb.append("<div class=\"sec-h\">Chi tiết khoản mục</div>");
+        sb.append("<div class=\"sec-h\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.SEC_ITEMS))).append("</div>");
         sb.append("<table class=\"tbl\"><thead><tr>")
-                .append("<th class=\"l\">Khoản mục</th><th class=\"l\">Loại</th>")
-                .append("<th class=\"l\">Ghi chú</th><th class=\"r\">Số tiền</th>")
+                .append("<th class=\"l\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.COL_ITEM))).append("</th>")
+                .append("<th class=\"l\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.COL_TYPE))).append("</th>")
+                .append("<th class=\"l\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.COL_NOTE))).append("</th>")
+                .append("<th class=\"r\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.COL_AMOUNT))).append("</th>")
                 .append("</tr></thead><tbody>");
 
-        appendItemGroup(sb, "Thu nhập", earnings, false);
-        appendTotalRow(sb, "Tổng thu nhập", slip.gross(), slip.currency(), false);
+        appendItemGroup(sb, PayrollI18n.t(lang, PayrollI18n.Key.GRP_EARNINGS), earnings, false, lang);
+        appendTotalRow(sb, PayrollI18n.t(lang, PayrollI18n.Key.TOTAL_EARNINGS), slip.gross(), slip.currency(), false);
 
         if (!deductions.isEmpty()) {
-            appendItemGroup(sb, "Khấu trừ", deductions, true);
-            appendTotalRow(sb, "Tổng khấu trừ", slip.deduction(), slip.currency(), true);
+            appendItemGroup(sb, PayrollI18n.t(lang, PayrollI18n.Key.GRP_DEDUCTIONS), deductions, true, lang);
+            appendTotalRow(sb, PayrollI18n.t(lang, PayrollI18n.Key.TOTAL_DEDUCTIONS), slip.deduction(), slip.currency(), true);
         }
 
-        sb.append("<tr class=\"net\"><td colspan=\"3\">THỰC NHẬN</td><td class=\"r\">")
+        sb.append("<tr class=\"net\"><td colspan=\"3\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.NET_PAY))).append("</td><td class=\"r\">")
                 .append(money(slip.net())).append(" ").append(esc(slip.currency()))
                 .append("</td></tr>");
         sb.append("</tbody></table>");
     }
 
-    private void appendItemGroup(StringBuilder sb, String title, List<ItemView> items, boolean negative) {
+    private void appendItemGroup(StringBuilder sb, String title, List<ItemView> items, boolean negative, String lang) {
         sb.append("<tr class=\"grp\"><td colspan=\"4\">").append(esc(title)).append("</td></tr>");
         if (items.isEmpty()) {
-            sb.append("<tr><td colspan=\"4\" class=\"muted\">Không có khoản mục.</td></tr>");
+            sb.append("<tr><td colspan=\"4\" class=\"muted\">").append(esc(PayrollI18n.t(lang, PayrollI18n.Key.EMPTY_GROUP))).append("</td></tr>");
             return;
         }
         for (ItemView item : items) {
-            String label = isFilled(item.label()) ? item.label() : itemTypeLabel(item.itemType());
+            String label = isFilled(item.label()) ? item.label() : PayrollI18n.itemTypeLabel(lang, item.itemType());
             sb.append("<tr>")
                     .append("<td>").append(esc(label)).append("</td>")
-                    .append("<td class=\"muted\">").append(esc(itemTypeLabel(item.itemType()))).append("</td>")
+                    .append("<td class=\"muted\">").append(esc(PayrollI18n.itemTypeLabel(lang, item.itemType()))).append("</td>")
                     .append("<td class=\"muted\">").append(esc(nvl(item.note(), ""))).append("</td>")
                     .append("<td class=\"r\">").append(negative ? "-" : "")
                     .append(money(item.amount() != null ? item.amount().abs() : null)).append("</td>")

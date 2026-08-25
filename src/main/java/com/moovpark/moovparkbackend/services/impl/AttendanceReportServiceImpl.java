@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.AttendanceReportService;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
 import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
+import com.moovpark.moovparkbackend.utils.AttendanceReportI18n;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
@@ -451,7 +452,7 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] exportPdf(User user, LocalDate fromDate, LocalDate toDate, Integer classId) {
+    public byte[] exportPdf(User user, LocalDate fromDate, LocalDate toDate, Integer classId, String lang) {
         AttendanceSummary sum = summary(user, fromDate, toDate, classId);
         StudentAttendancePage students = byStudent(user, fromDate, toDate, classId, 0, 200);
         ClassAttendanceResult classes = byClass(user, fromDate, toDate);
@@ -478,7 +479,7 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
                 .append(".kpi .v{font-size:15px;font-weight:bold;}")
                 .append("</style></head><body>");
 
-        html.append("<h1>Báo cáo điểm danh</h1>")
+        html.append("<h1>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.TITLE))).append("</h1>")
                 .append("<div class=\"muted\">")
                 .append(PdfRenderSupport.esc(fromDate.format(DAY)))
                 .append(" — ")
@@ -487,30 +488,32 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
 
         // WHY dùng <table> cho layout KPI: OpenHTMLtoPDF không hỗ trợ flexbox
         // (đã ghi trong PdfRenderSupport) — dùng div/flex sẽ ra 4 khối xếp dọc.
-        html.append("<h2>Tổng quan</h2><table class=\"kpi\"><tr>")
-                .append(kpiCell("Tỉ lệ chuyên cần", sum.attendanceRate() + "%"))
-                .append(kpiCell("Buổi đã điểm danh", sum.sessionsRecorded() + "/" + sum.totalSessions()))
-                .append(kpiCell("GV đã check-in", sum.teacherCheckInRate() + "%"))
-                .append(kpiCell("Lượt chưa điểm danh", String.valueOf(sum.notRecorded())))
+        html.append("<h2>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.SEC_OVERVIEW))).append("</h2><table class=\"kpi\"><tr>")
+                .append(kpiCell(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.KPI_ATTENDANCE_RATE), sum.attendanceRate() + "%"))
+                .append(kpiCell(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.KPI_SESSIONS_RECORDED), sum.sessionsRecorded() + "/" + sum.totalSessions()))
+                .append(kpiCell(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.KPI_TEACHER_CHECKIN), sum.teacherCheckInRate() + "%"))
+                .append(kpiCell(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.KPI_SLOTS_NOT_RECORDED), String.valueOf(sum.notRecorded())))
                 .append("</tr></table>");
 
-        html.append("<table><tr><th>Chỉ số</th><th class=\"n\">Số lượt</th></tr>")
-                .append(kvRow("Có mặt", sum.present()))
-                .append(kvRow("Đi muộn", sum.late()))
-                .append(kvRow("Vắng không phép", sum.absent()))
-                .append(kvRow("Nghỉ có phép", sum.leaveApproved()))
-                .append(kvRow("Đang xin nghỉ", sum.leaveRequested()))
-                .append(kvRow("Chưa điểm danh", sum.notRecorded()))
-                .append(kvRow("Tổng lượt", sum.totalSlots()))
+        html.append("<table><tr><th>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_METRIC)))
+                .append("</th><th class=\"n\">").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_SLOT_COUNT))).append("</th></tr>")
+                .append(kvRow(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.ROW_PRESENT), sum.present()))
+                .append(kvRow(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.ROW_LATE), sum.late()))
+                .append(kvRow(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.ROW_ABSENT), sum.absent()))
+                .append(kvRow(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.ROW_LEAVE_APPROVED), sum.leaveApproved()))
+                .append(kvRow(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.ROW_LEAVE_REQUESTED), sum.leaveRequested()))
+                .append(kvRow(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.ROW_NOT_RECORDED), sum.notRecorded()))
+                .append(kvRow(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.ROW_TOTAL_SLOTS), sum.totalSlots()))
                 .append("</table>");
 
-        html.append("<h2>Học sinh cần chú ý (vắng liên tiếp ≥ ")
-                .append(ABSENT_STREAK_ALERT).append(" buổi)</h2>");
+        html.append("<h2>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.SEC_ATTENTION, ABSENT_STREAK_ALERT))).append("</h2>");
         if (alerts.isEmpty()) {
-            html.append("<div class=\"muted\">Không có học sinh nào trong ngưỡng cảnh báo.</div>");
+            html.append("<div class=\"muted\">").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.ATTENTION_EMPTY))).append("</div>");
         } else {
-            html.append("<table><tr><th>Học sinh</th><th>Lớp</th>")
-                    .append("<th class=\"n\">Vắng liên tiếp</th><th class=\"n\">Tỉ lệ</th></tr>");
+            html.append("<table><tr><th>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_STUDENT)))
+                    .append("</th><th>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_CLASS)))
+                    .append("</th><th class=\"n\">").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_ABSENT_STREAK)))
+                    .append("</th><th class=\"n\">").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_RATE))).append("</th></tr>");
             for (var s : alerts) {
                 html.append("<tr><td>").append(PdfRenderSupport.esc(s.studentName()))
                         .append("</td><td>").append(PdfRenderSupport.esc(s.className()))
@@ -521,12 +524,15 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
             html.append("</table>");
         }
 
-        html.append("<h2>Theo lớp</h2>");
+        html.append("<h2>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.SEC_BY_CLASS))).append("</h2>");
         if (classes.classes().isEmpty()) {
-            html.append("<div class=\"muted\">Không có buổi học nào trong khoảng này.</div>");
+            html.append("<div class=\"muted\">").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.BY_CLASS_EMPTY))).append("</div>");
         } else {
-            html.append("<table><tr><th>Lớp</th><th>Chi nhánh</th><th class=\"n\">Buổi</th>")
-                    .append("<th class=\"n\">Chưa điểm danh</th><th class=\"n\">Tỉ lệ</th></tr>");
+            html.append("<table><tr><th>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_CLASS)))
+                    .append("</th><th>").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_BRANCH)))
+                    .append("</th><th class=\"n\">").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_SESSIONS)))
+                    .append("</th><th class=\"n\">").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_NOT_RECORDED)))
+                    .append("</th><th class=\"n\">").append(PdfRenderSupport.esc(AttendanceReportI18n.t(lang, AttendanceReportI18n.Key.COL_RATE))).append("</th></tr>");
             for (var c : classes.classes()) {
                 html.append("<tr><td>").append(PdfRenderSupport.esc(c.className()))
                         .append("</td><td>").append(PdfRenderSupport.esc(c.partnerName()))

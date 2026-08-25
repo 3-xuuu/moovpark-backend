@@ -30,5 +30,5 @@ public interface AttendanceReportService {
     byte[] exportExcel(User user, LocalDate fromDate, LocalDate toDate, Integer classId);
 
     /** PDF một trang: tổng quan + danh sách học sinh cần chú ý. */
-    byte[] exportPdf(User user, LocalDate fromDate, LocalDate toDate, Integer classId);
+    byte[] exportPdf(User user, LocalDate fromDate, LocalDate toDate, Integer classId, String lang);
 }

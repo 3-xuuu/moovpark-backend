@@ -156,8 +156,9 @@ public class AcademyController {
     @Operation(summary = "Tải PDF chứng chỉ")
     @GetMapping(value = "/certificates/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> certificatePdf(
-            @PathVariable Integer id, @AuthenticationPrincipal User user) {
-        byte[] pdf = academyCertificateService.renderPdf(id, user.getId());
+            @PathVariable Integer id, @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String lang) {
+        byte[] pdf = academyCertificateService.renderPdf(id, user.getId(), lang);
         return ResponseEntity.ok()
                 .header("Content-Disposition", "inline; filename=\"certificate-" + id + ".pdf\"")
                 .body(pdf);

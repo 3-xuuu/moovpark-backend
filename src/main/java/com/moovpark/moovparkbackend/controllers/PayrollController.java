@@ -138,15 +138,17 @@ public class PayrollController {
     @Operation(summary = "[STAFF] Phiếu lương của tôi — PDF")
     @GetMapping(value = "/periods/{periodId}/payslip/me.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> myPayslipPdf(
-            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
-        return payslipPdfResponse(service.payslipPdf(user, periodId, null), periodId);
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId,
+            @RequestParam(required = false) String lang) {
+        return payslipPdfResponse(service.payslipPdf(user, periodId, null, lang), periodId);
     }
 
     @Operation(summary = "[MANAGER] Phiếu lương của 1 staff — PDF")
     @GetMapping(value = "/periods/{periodId}/payslip/{staffId}.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> staffPayslipPdf(
-            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer staffId) {
-        return payslipPdfResponse(service.payslipPdf(user, periodId, staffId), periodId);
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer staffId,
+            @RequestParam(required = false) String lang) {
+        return payslipPdfResponse(service.payslipPdf(user, periodId, staffId, lang), periodId);
     }
 
     private ResponseEntity<byte[]> payslipPdfResponse(byte[] pdf, Integer periodId) {

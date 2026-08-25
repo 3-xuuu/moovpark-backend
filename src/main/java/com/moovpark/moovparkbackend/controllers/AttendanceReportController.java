@@ -119,9 +119,10 @@ public class AttendanceReportController {
             @AuthenticationPrincipal User user,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @RequestParam(required = false) Integer classId) {
+            @RequestParam(required = false) Integer classId,
+            @RequestParam(required = false) String lang) {
         LocalDate[] range = defaultRange(fromDate, toDate);
-        byte[] body = service.exportPdf(user, range[0], range[1], classId);
+        byte[] body = service.exportPdf(user, range[0], range[1], classId, lang);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, attachment("attendance", range, "pdf"))

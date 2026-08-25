@@ -33,5 +33,5 @@ public interface AcademyCertificateService {
     List<AcademyCertificateResponse> listMine(Integer userId);
 
     /** PDF chứng chỉ. Kiểm tra quyền sở hữu — không ai tải chứng chỉ của người khác. */
-    byte[] renderPdf(Integer certificateId, Integer userId);
+    byte[] renderPdf(Integer certificateId, Integer userId, String lang);
 }

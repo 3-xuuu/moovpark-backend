@@ -57,7 +57,7 @@ public interface PayrollService {
 
     Payslip staffPayslip(User caller, Integer periodId, Integer staffId);
 
-    byte[] payslipPdf(User caller, Integer periodId, Integer staffId);
+    byte[] payslipPdf(User caller, Integer periodId, Integer staffId, String lang);
 
     BranchProposalView submitBranchProposal(User caller, BranchProposalRequest request);
     List<BranchProposalView> myBranchProposals(User caller);
