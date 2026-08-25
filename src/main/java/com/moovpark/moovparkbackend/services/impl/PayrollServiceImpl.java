@@ -263,7 +263,8 @@ public class PayrollServiceImpl implements PayrollService {
                             .partnerId(ctx.rootId())
                             .staffId(staff.getId())
                             .itemType(PayrollItemType.BASE)
-                            .label("Lương cứng")
+                            // Không gán label cố định: BASE luôn hiển thị qua PayrollI18n theo
+                            // lang người xem (PDF), gán tay ở đây sẽ đóng băng thành 1 ngôn ngữ.
                             .amount(comp.getBaseAmount())
                             .currency(comp.getCurrency())
                             .baseAmount(comp.getBaseAmount())
@@ -611,7 +612,11 @@ public class PayrollServiceImpl implements PayrollService {
             return;
         }
         for (ItemView item : items) {
-            String label = isFilled(item.label()) ? item.label() : PayrollI18n.itemTypeLabel(lang, item.itemType());
+            // BASE không đi qua addItem() (bị chặn — chỉ generatePeriod() tự sinh), nên
+            // label lưu DB (nếu có, kể cả bản ghi cũ hardcode "Lương cứng") không phải do
+            // người dùng đặt tên riêng — luôn dịch theo lang, bỏ qua giá trị đã lưu.
+            String label = item.itemType() != PayrollItemType.BASE && isFilled(item.label())
+                    ? item.label() : PayrollI18n.itemTypeLabel(lang, item.itemType());
             sb.append("<tr>")
                     .append("<td>").append(esc(label)).append("</td>")
                     .append("<td class=\"muted\">").append(esc(PayrollI18n.itemTypeLabel(lang, item.itemType()))).append("</td>")
