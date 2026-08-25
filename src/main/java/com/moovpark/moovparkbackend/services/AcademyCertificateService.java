@@ -30,7 +30,7 @@ public interface AcademyCertificateService {
      */
     void revokeIfIncomplete(AcademyEnrollment enrollment);
 
-    List<AcademyCertificateResponse> listMine(Integer userId);
+    List<AcademyCertificateResponse> listMine(Integer userId, String lang);
 
     /** PDF chứng chỉ. Kiểm tra quyền sở hữu — không ai tải chứng chỉ của người khác. */
     byte[] renderPdf(Integer certificateId, Integer userId, String lang);

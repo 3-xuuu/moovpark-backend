@@ -21,6 +21,7 @@ import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.AcademyCertificateService;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
 import com.moovpark.moovparkbackend.utils.AcademyCertificateI18n;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -119,16 +120,27 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
         });
     }
 
+    /**
+     * {@code AcademyCertificate.courseTitle} là SNAPSHOT tại thời điểm cấp (xem javadoc
+     * {@link AcademyCertificateResponse}) — cố ý để không đổi ngược tên khi khoá bị sửa
+     * sau này. Nhưng snapshot chỉ lưu 1 chuỗi (ngôn ngữ gốc lúc cấp), nên hiển thị luôn
+     * dịch SỐNG từ {@code AcademyCourse.titleI18n} theo {@code lang} người xem; snapshot
+     * chỉ dùng khi khoá đã bị xoá (không còn gì để dịch).
+     */
     @Override
     @Transactional(readOnly = true)
-    public List<AcademyCertificateResponse> listMine(Integer userId) {
+    public List<AcademyCertificateResponse> listMine(Integer userId, String lang) {
         return certificateRepository.findByUserIdOrderByIssuedAtDesc(userId).stream()
-                .map(c -> new AcademyCertificateResponse(
-                        c.getId(), c.getCourseId(),
-                        courseRepository.findById(c.getCourseId())
-                                .map(AcademyCourse::getSlug).orElse(null),
-                        c.getCertificateNo(), c.getRecipientName(), c.getCourseTitle(),
-                        c.getIssuedAt(), c.getFinalScore()))
+                .map(c -> {
+                    AcademyCourse course = courseRepository.findById(c.getCourseId()).orElse(null);
+                    String title = course == null ? c.getCourseTitle()
+                            : LocalizationHelper.pick(course.getTitleI18n(), course.getTitle(), lang, course.getSourceLang());
+                    return new AcademyCertificateResponse(
+                            c.getId(), c.getCourseId(),
+                            course == null ? null : course.getSlug(),
+                            c.getCertificateNo(), c.getRecipientName(), title,
+                            c.getIssuedAt(), c.getFinalScore());
+                })
                 .toList();
     }
 
@@ -145,6 +157,9 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
 
         AcademyCourse course = courseRepository.findById(cert.getCourseId()).orElse(null);
         Integer templateId = course == null ? null : course.getCertificateTemplateId();
+        // Dịch sống theo `lang` thay vì snapshot — xem javadoc listMine() ở trên.
+        String courseTitle = course == null ? cert.getCourseTitle()
+                : LocalizationHelper.pick(course.getTitleI18n(), course.getTitle(), lang, course.getSourceLang());
 
         if (templateId != null) {
             CertificateTemplate template = certificateTemplateRepository.findById(templateId).orElse(null);
@@ -153,14 +168,14 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
                         toDetail(template),
                         cert.getRecipientName(),
                         "MoovPark Academy",
-                        cert.getCourseTitle(),
+                        courseTitle,
                         cert.getIssuedAt() == null ? LocalDate.now() : cert.getIssuedAt().toLocalDate());
             }
             log.warn("Course #{} trỏ tới certificate template #{} không tồn tại — dùng bố cục mặc định",
                     cert.getCourseId(), templateId);
         }
 
-        return pdf.toPdf(defaultHtml(cert, lang), "academy certificate", cert.getId());
+        return pdf.toPdf(defaultHtml(cert, lang, courseTitle), "academy certificate", cert.getId());
     }
 
     // ──────────────────────────── helpers ────────────────────────────
@@ -220,7 +235,7 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
      * <p>Viết XHTML nghiêm ngặt (thẻ tự đóng, khai báo XML) vì OpenHTMLtoPDF parse
      * bằng XML parser: một thẻ không đóng là hỏng cả file, không phải render xấu.</p>
      */
-    private String defaultHtml(AcademyCertificate cert, String lang) {
+    private String defaultHtml(AcademyCertificate cert, String lang, String courseTitle) {
         String date = cert.getIssuedAt() == null ? "" : cert.getIssuedAt().format(DATE_FMT);
         String scoreSuffix = cert.getFinalScore() == null ? ""
                 : esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.SCORE_PREFIX)) + cert.getFinalScore() + "%";
@@ -286,7 +301,7 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
                 esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.SUB)),
                 esc(cert.getRecipientName()),
                 esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.COURSE_PREFIX)),
-                esc(cert.getCourseTitle()),
+                esc(courseTitle),
                 esc(AcademyCertificateI18n.t(lang, AcademyCertificateI18n.Key.DATE_PREFIX)),
                 esc(date),
                 scoreSuffix,

@@ -149,8 +149,9 @@ public class AcademyController {
     @Operation(summary = "Chứng chỉ đã đạt của người dùng hiện tại")
     @GetMapping("/certificates")
     public ResponseEntity<List<AcademyCertificateResponse>> myCertificates(
-            @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(academyCertificateService.listMine(user.getId()));
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String lang) {
+        return ResponseEntity.ok(academyCertificateService.listMine(user.getId(), lang));
     }
 
     @Operation(summary = "Tải PDF chứng chỉ")
