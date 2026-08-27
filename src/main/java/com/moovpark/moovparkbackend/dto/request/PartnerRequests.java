@@ -133,6 +133,8 @@ public class PartnerRequests {
 
             // --- Body / Sections ---
             String sectionColor,
+            String sectionDarkColor,
+            String sectionAltColor,
             String bodyTextColor,
             String headingColor,
             String linkColor,

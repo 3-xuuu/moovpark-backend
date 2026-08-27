@@ -291,7 +291,7 @@ public class TenantServiceImpl implements TenantService {
         if (ts == null) {
             return new BrandingTheme(
                     null, null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null,
                     null, null, null, null, null, null, null,
                     null, // layoutConfig
@@ -341,6 +341,8 @@ public class TenantServiceImpl implements TenantService {
                 ts.getFooterColor(),
                 ts.getFooterTextColor(),
                 ts.getSectionColor(),
+                ts.getSectionDarkColor(),
+                ts.getSectionAltColor(),
                 ts.getBodyTextColor(),
                 ts.getHeadingColor(),
                 ts.getLinkColor(),
@@ -1099,6 +1101,16 @@ public class TenantServiceImpl implements TenantService {
      * WHY validate type ở đây?
      * -> Defense-in-depth. Nếu data legacy tồn tại Partner thường có slug,
      *    endpoint public vẫn phải reject → ép dữ liệu sạch dần.
+     *
+     * WHY thêm canHaveTenantPage() ở đây (không chỉ dựa vào "CENTER Pro không
+     * bao giờ có slug")?
+     * -> Hôm nay đúng vì slug chỉ cấp qua ensureSlug/assignSlug (đã gate) hoặc
+     *    CustomDomainServiceImpl.provisionSlugIfMissing (chỉ chạy sau
+     *    PlanFeature.CUSTOM_DOMAIN — hiện chỉ Hyper License). Nhưng đường đọc
+     *    công khai không nên phụ thuộc gián tiếp vào cấu hình quota của MỘT
+     *    tính năng khác — đổi seed plan_limits.allow_custom_domain cho
+     *    PROFESSIONAL là đủ làm thủng. Gate trực tiếp ở đây, không tin dữ liệu
+     *    "không nên tồn tại".
      */
     private Partner resolveTenantRoot(String slug) {
         Partner partner = partnerRepository.findBySlug(slug)
@@ -1107,6 +1119,9 @@ public class TenantServiceImpl implements TenantService {
             throw new ResourceNotFoundException("Tenant not found: " + slug);
         }
         if (isTrialPlan(partner)) {
+            throw new ResourceNotFoundException("Tenant not available: " + slug);
+        }
+        if (!canHaveTenantPage(partner)) {
             throw new ResourceNotFoundException("Tenant not available: " + slug);
         }
         return partner;

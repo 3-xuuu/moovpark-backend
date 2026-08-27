@@ -133,6 +133,14 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "section_color", length = 20)
     private String sectionColor;
 
+    /** Nen section toi (dark rows, footer-adjacent) — doc boi ca 4 theme mapper FE. */
+    @Column(name = "section_dark_color", length = 20)
+    private String sectionDarkColor;
+
+    /** Nen section luan phien (alt rows) — doc boi ca 4 theme mapper FE. */
+    @Column(name = "section_alt_color", length = 20)
+    private String sectionAltColor;
+
     @Column(name = "body_text_color", length = 20)
     private String bodyTextColor;
 

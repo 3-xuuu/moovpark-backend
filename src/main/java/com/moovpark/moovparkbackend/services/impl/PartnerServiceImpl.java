@@ -438,6 +438,8 @@ public class PartnerServiceImpl implements PartnerService {
 
             // Body / Sections
             if (req.sectionColor() != null) setting.setSectionColor(req.sectionColor());
+            if (req.sectionDarkColor() != null) setting.setSectionDarkColor(req.sectionDarkColor());
+            if (req.sectionAltColor() != null) setting.setSectionAltColor(req.sectionAltColor());
             if (req.bodyTextColor() != null) setting.setBodyTextColor(req.bodyTextColor());
             if (req.headingColor() != null) setting.setHeadingColor(req.headingColor());
             if (req.linkColor() != null) setting.setLinkColor(req.linkColor());
@@ -481,8 +483,12 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.zaloUrl() != null) setting.setZaloUrl(req.zaloUrl());
             if (req.linkedinUrl() != null) setting.setLinkedinUrl(req.linkedinUrl());
 
-            // Advanced
-            if (req.customCss() != null) setting.setCustomCss(req.customCss());
+            // Advanced — validate truoc khi ghi: customCss render THO vao <style>
+            // tren trang public (xem CustomCssValidator).
+            if (req.customCss() != null) {
+                com.moovpark.moovparkbackend.utils.CustomCssValidator.validate(req.customCss());
+                setting.setCustomCss(req.customCss());
+            }
 
             // Layout (L1): gửi mảng = ghi đè toàn bộ thứ tự/visibility section.
             if (req.layoutConfig() != null) setting.setLayoutConfig(req.layoutConfig());
