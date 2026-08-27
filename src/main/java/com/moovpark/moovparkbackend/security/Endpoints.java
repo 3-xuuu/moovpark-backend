@@ -201,6 +201,26 @@ public class Endpoints {
             "/api/partner/leads", "/api/partner/leads/**",
     };
 
+    /**
+     * Vé khách vãng lai + đăng ký sự kiện là dữ liệu public-subdomain, việc của
+     * lễ tân + chủ trường (giống LEAD_ROUTES) — trước đây không có matcher riêng
+     * nên rơi vào fallback {@code anyRequest().authenticated()}, mọi role (kể cả
+     * TEACHER/PARENT mobile token) gọi thẳng API được dù FE đã ẩn UI.
+     */
+    public static final String[] GUEST_EVENT_ROUTES = {
+            "/api/admin/guest-orders", "/api/admin/guest-orders/**",
+            "/api/event-registrations/**",
+    };
+
+    /**
+     * Yêu cầu xuất VAT gộp từ Guest Order + Event Registration — việc của kế
+     * toán + chủ trường, KHÔNG phải RECEPTION (RECEPTION chỉ thu thông tin lúc
+     * confirm/approve, không phải người xuất hoá đơn thật).
+     */
+    public static final String[] VAT_INVOICE_REQUEST_ROUTES = {
+            "/api/admin/vat-invoice-requests", "/api/admin/vat-invoice-requests/**",
+    };
+
     // Staff group + SYSTEM_ADMIN — quản lý hồ sơ giáo viên.
     // Lưu ý thứ tự: /api/partner/teachers/admin/** đã thuộc SYSTEM_ADMIN_ROUTES (match trước).
     public static final String[] STAFF_OR_ADMIN_ROUTES = {

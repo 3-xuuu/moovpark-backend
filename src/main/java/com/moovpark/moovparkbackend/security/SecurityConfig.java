@@ -201,6 +201,14 @@ public class SecurityConfig {
                         // để RECEPTION/ACADEMIC/ACCOUNTANT/HR không gọi trực tiếp được API lead.
                         .requestMatchers(Endpoints.LEAD_ROUTES)
                         .hasAnyRole("SALES", "CENTER", "COMPLEX", "PARTNER")
+                        // Guest Orders + Event Registrations: khớp đúng FE (RECEPTION + chủ
+                        // trường), trước đây không match matcher nào → lọt xuống
+                        // anyRequest().authenticated() (mọi role kể cả TEACHER/PARENT).
+                        .requestMatchers(Endpoints.GUEST_EVENT_ROUTES)
+                        .hasAnyRole("RECEPTION", "CENTER", "COMPLEX", "PARTNER")
+                        // Xuất VAT invoice: kế toán + chủ trường, khác phạm vi RECEPTION ở trên.
+                        .requestMatchers(Endpoints.VAT_INVOICE_REQUEST_ROUTES)
+                        .hasAnyRole("ACCOUNTANT", "CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         .requestMatchers(Endpoints.STAFF_OR_ADMIN_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "HR", "SYSTEM_ADMIN")

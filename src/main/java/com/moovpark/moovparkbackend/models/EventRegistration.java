@@ -161,6 +161,14 @@ public class EventRegistration extends BaseEntity {
     @Column(name = "invoice_email", length = 255)
     private String invoiceEmail;
 
+    /** Ke toan da xuat hoa don VAT that cho yeu cau nay chua (thu cong, ngoai he thong). */
+    @Column(name = "invoice_issued", nullable = false)
+    @Builder.Default
+    private Boolean invoiceIssued = false;
+
+    @Column(name = "invoice_issued_at")
+    private LocalDateTime invoiceIssuedAt;
+
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "event_id", insertable = false, updatable = false)

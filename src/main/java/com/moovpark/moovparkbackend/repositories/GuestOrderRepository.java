@@ -25,6 +25,9 @@ public interface GuestOrderRepository extends JpaRepository<GuestOrder, Integer>
 
     List<GuestOrder> findAllByPartnerIdAndStatusIn(Integer partnerId, List<GuestOrderStatus> statuses);
 
+    /** Kế toán xem yêu cầu xuất VAT, gộp cả cây (root + branch) — mirror EventRegistration. */
+    List<GuestOrder> findAllByPartnerIdInAndInvoiceRequestedTrueOrderByCreatedAtDesc(List<Integer> partnerIds);
+
     /**
      * Khoá row TRƯỚC khi webhook tự động confirm — chống double-fire cấp
      * MoovPass 2 lần. Mirror RegistrationRequestRepository.findByIdForUpdate:

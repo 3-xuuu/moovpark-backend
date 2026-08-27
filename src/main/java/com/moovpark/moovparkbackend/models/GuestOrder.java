@@ -121,6 +121,14 @@ public class GuestOrder extends BaseEntity {
     @Column(name = "invoice_email", length = 255)
     private String invoiceEmail;
 
+    /** Ke toan da xuat hoa don VAT that cho yeu cau nay chua (thu cong, ngoai he thong). */
+    @Column(name = "invoice_issued", nullable = false)
+    @Builder.Default
+    private Boolean invoiceIssued = false;
+
+    @Column(name = "invoice_issued_at")
+    private java.time.LocalDateTime invoiceIssuedAt;
+
     // â”€â”€â”€â”€ Status & notes â”€â”€â”€â”€
 
     @Enumerated(EnumType.STRING)

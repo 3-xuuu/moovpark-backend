@@ -43,6 +43,9 @@ public interface EventRegistrationRepository extends JpaRepository<EventRegistra
     /** Admin: registrations cua 1 event cu the. */
     List<EventRegistration> findByEventIdOrderByCreatedAtDesc(Integer eventId);
 
+    /** Ke toan: yeu cau xuat VAT chua xu ly, gom ca cay (root + branch). */
+    List<EventRegistration> findByPartnerIdInAndInvoiceRequestedTrueOrderByCreatedAtDesc(List<Integer> partnerIds);
+
     /** Count CONFIRMED registrations de double-check Event.currentBookings (data integrity). */
     long countByEventIdAndStatus(Integer eventId, String status);
 
