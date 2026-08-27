@@ -5,11 +5,14 @@ import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.Chec
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.CheckInRow;
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.EventScanHistoryRow;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.EventRegistration;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.services.EventCheckInService;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -38,10 +41,11 @@ public class EventCheckInServiceImpl implements EventCheckInService {
 
     private final EventRegistrationRepository registrationRepository;
     private final EventRepository eventRepository;
+    private final CallerContextService callerContextService;
 
     @Override
     @Transactional(isolation = Isolation.SERIALIZABLE)
-    public CheckInResult scan(String ticketCode, Integer count, Integer staffId) {
+    public CheckInResult scan(String ticketCode, Integer count, User caller) {
         if (ticketCode == null || ticketCode.isBlank()) {
             return failure("Invalid ticket code.", null);
         }
@@ -49,6 +53,10 @@ public class EventCheckInServiceImpl implements EventCheckInService {
         EventRegistration reg = registrationRepository.findByTicketCode(ticketCode.trim()).orElse(null);
         if (reg == null) {
             return failure("Ticket not found: " + ticketCode, ticketCode);
+        }
+        var context = callerContextService.resolve(caller);
+        if (!callerContextService.ownsNode(context, reg.getPartnerId())) {
+            throw new ForbiddenException("Cannot scan an event ticket from another tenant.");
         }
 
         // Status guard
@@ -102,7 +110,7 @@ public class EventCheckInServiceImpl implements EventCheckInService {
         registrationRepository.save(reg);
 
         log.info("Check-in event ticket {} by staff {} — let in {}/{} (total {} now)",
-                ticketCode, staffId, toCheckIn, totalAllowed, alreadyIn + toCheckIn);
+                ticketCode, context.staffId(), toCheckIn, totalAllowed, alreadyIn + toCheckIn);
 
         return CheckInResult.builder()
                 .success(true)
@@ -121,9 +129,13 @@ public class EventCheckInServiceImpl implements EventCheckInService {
 
     @Override
     @Transactional(readOnly = true)
-    public CheckInDashboard getEventDashboard(Integer eventId) {
+    public CheckInDashboard getEventDashboard(Integer eventId, User caller) {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
+        var context = callerContextService.resolve(caller);
+        if (!callerContextService.ownsNode(context, event.getPartnerId())) {
+            throw new ForbiddenException("Cannot view another tenant's event dashboard.");
+        }
 
         // Load CONFIRMED only — PENDING/REJECTED khong lien quan check-in.
         List<EventRegistration> regs = registrationRepository
@@ -167,7 +179,12 @@ public class EventCheckInServiceImpl implements EventCheckInService {
     @Override
     @Transactional(readOnly = true)
     public Page<EventScanHistoryRow> getCheckInHistory(
-            Integer partnerId, LocalDate fromDate, LocalDate toDate, Pageable pageable) {
+            Integer partnerId, LocalDate fromDate, LocalDate toDate, Pageable pageable, User caller) {
+
+        var context = callerContextService.resolve(caller);
+        if (!callerContextService.ownsNode(context, partnerId)) {
+            throw new ForbiddenException("Cannot view another tenant's event scan history.");
+        }
 
         // WHY default 7 ngày — đồng nhất với MoovPass scan history.
         if (toDate == null) toDate = LocalDate.now();

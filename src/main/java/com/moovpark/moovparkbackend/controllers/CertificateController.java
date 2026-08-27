@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.dto.request.CertificateRequests.IssueCertifi
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentDetail;
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateStudentResponse;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.services.CertificateService;
 import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,6 +43,11 @@ public class CertificateController {
 
     private final CertificateService certificateService;
     private final TemplateScopeResolver scopeResolver;
+    private final com.moovpark.moovparkbackend.repositories.CertificateStudentRepository certificateStudentRepository;
+    private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
+    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
+    private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
 
     // Delegate sang TemplateScopeResolver (staff-aware): root = complex thực sự kể
     //   cả khi caller là STAFF ở chi nhánh (ACADEMIC zone) → thấy mẫu/cert đúng pool;
@@ -96,12 +103,14 @@ public class CertificateController {
 
     @Operation(summary = "[WEB] Get certificate details")
     @GetMapping("/api/certificates/{id}")
-    public ResponseEntity<CertificateStudentDetail> getCertificateDetail(@PathVariable Integer id) {
+    public ResponseEntity<CertificateStudentDetail> getCertificateDetail(
+            @PathVariable Integer id, @AuthenticationPrincipal User user) {
+        assertCertificateReadable(user, id);
         return ResponseEntity.ok(certificateService.getCertificateDetail(id));
     }
 
     // [D] GET cert/pdf mở cho parent (family-web đọc). Cấp/xoá chứng chỉ chỉ staff.
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] Create a certificate for a student (uploads image, sets status to Finish)")
     @PostMapping(value = "/api/certificates", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<CertificateStudentDetail> createCertificate(
@@ -116,7 +125,7 @@ public class CertificateController {
                         studentId, title, imageFile, scope.rootTenantId(), scope.branchId()));
     }
 
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] Issue a GENERATED certificate from a template (auto PDF, no upload)")
     @PostMapping("/api/certificates/issue")
     public ResponseEntity<CertificateStudentDetail> issueCertificate(
@@ -134,13 +143,26 @@ public class CertificateController {
      */
     @Operation(summary = "[WEB] Student IDs already certified (generated) for a class")
     @GetMapping("/api/certificates/class/{classId}/certified-students")
-    public ResponseEntity<List<Integer>> certifiedStudents(@PathVariable Integer classId) {
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    public ResponseEntity<List<Integer>> certifiedStudents(
+            @PathVariable Integer classId, @AuthenticationPrincipal User user) {
+        var clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
+        var scope = scopeResolver.resolve(user, null);
+        Integer classRootId = partnerRepository.findById(clazz.getPartnerId())
+                .map(partner -> partner.resolveTenantRootId()).orElse(null);
+        if (!scope.rootTenantId().equals(classRootId)
+                || (scope.branchId() != null && !scope.branchId().equals(clazz.getPartnerId()))) {
+            throw new ForbiddenException("Class is outside your tenant scope.");
+        }
         return ResponseEntity.ok(certificateService.getCertifiedStudentIdsForClass(classId));
     }
 
     @Operation(summary = "[WEB] Render PDF of a generated certificate")
     @GetMapping("/api/certificates/{id}/certificate.pdf")
-    public ResponseEntity<byte[]> certificatePdf(@PathVariable Integer id) {
+    public ResponseEntity<byte[]> certificatePdf(
+            @PathVariable Integer id, @AuthenticationPrincipal User user) {
+        assertCertificateReadable(user, id);
         byte[] pdf = certificateService.renderCertificatePdf(id);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
@@ -148,7 +170,7 @@ public class CertificateController {
                 .body(pdf);
     }
 
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] Delete a certificate and its image file")
     @DeleteMapping("/api/certificates/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -168,7 +190,33 @@ public class CertificateController {
     @Operation(summary = "[APP] Get certificates by student IDs (for Parent)")
     @GetMapping("/api/app/certificates/for-student")
     public ResponseEntity<List<CertificateStudentResponse>> getAppCertificatesByStudents(
-            @RequestParam List<Integer> studentIds) {
+            @RequestParam List<Integer> studentIds,
+            @AuthenticationPrincipal User user) {
+        Integer parentId = parentRepository.findByUserId(user.getId()).map(p -> p.getId())
+                .orElseThrow(() -> new ForbiddenException("Only parents may view child certificates."));
+        if (studentIds == null || !studentIds.stream().allMatch(studentId ->
+                studentRepository.findById(studentId)
+                        .map(student -> parentId.equals(student.getParentId())).orElse(false))) {
+            throw new ForbiddenException("Parents may only view certificates for their own children.");
+        }
         return ResponseEntity.ok(certificateService.getCertificatesByStudentIds(studentIds));
+    }
+
+    private void assertCertificateReadable(User user, Integer certificateId) {
+        var certificate = certificateStudentRepository.findById(certificateId)
+                .orElseThrow(() -> new ResourceNotFoundException("Certificate not found: " + certificateId));
+        var student = studentRepository.findById(certificate.getStudentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+        if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.PARENT)) {
+            Integer parentId = parentRepository.findByUserId(user.getId()).map(p -> p.getId()).orElse(null);
+            if (parentId == null || !parentId.equals(student.getParentId())) {
+                throw new ForbiddenException("Parents may only view their own child's certificate.");
+            }
+            return;
+        }
+        Integer rootId = resolveRootTenantId(user, null);
+        if (rootId == null || !rootId.equals(student.getRootTenantId())) {
+            throw new ForbiddenException("Certificate is outside your tenant scope.");
+        }
     }
 }

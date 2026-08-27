@@ -22,12 +22,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/partner/registrations")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES')")
 @Tag(name = "Partner - Registrations", description = "Registration management & Invoice confirmation")
 public class PartnerRegistrationController {
 
@@ -170,4 +172,3 @@ public class PartnerRegistrationController {
         }
     }
 }
-

@@ -2,6 +2,9 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.AuthRequests.*;
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.services.AuthService;
 import com.moovpark.moovparkbackend.services.MoovPassService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -10,6 +13,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
@@ -35,6 +40,7 @@ public class AuthController {
     private final AuthService authService;
     private final MoovPassService moovPassService;
     private final PasswordEncoder passwordEncoder;
+    private final StaffRepository staffRepository;
 
     // ──────────────────── App Login (Teacher / Parent) ────────────────────
 
@@ -237,8 +243,11 @@ public class AuthController {
      */
     @Operation(summary = "[WEB] Scan MoovPass key for check-in")
     @PostMapping("/checkin")
-    public ResponseEntity<?> checkIn(@Valid @RequestBody CheckInRequest request) {
-        if (request.staffId() == null || request.staffId() <= 0) {
+    @PreAuthorize("hasAnyRole('RECEPTION','GATE_SCANNER')")
+    public ResponseEntity<?> checkIn(@Valid @RequestBody CheckInRequest request,
+                                     @AuthenticationPrincipal User user) {
+        Integer staffId = requireSelfStaff(user, request.staffId());
+        if (staffId <= 0) {
             return ResponseEntity.badRequest().body(Map.of(
                     "success", false,
                     "message", "Staff ID and KeyCode are required.",
@@ -248,7 +257,7 @@ public class AuthController {
 
         try {
             MoovPassResponses.CheckInResult result = moovPassService.checkIn(
-                    request.keyCode(), request.staffId(), request.classId());
+                    request.keyCode(), staffId, request.classId());
 
             if (!result.success()) {
                 return ResponseEntity.ok(Map.of(
@@ -265,7 +274,7 @@ public class AuthController {
             data.put("moovPassKeyId", result.moovPassKeyId());
             data.put("keyCode", result.keyCode());
             data.put("passType", result.passType());
-            data.put("staffId", request.staffId());
+            data.put("staffId", staffId);
             data.put("partnerName", result.partnerName());
             data.put("scannedAt", result.scannedAt());
             data.put("scansUsed", result.scansUsed());
@@ -303,7 +312,10 @@ public class AuthController {
      */
     @Operation(summary = "[WEB] Get today's check-in history by staff")
     @GetMapping("/checkin-history/today")
-    public ResponseEntity<?> todayHistory(@RequestParam Integer staffId) {
+    @PreAuthorize("hasAnyRole('RECEPTION','GATE_SCANNER')")
+    public ResponseEntity<?> todayHistory(@RequestParam Integer staffId,
+                                          @AuthenticationPrincipal User user) {
+        staffId = requireSelfStaff(user, staffId);
         if (staffId == null || staffId <= 0) {
             return ResponseEntity.badRequest().body(Map.of(
                     "success", false,
@@ -329,9 +341,12 @@ public class AuthController {
      */
     @Operation(summary = "[WEB] Get recent check-in history by staff (last N days)")
     @GetMapping("/checkin-history")
+    @PreAuthorize("hasAnyRole('RECEPTION','GATE_SCANNER')")
     public ResponseEntity<?> recentHistory(
             @RequestParam Integer staffId,
-            @RequestParam(required = false, defaultValue = "7") Integer days) {
+            @RequestParam(required = false, defaultValue = "7") Integer days,
+            @AuthenticationPrincipal User user) {
+        staffId = requireSelfStaff(user, staffId);
         if (staffId == null || staffId <= 0) {
             return ResponseEntity.badRequest().body(Map.of(
                     "success", false,
@@ -353,8 +368,21 @@ public class AuthController {
      */
     @Operation(summary = "[WEB] Get class list accessible by staff for check-in")
     @GetMapping("/getListClass")
-    public ResponseEntity<?> getListClass(@RequestParam Integer staffId) {
+    @PreAuthorize("hasAnyRole('RECEPTION','GATE_SCANNER')")
+    public ResponseEntity<?> getListClass(@RequestParam Integer staffId,
+                                          @AuthenticationPrincipal User user) {
+        staffId = requireSelfStaff(user, staffId);
         return ResponseEntity.ok(moovPassService.getClassesForStaff(staffId));
+    }
+
+    private Integer requireSelfStaff(User user, Integer requestedStaffId) {
+        Integer selfId = staffRepository.findByUserId(user.getId())
+                .map(staff -> staff.getId())
+                .orElseThrow(() -> new ForbiddenException("Only staff accounts may scan passes."));
+        if (requestedStaffId != null && !selfId.equals(requestedStaffId)) {
+            throw new ForbiddenException("Scanner identity must match the signed-in staff account.");
+        }
+        return selfId;
     }
 
     /**

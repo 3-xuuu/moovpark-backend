@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.ReportService;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
@@ -50,6 +51,11 @@ public class ReportController {
     private final ReportTemplateService templateService;
     private final ReportTemplatePdfService pdfService;
     private final TemplateScopeResolver scopeResolver;
+    private final com.moovpark.moovparkbackend.repositories.ReportRepository reportRepository;
+    private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
+    private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
+    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
 
     // ──────────────────── Helper ────────────────────
 
@@ -101,12 +107,14 @@ public class ReportController {
 
     @Operation(summary = "[WEB] Get report details with results")
     @GetMapping("/api/reports/{id}")
-    public ResponseEntity<ReportDetail> getReport(@PathVariable Integer id) {
+    public ResponseEntity<ReportDetail> getReport(@PathVariable Integer id,
+                                                  @AuthenticationPrincipal User user) {
+        assertReportReadable(user, id);
         return ResponseEntity.ok(reportService.getReport(id));
     }
 
     // [D] GET report mở cho parent (family-web đọc). Soạn/sửa/xoá: GV (teacher-web) + staff. KHÔNG cho PARENT.
-    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] Create a report with optional file upload")
     @PostMapping(value = "/api/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ReportDetail> createReport(
@@ -119,7 +127,7 @@ public class ReportController {
                 .body(reportService.createReport(request, file, rootTenantId, resolveBranchId(user)));
     }
 
-    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] Update a report")
     @PutMapping(value = "/api/reports/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ReportDetail> updateReport(
@@ -129,14 +137,17 @@ public class ReportController {
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        assertReportInRoot(id, rootTenantId);
         return ResponseEntity.ok(reportService.updateReport(id, request, file, rootTenantId));
     }
 
-    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] Delete a report and its file")
     @DeleteMapping("/api/reports/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteReport(@PathVariable Integer id) {
+    public void deleteReport(@PathVariable Integer id,
+                             @AuthenticationPrincipal User user) {
+        assertReportInRoot(id, resolveRootTenantId(user, null));
         reportService.deleteReport(id);
     }
 
@@ -152,6 +163,7 @@ public class ReportController {
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        assertReportReadable(user, id);
         ReportDetail detail = reportService.getReport(id);
 
         ReportTemplateDetail template = null;
@@ -182,7 +194,16 @@ public class ReportController {
     public ResponseEntity<List<ReportSummary>> getAppReportsByParent(
             @RequestBody ReportsByParentRequest request,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, request.partnerId());
+        var parent = parentRepository.findByUserId(user.getId())
+                .orElseThrow(() -> new ForbiddenException("Only parents may view child reports."));
+        boolean ownsAll = request.studentIds() != null && request.studentIds().stream().allMatch(studentId ->
+                studentRepository.findById(studentId)
+                        .map(student -> parent.getId().equals(student.getParentId()))
+                        .orElse(false));
+        if (!ownsAll) throw new ForbiddenException("Parents may only view reports for their own children.");
+        Integer rootTenantId = partnerRepository.findById(parent.getPartnerId())
+                .map(partner -> partner.resolveTenantRootId())
+                .orElse(request.partnerId());
         return ResponseEntity.ok(reportService.getReportsByStudents(
                 request.studentIds(), rootTenantId));
     }
@@ -196,10 +217,42 @@ public class ReportController {
             @RequestParam Integer teacherId,
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(reportService.getReportsByTeacher(teacherId, rootTenantId));
+        var teacher = teacherRepository.findByUserId(user.getId())
+                .orElseThrow(() -> new ForbiddenException("Only teachers may view teacher reports."));
+        if (!teacher.getId().equals(teacherId)) {
+            throw new ForbiddenException("Teachers may only view their own reports.");
+        }
+        return ResponseEntity.ok(reportService.getReportsByTeacher(teacher.getId(), teacher.getRootTenantId()));
     }
 
     /** Inline DTO — simple enough to keep co-located. */
     public record ReportsByParentRequest(List<Integer> studentIds, Integer partnerId) {}
+
+    private void assertReportInRoot(Integer reportId, Integer rootTenantId) {
+        var report = reportRepository.findById(reportId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found: " + reportId));
+        if (rootTenantId == null || !rootTenantId.equals(report.getRootTenantId())) {
+            throw new ForbiddenException("Report is outside your tenant scope.");
+        }
+    }
+
+    private void assertReportReadable(User user, Integer reportId) {
+        var report = reportRepository.findById(reportId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found: " + reportId));
+        if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.PARENT)) {
+            Integer parentId = parentRepository.findByUserId(user.getId()).map(p -> p.getId()).orElse(null);
+            boolean ownsStudent = studentRepository.findById(report.getStudentId())
+                    .map(student -> parentId != null && parentId.equals(student.getParentId())).orElse(false);
+            if (!ownsStudent) throw new ForbiddenException("Parents may only view their own child's report.");
+            return;
+        }
+        if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) {
+            Integer teacherId = teacherRepository.findByUserId(user.getId()).map(t -> t.getId()).orElse(null);
+            if (teacherId == null || !teacherId.equals(report.getTeacherId())) {
+                throw new ForbiddenException("Teachers may only view their own reports.");
+            }
+            return;
+        }
+        assertReportInRoot(reportId, resolveRootTenantId(user, null));
+    }
 }

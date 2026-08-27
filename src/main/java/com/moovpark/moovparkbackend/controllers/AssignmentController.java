@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.*;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.services.AssignmentService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -39,6 +41,15 @@ import java.util.Map;
 public class AssignmentController {
 
     private final AssignmentService assignmentService;
+    private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
+    private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
+    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.repositories.AssignmentRepository assignmentRepository;
+    private final com.moovpark.moovparkbackend.repositories.AssignmentSubmissionRepository submissionRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassScheduleRepository scheduleRepository;
+    private final com.moovpark.moovparkbackend.repositories.StudentClassRepository studentClassRepository;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final com.moovpark.moovparkbackend.services.CallerContextService callerContextService;
 
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
@@ -49,7 +60,13 @@ public class AssignmentController {
      */
     @Operation(summary = "[WEB] List assignments for a partner")
     @GetMapping("/api/assignments")
-    public ResponseEntity<List<AssignmentSummary>> getAssignments(@RequestParam Integer partnerId) {
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    public ResponseEntity<List<AssignmentSummary>> getAssignments(
+            @RequestParam Integer partnerId, @AuthenticationPrincipal User user) {
+        if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) {
+            return ResponseEntity.ok(assignmentService.getAssignmentsByTeacher(requireTeacher(user, null)));
+        }
+        assertPartnerInScope(user, partnerId);
         return ResponseEntity.ok(assignmentService.getAssignments(partnerId));
     }
 
@@ -58,7 +75,10 @@ public class AssignmentController {
      */
     @Operation(summary = "[WEB] Get assignment details with submissions and attachments")
     @GetMapping("/api/assignments/{id}")
-    public ResponseEntity<AssignmentDetail> getAssignment(@PathVariable Integer id) {
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    public ResponseEntity<AssignmentDetail> getAssignment(
+            @PathVariable Integer id, @AuthenticationPrincipal User user) {
+        assertAssignmentReadable(user, id);
         return ResponseEntity.ok(assignmentService.getAssignment(id));
     }
 
@@ -67,11 +87,12 @@ public class AssignmentController {
      */
     // [D] GET (web) cho GV+staff đọc. Xoá: GV (teacher-web) + staff, KHÔNG cho PARENT.
     //     Các endpoint /api/app/assignments/* (nộp/chấm bài) đã chặn TEACHER+PARENT ở MOBILE_APP_ROUTES.
-    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] Delete an assignment and all related submissions/attachments")
     @DeleteMapping("/api/assignments/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteAssignment(@PathVariable Integer id) {
+    public void deleteAssignment(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        assertAssignmentReadable(user, id);
         assignmentService.deleteAssignment(id);
     }
 
@@ -87,8 +108,11 @@ public class AssignmentController {
      */
     @Operation(summary = "[APP] Get assignments by class schedule IDs (for Parent)")
     @GetMapping("/api/app/assignments/by-class-schedules")
+    @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<List<AssignmentSummary>> getAppAssignmentsByClassSchedules(
-            @RequestParam List<Integer> classScheduleIds) {
+            @RequestParam List<Integer> classScheduleIds,
+            @AuthenticationPrincipal User user) {
+        assertParentSchedules(user, classScheduleIds);
         return ResponseEntity.ok(assignmentService.getAssignmentsByClassSchedules(classScheduleIds));
     }
 
@@ -107,12 +131,15 @@ public class AssignmentController {
      */
     @Operation(summary = "[APP] Submit assignment with optional files (multipart)")
     @PostMapping(value = "/api/app/assignments/submissions", consumes = "multipart/form-data")
+    @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<?> submitAppAssignment(
             @RequestParam Integer assignmentId,
             @RequestParam Integer studentId,
             @RequestParam(required = false) Integer parentId,
             @RequestParam(required = false) String textAnswer,
-            @RequestParam(value = "files", required = false) List<MultipartFile> files) {
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            @AuthenticationPrincipal User user) {
+        parentId = requireParentStudent(user, parentId, studentId);
         try {
             SubmissionSummary submission = assignmentService.submitAssignment(
                     assignmentId, studentId, parentId, textAnswer, files);
@@ -140,9 +167,16 @@ public class AssignmentController {
      */
     @Operation(summary = "[APP] Get submissions by assignment IDs (for Parent)")
     @PostMapping("/api/app/assignments/submissions/by-assignments")
+    @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<List<SubmissionSummary>> getAppSubmissionsByAssignments(
-            @RequestBody SubmissionsByAssignmentsRequest request) {
-        return ResponseEntity.ok(assignmentService.getSubmissionsByAssignments(request.assignmentIds()));
+            @RequestBody SubmissionsByAssignmentsRequest request,
+            @AuthenticationPrincipal User user) {
+        Integer parentId = requireParent(user);
+        var filtered = assignmentService.getSubmissionsByAssignments(request.assignmentIds()).stream()
+                .filter(row -> studentRepository.findById(row.studentId())
+                        .map(student -> parentId.equals(student.getParentId())).orElse(false))
+                .toList();
+        return ResponseEntity.ok(filtered);
     }
 
     /**
@@ -160,7 +194,9 @@ public class AssignmentController {
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> createAppAssignment(
             @RequestParam("assignmentJson") String assignmentJson,
-            @RequestParam(value = "files", required = false) List<MultipartFile> files) {
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            @AuthenticationPrincipal User user) {
+        assertAssignmentJsonOwner(user, assignmentJson);
         try {
             Integer id = assignmentService.createAssignment(assignmentJson, files);
             return ResponseEntity.ok(Map.of("success", true, "assignmentId", id));
@@ -185,7 +221,9 @@ public class AssignmentController {
     public ResponseEntity<?> updateAppAssignment(
             @PathVariable Integer id,
             @RequestParam("assignmentJson") String assignmentJson,
-            @RequestParam(value = "files", required = false) List<MultipartFile> files) {
+            @RequestParam(value = "files", required = false) List<MultipartFile> files,
+            @AuthenticationPrincipal User user) {
+        assertTeacherAssignment(user, id);
         try {
             assignmentService.updateAssignment(id, assignmentJson, files);
             return ResponseEntity.ok(Map.of("success", true, "message", "Assignment updated"));
@@ -203,8 +241,11 @@ public class AssignmentController {
      */
     @Operation(summary = "[APP] Get assignments created by a teacher")
     @GetMapping("/api/app/assignments/by-teacher")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<List<AssignmentSummary>> getAppAssignmentsByTeacher(
-            @RequestParam Integer teacherId) {
+            @RequestParam Integer teacherId,
+            @AuthenticationPrincipal User user) {
+        teacherId = requireTeacher(user, teacherId);
         return ResponseEntity.ok(assignmentService.getAssignmentsByTeacher(teacherId));
     }
 
@@ -214,8 +255,16 @@ public class AssignmentController {
      */
     @Operation(summary = "[APP] Get submissions by submissionIds")
     @PostMapping("/api/app/assignments/submissions/by-ids")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<List<SubmissionSummary>> getAppSubmissionsByIds(
-            @RequestBody SubmissionsByIdsRequest request) {
+            @RequestBody SubmissionsByIdsRequest request,
+            @AuthenticationPrincipal User user) {
+        Integer teacherId = requireTeacher(user, null);
+        boolean ownsAll = request.submissionIds() != null && request.submissionIds().stream().allMatch(id ->
+                submissionRepository.findById(id)
+                        .flatMap(submission -> assignmentRepository.findById(submission.getAssignmentId()))
+                        .map(assignment -> teacherId.equals(assignment.getTeacherId())).orElse(false));
+        if (!ownsAll) throw new ForbiddenException("Teachers may only view submissions for their assignments.");
         return ResponseEntity.ok(assignmentService.getSubmissionsByIds(request.submissionIds()));
     }
 
@@ -242,6 +291,14 @@ public class AssignmentController {
             @PathVariable Integer id,
             @RequestBody GradeSubmissionRequest request,
             @AuthenticationPrincipal User authUser) {
+        Integer teacherId = requireTeacher(authUser, null);
+        var submission = submissionRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Submission not found: " + id));
+        var assignment = assignmentRepository.findById(submission.getAssignmentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Assignment not found."));
+        if (!teacherId.equals(assignment.getTeacherId())) {
+            throw new ForbiddenException("Teachers may only grade submissions for their assignments.");
+        }
         try {
             SubmissionSummary updated = assignmentService.gradeSubmission(
                     id, request.grade(), request.feedback(), authUser != null ? authUser.getId() : null);
@@ -266,4 +323,85 @@ public class AssignmentController {
      * (clear grade + gradedAt/gradedBy) — hỗ trợ undo từ UI.
      */
     public record GradeSubmissionRequest(String grade, String feedback) {}
+
+    private Integer requireTeacher(User user, Integer requestedId) {
+        Integer selfId = teacherRepository.findByUserId(user.getId()).map(t -> t.getId())
+                .orElseThrow(() -> new ForbiddenException("Only teachers may access teacher assignments."));
+        if (requestedId != null && !selfId.equals(requestedId)) {
+            throw new ForbiddenException("Teachers may only access their own assignments.");
+        }
+        return selfId;
+    }
+
+    private Integer requireParent(User user) {
+        return parentRepository.findByUserId(user.getId()).map(p -> p.getId())
+                .orElseThrow(() -> new ForbiddenException("Only parents may access parent assignments."));
+    }
+
+    private Integer requireParentStudent(User user, Integer requestedParentId, Integer studentId) {
+        Integer parentId = requireParent(user);
+        if (requestedParentId != null && !parentId.equals(requestedParentId)) {
+            throw new ForbiddenException("Parent identity does not match the signed-in account.");
+        }
+        boolean ownsStudent = studentRepository.findById(studentId)
+                .map(student -> parentId.equals(student.getParentId())).orElse(false);
+        if (!ownsStudent) throw new ForbiddenException("Parents may only submit work for their own children.");
+        return parentId;
+    }
+
+    private void assertParentSchedules(User user, List<Integer> scheduleIds) {
+        Integer parentId = requireParent(user);
+        var childIds = studentRepository.findByParentId(parentId).stream().map(student -> student.getId()).toList();
+        var classIds = studentClassRepository.findActiveClassIdsByStudentIdIn(childIds);
+        var schedules = scheduleRepository.findAllById(scheduleIds);
+        if (schedules.size() != scheduleIds.stream().distinct().count()
+                || schedules.stream().anyMatch(schedule -> !classIds.contains(schedule.getClassId()))) {
+            throw new ForbiddenException("Parents may only view assignments for their children's classes.");
+        }
+    }
+
+    private void assertTeacherAssignment(User user, Integer assignmentId) {
+        Integer teacherId = requireTeacher(user, null);
+        var assignment = assignmentRepository.findById(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));
+        if (!teacherId.equals(assignment.getTeacherId())) {
+            throw new ForbiddenException("Teachers may only modify their own assignments.");
+        }
+    }
+
+    private void assertAssignmentReadable(User user, Integer assignmentId) {
+        var assignment = assignmentRepository.findById(assignmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));
+        if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) {
+            if (!requireTeacher(user, null).equals(assignment.getTeacherId())) {
+                throw new ForbiddenException("Teachers may only access their own assignments.");
+            }
+            return;
+        }
+        Integer partnerId = scheduleRepository.findById(assignment.getClassScheduleId())
+                .map(schedule -> schedule.getPartnerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        assertPartnerInScope(user, partnerId);
+    }
+
+    private void assertPartnerInScope(User user, Integer partnerId) {
+        var context = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(context, partnerId)) {
+            throw new ForbiddenException("Assignment is outside your tenant scope.");
+        }
+    }
+
+    private void assertAssignmentJsonOwner(User user, String assignmentJson) {
+        try {
+            var json = objectMapper.readTree(assignmentJson);
+            Integer teacherId = requireTeacher(user, json.path("teacherId").asInt());
+            var schedule = scheduleRepository.findById(json.path("classScheduleId").asInt())
+                    .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+            if (!teacherId.equals(schedule.getTeacherId())) {
+                throw new ForbiddenException("Teachers may only create assignments for their assigned sessions.");
+            }
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalArgumentException("Invalid assignmentJson.");
+        }
+    }
 }

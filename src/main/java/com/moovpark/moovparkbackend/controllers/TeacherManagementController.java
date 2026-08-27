@@ -15,6 +15,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -73,6 +74,7 @@ public class TeacherManagementController {
 
     @Operation(summary = "Create teacher account (User + Teacher + Avatar + Certificate files)")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
     public ResponseEntity<Void> createTeacher(
             @Valid @RequestPart("teacher") CreateTeacherRequest request,
             @RequestPart(value = "avatarFile", required = false) MultipartFile avatarFile,
@@ -85,6 +87,7 @@ public class TeacherManagementController {
 
     @Operation(summary = "Update teacher profile (append certificates, replace avatar)")
     @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
     public ResponseEntity<Void> updateTeacher(
             @PathVariable Integer id,
             @Valid @RequestPart("teacher") com.moovpark.moovparkbackend.dto.request.UpdateTeacherRequest request,
@@ -98,6 +101,7 @@ public class TeacherManagementController {
 
     @Operation(summary = "Delete an individual certificate from a teacher")
     @DeleteMapping("/{id}/certificates/{certId}")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
     public ResponseEntity<Void> deleteCertificate(
             @PathVariable Integer id,
             @PathVariable Integer certId,
@@ -108,6 +112,7 @@ public class TeacherManagementController {
 
     @Operation(summary = "Toggle teacher active/inactive (syncs User.isActive)")
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
     public ResponseEntity<Void> toggleStatus(
             @PathVariable Integer id,
             @RequestParam boolean active,
@@ -118,6 +123,7 @@ public class TeacherManagementController {
 
     @Operation(summary = "Toggle teacher visibility on public web (showOnWeb)")
     @PatchMapping("/{id}/show-on-web")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
     public ResponseEntity<Void> toggleShowOnWeb(
             @PathVariable Integer id,
             @RequestParam boolean show,
@@ -135,6 +141,7 @@ public class TeacherManagementController {
 
     @Operation(summary = "Send invitation to a teacher (Premium)")
     @PostMapping("/invitations/{teacherId}")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
     public ResponseEntity<Void> sendInvitation(
             @PathVariable Integer teacherId,
             @AuthenticationPrincipal User user) {
@@ -151,6 +158,7 @@ public class TeacherManagementController {
 
     @Operation(summary = "Approve application â†’ assign teacher + auto-reject others")
     @PatchMapping("/applications/{id}/approve")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
     public ResponseEntity<Void> approveApplication(
             @PathVariable Integer id,
             @AuthenticationPrincipal User user) {
@@ -160,6 +168,7 @@ public class TeacherManagementController {
 
     @Operation(summary = "Reject application (cannot reject already approved)")
     @PatchMapping("/applications/{id}/reject")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
     public ResponseEntity<Void> rejectApplication(
             @PathVariable Integer id,
             @AuthenticationPrincipal User user) {

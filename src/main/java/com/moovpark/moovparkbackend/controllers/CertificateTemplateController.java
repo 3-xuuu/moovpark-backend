@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -59,6 +60,7 @@ public class CertificateTemplateController {
 
     @Operation(summary = "Create a certificate template")
     @PostMapping
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     public ResponseEntity<CertificateTemplateDetail> create(
             @Valid @RequestBody SaveCertificateTemplateRequest request,
             @RequestParam Integer partnerId,
@@ -70,6 +72,7 @@ public class CertificateTemplateController {
 
     @Operation(summary = "Update a certificate template")
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     public ResponseEntity<CertificateTemplateDetail> update(
             @PathVariable Integer id,
             @Valid @RequestBody SaveCertificateTemplateRequest request,
@@ -81,6 +84,7 @@ public class CertificateTemplateController {
 
     @Operation(summary = "Delete a certificate template")
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(
             @PathVariable Integer id,

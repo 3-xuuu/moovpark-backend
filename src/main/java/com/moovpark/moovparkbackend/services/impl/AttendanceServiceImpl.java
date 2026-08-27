@@ -61,11 +61,12 @@ public class AttendanceServiceImpl implements AttendanceService {
      *  4. Cập nhật hoặc tạo mới Attendance
      */
     @Transactional
-    public Attendance recordAttendance(Integer scheduleId, Integer studentId,
+    public Attendance recordAttendance(Integer scheduleId, Integer studentId, Integer teacherId,
                                        String status, String note) {
 
         ClassSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        assertAssignedTeacher(schedule, teacherId);
 
         // Kiểm tra có đơn nghỉ phép được duyệt không → tự động set status EXCUSED
         Optional<LeaveRequest> approvedLeave = leaveRequestRepository
@@ -153,6 +154,9 @@ public class AttendanceServiceImpl implements AttendanceService {
      */
     @Transactional
     public CheckIn teacherCheckIn(Integer scheduleId, Integer teacherId) {
+        ClassSchedule assignedSchedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        assertAssignedTeacher(assignedSchedule, teacherId);
         return checkInRepository.findByScheduleId(scheduleId)
                 .orElseGet(() -> {
                     ClassSchedule schedule = scheduleRepository.findById(scheduleId)
@@ -183,6 +187,13 @@ public class AttendanceServiceImpl implements AttendanceService {
     public LeaveRequestResponse.LeaveRequestDto submitLeaveRequest(Integer classScheduleId, Integer studentId,
                                            Integer parentId, LeaveReasonType reasonType,
                                            String customReason, MultipartFile imageFile) {
+
+        var student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
+        if (!parentId.equals(student.getParentId())) {
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException(
+                    "Parents may only submit leave requests for their own children.");
+        }
 
         // Không cho gửi 2 đơn cho cùng buổi học
         if (leaveRequestRepository.findByClassScheduleIdAndStudentId(classScheduleId, studentId).isPresent()) {
@@ -228,6 +239,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     public LeaveRequestResponse.LeaveRequestDto approveLeaveRequest(Integer leaveRequestId, Integer teacherId) {
         LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
+        assertAssignedTeacher(request.getClassSchedule(), teacherId);
 
         if (request.getStatus() != LeaveRequestStatus.PENDING) {
             throw new IllegalStateException("Only PENDING requests can be approved.");
@@ -248,6 +260,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     public LeaveRequestResponse.LeaveRequestDto rejectLeaveRequest(Integer leaveRequestId, Integer teacherId) {
         LeaveRequest request = leaveRequestRepository.findWithDetailsById(leaveRequestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Leave request not found."));
+        assertAssignedTeacher(request.getClassSchedule(), teacherId);
 
         if (request.getStatus() != com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus.PENDING) {
             throw new IllegalStateException("Only PENDING requests can be rejected.");
@@ -267,6 +280,13 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional(readOnly = true)
     public List<Attendance> getBySchedule(Integer scheduleId) {
         return attendanceRepository.findWithDetailsByClassScheduleId(scheduleId);
+    }
+
+    private void assertAssignedTeacher(ClassSchedule schedule, Integer teacherId) {
+        if (schedule == null || teacherId == null || !teacherId.equals(schedule.getTeacherId())) {
+            throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException(
+                    "Teachers may only manage attendance for their assigned sessions.");
+        }
     }
 
     @Override

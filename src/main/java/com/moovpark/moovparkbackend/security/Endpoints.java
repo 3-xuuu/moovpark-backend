@@ -156,6 +156,42 @@ public class Endpoints {
     public static final String[] STAFF_ROLES =
             {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "HR"};
 
+    /** Student/class operations used by admissions, reception and academic staff. */
+    public static final String[] CORE_SCHOOL_ROUTES = {
+            "/api/partner/classes", "/api/partner/classes/**",
+            "/api/partner/students", "/api/partner/students/**",
+    };
+
+    /** Curriculum master data is writable only by tenant owners and Academic. */
+    public static final String[] CURRICULUM_ROUTES = {
+            "/api/course-data", "/api/course-data/**",
+    };
+
+    /** Financial configuration; kept separate from generic staff access. */
+    public static final String[] TENANT_FINANCE_ROUTES = {
+            "/api/partner/bank-accounts", "/api/partner/bank-accounts/**",
+    };
+
+    /** Complex/Center public-site content management. */
+    public static final String[] TENANT_CONTENT_ROUTES = {
+            "/api/faqs", "/api/faqs/**",
+            "/api/testimonials", "/api/testimonials/**",
+            "/api/gallery-images", "/api/gallery-images/**",
+            "/api/safety-pillars", "/api/safety-pillars/**",
+            "/api/stats", "/api/stats/**",
+            "/api/about-page", "/api/about-page/**",
+            "/api/blog", "/api/blog/**",
+            "/api/ai-suggested-questions", "/api/ai-suggested-questions/**",
+            "/api/franchise-page", "/api/franchise-page/**",
+            "/api/admin/franchise-inquiries", "/api/admin/franchise-inquiries/**",
+    };
+
+    /** Admissions lifecycle, not an HR/Accountant/Academic catch-all API. */
+    public static final String[] REGISTRATION_RECEPTION_ROUTES = {
+            "/api/partner/registrations", "/api/partner/registrations/**",
+            "/api/reception", "/api/reception/**",
+    };
+
     // STAFF_ROLES + GATE_SCANNER — dùng riêng cho các endpoint quét cổng (read-only)
     // mà nhân viên GATE_SCANNER phải gọi được. GATE_SCANNER KHÔNG nằm trong STAFF_ROLES
     // (không được đụng quản trị tenant: phát hành vé, bank, tenant page...) nên phải
@@ -173,9 +209,6 @@ public class Endpoints {
 
     // Staff group — vận hành center (lớp / học viên / marketing khóa học / lead pipeline).
     public static final String[] STAFF_ROUTES = {
-            "/api/partner/classes", "/api/partner/classes/**",
-            "/api/partner/students", "/api/partner/students/**",
-            "/api/course-data", "/api/course-data/**",
             // school-web Phase 3: KPI sale. leaderboard/target owner-only ở KpiService.
             "/api/partner/kpi", "/api/partner/kpi/**",
             // school-web: kịch bản trả lời. Staff ĐỌC được; chỉ chủ trường sửa
@@ -321,12 +354,9 @@ public class Endpoints {
     };
 
     public static final String[] STAFF_ONLY_ROUTES = {
-            "/api/partner/bank-accounts", "/api/partner/bank-accounts/**",
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/partner/tenant-map", "/api/partner/tenant-map/**",
-            "/api/partner/registrations", "/api/partner/registrations/**",
             "/api/partner/custom-domain", "/api/partner/custom-domain/**",
-            "/api/reception", "/api/reception/**",
             "/api/certificate-templates", "/api/certificate-templates/**",
             "/api/moovpass", "/api/moovpass/**",          // non-app: keys/lookup/scan (cards ở /api/app/moovpass đã thuộc MOBILE_APP_ROUTES)
             "/api/partners/*/dashboard", "/api/partners/*/dashboard/**",
@@ -336,11 +366,6 @@ public class Endpoints {
             // KHÔNG đụng. Đây là path admin /api/<x>/* (by-partner + create/update/delete) —
             // chỉ moovpark-web gọi, family/teacher app không đụng → siết staff.
             // (Gate chi tiết "tenant page = COMPLEX only" vẫn ở service layer.)
-            "/api/faqs", "/api/faqs/**",
-            "/api/testimonials", "/api/testimonials/**",
-            "/api/gallery-images", "/api/gallery-images/**",
-            "/api/safety-pillars", "/api/safety-pillars/**",
-            "/api/stats", "/api/stats/**",
     };
 
     // ──────────────────── AUTHENTICATED BASE PATHS (For reference) ────────────────────

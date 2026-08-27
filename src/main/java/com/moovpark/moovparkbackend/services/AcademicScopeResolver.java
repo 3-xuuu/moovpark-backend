@@ -5,6 +5,8 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.AssignmentStatus;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherZoneAssignmentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -37,6 +39,8 @@ public class AcademicScopeResolver {
 
     private final TeacherRepository teacherRepository;
     private final TeacherZoneAssignmentRepository assignmentRepository;
+    private final CallerContextService callerContextService;
+    private final PartnerRepository partnerRepository;
 
     /**
      * @return {@code null} nếu caller không phải teacher (giữ path cũ); ngược lại
@@ -46,12 +50,32 @@ public class AcademicScopeResolver {
     public List<Integer> resolveVisiblePartnerIds(User user, Integer fallbackPartnerId) {
         if (user == null) return null;
         Teacher teacher = teacherRepository.findByUserId(user.getId()).orElse(null);
-        if (teacher == null) return null;
+        if (teacher == null) {
+            var context = callerContextService.resolve(user);
+            if (fallbackPartnerId != null && !callerContextService.ownsNode(context, fallbackPartnerId)) {
+                throw new ForbiddenException("Academic data is outside your tenant scope.");
+            }
+            Integer nodeId = fallbackPartnerId != null ? fallbackPartnerId : context.partnerId();
+            List<Integer> ids = new ArrayList<>();
+            ids.add(nodeId);
+            if (nodeId.equals(context.partnerId()) && context.isRootNode()) {
+                ids.addAll(partnerRepository.findByParentId(nodeId).stream().map(p -> p.getId()).toList());
+            }
+            return ids;
+        }
 
         Integer root = teacher.getRootTenantId() != null ? teacher.getRootTenantId() : fallbackPartnerId;
         List<Integer> ids = new ArrayList<>();
         if (root != null) ids.add(root);
         ids.addAll(assignmentRepository.findActiveZoneIds(teacher.getId(), AssignmentStatus.ACTIVE));
         return ids;
+    }
+
+    public Integer resolveWritablePartnerId(User user, Integer requestedPartnerId) {
+        var context = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(context, requestedPartnerId)) {
+            throw new ForbiddenException("Academic write target is outside your tenant scope.");
+        }
+        return requestedPartnerId != null ? requestedPartnerId : context.partnerId();
     }
 }

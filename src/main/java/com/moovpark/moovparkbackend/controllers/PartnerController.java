@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.request.StaffRequests.*;
 import com.moovpark.moovparkbackend.dto.response.PartnerResponses.*;
 import com.moovpark.moovparkbackend.dto.response.StaffResponses.*;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.services.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -14,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -30,6 +32,8 @@ public class PartnerController {
     private final RegistrationService registrationService;
     private final KeyConfigService keyConfigService;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository centerKeyConfigRepository;
+    private final CallerContextService callerContextService;
 
     /**
      * Lightweight list zones thuoc root tenant cua caller — cho FE ZoneSelector.
@@ -82,6 +86,7 @@ public class PartnerController {
 
     @Operation(summary = "Admin creates a Partner account")
     @PostMapping("/accounts")
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
     public ResponseEntity<RegistrationResult> createAccount(@Valid @RequestBody RegisterRequest request) {
         var result = partnerService.createPartnerAccount(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
@@ -90,38 +95,59 @@ public class PartnerController {
 
     @Operation(summary = "Get partner by ID")
     @GetMapping("/{id}")
-    public ResponseEntity<PartnerDetail> getById(@PathVariable Integer id) {
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT','HR')")
+    public ResponseEntity<PartnerDetail> getById(@PathVariable Integer id,
+                                                 @AuthenticationPrincipal User user) {
+        requireInScope(user, id);
         return ResponseEntity.ok(partnerService.findById(id));
     }
 
     @Operation(summary = "Get partner by user ID")
     @GetMapping("/by-user/{userId}")
-    public ResponseEntity<PartnerDetail> getByUserId(@PathVariable Integer userId) {
-        return ResponseEntity.ok(partnerService.findByUserId(userId));
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT','HR')")
+    public ResponseEntity<PartnerDetail> getByUserId(@PathVariable Integer userId,
+                                                     @AuthenticationPrincipal User user) {
+        if (!user.getId().equals(userId)) {
+            throw new ForbiddenException("Users may only resolve their own tenant profile.");
+        }
+        return ResponseEntity.ok(partnerService.findByUserId(user.getId()));
     }
 
     @Operation(summary = "Update partner profile with optional file uploads")
     @PatchMapping(value = "/{id}", consumes = "multipart/form-data")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     public ResponseEntity<PartnerDetail> updateProfile(
             @PathVariable Integer id,
             @RequestPart(value = "data", required = false) UpdateProfileRequest request,
             @RequestPart(value = "avatar", required = false) MultipartFile avatar,
             @RequestPart(value = "cover", required = false) MultipartFile cover,
-            @RequestPart(value = "image", required = false) MultipartFile image) {
+            @RequestPart(value = "image", required = false) MultipartFile image,
+            @AuthenticationPrincipal User user) {
+        var context = callerContextService.resolve(user);
+        if (!context.isOwner() || !context.partnerId().equals(id)) {
+            throw new ForbiddenException("Partner profiles may only be updated by their owner.");
+        }
         return ResponseEntity.ok(partnerService.updateProfile(id, request, avatar, cover, image));
     }
 
     @Operation(summary = "Check if partner profile is fully completed")
     @GetMapping("/{id}/profile-completed")
-    public ResponseEntity<Boolean> isProfileCompleted(@PathVariable Integer id) {
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
+    public ResponseEntity<Boolean> isProfileCompleted(@PathVariable Integer id,
+                                                      @AuthenticationPrincipal User user) {
+        requireInScope(user, id);
         return ResponseEntity.ok(partnerService.isProfileCompleted(id));
     }
 
     @Operation(summary = "Center adds a sub-partner")
     @PostMapping("/{parentId}/sub-partners")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
     public ResponseEntity<SubPartnerCreated> addSubPartner(
             @PathVariable Integer parentId,
-            @Valid @RequestBody AddPartnerRequest request) {
+            @Valid @RequestBody AddPartnerRequest request,
+            @AuthenticationPrincipal User user) {
+
+        requireRootOwner(user, parentId);
 
         var result = partnerService.addSubPartner(request, parentId);
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
@@ -129,7 +155,10 @@ public class PartnerController {
 
     @Operation(summary = "Get child partners under a parent")
     @GetMapping("/{parentId}/sub-partners")
-    public ResponseEntity<List<PartnerSummary>> getChildPartners(@PathVariable Integer parentId) {
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT','HR')")
+    public ResponseEntity<List<PartnerSummary>> getChildPartners(@PathVariable Integer parentId,
+                                                                 @AuthenticationPrincipal User user) {
+        requireInScope(user, parentId);
         return ResponseEntity.ok(partnerService.findChildPartners(parentId));
     }
 
@@ -149,10 +178,13 @@ public class PartnerController {
 
     @Operation(summary = "Root sets delegated capabilities for a child branch/zone (branch delegation)")
     @PutMapping("/{parentId}/sub-partners/{zoneId}/capabilities")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
     public ResponseEntity<List<String>> updateDelegatedCapabilities(
             @PathVariable Integer parentId,
             @PathVariable Integer zoneId,
-            @Valid @RequestBody UpdateDelegatedCapabilitiesRequest request) {
+            @Valid @RequestBody UpdateDelegatedCapabilitiesRequest request,
+            @AuthenticationPrincipal User user) {
+        requireRootOwner(user, parentId);
         // Service guard quan he cha-con (existsByIdAndParentId) -> chan set cheo chuoi.
         return ResponseEntity.ok(
                 partnerService.updateDelegatedCapabilities(parentId, zoneId, request.capabilities()));
@@ -160,10 +192,13 @@ public class PartnerController {
 
     @Operation(summary = "Root sets geo coordinates for a child branch/zone (branch map)")
     @PatchMapping("/{parentId}/sub-partners/{zoneId}/geo")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
     public ResponseEntity<Void> updateBranchGeo(
             @PathVariable Integer parentId,
             @PathVariable Integer zoneId,
-            @RequestBody UpdateBranchGeoRequest request) {
+            @RequestBody UpdateBranchGeoRequest request,
+            @AuthenticationPrincipal User user) {
+        requireRootOwner(user, parentId);
         partnerService.updateBranchGeo(parentId, zoneId, request.latitude(), request.longitude(),
                 request.mapAddress(), request.province(), request.district());
         return ResponseEntity.noContent().build();
@@ -171,24 +206,37 @@ public class PartnerController {
 
     @Operation(summary = "Get sibling partners under the same parent")
     @GetMapping("/siblings")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT','HR')")
     public ResponseEntity<List<PartnerSummary>> getSiblings(
             @RequestParam Integer parentId,
-            @RequestParam Integer excludeId) {
+            @RequestParam Integer excludeId,
+            @AuthenticationPrincipal User user) {
+        var context = callerContextService.resolve(user);
+        if (!context.rootId().equals(parentId) || !callerContextService.ownsNode(context, excludeId)) {
+            throw new ForbiddenException("Cannot list branches outside your tenant.");
+        }
         return ResponseEntity.ok(partnerService.findSiblingPartners(parentId, excludeId));
     }
 
 
     @Operation(summary = "Update partner status")
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
     public ResponseEntity<StatusUpdated> updateStatus(
             @PathVariable Integer id,
-            @Valid @RequestBody UpdateStatusRequest request) {
+            @Valid @RequestBody UpdateStatusRequest request,
+            @AuthenticationPrincipal User user) {
+        var context = callerContextService.resolve(user);
+        if (!context.isRootOwner() || !callerContextService.ownsNode(context, id) || context.partnerId().equals(id)) {
+            throw new ForbiddenException("Only a root owner may change a child branch status.");
+        }
         return ResponseEntity.ok(partnerService.updateStatus(id, request.status()));
     }
 
 
     @Operation(summary = "List active non-trial partners")
     @GetMapping("/active")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<List<PartnerSummary>> getActivePartners() {
         return ResponseEntity.ok(partnerService.findActiveNonTrialPartners());
     }
@@ -199,7 +247,9 @@ public class PartnerController {
             "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'HR')")
     public ResponseEntity<List<StaffSummary>> getStaff(
             @PathVariable Integer partnerId,
-            @RequestParam(required = false) StaffRole role) {
+            @RequestParam(required = false) StaffRole role,
+            @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         var staff = role != null
                 ? staffService.findByPartnerIdAndRole(partnerId, role)
                 : staffService.findByPartnerId(partnerId);
@@ -212,7 +262,9 @@ public class PartnerController {
             "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'HR')")
     public ResponseEntity<StaffSummary> createStaff(
             @PathVariable Integer partnerId,
-            @Valid @RequestBody CreateStaffRequest request) {
+            @Valid @RequestBody CreateStaffRequest request,
+            @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(staffService.createStaff(request, partnerId));
     }
@@ -224,7 +276,9 @@ public class PartnerController {
     public ResponseEntity<StaffSummary> updateStaff(
             @PathVariable Integer partnerId,
             @PathVariable Integer staffId,
-            @Valid @RequestBody UpdateStaffRequest request) {
+            @Valid @RequestBody UpdateStaffRequest request,
+            @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         return ResponseEntity.ok(staffService.updateStaff(staffId, request, partnerId));
     }
 
@@ -234,31 +288,42 @@ public class PartnerController {
             "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'HR')")
     public ResponseEntity<Boolean> toggleStaff(
             @PathVariable Integer partnerId,
-            @PathVariable Integer staffId) {
+            @PathVariable Integer staffId,
+            @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         return ResponseEntity.ok(staffService.toggleStatus(staffId, partnerId));
     }
 
     @Operation(summary = "Get registration requests for partner")
     @GetMapping("/{partnerId}/registration-requests")
-    public ResponseEntity<?> getRegistrations(@PathVariable Integer partnerId) {
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION')")
+    public ResponseEntity<?> getRegistrations(@PathVariable Integer partnerId,
+                                              @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         return ResponseEntity.ok(registrationService.getByPartner(partnerId));
     }
 
     @Operation(summary = "Approve a registration request")
     @PatchMapping("/{partnerId}/registration-requests/{requestId}/approve")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION')")
     public ResponseEntity<?> approveRegistration(
             @PathVariable Integer partnerId,
-            @PathVariable Integer requestId) {
+            @PathVariable Integer requestId,
+            @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         registrationService.approve(requestId, partnerId);
         return ResponseEntity.ok().build();
     }
 
     @Operation(summary = "Reject a registration request")
     @PatchMapping("/{partnerId}/registration-requests/{requestId}/reject")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION')")
     public ResponseEntity<?> rejectRegistration(
             @PathVariable Integer partnerId,
             @PathVariable Integer requestId,
-            @RequestParam(required = false) String reason) {
+            @RequestParam(required = false) String reason,
+            @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         registrationService.reject(requestId, partnerId, reason);
         return ResponseEntity.ok().build();
     }
@@ -267,16 +332,21 @@ public class PartnerController {
 
     @Operation(summary = "Get active key configs for partner")
     @GetMapping("/{partnerId}/key-configs")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION')")
     public ResponseEntity<List<com.moovpark.moovparkbackend.dto.response.KeyConfigResponses.KeyConfigSummary>> getPartnerKeyConfigs(
-            @PathVariable Integer partnerId) {
+            @PathVariable Integer partnerId, @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         return ResponseEntity.ok(keyConfigService.listByPartnerId(partnerId));
     }
 
     @Operation(summary = "Create or update key config for partner")
     @PostMapping("/{partnerId}/key-configs")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION')")
     public ResponseEntity<com.moovpark.moovparkbackend.dto.response.KeyConfigResponses.KeyConfigSummary> savePartnerKeyConfig(
             @PathVariable Integer partnerId,
-            @RequestBody com.moovpark.moovparkbackend.dto.request.KeyConfigRequests.SaveKeyConfigRequest request) {
+            @RequestBody com.moovpark.moovparkbackend.dto.request.KeyConfigRequests.SaveKeyConfigRequest request,
+            @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
         // Ensure the config belongs to this partner
         var updatedRequest = new com.moovpark.moovparkbackend.dto.request.KeyConfigRequests.SaveKeyConfigRequest(
                 request.id(),
@@ -298,12 +368,33 @@ public class PartnerController {
 
     @Operation(summary = "Disable key config for partner")
     @PostMapping("/{partnerId}/key-configs/{configId}/disable")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION')")
     public ResponseEntity<java.util.Map<String, String>> disablePartnerKeyConfig(
             @PathVariable Integer partnerId,
-            @PathVariable Integer configId) {
-        // In a real app, we should verify configId belongs to partnerId
+            @PathVariable Integer configId,
+            @AuthenticationPrincipal User user) {
+        requireInScope(user, partnerId);
+        var config = centerKeyConfigRepository.findById(configId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Key config not found."));
+        if (!partnerId.equals(config.getPartnerId()) && !partnerId.equals(config.getCenterId())) {
+            throw new ForbiddenException("Key config does not belong to this tenant.");
+        }
         keyConfigService.disableConfig(configId);
         return ResponseEntity.ok(java.util.Map.of("success", "true"));
+    }
+
+    private void requireInScope(User user, Integer targetPartnerId) {
+        var context = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(context, targetPartnerId)) {
+            throw new ForbiddenException("Partner is outside your tenant scope.");
+        }
+    }
+
+    private void requireRootOwner(User user, Integer rootPartnerId) {
+        var context = callerContextService.resolve(user);
+        if (!context.isRootOwner() || !context.partnerId().equals(rootPartnerId)) {
+            throw new ForbiddenException("Only the root tenant owner may manage branches.");
+        }
     }
 
     // ──────────────────── System Admin Endpoints ────────────────────

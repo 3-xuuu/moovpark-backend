@@ -11,6 +11,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/reception")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION')")
 @Slf4j
 @Tag(name = "Reception", description = "Student, MoovPass, and Registration management")
 public class ReceptionController {

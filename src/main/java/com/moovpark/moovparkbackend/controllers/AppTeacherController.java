@@ -5,6 +5,10 @@ import java.util.HashMap;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.*;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TeacherRequest;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.ParentService;
 import com.moovpark.moovparkbackend.services.TeacherService;
@@ -16,6 +20,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -37,13 +43,20 @@ public class AppTeacherController {
     private final TeacherService teacherService;
     private final UserRepository userRepository;
     private final ParentService parentService;
+    private final TeacherRepository teacherRepository;
+    private final ParentRepository parentRepository;
 
     // ──────────────────── Profile ────────────────────
 
     @Operation(summary = "Get teacher profile by username")
     @GetMapping("/by-username/{username}")
-    public ResponseEntity<?> getTeacherByUsername(@PathVariable String username) {
-        return userRepository.findByUsername(username)
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> getTeacherByUsername(@PathVariable String username,
+                                                  @AuthenticationPrincipal User principal) {
+        if (principal == null || !principal.getUsername().equalsIgnoreCase(username)) {
+            throw new ForbiddenException("Teachers may only view their own profile.");
+        }
+        return userRepository.findByUsername(principal.getUsername())
                 .flatMap(user -> teacherService.findWithCertificatesByUserId(user.getId()))
                 .map(teacher -> ResponseEntity.ok(toTeacherDto(teacher)))
                 .orElse(ResponseEntity.status(404).body(
@@ -63,14 +76,18 @@ public class AppTeacherController {
      */
     @Operation(summary = "[APP] Get distinct teachers teaching a parent's children in a date range")
     @GetMapping("/for-parent")
+    @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<?> getTeachersForParent(
             @RequestParam Integer parentId,
             @RequestParam Integer partnerId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User principal) {
 
         try {
-            var result = teacherService.findTeachersForParent(parentId, partnerId, fromDate, toDate)
+            Integer selfParentId = requireParentSelf(principal, parentId);
+            int selfPartnerId = parentRepository.findById(selfParentId).orElseThrow().getPartnerId();
+            var result = teacherService.findTeachersForParent(selfParentId, selfPartnerId, fromDate, toDate)
                     .stream()
                     .map(t -> {
                         Map<String, Object> tm = new HashMap<>();
@@ -118,11 +135,14 @@ public class AppTeacherController {
     @Operation(summary = "[APP] Update teacher profile with avatar and certificates (multipart)")
     @PutMapping(value = "/{id}/with-certificates",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<?> updateTeacherWithCertificates(
             @PathVariable Integer id,
             @RequestParam("teacherJson") String teacherJson,
             @RequestParam(value = "file_avatar", required = false) MultipartFile avatar,
-            org.springframework.web.multipart.MultipartHttpServletRequest request) {
+            org.springframework.web.multipart.MultipartHttpServletRequest request,
+            @AuthenticationPrincipal User principal) {
+        Integer selfId = requireTeacherSelf(principal, id);
         try {
             // WHY iterate prefix "file_cert_new_": mobile index 0,1,2,... gửi theo thứ tự
             //   cert mới trong teacherJson. Duy trì thứ tự = thu thập theo sorted key.
@@ -132,7 +152,7 @@ public class AppTeacherController {
                     .map(java.util.Map.Entry::getValue)
                     .toList();
 
-            var updated = teacherService.updateWithCertificates(id, teacherJson, avatar, certFiles);
+            var updated = teacherService.updateWithCertificates(selfId, teacherJson, avatar, certFiles);
             return ResponseEntity.ok(Map.of(
                     "success", true,
                     "message", "Teacher updated successfully",
@@ -148,11 +168,14 @@ public class AppTeacherController {
 
     @Operation(summary = "Update teacher basic information")
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<?> updateTeacher(@PathVariable Integer id,
-                                           @RequestBody UpdateTeacherRequest request) {
+                                           @RequestBody UpdateTeacherRequest request,
+                                           @AuthenticationPrincipal User principal) {
+        Integer selfId = requireTeacherSelf(principal, id);
         try {
             var teacher = teacherService.updateBasicInfo(
-                    id, request.degree(), request.isActive(),
+                    selfId, request.degree(), request.isActive(),
                     request.fullName(), request.dateOfBirth(),
                     request.gender(), request.phoneNumber(), request.address());
 
@@ -170,10 +193,12 @@ public class AppTeacherController {
 
     @Operation(summary = "Teacher applies to join a partner")
     @PostMapping("/apply")
-    public ResponseEntity<?> teacherApply(@Valid @RequestBody TeacherApplyRequest request) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> teacherApply(@Valid @RequestBody TeacherApplyRequest request,
+                                          @AuthenticationPrincipal User principal) {
         try {
             TeacherRequest result = teacherService.applyToPartner(
-                    request.teacherId(), request.partnerId());
+                    requireTeacherSelf(principal, request.teacherId()), request.partnerId());
             return ResponseEntity.ok(Map.of(
                     "success", true,
                     "message", "Application submitted successfully.",
@@ -188,7 +213,10 @@ public class AppTeacherController {
 
     @Operation(summary = "Get teacher's partner applications")
     @GetMapping("/applications")
-    public ResponseEntity<?> getApplications(@RequestParam Integer teacherId) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> getApplications(@RequestParam Integer teacherId,
+                                             @AuthenticationPrincipal User principal) {
+        teacherId = requireTeacherSelf(principal, teacherId);
         if (teacherId == null || teacherId <= 0) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid TeacherId."));
         }
@@ -200,7 +228,10 @@ public class AppTeacherController {
 
     @Operation(summary = "Get invitations sent to teacher")
     @GetMapping("/invitations")
-    public ResponseEntity<?> getInvitations(@RequestParam Integer teacherId) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> getInvitations(@RequestParam Integer teacherId,
+                                            @AuthenticationPrincipal User principal) {
+        teacherId = requireTeacherSelf(principal, teacherId);
         if (teacherId == null || teacherId <= 0) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid TeacherId."));
         }
@@ -212,9 +243,11 @@ public class AppTeacherController {
 
     @Operation(summary = "Teacher accepts a request")
     @PostMapping("/invitations/accept")
-    public ResponseEntity<?> acceptInvitation(@Valid @RequestBody TeacherRequestAction request) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> acceptInvitation(@Valid @RequestBody TeacherRequestAction request,
+                                              @AuthenticationPrincipal User principal) {
         try {
-            teacherService.acceptInvitation(request.id(), request.teacherId(), request.partnerId());
+            teacherService.acceptInvitation(request.id(), requireTeacherSelf(principal, request.teacherId()), request.partnerId());
             return ResponseEntity.ok(Map.of("success", true, "message", "Request accepted successfully."));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
@@ -225,9 +258,11 @@ public class AppTeacherController {
 
     @Operation(summary = "Teacher rejects a request")
     @PostMapping("/invitations/reject")
-    public ResponseEntity<?> rejectInvitation(@Valid @RequestBody TeacherRequestAction request) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> rejectInvitation(@Valid @RequestBody TeacherRequestAction request,
+                                              @AuthenticationPrincipal User principal) {
         try {
-            teacherService.rejectInvitation(request.id(), request.teacherId(), request.partnerId());
+            teacherService.rejectInvitation(request.id(), requireTeacherSelf(principal, request.teacherId()), request.partnerId());
             return ResponseEntity.ok(Map.of("success", true, "message", "Request rejected successfully."));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));
@@ -242,9 +277,33 @@ public class AppTeacherController {
      */
     @Operation(summary = "[APP] Get parents of students (for Teacher)")
     @PostMapping("/parents-of-students")
-    public ResponseEntity<?> getParentsOfStudents(@RequestBody ParentsOfStudentsRequest request) {
-        var list = parentService.findParentsByStudentIds(request.studentIds(), request.partnerId());
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> getParentsOfStudents(@RequestBody ParentsOfStudentsRequest request,
+                                                  @AuthenticationPrincipal User principal) {
+        var teacher = teacherRepository.findByUserId(principal.getId())
+                .orElseThrow(() -> new ForbiddenException("Only teachers may access student contacts."));
+        var list = parentService.findParentsByStudentIds(request.studentIds(), teacher.getRootTenantId());
         return ResponseEntity.ok(list);
+    }
+
+    private Integer requireTeacherSelf(User user, Integer requestedTeacherId) {
+        Integer selfId = teacherRepository.findByUserId(user.getId())
+                .map(teacher -> teacher.getId())
+                .orElseThrow(() -> new ForbiddenException("Only teachers may access teacher profiles."));
+        if (!selfId.equals(requestedTeacherId)) {
+            throw new ForbiddenException("Teachers may only access their own profile.");
+        }
+        return selfId;
+    }
+
+    private Integer requireParentSelf(User user, Integer requestedParentId) {
+        Integer selfId = parentRepository.findByUserId(user.getId())
+                .map(parent -> parent.getId())
+                .orElseThrow(() -> new ForbiddenException("Only parents may access this resource."));
+        if (!selfId.equals(requestedParentId)) {
+            throw new ForbiddenException("Parents may only access their own data.");
+        }
+        return selfId;
     }
 
     private Map<String, Object> toTeacherDto(com.moovpark.moovparkbackend.models.Teacher teacher) {

@@ -13,7 +13,7 @@ import java.util.List;
 public interface AttendanceService {
 
     // ── [APP - Teacher] ──
-    Attendance recordAttendance(Integer scheduleId, Integer studentId,
+    Attendance recordAttendance(Integer scheduleId, Integer studentId, Integer teacherId,
                                 String status, String note);
 
     CheckIn teacherCheckIn(Integer scheduleId, Integer teacherId);

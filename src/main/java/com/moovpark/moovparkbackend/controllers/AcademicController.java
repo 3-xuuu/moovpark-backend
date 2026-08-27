@@ -26,7 +26,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/academic")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
+@PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'ACADEMIC')")
 @Tag(name = "Academic", description = "Academic Program, Course, and Lesson Management")
 public class AcademicController {
 
@@ -66,7 +66,9 @@ public class AcademicController {
             @RequestPart("file") MultipartFile file,
             @RequestParam Integer partnerId,
             @RequestParam(defaultValue = "false") boolean commit,
-            @RequestParam(required = false) String lang) {
+            @RequestParam(required = false) String lang,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         return ResponseEntity.ok(academicImportService.importAcademic(file, partnerId, commit, lang));
     }
 
@@ -102,7 +104,9 @@ public class AcademicController {
     public ResponseEntity<ProgramSummary> createProgram(
             @Valid @RequestPart("data") CreateProgramRequest request,
             @RequestPart(value = "image", required = false) MultipartFile image,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(academicService.createProgram(request, image, partnerId));
     }
@@ -113,7 +117,9 @@ public class AcademicController {
             @PathVariable Integer id,
             @Valid @RequestPart("data") UpdateProgramRequest request,
             @RequestPart(value = "image", required = false) MultipartFile image,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         return ResponseEntity.ok(academicService.updateProgram(id, request, image, partnerId));
     }
 
@@ -122,7 +128,9 @@ public class AcademicController {
     public ResponseEntity<ProgramSummary> cloneProgram(
             @PathVariable Integer id,
             @Valid @RequestBody CloneProgramRequest request,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(academicService.cloneProgram(id, request, partnerId));
     }
@@ -130,7 +138,9 @@ public class AcademicController {
     @Operation(summary = "Delete a program")
     @DeleteMapping("/programs/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteProgram(@PathVariable Integer id, @RequestParam Integer partnerId) {
+    public void deleteProgram(@PathVariable Integer id, @RequestParam Integer partnerId,
+                              @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         academicService.deleteProgram(id, partnerId);
     }
 
@@ -178,7 +188,9 @@ public class AcademicController {
     public ResponseEntity<CourseSummary> createCourse(
             @Valid @RequestPart("data") CreateCourseRequest request,
             @RequestPart(value = "file", required = false) MultipartFile file,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(academicService.createCourse(request, file, partnerId));
     }
@@ -189,7 +201,9 @@ public class AcademicController {
             @PathVariable Integer id,
             @Valid @RequestPart("data") UpdateCourseRequest request,
             @RequestPart(value = "file", required = false) MultipartFile file,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         return ResponseEntity.ok(academicService.updateCourse(id, request, file, partnerId));
     }
 
@@ -198,7 +212,9 @@ public class AcademicController {
     public ResponseEntity<CourseSummary> cloneCourse(
             @PathVariable Integer id,
             @Valid @RequestBody CloneCourseRequest request,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(academicService.cloneCourse(id, request, partnerId));
     }
@@ -206,7 +222,9 @@ public class AcademicController {
     @Operation(summary = "Delete a course")
     @DeleteMapping("/courses/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteCourse(@PathVariable Integer id, @RequestParam Integer partnerId) {
+    public void deleteCourse(@PathVariable Integer id, @RequestParam Integer partnerId,
+                             @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
         academicService.deleteCourse(id, partnerId);
     }
 
@@ -274,4 +292,3 @@ public class AcademicController {
         academicService.deleteLessonAttachment(id);
     }
 }
-

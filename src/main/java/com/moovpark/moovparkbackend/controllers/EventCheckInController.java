@@ -33,7 +33,7 @@ import java.time.LocalDate;
 @RequestMapping("/api/event-check-in")
 @RequiredArgsConstructor
 // [D] Toàn bộ là thao tác staff tại cửa sự kiện (scan QR + dashboard).
-@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC')")
+@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','GATE_SCANNER')")
 @Tag(name = "Event Check-in", description = "Quet ma QR va theo doi check-in tai su kien")
 public class EventCheckInController {
 
@@ -52,14 +52,14 @@ public class EventCheckInController {
     public ResponseEntity<CheckInResult> scan(
             @RequestBody ScanRequest request,
             @AuthenticationPrincipal User user) {
-        Integer staffId = user != null ? user.getId() : null;
-        return ResponseEntity.ok(checkInService.scan(request.ticketCode(), request.count(), staffId));
+        return ResponseEntity.ok(checkInService.scan(request.ticketCode(), request.count(), user));
     }
 
     @Operation(summary = "[ADMIN] Dashboard live cua 1 event")
     @GetMapping("/events/{eventId}")
-    public ResponseEntity<CheckInDashboard> dashboard(@PathVariable Integer eventId) {
-        return ResponseEntity.ok(checkInService.getEventDashboard(eventId));
+    public ResponseEntity<CheckInDashboard> dashboard(@PathVariable Integer eventId,
+                                                      @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(checkInService.getEventDashboard(eventId, user));
     }
 
     /**
@@ -75,8 +75,9 @@ public class EventCheckInController {
             @RequestParam Integer partnerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @PageableDefault(size = 20) Pageable pageable) {
+            @PageableDefault(size = 20) Pageable pageable,
+            @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(
-                checkInService.getCheckInHistory(partnerId, fromDate, toDate, pageable));
+                checkInService.getCheckInHistory(partnerId, fromDate, toDate, pageable, user));
     }
 }

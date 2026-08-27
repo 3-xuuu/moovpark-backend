@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -47,6 +48,7 @@ public class AttendanceController {
     private final com.moovpark.moovparkbackend.services.ScheduleService scheduleService;
     private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassScheduleRepository classScheduleRepository;
 
     // ══════════════════════════════════════════════════════════════
     //                      [APP - Teacher] Attendance
@@ -57,9 +59,12 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Teacher submits attendance for a student")
     @PostMapping
-    public ResponseEntity<?> submitAttendance(@Valid @RequestBody AttendanceRequest request) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> submitAttendance(@Valid @RequestBody AttendanceRequest request,
+                                              @AuthenticationPrincipal User user) {
+        Integer teacherId = requireTeacher(user, null);
         var attendance = attendanceService.recordAttendance(
-                request.scheduleId(), request.studentId(), request.status(), request.note());
+                request.scheduleId(), request.studentId(), teacherId, request.status(), request.note());
         return ResponseEntity.ok(Map.of("success", true, "data", attendance));
     }
 
@@ -68,7 +73,10 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Get attendance list for a schedule")
     @GetMapping("/{scheduleId}")
-    public ResponseEntity<?> getAttendance(@PathVariable Integer scheduleId) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> getAttendance(@PathVariable Integer scheduleId,
+                                           @AuthenticationPrincipal User user) {
+        assertTeacherSchedule(user, scheduleId);
         return ResponseEntity.ok(attendanceService.getBySchedule(scheduleId));
     }
 
@@ -77,8 +85,11 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Teacher checks in for a class session")
     @PostMapping("/teacher-checkin")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<?> teacherCheckIn(@RequestParam Integer scheduleId,
-                                            @RequestParam Integer teacherId) {
+                                            @RequestParam Integer teacherId,
+                                            @AuthenticationPrincipal User user) {
+        teacherId = requireTeacher(user, teacherId);
         attendanceService.teacherCheckIn(scheduleId, teacherId);
         return ResponseEntity.ok(buildCheckinResponse(teacherId));
     }
@@ -101,13 +112,16 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Parent submits a leave request (with optional image file)")
     @PostMapping(value = "/leave-requests", consumes = "multipart/form-data")
+    @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<?> submitLeaveRequest(
             @RequestParam Integer classScheduleId,
             @RequestParam Integer studentId,
             @RequestParam Integer parentId,
             @RequestParam(required = false) String reasonType,
             @RequestParam(required = false) String customReason,
-            @RequestParam(value = "file", required = false) MultipartFile file) {
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @AuthenticationPrincipal User user) {
+        parentId = requireParent(user, parentId);
         try {
             // WHY parse enum defensive: mobile có thể gửi string case-sensitive sai.
             LeaveReasonType parsedReason = null;
@@ -141,7 +155,10 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Get all leave requests by parent")
     @GetMapping("/leave-requests")
-    public ResponseEntity<?> getLeaveRequestsByParent(@RequestParam Integer parentId) {
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<?> getLeaveRequestsByParent(@RequestParam Integer parentId,
+                                                      @AuthenticationPrincipal User user) {
+        parentId = requireParent(user, parentId);
         var leaveRequests = attendanceService.getLeaveRequestsByParent(parentId);
         return ResponseEntity.ok(Map.of(
                 "success", true,
@@ -164,6 +181,7 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Get a child's attendance history within a date range")
     @GetMapping("/for-parent")
+    @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<?> getAttendanceForParent(
             @AuthenticationPrincipal User user,
             @RequestParam Integer studentId,
@@ -185,8 +203,11 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Teacher approves a leave request")
     @PutMapping("/leave-requests/{id}/approve")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<?> approveLeaveRequest(@PathVariable Integer id,
-                                                 @RequestParam Integer teacherId) {
+                                                 @RequestParam Integer teacherId,
+                                                 @AuthenticationPrincipal User user) {
+        teacherId = requireTeacher(user, teacherId);
         var result = attendanceService.approveLeaveRequest(id, teacherId);
         return ResponseEntity.ok(Map.of("success", true, "data", result));
     }
@@ -203,11 +224,14 @@ public class AttendanceController {
     @Operation(summary = "[APP] Teacher check-in with photo evidence")
     @PostMapping(value = "/teacher-checkin-with-photo",
             consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<?> teacherCheckInWithPhoto(
             @RequestParam Integer scheduleId,
             @RequestParam Integer teacherId,
             @RequestParam(value = "checkInTime", required = false) String checkInTime,
-            @RequestParam(value = "file", required = false) MultipartFile file) {
+            @RequestParam(value = "file", required = false) MultipartFile file,
+            @AuthenticationPrincipal User user) {
+        teacherId = requireTeacher(user, teacherId);
         try {
             java.time.LocalDateTime ts = null;
             if (checkInTime != null && !checkInTime.isBlank()) {
@@ -259,7 +283,10 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Get check-in history of a teacher")
     @GetMapping("/check-ins")
-    public ResponseEntity<?> getCheckInsByTeacher(@RequestParam Integer teacherId) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> getCheckInsByTeacher(@RequestParam Integer teacherId,
+                                                  @AuthenticationPrincipal User user) {
+        teacherId = requireTeacher(user, teacherId);
         return ResponseEntity.ok(attendanceService.getCheckInsByTeacher(teacherId));
     }
 
@@ -269,7 +296,10 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Get attendance for multiple class schedules")
     @PostMapping("/by-class-schedules")
-    public ResponseEntity<?> getAttendancesByScheduleIds(@RequestBody ScheduleIdsRequest request) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> getAttendancesByScheduleIds(@RequestBody ScheduleIdsRequest request,
+                                                         @AuthenticationPrincipal User user) {
+        assertTeacherSchedules(user, request.classScheduleIds());
         var list = attendanceService.getByScheduleIds(request.classScheduleIds());
         return ResponseEntity.ok(Map.of("success", true, "data", list));
     }
@@ -279,7 +309,10 @@ public class AttendanceController {
      */
     @Operation(summary = "[APP] Get leave requests for multiple class schedules")
     @PostMapping("/leave-requests/by-class-schedules")
-    public ResponseEntity<?> getLeaveRequestsByScheduleIds(@RequestBody ScheduleIdsRequest request) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<?> getLeaveRequestsByScheduleIds(@RequestBody ScheduleIdsRequest request,
+                                                           @AuthenticationPrincipal User user) {
+        assertTeacherSchedules(user, request.classScheduleIds());
         var list = attendanceService.getLeaveRequestsByScheduleIds(request.classScheduleIds());
         return ResponseEntity.ok(Map.of("success", true, "data", list));
     }
@@ -289,9 +322,51 @@ public class AttendanceController {
 
     @Operation(summary = "[APP] Teacher rejects a leave request")
     @PutMapping("/leave-requests/{id}/reject")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<?> rejectLeaveRequest(@PathVariable Integer id,
-                                                @RequestParam Integer teacherId) {
+                                                @RequestParam Integer teacherId,
+                                                @AuthenticationPrincipal User user) {
+        teacherId = requireTeacher(user, teacherId);
         var result = attendanceService.rejectLeaveRequest(id, teacherId);
         return ResponseEntity.ok(Map.of("success", true, "data", result));
+    }
+
+    private Integer requireTeacher(User user, Integer requestedId) {
+        Integer selfId = teacherRepository.findByUserId(user.getId())
+                .map(teacher -> teacher.getId())
+                .orElseThrow(() -> new ForbiddenException("Only teachers may access teacher attendance."));
+        if (requestedId != null && !selfId.equals(requestedId)) {
+            throw new ForbiddenException("Teachers may only access their own attendance.");
+        }
+        return selfId;
+    }
+
+    private Integer requireParent(User user, Integer requestedId) {
+        Integer selfId = parentRepository.findByUserId(user.getId())
+                .map(parent -> parent.getId())
+                .orElseThrow(() -> new ForbiddenException("Only parents may access leave requests."));
+        if (requestedId != null && !selfId.equals(requestedId)) {
+            throw new ForbiddenException("Parents may only access their own leave requests.");
+        }
+        return selfId;
+    }
+
+    private void assertTeacherSchedule(User user, Integer scheduleId) {
+        Integer teacherId = requireTeacher(user, null);
+        var schedule = classScheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException("Schedule not found."));
+        if (!teacherId.equals(schedule.getTeacherId())) {
+            throw new ForbiddenException("Teachers may only access their assigned sessions.");
+        }
+    }
+
+    private void assertTeacherSchedules(User user, List<Integer> scheduleIds) {
+        if (scheduleIds == null || scheduleIds.isEmpty()) return;
+        Integer teacherId = requireTeacher(user, null);
+        var schedules = classScheduleRepository.findAllById(scheduleIds);
+        if (schedules.size() != scheduleIds.stream().distinct().count()
+                || schedules.stream().anyMatch(schedule -> !teacherId.equals(schedule.getTeacherId()))) {
+            throw new ForbiddenException("Teachers may only access their assigned sessions.");
+        }
     }
 }

@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.UpdateParentRequest;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.services.ParentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -8,6 +11,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -38,6 +43,7 @@ import java.util.Map;
 public class ParentController {
 
     private final ParentService parentService;
+    private final ParentRepository parentRepository;
 
     /**
      * [APP] Lấy thông tin Parent theo username đăng nhập.
@@ -47,8 +53,13 @@ public class ParentController {
      */
     @Operation(summary = "[APP] Get parent profile by username")
     @GetMapping("/by-username/{username}")
-    public ResponseEntity<?> getByUsername(@PathVariable String username) {
-        return parentService.findByUsername(username)
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<?> getByUsername(@PathVariable String username,
+                                           @AuthenticationPrincipal User user) {
+        if (user == null || !user.getUsername().equalsIgnoreCase(username)) {
+            throw new ForbiddenException("Parents may only view their own profile.");
+        }
+        return parentService.findByUsername(user.getUsername())
                 .<ResponseEntity<?>>map(ResponseEntity::ok)
                 .orElse(ResponseEntity.status(404).body(Map.of(
                         "success", false,
@@ -73,18 +84,24 @@ public class ParentController {
      */
     @Operation(summary = "[APP] Get students (children) of a parent")
     @GetMapping("/{id}/students")
-    public ResponseEntity<?> getStudentsByParent(@PathVariable Integer id) {
-        var students = parentService.listStudentsByParent(id);
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<?> getStudentsByParent(@PathVariable Integer id,
+                                                 @AuthenticationPrincipal User user) {
+        Integer selfId = requireSelf(user, id);
+        var students = parentService.listStudentsByParent(selfId);
         return ResponseEntity.ok(students);
     }
 
     @Operation(summary = "[APP] Update parent profile (partial update)")
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<?> updateProfile(@PathVariable Integer id,
-                                           @Valid @RequestBody UpdateParentRequest request) {
+                                           @Valid @RequestBody UpdateParentRequest request,
+                                           @AuthenticationPrincipal User user) {
+        Integer selfId = requireSelf(user, id);
         try {
             var dto = parentService.updateProfile(
-                    id,
+                    selfId,
                     request.fullName(),
                     request.phone(),
                     request.email(),
@@ -101,5 +118,15 @@ public class ParentController {
                     "message", ex.getMessage()
             ));
         }
+    }
+
+    private Integer requireSelf(User user, Integer requestedParentId) {
+        Integer selfId = parentRepository.findByUserId(user.getId())
+                .map(parent -> parent.getId())
+                .orElseThrow(() -> new ForbiddenException("Only parents may access parent profiles."));
+        if (!selfId.equals(requestedParentId)) {
+            throw new ForbiddenException("Parents may only access their own profile.");
+        }
+        return selfId;
     }
 }

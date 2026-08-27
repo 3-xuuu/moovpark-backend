@@ -1,8 +1,11 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.MoovPassService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +17,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -37,6 +41,8 @@ public class MoovPassController {
 
     private final MoovPassKeyRepository moovPassKeyRepository;
     private final MoovPassService moovPassService;
+    private final CallerContextService callerContextService;
+    private final ParentRepository parentRepository;
 
     // ══════════════════════════════════════════════════════════════
     //                      [WEB] Web endpoints
@@ -44,8 +50,10 @@ public class MoovPassController {
 
     @Operation(summary = "[WEB] Get MoovPass keys for partner")
     @GetMapping("/api/moovpass/keys")
-    public ResponseEntity<?> getKeys(@RequestParam Integer partnerId) {
-        var keys = moovPassKeyRepository.findWithScanLogsByPartnerId(partnerId);
+    public ResponseEntity<?> getKeys(@RequestParam Integer partnerId,
+                                     @AuthenticationPrincipal User user) {
+        Integer scopedPartnerId = requirePartnerInScope(user, partnerId);
+        var keys = moovPassKeyRepository.findWithScanLogsByPartnerId(scopedPartnerId);
 
         var dto = keys.stream().map(k -> Map.<String, Object>of(
                 "keyCode", k.getKeyCode(),
@@ -60,9 +68,13 @@ public class MoovPassController {
 
     @Operation(summary = "[WEB] Lookup a MoovPass key")
     @GetMapping("/api/moovpass/keys/lookup")
-    public ResponseEntity<?> lookupKey(@RequestParam String keyCode) {
+    public ResponseEntity<?> lookupKey(@RequestParam String keyCode,
+                                       @AuthenticationPrincipal User user) {
         return moovPassKeyRepository.findByKeyCode(keyCode)
-                .map(k -> ResponseEntity.ok((Object) k))
+                .map(k -> {
+                    requirePartnerInScope(user, k.getPartnerId());
+                    return ResponseEntity.ok((Object) k);
+                })
                 .orElse(ResponseEntity.status(404).body(Map.of("error", "Key not found.")));
     }
 
@@ -76,8 +88,16 @@ public class MoovPassController {
      */
     @Operation(summary = "[APP] Get MoovPass cards owned by a parent")
     @GetMapping("/api/app/moovpass/cards")
-    public ResponseEntity<?> getCardsByParent(@RequestParam Integer parentId) {
-        var cards = moovPassKeyRepository.findByParentIdOrderByGeneratedAtDesc(parentId);
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<?> getCardsByParent(@RequestParam Integer parentId,
+                                              @AuthenticationPrincipal User user) {
+        Integer selfParentId = parentRepository.findByUserId(user.getId())
+                .map(parent -> parent.getId())
+                .orElseThrow(() -> new ForbiddenException("Only parents may view MoovPass cards."));
+        if (!selfParentId.equals(parentId)) {
+            throw new ForbiddenException("Parents may only view their own MoovPass cards.");
+        }
+        var cards = moovPassKeyRepository.findByParentIdOrderByGeneratedAtDesc(selfParentId);
 
         // WHY map thủ công: giữ response gọn, tránh leak internal fields của entity.
         var dto = cards.stream().map(k -> {
@@ -148,8 +168,13 @@ public class MoovPassController {
     @GetMapping("/api/moovpass/lookup")
     public ResponseEntity<MoovPassResponses.MoovPassLookupResponse> lookupKey(
             @org.springframework.web.bind.annotation.RequestParam String keyCode,
-            @org.springframework.web.bind.annotation.RequestParam Integer staffId) {
-        return ResponseEntity.ok(moovPassService.lookupByKeyCode(keyCode, staffId));
+            @org.springframework.web.bind.annotation.RequestParam Integer staffId,
+            @AuthenticationPrincipal User user) {
+        var context = callerContextService.resolve(user);
+        if (context.staffId() == null || !context.staffId().equals(staffId)) {
+            throw new ForbiddenException("Scanner identity must match the signed-in staff account.");
+        }
+        return ResponseEntity.ok(moovPassService.lookupByKeyCode(keyCode, context.staffId()));
     }
 
     @Operation(summary = "[APP] Scan dashboard for MoovPass mobile (Staff/Gate Scanner)")
@@ -158,7 +183,16 @@ public class MoovPassController {
             @RequestParam Integer partnerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @RequestParam(required = false) Integer staffId) {
+            @RequestParam(required = false) Integer staffId,
+            @AuthenticationPrincipal User user) {
+
+        var context = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(context, partnerId)) {
+            throw new ForbiddenException("Cannot view another tenant's scan dashboard.");
+        }
+        if (staffId != null && !callerContextService.staffInScope(context, staffId)) {
+            throw new ForbiddenException("Staff filter is outside your tenant scope.");
+        }
 
         return ResponseEntity.ok(
                 moovPassService.getScanDashboard(partnerId, fromDate, toDate, staffId));
@@ -183,5 +217,13 @@ public class MoovPassController {
 
         return ResponseEntity.ok(moovPassService.getScanHistory(
                 user, partnerId, fromDate, toDate, staffId, passType, pageable));
+    }
+
+    private Integer requirePartnerInScope(User user, Integer partnerId) {
+        var context = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(context, partnerId)) {
+            throw new ForbiddenException("Cannot access another tenant's MoovPass data.");
+        }
+        return partnerId != null ? partnerId : context.partnerId();
     }
 }

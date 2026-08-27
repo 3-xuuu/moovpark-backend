@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.Chec
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.EventScanHistoryRow;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import com.moovpark.moovparkbackend.models.User;
 
 import java.time.LocalDate;
 
@@ -27,13 +28,13 @@ public interface EventCheckInService {
      * @param count      so nguoi cho vao lan nay (default = remaining neu null)
      * @param staffId    id staff dang scan (audit, hien tai chua persist log)
      */
-    CheckInResult scan(String ticketCode, Integer count, Integer staffId);
+    CheckInResult scan(String ticketCode, Integer count, User caller);
 
     /**
      * Admin dashboard live: thong tin event + danh sach registration CONFIRMED.
      * Filter o repository level → khong load PENDING/REJECTED ra de nhe payload.
      */
-    CheckInDashboard getEventDashboard(Integer eventId);
+    CheckInDashboard getEventDashboard(Integer eventId, User caller);
 
     /**
      * [WEB ADMIN] Paginated history các registration đã check-in của partner
@@ -44,5 +45,5 @@ public interface EventCheckInService {
      * @param toDate    optional, default = today
      */
     Page<EventScanHistoryRow> getCheckInHistory(
-            Integer partnerId, LocalDate fromDate, LocalDate toDate, Pageable pageable);
+            Integer partnerId, LocalDate fromDate, LocalDate toDate, Pageable pageable, User caller);
 }

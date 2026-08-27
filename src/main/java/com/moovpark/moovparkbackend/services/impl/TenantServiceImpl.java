@@ -62,6 +62,7 @@ public class TenantServiceImpl implements TenantService {
             Set.of(PartnerType.COMPLEX);
 
     private final PartnerRepository partnerRepository;
+    private final StaffRepository staffRepository;
     private final AcademicProgramRepository programRepository;
     private final CourseRepository courseRepository;
     private final CourseDataRepository courseDataRepository;
@@ -810,6 +811,20 @@ public class TenantServiceImpl implements TenantService {
             throw new BusinessException(
                     "Chỉ tài khoản Complex (hoặc Center gói Hyper License) mới được cấu hình trang "
                     + "public (subdomain, FAQ, testimonial, gallery).");
+        }
+
+        var authentication = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof User user)) {
+            throw new BusinessException("Authentication is required to manage tenant content.");
+        }
+        Integer callerPartnerId = partnerRepository.findByUserId(user.getId())
+                .map(Partner::getId)
+                .orElseGet(() -> staffRepository.findByUserId(user.getId())
+                        .map(Staff::getPartnerId)
+                        .orElse(null));
+        if (!partnerId.equals(callerPartnerId)) {
+            throw new BusinessException("Khong co quyen quan ly noi dung cua tenant khac.");
         }
     }
 

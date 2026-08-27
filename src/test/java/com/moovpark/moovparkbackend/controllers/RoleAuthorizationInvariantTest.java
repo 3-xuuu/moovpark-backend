@@ -16,6 +16,9 @@ class RoleAuthorizationInvariantTest {
     private static final String REPORT_TEMPLATE_WRITE_ROLES =
             "hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')";
 
+    private static final String ACADEMIC_WRITE_ROLES =
+            "hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'ACADEMIC')";
+
     private static final Set<String> REPORT_TEMPLATE_WRITE_METHODS = Set.of(
             "createTemplate",
             "updateTemplate",
@@ -44,5 +47,36 @@ class RoleAuthorizationInvariantTest {
 
         Arrays.stream(Endpoints.LEAD_ROUTES).forEach(route ->
                 assertFalse(staffRoutes.contains(route), route + " must keep the SALES-only gate"));
+    }
+
+    @Test
+    void sensitiveBusinessRoutesAreNotPartOfTheAllStaffGroups() {
+        var broadRoutes = new java.util.HashSet<String>();
+        broadRoutes.addAll(Set.of(Endpoints.STAFF_ROUTES));
+        broadRoutes.addAll(Set.of(Endpoints.STAFF_ONLY_ROUTES));
+
+        java.util.stream.Stream.of(
+                        Endpoints.CORE_SCHOOL_ROUTES,
+                        Endpoints.CURRICULUM_ROUTES,
+                        Endpoints.TENANT_FINANCE_ROUTES,
+                        Endpoints.TENANT_CONTENT_ROUTES,
+                        Endpoints.REGISTRATION_RECEPTION_ROUTES)
+                .flatMap(Arrays::stream)
+                .forEach(route -> assertFalse(broadRoutes.contains(route),
+                        route + " must keep its feature-specific role gate"));
+    }
+
+    @Test
+    void academicMutationsExcludeReceptionAndSalesAtClassBoundary() {
+        var guard = AcademicController.class.getAnnotation(PreAuthorize.class);
+        assertNotNull(guard);
+        assertEquals(ACADEMIC_WRITE_ROLES, guard.value());
+    }
+
+    @Test
+    void eventScannerRoleIsAllowedButSalesAndAcademicAreExcluded() {
+        var guard = EventCheckInController.class.getAnnotation(PreAuthorize.class);
+        assertNotNull(guard);
+        assertEquals("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','GATE_SCANNER')", guard.value());
     }
 }
