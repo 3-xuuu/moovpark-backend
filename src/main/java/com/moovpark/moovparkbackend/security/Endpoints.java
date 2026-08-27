@@ -294,6 +294,18 @@ public class Endpoints {
     };
 
     /**
+     * Quản trị MoovPass tại quầy: owner + RECEPTION. Tách khỏi STAFF_ONLY_ROUTES
+     * vì SALES/ACADEMIC/ACCOUNTANT/HR không được tạo, in, top-up hoặc xem audit key.
+     * SCANNER_READ_ROUTES phải match trước nhóm này để GATE_SCANNER vẫn chỉ đọc.
+     */
+    public static final String[] MOOVPASS_ADMIN_ROUTES = {
+            "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
+            "/api/reception/moovpass", "/api/reception/moovpass/**",
+            "/api/moovpass/keys", "/api/moovpass/keys/**",
+            "/api/moovpass/scan-history", "/api/moovpass/scan-history/**",
+    };
+
+    /**
      * Tuyển dụng: đăng tin, kanban ứng viên, đặt lịch + host phòng phỏng vấn.
      * Tách riêng khỏi STAFF_ONLY_ROUTES (mở cho toàn bộ STAFF_ROLES) vì đây là
      * việc của HR + chủ trường — kế toán/lễ tân/học vụ không cần đụng vào.

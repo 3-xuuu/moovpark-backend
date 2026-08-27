@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
 import com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
@@ -524,6 +525,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         var key = keyRepository.findById(keyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Key not found."));
+        assertKeyInCallerScope(key, partnerId);
         return toPrintKeyData(key);
     }
 
@@ -531,10 +533,21 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Transactional(readOnly = true)
     public List<PrintKeyData> getPrintKeys(List<Integer> keyIds, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
-        return keyRepository.findByIdIn(keyIds)
-                .stream()
+        var keys = keyRepository.findByIdIn(keyIds);
+        keys.forEach(key -> assertKeyInCallerScope(key, partnerId));
+        return keys.stream()
                 .map(this::toPrintKeyData)
                 .toList();
+    }
+
+    private void assertKeyInCallerScope(MoovPassKey key, Integer partnerId) {
+        boolean owned = key.getPartnerId() != null && (
+                key.getPartnerId().equals(partnerId)
+                || partnerRepository.findById(key.getPartnerId())
+                        .map(p -> partnerId.equals(p.getParentId())).orElse(false));
+        if (!owned) {
+            throw new ForbiddenException("You do not have permission to print this MoovPass key.");
+        }
     }
 
     // ══════════════════════════════════════════════════════════

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.services.MoovPassService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -171,6 +173,7 @@ public class MoovPassController {
     @Operation(summary = "[WEB] Paginated scan history for admin")
     @GetMapping("/api/moovpass/scan-history")
     public ResponseEntity<Page<MoovPassResponses.ScanHistoryRow>> getScanHistory(
+            @AuthenticationPrincipal User user,
             @RequestParam Integer partnerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
@@ -179,6 +182,6 @@ public class MoovPassController {
             @PageableDefault(size = 20) Pageable pageable) {
 
         return ResponseEntity.ok(moovPassService.getScanHistory(
-                partnerId, fromDate, toDate, staffId, passType, pageable));
+                user, partnerId, fromDate, toDate, staffId, passType, pageable));
     }
 }

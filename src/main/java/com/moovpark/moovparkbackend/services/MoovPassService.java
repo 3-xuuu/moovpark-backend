@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses.CheckInResult;
+import com.moovpark.moovparkbackend.models.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -63,6 +64,6 @@ public interface MoovPassService {
      * @param passType  optional filter (1=Entry, 2=Day, 3=Session)
      */
     Page<MoovPassResponses.ScanHistoryRow> getScanHistory(
-            Integer partnerId, LocalDate fromDate, LocalDate toDate,
+            User caller, Integer partnerId, LocalDate fromDate, LocalDate toDate,
             Integer staffId, Integer passType, Pageable pageable);
 }

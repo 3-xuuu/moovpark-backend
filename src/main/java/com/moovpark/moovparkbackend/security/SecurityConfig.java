@@ -234,6 +234,10 @@ public class SecurityConfig {
                         //   PHẢI đứng TRƯỚC STAFF_ONLY_ROUTES — "/api/moovpass/**" ở đó sẽ nuốt
                         //   nếu để sau → GATE_SCANNER 403 (dashboard trống).
                         .requestMatchers(Endpoints.SCANNER_READ_ROUTES).hasAnyRole(Endpoints.SCANNER_ROLES)
+                        // Quản trị key/audit tại quầy: owner + RECEPTION. Không mở cho
+                        // SALES/ACADEMIC/ACCOUNTANT/HR dù họ thuộc STAFF_ROLES chung.
+                        .requestMatchers(Endpoints.MOOVPASS_ADMIN_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.
                         .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
 

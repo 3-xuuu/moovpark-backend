@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassScanLog;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Staff;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.Attendance;
@@ -16,6 +18,7 @@ import com.moovpark.moovparkbackend.models.enums.AttendanceStatus;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.MoovPassService;
 import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
 import lombok.RequiredArgsConstructor;
@@ -52,6 +55,7 @@ public class MoovPassServiceImpl implements MoovPassService {
     private final AttendanceRepository attendanceRepository;
     private final NotificationService notificationService;
     private final DelegationGuard delegationGuard;
+    private final CallerContextService callerContextService;
 
     private static final int PASS_TYPE_ENTRY = 1;
     private static final int PASS_TYPE_CLASS = 2;
@@ -373,8 +377,13 @@ public class MoovPassServiceImpl implements MoovPassService {
     @Override
     @Transactional(readOnly = true)
     public Page<MoovPassResponses.ScanHistoryRow> getScanHistory(
-            Integer partnerId, LocalDate fromDate, LocalDate toDate,
+            User caller, Integer partnerId, LocalDate fromDate, LocalDate toDate,
             Integer staffId, Integer passType, Pageable pageable) {
+
+        var callerContext = callerContextService.resolve(caller);
+        if (!callerContextService.ownsNode(callerContext, partnerId)) {
+            throw new ForbiddenException("You do not have permission to view this tenant's scan history.");
+        }
 
         // Delegation gate (Phase 3): WEB admin scan-history — zone con phai duoc
         //   uy quyen MANAGE_MOOVPASS. Root no-op. (Scan dashboard [APP] cho staff
