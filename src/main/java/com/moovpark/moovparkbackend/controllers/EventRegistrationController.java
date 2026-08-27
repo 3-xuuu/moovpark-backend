@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.EventRegistrationRequests.ApproveRegistrationRequest;
 import com.moovpark.moovparkbackend.models.EventRegistration;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -9,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -45,14 +47,16 @@ public class EventRegistrationController {
     @Operation(summary = "[ADMIN-LEGACY] List unpaginated registrations")
     @GetMapping("/event-registrations/by-partner/{partnerId}/all")
     public ResponseEntity<?> getPartnerRegistrationsLegacy(
+            @AuthenticationPrincipal User user,
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String status) {
-        return ResponseEntity.ok(registrationService.getPartnerRegistrations(partnerId, status));
+        return ResponseEntity.ok(registrationService.getPartnerRegistrations(user, partnerId, status));
     }
 
     @Operation(summary = "[ADMIN] Page partner registrations + search")
     @GetMapping("/event-registrations/by-partner/{partnerId}")
     public ResponseEntity<?> pagePartnerRegistrations(
+            @AuthenticationPrincipal User user,
             @PathVariable Integer partnerId,
             @RequestParam(defaultValue = "") String status,
             @RequestParam(defaultValue = "") String search,
@@ -61,50 +65,60 @@ public class EventRegistrationController {
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
         return ResponseEntity.ok(
-                registrationService.pagePartnerRegistrations(partnerId, status, search, pageable));
+                registrationService.pagePartnerRegistrations(user, partnerId, status, search, pageable));
     }
 
     @Operation(summary = "[ADMIN] List registrations cua 1 event")
     @GetMapping("/event-registrations/by-event/{eventId}")
-    public ResponseEntity<?> getEventRegistrations(@PathVariable Integer eventId) {
-        return ResponseEntity.ok(registrationService.getEventRegistrations(eventId));
+    public ResponseEntity<?> getEventRegistrations(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer eventId) {
+        return ResponseEntity.ok(registrationService.getEventRegistrations(user, eventId));
     }
 
     @Operation(summary = "[ADMIN] Approve registration → tang Event.currentBookings")
     @PostMapping("/event-registrations/{id}/approve")
     public ResponseEntity<?> approveRegistration(
+            @AuthenticationPrincipal User user,
             @PathVariable Integer id,
             @RequestBody(required = false) ApproveRegistrationRequest request) {
-        return ResponseEntity.ok(registrationService.approveRegistration(id,
+        return ResponseEntity.ok(registrationService.approveRegistration(user, id,
                 request != null ? request : new ApproveRegistrationRequest(null, null, null, null, null)));
     }
 
     @Operation(summary = "[ADMIN] Reject registration voi ly do")
     @PostMapping("/event-registrations/{id}/reject")
     public ResponseEntity<?> rejectRegistration(
+            @AuthenticationPrincipal User user,
             @PathVariable Integer id,
             @RequestBody(required = false) Map<String, String> body) {
         String reason = body != null ? body.get("reason") : null;
-        return ResponseEntity.ok(registrationService.rejectRegistration(id, reason));
+        return ResponseEntity.ok(registrationService.rejectRegistration(user, id, reason));
     }
 
     @Operation(summary = "[ADMIN] Cancel registration da CONFIRMED → giam counter")
     @PostMapping("/event-registrations/{id}/cancel")
-    public ResponseEntity<?> cancelRegistration(@PathVariable Integer id) {
-        return ResponseEntity.ok(registrationService.cancelRegistration(id));
+    public ResponseEntity<?> cancelRegistration(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id) {
+        return ResponseEntity.ok(registrationService.cancelRegistration(user, id));
     }
 
     @Operation(summary = "[ADMIN] Xoa registration")
     @DeleteMapping("/event-registrations/{id}")
-    public ResponseEntity<?> deleteRegistration(@PathVariable Integer id) {
-        registrationService.deleteRegistration(id);
+    public ResponseEntity<?> deleteRegistration(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id) {
+        registrationService.deleteRegistration(user, id);
         return ResponseEntity.ok().build();
     }
 
     @Operation(summary = "[ADMIN] Gui lai email ve cho khach (CONFIRMED only)")
     @PostMapping("/event-registrations/{id}/resend-email")
-    public ResponseEntity<Void> resendEmail(@PathVariable Integer id) {
-        registrationService.resendTicketEmail(id);
+    public ResponseEntity<Void> resendEmail(
+            @AuthenticationPrincipal User user,
+            @PathVariable Integer id) {
+        registrationService.resendTicketEmail(user, id);
         return ResponseEntity.noContent().build();
     }
 

@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.dto.request.EventRegistrationRequests.ApproveRegistrationRequest;
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.PublicTicketView;
 import com.moovpark.moovparkbackend.models.EventRegistration;
+import com.moovpark.moovparkbackend.models.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -23,13 +24,14 @@ public interface EventRegistrationService {
 
     /** @deprecated Use {@link #pagePartnerRegistrations}. */
     @Deprecated
-    List<EventRegistration> getPartnerRegistrations(Integer partnerId, String status);
+    List<EventRegistration> getPartnerRegistrations(User caller, Integer partnerId, String status);
 
     /** Paginated + searchable. status="" = all, search="" = no filter. */
-    Page<EventRegistration> pagePartnerRegistrations(Integer partnerId, String status, String search, Pageable pageable);
+    Page<EventRegistration> pagePartnerRegistrations(
+            User caller, Integer partnerId, String status, String search, Pageable pageable);
 
     /** Admin — list cho 1 event cu the. */
-    List<EventRegistration> getEventRegistrations(Integer eventId);
+    List<EventRegistration> getEventRegistrations(User caller, Integer eventId);
 
     /**
      * Admin approve → status=CONFIRMED, tang Event.currentBookings += numberOfPeople.
@@ -38,10 +40,11 @@ public interface EventRegistrationService {
      *   → Atomic: update status + increment counter trong cung 1 transaction.
      *     Tranh truong hop status update success nhung counter fail → drift.
      */
-    EventRegistration approveRegistration(Integer registrationId, ApproveRegistrationRequest request);
+    EventRegistration approveRegistration(
+            User caller, Integer registrationId, ApproveRegistrationRequest request);
 
     /** Admin reject voi ly do. KHONG thay doi Event.currentBookings. */
-    EventRegistration rejectRegistration(Integer registrationId, String reason);
+    EventRegistration rejectRegistration(User caller, Integer registrationId, String reason);
 
     /**
      * Admin cancel registration da CONFIRMED → giam counter.
@@ -49,9 +52,9 @@ public interface EventRegistrationService {
      * WHY tach khoi reject? → Reject = visitor khong xung dang. Cancel = visitor
      *   da approved nhung huy (vd visitor goi xin khong tham gia).
      */
-    EventRegistration cancelRegistration(Integer registrationId);
+    EventRegistration cancelRegistration(User caller, Integer registrationId);
 
-    void deleteRegistration(Integer registrationId);
+    void deleteRegistration(User caller, Integer registrationId);
 
     /**
      * Resend email ve voi link xem QR. Yeu cau registration da CONFIRMED + co email.
@@ -59,7 +62,7 @@ public interface EventRegistrationService {
      * WHY: Khach mat email goc, bao admin gui lai. KHONG sinh ma moi —
      *      ticketCode da gan lien voi registration, gui lai cung 1 link.
      */
-    void resendTicketEmail(Integer registrationId);
+    void resendTicketEmail(User caller, Integer registrationId);
 
     /**
      * [PUBLIC] Tra ve thong tin ve + QR theo ticketCode. Dung cho khach mo link tu email.

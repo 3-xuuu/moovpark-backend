@@ -2,14 +2,17 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.PublicTicketView;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.EventRegistration;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
 import com.moovpark.moovparkbackend.services.PartnerScopeResolver;
@@ -40,6 +43,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     private final EventRepository eventRepository;
     private final PartnerRepository partnerRepository;
     private final PartnerScopeResolver partnerScopeResolver;
+    private final CallerContextService callerContextService;
     private final QRCodeService qrCodeService;
     private final EmailService emailService;
 
@@ -94,9 +98,9 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<EventRegistration> getPartnerRegistrations(Integer partnerId, String status) {
-        // Resolve scope: COMPLEX/CENTER → self + children; PARTNER → self.
-        List<Integer> scope = partnerScopeResolver.resolve(partnerId);
+    public List<EventRegistration> getPartnerRegistrations(
+            User caller, Integer partnerId, String status) {
+        List<Integer> scope = resolveRequestedScope(caller, partnerId);
 
         if (status == null || status.isBlank()) {
             return registrationRepository.findByPartnerIdInOrderByCreatedAtDesc(scope);
@@ -107,8 +111,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     @Override
     @Transactional(readOnly = true)
     public Page<EventRegistration> pagePartnerRegistrations(
-            Integer partnerId, String status, String search, Pageable pageable) {
-        List<Integer> scope = partnerScopeResolver.resolve(partnerId);
+            User caller, Integer partnerId, String status, String search, Pageable pageable) {
+        List<Integer> scope = resolveRequestedScope(caller, partnerId);
         String normalizedStatus = (status == null) ? "" : status.trim();
         String normalizedSearch = (search == null) ? "" : search.trim();
         return registrationRepository.pageByPartnerScope(scope, normalizedStatus, normalizedSearch, pageable);
@@ -116,7 +120,10 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<EventRegistration> getEventRegistrations(Integer eventId) {
+    public List<EventRegistration> getEventRegistrations(User caller, Integer eventId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found: " + eventId));
+        assertPartnerInCallerScope(caller, event.getPartnerId());
         return registrationRepository.findByEventIdOrderByCreatedAtDesc(eventId);
     }
 
@@ -133,9 +140,9 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
      */
     @Override
     @Transactional
-    public EventRegistration approveRegistration(Integer registrationId,
+    public EventRegistration approveRegistration(User caller, Integer registrationId,
             com.moovpark.moovparkbackend.dto.request.EventRegistrationRequests.ApproveRegistrationRequest request) {
-        EventRegistration reg = findRegistration(registrationId);
+        EventRegistration reg = findRegistrationInCallerScope(caller, registrationId);
 
         if (!reg.isPending()) {
             throw new IllegalStateException(
@@ -217,8 +224,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     @Override
     @Transactional
-    public EventRegistration rejectRegistration(Integer registrationId, String reason) {
-        EventRegistration reg = findRegistration(registrationId);
+    public EventRegistration rejectRegistration(User caller, Integer registrationId, String reason) {
+        EventRegistration reg = findRegistrationInCallerScope(caller, registrationId);
 
         if (reg.isConfirmed()) {
             throw new IllegalStateException(
@@ -232,8 +239,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     @Override
     @Transactional
-    public EventRegistration cancelRegistration(Integer registrationId) {
-        EventRegistration reg = findRegistration(registrationId);
+    public EventRegistration cancelRegistration(User caller, Integer registrationId) {
+        EventRegistration reg = findRegistrationInCallerScope(caller, registrationId);
         boolean wasConfirmed = reg.isConfirmed();
 
         reg.setStatus("CANCELLED");
@@ -256,8 +263,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     @Override
     @Transactional
-    public void resendTicketEmail(Integer registrationId) {
-        EventRegistration reg = findRegistration(registrationId);
+    public void resendTicketEmail(User caller, Integer registrationId) {
+        EventRegistration reg = findRegistrationInCallerScope(caller, registrationId);
 
         if (!reg.isConfirmed()) {
             throw new BusinessException(
@@ -321,8 +328,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     @Override
     @Transactional
-    public void deleteRegistration(Integer registrationId) {
-        EventRegistration reg = findRegistration(registrationId);
+    public void deleteRegistration(User caller, Integer registrationId) {
+        EventRegistration reg = findRegistrationInCallerScope(caller, registrationId);
 
         // Neu xoa registration dang CONFIRMED → can decrement counter de tranh drift.
         if (reg.isConfirmed()) {
@@ -344,6 +351,32 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         return registrationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Registration not found: " + id));
+    }
+
+    /**
+     * Scope luôn xuất phát từ principal, không tin partnerId/id do client gửi.
+     * Root owner/staff được thao tác self + branch con; branch chỉ được self.
+     */
+    private List<Integer> callerScope(User caller) {
+        Integer callerPartnerId = callerContextService.resolve(caller).partnerId();
+        return partnerScopeResolver.resolve(callerPartnerId);
+    }
+
+    private List<Integer> resolveRequestedScope(User caller, Integer requestedPartnerId) {
+        assertPartnerInCallerScope(caller, requestedPartnerId);
+        return partnerScopeResolver.resolve(requestedPartnerId);
+    }
+
+    private void assertPartnerInCallerScope(User caller, Integer partnerId) {
+        if (partnerId == null || !callerScope(caller).contains(partnerId)) {
+            throw new ForbiddenException("You do not have permission to manage this tenant's event registrations.");
+        }
+    }
+
+    private EventRegistration findRegistrationInCallerScope(User caller, Integer id) {
+        EventRegistration registration = findRegistration(id);
+        assertPartnerInCallerScope(caller, registration.getPartnerId());
+        return registration;
     }
 
     private void validateName(String name) {
