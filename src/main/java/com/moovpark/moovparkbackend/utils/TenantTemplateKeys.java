@@ -12,7 +12,7 @@ import java.util.Set;
  */
 public final class TenantTemplateKeys {
 
-    public static final Set<String> VALID = Set.of("STANDARD", "FLAGSHIP", "RESORT", "CENTER");
+    public static final Set<String> VALID = Set.of("STANDARD", "FLAGSHIP", "RESORT", "CENTER", "PLAYFUL");
 
     public static boolean isValid(String key) {
         return key != null && VALID.contains(key.toUpperCase());
