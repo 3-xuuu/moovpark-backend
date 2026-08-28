@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.AcademyCourse;
 import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.services.AcademyAudienceResolver.LearnerAudience;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,11 +36,12 @@ class AcademyAudienceResolverTest {
     }
 
     private static LearnerAudience staff(String... roles) {
-        return new LearnerAudience(Set.of(roles), 1, true, false);
+        return new LearnerAudience(Set.of(roles), 1, PartnerType.CENTER,
+                PlanType.PROFESSIONAL, Set.of(), true, false);
     }
 
     private static LearnerAudience parent() {
-        return new LearnerAudience(Set.of("PARENT"), null, false, false);
+        return new LearnerAudience(Set.of("PARENT"), null, null, null, Set.of(), false, false);
     }
 
     @Test
@@ -87,7 +90,7 @@ class AcademyAudienceResolverTest {
     @Test
     @DisplayName("SYSTEM_ADMIN xem trước được mọi khoá dù không có hồ sơ vai trò nào")
     void systemAdminBypassesRoleGate() {
-        LearnerAudience admin = new LearnerAudience(Set.of(), null, false, true);
+        LearnerAudience admin = new LearnerAudience(Set.of(), null, null, null, Set.of(), false, true);
         assertThat(resolver.canAccess(course(AcademyAccessMode.ROLE_LOCKED, "SALES"), admin)).isTrue();
     }
 

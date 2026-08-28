@@ -5,6 +5,9 @@ import com.moovpark.moovparkbackend.models.AcademyCourse;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -71,6 +74,8 @@ public class AcademyAudienceResolver {
      * @param systemAdmin   true nếu là quản trị viên MoovPark — bỏ qua mọi rào vai trò
      */
     public record LearnerAudience(Set<String> roles, Integer rootTenantId,
+                                  PartnerType rootType, PlanType planType,
+                                  Set<DelegatedCapability> delegatedCapabilities,
                                   boolean internal, boolean systemAdmin) {
 
         /** Người NGOÀI tổ chức = có hồ sơ phụ huynh và không có hồ sơ nội bộ nào. */
@@ -90,6 +95,9 @@ public class AcademyAudienceResolver {
     public LearnerAudience resolve(Integer userId) {
         Set<String> roles = new LinkedHashSet<>();
         Integer rootTenantId = null;
+        PartnerType rootType = null;
+        PlanType planType = null;
+        Set<DelegatedCapability> delegatedCapabilities = new LinkedHashSet<>();
         boolean internal = false;
 
         var partner = partnerRepository.findByUserId(userId);
@@ -100,6 +108,15 @@ public class AcademyAudienceResolver {
             // PartnerType (CENTER/COMPLEX/PARTNER) trùng tên với UserRole tương ứng
             // nên dùng thẳng làm nhãn vai trò, không cần bảng ánh xạ.
             if (p.getType() != null) roles.add(p.getType().name());
+            Partner root = p.getParentId() == null ? p
+                    : partnerRepository.findById(p.getParentId()).orElse(null);
+            if (root != null) {
+                rootType = root.getType();
+                planType = PlanType.fromDisplayName(root.getPlanName());
+            }
+            if (p.getDelegatedCapabilities() != null) {
+                delegatedCapabilities.addAll(p.getDelegatedCapabilities());
+            }
         }
 
         var staff = staffRepository.findByUserId(userId);
@@ -107,9 +124,19 @@ public class AcademyAudienceResolver {
             internal = true;
             if (staff.get().getRole() != null) roles.add(staff.get().getRole().name());
             if (rootTenantId == null && staff.get().getPartnerId() != null) {
-                rootTenantId = partnerRepository.findById(staff.get().getPartnerId())
-                        .map(Partner::resolveTenantRootId)
-                        .orElse(null);
+                Partner node = partnerRepository.findById(staff.get().getPartnerId()).orElse(null);
+                if (node != null) {
+                    rootTenantId = node.resolveTenantRootId();
+                    Partner root = node.getParentId() == null ? node
+                            : partnerRepository.findById(node.getParentId()).orElse(null);
+                    if (root != null) {
+                        rootType = root.getType();
+                        planType = PlanType.fromDisplayName(root.getPlanName());
+                    }
+                    if (node.getDelegatedCapabilities() != null) {
+                        delegatedCapabilities.addAll(node.getDelegatedCapabilities());
+                    }
+                }
             }
         }
 
@@ -117,14 +144,22 @@ public class AcademyAudienceResolver {
         if (teacher.isPresent()) {
             internal = true;
             roles.add(UserRole.TEACHER.name());
-            if (rootTenantId == null) rootTenantId = teacher.get().getRootTenantId();
+            if (rootTenantId == null) {
+                rootTenantId = teacher.get().getRootTenantId();
+                Partner root = rootTenantId == null ? null : partnerRepository.findById(rootTenantId).orElse(null);
+                if (root != null) {
+                    rootType = root.getType();
+                    planType = PlanType.fromDisplayName(root.getPlanName());
+                }
+            }
         }
 
         if (parentRepository.findByUserId(userId).isPresent()) {
             roles.add(ROLE_PARENT);
         }
 
-        return new LearnerAudience(roles, rootTenantId, internal, isSystemAdmin(userId));
+        return new LearnerAudience(roles, rootTenantId, rootType, planType,
+                delegatedCapabilities, internal, isSystemAdmin(userId));
     }
 
     /**

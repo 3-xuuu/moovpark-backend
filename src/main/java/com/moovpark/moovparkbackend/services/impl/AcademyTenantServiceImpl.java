@@ -13,6 +13,7 @@ import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.AcademyCourseLevel;
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
+import com.moovpark.moovparkbackend.models.enums.AcademyLessonAccessPolicy;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AcademyAudienceResolver;
@@ -215,6 +216,9 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
                 .attachmentId(request.attachmentId())
                 .practicePath(request.practicePath())
                 .practiceLabel(request.practiceLabel())
+                // Tenant-authored courses are already isolated by partner_id; they do not
+                // participate in MoovPark's global multi-track operations course.
+                .accessPolicy(AcademyLessonAccessPolicy.INHERIT_COURSE)
                 .durationSec(request.durationSec() != null ? request.durationSec() : 0)
                 .isFreePreview(false) // nội bộ tenant — không có mặt xem-thử công khai
                 .sortOrder(request.sortOrder() != null ? request.sortOrder() : siblings.size())
@@ -402,7 +406,9 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
                 l.getId(), l.getModuleId(), l.getSlug(), l.getTitle(), l.getLessonType(),
                 l.getContentHtml(), l.getVideoUrl(), l.getAttachmentId(), attachmentUrl,
                 l.getPracticePath(), l.getPracticeLabel(),
-                l.getDurationSec(), l.getIsFreePreview(), l.getSortOrder(), null);
+                l.getAccessPolicy(), l.getRequiredCapabilities(),
+                l.getDurationSec(), l.getIsFreePreview(), l.getSortOrder(), null,
+                false, null);
     }
 
     // ──────────────────────────── slug ────────────────────────────

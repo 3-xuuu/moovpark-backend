@@ -15,6 +15,7 @@ import com.moovpark.moovparkbackend.models.Attachment;
 import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.AcademyCourseLevel;
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
+import com.moovpark.moovparkbackend.models.enums.AcademyLessonAccessPolicy;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import com.moovpark.moovparkbackend.repositories.AcademyCourseRepository;
 import com.moovpark.moovparkbackend.repositories.AcademyLessonRepository;
@@ -256,6 +257,9 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
                 .attachmentId(request.attachmentId())
                 .practicePath(request.practicePath())
                 .practiceLabel(request.practiceLabel())
+                .accessPolicy(request.accessPolicy() != null
+                        ? request.accessPolicy() : AcademyLessonAccessPolicy.INHERIT_COURSE)
+                .requiredCapabilities(request.requiredCapabilities())
                 .durationSec(request.durationSec() != null ? request.durationSec() : 0)
                 .isFreePreview(Boolean.TRUE.equals(request.isFreePreview()))
                 .sortOrder(request.sortOrder() != null ? request.sortOrder() : siblings.size())
@@ -283,6 +287,8 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
         if (request.attachmentId() != null) existing.setAttachmentId(request.attachmentId());
         if (request.practicePath() != null) existing.setPracticePath(request.practicePath());
         if (request.practiceLabel() != null) existing.setPracticeLabel(request.practiceLabel());
+        if (request.accessPolicy() != null) existing.setAccessPolicy(request.accessPolicy());
+        if (request.requiredCapabilities() != null) existing.setRequiredCapabilities(request.requiredCapabilities());
         if (request.durationSec() != null) existing.setDurationSec(request.durationSec());
         if (request.isFreePreview() != null) existing.setIsFreePreview(request.isFreePreview());
         if (request.sortOrder() != null) existing.setSortOrder(request.sortOrder());
@@ -451,8 +457,9 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
                 includeContent ? l.getContentHtml() : null,
                 l.getVideoUrl(), l.getAttachmentId(), attachmentUrl,
                 l.getPracticePath(), l.getPracticeLabel(),
+                l.getAccessPolicy(), l.getRequiredCapabilities(),
                 l.getDurationSec(), l.getIsFreePreview(), l.getSortOrder(),
-                null);
+                null, false, null);
     }
 
     private void translateCourse(AcademyCourse c, boolean title, boolean summary, boolean description) {

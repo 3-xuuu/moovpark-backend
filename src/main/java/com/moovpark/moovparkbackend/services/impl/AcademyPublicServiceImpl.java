@@ -163,7 +163,9 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
                 l.getVideoUrl(), l.getAttachmentId(), attachmentUrl,
                 l.getPracticePath(),
                 LocalizationHelper.pick(l.getPracticeLabelI18n(), l.getPracticeLabel(), lang, sourceLang),
-                l.getDurationSec(), l.getIsFreePreview(), l.getSortOrder(), null);
+                l.getAccessPolicy(), l.getRequiredCapabilities(),
+                l.getDurationSec(), l.getIsFreePreview(), l.getSortOrder(), null,
+                false, null);
     }
 
     /** Dòng mục lục cho bài KHÔNG xem thử — chỉ tiêu đề + thời lượng, không nội dung. */
@@ -172,6 +174,8 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
                 l.getId(), l.getModuleId(), l.getSlug(),
                 LocalizationHelper.pick(l.getTitleI18n(), l.getTitle(), lang, sourceLang),
                 l.getLessonType(), null, null, l.getAttachmentId(), null,
-                null, null, l.getDurationSec(), false, l.getSortOrder(), null);
+                null, null, l.getAccessPolicy(), l.getRequiredCapabilities(),
+                l.getDurationSec(), false, l.getSortOrder(), null,
+                true, "AUTH");
     }
 }

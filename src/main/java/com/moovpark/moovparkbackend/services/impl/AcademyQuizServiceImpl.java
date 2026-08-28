@@ -133,7 +133,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
 
         // Câu hỏi quiz LÀ nội dung khoá — phải qua đúng cổng như đọc bài, kẻo đây
         // thành đường vòng đọc được nội dung khoá nội bộ mà không cần ghi danh.
-        learnerService.assertCourseAccessible(courseIdOfLesson(lessonId), userId);
+        learnerService.assertLessonAccessible(lessonId, userId);
 
         Integer enrollmentId = findEnrollmentId(courseIdOfLesson(lessonId), userId);
 
@@ -147,7 +147,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
                                              AcademyQuizAttemptRequest request, String lang) {
         AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
-        learnerService.assertCourseAccessible(courseIdOfLesson(lessonId), userId);
+        learnerService.assertLessonAccessible(lessonId, userId);
         AcademyEnrollment enrollment = requireEnrollment(courseIdOfLesson(lessonId), userId);
 
         GradeResult result = grade(quiz, enrollment, request, lang, sourceLangOfLesson(lessonId));

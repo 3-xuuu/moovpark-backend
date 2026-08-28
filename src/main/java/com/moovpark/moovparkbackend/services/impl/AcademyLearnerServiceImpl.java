@@ -14,6 +14,8 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AcademyAudienceResolver;
 import com.moovpark.moovparkbackend.services.AcademyAudienceResolver.LearnerAudience;
 import com.moovpark.moovparkbackend.services.AcademyCertificateService;
+import com.moovpark.moovparkbackend.services.AcademyLessonAccessResolver;
+import com.moovpark.moovparkbackend.services.AcademyLessonAccessResolver.AccessDecision;
 import com.moovpark.moovparkbackend.services.AcademyLearnerService;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
@@ -54,6 +56,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     private final PartnerRepository partnerRepository;
     private final AcademyCertificateService certificateService;
     private final AcademyAudienceResolver audienceResolver;
+    private final AcademyLessonAccessResolver lessonAccessResolver;
 
     // ──────────────────────────── đọc ────────────────────────────
 
@@ -93,7 +96,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
             boolean locked = !audienceResolver.canAccess(c, audience);
             out.add(new AcademyLearnerCourseResponse(
                     toCourseResponse(c, lang, null, locked),
-                    enrollment == null ? null : toEnrollmentResponse(enrollment, c)));
+                    enrollment == null ? null : toEnrollmentResponse(enrollment, c, audience)));
         }
         return out;
     }
@@ -121,15 +124,17 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                         .collect(Collectors.toSet()))
                 .orElseGet(HashSet::new);
 
-        return toCourseResponse(course, lang, buildTree(course, lang, completed, false), false);
+        return toCourseResponse(course, lang, buildTree(course, lang, completed, false, audience), false);
     }
 
     @Override
     @Transactional
     public AcademyLessonResponse getLesson(String courseSlug, String lessonSlug,
                                            Integer userId, String lang) {
-        AcademyCourse course = requirePublishedCourse(courseSlug, userId);
+        LearnerAudience audience = audienceResolver.resolve(userId);
+        AcademyCourse course = requireAccessible(requireVisibleCourse(courseSlug, audience), audience);
         AcademyLesson lesson = findLessonInCourse(course.getId(), lessonSlug);
+        requireLessonAccessible(lesson, audience);
 
         // Mở bài = ý định học → ghi danh luôn, khỏi bắt bấm thêm nút.
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
@@ -141,7 +146,8 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                 .map(p -> p.getCompletedAt() != null)
                 .orElse(false);
 
-        return toLessonResponse(lesson, lang, course.getSourceLang(), true, done);
+        return toLessonResponse(lesson, lang, course.getSourceLang(), true, done,
+                lessonAccessResolver.decide(lesson, audience));
     }
 
     // ──────────────────────────── ghi ────────────────────────────
@@ -152,7 +158,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         // Trước đây chỉ findById: ghi danh được vào khoá CHƯA publish và vào khoá
         // riêng của tenant khác — thủng đúng lớp cách ly mà getCourse dựng lên.
         AcademyCourse course = requirePublishedCourseById(courseId, userId);
-        return toEnrollmentResponse(ensureEnrollment(courseId, userId), course);
+        return toEnrollmentResponse(ensureEnrollment(courseId, userId), course, audienceResolver.resolve(userId));
     }
 
     @Override
@@ -175,7 +181,9 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         // Guard ở CẢ đường ghi, không chỉ đường đọc: thiếu chỗ này thì phụ huynh
         // POST thẳng /lessons/{id}/complete cho khoá nội bộ vẫn tích được tiến độ,
         // đủ 100% là được cấp chứng chỉ khoá mà họ không được phép học.
-        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audienceResolver.resolve(userId));
+        LearnerAudience audience = audienceResolver.resolve(userId);
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audience);
+        requireLessonAccessible(lesson, audience);
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         AcademyLessonProgress progress = progressRepository
@@ -189,18 +197,20 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         progressRepository.save(progress);
 
         enrollment.setLastLessonId(lesson.getId());
-        AcademyEnrollment recalculated = recalcProgress(enrollment, course);
+        AcademyEnrollment recalculated = recalcProgress(enrollment, course, audience);
         // Cấp chứng chỉ NGAY khi khoá vừa chạm 100% — không bắt người học bấm thêm
         // nút "Nhận chứng chỉ" cho một điều kiện họ đã đủ.
         certificateService.issueIfCompleted(recalculated);
-        return toEnrollmentResponse(recalculated, course);
+        return toEnrollmentResponse(recalculated, course, audience);
     }
 
     @Override
     @Transactional
     public AcademyEnrollmentResponse uncompleteLesson(Integer lessonId, Integer userId) {
         AcademyLesson lesson = requireLesson(lessonId);
-        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audienceResolver.resolve(userId));
+        LearnerAudience audience = audienceResolver.resolve(userId);
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audience);
+        requireLessonAccessible(lesson, audience);
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         progressRepository.findByEnrollmentIdAndLessonId(enrollment.getId(), lessonId)
@@ -209,11 +219,11 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                     progressRepository.save(p);
                 });
 
-        AcademyEnrollment recalculated = recalcProgress(enrollment, course);
+        AcademyEnrollment recalculated = recalcProgress(enrollment, course, audience);
         // Bỏ tick khiến khoá rớt khỏi 100% → chứng chỉ đã cấp không còn đúng điều
         // kiện, phải thu hồi cùng nhịp — xem AcademyCertificateService#revokeIfIncomplete.
         certificateService.revokeIfIncomplete(recalculated);
-        return toEnrollmentResponse(recalculated, course);
+        return toEnrollmentResponse(recalculated, course, audience);
     }
 
     @Override
@@ -221,7 +231,9 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     public void trackWatched(Integer lessonId, Integer userId, Integer watchedSec) {
         if (watchedSec == null || watchedSec < 0) return;
         AcademyLesson lesson = requireLesson(lessonId);
-        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audienceResolver.resolve(userId));
+        LearnerAudience audience = audienceResolver.resolve(userId);
+        AcademyCourse course = requireAccessible(courseOfLesson(lesson), audience);
+        requireLessonAccessible(lesson, audience);
         AcademyEnrollment enrollment = ensureEnrollment(course.getId(), userId);
 
         AcademyLessonProgress progress = progressRepository
@@ -239,6 +251,15 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     @Transactional(readOnly = true)
     public void assertCourseAccessible(Integer courseId, Integer userId) {
         requirePublishedCourseById(courseId, userId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void assertLessonAccessible(Integer lessonId, Integer userId) {
+        AcademyLesson lesson = requireLesson(lessonId);
+        LearnerAudience audience = audienceResolver.resolve(userId);
+        requireAccessible(courseOfLesson(lesson), audience);
+        requireLessonAccessible(lesson, audience);
     }
 
     // ──────────────────────────── helpers ────────────────────────────
@@ -315,6 +336,12 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học #" + id));
     }
 
+    private void requireLessonAccessible(AcademyLesson lesson, LearnerAudience audience) {
+        if (!lessonAccessResolver.canAccess(lesson, audience)) {
+            throw new ResourceNotFoundException("Lesson not found #" + lesson.getId());
+        }
+    }
+
     private AcademyCourse courseOfLesson(AcademyLesson lesson) {
         AcademyModule module = moduleRepository.findById(lesson.getModuleId())
                 .orElseThrow(() -> new ResourceNotFoundException("Bài học #" + lesson.getId() + " mất chương cha"));
@@ -360,9 +387,13 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
      * (xem {@link #finalExamPassed}), phải đạt bài thi đó nữa — thiếu điều kiện
      * này thì final exam chỉ là trang trí, ai không làm vẫn có chứng chỉ.</p>
      */
-    private AcademyEnrollment recalcProgress(AcademyEnrollment enrollment, AcademyCourse course) {
-        long total = lessonRepository.countByCourseId(course.getId());
-        long done = progressRepository.countCompleted(enrollment.getId());
+    private AcademyEnrollment recalcProgress(AcademyEnrollment enrollment, AcademyCourse course,
+                                              LearnerAudience audience) {
+        Set<Integer> eligibleLessonIds = eligibleLessonIds(course.getId(), audience);
+        long total = eligibleLessonIds.size();
+        long done = progressRepository.findByEnrollmentId(enrollment.getId()).stream()
+                .filter(p -> p.getCompletedAt() != null && eligibleLessonIds.contains(p.getLessonId()))
+                .count();
 
         int pct = total == 0 ? 0 : (int) Math.min(100, Math.round(done * 100.0 / total));
         enrollment.setProgressPct(pct);
@@ -388,10 +419,18 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     @Transactional
     public AcademyEnrollmentResponse recheckCourseCompletion(Integer courseId, Integer userId) {
         AcademyCourse course = requirePublishedCourseById(courseId, userId);
+        LearnerAudience audience = audienceResolver.resolve(userId);
         AcademyEnrollment enrollment = ensureEnrollment(courseId, userId);
-        AcademyEnrollment recalculated = recalcProgress(enrollment, course);
+        AcademyEnrollment recalculated = recalcProgress(enrollment, course, audience);
         certificateService.issueIfCompleted(recalculated);
-        return toEnrollmentResponse(recalculated, course);
+        return toEnrollmentResponse(recalculated, course, audience);
+    }
+
+    private Set<Integer> eligibleLessonIds(Integer courseId, LearnerAudience audience) {
+        return lessonRepository.findAllByCourseId(courseId).stream()
+                .filter(l -> lessonAccessResolver.canAccess(l, audience))
+                .map(AcademyLesson::getId)
+                .collect(Collectors.toSet());
     }
 
     /**
@@ -402,7 +441,8 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
      */
     private List<AcademyModuleResponse> buildTree(AcademyCourse course, String lang,
                                                   Set<Integer> completedLessonIds,
-                                                  boolean includeContent) {
+                                                  boolean includeContent,
+                                                  LearnerAudience audience) {
         List<AcademyModule> modules = moduleRepository.findByCourseIdOrderBySortOrderAscIdAsc(course.getId());
         if (modules.isEmpty()) return List.of();
 
@@ -415,8 +455,11 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
         List<AcademyModuleResponse> out = new ArrayList<>();
         for (AcademyModule m : modules) {
             List<AcademyLessonResponse> lessons = byModule.getOrDefault(m.getId(), List.of()).stream()
-                    .map(l -> toLessonResponse(l, lang, course.getSourceLang(), includeContent,
-                            completedLessonIds.contains(l.getId())))
+                    .map(l -> {
+                        AccessDecision access = lessonAccessResolver.decide(l, audience);
+                        return toLessonResponse(l, lang, course.getSourceLang(), includeContent,
+                                completedLessonIds.contains(l.getId()), access);
+                    })
                     .toList();
             out.add(new AcademyModuleResponse(
                     m.getId(), m.getCourseId(),
@@ -442,9 +485,11 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     }
 
     private AcademyLessonResponse toLessonResponse(AcademyLesson l, String lang, String sourceLang,
-                                                   boolean includeContent, boolean completed) {
+                                                   boolean includeContent, boolean completed,
+                                                   AccessDecision access) {
+        boolean locked = !access.allowed();
         String attachmentUrl = null;
-        if (l.getAttachmentId() != null) {
+        if (!locked && l.getAttachmentId() != null) {
             attachmentUrl = attachmentRepository.findById(l.getAttachmentId())
                     .map(Attachment::getFileUrl)
                     .orElse(null);
@@ -453,25 +498,35 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
                 l.getId(), l.getModuleId(), l.getSlug(),
                 LocalizationHelper.pick(l.getTitleI18n(), l.getTitle(), lang, sourceLang),
                 l.getLessonType(),
-                includeContent
+                includeContent && !locked
                         ? LocalizationHelper.pick(l.getContentHtmlI18n(), l.getContentHtml(), lang, sourceLang)
                         : null,
-                includeContent ? l.getVideoUrl() : null,
-                l.getAttachmentId(),
-                includeContent ? attachmentUrl : null,
-                l.getPracticePath(),
+                includeContent && !locked ? l.getVideoUrl() : null,
+                locked ? null : l.getAttachmentId(),
+                includeContent && !locked ? attachmentUrl : null,
+                locked ? null : l.getPracticePath(),
                 LocalizationHelper.pick(l.getPracticeLabelI18n(), l.getPracticeLabel(), lang, sourceLang),
+                l.getAccessPolicy(), l.getRequiredCapabilities(),
                 l.getDurationSec(), l.getIsFreePreview(), l.getSortOrder(),
-                completed);
+                locked ? null : completed,
+                locked, access.reason());
     }
 
-    private AcademyEnrollmentResponse toEnrollmentResponse(AcademyEnrollment e, AcademyCourse course) {
-        long done = progressRepository.countCompleted(e.getId());
+    private AcademyEnrollmentResponse toEnrollmentResponse(AcademyEnrollment e, AcademyCourse course,
+                                                            LearnerAudience audience) {
+        Set<Integer> eligibleLessonIds = eligibleLessonIds(course.getId(), audience);
+        long done = progressRepository.findByEnrollmentId(e.getId()).stream()
+                .filter(p -> p.getCompletedAt() != null && eligibleLessonIds.contains(p.getLessonId()))
+                .count();
+        int visibleProgressPct = eligibleLessonIds.isEmpty() ? 0
+                : (int) Math.min(100, Math.round(done * 100.0 / eligibleLessonIds.size()));
         String lastSlug = e.getLastLessonId() == null ? null
-                : lessonRepository.findById(e.getLastLessonId()).map(AcademyLesson::getSlug).orElse(null);
+                : lessonRepository.findById(e.getLastLessonId())
+                .filter(l -> eligibleLessonIds.contains(l.getId()))
+                .map(AcademyLesson::getSlug).orElse(null);
         return new AcademyEnrollmentResponse(
-                e.getCourseId(), e.getStatus(), e.getProgressPct(),
-                (int) done, course.getLessonCount(),
+                e.getCourseId(), e.getStatus(), visibleProgressPct,
+                (int) done, eligibleLessonIds.size(),
                 e.getLastLessonId(), lastSlug);
     }
 }

@@ -14,12 +14,29 @@ const QUIZ_TITLE = {
     ms: "Kuiz bab",
 };
 const SORT_ORDER = {
+    OPERATIONS: 10,
     CENTER: 10,
+    COMPLEX: 15,
     PARTNER: 20,
     TEACHER: 30,
     RECEPTION: 40,
     ACADEMIC: 50,
+    SALES: 60,
+    ACCOUNTANT: 70,
+    HR: 80,
+    PARENT: 90,
+    GATE_SCANNER: 100,
 };
+const COURSE_ACCESS_MODES = new Set(["OPEN", "ROLE_LOCKED"]);
+const LESSON_ACCESS_POLICIES = new Set([
+    "INHERIT_COURSE", "CENTER_ROOT", "CENTER_SELF_SERVICE", "CENTER_HYPER",
+    "COMPLEX_ROOT", "HYPER_ROOT", "PARTNER", "PARTNER_HYPER_TREE",
+]);
+const DELEGATED_CAPABILITIES = new Set([
+    "MANAGE_STUDENTS", "MANAGE_STAFF", "MANAGE_RECRUITMENT", "MANAGE_BANK_ACCOUNTS",
+    "PREPARE_BRANCH_PAYROLL", "MANAGE_NOTIFICATIONS", "MANAGE_REPORTS",
+    "MANAGE_CERTIFICATES", "MANAGE_MOOVPASS",
+]);
 
 function hasAllLangs(value) {
     return value && typeof value === "object" && LANGS.every((lang) => typeof value[lang] === "string" && value[lang].trim());
@@ -27,6 +44,51 @@ function hasAllLangs(value) {
 
 function assertI18n(where, value) {
     if (!hasAllLangs(value)) throw new Error(`${where} is missing one of ${LANGS.join("/")}`);
+    assertScriptI18n(where, value);
+}
+
+function isSkippableTranslationValue(value) {
+    const text = String(value ?? "").normalize("NFKC").trim();
+    return (
+        text.length < 12 ||
+        /^[A-Z_]{2,}$/.test(text) ||
+        text.startsWith("(") ||
+        /^[+-]?\d+(?:[.,]\d+)?$/.test(text)
+    );
+}
+
+function sample(value) {
+    return String(value ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+const FAKE_TRANSLATION_PATTERNS = [
+    /中文说明[:：]/u,
+    /คำอธิบายภาษาไทย[:：]/u,
+    /\bBahasa Indonesia:\s*[A-Z]/u,
+    /\bBahasa Melayu:\s*[A-Z]/u,
+];
+const VI_HEADING_LEAKS = /(?:Quy trình thao tác|Màn hình cần đọc|Lỗi cần tránh)/u;
+
+function assertScriptI18n(where, value) {
+    if (isSkippableTranslationValue(value.vi)) return;
+    for (const lang of LANGS) {
+        const text = String(value[lang] ?? "").normalize("NFKC");
+        if (FAKE_TRANSLATION_PATTERNS.some((pattern) => pattern.test(text))) {
+            throw new Error(`${where}.${lang} looks like a generated placeholder translation: "${sample(text)}"`);
+        }
+        if (lang !== "vi" && VI_HEADING_LEAKS.test(text)) {
+            throw new Error(`${where}.${lang} contains an untranslated Vietnamese heading: "${sample(text)}"`);
+        }
+        if (lang === "th" && /\p{Script=Han}/u.test(text)) {
+            throw new Error(`${where}.${lang} contains Han characters inside Thai text: "${sample(text)}"`);
+        }
+    }
+    if (!isSkippableTranslationValue(value.zh) && !/\p{Script=Han}/u.test(value.zh)) {
+        throw new Error(`${where}.zh has no Han character: "${sample(value.zh)}"`);
+    }
+    if (!isSkippableTranslationValue(value.th) && !/\p{Script=Thai}/u.test(value.th)) {
+        throw new Error(`${where}.th has no Thai character: "${sample(value.th)}"`);
+    }
 }
 
 function escapePgE(value) {
@@ -93,14 +155,22 @@ function validateCourse(course) {
         assertI18n(`chapters[${chapterIndex}].title`, chapter.title);
         if (!Array.isArray(chapter.lessons) || chapter.lessons.length === 0) throw new Error(`chapters[${chapterIndex}] needs lessons`);
         if (!chapter.quiz?.questions?.length) throw new Error(`chapters[${chapterIndex}] needs quiz.questions`);
+        validateLessonAccess(`chapters[${chapterIndex}]`, chapter);
 
         for (const [lessonIndex, lesson] of chapter.lessons.entries()) {
             const base = `chapters[${chapterIndex}].lessons[${lessonIndex}]`;
+            const lessonType = lesson.lessonType ?? "ARTICLE";
             if (!lesson.slug) throw new Error(`${base}.slug is required`);
+            validateLessonAccess(base, lesson);
             assertI18n(`${base}.title`, lesson.title);
             assertI18n(`${base}.content`, lesson.content);
-            assertI18n(`${base}.practiceLabel`, lesson.practiceLabel);
-            if (!lesson.practicePath) throw new Error(`${base}.practicePath is required`);
+            if (lessonType === "PDF") {
+                if (!Number.isFinite(Number(lesson.durationSec)) || Number(lesson.durationSec) < 0) throw new Error(`${base}.durationSec must be zero or positive`);
+            } else {
+                assertI18n(`${base}.practiceLabel`, lesson.practiceLabel);
+                if (!lesson.practicePath) throw new Error(`${base}.practicePath is required`);
+                if (!Number.isFinite(Number(lesson.durationSec)) || Number(lesson.durationSec) <= 0) throw new Error(`${base}.durationSec must be positive`);
+            }
         }
 
         for (const [questionIndex, question] of chapter.quiz.questions.entries()) {
@@ -122,6 +192,32 @@ function validateCourse(course) {
     }
 }
 
+function requiredCapabilities(value) {
+    if (value == null || value === "") return [];
+    return Array.isArray(value) ? value : String(value).split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function validateLessonAccess(where, value) {
+    const policy = value.accessPolicy ?? "INHERIT_COURSE";
+    if (!LESSON_ACCESS_POLICIES.has(policy)) throw new Error(`${where}.accessPolicy is invalid: ${policy}`);
+    for (const capability of requiredCapabilities(value.requiredCapabilities)) {
+        if (!DELEGATED_CAPABILITIES.has(capability)) {
+            throw new Error(`${where}.requiredCapabilities contains invalid capability: ${capability}`);
+        }
+    }
+}
+
+function capabilityCsv(value) {
+    const capabilities = requiredCapabilities(value);
+    return capabilities.length ? capabilities.join(",") : null;
+}
+
+function audienceRoles(course) {
+    const roles = Array.isArray(course.audienceRoles) ? course.audienceRoles : [course.role];
+    if (!roles.length || roles.some((role) => !String(role).trim())) throw new Error("audienceRoles must not be empty");
+    return roles.map((role) => String(role).trim().toUpperCase()).join(",");
+}
+
 function optionsI18n(question) {
     const out = {};
     for (const option of question.options) out[`option.${option.key}`] = option.text;
@@ -140,10 +236,24 @@ function hasLangText(expr) {
     return LANGS.map((lang) => `${expr} LIKE '%"${lang}"%'`).join(" AND ");
 }
 
+function courseAccessMode(course) {
+    const accessMode = course.accessMode ?? "ROLE_LOCKED";
+    if (!COURSE_ACCESS_MODES.has(accessMode)) {
+        throw new Error(`${course.role}.${course.slug} has invalid accessMode: ${accessMode}`);
+    }
+    return accessMode;
+}
+
+function sqlAccessMode(accessMode) {
+    return `'${accessMode}'`;
+}
+
 function buildSql(course) {
     validateCourse(course);
 
     const role = course.role.toUpperCase();
+    const audience = audienceRoles(course);
+    const accessMode = courseAccessMode(course);
     const prefix = `_${role.toLowerCase()}`;
     const chapters = course.chapters;
     const articleCount = [...articleLessons(course)].length;
@@ -166,13 +276,15 @@ function buildSql(course) {
             sqlText(lesson.slug),
             sqlText(lesson.title.vi),
             sqlJson(lesson.title),
-            sqlText("ARTICLE"),
+            sqlText(lesson.lessonType ?? "ARTICLE"),
             sqlText(lesson.content.vi),
             sqlJson(lesson.content),
-            sqlText(lesson.practicePath),
-            sqlText(lesson.practiceLabel.vi),
-            sqlJson(lesson.practiceLabel),
-            Number(lesson.durationSec ?? 300),
+            sqlText(lesson.practicePath ?? null),
+            sqlText(lesson.practiceLabel?.vi ?? null),
+            lesson.practiceLabel ? sqlJson(lesson.practiceLabel) : "NULL",
+            Number(lesson.durationSec ?? 0),
+            sqlText(lesson.accessPolicy ?? "INHERIT_COURSE"),
+            sqlText(capabilityCsv(lesson.requiredCapabilities)),
         ]);
     }
     for (const [chapterIndex, chapter] of chapters.entries()) {
@@ -190,6 +302,8 @@ function buildSql(course) {
             "NULL",
             "NULL",
             0,
+            sqlText(chapter.accessPolicy ?? "INHERIT_COURSE"),
+            sqlText(capabilityCsv(chapter.requiredCapabilities)),
         ]);
     }
 
@@ -212,8 +326,10 @@ function buildSql(course) {
 CREATE TEMP TABLE ${prefix}_schema_guard (
     academy_tables_ready BOOLEAN NOT NULL,
     options_i18n_ready BOOLEAN NOT NULL,
+    lesson_access_ready BOOLEAN NOT NULL,
     CONSTRAINT ${role.toLowerCase()}_tables_must_exist CHECK (academy_tables_ready),
-    CONSTRAINT ${role.toLowerCase()}_options_i18n_must_exist CHECK (options_i18n_ready)
+    CONSTRAINT ${role.toLowerCase()}_options_i18n_must_exist CHECK (options_i18n_ready),
+    CONSTRAINT ${role.toLowerCase()}_lesson_access_must_exist CHECK (lesson_access_ready)
 ) ON COMMIT DROP;
 INSERT INTO ${prefix}_schema_guard
 SELECT to_regclass('academy_courses') IS NOT NULL
@@ -223,15 +339,19 @@ SELECT to_regclass('academy_courses') IS NOT NULL
            WHERE table_schema = current_schema()
              AND table_name = 'academy_quiz_questions'
              AND column_name = 'options_i18n'
-       );
+       ),
+       (SELECT COUNT(*) = 2 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'academy_lessons'
+          AND column_name IN ('access_policy', 'required_capabilities'));
 
 CREATE TEMP TABLE ${prefix}_courses (
     slug TEXT PRIMARY KEY, level TEXT NOT NULL, sort_order INTEGER NOT NULL,
     estimated_min INTEGER NOT NULL, lesson_count INTEGER NOT NULL, publish BOOLEAN NOT NULL,
     title TEXT NOT NULL, title_i18n TEXT NOT NULL, summary TEXT, summary_i18n TEXT,
-    description TEXT, description_i18n TEXT
+    description TEXT, description_i18n TEXT, cover_image_url TEXT
 ) ON COMMIT DROP;
-INSERT INTO ${prefix}_courses (slug, level, sort_order, estimated_min, lesson_count, publish, title, title_i18n, summary, summary_i18n, description, description_i18n) VALUES
+INSERT INTO ${prefix}_courses (slug, level, sort_order, estimated_min, lesson_count, publish, title, title_i18n, summary, summary_i18n, description, description_i18n, cover_image_url) VALUES
 ${rows([[
         sqlText(course.slug),
         sqlText(course.level ?? "BEGINNER"),
@@ -245,25 +365,27 @@ ${rows([[
         sqlJson(course.summary),
         sqlText(course.description.vi),
         sqlJson(course.description),
-    ]])};
+        sqlText(course.coverImageUrl ?? null),
+]])};
 
 INSERT INTO academy_courses AS existing (
     slug, title, title_i18n, summary, summary_i18n, description, description_i18n,
-    audience_roles, level, source_lang, partner_id, is_published, is_mandatory,
+    cover_image_url, audience_roles, level, source_lang, partner_id, is_published, is_mandatory,
     estimated_min, lesson_count, sort_order, access_mode, created_at, updated_at
 )
 SELECT slug, title, title_i18n, summary, summary_i18n, description, description_i18n,
-       ${sqlText(role)}, level, 'vi', NULL, publish, FALSE,
-       estimated_min, lesson_count, sort_order, 'ROLE_LOCKED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+       cover_image_url, ${sqlText(audience)}, level, 'vi', NULL, publish, FALSE,
+       estimated_min, lesson_count, sort_order, ${sqlAccessMode(accessMode)}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
 FROM ${prefix}_courses
 ON CONFLICT (slug) DO UPDATE SET
     title = EXCLUDED.title, title_i18n = EXCLUDED.title_i18n,
     summary = EXCLUDED.summary, summary_i18n = EXCLUDED.summary_i18n,
     description = EXCLUDED.description, description_i18n = EXCLUDED.description_i18n,
-    audience_roles = ${sqlText(role)}, level = EXCLUDED.level, source_lang = 'vi',
+    cover_image_url = EXCLUDED.cover_image_url,
+    audience_roles = ${sqlText(audience)}, level = EXCLUDED.level, source_lang = 'vi',
     partner_id = NULL, is_published = EXCLUDED.is_published, is_mandatory = FALSE,
     estimated_min = EXCLUDED.estimated_min, lesson_count = EXCLUDED.lesson_count,
-    sort_order = EXCLUDED.sort_order, access_mode = 'ROLE_LOCKED', updated_at = CURRENT_TIMESTAMP;
+    sort_order = EXCLUDED.sort_order, access_mode = ${sqlAccessMode(accessMode)}, updated_at = CURRENT_TIMESTAMP;
 
 CREATE TEMP TABLE ${prefix}_modules (
     module_order INTEGER PRIMARY KEY, title TEXT NOT NULL, title_i18n TEXT NOT NULL
@@ -295,20 +417,37 @@ CREATE TEMP TABLE ${prefix}_lessons (
     module_order INTEGER NOT NULL, sort_order INTEGER NOT NULL,
     slug TEXT NOT NULL, title TEXT NOT NULL, title_i18n TEXT NOT NULL, lesson_type TEXT NOT NULL,
     content_html TEXT, content_html_i18n TEXT,
-    practice_path TEXT, practice_label TEXT, practice_label_i18n TEXT, duration_sec INTEGER NOT NULL
+    practice_path TEXT, practice_label TEXT, practice_label_i18n TEXT, duration_sec INTEGER NOT NULL,
+    access_policy TEXT NOT NULL, required_capabilities TEXT
 ) ON COMMIT DROP;
-INSERT INTO ${prefix}_lessons (module_order, sort_order, slug, title, title_i18n, lesson_type, content_html, content_html_i18n, practice_path, practice_label, practice_label_i18n, duration_sec) VALUES
+INSERT INTO ${prefix}_lessons (module_order, sort_order, slug, title, title_i18n, lesson_type, content_html, content_html_i18n, practice_path, practice_label, practice_label_i18n, duration_sec, access_policy, required_capabilities) VALUES
 ${rows(lessonRows)};
+
+CREATE TEMP TABLE ${prefix}_stale_lessons AS
+SELECT lesson.id AS lesson_id
+FROM academy_lessons lesson
+JOIN academy_modules module ON module.id = lesson.module_id
+CROSS JOIN ${prefix}_courses course_seed
+JOIN academy_courses course ON course.slug = course_seed.slug AND course.id = module.course_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM ${prefix}_lessons seed
+    WHERE seed.slug = lesson.slug
+);
+
+DELETE FROM academy_lessons lesson
+USING ${prefix}_stale_lessons stale
+WHERE lesson.id = stale.lesson_id;
 
 INSERT INTO academy_lessons AS existing (
     module_id, slug, title, title_i18n, lesson_type, content_html, content_html_i18n,
     video_url, attachment_id, practice_path, practice_label, practice_label_i18n,
-    duration_sec, is_free_preview, sort_order, created_at, updated_at
+    duration_sec, is_free_preview, sort_order, access_policy, required_capabilities, created_at, updated_at
 )
 SELECT module.id, seed.slug, seed.title, seed.title_i18n,
        seed.lesson_type, seed.content_html, seed.content_html_i18n,
        NULL, NULL, seed.practice_path, seed.practice_label, seed.practice_label_i18n,
-       seed.duration_sec, FALSE, seed.sort_order, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+       seed.duration_sec, FALSE, seed.sort_order, seed.access_policy, seed.required_capabilities,
+       CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
 FROM ${prefix}_lessons seed
 CROSS JOIN ${prefix}_courses course_seed
 JOIN academy_courses course ON course.slug = course_seed.slug
@@ -323,7 +462,9 @@ ON CONFLICT (module_id, slug) DO UPDATE SET
     content_html_i18n = EXCLUDED.content_html_i18n,
     practice_path = EXCLUDED.practice_path, practice_label = EXCLUDED.practice_label,
     practice_label_i18n = EXCLUDED.practice_label_i18n,
-    duration_sec = EXCLUDED.duration_sec, sort_order = EXCLUDED.sort_order, updated_at = CURRENT_TIMESTAMP;
+    duration_sec = EXCLUDED.duration_sec, sort_order = EXCLUDED.sort_order,
+    access_policy = EXCLUDED.access_policy, required_capabilities = EXCLUDED.required_capabilities,
+    updated_at = CURRENT_TIMESTAMP;
 
 INSERT INTO academy_quizzes AS existing (lesson_id, course_id, pass_score, max_attempts, created_at, updated_at)
 SELECT lesson.id, NULL, 70, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
@@ -423,7 +564,8 @@ CREATE TEMP TABLE ${prefix}_verify (
     questions INT CHECK(questions=${questionCount}),
     invalid_json INT CHECK(invalid_json=0),
     invalid_i18n INT CHECK(invalid_i18n=0),
-    invalid_option_keys INT CHECK(invalid_option_keys=0)
+    invalid_option_keys INT CHECK(invalid_option_keys=0),
+    invalid_access INT CHECK(invalid_access=0)
 ) ON COMMIT DROP;
 INSERT INTO ${prefix}_verify
 SELECT
@@ -486,8 +628,25 @@ SELECT
                 ) opt
                 WHERE POSITION(('"option.' || (opt->>'key') || '"') IN q.options_i18n) = 0
             )
+    ),
+    (SELECT COUNT(*) FROM academy_lessons l
+        JOIN academy_modules m ON m.id=l.module_id
+        JOIN academy_courses c ON c.id=m.course_id
+        JOIN ${prefix}_courses s ON s.slug=c.slug
+        WHERE l.access_policy NOT IN (
+            'INHERIT_COURSE', 'CENTER_ROOT', 'CENTER_SELF_SERVICE', 'CENTER_HYPER',
+            'COMPLEX_ROOT', 'HYPER_ROOT', 'PARTNER', 'PARTNER_HYPER_TREE'
+        ) OR EXISTS (
+            SELECT 1 FROM unnest(string_to_array(COALESCE(l.required_capabilities, ''), ',')) capability
+            WHERE trim(capability) <> '' AND trim(capability) NOT IN (
+                'MANAGE_STUDENTS', 'MANAGE_STAFF', 'MANAGE_RECRUITMENT', 'MANAGE_BANK_ACCOUNTS',
+                'PREPARE_BRANCH_PAYROLL', 'MANAGE_NOTIFICATIONS', 'MANAGE_REPORTS',
+                'MANAGE_CERTIFICATES', 'MANAGE_MOOVPASS'
+            )
+        )
     );
-SELECT 'Academy ${role} seed OK' AS status, courses, modules, lessons, quizzes, questions, invalid_json, invalid_i18n, invalid_option_keys
+SELECT 'Academy ${role} seed OK' AS status, courses, modules, lessons, quizzes, questions,
+       invalid_json, invalid_i18n, invalid_option_keys, invalid_access
 FROM ${prefix}_verify;
 
 COMMIT;
@@ -501,7 +660,8 @@ async function emitRole(roleArg) {
     const course = mod.default;
     const sql = buildSql(course);
     mkdirSync(SEED_DIR, { recursive: true });
-    const outPath = join(SEED_DIR, `seed_academy_${role}_courses_quizzes.sql`);
+    const seedRole = role.replace(/-/g, "_");
+    const outPath = join(SEED_DIR, `seed_academy_${seedRole}_courses_quizzes.sql`);
     writeFileSync(outPath, sql, "utf8");
     console.log(`emitted ${outPath}`);
 }

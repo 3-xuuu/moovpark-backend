@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
+import com.moovpark.moovparkbackend.models.enums.AcademyLessonAccessPolicy;
 import com.moovpark.moovparkbackend.utils.JsonMapConverter;
 import jakarta.persistence.*;
 import lombok.*;
@@ -75,6 +76,20 @@ public class AcademyLesson extends BaseEntity {
     @Column(name = "practice_label_i18n", columnDefinition = "TEXT")
     @Convert(converter = JsonMapConverter.class)
     private Map<String, String> practiceLabelI18n;
+
+    /** Learner track within a shared multi-role course. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "access_policy", nullable = false, length = 40)
+    @Builder.Default
+    private AcademyLessonAccessPolicy accessPolicy = AcademyLessonAccessPolicy.INHERIT_COURSE;
+
+    /**
+     * CSV of {@link com.moovpark.moovparkbackend.models.enums.DelegatedCapability}
+     * values. Every declared capability is required. Empty means no delegation
+     * requirement. CSV is deliberate: the set is tiny, read-heavy, and never joined.
+     */
+    @Column(name = "required_capabilities", length = 500)
+    private String requiredCapabilities;
 
     @Column(name = "duration_sec", nullable = false)
     @Builder.Default

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonType;
+import com.moovpark.moovparkbackend.models.enums.AcademyLessonAccessPolicy;
 import jakarta.validation.constraints.NotBlank;
 
 /**
@@ -19,6 +20,8 @@ public record AcademyLessonRequest(
         Integer attachmentId,
         String practicePath,
         String practiceLabel,
+        AcademyLessonAccessPolicy accessPolicy,
+        String requiredCapabilities,
         Integer durationSec,
         Boolean isFreePreview,
         Integer sortOrder

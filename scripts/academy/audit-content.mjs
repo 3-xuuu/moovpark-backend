@@ -4,17 +4,136 @@ import { pathToFileURL } from "node:url";
 
 const CONTENT_DIR = join(import.meta.dirname, "content");
 const LANGS = ["vi", "en", "zh", "th", "id", "ms"];
+const LESSON_ACCESS_POLICIES = new Set([
+    "INHERIT_COURSE", "CENTER_ROOT", "CENTER_SELF_SERVICE", "CENTER_HYPER",
+    "COMPLEX_ROOT", "HYPER_ROOT", "PARTNER", "PARTNER_HYPER_TREE",
+]);
+const DELEGATED_CAPABILITIES = new Set([
+    "MANAGE_STUDENTS", "MANAGE_STAFF", "MANAGE_RECRUITMENT", "MANAGE_BANK_ACCOUNTS",
+    "PREPARE_BRANCH_PAYROLL", "MANAGE_NOTIFICATIONS", "MANAGE_REPORTS",
+    "MANAGE_CERTIFICATES", "MANAGE_MOOVPASS",
+]);
 
 function fail(errors, where, message) {
     errors.push(`${where}: ${message}`);
+}
+
+function warn(warnings, where, message) {
+    warnings.push(`${where}: ${message}`);
 }
 
 function hasAllLangs(value) {
     return value && typeof value === "object" && LANGS.every((lang) => typeof value[lang] === "string" && value[lang].trim());
 }
 
+function assertLessonAccess(errors, where, value) {
+    const policy = value?.accessPolicy ?? "INHERIT_COURSE";
+    if (!LESSON_ACCESS_POLICIES.has(policy)) fail(errors, where("accessPolicy"), `invalid policy ${policy}`);
+    const capabilities = Array.isArray(value?.requiredCapabilities)
+        ? value.requiredCapabilities
+        : String(value?.requiredCapabilities ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+    for (const capability of capabilities) {
+        if (!DELEGATED_CAPABILITIES.has(capability)) {
+            fail(errors, where("requiredCapabilities"), `invalid capability ${capability}`);
+        }
+    }
+}
+
 function assertI18n(errors, where, value) {
     if (!hasAllLangs(value)) fail(errors, where, `missing one of ${LANGS.join("/")}`);
+}
+
+function sample(value) {
+    return String(value ?? "").normalize("NFKC").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+function comparable(value) {
+    return String(value ?? "").normalize("NFKC").replace(/\s+/g, " ").trim();
+}
+
+function sameText(a, b) {
+    return comparable(a) === comparable(b);
+}
+
+function isSkippableTranslationValue(value) {
+    const text = String(value ?? "").normalize("NFKC").trim();
+    return (
+        text.length < 12 ||
+        /^[A-Z_]{2,}$/.test(text) ||
+        text.startsWith("(") ||
+        /^[+-]?\d+(?:[.,]\d+)?$/.test(text)
+    );
+}
+
+function translationError(role, path, lang, reason, value) {
+    return `role=${role} field=${path} lang=${lang} ${reason}: "${sample(value)}"`;
+}
+
+const FAKE_TRANSLATION_PATTERNS = [
+    /中文说明[:：]/u,
+    /คำอธิบายภาษาไทย[:：]/u,
+    /\bBahasa Indonesia:\s*[A-Z]/u,
+    /\bBahasa Melayu:\s*[A-Z]/u,
+];
+
+const ENGLISH_LEAK_WORDS = /\b(?:the|and|or|to|from|with|without|screen|route|current|source|what|how|where|who|which|only|open|create|update|delete|manage|confirm|payment|registration|leaderboard|workload|webhook|token|owner-only|permission|guard)\b/giu;
+const VI_HEADING_LEAKS = /(?:Quy trình thao tác|Màn hình cần đọc|Lỗi cần tránh)/u;
+
+function assertNoFakeTranslationMarkers(errors, role, where, path, value) {
+    if (!value || typeof value !== "object") return;
+    for (const lang of LANGS) {
+        const text = String(value[lang] ?? "").normalize("NFKC");
+        if (FAKE_TRANSLATION_PATTERNS.some((pattern) => pattern.test(text))) {
+            fail(errors, where(path), translationError(role, path, lang, "looks like a generated placeholder translation", text));
+        }
+        if (lang !== "vi" && VI_HEADING_LEAKS.test(text)) {
+            fail(errors, where(path), translationError(role, path, lang, "contains an untranslated Vietnamese heading", text));
+        }
+        if (lang === "th" && /\p{Script=Han}/u.test(text)) {
+            fail(errors, where(path), translationError(role, path, lang, "contains Han characters inside Thai text", text));
+        }
+    }
+}
+
+function englishLeakScore(text) {
+    const matches = String(text ?? "").normalize("NFKC").match(ENGLISH_LEAK_WORDS) ?? [];
+    return matches.length;
+}
+
+function assertRealTranslation(errors, warnings, stats, role, where, path, value) {
+    if (!hasAllLangs(value) || isSkippableTranslationValue(value.vi)) return;
+
+    const en = value.en ?? "";
+    const zh = value.zh ?? "";
+    const th = value.th ?? "";
+    const id = value.id ?? "";
+    const ms = value.ms ?? "";
+
+    if (!isSkippableTranslationValue(en) && sameText(en, value.vi)) {
+        fail(errors, where(path), translationError(role, path, "en", "matches vi exactly", en));
+    }
+    if (!isSkippableTranslationValue(zh) && !/\p{Script=Han}/u.test(zh)) {
+        fail(errors, where(path), translationError(role, path, "zh", "has no Han character", zh));
+    }
+    if (!isSkippableTranslationValue(th) && !/\p{Script=Thai}/u.test(th)) {
+        fail(errors, where(path), translationError(role, path, "th", "has no Thai character", th));
+    }
+    if (!isSkippableTranslationValue(id) && !isSkippableTranslationValue(en) && sameText(id, en)) {
+        fail(errors, where(path), translationError(role, path, "id", "matches en exactly", id));
+    }
+    if (!isSkippableTranslationValue(ms) && !isSkippableTranslationValue(en) && sameText(ms, en)) {
+        fail(errors, where(path), translationError(role, path, "ms", "matches en exactly", ms));
+    }
+    assertNoFakeTranslationMarkers(errors, role, where, path, value);
+    for (const lang of ["zh", "th"]) {
+        const text = value[lang] ?? "";
+        if (!isSkippableTranslationValue(text) && englishLeakScore(text) >= 6) {
+            fail(errors, where(path), translationError(role, path, lang, "contains too many untranslated English control words", text));
+        }
+    }
+
+    stats.msIdComparable++;
+    if (!isSkippableTranslationValue(ms) && !isSkippableTranslationValue(id) && sameText(ms, id)) stats.msIdSame++;
 }
 
 function words(text) {
@@ -45,6 +164,34 @@ function normalizeUniq(text) {
     return String(text ?? "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+function sentenceKey(text) {
+    return String(text ?? "")
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function sentences(text) {
+    return String(text ?? "")
+        .replace(/```[\s\S]*?```/g, " ")
+        .split(/[.!?。！？\n]+/u)
+        .map(sentenceKey)
+        .filter((sentence) => words(sentence).length >= 8);
+}
+
+function badHeading(line) {
+    if (!/^#{2,3} /.test(line)) return false;
+    const heading = line.replace(/^#{2,3} /, "").trim();
+    const withoutLeadingNumber = heading.replace(/^\d+\.\s+/, "");
+    return heading.length > 70 || /[.!?。！？]/u.test(withoutLeadingNumber.slice(1, -1));
+}
+
+function hasRepeatedAdjacentWord(text) {
+    return /\b(\p{Lu}\p{L}+)\s+\1\b/u.test(String(text ?? ""));
+}
+
 function* lessonsOf(course) {
     for (const [chapterIndex, chapter] of (course.chapters ?? []).entries()) {
         for (const [lessonIndex, lesson] of (chapter.lessons ?? []).entries()) {
@@ -61,14 +208,49 @@ function* questionsOf(course) {
     }
 }
 
+function crossRoleDuplicateErrors(courses) {
+    const records = [];
+    for (const { course, source } of courses) {
+        for (const { lesson } of lessonsOf(course)) {
+            if ((lesson.lessonType ?? "ARTICLE") === "PDF") continue;
+            records.push({
+                role: String(course.role ?? basename(source, ".mjs")).toUpperCase(),
+                source,
+                slug: lesson.slug,
+                shingles: shingles(lesson.content?.vi ?? ""),
+            });
+        }
+    }
+
+    const errors = [];
+    for (let i = 0; i < records.length; i++) {
+        for (let j = i + 1; j < records.length; j++) {
+            if (records[i].role === records[j].role) continue;
+            const score = jaccard(records[i].shingles, records[j].shingles);
+            if (score > 0.4) {
+                errors.push(
+                    `${records[i].role}/${records[i].slug} and ${records[j].role}/${records[j].slug} are ${(score * 100).toFixed(1)}% similar`
+                );
+            }
+        }
+    }
+    return errors;
+}
+
 export function auditCourse(course, source = course.role ?? "UNKNOWN") {
     const errors = [];
+    const warnings = [];
+    const translationStats = { msIdComparable: 0, msIdSame: 0 };
+    const role = String(course?.role ?? basename(source, ".mjs")).toUpperCase();
     const where = (path) => `${source}.${path}`;
 
     if (!course || typeof course !== "object") fail(errors, source, "default export must be an object");
     assertI18n(errors, where("title"), course.title);
     assertI18n(errors, where("summary"), course.summary);
     assertI18n(errors, where("description"), course.description);
+    assertRealTranslation(errors, warnings, translationStats, role, where, "title", course.title);
+    assertRealTranslation(errors, warnings, translationStats, role, where, "summary", course.summary);
+    assertRealTranslation(errors, warnings, translationStats, role, where, "description", course.description);
     if (!course.role || !course.slug) fail(errors, source, "role and slug are required");
     if (!Array.isArray(course.chapters) || course.chapters.length === 0) fail(errors, where("chapters"), "at least one sample chapter is required");
 
@@ -78,30 +260,53 @@ export function auditCourse(course, source = course.role ?? "UNKNOWN") {
 
     for (const { chapter, chapterIndex } of (course.chapters ?? []).map((chapter, chapterIndex) => ({ chapter, chapterIndex }))) {
         assertI18n(errors, where(`chapters[${chapterIndex}].title`), chapter.title);
+        assertRealTranslation(errors, warnings, translationStats, role, where, `chapters[${chapterIndex}].title`, chapter.title);
         if (!chapter.quiz?.questions?.length) fail(errors, where(`chapters[${chapterIndex}].quiz.questions`), "chapter quiz needs questions");
+        assertLessonAccess(errors, (field) => where(`chapters[${chapterIndex}].${field}`), chapter);
     }
 
     for (const { lesson, chapterIndex, lessonIndex } of lessonEntries) {
         const base = `chapters[${chapterIndex}].lessons[${lessonIndex}]`;
+        const lessonType = lesson.lessonType ?? "ARTICLE";
+        const needsPractice = lessonType !== "PDF";
         if (!lesson.slug) fail(errors, where(`${base}.slug`), "slug is required");
+        assertLessonAccess(errors, (field) => where(`${base}.${field}`), lesson);
         assertI18n(errors, where(`${base}.title`), lesson.title);
         assertI18n(errors, where(`${base}.content`), lesson.content);
-        assertI18n(errors, where(`${base}.practiceLabel`), lesson.practiceLabel);
-        if (!lesson.practicePath) fail(errors, where(`${base}.practicePath`), "practicePath is required");
-        if (!Number.isFinite(Number(lesson.durationSec)) || Number(lesson.durationSec) <= 0) {
-            fail(errors, where(`${base}.durationSec`), "durationSec must be positive");
+        assertRealTranslation(errors, warnings, translationStats, role, where, `${base}.title`, lesson.title);
+        assertRealTranslation(errors, warnings, translationStats, role, where, `${base}.content`, lesson.content);
+        if (needsPractice) {
+            assertI18n(errors, where(`${base}.practiceLabel`), lesson.practiceLabel);
+            assertRealTranslation(errors, warnings, translationStats, role, where, `${base}.practiceLabel`, lesson.practiceLabel);
+            if (!lesson.practicePath) fail(errors, where(`${base}.practicePath`), "practicePath is required");
+        }
+        if (!Number.isFinite(Number(lesson.durationSec)) || Number(lesson.durationSec) < 0 || (needsPractice && Number(lesson.durationSec) <= 0)) {
+            fail(errors, where(`${base}.durationSec`), needsPractice ? "durationSec must be positive" : "durationSec must be zero or positive");
         }
 
         const vi = lesson.content?.vi ?? "";
-        if (vi.length < 600) fail(errors, where(`${base}.content.vi`), `too short: ${vi.length} < 600`);
-        const lines = vi.split(/\r?\n/);
-        if (!lines.some((line) => line.startsWith("## "))) fail(errors, where(`${base}.content.vi`), "needs a line starting with ## ");
-        if (!lines.some((line) => line.startsWith("### "))) fail(errors, where(`${base}.content.vi`), "needs a line starting with ### ");
+        if (vi.length < 400) fail(errors, where(`${base}.content.vi`), `too short: ${vi.length} < 400`);
+        for (const lang of LANGS) {
+            const content = lesson.content?.[lang] ?? "";
+            const lines = content.split(/\r?\n/);
+            if (!lines.some((line) => line.startsWith("## "))) fail(errors, where(`${base}.content.${lang}`), "needs a line starting with ## ");
+            if (!lines.some((line) => line.startsWith("### "))) fail(errors, where(`${base}.content.${lang}`), "needs a line starting with ### ");
+            for (const line of lines) {
+                if (badHeading(line)) fail(errors, where(`${base}.content.${lang}`), `bad heading: ${line}`);
+            }
+            if (hasRepeatedAdjacentWord(content)) fail(errors, where(`${base}.content.${lang}`), "has repeated adjacent word");
+        }
     }
 
-    const paths = new Set(lessonEntries.map(({ lesson }) => lesson.practicePath).filter(Boolean));
-    if (lessonEntries.length && paths.size / lessonEntries.length < 0.8) {
-        fail(errors, where("practicePath"), `${paths.size}/${lessonEntries.length} unique paths is below 80%`);
+    const practiceLessons = lessonEntries.filter(({ lesson }) => (lesson.lessonType ?? "ARTICLE") !== "PDF");
+    // Consolidated staff courses intentionally use one VIDEO per workflow group.
+    // HR and Gate Scanner legitimately record multiple videos on the same single
+    // route, while the detailed per-section paths live in the recording script.
+    // Keep the old anti-placeholder heuristic for ARTICLE-style courses only.
+    const articlePracticeLessons = practiceLessons.filter(({ lesson }) => (lesson.lessonType ?? "ARTICLE") === "ARTICLE");
+    const articlePaths = new Set(articlePracticeLessons.map(({ lesson }) => lesson.practicePath).filter(Boolean));
+    if (articlePracticeLessons.length && articlePaths.size / articlePracticeLessons.length < 0.8) {
+        fail(errors, where("practicePath"), `${articlePaths.size}/${articlePracticeLessons.length} unique paths is below 80%`);
     }
 
     const lessonShingles = lessonEntries.map(({ lesson }) => ({ slug: lesson.slug, shingles: shingles(lesson.content?.vi ?? "") }));
@@ -120,6 +325,8 @@ export function auditCourse(course, source = course.role ?? "UNKNOWN") {
         const base = `chapters[${chapterIndex}].quiz.questions[${questionIndex}]`;
         assertI18n(errors, where(`${base}.question`), question.question);
         assertI18n(errors, where(`${base}.explanation`), question.explanation);
+        assertRealTranslation(errors, warnings, translationStats, role, where, `${base}.question`, question.question);
+        assertRealTranslation(errors, warnings, translationStats, role, where, `${base}.explanation`, question.explanation);
         questionTexts.add(normalizeUniq(question.question?.vi));
         explanationTexts.add(normalizeUniq(question.explanation?.vi));
 
@@ -136,12 +343,41 @@ export function auditCourse(course, source = course.role ?? "UNKNOWN") {
             keys.add(option.key);
             if (option.correct === true) correct++;
             assertI18n(errors, where(`${optionBase}.text`), option.text);
+            assertRealTranslation(errors, warnings, translationStats, role, where, `${optionBase}.text`, option.text);
         }
         if (correct !== 1) fail(errors, where(`${base}.options`), `must have exactly 1 correct option, got ${correct}`);
     }
     if (questionTexts.size !== questionEntries.length) fail(errors, where("quiz.questions"), "question.vi values must be unique");
     if (explanationTexts.size !== questionEntries.length) fail(errors, where("quiz.questions"), "explanation.vi values must be unique");
 
+    for (const lang of ["vi"]) {
+        const sentenceMap = new Map();
+        for (const { lesson } of lessonEntries) {
+            for (const sentence of new Set(sentences(lesson.content?.[lang] ?? ""))) {
+                const slugs = sentenceMap.get(sentence) ?? [];
+                slugs.push(lesson.slug);
+                sentenceMap.set(sentence, slugs);
+            }
+        }
+        // Course sau khi gộp có thể chỉ còn 2-4 video. Ngưỡng floor(20%)
+        // khi đó bằng 0, khiến mọi câu chỉ xuất hiện một lần cũng bị báo
+        // trùng. Chỉ báo khi câu có mặt trong ít nhất hai lesson.
+        const limit = Math.max(1, Math.floor(lessonEntries.length * 0.2));
+        for (const [sentence, slugs] of sentenceMap.entries()) {
+            if (slugs.length > limit) {
+                fail(errors, where(`content.${lang}`), `sentence appears in ${slugs.length}/${lessonEntries.length} lessons: "${sentence}" (${slugs.join(", ")})`);
+            }
+        }
+    }
+
+    if (translationStats.msIdComparable > 0 && translationStats.msIdSame / translationStats.msIdComparable > 0.6) {
+        warn(
+            warnings,
+            where("i18n.ms_id"),
+            `role=${role} ms matches id in ${translationStats.msIdSame}/${translationStats.msIdComparable} comparable fields`
+        );
+    }
+    for (const warning of warnings) console.warn(`WARN ${warning}`);
     return errors;
 }
 
@@ -160,8 +396,10 @@ async function main() {
     if (!files.length) throw new Error(`No content files matched: ${requested.join(", ") || "(all)"}`);
 
     let totalErrors = 0;
+    const loadedCourses = [];
     for (const file of files) {
         const course = await loadCourse(file);
+        loadedCourses.push({ course, source: basename(file) });
         const errors = auditCourse(course, basename(file));
         if (errors.length) {
             totalErrors += errors.length;
@@ -173,13 +411,21 @@ async function main() {
             console.log(`${basename(file)} OK: lessons=${lessonCount} questions=${questionCount}`);
         }
     }
+    if (loadedCourses.length > 1) {
+        const crossRoleErrors = crossRoleDuplicateErrors(loadedCourses);
+        if (crossRoleErrors.length) {
+            totalErrors += crossRoleErrors.length;
+            console.error(`\nCross-role duplicate audit failed:`);
+            for (const error of crossRoleErrors) console.error(`- ${error}`);
+        }
+    }
     if (totalErrors) {
         console.error(`\nAcademy content audit failed with ${totalErrors} error(s).`);
         process.exitCode = 1;
     }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     main().catch((error) => {
         console.error(error.stack || error.message);
         process.exit(1);

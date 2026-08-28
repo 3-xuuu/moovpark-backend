@@ -80,4 +80,7 @@ public interface AcademyLearnerService {
      * bản lệch nhau, và bản bị quên sẽ là bản hở.</p>
      */
     void assertCourseAccessible(Integer courseId, Integer userId);
+
+    /** Same non-disclosure guard as course access, extended with lesson plan/capability policy. */
+    void assertLessonAccessible(Integer lessonId, Integer userId);
 }
