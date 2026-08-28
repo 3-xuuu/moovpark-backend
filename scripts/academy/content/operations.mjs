@@ -43,9 +43,9 @@ function mergeLesson(chapter, spec, defaultPolicy) {
         practiceLabel: clone(picked[0].practiceLabel),
         durationSec: Math.min(600, picked.reduce((sum, lesson) => sum + Number(lesson.durationSec ?? 0), 0)),
         accessPolicy: spec.accessPolicy ?? defaultPolicy,
-        videoSections: picked.map((lesson) => ({
+        videoSections: picked.map((lesson, index) => ({
             title: clone(lesson.title),
-            practicePath: lesson.practicePath,
+            practicePath: spec.videoSectionPaths?.[index] ?? lesson.practicePath,
             practiceLabel: clone(lesson.practiceLabel),
         })),
         extraVideoScreens: clone(spec.extraVideoScreens ?? []),
@@ -101,20 +101,40 @@ const centerChapters = [
 
 const complexChapters = [
     compactChapter(complexSource, "complex-zone-foundation", [
-        { slug: "complex-tree-foundation", lessons: ["complex-root-vs-zone-tree", "zones-do-not-buy-subscriptions", "root-pool-for-people", "partner-quota-counts-zones"] },
+        {
+            slug: "complex-tree-foundation",
+            lessons: ["complex-root-vs-zone-tree", "zones-do-not-buy-subscriptions", "root-pool-for-people", "partner-quota-counts-zones"],
+            practicePath: "/admin/partners",
+            videoSectionPaths: ["/admin/partners", "/admin/partners", "/admin/staff", "/admin/partners"],
+        },
     ], { defaultPolicy: "COMPLEX_ROOT" }),
     compactChapter(complexSource, "zone-delegation-capabilities", [
-        { slug: "zone-delegation-and-guardrails", lessons: ["delegated-capabilities-map", "delegation-guard-runtime", "capability-rollout-order", "zone-notification-boundary"] },
+        {
+            slug: "zone-delegation-and-guardrails",
+            lessons: ["delegated-capabilities-map", "delegation-guard-runtime", "capability-rollout-order", "zone-notification-boundary"],
+            practicePath: "/admin/partners",
+            videoSectionPaths: ["/admin/partners", "/admin/partners", "/admin/partners", "/admin/notifications"],
+        },
     ], { defaultPolicy: "COMPLEX_ROOT", quiz: false }),
     compactChapter(complexSource, "tenant-brand-and-map", [
-        { slug: "public-tenant-content", lessons: ["tenant-page-root-only", "tenant-content-tabs", "blog-and-about-chain-story"], accessPolicy: "HYPER_ROOT" },
+        {
+            slug: "public-tenant-content",
+            lessons: ["tenant-page-root-only", "tenant-content-tabs", "blog-and-about-chain-story"],
+            accessPolicy: "HYPER_ROOT",
+            videoSectionPaths: ["/admin/tenant-page", "/admin/tenant-content?tab=faqs", "/admin/tenant-content?tab=blog"],
+            extraVideoScreens: ["/admin/tenant-content?tab=aboutPage"],
+        },
         { slug: "flagship-complex-map", lessons: ["flagship-tenant-map"], accessPolicy: "COMPLEX_ROOT" },
     ], { defaultPolicy: "COMPLEX_ROOT" }),
     compactChapter(complexSource, "complex-finance", [
         { slug: "complex-finance-control", lessons: ["zone-bank-fallback", "consolidated-revenue-by-zone", "two-invoice-types", "root-payroll-and-zone-inputs"] },
     ], { defaultPolicy: "COMPLEX_ROOT", quiz: false }),
     compactChapter(complexSource, "complex-consolidated-operations", [
-        { slug: "complex-monthly-operations", lessons: ["reports-and-certificates-root", "attendance-and-moovpass-chainwide", "inbox-and-service-routing", "monthly-complex-review"] },
+        {
+            slug: "complex-monthly-operations",
+            lessons: ["reports-and-certificates-root", "attendance-and-moovpass-chainwide", "inbox-and-service-routing", "monthly-complex-review"],
+            videoSectionPaths: ["/admin/reports", "/admin/moovpass", "/admin/inbox", "/admin"],
+        },
     ], { defaultPolicy: "COMPLEX_ROOT" }),
 ];
 
