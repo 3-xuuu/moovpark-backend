@@ -4,6 +4,17 @@ Course chính: `moovpark-operations-academy`.
 
 Course này chỉ hợp nhất hai course root CENTER và COMPLEX. Course PARTNER chi nhánh vẫn giữ nguyên, không nhập vào course này và không bị archive. Cây nội dung root được trả về cho role CENTER/COMPLEX; từng lesson được mở hoặc khóa ở server theo role và `planName`. Lesson bị khóa không trả body, video, attachment hay đường dẫn thực hành, đồng thời không thể đọc quiz hoặc ghi tiến độ qua API.
 
+## Cấu trúc rút gọn
+
+Course gồm 18 bài nội dung và 7 quiz, tổng cộng 25 lesson (trước khi gom là 57). Các bài thao tác cùng một luồng được ghép lại; quiz chỉ đặt tại những mốc kiểm tra chính và mỗi quiz còn 6 câu được lấy đều từ bộ câu hỏi nguồn.
+
+- CENTER/root chung: 12 bài nội dung.
+- Trong đó 2 bài Hyper (`MoovPass`, `Inbox/Banner/Moov AI`) khóa với Center Pro.
+- COMPLEX: thêm 6 bài nội dung chuyên biệt.
+- PARTNER: không nằm trong course này.
+
+Nếu course 57 lesson đã được seed và đã có người học, cần kiểm tra/migrate progress trước khi re-seed vì các slug atomic cũ sẽ được thay bằng slug bài đã gom.
+
 ## Ma trận quyền
 
 | Policy | Người được học |

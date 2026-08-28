@@ -6,6 +6,9 @@ Nguồn `content/operations.mjs` ghép hai nhánh nội dung root thành một c
 `moovpark-operations-academy`, sau đó gắn quyền theo từng lesson. Đây là course nên dùng cho triển khai mới;
 course PARTNER chi nhánh vẫn giữ riêng và không bị archive.
 
+Output hiện được gom còn **18 bài nội dung + 7 quiz = 25 lesson**. Các chapter không phải mốc kiểm tra
+có thể không có quiz; `emit-seed.mjs` hỗ trợ quiz chapter dạng optional cho cấu trúc này.
+
 ```bash
 cd moovpark-backend
 node scripts/academy/audit-content.mjs operations

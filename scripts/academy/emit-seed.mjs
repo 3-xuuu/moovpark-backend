@@ -137,7 +137,7 @@ function* articleLessons(course) {
 
 function* quizQuestions(course) {
     for (const [chapterIndex, chapter] of course.chapters.entries()) {
-        for (const [questionIndex, question] of chapter.quiz.questions.entries()) {
+        for (const [questionIndex, question] of (chapter.quiz?.questions ?? []).entries()) {
             yield { chapter, chapterIndex, question, questionIndex };
         }
     }
@@ -154,7 +154,7 @@ function validateCourse(course) {
     for (const [chapterIndex, chapter] of course.chapters.entries()) {
         assertI18n(`chapters[${chapterIndex}].title`, chapter.title);
         if (!Array.isArray(chapter.lessons) || chapter.lessons.length === 0) throw new Error(`chapters[${chapterIndex}] needs lessons`);
-        if (!chapter.quiz?.questions?.length) throw new Error(`chapters[${chapterIndex}] needs quiz.questions`);
+        if (chapter.quiz && !chapter.quiz.questions?.length) throw new Error(`chapters[${chapterIndex}].quiz needs questions`);
         validateLessonAccess(`chapters[${chapterIndex}]`, chapter);
 
         for (const [lessonIndex, lesson] of chapter.lessons.entries()) {
@@ -173,7 +173,7 @@ function validateCourse(course) {
             }
         }
 
-        for (const [questionIndex, question] of chapter.quiz.questions.entries()) {
+        for (const [questionIndex, question] of (chapter.quiz?.questions ?? []).entries()) {
             const base = `chapters[${chapterIndex}].quiz.questions[${questionIndex}]`;
             assertI18n(`${base}.question`, question.question);
             assertI18n(`${base}.explanation`, question.explanation);
@@ -257,7 +257,7 @@ function buildSql(course) {
     const prefix = `_${role.toLowerCase()}`;
     const chapters = course.chapters;
     const articleCount = [...articleLessons(course)].length;
-    const quizCount = chapters.length;
+    const quizCount = chapters.filter((chapter) => chapter.quiz?.questions?.length).length;
     const lessonCount = articleCount + quizCount;
     const questionCount = [...quizQuestions(course)].length;
     const estimatedMin = Math.max(1, Math.ceil([...articleLessons(course)].reduce((sum, { lesson }) => sum + Number(lesson.durationSec ?? 300), 0) / 60));
@@ -288,6 +288,7 @@ function buildSql(course) {
         ]);
     }
     for (const [chapterIndex, chapter] of chapters.entries()) {
+        if (!chapter.quiz?.questions?.length) continue;
         const chapterSlug = chapter.slug ?? slugify(chapter.title.en || chapter.title.vi || `chapter-${chapterIndex + 1}`);
         lessonRows.push([
             chapterIndex + 1,

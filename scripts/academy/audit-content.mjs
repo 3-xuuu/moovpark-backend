@@ -261,7 +261,7 @@ export function auditCourse(course, source = course.role ?? "UNKNOWN") {
     for (const { chapter, chapterIndex } of (course.chapters ?? []).map((chapter, chapterIndex) => ({ chapter, chapterIndex }))) {
         assertI18n(errors, where(`chapters[${chapterIndex}].title`), chapter.title);
         assertRealTranslation(errors, warnings, translationStats, role, where, `chapters[${chapterIndex}].title`, chapter.title);
-        if (!chapter.quiz?.questions?.length) fail(errors, where(`chapters[${chapterIndex}].quiz.questions`), "chapter quiz needs questions");
+        if (chapter.quiz && !chapter.quiz.questions?.length) fail(errors, where(`chapters[${chapterIndex}].quiz.questions`), "quiz needs questions");
         assertLessonAccess(errors, (field) => where(`chapters[${chapterIndex}].${field}`), chapter);
     }
 
@@ -352,6 +352,7 @@ export function auditCourse(course, source = course.role ?? "UNKNOWN") {
     }
     if (questionTexts.size !== questionEntries.length) fail(errors, where("quiz.questions"), "question.vi values must be unique");
     if (explanationTexts.size !== questionEntries.length) fail(errors, where("quiz.questions"), "explanation.vi values must be unique");
+    if (questionEntries.length === 0) fail(errors, where("quiz.questions"), "course needs at least one quiz question");
 
     for (const lang of ["vi"]) {
         const sentenceMap = new Map();

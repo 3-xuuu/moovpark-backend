@@ -2,40 +2,115 @@ import centerSource from "./center.source24.mjs";
 import complexSource from "./complex.mjs";
 
 const clone = (value) => structuredClone(value);
+const LANGS = ["vi", "en", "zh", "th", "id", "ms"];
 
-function section(course, defaultPolicy, lessonRules = {}, chapterRules = {}) {
-    return clone(course.chapters).map((chapter) => {
-        const chapterRule = chapterRules[chapter.slug] ?? {};
-        return {
-            ...chapter,
-            accessPolicy: chapterRule.accessPolicy ?? defaultPolicy,
-            requiredCapabilities: chapterRule.requiredCapabilities,
-            lessons: chapter.lessons.map((lesson) => ({
-                ...lesson,
-                accessPolicy: lessonRules[lesson.slug]?.accessPolicy ?? defaultPolicy,
-                requiredCapabilities: lessonRules[lesson.slug]?.requiredCapabilities,
-            })),
-        };
-    });
+function sourceChapter(course, slug) {
+    const chapter = course.chapters.find((item) => item.slug === slug);
+    if (!chapter) throw new Error(`Missing source chapter ${slug}`);
+    return chapter;
 }
 
-const centerLessons = {
-    "where-moovpass-credits-come-from": { accessPolicy: "HYPER_ROOT" },
-    "three-common-gate-scan-issues": { accessPolicy: "HYPER_ROOT" },
-    "inbox-where-every-request-lands": { accessPolicy: "HYPER_ROOT" },
-    "banner-and-moov-ai": { accessPolicy: "HYPER_ROOT" },
-};
+function withoutFirstHeading(markdown) {
+    return String(markdown ?? "").replace(/^##\s+.+\r?\n+/, "").trim();
+}
 
-const centerChapters = {
-    "attendance-and-moovpass-chainwide": { accessPolicy: "HYPER_ROOT" },
-    "admissions-and-communications": { accessPolicy: "HYPER_ROOT" },
-};
+function mergeLesson(chapter, spec, defaultPolicy) {
+    const bySlug = new Map(chapter.lessons.map((lesson) => [lesson.slug, lesson]));
+    const picked = spec.lessons.map((slug) => {
+        const lesson = bySlug.get(slug);
+        if (!lesson) throw new Error(`${chapter.slug}: missing lesson ${slug}`);
+        return lesson;
+    });
+    const title = clone(spec.title ?? picked[0].title);
+    const content = Object.fromEntries(LANGS.map((lang) => [
+        lang,
+        [
+            `## ${title[lang]}`,
+            ...picked.flatMap((lesson) => [
+                "",
+                `### ${lesson.title[lang]}`,
+                "",
+                withoutFirstHeading(lesson.content[lang]).replace(/^### /gm, "#### "),
+            ]),
+        ].join("\n").replace(/\n{3,}/g, "\n\n").trim(),
+    ]));
+    return {
+        slug: spec.slug,
+        title,
+        lessonType: "ARTICLE",
+        content,
+        practicePath: spec.practicePath ?? picked[0].practicePath,
+        practiceLabel: clone(picked[0].practiceLabel),
+        durationSec: Math.min(600, picked.reduce((sum, lesson) => sum + Number(lesson.durationSec ?? 0), 0)),
+        accessPolicy: spec.accessPolicy ?? defaultPolicy,
+    };
+}
 
-const complexLessons = {
-    "tenant-page-root-only": { accessPolicy: "HYPER_ROOT" },
-    "tenant-content-tabs": { accessPolicy: "HYPER_ROOT" },
-    "blog-and-about-chain-story": { accessPolicy: "HYPER_ROOT" },
-};
+function sampleQuestions(questions, limit = 6) {
+    if (questions.length <= limit) return clone(questions);
+    const indexes = Array.from({ length: limit }, (_, index) =>
+        Math.round(index * (questions.length - 1) / (limit - 1)));
+    return indexes.map((index) => clone(questions[index]));
+}
+
+function compactChapter(course, slug, lessonSpecs, options = {}) {
+    const source = sourceChapter(course, slug);
+    return {
+        slug: source.slug,
+        title: clone(source.title),
+        accessPolicy: options.quizPolicy ?? options.defaultPolicy,
+        lessons: lessonSpecs.map((spec) => mergeLesson(source, spec, options.defaultPolicy)),
+        ...(options.quiz === false ? {} : {
+            quiz: { questions: sampleQuestions(source.quiz.questions, options.quizQuestions ?? 6) },
+        }),
+    };
+}
+
+const centerChapters = [
+    compactChapter(centerSource, "chain-model-center-and-branches", [
+        { slug: "center-root-overview", lessons: ["why-you-dont-see-classes-menu", "center-profile-and-settings", "reading-the-chain-dashboard"] },
+        { slug: "branches-and-delegation", lessons: ["opening-a-new-branch", "delegating-modules-to-branches"], practicePath: "/admin/partners" },
+    ], { defaultPolicy: "ROOT_COMMON" }),
+    compactChapter(centerSource, "shared-resources-people-across-chain", [
+        { slug: "people-records-and-import", lessons: ["teachers-and-students-belong-to-chain", "students-and-bulk-import"] },
+        { slug: "staff-recruitment-and-training", lessons: ["six-staff-roles", "recruiting-via-moovpark-channel", "self-authored-training-materials"] },
+    ], { defaultPolicy: "ROOT_COMMON", quiz: false }),
+    compactChapter(centerSource, "attendance-and-moovpass-chainwide", [
+        { slug: "attendance-chainwide", lessons: ["where-attendance-numbers-come-from", "four-attendance-report-tabs"] },
+        { slug: "moovpass-and-gate-scans", lessons: ["where-moovpass-credits-come-from", "three-common-gate-scan-issues"], accessPolicy: "HYPER_ROOT", practicePath: "/admin/moovpass" },
+    ], { defaultPolicy: "ROOT_COMMON", quizPolicy: "HYPER_ROOT" }),
+    compactChapter(centerSource, "finance-and-subscription", [
+        { slug: "bank-and-online-payments", lessons: ["chain-bank-accounts", "online-payment-vs-bank-account"] },
+        { slug: "invoices-and-revenue", lessons: ["two-types-of-invoices", "reading-chainwide-revenue"] },
+        { slug: "payroll-and-plan", lessons: ["branch-payroll-preparation-and-root-approval", "limits-and-upgrades"] },
+    ], { defaultPolicy: "ROOT_COMMON" }),
+    compactChapter(centerSource, "admissions-and-communications", [
+        { slug: "hyper-inbox-banner-and-ai", lessons: ["inbox-where-every-request-lands", "banner-and-moov-ai"], accessPolicy: "HYPER_ROOT" },
+        { slug: "targeted-notifications", lessons: ["sending-notifications-to-the-right-people"] },
+    ], { defaultPolicy: "ROOT_COMMON", quizPolicy: "HYPER_ROOT" }),
+    compactChapter(centerSource, "reports-certificates-and-reviews", [
+        { slug: "reports-certificates-and-reviews", lessons: ["building-the-report-template", "course-completion-certificate", "reading-reviews-and-feedback"] },
+    ], { defaultPolicy: "ROOT_COMMON", quiz: false }),
+];
+
+const complexChapters = [
+    compactChapter(complexSource, "complex-zone-foundation", [
+        { slug: "complex-tree-foundation", lessons: ["complex-root-vs-zone-tree", "zones-do-not-buy-subscriptions", "root-pool-for-people", "partner-quota-counts-zones"] },
+    ], { defaultPolicy: "COMPLEX_ROOT" }),
+    compactChapter(complexSource, "zone-delegation-capabilities", [
+        { slug: "zone-delegation-and-guardrails", lessons: ["delegated-capabilities-map", "delegation-guard-runtime", "capability-rollout-order", "zone-notification-boundary"] },
+    ], { defaultPolicy: "COMPLEX_ROOT", quiz: false }),
+    compactChapter(complexSource, "tenant-brand-and-map", [
+        { slug: "public-tenant-content", lessons: ["tenant-page-root-only", "tenant-content-tabs", "blog-and-about-chain-story"], accessPolicy: "HYPER_ROOT" },
+        { slug: "flagship-complex-map", lessons: ["flagship-tenant-map"], accessPolicy: "COMPLEX_ROOT" },
+    ], { defaultPolicy: "COMPLEX_ROOT" }),
+    compactChapter(complexSource, "complex-finance", [
+        { slug: "complex-finance-control", lessons: ["zone-bank-fallback", "consolidated-revenue-by-zone", "two-invoice-types", "root-payroll-and-zone-inputs"] },
+    ], { defaultPolicy: "COMPLEX_ROOT", quiz: false }),
+    compactChapter(complexSource, "complex-consolidated-operations", [
+        { slug: "complex-monthly-operations", lessons: ["reports-and-certificates-root", "attendance-and-moovpass-chainwide", "inbox-and-service-routing", "monthly-complex-review"] },
+    ], { defaultPolicy: "COMPLEX_ROOT" }),
+];
 
 export default {
     role: "OPERATIONS",
@@ -69,7 +144,7 @@ export default {
         ms: "Kursus ini menggabungkan panduan operasi root dan membuka pelajaran mengikut role CENTER/COMPLEX serta pelan Professional atau Hyper License. Kursus Partner cawangan kekal berasingan.",
     },
     chapters: [
-        ...section(centerSource, "ROOT_COMMON", centerLessons, centerChapters),
-        ...section(complexSource, "COMPLEX_ROOT", complexLessons),
+        ...centerChapters,
+        ...complexChapters,
     ],
 };
