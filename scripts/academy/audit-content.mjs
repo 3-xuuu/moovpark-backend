@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 const CONTENT_DIR = join(import.meta.dirname, "content");
 const LANGS = ["vi", "en", "zh", "th", "id", "ms"];
 const LESSON_ACCESS_POLICIES = new Set([
-    "INHERIT_COURSE", "CENTER_ROOT", "CENTER_SELF_SERVICE", "CENTER_HYPER",
-    "COMPLEX_ROOT", "HYPER_ROOT", "PARTNER", "PARTNER_HYPER_TREE",
+    "INHERIT_COURSE", "ROOT_COMMON", "CENTER_ROOT", "CENTER_SELF_SERVICE", "CENTER_HYPER",
+    "COMPLEX_ROOT", "HYPER_ROOT",
 ]);
 const DELEGATED_CAPABILITIES = new Set([
     "MANAGE_STUDENTS", "MANAGE_STAFF", "MANAGE_RECRUITMENT", "MANAGE_BANK_ACCOUNTS",
@@ -305,8 +305,11 @@ export function auditCourse(course, source = course.role ?? "UNKNOWN") {
     // Keep the old anti-placeholder heuristic for ARTICLE-style courses only.
     const articlePracticeLessons = practiceLessons.filter(({ lesson }) => (lesson.lessonType ?? "ARTICLE") === "ARTICLE");
     const articlePaths = new Set(articlePracticeLessons.map(({ lesson }) => lesson.practicePath).filter(Boolean));
-    if (articlePracticeLessons.length && articlePaths.size / articlePracticeLessons.length < 0.8) {
-        fail(errors, where("practicePath"), `${articlePaths.size}/${articlePracticeLessons.length} unique paths is below 80%`);
+    // Unified root course intentionally teaches CENTER and COMPLEX workflows on
+    // several shared screens. Standalone role courses keep the stricter 80% bar.
+    const minimumUniquePathRatio = role === "OPERATIONS" ? 0.75 : 0.8;
+    if (articlePracticeLessons.length && articlePaths.size / articlePracticeLessons.length < minimumUniquePathRatio) {
+        fail(errors, where("practicePath"), `${articlePaths.size}/${articlePracticeLessons.length} unique paths is below ${minimumUniquePathRatio * 100}%`);
     }
 
     const lessonShingles = lessonEntries.map(({ lesson }) => ({ slug: lesson.slug, shingles: shingles(lesson.content?.vi ?? "") }));

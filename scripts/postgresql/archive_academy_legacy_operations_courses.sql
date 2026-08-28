@@ -22,9 +22,7 @@ SELECT
         JOIN academy_courses course ON course.id = enrollment.course_id
         WHERE course.slug IN (
             'moovpark-for-center-owner',
-            'moovpark-for-complex-owner',
-            'moovpark-partner-branch-operations',
-            'moovpark-for-branch-manager'
+            'moovpark-for-complex-owner'
         )
     );
 
@@ -33,9 +31,7 @@ SET is_published = FALSE,
     updated_at = CURRENT_TIMESTAMP
 WHERE slug IN (
     'moovpark-for-center-owner',
-    'moovpark-for-complex-owner',
-    'moovpark-partner-branch-operations',
-    'moovpark-for-branch-manager'
+    'moovpark-for-complex-owner'
 );
 
 SELECT slug, is_published
@@ -43,9 +39,7 @@ FROM academy_courses
 WHERE slug IN (
     'moovpark-operations-academy',
     'moovpark-for-center-owner',
-    'moovpark-for-complex-owner',
-    'moovpark-partner-branch-operations',
-    'moovpark-for-branch-manager'
+    'moovpark-for-complex-owner'
 )
 ORDER BY slug;
 

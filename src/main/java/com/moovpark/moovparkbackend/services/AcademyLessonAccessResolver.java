@@ -3,7 +3,6 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.models.AcademyLesson;
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonAccessPolicy;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
-import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import org.springframework.stereotype.Component;
 
@@ -27,25 +26,21 @@ public class AcademyLessonAccessResolver {
                 ? AcademyLessonAccessPolicy.INHERIT_COURSE : lesson.getAccessPolicy();
         boolean center = hasRole(audience, "CENTER");
         boolean complex = hasRole(audience, "COMPLEX");
-        boolean partner = hasRole(audience, "PARTNER");
         boolean hyper = audience.planType() == PlanType.HYPER_LICENSE
                 || audience.planType() == PlanType.ENTERPRISE;
 
         boolean policyAllowed = switch (policy) {
             case INHERIT_COURSE -> true;
+            case ROOT_COMMON -> center || complex;
             case CENTER_ROOT -> center;
             case CENTER_SELF_SERVICE -> center && !hyper;
             case CENTER_HYPER -> center && hyper;
             case COMPLEX_ROOT -> complex;
             case HYPER_ROOT -> complex || (center && hyper);
-            case PARTNER -> partner;
-            case PARTNER_HYPER_TREE -> partner
-                    && (audience.rootType() == PartnerType.COMPLEX || hyper);
         };
         if (!policyAllowed) {
             return AccessDecision.deny(switch (policy) {
                 case CENTER_SELF_SERVICE, CENTER_HYPER, HYPER_ROOT -> "PLAN";
-                case PARTNER_HYPER_TREE -> "ROOT_TYPE";
                 default -> "ROLE";
             });
         }

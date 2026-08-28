@@ -11,6 +11,8 @@ package com.moovpark.moovparkbackend.models.enums;
 public enum AcademyLessonAccessPolicy {
     /** Legacy/default behaviour: course access is enough. */
     INHERIT_COURSE,
+    /** Shared root operations: CENTER on any plan, or COMPLEX. */
+    ROOT_COMMON,
     /** Any CENTER account, regardless of plan. */
     CENTER_ROOT,
     /** CENTER that can buy/manage a normal subscription (not Hyper License). */
@@ -20,9 +22,5 @@ public enum AcademyLessonAccessPolicy {
     /** COMPLEX root only. */
     COMPLEX_ROOT,
     /** COMPLEX root or CENTER Hyper License root. */
-    HYPER_ROOT,
-    /** PARTNER/branch owner. Optional delegated capabilities are checked separately. */
-    PARTNER,
-    /** PARTNER whose parent is COMPLEX or a CENTER on Hyper License. */
-    PARTNER_HYPER_TREE
+    HYPER_ROOT
 }

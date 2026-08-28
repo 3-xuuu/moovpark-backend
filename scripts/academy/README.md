@@ -1,10 +1,10 @@
 # Academy content pipeline
 
-## Course vận hành hợp nhất (CENTER + COMPLEX + PARTNER)
+## Course vận hành hợp nhất (CENTER + COMPLEX)
 
-Nguồn `content/operations.mjs` ghép ba nhánh nội dung chi tiết thành một course
+Nguồn `content/operations.mjs` ghép hai nhánh nội dung root thành một course
 `moovpark-operations-academy`, sau đó gắn quyền theo từng lesson. Đây là course nên dùng cho triển khai mới;
-ba seed role riêng được giữ lại để tương thích và không tự xóa tiến độ cũ.
+course PARTNER chi nhánh vẫn giữ riêng và không bị archive.
 
 ```bash
 cd moovpark-backend

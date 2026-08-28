@@ -29,8 +29,8 @@ const SORT_ORDER = {
 };
 const COURSE_ACCESS_MODES = new Set(["OPEN", "ROLE_LOCKED"]);
 const LESSON_ACCESS_POLICIES = new Set([
-    "INHERIT_COURSE", "CENTER_ROOT", "CENTER_SELF_SERVICE", "CENTER_HYPER",
-    "COMPLEX_ROOT", "HYPER_ROOT", "PARTNER", "PARTNER_HYPER_TREE",
+    "INHERIT_COURSE", "ROOT_COMMON", "CENTER_ROOT", "CENTER_SELF_SERVICE", "CENTER_HYPER",
+    "COMPLEX_ROOT", "HYPER_ROOT",
 ]);
 const DELEGATED_CAPABILITIES = new Set([
     "MANAGE_STUDENTS", "MANAGE_STAFF", "MANAGE_RECRUITMENT", "MANAGE_BANK_ACCOUNTS",
@@ -634,8 +634,8 @@ SELECT
         JOIN academy_courses c ON c.id=m.course_id
         JOIN ${prefix}_courses s ON s.slug=c.slug
         WHERE l.access_policy NOT IN (
-            'INHERIT_COURSE', 'CENTER_ROOT', 'CENTER_SELF_SERVICE', 'CENTER_HYPER',
-            'COMPLEX_ROOT', 'HYPER_ROOT', 'PARTNER', 'PARTNER_HYPER_TREE'
+            'INHERIT_COURSE', 'ROOT_COMMON', 'CENTER_ROOT', 'CENTER_SELF_SERVICE', 'CENTER_HYPER',
+            'COMPLEX_ROOT', 'HYPER_ROOT'
         ) OR EXISTS (
             SELECT 1 FROM unnest(string_to_array(COALESCE(l.required_capabilities, ''), ',')) capability
             WHERE trim(capability) <> '' AND trim(capability) NOT IN (
