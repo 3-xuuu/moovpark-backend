@@ -98,4 +98,11 @@ class RoleAuthorizationInvariantTest {
         assertNotNull(guard);
         assertEquals("hasRole('PARENT')", guard.value());
     }
+
+    @Test
+    void accountantCanReachPayrollBeforeServiceLevelScopeChecks() {
+        assertFalse(Arrays.stream(Endpoints.STAFF_ROLES).noneMatch("ACCOUNTANT"::equals));
+        assertFalse(Arrays.stream(Endpoints.STAFF_ROUTES)
+                .noneMatch("/api/partner/payroll/**"::equals));
+    }
 }

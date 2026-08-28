@@ -1,0 +1,74 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.request.StaffRequests.UpdateStaffRequest;
+import com.moovpark.moovparkbackend.models.Staff;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StaffRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.util.HashSet;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class StaffServiceImplRoleSyncTest {
+
+    @Mock StaffRepository staffRepository;
+    @Mock UserRepository userRepository;
+    @Mock PartnerRepository partnerRepository;
+    @Mock JobCategoryRepository jobCategoryRepository;
+    @Mock DelegationGuard delegationGuard;
+    @Mock PasswordEncoder passwordEncoder;
+    @Mock EmailService emailService;
+    @Mock PasswordGeneratorService passwordGenerator;
+    @Mock PlanQuotaValidator quotaValidator;
+
+    @InjectMocks StaffServiceImpl service;
+
+    @Test
+    void changingStaffRoleAlsoChangesSpringSecurityAuthority() {
+        User user = User.builder()
+                .id(20)
+                .username("accountant@example.test")
+                .password("encoded")
+                .roles(new HashSet<>(Set.of(UserRole.SALES)))
+                .build();
+        Staff staff = Staff.builder()
+                .id(7)
+                .userId(20)
+                .partnerId(1)
+                .role(StaffRole.SALES)
+                .isActive(true)
+                .user(user)
+                .build();
+        when(staffRepository.findByIdAndRootScopeWithUser(7, 1)).thenReturn(Optional.of(staff));
+        when(staffRepository.save(any(Staff.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.updateStaff(7,
+                new UpdateStaffRequest(null, null, null, null,
+                        StaffRole.ACCOUNTANT, null, null, 1),
+                1);
+
+        assertThat(staff.getRole()).isEqualTo(StaffRole.ACCOUNTANT);
+        assertThat(user.getRoles()).contains(UserRole.ACCOUNTANT).doesNotContain(UserRole.SALES);
+        assertThat(user.getAuthorities()).extracting(Object::toString).contains("ROLE_ACCOUNTANT");
+    }
+}

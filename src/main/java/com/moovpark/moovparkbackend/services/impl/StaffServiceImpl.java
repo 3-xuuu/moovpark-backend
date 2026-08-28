@@ -147,7 +147,22 @@ public class StaffServiceImpl implements StaffService {
 
         // Cập nhật staff-specific fields
         if (request.position() != null) staff.setPosition(request.position());
-        if (request.role() != null) staff.setRole(request.role());
+        if (request.role() != null) {
+            staff.setRole(request.role());
+            // Staff.role drives the business persona shown by the JWT/UI, while
+            // User.roles drives Spring Security. They must change atomically or
+            // the UI exposes the new module but every API request receives 403.
+            if (staff.getUser() != null) {
+                User user = staff.getUser();
+                Set<UserRole> synchronizedRoles = new java.util.HashSet<>(user.getRoles());
+                synchronizedRoles.removeAll(Set.of(
+                        UserRole.RECEPTION, UserRole.ACADEMIC, UserRole.SALES,
+                        UserRole.ACCOUNTANT, UserRole.HR, UserRole.GATE_SCANNER));
+                synchronizedRoles.add(mapToUserRole(request.role()));
+                user.setRoles(synchronizedRoles);
+                userRepository.save(user);
+            }
+        }
         if (request.jobCategoryId() != null) staff.setJobCategoryId(request.jobCategoryId());
         if (request.isActive() != null) staff.setActive(request.isActive());
 
