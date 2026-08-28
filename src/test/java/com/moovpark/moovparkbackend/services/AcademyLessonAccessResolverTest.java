@@ -16,6 +16,11 @@ class AcademyLessonAccessResolverTest {
 
     private final AcademyLessonAccessResolver resolver = new AcademyLessonAccessResolver();
 
+    @Test
+    void legacyHyperLicensingPlanNameResolvesToHyperLicense() {
+        assertThat(PlanType.fromDisplayName("Hyper Licensing")).isEqualTo(PlanType.HYPER_LICENSE);
+    }
+
     private AcademyLesson lesson(AcademyLessonAccessPolicy policy, String capabilities) {
         AcademyLesson lesson = new AcademyLesson();
         lesson.setAccessPolicy(policy);

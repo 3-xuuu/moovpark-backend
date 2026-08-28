@@ -105,7 +105,8 @@ public enum PlanType {
         }
         // 2b. Legacy alias: displayName cu "Hyper Licensing" (truoc khi doi sang "Hyper License").
         //     Invoice/partner.plan_name cu co the con luu chuoi nay → van resolve dung.
-        if ("Hyper License".equalsIgnoreCase(trimmed)) return HYPER_LICENSE;
+        if ("Hyper License".equalsIgnoreCase(trimmed)
+                || "Hyper Licensing".equalsIgnoreCase(trimmed)) return HYPER_LICENSE;
         return TRIAL;
     }
 
