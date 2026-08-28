@@ -433,11 +433,24 @@ JOIN academy_courses course ON course.slug = course_seed.slug AND course.id = mo
 WHERE NOT EXISTS (
     SELECT 1 FROM ${prefix}_lessons seed
     WHERE seed.slug = lesson.slug
+      AND seed.module_order = module.sort_order
 );
 
 DELETE FROM academy_lessons lesson
 USING ${prefix}_stale_lessons stale
 WHERE lesson.id = stale.lesson_id;
+
+-- A compacted course can have fewer chapters than an earlier seed. Remove only
+-- modules that no longer have a matching seeded order for this exact course;
+-- their stale lessons were removed above, including dependent progress/quizzes.
+DELETE FROM academy_modules module
+USING academy_courses course, ${prefix}_courses course_seed
+WHERE course.slug = course_seed.slug
+  AND module.course_id = course.id
+  AND NOT EXISTS (
+      SELECT 1 FROM ${prefix}_modules seed
+      WHERE seed.module_order = module.sort_order
+  );
 
 INSERT INTO academy_lessons AS existing (
     module_id, slug, title, title_i18n, lesson_type, content_html, content_html_i18n,
