@@ -50,6 +50,7 @@ public class StatServiceImpl implements StatService {
     @Override
     @Transactional(readOnly = true)
     public List<Stat> getAdminStats(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return statRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }
 

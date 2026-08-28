@@ -10,6 +10,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 class RoleAuthorizationInvariantTest {
 
@@ -78,5 +79,23 @@ class RoleAuthorizationInvariantTest {
         var guard = EventCheckInController.class.getAnnotation(PreAuthorize.class);
         assertNotNull(guard);
         assertEquals("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','GATE_SCANNER')", guard.value());
+    }
+
+    @Test
+    void moovPassScannerReadsExcludeUnrelatedStaffRoles() {
+        assertArrayEquals(
+                new String[]{"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "GATE_SCANNER"},
+                Endpoints.SCANNER_ROLES);
+    }
+
+    @Test
+    void appClassRegistrationIsParentOnly() throws NoSuchMethodException {
+        var method = AppRegistrationController.class.getDeclaredMethod(
+                "registerClass",
+                com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.ClassRegistrationRequest.class,
+                com.moovpark.moovparkbackend.models.User.class);
+        var guard = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(guard);
+        assertEquals("hasRole('PARENT')", guard.value());
     }
 }

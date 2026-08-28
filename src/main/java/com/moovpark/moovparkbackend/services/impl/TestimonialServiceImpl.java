@@ -61,6 +61,7 @@ public class TestimonialServiceImpl implements TestimonialService {
     @Override
     @Transactional(readOnly = true)
     public List<Testimonial> getAdminTestimonials(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return testimonialRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }
 

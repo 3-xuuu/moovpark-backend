@@ -52,6 +52,7 @@ public class FaqServiceImpl implements FaqService {
     @Override
     @Transactional(readOnly = true)
     public List<Faq> getAdminFaqs(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return faqRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }
 

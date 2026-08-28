@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
@@ -15,6 +16,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Integer> {
     List<Invoice> findByPartnerId(Integer partnerId);
 
     List<Invoice> findByRegistrationRequestId(Integer registrationRequestId);
+
+    Optional<Invoice> findByGuestOrderId(Integer guestOrderId);
+
+    Optional<Invoice> findByEventRegistrationId(Integer eventRegistrationId);
 
     /**
      * Hoá đơn của nhiều đơn đăng ký cùng lúc. Hồ sơ 360° gom mọi học viên của một

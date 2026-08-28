@@ -45,6 +45,7 @@ import static org.mockito.Mockito.*;
 class GuestOrderServiceImplPaymentIntentTest {
 
     private GuestOrderRepository orderRepository;
+    private InvoiceRepository invoiceRepository;
     private PartnerRepository partnerRepository;
     private CenterKeyConfigRepository configRepository;
     private MoovPassKeyRepository keyRepository;
@@ -60,6 +61,7 @@ class GuestOrderServiceImplPaymentIntentTest {
     @BeforeEach
     void setUp() {
         orderRepository = mock(GuestOrderRepository.class);
+        invoiceRepository = mock(InvoiceRepository.class);
         partnerRepository = mock(PartnerRepository.class);
         configRepository = mock(CenterKeyConfigRepository.class);
         keyRepository = mock(MoovPassKeyRepository.class);
@@ -70,6 +72,7 @@ class GuestOrderServiceImplPaymentIntentTest {
 
         service = new GuestOrderServiceImpl(
                 orderRepository,
+                invoiceRepository,
                 partnerRepository,
                 configRepository,
                 keyRepository,
@@ -79,6 +82,8 @@ class GuestOrderServiceImplPaymentIntentTest {
                 tuitionGatewayResolver,
                 new VietQrService(),
                 urlResolver);
+
+        when(invoiceRepository.findByGuestOrderId(anyInt())).thenReturn(Optional.empty());
 
         when(qrCodeService.generateQrCode(anyString())).thenReturn("qr-data");
 
@@ -393,5 +398,10 @@ class GuestOrderServiceImplPaymentIntentTest {
         verify(keyRepository, times(1)).save(any());
         verify(emailService).sendEmail(eq("guest@example.com"), anyString(), anyString());
         verify(tuitionPaymentIntentRepository).save(intent);
+        verify(invoiceRepository).save(argThat(invoice ->
+                invoice.getGuestOrderId().equals(1)
+                        && invoice.getAmount().compareTo(BigDecimal.valueOf(200_000)) == 0
+                        && "PAYOS".equals(invoice.getPaymentProvider())
+                        && "FT001".equals(invoice.getPaymentReference())));
     }
 }

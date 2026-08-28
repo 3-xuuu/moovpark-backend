@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.response.AssignmentResponses.*;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.Assignment;
 import com.moovpark.moovparkbackend.models.AssignmentSubmission;
 import com.moovpark.moovparkbackend.models.Attachment;
@@ -249,6 +250,14 @@ public class AssignmentServiceImpl implements AssignmentService {
         //      integrity thường được DB enforce nhưng message sẽ khó hiểu cho FE).
         Assignment assignment = assignmentRepository.findById(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assignment not found: " + assignmentId));
+        ClassSchedule schedule = assignment.getClassSchedule();
+        if (schedule == null) {
+            throw new ResourceNotFoundException("Assignment schedule not found.");
+        }
+        var enrollment = studentClassRepository.findByStudentIdAndClassId(studentId, schedule.getClassId());
+        if (enrollment.isEmpty() || enrollment.get().isWithdrawn()) {
+            throw new ForbiddenException("Student is not actively enrolled in this assignment's class.");
+        }
 
         LocalDateTime now = LocalDateTime.now();
         // Persist late flag tai luc submit — so sanh voi assignment.dueAt.

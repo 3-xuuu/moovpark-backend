@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.ParentService;
 import com.moovpark.moovparkbackend.services.TeacherService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,6 +46,7 @@ public class AppTeacherController {
     private final ParentService parentService;
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
+    private final StudentClassRepository studentClassRepository;
 
     // ──────────────────── Profile ────────────────────
 
@@ -282,7 +284,15 @@ public class AppTeacherController {
                                                   @AuthenticationPrincipal User principal) {
         var teacher = teacherRepository.findByUserId(principal.getId())
                 .orElseThrow(() -> new ForbiddenException("Only teachers may access student contacts."));
-        var list = parentService.findParentsByStudentIds(request.studentIds(), teacher.getRootTenantId());
+        List<Integer> requestedIds = request.studentIds() == null
+                ? List.of() : request.studentIds().stream().distinct().toList();
+        List<Integer> taughtIds = requestedIds.isEmpty()
+                ? List.of()
+                : studentClassRepository.findActiveStudentIdsTaughtByTeacher(requestedIds, teacher.getId());
+        if (taughtIds.size() != requestedIds.size()) {
+            throw new ForbiddenException("Teachers may only access parents of students they teach.");
+        }
+        var list = parentService.findParentsByStudentIds(requestedIds, teacher.getRootTenantId());
         return ResponseEntity.ok(list);
     }
 

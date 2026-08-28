@@ -44,6 +44,9 @@ public class PartnerInvoiceController {
     private final InvoiceRepository invoiceRepository;
     private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
+    private final com.moovpark.moovparkbackend.repositories.GuestOrderRepository guestOrderRepository;
+    private final com.moovpark.moovparkbackend.repositories.EventRegistrationRepository eventRegistrationRepository;
+    private final com.moovpark.moovparkbackend.repositories.EventRepository eventRepository;
 
     private static final Set<String> ALLOWED_EINVOICE_STATUS =
             Set.of("PENDING", "ISSUED", "FAILED");
@@ -90,8 +93,12 @@ public class PartnerInvoiceController {
                     if (sourceType != null && !sourceType.isBlank()) {
                         boolean isRegistration = inv.getRegistrationRequestId() != null;
                         boolean isTopUp = inv.getMoovPassKeyId() != null;
+                        boolean isGuestOrder = inv.getGuestOrderId() != null;
+                        boolean isEventRegistration = inv.getEventRegistrationId() != null;
                         if ("REGISTRATION".equals(sourceType) && !isRegistration) return false;
                         if ("MOOVPASS_TOPUP".equals(sourceType) && !isTopUp) return false;
+                        if ("GUEST_ORDER".equals(sourceType) && !isGuestOrder) return false;
+                        if ("EVENT_REGISTRATION".equals(sourceType) && !isEventRegistration) return false;
                     }
                     if (invoiceRequested != null && !invoiceRequested.equals(inv.getInvoiceRequested())) {
                         return false;
@@ -153,8 +160,14 @@ public class PartnerInvoiceController {
 
     private PartnerInvoiceItem toItem(Invoice inv, String currency) {
         boolean isRegistration = inv.getRegistrationRequestId() != null;
-        String srcType = isRegistration ? "REGISTRATION" : "MOOVPASS_TOPUP";
-        Integer srcId = isRegistration ? inv.getRegistrationRequestId() : inv.getMoovPassKeyId();
+        boolean isTopUp = inv.getMoovPassKeyId() != null;
+        boolean isGuestOrder = inv.getGuestOrderId() != null;
+        String srcType = isRegistration ? "REGISTRATION"
+                : isTopUp ? "MOOVPASS_TOPUP"
+                : isGuestOrder ? "GUEST_ORDER" : "EVENT_REGISTRATION";
+        Integer srcId = isRegistration ? inv.getRegistrationRequestId()
+                : isTopUp ? inv.getMoovPassKeyId()
+                : isGuestOrder ? inv.getGuestOrderId() : inv.getEventRegistrationId();
 
         String studentName = null;
         String className = null;
@@ -169,6 +182,20 @@ public class PartnerInvoiceController {
             keyCode = key.getKeyCode();
             if (key.getStudent() != null) studentName = key.getStudent().getFullName();
             if (key.getClassEntity() != null) className = key.getClassEntity().getClassName();
+        } else if (isGuestOrder) {
+            var order = guestOrderRepository.findById(inv.getGuestOrderId()).orElse(null);
+            if (order != null) {
+                studentName = order.getGuestName();
+                keyCode = order.getOrderCode();
+            }
+        } else if (inv.getEventRegistrationId() != null) {
+            var registration = eventRegistrationRepository.findById(inv.getEventRegistrationId()).orElse(null);
+            if (registration != null) {
+                studentName = registration.getCustomerName();
+                keyCode = registration.getTicketCode();
+                className = eventRepository.findById(registration.getEventId())
+                        .map(com.moovpark.moovparkbackend.models.Event::getTitle).orElse(null);
+            }
         }
 
         return new PartnerInvoiceItem(

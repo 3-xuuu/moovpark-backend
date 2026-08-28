@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.response.ReceptionResponses.*;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.ReceptionService;
@@ -89,6 +90,7 @@ public class ReceptionServiceImpl implements ReceptionService {
         Integer actualParentId;
         
         if (request.parentId() != null) {
+            assertParentInScope(request.parentId(), resolveScope(partnerId));
             actualParentId = request.parentId();
         } else {
             User user = User.builder()
@@ -156,9 +158,30 @@ public class ReceptionServiceImpl implements ReceptionService {
     @Override
     @Transactional
     public String generateMoovPassKey(Integer partnerId, GenerateMoovPassRequest request) {
-        String[] parts = request.userId().split("-");
+        String[] parts = request.userId() == null ? new String[0] : request.userId().split("-");
+        if (parts.length != 2 || !(parts[0].equals("stu") || parts[0].equals("par"))) {
+            throw new IllegalArgumentException("Invalid MoovPass user id.");
+        }
         String type = parts[0];
-        Integer actualId = Integer.parseInt(parts[1]);
+        Integer actualId;
+        try {
+            actualId = Integer.parseInt(parts[1]);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Invalid MoovPass user id.", ex);
+        }
+
+        var scope = resolveScope(partnerId);
+        if (type.equals("stu")) {
+            assertStudentInScope(actualId, scope);
+        } else {
+            assertParentInScope(actualId, scope);
+        }
+        if (request.passCategory() == 2) {
+            if (request.classId() == null) {
+                throw new IllegalArgumentException("Class is required for a class pass.");
+            }
+            assertClassInScope(request.classId(), scope);
+        }
 
         String key = generateUniqueKey();
 
@@ -194,6 +217,17 @@ public class ReceptionServiceImpl implements ReceptionService {
     @Override
     @Transactional
     public void saveRequest(Integer partnerId, RegistrationRequest request) {
+        var scope = resolveScope(partnerId);
+        Student student = assertStudentInScope(request.getStudentId(), scope);
+        assertClassInScope(request.getClassId(), scope);
+        if (request.getParentId() != null) {
+            assertParentInScope(request.getParentId(), scope);
+            if (!request.getParentId().equals(student.getParentId())) {
+                throw new ForbiddenException("Parent does not own the selected student.");
+            }
+        } else {
+            request.setParentId(student.getParentId());
+        }
         if (registrationRepository.existsByStudentIdAndClassId(request.getStudentId(), request.getClassId())) {
              throw new IllegalStateException("Student already assigned to this class");
         }
@@ -221,6 +255,53 @@ public class ReceptionServiceImpl implements ReceptionService {
             throw new IllegalArgumentException("You are not authorized to access this registration request.");
         }
         return req;
+    }
+
+    private Student assertStudentInScope(Integer studentId, ReceptionScope scope) {
+        Student student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new IllegalArgumentException("Student not found."));
+        boolean visible = scope.rootTenantId().equals(student.getRootTenantId());
+        if (visible && scope.isZone()) {
+            visible = scope.zoneId().equals(student.getBranchId())
+                    || student.getStudentClasses().stream()
+                    .filter(sc -> !sc.isWithdrawn())
+                    .anyMatch(sc -> sc.getClassEntity() != null
+                            && scope.zoneId().equals(sc.getClassEntity().getPartnerId()));
+        }
+        if (!visible) {
+            throw new ForbiddenException("Student is outside your reception scope.");
+        }
+        return student;
+    }
+
+    private Parent assertParentInScope(Integer parentId, ReceptionScope scope) {
+        Parent parent = parentRepository.findById(parentId)
+                .orElseThrow(() -> new IllegalArgumentException("Parent not found."));
+        if (!partnerBelongsToRoot(parent.getPartnerId(), scope.rootTenantId())) {
+            throw new ForbiddenException("Parent is outside your reception scope.");
+        }
+        return parent;
+    }
+
+    private ClassEntity assertClassInScope(Integer classId, ReceptionScope scope) {
+        ClassEntity classEntity = classRepository.findById(classId)
+                .orElseThrow(() -> new IllegalArgumentException("Class not found."));
+        boolean allowed = scope.isZone()
+                ? scope.zoneId().equals(classEntity.getPartnerId())
+                : partnerBelongsToRoot(classEntity.getPartnerId(), scope.rootTenantId());
+        if (!allowed) {
+            throw new ForbiddenException("Class is outside your reception scope.");
+        }
+        return classEntity;
+    }
+
+    private boolean partnerBelongsToRoot(Integer candidatePartnerId, Integer rootTenantId) {
+        if (rootTenantId.equals(candidatePartnerId)) {
+            return true;
+        }
+        return partnerRepository.findById(candidatePartnerId)
+                .map(candidate -> rootTenantId.equals(candidate.getParentId()))
+                .orElse(false);
     }
 
     private RegistrationRequestDetail mapToDetail(RegistrationRequest r) {

@@ -433,6 +433,59 @@ public class ChatMembershipService {
                 .orElse(nodeId);
     }
 
+    /** Tenant root derived from the authenticated user's persisted profile. */
+    public Integer rootIdForUser(Integer userId) {
+        if (userId == null) return null;
+        var staff = staffRepository.findByUserId(userId);
+        if (staff.isPresent()) return rootOf(staff.get().getPartnerId());
+        var owner = partnerRepository.findByUserId(userId);
+        if (owner.isPresent()) return owner.get().resolveTenantRootId();
+        var parent = parentRepository.findByUserId(userId);
+        if (parent.isPresent()) return rootOf(parent.get().getPartnerId());
+        return teacherRepository.findByUserId(userId).map(t -> t.getRootTenantId()).orElse(null);
+    }
+
+    /** Persisted partner metadata for a group room; never trust the client's partnerId. */
+    public Integer partnerIdForRoom(String room) {
+        Integer classId = parseClassId(room);
+        if (classId != null) return classRepository.findById(classId).map(ClassEntity::getPartnerId).orElse(null);
+        DeptRoom dept = parseDeptRoom(room);
+        if (dept != null) return dept.partnerId();
+        DeskRoom desk = parseDeskRoom(room);
+        return desk != null ? desk.rootId() : null;
+    }
+
+    /** Direct chat is allowed within one school, with parent/teacher pairs requiring a shared class. */
+    public boolean canDirectMessage(Integer senderUserId, Integer receiverUserId) {
+        if (senderUserId == null || receiverUserId == null || senderUserId.equals(receiverUserId)) return false;
+        Integer senderRoot = rootIdForUser(senderUserId);
+        Integer receiverRoot = rootIdForUser(receiverUserId);
+        if (senderRoot == null || !senderRoot.equals(receiverRoot)) return false;
+
+        var senderParent = parentRepository.findByUserId(senderUserId);
+        var receiverParent = parentRepository.findByUserId(receiverUserId);
+        var senderTeacher = teacherRepository.findByUserId(senderUserId);
+        var receiverTeacher = teacherRepository.findByUserId(receiverUserId);
+        if (senderParent.isPresent() && receiverTeacher.isPresent()) {
+            return parentAndTeacherShareClass(senderParent.get().getId(), receiverTeacher.get().getId());
+        }
+        if (receiverParent.isPresent() && senderTeacher.isPresent()) {
+            return parentAndTeacherShareClass(receiverParent.get().getId(), senderTeacher.get().getId());
+        }
+        // Staff/owners within the same school may use the web messaging hub.
+        return staffRepository.findByUserId(senderUserId).isPresent()
+                || staffRepository.findByUserId(receiverUserId).isPresent()
+                || partnerRepository.findByUserId(senderUserId).isPresent()
+                || partnerRepository.findByUserId(receiverUserId).isPresent();
+    }
+
+    private boolean parentAndTeacherShareClass(Integer parentId, Integer teacherId) {
+        List<Integer> parentClassIds = classIdsOfParent(parentId);
+        if (parentClassIds.isEmpty()) return false;
+        return classRepository.findByTeacherId(teacherId).stream()
+                .map(ClassEntity::getId).anyMatch(parentClassIds::contains);
+    }
+
     private List<String> classRoomsOf(Integer userId) {
         List<Integer> classIds = new ArrayList<>();
         teacherRepository.findByUserId(userId).ifPresent(t ->

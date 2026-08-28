@@ -15,6 +15,8 @@ import java.util.List;
 @Repository
 public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, Integer> {
 
+    boolean existsByClassIdAndTeacherId(Integer classId, Integer teacherId);
+
     @Query(value = """
             SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END
             FROM class_schedules

@@ -4,6 +4,12 @@ import com.moovpark.moovparkbackend.dto.response.ReviewResponses.*;
 import com.moovpark.moovparkbackend.models.enums.ReviewTargetType;
 import com.moovpark.moovparkbackend.services.ReviewService;
 import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.AppIdentityGuard;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.models.User;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,15 +43,22 @@ public class ReviewController {
 
     private final ReviewService reviewService;
     private final PartnerService partnerService;
+    private final AppIdentityGuard identityGuard;
+    private final TeacherRepository teacherRepository;
+    private final ClassRepository classRepository;
+    private final ClassScheduleRepository scheduleRepository;
 
     /** [APP] Phụ huynh gửi/sửa đánh giá. */
     @Operation(summary = "[APP] Parent submits/updates a review")
     @PostMapping("/api/app/reviews")
     @PreAuthorize("hasRole('PARENT')")
-    public ResponseEntity<?> submit(@Valid @RequestBody ReviewSubmitRequest req) {
+    public ResponseEntity<?> submit(@Valid @RequestBody ReviewSubmitRequest req,
+                                    @AuthenticationPrincipal User user) {
         try {
+            var parent = identityGuard.requireParent(user, req.parentId());
+            identityGuard.requireChild(parent, req.studentId());
             ReviewItem item = reviewService.submit(
-                    req.parentId(), req.studentId(), req.targetType(), req.targetId(),
+                    parent.getId(), req.studentId(), req.targetType(), req.targetId(),
                     req.rating(), req.comment(), req.partnerId());
             return ResponseEntity.ok(item);
         } catch (IllegalArgumentException ex) {
@@ -60,8 +73,11 @@ public class ReviewController {
     public ResponseEntity<?> mine(@RequestParam Integer parentId,
                                   @RequestParam Integer studentId,
                                   @RequestParam ReviewTargetType targetType,
-                                  @RequestParam Integer targetId) {
-        MyReview r = reviewService.getMine(parentId, studentId, targetType, targetId);
+                                  @RequestParam Integer targetId,
+                                  @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        identityGuard.requireChild(parent, studentId);
+        MyReview r = reviewService.getMine(parent.getId(), studentId, targetType, targetId);
         // null = chưa đánh giá → trả {} cho FE dễ check (không 404).
         return ResponseEntity.ok(r != null ? r : Map.of());
     }
@@ -69,15 +85,24 @@ public class ReviewController {
     /** [APP] Summary + list review của 1 target (teacher/admin xem chi tiết). */
     @Operation(summary = "[APP] List reviews for a target")
     @GetMapping("/api/app/reviews/target")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<ReviewList> forTarget(@RequestParam ReviewTargetType targetType,
-                                                @RequestParam Integer targetId) {
+                                                @RequestParam Integer targetId,
+                                                @AuthenticationPrincipal User user) {
+        Integer teacherId = requireTeacher(user);
+        assertTeacherOwnsReviewTarget(teacherId, targetType, targetId);
         return ResponseEntity.ok(reviewService.forTarget(targetType, targetId));
     }
 
     /** [APP] Tổng hợp review liên quan 1 GV (chính GV + lớp + buổi GV dạy). */
     @Operation(summary = "[APP] Aggregated reviews for a teacher")
     @GetMapping("/api/app/reviews/teacher/{teacherId}")
-    public ResponseEntity<ReviewList> forTeacher(@PathVariable Integer teacherId) {
+    @PreAuthorize("hasRole('TEACHER')")
+    public ResponseEntity<ReviewList> forTeacher(@PathVariable Integer teacherId,
+                                                 @AuthenticationPrincipal User user) {
+        if (!requireTeacher(user).equals(teacherId)) {
+            throw new ForbiddenException("Teachers may only view reviews related to themselves.");
+        }
         return ResponseEntity.ok(reviewService.forTeacher(teacherId));
     }
 
@@ -100,4 +125,25 @@ public class ReviewController {
             String comment,
             @NotNull Integer partnerId
     ) {}
+
+    private Integer requireTeacher(User user) {
+        return teacherRepository.findByUserId(user.getId()).map(teacher -> teacher.getId())
+                .orElseThrow(() -> new ForbiddenException("Only teachers may view detailed reviews."));
+    }
+
+    private void assertTeacherOwnsReviewTarget(Integer teacherId, ReviewTargetType type, Integer targetId) {
+        boolean allowed = switch (type) {
+            case TEACHER -> teacherId.equals(targetId);
+            case CLASS -> classRepository.findById(targetId)
+                    .map(clazz -> teacherId.equals(clazz.getTeacherId())
+                            || scheduleRepository.existsByClassIdAndTeacherId(targetId, teacherId))
+                    .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + targetId));
+            case SESSION -> scheduleRepository.findById(targetId)
+                    .map(schedule -> teacherId.equals(schedule.getTeacherId()))
+                    .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + targetId));
+        };
+        if (!allowed) {
+            throw new ForbiddenException("Review target is outside the teacher's assignments.");
+        }
+    }
 }

@@ -4,8 +4,15 @@ import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateScheduleRequest;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.CreateWeeklyScheduleRequest;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.ScheduleService;
+import com.moovpark.moovparkbackend.services.AppIdentityGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -50,6 +57,11 @@ public class ScheduleController {
 
     private final ScheduleService scheduleService;
     private final TeacherRepository teacherRepository;
+    private final AppIdentityGuard identityGuard;
+    private final CallerContextService callerContextService;
+    private final ClassRepository classRepository;
+    private final ClassScheduleRepository scheduleRepository;
+    private final CourseRepository courseRepository;
 
     /**
      * Giới hạn tối đa cho range của các endpoint PUBLIC (không yêu cầu auth).
@@ -81,7 +93,7 @@ public class ScheduleController {
         if (!isTeacher) return requestedId;
         return teacherRepository.findByUserId(user.getId())
                 .map(t -> t.getId())
-                .orElse(requestedId);
+                .orElseThrow(() -> new ForbiddenException("Teacher profile not found."));
     }
 
     /**
@@ -120,7 +132,16 @@ public class ScheduleController {
      */
     @Operation(summary = "[WEB] Create a single class schedule")
     @PostMapping("/api/schedules")
-    public ResponseEntity<?> createSchedule(@Valid @RequestBody CreateScheduleRequest request) {
+    public ResponseEntity<?> createSchedule(@Valid @RequestBody CreateScheduleRequest request,
+                                            @AuthenticationPrincipal User user) {
+        assertPartnerInScope(user, request.partnerId());
+        assertClassInScope(user, request.classId());
+        assertCourseInScope(user, request.courseId());
+        assertTeacherInScope(user, request.teacherId());
+        var requestedClass = classRepository.findById(request.classId()).orElseThrow();
+        if (!request.partnerId().equals(requestedClass.getPartnerId())) {
+            throw new ForbiddenException("Schedule partner must match the class owner.");
+        }
         try {
             var schedule = scheduleService.createSchedule(
                     request.teacherId(), request.classId(), request.courseId(), request.partnerId(),
@@ -138,7 +159,18 @@ public class ScheduleController {
      */
     @Operation(summary = "[WEB] Create recurring weekly schedules")
     @PostMapping("/api/schedules/weekly")
-    public ResponseEntity<?> createWeekly(@Valid @RequestBody CreateWeeklyScheduleRequest request) {
+    public ResponseEntity<?> createWeekly(@Valid @RequestBody CreateWeeklyScheduleRequest request,
+                                          @AuthenticationPrincipal User user) {
+        assertPartnerInScope(user, request.partnerId());
+        request.items().forEach(item -> {
+            assertClassInScope(user, item.classId());
+            assertCourseInScope(user, item.courseId());
+            if (item.teacherId() != null) assertTeacherInScope(user, item.teacherId());
+            var requestedClass = classRepository.findById(item.classId()).orElseThrow();
+            if (!request.partnerId().equals(requestedClass.getPartnerId())) {
+                throw new ForbiddenException("Weekly schedule partner must match every class owner.");
+            }
+        });
         try {
             var schedules = scheduleService.createWeeklySchedule(request);
             return ResponseEntity.ok(Map.of(
@@ -156,7 +188,10 @@ public class ScheduleController {
     @PatchMapping("/api/schedules/{id}")
     public ResponseEntity<?> updateSchedule(
             @PathVariable Integer id,
-            @Valid @RequestBody KidsmoovRequests.UpdateScheduleRequest request) {
+            @Valid @RequestBody KidsmoovRequests.UpdateScheduleRequest request,
+            @AuthenticationPrincipal User user) {
+        assertScheduleInScope(user, id);
+        if (request.teacherId() != null) assertTeacherInScope(user, request.teacherId());
         try {
             var updated = scheduleService.updateSchedule(id, request);
             return ResponseEntity.ok(Map.of("success", true, "data", updated));
@@ -171,8 +206,10 @@ public class ScheduleController {
 
     @Operation(summary = "[WEB] Delete a single schedule")
     @DeleteMapping("/api/schedules/{id}")
-    public ResponseEntity<?> deleteSchedule(@PathVariable Integer id) {
+    public ResponseEntity<?> deleteSchedule(@PathVariable Integer id,
+                                            @AuthenticationPrincipal User user) {
         try {
+            assertScheduleInScope(user, id);
             scheduleService.deleteSchedule(id);
             return ResponseEntity.ok(Map.of("success", true, "message", "Deleted successfully"));
         } catch (com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException ex) {
@@ -185,7 +222,9 @@ public class ScheduleController {
     public ResponseEntity<?> deleteSchedulesByWeek(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam Integer classId) {
+            @RequestParam Integer classId,
+            @AuthenticationPrincipal User user) {
+        assertClassInScope(user, classId);
         scheduleService.deleteSchedulesByWeek(from, to, classId);
         return ResponseEntity.ok(Map.of("success", true, "message", "Bulk delete successful"));
     }
@@ -198,7 +237,10 @@ public class ScheduleController {
     public ResponseEntity<?> getByPartner(
             @PathVariable Integer partnerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @AuthenticationPrincipal User user) {
+
+        assertPartnerInScope(user, partnerId);
 
         LocalDate fromDate = from != null ? from : LocalDate.now().minusDays(7);
         LocalDate toDate = to != null ? to : LocalDate.now().plusDays(30);
@@ -247,7 +289,9 @@ public class ScheduleController {
      */
     @Operation(summary = "[WEB] Get schedules for a class")
     @GetMapping("/api/schedules/by-class/{classId}")
-    public ResponseEntity<?> getByClass(@PathVariable Integer classId) {
+    public ResponseEntity<?> getByClass(@PathVariable Integer classId,
+                                        @AuthenticationPrincipal User user) {
+        assertClassInScope(user, classId);
         return ResponseEntity.ok(scheduleService.getSchedulesByClass(classId));
     }
 
@@ -259,7 +303,9 @@ public class ScheduleController {
     public ResponseEntity<?> getByTeacher(
             @PathVariable Integer teacherId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @AuthenticationPrincipal User user) {
+        assertTeacherInScope(user, teacherId);
         return ResponseEntity.ok(scheduleService.getSchedulesByTeacher(teacherId, from, to));
     }
 
@@ -269,7 +315,9 @@ public class ScheduleController {
      */
     @Operation(summary = "[BOTH] Get lessons by course")
     @GetMapping("/api/schedules/lessons/{courseId}")
-    public ResponseEntity<?> getLessonsByCourse(@PathVariable Integer courseId) {
+    public ResponseEntity<?> getLessonsByCourse(@PathVariable Integer courseId,
+                                                @AuthenticationPrincipal User user) {
+        assertCourseInScope(user, courseId);
         return ResponseEntity.ok(scheduleService.getLessonsByCourse(courseId));
     }
 
@@ -303,7 +351,8 @@ public class ScheduleController {
         }
 
         Integer resolvedTeacherId = resolveTeacherIdForApp(user, teacherId);
-        var schedules = scheduleService.getSchedulesByTeacherAndWeek(resolvedTeacherId, partnerId, start, end);
+        Integer resolvedPartnerId = resolveAppTeacherPartner(user, resolvedTeacherId, partnerId);
+        var schedules = scheduleService.getSchedulesByTeacherAndWeek(resolvedTeacherId, resolvedPartnerId, start, end);
         return ResponseEntity.ok(schedules);
     }
 
@@ -329,7 +378,8 @@ public class ScheduleController {
         }
 
         Integer resolvedTeacherId = resolveTeacherIdForApp(user, teacherId);
-        var classes = scheduleService.getClassesForTeacher(resolvedTeacherId, partnerId, start, end);
+        Integer resolvedPartnerId = resolveAppTeacherPartner(user, resolvedTeacherId, partnerId);
+        var classes = scheduleService.getClassesForTeacher(resolvedTeacherId, resolvedPartnerId, start, end);
         return ResponseEntity.ok(classes);
     }
 
@@ -340,8 +390,26 @@ public class ScheduleController {
     @GetMapping("/api/app/schedules/students")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<?> getAppStudentsInClasses(@RequestParam List<Integer> classIds,
-                                                     @RequestParam Integer partnerId) {
-        var students = scheduleService.getStudentsByClassIds(classIds, partnerId);
+                                                     @RequestParam Integer partnerId,
+                                                     @AuthenticationPrincipal User user) {
+        Integer effectivePartnerId = partnerId;
+        if (isTeacher(user)) {
+            var teacher = teacherRepository.findByUserId(user.getId())
+                    .orElseThrow(() -> new ForbiddenException("Teacher profile not found."));
+            effectivePartnerId = teacher.getRootTenantId();
+            for (Integer classId : classIds) {
+                var clazz = classRepository.findById(classId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
+                if (!teacher.getId().equals(clazz.getTeacherId())
+                        && !scheduleRepository.existsByClassIdAndTeacherId(classId, teacher.getId())) {
+                    throw new ForbiddenException("Teachers may only view students in their assigned classes.");
+                }
+            }
+        } else {
+            for (Integer classId : classIds) assertClassInScope(user, classId);
+            assertPartnerInScope(user, partnerId);
+        }
+        var students = scheduleService.getStudentsByClassIds(classIds, effectivePartnerId);
         return ResponseEntity.ok(students);
     }
 
@@ -360,9 +428,62 @@ public class ScheduleController {
             @RequestParam Integer parentId,
             @RequestParam Integer partnerId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User user) {
 
-        var schedules = scheduleService.getSchedulesByParentAndDateRange(parentId, partnerId, fromDate, toDate);
+        var parent = identityGuard.requireParent(user, parentId);
+        var schedules = scheduleService.getSchedulesByParentAndDateRange(
+                parent.getId(), parent.getPartnerId(), fromDate, toDate);
         return ResponseEntity.ok(schedules);
+    }
+
+    private boolean isTeacher(User user) {
+        return user != null && user.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_TEACHER".equals(a.getAuthority()));
+    }
+
+    private void assertPartnerInScope(User user, Integer partnerId) {
+        var context = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(context, partnerId)) {
+            throw new ForbiddenException("Schedule resource is outside your tenant scope.");
+        }
+    }
+
+    private void assertClassInScope(User user, Integer classId) {
+        var clazz = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
+        assertPartnerInScope(user, clazz.getPartnerId());
+    }
+
+    private void assertCourseInScope(User user, Integer courseId) {
+        var course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseId));
+        assertPartnerInScope(user, course.getPartnerId());
+    }
+
+    private void assertScheduleInScope(User user, Integer scheduleId) {
+        var schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found: " + scheduleId));
+        assertPartnerInScope(user, schedule.getPartnerId());
+    }
+
+    private void assertTeacherInScope(User user, Integer teacherId) {
+        var teacher = teacherRepository.findById(teacherId)
+                .orElseThrow(() -> new ResourceNotFoundException("Teacher not found: " + teacherId));
+        var context = callerContextService.resolve(user);
+        if (teacher.getRootTenantId() == null || !teacher.getRootTenantId().equals(context.rootId())) {
+            throw new ForbiddenException("Teacher is outside your tenant scope.");
+        }
+    }
+
+    private Integer resolveAppTeacherPartner(User user, Integer teacherId, Integer requestedPartnerId) {
+        if (isTeacher(user)) {
+            return teacherRepository.findById(teacherId)
+                    .map(t -> t.getRootTenantId())
+                    .orElseThrow(() -> new ForbiddenException("Teacher profile not found."));
+        }
+        assertPartnerInScope(user, requestedPartnerId);
+        assertTeacherInScope(user, teacherId);
+        return requestedPartnerId;
     }
 }

@@ -52,12 +52,14 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     @Override
     @Transactional(readOnly = true)
     public List<GalleryImage> getAdminImages(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return galleryImageRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<GalleryImage> pageAdminImages(Integer partnerId, String search, Pageable pageable) {
+        tenantService.assertCanManageTenantPage(partnerId);
         String normalizedSearch = (search == null) ? "" : search.trim();
         return galleryImageRepository.pageByPartner(partnerId, normalizedSearch, pageable);
     }

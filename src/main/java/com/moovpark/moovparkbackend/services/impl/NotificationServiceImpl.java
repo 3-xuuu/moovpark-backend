@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificatio
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.NotificationEvent;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.NotificationSummary;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.SendResult;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.NotificationRead;
@@ -341,6 +343,9 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     @Transactional
     public void markAsRead(Integer notificationId, Integer userId) {
+        Notification notification = notificationRepository.findById(notificationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Notification not found: " + notificationId));
+        assertNotificationVisible(notification, userId);
         NotificationRead.PK pk = new NotificationRead.PK(notificationId, userId);
         // existsById tránh INSERT + unique violation exception khi user click
         // notification đã đọc (vd. race condition giữa 2 tab). Cheap với
@@ -351,6 +356,51 @@ public class NotificationServiceImpl implements NotificationService {
                 .userId(userId)
                 .readAt(LocalDateTime.now())
                 .build());
+    }
+
+    private void assertNotificationVisible(Notification notification, Integer userId) {
+        Integer userRootId = rootTenantIdForUser(userId);
+        if (userRootId == null || !userRootId.equals(notification.getPartnerId())) {
+            throw new ForbiddenException("Notification is outside your tenant scope.");
+        }
+        if (notification.getRecipientUserId() != null
+                && !notification.getRecipientUserId().equals(userId)) {
+            throw new ForbiddenException("Notification is addressed to another user.");
+        }
+
+        boolean audienceMatches = switch (normalizeAudience(notification.getType())) {
+            case "teacher" -> teacherRepository.findByUserId(userId).isPresent();
+            case STAFF_AUDIENCE -> staffRepository.findByUserId(userId).isPresent()
+                    || partnerRepository.findByUserId(userId).isPresent();
+            default -> parentRepository.findByUserId(userId).isPresent();
+        };
+        if (!audienceMatches) {
+            throw new ForbiddenException("Notification is outside your audience.");
+        }
+
+        Set<Integer> classIds = resolveAudienceClassIds(userId);
+        if (notification.getClassId() != null
+                && (classIds == null || !classIds.contains(notification.getClassId()))) {
+            throw new ForbiddenException("Notification is outside your class scope.");
+        }
+    }
+
+    private Integer rootTenantIdForUser(Integer userId) {
+        var parent = parentRepository.findByUserId(userId);
+        if (parent.isPresent()) return rootOfPartner(parent.get().getPartnerId());
+        var teacher = teacherRepository.findByUserId(userId);
+        if (teacher.isPresent()) return teacher.get().getRootTenantId();
+        var staff = staffRepository.findByUserId(userId);
+        if (staff.isPresent()) return rootOfPartner(staff.get().getPartnerId());
+        return partnerRepository.findByUserId(userId)
+                .map(p -> p.resolveTenantRootId())
+                .orElse(null);
+    }
+
+    private Integer rootOfPartner(Integer partnerId) {
+        return partnerRepository.findById(partnerId)
+                .map(p -> p.resolveTenantRootId())
+                .orElse(null);
     }
 
     @Override

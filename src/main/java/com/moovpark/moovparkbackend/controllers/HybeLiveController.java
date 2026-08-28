@@ -3,11 +3,13 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.integration.proguidepass.HybeLiveSessionClient;
 import com.moovpark.moovparkbackend.integration.proguidepass.HybeLiveSessionClient.HybeLiveSession;
 import com.moovpark.moovparkbackend.integration.proguidepass.ProGuidePassTokenFactory;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.ChatMembershipService;
 import com.moovpark.moovparkbackend.services.push.CallRingPushService;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
@@ -48,6 +50,7 @@ public class HybeLiveController {
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
     private final PlanQuotaValidator quotaValidator;
+    private final ChatMembershipService chatMembershipService;
 
     /** sub gửi sang ProGuidePass — namespace theo userId của MoovPark. */
     private static String subFor(User user) {
@@ -143,10 +146,11 @@ public class HybeLiveController {
 
         // Role callee = NGƯỢC với caller (teacher↔parent). Suy từ principal —
         // KHÔNG tin client để khỏi bị spoof target app OneSignal.
+        Integer calleeUserId = parseAndAuthorizeCallee(user, req.calleeUserId());
         boolean callerIsTeacher = user.getRoles() != null && user.getRoles().contains(UserRole.TEACHER);
         boolean calleeIsTeacher = !callerIsTeacher;
         String caller = displayNameOf(user);
-        String callee = req.calleeUserId().trim();
+        String callee = calleeUserId.toString();
 
         // Ưu tiên CHUÔNG killed-state (FCM data + APNs VoIP) → app callee tự bật
         // CallKit/ConnectionService đổ chuông như cuộc gọi thật.
@@ -183,10 +187,11 @@ public class HybeLiveController {
         if (req == null || req.calleeUserId() == null || req.calleeUserId().isBlank()) {
             return ResponseEntity.badRequest().build();
         }
+        Integer calleeUserId = parseAndAuthorizeCallee(user, req.calleeUserId());
         // Role callee = NGƯỢC caller, suy từ principal (giống callPush) — KHÔNG
         // tin client, và bắt buộc để chọn đúng project FCM (family/teacher).
         boolean callerIsTeacher = user.getRoles() != null && user.getRoles().contains(UserRole.TEACHER);
-        callRingPushService.sendCallEnd(req.calleeUserId().trim(), !callerIsTeacher, req.callId(), displayNameOf(user));
+        callRingPushService.sendCallEnd(calleeUserId.toString(), !callerIsTeacher, req.callId(), displayNameOf(user));
         return ResponseEntity.accepted().build();
     }
 
@@ -215,13 +220,21 @@ public class HybeLiveController {
             @RequestBody LiveAnnounceRequest req,
             @AuthenticationPrincipal User user) {
 
-        if (req == null || req.classId() == null || req.partnerId() == null
+        if (req == null || req.classId() == null
                 || req.code() == null || req.code().isBlank()) {
             return ResponseEntity.badRequest().build();
         }
 
+        if (!chatMembershipService.isClassTeacher(user.getId(), req.classId())) {
+            throw new ForbiddenException("Teachers may only announce live sessions for their own classes.");
+        }
+        Integer classPartnerId = chatMembershipService.partnerIdForRoom("class_" + req.classId());
+        if (classPartnerId == null) {
+            return ResponseEntity.notFound().build();
+        }
+
         notificationService.sendLiveStartedPush(
-                req.classId(), req.partnerId(), req.code(), displayNameOf(user));
+                req.classId(), classPartnerId, req.code(), displayNameOf(user));
 
         return ResponseEntity.accepted().build();
     }
@@ -252,4 +265,17 @@ public class HybeLiveController {
             String hybeLiveBaseUrl,
             long tokenExpiresMinutes
     ) {}
+
+    private Integer parseAndAuthorizeCallee(User caller, String rawCalleeUserId) {
+        final Integer calleeUserId;
+        try {
+            calleeUserId = Integer.valueOf(rawCalleeUserId.trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Invalid callee user id.", ex);
+        }
+        if (!chatMembershipService.canDirectMessage(caller.getId(), calleeUserId)) {
+            throw new ForbiddenException("Caller and callee do not share an active school relationship.");
+        }
+        return calleeUserId;
+    }
 }

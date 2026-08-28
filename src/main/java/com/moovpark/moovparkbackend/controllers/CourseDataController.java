@@ -11,6 +11,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 
 import java.util.List;
 
@@ -22,10 +28,14 @@ import java.util.List;
 public class CourseDataController {
 
     private final CourseDataService courseDataService;
+    private final CallerContextService callerContextService;
+    private final CourseRepository courseRepository;
 
     @Operation(summary = "List all course data for a partner")
     @GetMapping
-    public ResponseEntity<List<CourseDataResponse>> list(@RequestParam Integer partnerId) {
+    public ResponseEntity<List<CourseDataResponse>> list(
+            @RequestParam Integer partnerId, @AuthenticationPrincipal User user) {
+        assertPartnerInScope(user, partnerId);
         return ResponseEntity.ok(courseDataService.getCourseDataList(partnerId));
     }
 
@@ -33,7 +43,9 @@ public class CourseDataController {
     @GetMapping("/{id}")
     public ResponseEntity<CourseDataResponse> detail(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        assertPartnerInScope(user, partnerId);
         return ResponseEntity.ok(courseDataService.getCourseData(id, partnerId));
     }
 
@@ -43,7 +55,12 @@ public class CourseDataController {
             @RequestPart("data") @Valid CreateCourseDataRequest request,
             @RequestPart(value = "image", required = false) MultipartFile image,
             @RequestPart(value = "gallery", required = false) List<MultipartFile> gallery,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        assertPartnerInScope(user, partnerId);
+        var course = courseRepository.findById(request.courseId())
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + request.courseId()));
+        assertPartnerInScope(user, course.getPartnerId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(courseDataService.createCourseData(request, image, gallery, partnerId));
     }
@@ -55,7 +72,9 @@ public class CourseDataController {
             @RequestPart("data") @Valid UpdateCourseDataRequest request,
             @RequestPart(value = "image", required = false) MultipartFile image,
             @RequestPart(value = "gallery", required = false) List<MultipartFile> gallery,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        assertPartnerInScope(user, partnerId);
         return ResponseEntity.ok(courseDataService.updateCourseData(id, request, image, gallery, partnerId));
     }
 
@@ -63,15 +82,25 @@ public class CourseDataController {
     @PatchMapping("/{id}/toggle-active")
     public ResponseEntity<CourseDataResponse> toggleActive(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId) {
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        assertPartnerInScope(user, partnerId);
         return ResponseEntity.ok(courseDataService.toggleActive(id, partnerId));
     }
 
     @Operation(summary = "Delete course data and its marketing image")
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Integer id, @RequestParam Integer partnerId) {
+    public void delete(@PathVariable Integer id, @RequestParam Integer partnerId,
+                       @AuthenticationPrincipal User user) {
+        assertPartnerInScope(user, partnerId);
         courseDataService.deleteCourseData(id, partnerId);
     }
-}
 
+    private void assertPartnerInScope(User user, Integer partnerId) {
+        var context = callerContextService.resolve(user);
+        if (!callerContextService.ownsNode(context, partnerId)) {
+            throw new ForbiddenException("Course data is outside your tenant scope.");
+        }
+    }
+}

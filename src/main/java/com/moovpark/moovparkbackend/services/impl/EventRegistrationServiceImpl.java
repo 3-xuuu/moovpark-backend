@@ -6,10 +6,13 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.EventRegistration;
+import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
@@ -41,6 +44,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
     private final EventRegistrationRepository registrationRepository;
     private final EventRepository eventRepository;
+    private final InvoiceRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
     private final PartnerScopeResolver partnerScopeResolver;
     private final CallerContextService callerContextService;
@@ -206,6 +210,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
         EventRegistration saved = registrationRepository.save(reg);
 
+        createConfirmedInvoice(saved);
+
         event.setCurrentBookings(
                 (event.getCurrentBookings() == null ? 0 : event.getCurrentBookings())
                         + reg.getNumberOfPeople());
@@ -249,6 +255,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         // Decrement counter chi khi truoc do la CONFIRMED (avoid double-decrement
         // neu admin click cancel 2 lan).
         if (wasConfirmed) {
+            rejectInvoice(reg.getId());
             Event event = eventRepository.findById(reg.getEventId()).orElse(null);
             if (event != null) {
                 int decremented = (event.getCurrentBookings() == null ? 0 : event.getCurrentBookings())
@@ -333,6 +340,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
         // Neu xoa registration dang CONFIRMED → can decrement counter de tranh drift.
         if (reg.isConfirmed()) {
+            rejectInvoice(reg.getId());
             Event event = eventRepository.findById(reg.getEventId()).orElse(null);
             if (event != null) {
                 int decremented = (event.getCurrentBookings() == null ? 0 : event.getCurrentBookings())
@@ -343,6 +351,36 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         }
 
         registrationRepository.delete(reg);
+    }
+
+    private void createConfirmedInvoice(EventRegistration registration) {
+        if (invoiceRepository.findByEventRegistrationId(registration.getId()).isPresent()) {
+            return;
+        }
+        java.time.LocalDateTime confirmedAt = registration.getConfirmedAt() != null
+                ? registration.getConfirmedAt() : java.time.LocalDateTime.now();
+        invoiceRepository.save(Invoice.builder()
+                .eventRegistrationId(registration.getId())
+                .partnerId(registration.getPartnerId())
+                .createdAt(confirmedAt)
+                .amount(registration.getAmount() != null
+                        ? registration.getAmount() : java.math.BigDecimal.ZERO)
+                .note("Event registration " + registration.getId())
+                .status(InvoiceStatus.CONFIRMED)
+                .confirmedAt(confirmedAt)
+                .invoiceRequested(Boolean.TRUE.equals(registration.getInvoiceRequested()))
+                .companyName(registration.getCompanyName())
+                .taxCode(registration.getTaxCode())
+                .invoiceAddress(registration.getInvoiceAddress())
+                .invoiceEmail(registration.getInvoiceEmail())
+                .build());
+    }
+
+    private void rejectInvoice(Integer eventRegistrationId) {
+        invoiceRepository.findByEventRegistrationId(eventRegistrationId).ifPresent(invoice -> {
+            invoice.setStatus(InvoiceStatus.REJECTED);
+            invoiceRepository.save(invoice);
+        });
     }
 
     // ===== Helpers =====

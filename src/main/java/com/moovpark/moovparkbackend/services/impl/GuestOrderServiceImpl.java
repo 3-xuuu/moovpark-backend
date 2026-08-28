@@ -7,11 +7,13 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.GuestOrderStatus;
+import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.GuestOrderRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
@@ -59,6 +61,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     private static final int MAX_KEY_RETRIES = 10;
 
     private final GuestOrderRepository orderRepository;
+    private final InvoiceRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
     private final CenterKeyConfigRepository configRepository;
     private final MoovPassKeyRepository keyRepository;
@@ -241,7 +244,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
             order.setInvoiceEmail(request.invoiceEmail());
         }
 
-        applyConfirmedOrder(order);
+        applyConfirmedOrder(order, null, null);
     }
 
     /**
@@ -250,7 +253,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
      * PENDING/PAID→CONFIRMED, generate MoovPass keys, gửi email — mirror
      * RegistrationServiceImpl.applyConfirmedPayment.
      */
-    private void applyConfirmedOrder(GuestOrder order) {
+    private void applyConfirmedOrder(GuestOrder order, String paymentProvider, String paymentReference) {
         switch (order.getStatus()) {
             case PENDING, PAID -> order.setStatus(GuestOrderStatus.CONFIRMED);
             case CONFIRMED -> throw new BusinessException(
@@ -260,6 +263,8 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                     "Cannot confirm order with status: " + order.getStatus());
         }
         orderRepository.save(order);
+
+        createConfirmedInvoice(order, paymentProvider, paymentReference);
 
         // Generate keys (in-transaction → atomic với status change)
         List<MoovPassKey> generatedKeys = generateMoovPassForOrder(order);
@@ -373,7 +378,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
             return false;
         }
 
-        applyConfirmedOrder(order);
+        applyConfirmedOrder(order, provider, transactionId);
 
         intent.setStatus(TuitionPaymentIntentStatus.PAID);
         intent.setPaidAt(LocalDateTime.now());
@@ -382,6 +387,29 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
 
         log.info("applyOnlinePayment applied: intent={}, guestOrder={}", intentId, order.getId());
         return true;
+    }
+
+    private void createConfirmedInvoice(GuestOrder order, String paymentProvider, String paymentReference) {
+        if (invoiceRepository.findByGuestOrderId(order.getId()).isPresent()) {
+            return;
+        }
+        LocalDateTime confirmedAt = LocalDateTime.now();
+        invoiceRepository.save(Invoice.builder()
+                .guestOrderId(order.getId())
+                .partnerId(order.getPartnerId())
+                .createdAt(confirmedAt)
+                .amount(order.getTotalAmount())
+                .note("Guest order " + order.getOrderCode())
+                .status(InvoiceStatus.CONFIRMED)
+                .confirmedAt(confirmedAt)
+                .paymentProvider(paymentProvider)
+                .paymentReference(paymentReference)
+                .invoiceRequested(Boolean.TRUE.equals(order.getInvoiceRequested()))
+                .companyName(order.getCompanyName())
+                .taxCode(order.getTaxCode())
+                .invoiceAddress(order.getInvoiceAddress())
+                .invoiceEmail(order.getInvoiceEmail())
+                .build());
     }
 
     /**

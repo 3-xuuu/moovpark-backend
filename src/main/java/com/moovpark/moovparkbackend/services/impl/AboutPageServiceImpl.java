@@ -41,6 +41,7 @@ public class AboutPageServiceImpl implements AboutPageService {
     @Override
     @Transactional
     public AboutPage getAdminPage(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return repository.findByPartnerId(partnerId)
                 .orElseGet(() -> repository.save(
                         AboutPage.builder().partnerId(partnerId).isEnabled(false).build()));

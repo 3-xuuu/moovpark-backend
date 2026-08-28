@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.*;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.AppIdentityGuard;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -8,6 +10,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -24,13 +28,18 @@ import java.util.Map;
 public class AppRegistrationController {
 
     private final RegistrationService registrationService;
+    private final AppIdentityGuard identityGuard;
 
     @Operation(summary = "Parent registers student for a class")
     @PostMapping
-    public ResponseEntity<?> registerClass(@Valid @RequestBody ClassRegistrationRequest request) {
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<?> registerClass(@Valid @RequestBody ClassRegistrationRequest request,
+                                           @AuthenticationPrincipal User user) {
         try {
+            var parent = identityGuard.requireParent(user, request.parentId());
+            identityGuard.requireChild(parent, request.studentId());
             var registration = registrationService.registerClass(
-                    request.studentId(), request.classId(), request.parentId());
+                    request.studentId(), request.classId(), parent.getId());
             return ResponseEntity.ok(Map.of("success", true, "data", registration));
         } catch (IllegalStateException ex) {
             return ResponseEntity.status(409).body(Map.of("success", false, "message", ex.getMessage()));

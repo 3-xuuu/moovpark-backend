@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.repositories.AiSuggestedQuestionRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AiSuggestedQuestionService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -30,6 +31,7 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
     private final AiSuggestedQuestionRepository repository;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final TenantService tenantService;
 
     @Override
     @Transactional(readOnly = true)
@@ -55,12 +57,14 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
     @Override
     @Transactional(readOnly = true)
     public List<AiSuggestedQuestion> getAdmin(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return repository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }
 
     @Override
     @Transactional
     public AiSuggestedQuestion create(AiSuggestedQuestion question) {
+        tenantService.assertCanManageTenantPage(question.getPartnerId());
         // Enforce trần 5 câu — chặn ở service (single source), không phụ thuộc FE.
         if (repository.countByPartnerId(question.getPartnerId()) >= MAX_QUESTIONS) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -76,6 +80,7 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
     public AiSuggestedQuestion update(Integer id, AiSuggestedQuestion question) {
         AiSuggestedQuestion existing = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Suggested question not found"));
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
         // Chỉ dịch lại khi question thực sự đổi (tránh tốn Azure quota).
         boolean questionChanged = question.getQuestion() != null
@@ -94,7 +99,10 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
     @Override
     @Transactional
     public void delete(Integer id) {
-        repository.deleteById(id);
+        AiSuggestedQuestion existing = repository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Suggested question not found"));
+        tenantService.assertCanManageTenantPage(existing.getPartnerId());
+        repository.delete(existing);
     }
 
     private String resolveSourceLang(Integer partnerId) {

@@ -27,6 +27,8 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -76,6 +78,7 @@ public class ChatController {
     private final com.moovpark.moovparkbackend.services.NotificationService notificationService;
     private final com.moovpark.moovparkbackend.services.ClassMeetingService meetingService;
     private final SimpMessagingTemplate messagingTemplate;
+    private final CallerContextService callerContextService;
 
     /** Prefix room nhóm lớp — phân biệt với room 1-1 ("teacher_lo_hi"). */
     private static final String CLASS_ROOM_PREFIX = "class_";
@@ -108,7 +111,13 @@ public class ChatController {
 
     @Operation(summary = "[WEB] List messages for a partner")
     @GetMapping("/api/messages")
-    public ResponseEntity<List<MessageSummary>> listMessages(@RequestParam Integer partnerId) {
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT')")
+    public ResponseEntity<List<MessageSummary>> listMessages(
+            @RequestParam Integer partnerId, @AuthenticationPrincipal User principal) {
+        var context = callerContextService.resolve(principal);
+        if (!callerContextService.ownsNode(context, partnerId)) {
+            throw new ForbiddenException("Messages are outside your tenant scope.");
+        }
         return ResponseEntity.ok(messageService.getMessagesByPartner(partnerId));
     }
 
@@ -134,8 +143,12 @@ public class ChatController {
             @RequestParam Integer senderId,
             @RequestParam Integer partnerId) {
         assertSelf(principal, senderId);
+        if (!membership.canDirectMessage(senderId, request.receiverId())) {
+            throw new ForbiddenException("Direct-message recipient is outside your school relationship.");
+        }
+        Integer effectivePartnerId = membership.rootIdForUser(senderId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(messageService.sendMessage(request, senderId, partnerId));
+                .body(messageService.sendMessage(request, senderId, effectivePartnerId));
     }
 
     @Operation(summary = "[WEB] Get unread message count for a user")
@@ -169,8 +182,14 @@ public class ChatController {
         if (teacher == null || parent == null) {
             return ResponseEntity.status(404).body(Map.of("error", "Profile not found."));
         }
+        if (!senderId.equals(teacher.getUserId()) && !senderId.equals(parent.getUserId())) {
+            throw new ForbiddenException("Sender is not one of the requested chat participants.");
+        }
 
         Integer receiverId = senderId.equals(teacher.getUserId()) ? parent.getUserId() : teacher.getUserId();
+        if (!membership.canDirectMessage(senderId, receiverId)) {
+            throw new ForbiddenException("Parent and teacher do not share an active class.");
+        }
 
         // WHY sort id rồi ghép roomName: đảm bảo 1 cặp (A,B) và (B,A) đều ra cùng roomName.
         Integer[] ids = {senderId, receiverId};
@@ -367,6 +386,8 @@ public class ChatController {
         //    broadcast kèm senderName để mọi thành viên biết ai gửi.
         //    Guard đã chạy ở ChatChannelInterceptor.guardSend — handler này không có principal.
         if (membership.isGroupRoom(room)) {
+            Integer effectivePartnerId = membership.partnerIdForRoom(room);
+            if (effectivePartnerId == null) throw new ForbiddenException("Room tenant could not be resolved.");
             Message gm = Message.builder()
                     .senderId(request.senderId())
                     .receiverId(null)
@@ -377,7 +398,7 @@ public class ChatController {
                     .attachmentSizeBytes(request.attachmentSizeBytes())
                     .sentAt(LocalDateTime.now())
                     .isRead(false)
-                    .partnerId(request.partnerId())
+                    .partnerId(effectivePartnerId)
                     .roomName(room)
                     .build();
             messageRepository.save(gm);
@@ -393,6 +414,9 @@ public class ChatController {
         Integer u1 = Integer.parseInt(parts[1]);
         Integer u2 = Integer.parseInt(parts[2]);
         Integer receiverId = request.senderId().equals(u1) ? u2 : u1;
+        if (!membership.canDirectMessage(request.senderId(), receiverId)) {
+            throw new ForbiddenException("Direct-message recipient is outside your school relationship.");
+        }
 
         Message message = Message.builder()
                 .senderId(request.senderId())
@@ -404,7 +428,7 @@ public class ChatController {
                 .attachmentSizeBytes(request.attachmentSizeBytes())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
-                .partnerId(request.partnerId())
+                .partnerId(membership.rootIdForUser(request.senderId()))
                 .build();
 
         messageRepository.save(message);
@@ -477,6 +501,7 @@ public class ChatController {
                                               @RequestParam Integer senderId,
                                               @RequestParam Integer partnerId,
                                               @Valid @RequestBody SendGroupMessageRequest body) {
+        assertSelf(principal, senderId);
         // Chỉ GV phụ trách lớp được gửi tin nhóm; phụ huynh chỉ đọc.
         if (!membership.isClassTeacher(senderId, classId)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Only the class teacher can send group messages."));
@@ -492,7 +517,8 @@ public class ChatController {
                 .attachmentSizeBytes(body.attachmentSizeBytes())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
-                .partnerId(partnerId)
+                .partnerId(classRepository.findById(classId).map(ClassEntity::getPartnerId)
+                        .orElseThrow(() -> new ForbiddenException("Class not found.")))
                 .roomName(room)
                 .build();
         messageRepository.save(gm);
@@ -566,6 +592,8 @@ public class ChatController {
             throw new ForbiddenException("You may not post in this room.");
         }
 
+        Integer effectivePartnerId = membership.partnerIdForRoom(roomName);
+        if (effectivePartnerId == null) throw new ForbiddenException("Room tenant could not be resolved.");
         Message gm = Message.builder()
                 .senderId(senderId)
                 .receiverId(null)
@@ -576,7 +604,7 @@ public class ChatController {
                 .attachmentSizeBytes(body.attachmentSizeBytes())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
-                .partnerId(partnerId)
+                .partnerId(effectivePartnerId)
                 .roomName(roomName)
                 .build();
         messageRepository.save(gm);
@@ -609,6 +637,9 @@ public class ChatController {
         assertSelf(principal, userId);
         // Mọi room nhóm dùng chung mốc last_read_at; chỉ 1-1 mới có cờ is_read trên từng tin.
         if (membership.isGroupRoom(roomName)) {
+            if (!membership.isRoomMember(userId, roomName)) {
+                throw new ForbiddenException("You are not a member of this room.");
+            }
             ChatRoomRead read = chatRoomReadRepository.findByUserIdAndRoomName(userId, roomName)
                     .orElseGet(() -> ChatRoomRead.builder().userId(userId).roomName(roomName).build());
             read.setLastReadAt(LocalDateTime.now());
@@ -624,6 +655,9 @@ public class ChatController {
         try {
             Integer u1 = Integer.parseInt(parts[1]);
             Integer u2 = Integer.parseInt(parts[2]);
+            if (!userId.equals(u1) && !userId.equals(u2)) {
+                throw new ForbiddenException("You are not part of this conversation.");
+            }
             Integer other = userId.equals(u1) ? u2 : u1;
             int updated = messageRepository.markThreadRead(userId, other);
             return ResponseEntity.ok(Map.of("ok", true, "updated", updated));
@@ -673,10 +707,13 @@ public class ChatController {
                                            @RequestParam Integer senderId,
                                            @RequestParam Integer partnerId,
                                            @Valid @RequestBody com.moovpark.moovparkbackend.dto.request.ClassMeetingRequests.CreateMeetingRequest body) {
+        assertSelf(principal, senderId);
         if (!membership.isClassTeacher(senderId, classId)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Only the class teacher can create meetings."));
         }
-        var meeting = meetingService.create(classId, senderId, partnerId, body);
+        Integer effectivePartnerId = classRepository.findById(classId).map(ClassEntity::getPartnerId)
+                .orElseThrow(() -> new ForbiddenException("Class not found."));
+        var meeting = meetingService.create(classId, senderId, effectivePartnerId, body);
 
         // Card lịch nhúng chat: message row link meeting, text = tiêu đề (làm preview).
         String room = CLASS_ROOM_PREFIX + classId;
@@ -686,7 +723,7 @@ public class ChatController {
                 .messageText(meeting.getTitle())
                 .sentAt(LocalDateTime.now())
                 .isRead(false)
-                .partnerId(partnerId)
+                .partnerId(effectivePartnerId)
                 .roomName(room)
                 .meetingId(meeting.getId())
                 .build();
@@ -707,7 +744,7 @@ public class ChatController {
         // OneSignal push tới phụ huynh. Thay cho chat-push để tránh 2 lớp OS push
         // (card đã broadcast realtime + badge unread ở trên).
         notificationService.sendMeetingNotification(
-                classId, partnerId, meeting.getTitle(), meeting.getMeetingAt(), resolveUserName(senderId), false);
+                classId, effectivePartnerId, meeting.getTitle(), meeting.getMeetingAt(), resolveUserName(senderId), false);
         return ResponseEntity.status(HttpStatus.CREATED).body(summary);
     }
 

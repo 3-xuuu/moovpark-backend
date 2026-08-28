@@ -32,6 +32,7 @@ public class FranchisePageServiceImpl implements FranchisePageService {
     @Override
     @Transactional
     public FranchisePage getAdminPage(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return repository.findByPartnerId(partnerId)
                 .orElseGet(() -> repository.save(
                         FranchisePage.builder().partnerId(partnerId).isEnabled(false).build()));

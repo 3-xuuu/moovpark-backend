@@ -737,6 +737,15 @@ public class StatisticsServiceImpl implements StatisticsService {
                         Map<Integer, String> partnerNames = relevantPartners.stream()
                                         .collect(Collectors.toMap(Partner::getId, Partner::getName));
 
+                        List<Invoice> confirmedInvoices = invoiceRepository.findConfirmedInRange(
+                                        partnerIds, InvoiceStatus.CONFIRMED, from, to);
+                        java.util.Set<Integer> invoicedGuestOrderIds = confirmedInvoices.stream()
+                                        .map(Invoice::getGuestOrderId).filter(java.util.Objects::nonNull)
+                                        .collect(java.util.stream.Collectors.toSet());
+                        java.util.Set<Integer> invoicedEventRegistrationIds = confirmedInvoices.stream()
+                                        .map(Invoice::getEventRegistrationId).filter(java.util.Objects::nonNull)
+                                        .collect(java.util.stream.Collectors.toSet());
+
                         // ─────────────────── SOURCE 1: MoovPass keys (chi ROOT) ───────────────────
                         // WHY chi count keys cua root: Zone khong duoc cap quyen tao MoovPass —
                         //   chi Complex/Center moi sinh key. Neu loop het partnerIds se nham
@@ -760,6 +769,8 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 List<MoovPassKey> keys = keyRepository.findWithDetailsByPartnerIds(List.of(rootId)).stream()
                                                 .filter(k -> !k.getGeneratedAt().isBefore(from)
                                                                 && !k.getGeneratedAt().isAfter(to))
+                                                .filter(k -> k.getGuestOrderId() == null
+                                                                || !invoicedGuestOrderIds.contains(k.getGuestOrderId()))
                                                 .toList();
 
                                 totalKeys = keys.size();
@@ -783,13 +794,12 @@ public class StatisticsServiceImpl implements StatisticsService {
                         //   = sum Invoice.amount status=CONFIRMED, theo confirmedAt window. Filter
                         //   ra rootId de tranh double-count neu root tinh co invoice rieng (kich ban
                         //   hiem, nhung defensive).
-                        List<Integer> zoneIds = partnerIds.stream()
-                                        .filter(pid -> !pid.equals(rootId))
-                                        .toList();
-
-                        if (!zoneIds.isEmpty()) {
-                                List<Invoice> invoices = invoiceRepository.findConfirmedInRange(
-                                                zoneIds, InvoiceStatus.CONFIRMED, from, to);
+                        if (!partnerIds.isEmpty()) {
+                                List<Invoice> invoices = confirmedInvoices.stream()
+                                                .filter(inv -> inv.getGuestOrderId() != null
+                                                                || inv.getEventRegistrationId() != null
+                                                                || !rootId.equals(inv.getPartnerId()))
+                                                .toList();
 
                                 for (Invoice inv : invoices) {
                                         BigDecimal amount = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
@@ -814,10 +824,15 @@ public class StatisticsServiceImpl implements StatisticsService {
                         //   Aggregate cung partnerKeysMap/partnerRevenueMap → 1 zone gop ca invoice
                         //   + event vao 1 row breakdown (don gian UI, sourceType="INVOICE" generic
                         //   nghia "zone earnings" — chua tach rieng vi UX over-engineering).
+                        // ─────────────────── Build response ───────────────────
+                        // Legacy event confirmations predate sale invoices. Keep them as a
+                        // fallback; new confirmations are already counted by invoice above.
                         if (!partnerIds.isEmpty()) {
                                 List<com.moovpark.moovparkbackend.models.EventRegistration> eventRegs =
                                                 eventRegistrationRepository.findConfirmedRevenueInRange(
-                                                                partnerIds, from, to);
+                                                                partnerIds, from, to).stream()
+                                                                .filter(reg -> !invoicedEventRegistrationIds.contains(reg.getId()))
+                                                                .toList();
 
                                 for (var reg : eventRegs) {
                                         BigDecimal amount = reg.getAmount();
@@ -833,7 +848,6 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 }
                         }
 
-                        // ─────────────────── Build response ───────────────────
                         for (String dateStr : dailyKeysMap.keySet()) {
                                 dailyTrend.add(new StatisticsResponses.DailyKeyStats(
                                                 dateStr, dailyKeysMap.get(dateStr),

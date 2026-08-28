@@ -10,6 +10,11 @@ import com.moovpark.moovparkbackend.repositories.ReportRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.ReportService;
 import com.moovpark.moovparkbackend.services.StudentScopeGuard;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.ReportTemplateRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -30,6 +35,10 @@ public class ReportServiceImpl implements ReportService {
     private final ReportRepository reportRepository;
     private final FileService fileService;
     private final StudentScopeGuard studentScopeGuard;
+    private final ClassRepository classRepository;
+    private final StudentClassRepository studentClassRepository;
+    private final PartnerRepository partnerRepository;
+    private final ReportTemplateRepository reportTemplateRepository;
 
     // WHY giu ten bien `partnerId` trong signature:
     //   Controller (web + mobile) van gui param "partnerId" — value sau V20260514
@@ -105,6 +114,26 @@ public class ReportServiceImpl implements ReportService {
                                      Integer partnerId, Integer branchId) {
         // Guard IDOR: HS phải thuộc scope caller (partnerId = rootTenantId).
         studentScopeGuard.assertInScope(request.studentId(), partnerId, branchId);
+        var clazz = classRepository.findById(request.classId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
+        Integer classRootId = partnerRepository.findById(clazz.getPartnerId())
+                .map(partner -> partner.resolveTenantRootId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class tenant not found."));
+        if (!partnerId.equals(classRootId) || (branchId != null && !branchId.equals(clazz.getPartnerId()))) {
+            throw new ForbiddenException("Class is outside your report scope.");
+        }
+        var enrollment = studentClassRepository.findByStudentIdAndClassId(request.studentId(), request.classId());
+        if (enrollment.isEmpty() || enrollment.get().isWithdrawn()) {
+            throw new ForbiddenException("Student is not actively enrolled in the report class.");
+        }
+        if (request.teacherId() != null && clazz.getTeacherId() != null
+                && !request.teacherId().equals(clazz.getTeacherId())) {
+            throw new ForbiddenException("Report teacher is not assigned to this class.");
+        }
+        if (request.reportTemplateId() != null
+                && reportTemplateRepository.findByIdAndRootTenantId(request.reportTemplateId(), partnerId).isEmpty()) {
+            throw new ForbiddenException("Report template is outside your tenant scope.");
+        }
 
         // TERM → giữ term, bỏ sessionDate; SESSION → ngược lại. Tránh dữ liệu lẫn lộn.
         String periodType = normalizePeriod(request.periodType());

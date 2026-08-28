@@ -52,6 +52,7 @@ public class SafetyPillarServiceImpl implements SafetyPillarService {
     @Override
     @Transactional(readOnly = true)
     public List<SafetyPillar> getAdminPillars(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return safetyPillarRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }
 

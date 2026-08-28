@@ -52,6 +52,19 @@ public interface StudentClassRepository extends JpaRepository<StudentClass, Stud
 
     Optional<StudentClass> findByStudentIdAndClassId(int studentId, int classId);
 
+    @Query("""
+            SELECT DISTINCT sc.studentId FROM StudentClass sc
+            WHERE sc.studentId IN :studentIds
+              AND sc.isWithdrawn = false
+              AND (sc.classEntity.teacherId = :teacherId OR EXISTS (
+                    SELECT cs.id FROM ClassSchedule cs
+                    WHERE cs.classId = sc.classId AND cs.teacherId = :teacherId
+              ))
+            """)
+    List<Integer> findActiveStudentIdsTaughtByTeacher(
+            @Param("studentIds") List<Integer> studentIds,
+            @Param("teacherId") Integer teacherId);
+
     /**
      * classId (active, chua withdrawn) ma 1 nhom hoc sinh dang theo hoc.
      *

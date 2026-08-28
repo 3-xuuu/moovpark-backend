@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
@@ -238,12 +239,22 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         var student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
 
+        if (student.getParentId() == null || !student.getParentId().equals(parentId)) {
+            throw new ForbiddenException("Parents may only register their own children.");
+        }
+
         if (!"Currently studying".equals(student.getStatus())) {
             throw new BusinessException("Student is not currently studying.");
         }
 
         var classEntity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
+        Integer classRootId = partnerRepository.findById(classEntity.getPartnerId())
+                .map(Partner::resolveTenantRootId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class tenant not found."));
+        if (student.getRootTenantId() == null || !student.getRootTenantId().equals(classRootId)) {
+            throw new ForbiddenException("Student and class must belong to the same tenant.");
+        }
 
         if (classEntity.getClosedAt() != null) {
             throw new BusinessException("This class is closed and no longer accepts new registrations.");

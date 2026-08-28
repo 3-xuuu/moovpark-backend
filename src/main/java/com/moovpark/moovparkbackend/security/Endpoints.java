@@ -197,7 +197,7 @@ public class Endpoints {
     // (không được đụng quản trị tenant: phát hành vé, bank, tenant page...) nên phải
     // liệt kê tách bạch cho đúng phạm vi tối thiểu.
     public static final String[] SCANNER_ROLES =
-            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "HR", "GATE_SCANNER"};
+            {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "GATE_SCANNER"};
 
     // ──────────────────── CONTROLLER GUARDS GOM VỀ ĐÂY ────────────────────
     // WHY: các controller dưới có @PreAuthorize ĐỒNG NHẤT (mọi method cùng 1 bộ role,

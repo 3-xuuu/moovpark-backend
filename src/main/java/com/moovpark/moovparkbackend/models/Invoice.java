@@ -34,6 +34,14 @@ public class Invoice {
     @Column(name = "moov_pass_key_id")
     private Integer moovPassKeyId;
 
+    /** Sale invoice for a public guest ticket order. Exactly one source id is populated. */
+    @Column(name = "guest_order_id", unique = true)
+    private Integer guestOrderId;
+
+    /** Sale invoice for a paid event registration. Exactly one source id is populated. */
+    @Column(name = "event_registration_id", unique = true)
+    private Integer eventRegistrationId;
+
     @Column(name = "partner_id")
     private Integer partnerId;
 

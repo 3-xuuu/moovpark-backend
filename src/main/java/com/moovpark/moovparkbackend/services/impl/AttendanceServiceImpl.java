@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.repositories.CheckInRepository;
 import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.LeaveRequestRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.services.AttendanceService;
 import com.moovpark.moovparkbackend.services.FileService;
 import lombok.RequiredArgsConstructor;
@@ -49,6 +50,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final CheckInRepository checkInRepository;
     private final ClassScheduleRepository scheduleRepository;
     private final StudentRepository studentRepository;
+    private final StudentClassRepository studentClassRepository;
     private final FileService fileService;
 
     /**
@@ -67,6 +69,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         ClassSchedule schedule = scheduleRepository.findById(scheduleId)
                 .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
         assertAssignedTeacher(schedule, teacherId);
+        assertStudentEnrolled(schedule, studentId);
 
         // Kiểm tra có đơn nghỉ phép được duyệt không → tự động set status EXCUSED
         Optional<LeaveRequest> approvedLeave = leaveRequestRepository
@@ -194,6 +197,9 @@ public class AttendanceServiceImpl implements AttendanceService {
             throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException(
                     "Parents may only submit leave requests for their own children.");
         }
+        ClassSchedule schedule = scheduleRepository.findById(classScheduleId)
+                .orElseThrow(() -> new ResourceNotFoundException("Schedule not found."));
+        assertStudentEnrolled(schedule, studentId);
 
         // Không cho gửi 2 đơn cho cùng buổi học
         if (leaveRequestRepository.findByClassScheduleIdAndStudentId(classScheduleId, studentId).isPresent()) {
@@ -286,6 +292,13 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (schedule == null || teacherId == null || !teacherId.equals(schedule.getTeacherId())) {
             throw new com.moovpark.moovparkbackend.exceptions.ForbiddenException(
                     "Teachers may only manage attendance for their assigned sessions.");
+        }
+    }
+
+    private void assertStudentEnrolled(ClassSchedule schedule, Integer studentId) {
+        var enrollment = studentClassRepository.findByStudentIdAndClassId(studentId, schedule.getClassId());
+        if (enrollment.isEmpty() || enrollment.get().isWithdrawn()) {
+            throw new ForbiddenException("Student is not actively enrolled in this schedule's class.");
         }
     }
 

@@ -59,6 +59,7 @@ public class BlogServiceImpl implements BlogService {
     @Override
     @Transactional(readOnly = true)
     public List<BlogPost> getAdminPosts(Integer partnerId) {
+        tenantService.assertCanManageTenantPage(partnerId);
         return blogPostRepository.findByPartnerIdOrderByDisplayOrderAscCreatedAtDesc(partnerId);
     }
 

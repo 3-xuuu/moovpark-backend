@@ -7,6 +7,12 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.AcademicImportService;
 import com.moovpark.moovparkbackend.services.AcademicScopeResolver;
 import com.moovpark.moovparkbackend.services.AcademicService;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.enums.AttachableType;
+import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
+import com.moovpark.moovparkbackend.repositories.CourseRepository;
+import com.moovpark.moovparkbackend.repositories.LessonRepository;
 import com.moovpark.moovparkbackend.utils.ExcelImportSupport;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,6 +39,9 @@ public class AcademicController {
     private final AcademicService academicService;
     private final AcademicScopeResolver scopeResolver;
     private final AcademicImportService academicImportService;
+    private final CourseRepository courseRepository;
+    private final LessonRepository lessonRepository;
+    private final AttachmentRepository attachmentRepository;
 
     // ==================== BULK IMPORT (EXCEL) ====================
 
@@ -233,21 +242,27 @@ public class AcademicController {
     @Operation(summary = "Get lessons for a course")
     @GetMapping("/courses/{courseId}/lessons")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
-    public ResponseEntity<List<LessonSummary>> getLessons(@PathVariable Integer courseId) {
+    public ResponseEntity<List<LessonSummary>> getLessons(@PathVariable Integer courseId,
+                                                          @AuthenticationPrincipal User user) {
+        assertCourseVisible(user, courseId);
         return ResponseEntity.ok(academicService.getLessons(courseId));
     }
 
     @Operation(summary = "Get lesson details with attachments")
     @GetMapping("/lessons/{id}")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
-    public ResponseEntity<LessonDetail> getLesson(@PathVariable Integer id) {
+    public ResponseEntity<LessonDetail> getLesson(@PathVariable Integer id,
+                                                  @AuthenticationPrincipal User user) {
+        assertLessonVisible(user, id);
         return ResponseEntity.ok(academicService.getLesson(id));
     }
 
     @Operation(summary = "Create a lesson under a course")
     @PostMapping("/courses/{courseId}/lessons")
     public ResponseEntity<LessonSummary> createLesson(
-            @PathVariable Integer courseId, @Valid @RequestBody CreateLessonRequest request) {
+            @PathVariable Integer courseId, @Valid @RequestBody CreateLessonRequest request,
+            @AuthenticationPrincipal User user) {
+        assertCourseVisible(user, courseId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(academicService.createLesson(courseId, request));
     }
@@ -255,14 +270,17 @@ public class AcademicController {
     @Operation(summary = "Update a lesson")
     @PutMapping("/lessons/{id}")
     public ResponseEntity<LessonSummary> updateLesson(
-            @PathVariable Integer id, @Valid @RequestBody UpdateLessonRequest request) {
+            @PathVariable Integer id, @Valid @RequestBody UpdateLessonRequest request,
+            @AuthenticationPrincipal User user) {
+        assertLessonVisible(user, id);
         return ResponseEntity.ok(academicService.updateLesson(id, request));
     }
 
     @Operation(summary = "Delete a lesson and its attachments")
     @DeleteMapping("/lessons/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteLesson(@PathVariable Integer id) {
+    public void deleteLesson(@PathVariable Integer id, @AuthenticationPrincipal User user) {
+        assertLessonVisible(user, id);
         academicService.deleteLesson(id);
     }
 
@@ -271,7 +289,9 @@ public class AcademicController {
     @Operation(summary = "Get all attachments for a lesson")
     @GetMapping("/lessons/{lessonId}/attachments")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
-    public ResponseEntity<List<AttachmentResponse>> getLessonAttachments(@PathVariable Integer lessonId) {
+    public ResponseEntity<List<AttachmentResponse>> getLessonAttachments(
+            @PathVariable Integer lessonId, @AuthenticationPrincipal User user) {
+        assertLessonVisible(user, lessonId);
         return ResponseEntity.ok(academicService.getLessonAttachments(lessonId));
     }
 
@@ -280,7 +300,9 @@ public class AcademicController {
     public ResponseEntity<AttachmentResponse> addLessonAttachment(
             @PathVariable Integer lessonId,
             @RequestPart("file") MultipartFile file,
-            @RequestParam(required = false) String description) {
+            @RequestParam(required = false) String description,
+            @AuthenticationPrincipal User user) {
+        assertLessonVisible(user, lessonId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(academicService.addLessonAttachment(lessonId, file, description));
     }
@@ -288,7 +310,29 @@ public class AcademicController {
     @Operation(summary = "Delete an attachment")
     @DeleteMapping("/attachments/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteLessonAttachment(@PathVariable Integer id) {
+    public void deleteLessonAttachment(@PathVariable Integer id,
+                                       @AuthenticationPrincipal User user) {
+        var attachment = attachmentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Attachment not found: " + id));
+        if (attachment.getAttachableType() != AttachableType.LESSON) {
+            throw new ForbiddenException("Attachment is not an academic lesson attachment.");
+        }
+        assertLessonVisible(user, attachment.getAttachableId());
         academicService.deleteLessonAttachment(id);
+    }
+
+    private void assertCourseVisible(User user, Integer courseId) {
+        var course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseId));
+        List<Integer> visibleIds = scopeResolver.resolveVisiblePartnerIds(user, course.getPartnerId());
+        if (visibleIds == null || !visibleIds.contains(course.getPartnerId())) {
+            throw new ForbiddenException("Academic resource is outside your tenant scope.");
+        }
+    }
+
+    private void assertLessonVisible(User user, Integer lessonId) {
+        var lesson = lessonRepository.findById(lessonId)
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found: " + lessonId));
+        assertCourseVisible(user, lesson.getCourseId());
     }
 }

@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -71,22 +72,30 @@ public class StatisticsController {
         //   Tin JWT.partnerId tu Partner record la dung scope; service tu detect isRoot
         //   tu partner.type (CENTER/COMPLEX vs PARTNER) de chon pool query (root) hoac
         //   scope query (zone qua enrollment/junction).
-        return fallback;
+        return partnerRepository.findByUserId(user.getId())
+                .map(p -> p.getId())
+                .orElse(fallback);
     }
 
     @Operation(summary = "Student registration statistics (attendance, leave, invoices)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC','RECEPTION','SALES','ACCOUNTANT')")
     @GetMapping("/students")
-    public ResponseEntity<StudentStatsResult> getStudentStats(@RequestParam Integer partnerId) {
-        return ResponseEntity.ok(statisticsService.getStudentRegistrationStats(partnerId));
+    public ResponseEntity<StudentStatsResult> getStudentStats(
+            @RequestParam Integer partnerId, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(statisticsService.getStudentRegistrationStats(
+                resolveRootTenantId(user, partnerId)));
     }
 
     @Operation(summary = "Teacher monthly statistics (check-in rate)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC','RECEPTION')")
     @GetMapping("/teachers")
     public ResponseEntity<TeacherStatsResult> getTeacherStats(
             @RequestParam Integer partnerId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
-        return ResponseEntity.ok(statisticsService.getTeacherMonthlyStats(partnerId, fromDate, toDate));
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(statisticsService.getTeacherMonthlyStats(
+                resolveRootTenantId(user, partnerId), fromDate, toDate));
     }
 
     // ──────────────────── Partner Admin Endpoints ────────────────────
@@ -144,14 +153,16 @@ public class StatisticsController {
     public ResponseEntity<CenterDashboardResponse> getCenterDashboard(
             @RequestParam Integer centerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User user) {
 
         if (fromDate == null)
             fromDate = LocalDate.now().minusDays(30);
         if (toDate == null)
             toDate = LocalDate.now();
 
-        return ResponseEntity.ok(statisticsService.getCenterDashboard(centerId, fromDate, toDate));
+        return ResponseEntity.ok(statisticsService.getCenterDashboard(
+                resolveRootTenantId(user, centerId), fromDate, toDate));
     }
 
     @Operation(summary = "Center Admin: Get revenue statistics per center")
@@ -159,13 +170,15 @@ public class StatisticsController {
     public ResponseEntity<CenterRevenueReport> getCenterRevenue(
             @RequestParam Integer centerId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User user) {
 
         if (fromDate == null)
             fromDate = LocalDate.now().minusDays(30);
         if (toDate == null)
             toDate = LocalDate.now();
 
-        return ResponseEntity.ok(statisticsService.getCenterRevenueReport(centerId, fromDate, toDate));
+        return ResponseEntity.ok(statisticsService.getCenterRevenueReport(
+                resolveRootTenantId(user, centerId), fromDate, toDate));
     }
 }
