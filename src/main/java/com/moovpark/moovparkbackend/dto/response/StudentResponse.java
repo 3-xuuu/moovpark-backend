@@ -21,7 +21,7 @@ public class StudentResponse {
             LocalDate dateOfBirth,
             String status,
             boolean isWithdrawn,
-            String classes,
+            String classNames,
             List<Integer> classIds,
             List<Integer> withdrawnClassIds,
             String parentFullName,
@@ -35,7 +35,7 @@ public class StudentResponse {
              * zone khác) → read-only. Với root: luôn true.
              */
             boolean editable,
-            List<ClassInfo> classList
+            List<ClassInfo> classes
     ) {}
 
     public record ClassInfo(
