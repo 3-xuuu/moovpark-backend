@@ -43,6 +43,12 @@ function mergeLesson(chapter, spec, defaultPolicy) {
         practiceLabel: clone(picked[0].practiceLabel),
         durationSec: Math.min(600, picked.reduce((sum, lesson) => sum + Number(lesson.durationSec ?? 0), 0)),
         accessPolicy: spec.accessPolicy ?? defaultPolicy,
+        videoSections: picked.map((lesson) => ({
+            title: clone(lesson.title),
+            practicePath: lesson.practicePath,
+            practiceLabel: clone(lesson.practiceLabel),
+        })),
+        extraVideoScreens: clone(spec.extraVideoScreens ?? []),
     };
 }
 
@@ -85,7 +91,7 @@ const centerChapters = [
         { slug: "payroll-and-plan", lessons: ["branch-payroll-preparation-and-root-approval", "limits-and-upgrades"] },
     ], { defaultPolicy: "ROOT_COMMON" }),
     compactChapter(centerSource, "admissions-and-communications", [
-        { slug: "hyper-inbox-banner-and-ai", lessons: ["inbox-where-every-request-lands", "banner-and-moov-ai"], accessPolicy: "HYPER_ROOT" },
+        { slug: "hyper-inbox-banner-and-ai", lessons: ["inbox-where-every-request-lands", "banner-and-moov-ai"], accessPolicy: "HYPER_ROOT", extraVideoScreens: ["/admin/ai-assistant"] },
         { slug: "targeted-notifications", lessons: ["sending-notifications-to-the-right-people"] },
     ], { defaultPolicy: "ROOT_COMMON", quizPolicy: "HYPER_ROOT" }),
     compactChapter(centerSource, "reports-certificates-and-reviews", [

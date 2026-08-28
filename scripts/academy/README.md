@@ -13,11 +13,16 @@ có thể không có quiz; `emit-seed.mjs` hỗ trợ quiz chapter dạng option
 cd moovpark-backend
 node scripts/academy/audit-content.mjs operations
 node scripts/academy/emit-seed.mjs operations
+node scripts/academy/build-operations-video-script.mjs
 ```
 
 Apply migration lesson policy trước, sau đó chạy
 `scripts/postgresql/seed_academy_operations_courses_quizzes.sql`. Xem ma trận quyền và quy trình archive an toàn tại
 `docs/ACADEMY_OPERATIONS_UNIFIED_COURSE.md`.
+
+Kịch bản quay course gộp được sinh ra workspace `docs/ACADEMY_OPERATIONS_VIDEO_SCRIPT.md`; bản chỉ có
+lời thoại cho giọng đọc AI nằm ở `docs/ACADEMY_OPERATIONS_VOICEOVER.md`. Mỗi lesson nội dung là một video,
+quiz không quay. Kịch bản PARTNER vẫn là file riêng như trước.
 
 ## Pipeline video CENTER
 
