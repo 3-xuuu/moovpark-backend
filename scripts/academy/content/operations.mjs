@@ -173,12 +173,12 @@ export default {
     level: "BEGINNER",
     sortOrder: 10,
     title: {
-        vi: "Vận hành MoovPark: Center và Complex",
-        en: "MoovPark operations: Center and Complex",
-        zh: "MoovPark 运营：Center 与 Complex",
-        th: "การดำเนินงาน MoovPark: Center และ Complex",
-        id: "Operasional MoovPark: Center dan Complex",
-        ms: "Operasi MoovPark: Center dan Complex",
+        vi: "Quản lý trung tâm & tổ hợp",
+        en: "Center & Complex Management",
+        zh: "中心与综合体管理",
+        th: "การบริหารศูนย์และคอมเพล็กซ์",
+        id: "Manajemen Center & Complex",
+        ms: "Pengurusan Pusat & Kompleks",
     },
     summary: {
         vi: "Một lộ trình chung cho chủ Center Pro, Center Hyper Licensing và Complex; bài ngoài gói hoặc role được hiển thị ở trạng thái khóa.",
