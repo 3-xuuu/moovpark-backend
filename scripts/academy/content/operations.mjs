@@ -10,6 +10,12 @@ function sourceChapter(course, slug) {
     return chapter;
 }
 
+function sourceLesson(course, chapterSlug, lessonSlug) {
+    const lesson = sourceChapter(course, chapterSlug).lessons.find((item) => item.slug === lessonSlug);
+    if (!lesson) throw new Error(`Missing source lesson ${chapterSlug}/${lessonSlug}`);
+    return lesson;
+}
+
 function withoutFirstHeading(markdown) {
     return String(markdown ?? "").replace(/^##\s+.+\r?\n+/, "").trim();
 }
@@ -101,6 +107,11 @@ const centerChapters = [
     ], { defaultPolicy: "ROOT_COMMON", quiz: false }),
 ];
 
+const complexFinanceSource = clone(complexSource);
+sourceChapter(complexFinanceSource, "complex-finance").lessons.push(clone(
+    sourceLesson(complexSource, "complex-consolidated-operations", "monthly-complex-review"),
+));
+
 const complexChapters = [
     compactChapter(complexSource, "complex-zone-foundation", [
         {
@@ -118,8 +129,20 @@ const complexChapters = [
             videoSectionPaths: ["/admin/partners", "/admin/partners", "/admin/partners", "/admin/notifications"],
         },
     ], { defaultPolicy: "COMPLEX_ROOT", quiz: false }),
-    compactChapter(complexSource, "complex-finance", [
-        { slug: "complex-finance-control", lessons: ["zone-bank-fallback", "consolidated-revenue-by-zone", "two-invoice-types", "root-payroll-and-zone-inputs"] },
+    compactChapter(complexFinanceSource, "complex-finance", [
+        {
+            slug: "complex-finance-control",
+            title: {
+                vi: "Kiểm soát tài chính và rà soát tháng",
+                en: "Financial control and monthly review",
+                zh: "财务管控与月度复盘",
+                th: "ควบคุมการเงินและทบทวนรายเดือน",
+                id: "Kontrol keuangan dan tinjauan bulanan",
+                ms: "Kawalan kewangan dan semakan bulanan",
+            },
+            lessons: ["zone-bank-fallback", "consolidated-revenue-by-zone", "two-invoice-types", "root-payroll-and-zone-inputs", "monthly-complex-review"],
+            videoSectionPaths: ["/admin/bank-accounts", "/admin/revenue", "/admin/invoices", "/admin/payroll", "/admin"],
+        },
     ], { defaultPolicy: "COMPLEX_ROOT", quiz: false, identityLessonSlug: "complex-finance-control" }),
     compactChapter(complexSource, "tenant-brand-and-map", [
         { slug: "flagship-complex-map", lessons: ["flagship-tenant-map"], accessPolicy: "COMPLEX_ROOT" },
@@ -140,13 +163,6 @@ const complexChapters = [
             recordingScreens: ["/admin/tenant-page"],
         },
     ], { defaultPolicy: "COMPLEX_ROOT", identityLessonSlug: "public-tenant-content" }),
-    compactChapter(complexSource, "complex-consolidated-operations", [
-        {
-            slug: "complex-monthly-operations",
-            lessons: ["reports-and-certificates-root", "attendance-and-moovpass-chainwide", "inbox-and-service-routing", "monthly-complex-review"],
-            videoSectionPaths: ["/admin/reports", "/admin/moovpass", "/admin/inbox", "/admin"],
-        },
-    ], { defaultPolicy: "COMPLEX_ROOT" }),
 ];
 
 export default {

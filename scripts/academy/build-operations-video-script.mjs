@@ -34,8 +34,7 @@ const VIDEO_PREP = {
     "zone-delegation-and-guardrails": "Hai khu có capability khác nhau, một tài khoản khu để đối chiếu trước/sau và thông báo nháp theo khu.",
     "public-tenant-content": "Tenant đã có subdomain, logo, bộ màu demo và quyền Hyper/Complex; chuẩn bị một thay đổi nhỏ ở template, bố cục, Hero và menu để minh hoạ Draft → Preview → Publish.",
     "flagship-complex-map": "Ít nhất 3 khu có địa chỉ/toạ độ demo và một khu thiếu dữ liệu để minh hoạ bước kiểm tra.",
-    "complex-finance-control": "Tài khoản ngân hàng root/khu, doanh thu theo 3 khu, hai loại hoá đơn và một kỳ lương nháp.",
-    "complex-monthly-operations": "Dữ liệu báo cáo, chứng chỉ, điểm danh, MoovPass và Inbox của cùng một tháng ở ít nhất 2 khu.",
+    "complex-finance-control": "Tài khoản ngân hàng root/khu, doanh thu theo 3 khu, hai loại hoá đơn, một kỳ lương nháp và checklist rà soát tháng có người phụ trách/hạn xử lý.",
 };
 
 const MERGE_AUDIT = [
