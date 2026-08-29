@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.services.ChatMembershipService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
@@ -27,7 +28,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/upload")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','HR','ACCOUNTANT')")
+@PreAuthorize("hasAnyRole('SYSTEM_ADMIN','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','HR','ACCOUNTANT')")
 @Tag(name = "Upload", description = "Generic generic file upload endpoint")
 public class UploadController {
 
@@ -103,6 +104,14 @@ public class UploadController {
     }
 
     private void assertStorageQuota(User user) {
+        if (user == null) {
+            throw new ForbiddenException("Authentication is required to upload files.");
+        }
+        // Academy/system assets are owned by the platform, not by a tenant. A
+        // SYSTEM_ADMIN therefore has no tenant root to charge storage against.
+        if (user.getRoles().contains(UserRole.SYSTEM_ADMIN)) {
+            return;
+        }
         Integer rootTenantId = chatMembershipService.rootIdForUser(user.getId());
         if (rootTenantId == null) {
             throw new ForbiddenException("Your account is not assigned to a tenant.");

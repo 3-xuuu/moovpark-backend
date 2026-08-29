@@ -14,6 +14,9 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 class RoleAuthorizationInvariantTest {
 
+    private static final String UPLOAD_ROLES =
+            "hasAnyRole('SYSTEM_ADMIN','CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','HR','ACCOUNTANT')";
+
     private static final String REPORT_TEMPLATE_WRITE_ROLES =
             "hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')";
 
@@ -72,6 +75,13 @@ class RoleAuthorizationInvariantTest {
         var guard = AcademicController.class.getAnnotation(PreAuthorize.class);
         assertNotNull(guard);
         assertEquals(ACADEMIC_WRITE_ROLES, guard.value());
+    }
+
+    @Test
+    void systemAdminCanUploadPlatformAcademyAssets() {
+        var guard = UploadController.class.getAnnotation(PreAuthorize.class);
+        assertNotNull(guard);
+        assertEquals(UPLOAD_ROLES, guard.value());
     }
 
     @Test

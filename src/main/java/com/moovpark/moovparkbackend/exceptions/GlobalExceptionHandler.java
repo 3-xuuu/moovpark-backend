@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.exceptions;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -63,6 +64,18 @@ public class GlobalExceptionHandler {
         problemDetail.setType(URI.create("https://moovpark.com/errors/forbidden"));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", ex.getMessage());
+        return problemDetail;
+    }
+
+    /** Method-level Spring Security denials must remain 403, not fall through to 500. */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ProblemDetail handleAccessDenied(AccessDeniedException ex) {
+        String message = "Access denied.";
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, message);
+        problemDetail.setTitle("Forbidden");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/forbidden"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
         return problemDetail;
     }
 
