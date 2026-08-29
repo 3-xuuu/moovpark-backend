@@ -266,6 +266,7 @@ function buildSql(course) {
         index + 1,
         sqlText(chapter.title.vi),
         sqlJson(chapter.title),
+        sqlText(chapter.identityLessonSlug ?? null),
     ]);
 
     const lessonRows = [];
@@ -389,10 +390,28 @@ ON CONFLICT (slug) DO UPDATE SET
     sort_order = EXCLUDED.sort_order, access_mode = ${sqlAccessMode(accessMode)}, updated_at = CURRENT_TIMESTAMP;
 
 CREATE TEMP TABLE ${prefix}_modules (
-    module_order INTEGER PRIMARY KEY, title TEXT NOT NULL, title_i18n TEXT NOT NULL
+    module_order INTEGER PRIMARY KEY, title TEXT NOT NULL, title_i18n TEXT NOT NULL,
+    identity_lesson_slug TEXT
 ) ON COMMIT DROP;
-INSERT INTO ${prefix}_modules (module_order, title, title_i18n) VALUES
+INSERT INTO ${prefix}_modules (module_order, title, title_i18n, identity_lesson_slug) VALUES
 ${rows(moduleRows)};
+
+-- Some courses intentionally reorder existing chapters. Because academy_modules
+-- has no stable slug, use an opt-in lesson identity to move the existing module
+-- before stale cleanup. This preserves lesson IDs, video URLs and user progress.
+UPDATE academy_modules AS module SET
+    sort_order = seed.module_order, updated_at = CURRENT_TIMESTAMP
+FROM ${prefix}_modules seed
+CROSS JOIN ${prefix}_courses course_seed
+JOIN academy_courses course ON course.slug = course_seed.slug
+WHERE seed.identity_lesson_slug IS NOT NULL
+  AND module.course_id = course.id
+  AND module.sort_order <> seed.module_order
+  AND EXISTS (
+      SELECT 1 FROM academy_lessons identity_lesson
+      WHERE identity_lesson.module_id = module.id
+        AND identity_lesson.slug = seed.identity_lesson_slug
+  );
 
 UPDATE academy_modules AS module SET
     title = seed.title, title_i18n = seed.title_i18n, updated_at = CURRENT_TIMESTAMP

@@ -49,6 +49,7 @@ function mergeLesson(chapter, spec, defaultPolicy) {
             practiceLabel: clone(lesson.practiceLabel),
         })),
         extraVideoScreens: clone(spec.extraVideoScreens ?? []),
+        recordingScreens: clone(spec.recordingScreens ?? []),
     };
 }
 
@@ -64,6 +65,7 @@ function compactChapter(course, slug, lessonSpecs, options = {}) {
     return {
         slug: source.slug,
         title: clone(source.title),
+        ...(options.identityLessonSlug ? { identityLessonSlug: options.identityLessonSlug } : {}),
         accessPolicy: options.quizPolicy ?? options.defaultPolicy,
         lessons: lessonSpecs.map((spec) => mergeLesson(source, spec, options.defaultPolicy)),
         ...(options.quiz === false ? {} : {
@@ -116,19 +118,28 @@ const complexChapters = [
             videoSectionPaths: ["/admin/partners", "/admin/partners", "/admin/partners", "/admin/notifications"],
         },
     ], { defaultPolicy: "COMPLEX_ROOT", quiz: false }),
+    compactChapter(complexSource, "complex-finance", [
+        { slug: "complex-finance-control", lessons: ["zone-bank-fallback", "consolidated-revenue-by-zone", "two-invoice-types", "root-payroll-and-zone-inputs"] },
+    ], { defaultPolicy: "COMPLEX_ROOT", quiz: false, identityLessonSlug: "complex-finance-control" }),
     compactChapter(complexSource, "tenant-brand-and-map", [
+        { slug: "flagship-complex-map", lessons: ["flagship-tenant-map"], accessPolicy: "COMPLEX_ROOT" },
         {
             slug: "public-tenant-content",
+            title: {
+                vi: "Thiết lập và xuất bản Tenant Page",
+                en: "Set up and publish the Tenant Page",
+                zh: "设置并发布租户页面",
+                th: "ตั้งค่าและเผยแพร่ Tenant Page",
+                id: "Siapkan dan terbitkan Tenant Page",
+                ms: "Sediakan dan terbitkan Tenant Page",
+            },
             lessons: ["tenant-page-root-only", "tenant-content-tabs", "blog-and-about-chain-story"],
             accessPolicy: "HYPER_ROOT",
             videoSectionPaths: ["/admin/tenant-page", "/admin/tenant-content?tab=faqs", "/admin/tenant-content?tab=blog"],
             extraVideoScreens: ["/admin/tenant-content?tab=aboutPage"],
+            recordingScreens: ["/admin/tenant-page"],
         },
-        { slug: "flagship-complex-map", lessons: ["flagship-tenant-map"], accessPolicy: "COMPLEX_ROOT" },
-    ], { defaultPolicy: "COMPLEX_ROOT" }),
-    compactChapter(complexSource, "complex-finance", [
-        { slug: "complex-finance-control", lessons: ["zone-bank-fallback", "consolidated-revenue-by-zone", "two-invoice-types", "root-payroll-and-zone-inputs"] },
-    ], { defaultPolicy: "COMPLEX_ROOT", quiz: false }),
+    ], { defaultPolicy: "COMPLEX_ROOT", identityLessonSlug: "public-tenant-content" }),
     compactChapter(complexSource, "complex-consolidated-operations", [
         {
             slug: "complex-monthly-operations",

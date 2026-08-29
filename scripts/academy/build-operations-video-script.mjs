@@ -32,7 +32,7 @@ const VIDEO_PREP = {
     "reports-certificates-and-reviews": "Một mẫu báo cáo nháp, một mẫu chứng chỉ đã phát hành, học viên hoàn thành khoá và vài đánh giá demo.",
     "complex-tree-foundation": "Một COMPLEX có ít nhất 3 khu ở nhiều trạng thái, quota gần ngưỡng và pool nhân sự root đã có dữ liệu.",
     "zone-delegation-and-guardrails": "Hai khu có capability khác nhau, một tài khoản khu để đối chiếu trước/sau và thông báo nháp theo khu.",
-    "public-tenant-content": "Tenant page, FAQ/thư viện ảnh và bài giới thiệu ở trạng thái nháp; toàn bộ hình và thông tin đều là demo.",
+    "public-tenant-content": "Tenant đã có subdomain, logo, bộ màu demo và quyền Hyper/Complex; chuẩn bị một thay đổi nhỏ ở template, bố cục, Hero và menu để minh hoạ Draft → Preview → Publish.",
     "flagship-complex-map": "Ít nhất 3 khu có địa chỉ/toạ độ demo và một khu thiếu dữ liệu để minh hoạ bước kiểm tra.",
     "complex-finance-control": "Tài khoản ngân hàng root/khu, doanh thu theo 3 khu, hai loại hoá đơn và một kỳ lương nháp.",
     "complex-monthly-operations": "Dữ liệu báo cáo, chứng chỉ, điểm danh, MoovPass và Inbox của cùng một tháng ở ít nhất 2 khu.",
@@ -42,8 +42,111 @@ const MERGE_AUDIT = [
     ["Video 3 + 4", "Cùng ROOT_COMMON", "19 phút, 5 màn và 5 nhóm nghiệp vụ", "Không gộp"],
     ["Video 7 + 8", "Cùng ROOT_COMMON", "17 phút, gồm nhận tiền, cổng thanh toán, hoá đơn và doanh thu", "Không gộp"],
     ["Video 10 + 11", "Chủ đề truyền thông gần nhau", "Khác HYPER_ROOT và ROOT_COMMON; gộp sẽ khóa sai Center Pro", "Không gộp"],
-    ["Video 15 + 16", "Cùng nhóm tenant công khai", "Khác HYPER_ROOT và COMPLEX_ROOT; gộp sẽ mở sai bản đồ Complex", "Không gộp"],
+    ["Video 16 + 17", "Cùng nhóm tenant công khai", "Khác COMPLEX_ROOT và HYPER_ROOT; gộp sẽ mở sai bản đồ Complex cho Center Hyper", "Không gộp"],
 ];
+
+const CUSTOM_TIMELINES = {
+    "public-tenant-content": [
+        {
+            start: 0,
+            end: 15,
+            action: "Hiện tiêu đề “Thiết lập và xuất bản Tenant Page”, sau đó mở `/admin/tenant-page`.",
+            voice: "Video này hướng dẫn toàn bộ luồng thiết lập Tenant Page, xem trước bản nháp và xuất bản trang công khai.",
+            result: "Tiêu đề rõ, giao diện tiếng Việt và đúng tenant demo.",
+        },
+        {
+            start: 15,
+            end: 45,
+            action: "Cuộn chậm từ đầu trang để giới thiệu các nhóm cấu hình; chỉ vào URL công khai của tenant.",
+            voice: "Tenant Page là nơi chủ Center Hyper hoặc Complex dựng mặt tiền công khai. Trước khi chỉnh, hãy kiểm đúng tenant và đúng địa chỉ trang, vì mọi thay đổi được xuất bản sẽ ảnh hưởng trực tiếp đến khách truy cập.",
+            result: "Tên tenant, trạng thái subdomain và các nhóm cấu hình hiện rõ.",
+        },
+        {
+            start: 45,
+            end: 90,
+            action: "Tại `Giao diện trang`, mở bốn thẻ mẫu, chọn một mẫu khác và xác nhận cảnh báo nếu xuất hiện.",
+            voice: "Bắt đầu bằng mẫu giao diện. Mỗi mẫu có màu, kiểu trình bày và nhóm section mặc định khác nhau. Hãy đọc phần mô tả và xem trước các section trước khi chọn. Đổi mẫu có thể làm một số section không được mẫu mới hỗ trợ tạm ẩn, nên chưa xuất bản ngay sau bước này.",
+            result: "Mẫu mới được đánh dấu đang chọn và trang nạp lại đúng cấu hình mẫu.",
+        },
+        {
+            start: 90,
+            end: 135,
+            action: "Mở nhóm màu sắc và kiểu chữ; đổi một màu thương hiệu và font demo, sau đó giữ phần preview nút trên màn hình.",
+            voice: "Tiếp theo, chỉnh màu thương hiệu, màu nút, màu chữ và font. Chỉ dùng màu có độ tương phản dễ đọc. Phần xem trước nhỏ giúp kiểm nhanh nút chính và nút kêu gọi hành động, nhưng vẫn cần xem toàn trang ở bước Preview trước khi công khai.",
+            result: "Màu và font demo thay đổi; chữ trên nút vẫn dễ đọc.",
+        },
+        {
+            start: 135,
+            end: 195,
+            action: "Tại `Bố cục trang`, kéo một section bằng tay cầm, dùng nút lên/xuống cho section khác rồi tắt một section demo.",
+            voice: "Ở Bố cục trang, bạn có thể sắp xếp thứ tự và bật hoặc tắt từng section. Kéo bằng tay cầm khi dùng chuột; trên thiết bị cảm ứng có thể dùng nút lên xuống. Chỉ bật phần đã có nội dung. Một section trống dù được bật vẫn tạo trải nghiệm thiếu hoàn thiện cho khách.",
+            result: "Thứ tự section đổi, section demo được tắt và trạng thái tự động lưu xuất hiện.",
+        },
+        {
+            start: 195,
+            end: 255,
+            action: "Mở `Nội dung landing page`; mở nhóm Hero, sửa tiêu đề, mô tả và CTA demo rồi chờ autosave hoàn tất.",
+            voice: "Mở phần Nội dung landing page và chỉnh nhóm Hero trước. Tiêu đề nên nói rõ giá trị chính, mô tả ngắn gọn, còn CTA phải dẫn đến hành động cụ thể như xem lớp hoặc đăng ký tư vấn. Các trường được sửa sẽ tự lưu vào bản nháp; chưa có nội dung nào lên trang thật ở thời điểm này.",
+            result: "Hero và CTA có nội dung demo mới; chỉ báo autosave kết thúc.",
+        },
+        {
+            start: 255,
+            end: 300,
+            action: "Mở `Menu header`; đổi nhãn một mục, chọn đúng loại đích đến và sắp xếp lại vị trí mục đó.",
+            voice: "Menu header cần ngắn và dẫn đúng nơi. Chọn đúng loại đích đến: section trên trang, trang con hoặc đường dẫn phù hợp. Sau khi đổi nhãn hoặc vị trí, kiểm để không tạo hai mục cùng nghĩa và không để liên kết dẫn tới phần đang bị tắt.",
+            result: "Mục menu có nhãn, loại đích và vị trí mới; thay đổi được tự lưu vào draft.",
+        },
+        {
+            start: 300,
+            end: 345,
+            action: "Tại `Các trang con`, bật/tắt một trang demo và đối chiếu với mục menu vừa chỉnh.",
+            voice: "Các trang con như FAQ có cấu hình hiển thị riêng. Nếu tắt một trang, hãy kiểm lại menu để không còn liên kết chết. Nếu bật trang, hãy chắc rằng nội dung đã sẵn sàng và thống nhất với thông tin trên trang chủ.",
+            result: "Trạng thái trang con khớp với menu điều hướng.",
+        },
+        {
+            start: 345,
+            end: 385,
+            action: "Cuộn lên thanh trạng thái màu vàng; chỉ lần lượt `Huỷ thay đổi`, `Xem trước` và `Xuất bản` nhưng chưa bấm xuất bản.",
+            voice: "Khi hệ thống hiện thanh thay đổi chưa xuất bản, toàn bộ chỉnh sửa bố cục, nội dung, menu và trang con đang nằm chung trong một Draft. Nút Huỷ sẽ bỏ toàn bộ draft, còn Xuất bản cũng đưa toàn bộ thay đổi lên live cùng lúc; không thể xuất bản riêng từng phần.",
+            result: "Thanh draft chung và đủ ba hành động được nhìn thấy rõ.",
+        },
+        {
+            start: 385,
+            end: 455,
+            action: "Bấm `Xem trước`; lần lượt chọn Desktop, Tablet và Mobile, cuộn qua Hero, menu và section vừa sửa.",
+            voice: "Bấm Xem trước để đọc bản nháp như một khách truy cập. Kiểm lần lượt Desktop, Tablet và Mobile. Quan sát Hero có bị xuống dòng xấu không, menu có vừa màn hình không, CTA có dễ bấm không, thứ tự section có hợp lý không và section vừa tắt đã biến mất chưa.",
+            result: "Preview mở đúng draft; ba kích thước thiết bị hiển thị lần lượt và không có lỗi bố cục rõ ràng.",
+        },
+        {
+            start: 455,
+            end: 510,
+            action: "Đóng Preview, cuộn lại các khu vực vừa thay đổi và đối chiếu checklist trước khi publish.",
+            voice: "Đóng Preview và rà lại lần cuối. Kiểm tên thương hiệu, màu, Hero, CTA, menu, trang con, thứ tự section, số liên hệ và đường dẫn đăng ký. Vì Publish áp dụng toàn bộ draft, đừng chỉ kiểm phần vừa sửa sau cùng rồi bỏ sót thay đổi được lưu từ trước.",
+            result: "Checklist được đối chiếu đủ; không còn thay đổi ngoài ý muốn.",
+        },
+        {
+            start: 510,
+            end: 555,
+            action: "Bấm `Xuất bản`, chờ thông báo thành công và giữ thanh trạng thái cho đến khi draft biến mất.",
+            voice: "Khi mọi thứ đã đúng, bấm Xuất bản và chờ thông báo thành công. Không đóng trang trong lúc hệ thống đang xử lý. Thanh draft biến mất cho biết bản nháp đã được đưa lên trang thật; nếu còn thanh này, hãy kiểm lỗi trước khi thử lại.",
+            result: "Thông báo publish thành công xuất hiện và thanh draft biến mất.",
+        },
+        {
+            start: 555,
+            end: 585,
+            action: "Mở URL công khai ở tab mới, tải lại trang và kiểm nhanh Hero, menu, CTA cùng section vừa chỉnh.",
+            voice: "Cuối cùng, mở URL công khai ở tab mới và tải lại trang. Xác nhận Hero, menu, CTA và bố cục đang hiển thị đúng như Preview. Đây mới là bước kết thúc; thông báo thành công trong trang quản trị chưa thay thế việc kiểm tra trải nghiệm thật.",
+            result: "Trang public hiển thị đúng phiên bản vừa xuất bản.",
+        },
+        {
+            start: 585,
+            end: 600,
+            action: "Giữ trang public và hiện checklist: Chọn mẫu → Chỉnh nội dung → Preview → Publish → Kiểm trang thật.",
+            voice: "Tóm lại: chọn mẫu, chỉnh nội dung, kiểm toàn bộ Draft trên ba thiết bị, xuất bản rồi mở trang thật để xác nhận.",
+            result: "Kết thúc video với trang public và checklist đầy đủ.",
+        },
+    ],
+};
 
 function words(text) {
     return (String(text).match(/[\p{L}\p{N}]+/gu) ?? []).length;
@@ -246,13 +349,19 @@ function buildVideo(chapter, lesson, index) {
         actions: actions(section),
         screen: lesson.videoSections[sectionIndex].practicePath ?? lesson.practicePath,
     }));
-    const narrationWords = blocks.reduce((sum, block) => sum + words(block.narration) + words(block.title), 0);
+    const customTimeline = CUSTOM_TIMELINES[lesson.slug];
+    const narrationWords = customTimeline
+        ? customTimeline.reduce((sum, row) => sum + words(row.voice), 0)
+        : blocks.reduce((sum, block) => sum + words(block.narration) + words(block.title), 0);
     const narrationSec = Math.ceil((narrationWords / WPM) * 60 * PAUSE_FACTOR);
-    const targetSec = Math.max(lesson.durationSec, narrationSec);
-    const screens = [...new Set([
+    const targetSec = customTimeline?.at(-1)?.end ?? Math.max(lesson.durationSec, narrationSec);
+    const inferredScreens = [
         ...blocks.map((block) => block.screen),
         ...(lesson.extraVideoScreens ?? []),
-    ].filter(Boolean))];
+    ];
+    const screens = [...new Set((lesson.recordingScreens?.length
+        ? lesson.recordingScreens
+        : inferredScreens).filter(Boolean))];
     return {
         index: index + 1,
         chapter,
@@ -261,7 +370,7 @@ function buildVideo(chapter, lesson, index) {
         screens,
         narrationWords,
         targetSec,
-        timeline: buildTimeline(blocks, targetSec, lesson),
+        timeline: customTimeline ?? buildTimeline(blocks, targetSec, lesson),
         file: `operations-${String(index + 1).padStart(2, "0")}-${lesson.slug}.mp4`,
     };
 }
