@@ -21,15 +21,64 @@ public final class CurrencyResolver {
 
     /**
      * Map ISO country code → ISO currency code.
-     * Mở rộng: thêm entry mới khi Moovpark vào thêm thị trường.
+     *
+     * 6 nước đầu (VN/SG/MY/TH/ID/PH) là thị trường vận hành gốc — GIỮ NGUYÊN
+     * giá trị, nhiều nơi (payroll, royalty, revenue ledger) đã phụ thuộc.
+     * Phần mở rộng bên dưới phục vụ center/complex mở ở nước khác cần lương/
+     * hoa hồng/ledger tính đúng nội tệ — KHÔNG đụng tới giá subscription SaaS
+     * (bảng plan_pricing chỉ có cột base_price_vnd/base_price_sgd_cents, VN
+     * dùng VND còn lại toàn bộ dùng SGD cố định — xem PublicSubscriptionController;
+     * đây là mô hình giá nhị phân cố ý, KHÔNG map theo currency ở đây).
+     *
+     * Chỉ thêm currency có 0 hoặc 2 chữ số thập phân (khớp {@link #minorUnitsPerMajor}).
+     * Bỏ qua nhóm 3 chữ số thập phân (KWD/BHD/OMR/JOD...) vì hiếm đối tác và
+     * cần xử lý riêng — các nước đó rơi về fallback SGD như trước.
      */
-    private static final Map<String, String> COUNTRY_TO_CURRENCY = Map.of(
-            "VN", "VND",
-            "SG", "SGD",
-            "MY", "MYR",
-            "TH", "THB",
-            "ID", "IDR",
-            "PH", "PHP"
+    private static final Map<String, String> COUNTRY_TO_CURRENCY = Map.ofEntries(
+            Map.entry("VN", "VND"),
+            Map.entry("SG", "SGD"),
+            Map.entry("MY", "MYR"),
+            Map.entry("TH", "THB"),
+            Map.entry("ID", "IDR"),
+            Map.entry("PH", "PHP"),
+            // --- Mở rộng global ---
+            Map.entry("US", "USD"),
+            Map.entry("GB", "GBP"),
+            Map.entry("AU", "AUD"),
+            Map.entry("NZ", "NZD"),
+            Map.entry("CA", "CAD"),
+            Map.entry("CN", "CNY"),
+            Map.entry("HK", "HKD"),
+            Map.entry("TW", "TWD"),
+            Map.entry("JP", "JPY"),
+            Map.entry("KR", "KRW"),
+            Map.entry("IN", "INR"),
+            Map.entry("CH", "CHF"),
+            Map.entry("SE", "SEK"),
+            Map.entry("NO", "NOK"),
+            Map.entry("DK", "DKK"),
+            Map.entry("RU", "RUB"),
+            Map.entry("BR", "BRL"),
+            Map.entry("MX", "MXN"),
+            Map.entry("AE", "AED"),
+            Map.entry("SA", "SAR"),
+            Map.entry("QA", "QAR"),
+            Map.entry("ZA", "ZAR"),
+            Map.entry("EG", "EGP"),
+            Map.entry("NG", "NGN"),
+            Map.entry("KE", "KES"),
+            Map.entry("PK", "PKR"),
+            Map.entry("BD", "BDT"),
+            Map.entry("LK", "LKR"),
+            Map.entry("NP", "NPR"),
+            // --- Eurozone (19 nước) ---
+            Map.entry("AT", "EUR"), Map.entry("BE", "EUR"), Map.entry("CY", "EUR"),
+            Map.entry("EE", "EUR"), Map.entry("FI", "EUR"), Map.entry("FR", "EUR"),
+            Map.entry("DE", "EUR"), Map.entry("GR", "EUR"), Map.entry("IE", "EUR"),
+            Map.entry("IT", "EUR"), Map.entry("LV", "EUR"), Map.entry("LT", "EUR"),
+            Map.entry("LU", "EUR"), Map.entry("MT", "EUR"), Map.entry("NL", "EUR"),
+            Map.entry("PT", "EUR"), Map.entry("SK", "EUR"), Map.entry("SI", "EUR"),
+            Map.entry("ES", "EUR")
     );
 
     /** Tập hợp currency codes hợp lệ — derive từ COUNTRY_TO_CURRENCY values. */
@@ -65,21 +114,24 @@ public final class CurrencyResolver {
     /**
      * Số đơn vị nhỏ nhất trong 1 đơn vị chính của currency.
      *
-     * <p><b>VND = 1</b> (không có hào trong thực tế) — 2.400.000 lưu là 2400000.
-     * <b>SGD/MYR/THB/PHP = 100</b> — S$120 lưu là 12000 cents.
-     * <b>IDR = 1</b> — rupiah không dùng sen từ lâu.</p>
+     * <p><b>VND/IDR/JPY/KRW = 1</b> (không dùng đơn vị lẻ trong thực tế).
+     * <b>Còn lại (SGD/MYR/THB/PHP + toàn bộ currency mở rộng: USD/EUR/GBP/...) = 100.</b></p>
      *
      * <p><b>WHY cần hàm này:</b> hệ thống có 2 quy ước lưu tiền song song —
      * subscription/hoa hồng affiliate lưu ĐƠN VỊ NHỎ NHẤT (plan_pricing dùng cột
      * {@code base_price_sgd_cents}), còn phí nền tảng/học phí/MoovPass lưu ĐƠN VỊ
      * CHÍNH (MoovPass S$3 → phí S$0.15). Cộng thẳng 2 nhóm với nhau sai 100 lần
      * cho SGD. Mọi báo cáo trộn 2 nhóm PHẢI quy đổi qua đây trước.</p>
+     *
+     * <p>GOTCHA: thêm currency mới vào {@link #COUNTRY_TO_CURRENCY} PHẢI xét hàm
+     * này — currency 0-decimal (kiểu JPY/KRW) liệt kê ở nhánh "1", currency
+     * 3-decimal (KWD/BHD/OMR) KHÔNG được thêm ở đây (chưa xử lý).</p>
      */
     public static int minorUnitsPerMajor(String currencyCode) {
         if (currencyCode == null) return 1;
         return switch (currencyCode.trim().toUpperCase()) {
-            case "SGD", "MYR", "THB", "PHP" -> 100;
-            default -> 1; // VND, IDR
+            case "VND", "IDR", "JPY", "KRW" -> 1;
+            default -> 100; // SGD, MYR, THB, PHP + toàn bộ currency mở rộng
         };
     }
 

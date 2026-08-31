@@ -25,7 +25,16 @@ public final class TimeZoneResolver {
 
     private TimeZoneResolver() {}
 
-    /** ISO 3166-1 alpha-2 country → IANA timezone. */
+    /**
+     * ISO 3166-1 alpha-2 country → IANA timezone.
+     *
+     * GOTCHA nuoc nhieu mui gio (US/RU/AU/CA/BR/MX): chon 1 zone dai dien
+     * (thu do/thanh pho lon nhat theo dan so trung tam) — CHUA ho tro business
+     * day theo tung bang/tinh. Neu co doi tac o zone khac cua nuoc do, "hom nay"
+     * co the lech vai gio — chap nhan duoc vi day la nuoc moi mo, uu tien co
+     * con hon khong co (truoc day toan bo group nay bi tinh theo +8 SG, sai
+     * nang hon nhieu).
+     */
     private static final Map<String, ZoneId> COUNTRY_TO_ZONE = Map.ofEntries(
             Map.entry("VN", ZoneId.of("Asia/Ho_Chi_Minh")),  // UTC+7
             Map.entry("TH", ZoneId.of("Asia/Bangkok")),       // UTC+7
@@ -35,7 +44,45 @@ public final class TimeZoneResolver {
             Map.entry("PH", ZoneId.of("Asia/Manila")),        // UTC+8
             Map.entry("CN", ZoneId.of("Asia/Shanghai")),      // UTC+8
             Map.entry("HK", ZoneId.of("Asia/Hong_Kong")),     // UTC+8
-            Map.entry("TW", ZoneId.of("Asia/Taipei"))         // UTC+8
+            Map.entry("TW", ZoneId.of("Asia/Taipei")),        // UTC+8
+            // --- Mo rong global ---
+            Map.entry("JP", ZoneId.of("Asia/Tokyo")),
+            Map.entry("KR", ZoneId.of("Asia/Seoul")),
+            Map.entry("IN", ZoneId.of("Asia/Kolkata")),
+            Map.entry("US", ZoneId.of("America/New_York")),   // nhieu mui gio, xem GOTCHA
+            Map.entry("GB", ZoneId.of("Europe/London")),
+            Map.entry("AU", ZoneId.of("Australia/Sydney")),   // nhieu mui gio, xem GOTCHA
+            Map.entry("NZ", ZoneId.of("Pacific/Auckland")),
+            Map.entry("CA", ZoneId.of("America/Toronto")),    // nhieu mui gio, xem GOTCHA
+            Map.entry("CH", ZoneId.of("Europe/Zurich")),
+            Map.entry("SE", ZoneId.of("Europe/Stockholm")),
+            Map.entry("NO", ZoneId.of("Europe/Oslo")),
+            Map.entry("DK", ZoneId.of("Europe/Copenhagen")),
+            Map.entry("RU", ZoneId.of("Europe/Moscow")),      // nhieu mui gio, xem GOTCHA
+            Map.entry("BR", ZoneId.of("America/Sao_Paulo")),  // nhieu mui gio, xem GOTCHA
+            Map.entry("MX", ZoneId.of("America/Mexico_City")),// nhieu mui gio, xem GOTCHA
+            Map.entry("AE", ZoneId.of("Asia/Dubai")),
+            Map.entry("SA", ZoneId.of("Asia/Riyadh")),
+            Map.entry("QA", ZoneId.of("Asia/Qatar")),
+            Map.entry("ZA", ZoneId.of("Africa/Johannesburg")),
+            Map.entry("EG", ZoneId.of("Africa/Cairo")),
+            Map.entry("NG", ZoneId.of("Africa/Lagos")),
+            Map.entry("KE", ZoneId.of("Africa/Nairobi")),
+            Map.entry("PK", ZoneId.of("Asia/Karachi")),
+            Map.entry("BD", ZoneId.of("Asia/Dhaka")),
+            Map.entry("LK", ZoneId.of("Asia/Colombo")),
+            Map.entry("NP", ZoneId.of("Asia/Kathmandu")),
+            // --- Eurozone (CET/CEST, dai dien Paris) ---
+            Map.entry("AT", ZoneId.of("Europe/Paris")), Map.entry("BE", ZoneId.of("Europe/Paris")),
+            Map.entry("CY", ZoneId.of("Asia/Nicosia")), Map.entry("EE", ZoneId.of("Europe/Tallinn")),
+            Map.entry("FI", ZoneId.of("Europe/Helsinki")), Map.entry("FR", ZoneId.of("Europe/Paris")),
+            Map.entry("DE", ZoneId.of("Europe/Paris")), Map.entry("GR", ZoneId.of("Europe/Athens")),
+            Map.entry("IE", ZoneId.of("Europe/Dublin")), Map.entry("IT", ZoneId.of("Europe/Paris")),
+            Map.entry("LV", ZoneId.of("Europe/Riga")), Map.entry("LT", ZoneId.of("Europe/Vilnius")),
+            Map.entry("LU", ZoneId.of("Europe/Paris")), Map.entry("MT", ZoneId.of("Europe/Paris")),
+            Map.entry("NL", ZoneId.of("Europe/Paris")), Map.entry("PT", ZoneId.of("Europe/Lisbon")),
+            Map.entry("SK", ZoneId.of("Europe/Paris")), Map.entry("SI", ZoneId.of("Europe/Paris")),
+            Map.entry("ES", ZoneId.of("Europe/Paris"))
     );
 
     /** Mac dinh khi country null / khong nam trong map. */

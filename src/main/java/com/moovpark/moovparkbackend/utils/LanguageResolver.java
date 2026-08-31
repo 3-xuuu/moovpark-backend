@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.utils;
 
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * LanguageResolver — single source of truth cho mapping Country → Source Language.
@@ -53,13 +55,18 @@ public final class LanguageResolver {
         return COUNTRY_TO_LANG.getOrDefault(countryCode.trim().toUpperCase(), DEFAULT_LANG);
     }
 
+    /** Toan bo ma ISO 3166-1 alpha-2 hop le (JDK tu bien dich, ~250 nuoc). */
+    private static final Set<String> VALID_ISO_COUNTRIES = Set.of(Locale.getISOCountries());
+
     /**
-     * @return true nếu countryCode nằm trong danh sách 8 nước hệ thống hỗ trợ.
-     *   Dùng để whitelist input ở mọi endpoint ghi `country` — cột này lái cả
-     *   phân quyền (InvestmentAccessGuard/SalesAssignmentService) lẫn ngôn ngữ mail,
-     *   không nhận chuỗi tuỳ ý từ client.
+     * @return true neu countryCode la ISO 3166-1 alpha-2 hop le.
+     *   Dung de whitelist input o endpoint ghi truong `country` (vd
+     *   AdminInvestmentController#updateCountry) — chan chuoi tuy y tu client,
+     *   KHONG con gioi han 8 nuoc DNA nhu truoc (Moovpark da mo global). Rieng
+     *   ngon ngu ({@link #fromCountry}) van chi map 8 nuoc do — nuoc ngoai
+     *   danh sach do van hop le, chi fallback "en".
      */
     public static boolean isSupported(String countryCode) {
-        return countryCode != null && COUNTRY_TO_LANG.containsKey(countryCode.trim().toUpperCase());
+        return countryCode != null && VALID_ISO_COUNTRIES.contains(countryCode.trim().toUpperCase());
     }
 }
