@@ -1,421 +1,2761 @@
-const tr = (vi, en, zh, th, id, ms) => ({ vi, en, zh, th, id, ms });
-
-const practice = {
-    home: tr("Mở Home", "Open Home", "打开 Home", "เปิด Home", "Buka Home", "Buka Home"),
-    profile: tr("Mở Profile", "Open Profile", "打开 Profile", "เปิด Profile", "Buka Profile", "Buka Profile"),
-    profileEdit: tr("Mở Edit Profile", "Open Edit Profile", "打开 Edit Profile", "เปิด Edit Profile", "Buka Edit Profile", "Buka Edit Profile"),
-    onboarding: tr("Mở Invitations", "Open Invitations", "打开 Invitations", "เปิด Invitations", "Buka Invitations", "Buka Invitations"),
-    apply: tr("Mở Apply", "Open Apply", "打开 Apply", "เปิด Apply", "Buka Apply", "Buka Apply"),
-    schedule: tr("Mở Schedule", "Open Schedule", "打开 Schedule", "เปิด Schedule", "Buka Schedule", "Buka Schedule"),
-    attendance: tr("Mở Attendance", "Open Attendance", "打开 Attendance", "เปิด Attendance", "Buka Attendance", "Buka Attendance"),
-    classes: tr("Mở Classes", "Open Classes", "打开 Classes", "เปิด Classes", "Buka Classes", "Buka Classes"),
-    classDetail: tr("Mở Class detail", "Open Class detail", "打开 Class detail", "เปิด Class detail", "Buka Class detail", "Buka Class detail"),
-    lessons: tr("Mở Lessons", "Open Lessons", "打开 Lessons", "เปิด Lessons", "Buka Lessons", "Buka Lessons"),
-    lesson: tr("Mở Lesson detail", "Open Lesson detail", "打开 Lesson detail", "เปิด Lesson detail", "Buka Lesson detail", "Buka Lesson detail"),
-    assignmentNew: tr("Mở New assignment", "Open New assignment", "打开 New assignment", "เปิด New assignment", "Buka New assignment", "Buka New assignment"),
-    assignments: tr("Mở Assignments", "Open Assignments", "打开 Assignments", "เปิด Assignments", "Buka Assignments", "Buka Assignments"),
-    assignment: tr("Mở Assignment detail", "Open Assignment detail", "打开 Assignment detail", "เปิด Assignment detail", "Buka Assignment detail", "Buka Assignment detail"),
-    reports: tr("Mở Reports", "Open Reports", "打开 Reports", "เปิด Reports", "Buka Reports", "Buka Reports"),
-    reportNew: tr("Mở New report", "Open New report", "打开 New report", "เปิด New report", "Buka New report", "Buka New report"),
-    messages: tr("Mở Messages", "Open Messages", "打开 Messages", "เปิด Messages", "Buka Messages", "Buka Messages"),
-    chat: tr("Mở Chat", "Open Chat", "打开 Chat", "เปิด Chat", "Buka Chat", "Buka Chat"),
-    live: tr("Mở HybeLive", "Open HybeLive", "打开 HybeLive", "เปิด HybeLive", "Buka HybeLive", "Buka HybeLive"),
-    settings: tr("Mở Settings", "Open Settings", "打开 Settings", "เปิด Settings", "Buka Settings", "Buka Settings"),
-};
-
-const templates = {
-    en: {
-        title: (x) => `## ${x}`,
-        p1: (screen, purpose) => `On the ${screen} screen, the teacher should treat the signed-in account as the source of truth. ${purpose} The app scopes data by the current teacher and center, so the safe habit is to check the visible class, session, student, and status before saving anything.`,
-        p2: (risk) => `This workflow protects children data and keeps reports, attendance, assignments, chat, and payroll aligned. ${risk} If something looks missing, refresh the screen or ask the center to check assignment, rather than borrowing another teacher's ID or keeping records outside MoovPark.`,
-        ops: "Detailed workflow",
-        trap: "Common trap",
-    },
-    zh: {
-        title: (x) => `## ${x}`,
-        p1: (screen, purpose) => `在 ${screen} 页面，教师应把当前登录账号当作唯一可信来源。${purpose} 系统会按当前教师和中心限制数据范围，因此保存前必须核对可见的班级、课次、学员和状态。`,
-        p2: (risk) => `这个流程能保护儿童数据，并让报告、考勤、作业、聊天和薪资保持一致。${risk} 如果看起来缺少内容，请刷新页面或请中心检查分配，不要借用其他教师 ID，也不要把记录放在 MoovPark 外。`,
-        ops: "详细操作",
-        trap: "常见陷阱",
-    },
-    th: {
-        title: (x) => `## ${x}`,
-        p1: (screen, purpose) => `ในหน้าจอ ${screen} ครูควรมองบัญชีที่เข้าสู่ระบบเป็นแหล่งข้อมูลจริง ${purpose} แอปจำกัดข้อมูลตามครูและศูนย์ปัจจุบัน ดังนั้นก่อนบันทึกต้องตรวจชั้น session นักเรียน และสถานะที่เห็นอยู่`,
-        p2: (risk) => `ขั้นตอนนี้ช่วยปกป้องข้อมูลเด็ก และทำให้รายงาน การเข้าเรียน งานมอบหมาย แชต และเงินเดือนตรงกัน ${risk} หากข้อมูลเหมือนหาย ให้รีเฟรชหรือขอให้ศูนย์ตรวจการมอบหมาย แทนการยืม teacherId ของคนอื่นหรือจดไว้นอก MoovPark`,
-        ops: "ขั้นตอนละเอียด",
-        trap: "กับดักที่พบบ่อย",
-    },
-    id: {
-        title: (x) => `## ${x}`,
-        p1: (screen, purpose) => `Di layar ${screen}, guru harus menganggap akun yang sedang masuk sebagai sumber kebenaran. ${purpose} Aplikasi membatasi data berdasarkan guru dan pusat saat ini, jadi kebiasaan aman adalah memeriksa kelas, session, siswa, dan status yang terlihat sebelum menyimpan apa pun.`,
-        p2: (risk) => `Alur ini melindungi data anak dan menjaga laporan, kehadiran, tugas, chat, serta payroll tetap selaras. ${risk} Jika ada yang tampak hilang, segarkan layar atau minta pusat memeriksa penugasan, bukan meminjam teacherId guru lain atau menyimpan catatan di luar MoovPark.`,
-        ops: "Alur rinci",
-        trap: "Jebakan umum",
-    },
-    ms: {
-        title: (x) => `## ${x}`,
-        p1: (screen, purpose) => `Dalam skrin ${screen}, guru perlu menganggap akaun yang sedang log masuk sebagai sumber kebenaran. ${purpose} Aplikasi mengehadkan data mengikut guru dan pusat semasa, jadi amalan selamat ialah menyemak kelas, session, pelajar dan status yang kelihatan sebelum menyimpan apa-apa.`,
-        p2: (risk) => `Aliran ini melindungi data kanak-kanak dan memastikan laporan, kehadiran, tugasan, chat dan gaji kekal selaras. ${risk} Jika sesuatu kelihatan hilang, segarkan skrin atau minta pusat menyemak tugasan, bukan meminjam teacherId guru lain atau menyimpan rekod di luar MoovPark.`,
-        ops: "Aliran terperinci",
-        trap: "Perangkap biasa",
-    },
-};
-
-const foreignSteps = {
-    en: ["Open the named screen from the teacher app.", "Check the center, class, session, and student context.", "Use the visible button or form field instead of a guessed URL.", "Save once, then refresh or reopen before retrying after an error."],
-    zh: ["从教师应用打开指定页面。", "核对中心、班级、课次和学员上下文。", "使用页面上可见的按钮或表单字段，不要猜 URL。", "只保存一次；出错后先刷新或重开，再决定是否重试。"],
-    th: ["เปิดหน้าจอที่ระบุจากแอปครู", "ตรวจศูนย์ ชั้น session และบริบทนักเรียน", "ใช้ปุ่มหรือช่องฟอร์มที่เห็นจริง ไม่เดา URL", "บันทึกครั้งเดียว แล้วรีเฟรชหรือลองเปิดใหม่ก่อนส่งซ้ำหลังเกิดข้อผิดพลาด"],
-    id: ["Buka layar yang disebutkan dari aplikasi guru.", "Periksa konteks pusat, kelas, session, dan siswa.", "Gunakan tombol atau field yang terlihat, bukan URL tebakan.", "Simpan sekali, lalu segarkan atau buka ulang sebelum mencoba lagi setelah error."],
-    ms: ["Buka skrin yang dinamakan daripada aplikasi guru.", "Semak konteks pusat, kelas, session dan pelajar.", "Gunakan butang atau medan yang kelihatan, bukan URL yang diteka.", "Simpan sekali, kemudian segar semula atau buka semula sebelum mencuba selepas ralat."],
-};
-
-function content({ title, screen, purpose, risk, vi }) {
-    const out = { vi };
-    for (const lang of ["en", "zh", "th", "id", "ms"]) {
-        const t = templates[lang];
-        out[lang] = [
-            t.title(title[lang]),
-            "",
-            t.p1(screen[lang], purpose[lang]),
-            "",
-            t.p2(risk[lang]),
-            "",
-            `### ${t.ops}`,
-            "",
-            ...foreignSteps[lang].map((step) => `- ${step}`),
-            "",
-            `### ${t.trap}`,
-            "",
-            risk[lang],
-        ].join("\n");
-    }
-    return out;
-}
-
-function lesson(slug, title, path, label, screen, purpose, risk, vi, durationSec = 420) {
-    return {
-        slug,
-        title,
-        content: content({ title, screen, purpose, risk, vi }),
-        practicePath: path,
-        practiceLabel: label,
-        durationSec,
-    };
-}
-
-function q(question, options, correctKey, explanation) {
-    return {
-        question,
-        options: options.map(([key, text]) => ({ key, text, correct: key === correctKey })),
-        explanation,
-    };
-}
-
-const screens = {
-    profile: tr("Profile", "Profile", "Profile", "Profile", "Profile", "Profile"),
-    editProfile: tr("Edit Profile", "Edit Profile", "Edit Profile", "Edit Profile", "Edit Profile", "Edit Profile"),
-    onboarding: tr("Invitations", "Invitations", "Invitations", "Invitations", "Invitations", "Invitations"),
-    apply: tr("Apply", "Apply", "Apply", "Apply", "Apply", "Apply"),
-    schedule: tr("Schedule", "Schedule", "Schedule", "Schedule", "Schedule", "Schedule"),
-    attendance: tr("Attendance", "Attendance", "Attendance", "Attendance", "Attendance", "Attendance"),
-    classes: tr("Classes", "Classes", "Classes", "Classes", "Classes", "Classes"),
-    classDetail: tr("Class detail", "Class detail", "Class detail", "Class detail", "Class detail", "Class detail"),
-    lessons: tr("Lessons", "Lessons", "Lessons", "Lessons", "Lessons", "Lessons"),
-    assignmentNew: tr("New assignment", "New assignment", "New assignment", "New assignment", "New assignment", "New assignment"),
-    assignments: tr("Assignments", "Assignments", "Assignments", "Assignments", "Assignments", "Assignments"),
-    reports: tr("Reports", "Reports", "Reports", "Reports", "Reports", "Reports"),
-    reportNew: tr("New report", "New report", "New report", "New report", "New report", "New report"),
-    messages: tr("Messages", "Messages", "Messages", "Messages", "Messages", "Messages"),
-    live: tr("HybeLive", "HybeLive", "HybeLive", "HybeLive", "HybeLive", "HybeLive"),
-    settings: tr("Settings", "Settings", "Settings", "Settings", "Settings", "Settings"),
-};
-
-const lessons = [
-    lesson(
-        "teacher-secure-sign-in-and-profile",
-        tr("Đăng nhập an toàn và hoàn thiện hồ sơ", "Secure sign-in and profile", "安全登录与完善资料", "เข้าสู่ระบบและโปรไฟล์อย่างปลอดภัย", "Login aman dan profil", "Log masuk selamat dan profil"),
-        "/profile/edit?section=certificates",
-        practice.profileEdit,
-        screens.editProfile,
-        tr("Màn này lưu thông tin cá nhân, bằng cấp, số điện thoại, ngày sinh và file chứng chỉ của giáo viên.", "This screen stores the teacher's personal information, degree, phone, date of birth, and certificate files.", "此页面保存教师个人信息、学历、电话、生日和证书文件。", "หน้าจอนี้เก็บข้อมูลส่วนตัว วุฒิ เบอร์โทร วันเกิด และไฟล์ใบรับรองของครู", "Layar ini menyimpan data pribadi guru, gelar, telepon, tanggal lahir, dan file sertifikat.", "Skrin ini menyimpan maklumat peribadi guru, ijazah, telefon, tarikh lahir dan fail sijil."),
-        tr("Sai hồ sơ làm trung tâm khó duyệt, còn upload nhầm chứng chỉ khiến người khác xem thông tin không liên quan.", "Wrong profile data slows center approval, and uploading the wrong certificate exposes unrelated information.", "资料错误会拖慢中心审核，上传错误证书会暴露无关信息。", "ข้อมูลโปรไฟล์ผิดทำให้ศูนย์อนุมัติช้า และอัปโหลดใบรับรองผิดอาจเปิดเผยข้อมูลที่ไม่เกี่ยวข้อง", "Profil salah memperlambat persetujuan pusat, dan salah unggah sertifikat membuka informasi tidak terkait.", "Profil salah melambatkan kelulusan pusat, dan salah muat naik sijil mendedahkan maklumat tidak berkaitan."),
-        "## Hồ sơ là thứ trung tâm nhìn trước khi giao lớp\n\nSau khi đăng nhập, giáo viên nên mở Profile rồi vào Edit Profile để kiểm tra tên, bằng cấp, số điện thoại, địa chỉ, ngày sinh và chứng chỉ. Đây không chỉ là trang giới thiệu bản thân; trung tâm dùng chính dữ liệu này để duyệt ứng tuyển, mời vào chi nhánh và cân nhắc lớp phù hợp.\n\nNếu đổi điện thoại hoặc bổ sung chứng chỉ mới, hãy cập nhật trong MoovPark thay vì gửi riêng qua chat. File chứng chỉ được lưu cùng hồ sơ, giúp người quản lý nhìn lại được nguồn gốc khi phân công lớp hoặc kiểm tra tiêu chuẩn nhân sự.\n\n### Thao tác an toàn\n\n- Mở Profile từ thanh điều hướng dưới cùng.\n- Bấm Edit Profile.\n- Kiểm tra degree, phone, address, date of birth và gender.\n- Với Certificates, chỉ upload file ảnh hoặc PDF đúng người.\n- Bấm Save changes một lần rồi chờ hệ thống phản hồi.\n\n### Cạm bẫy thường gặp\n\nKhông dùng tài khoản chung trên thiết bị ở quầy giáo viên. Hồ sơ, chứng chỉ và lịch dạy đều gắn với teacher đang đăng nhập; sửa nhầm tài khoản sẽ làm sai cả quy trình duyệt."
-    ),
-    lesson(
-        "teacher-apply-to-a-center",
-        tr("Gửi hồ sơ ứng tuyển khi chưa có trung tâm", "Apply to a center before membership", "未加入中心时提交申请", "สมัครเข้าศูนย์เมื่อยังไม่มีสังกัด", "Melamar ke pusat sebelum bergabung", "Memohon ke pusat sebelum menyertai"),
-        "/?tab=apply",
-        practice.apply,
-        screens.apply,
-        tr("Khi chưa có partnerId, app hiện màn onboarding với tab Apply để giáo viên chọn trung tâm đang hoạt động.", "When partnerId is missing, the app shows onboarding with the Apply tab so the teacher can choose an active center.", "当缺少 partnerId 时，应用显示 onboarding，并通过 Apply 标签选择启用中的中心。", "เมื่อยังไม่มี partnerId แอปจะแสดง onboarding พร้อมแท็บ Apply เพื่อเลือกศูนย์ที่เปิดใช้งาน", "Saat partnerId belum ada, aplikasi menampilkan onboarding dengan tab Apply untuk memilih pusat aktif.", "Apabila partnerId belum ada, aplikasi memaparkan onboarding dengan tab Apply untuk memilih pusat aktif."),
-        tr("Gửi nhiều hồ sơ không đúng trung tâm làm lịch sử Applications rối và khiến trung tâm thật khó nhận ra hồ sơ mới.", "Applying to the wrong centers clutters Applications history and makes the real center miss the new request.", "申请错误中心会弄乱 Applications 历史，让真正中心难以及时看到请求。", "สมัครผิดศูนย์หลายครั้งทำให้ประวัติ Applications สับสนและศูนย์จริงอาจมองข้ามคำขอ", "Melamar ke pusat yang salah membuat riwayat Applications berantakan dan pusat yang benar sulit melihat permintaan.", "Memohon pusat yang salah mengacaukan sejarah Applications dan pusat sebenar sukar melihat permintaan."),
-        "## Apply chỉ xuất hiện trước khi bạn thuộc trung tâm\n\nGiáo viên mới đăng nhập nhưng chưa có `partnerId` sẽ không thấy Home, Schedule hay Classes. Thay vào đó, màn onboarding hiển thị Invitations, Apply và Applications. Tab Apply liệt kê các trung tâm đang hoạt động để bạn gửi hồ sơ chờ duyệt.\n\nTrước khi bấm Apply, hãy đọc tên trung tâm, địa chỉ hoặc mô tả trên thẻ. Nếu bạn đã được mời sẵn, ưu tiên tab Invitations vì Accept sẽ gắn bạn vào trung tâm nhanh hơn chờ hồ sơ ứng tuyển được duyệt.\n\n### Thao tác an toàn\n\n- Mở tab Apply trên màn onboarding.\n- Tìm đúng trung tâm theo tên chính thức.\n- Kiểm tra xem đã có invitation pending cho trung tâm đó chưa.\n- Bấm Apply một lần và chờ trạng thái trong Applications.\n- Nếu gửi nhầm, báo trung tâm để họ reject thay vì gửi lặp lại nhiều lần.\n\n### Cạm bẫy thường gặp\n\nĐừng tưởng không thấy Schedule là lỗi app. Khi chưa có `partnerId`, app cố tình giữ bạn ở onboarding để tránh nhìn nhầm dữ liệu lớp của trung tâm khác."
-    ),
-    lesson(
-        "teacher-handle-center-invitations",
-        tr("Xử lý lời mời từ trung tâm", "Handle center invitations", "处理中心邀请", "จัดการคำเชิญจากศูนย์", "Menangani undangan pusat", "Mengurus jemputan pusat"),
-        "/?tab=invitations",
-        practice.onboarding,
-        screens.onboarding,
-        tr("Tab Invitations hiển thị lời mời pending và có nút Accept hoặc Reject cho từng trung tâm.", "The Invitations tab shows pending invitations with Accept or Reject for each center.", "Invitations 标签显示待处理邀请，并为每个中心提供 Accept 或 Reject。", "แท็บ Invitations แสดงคำเชิญ pending พร้อมปุ่ม Accept หรือ Reject ของแต่ละศูนย์", "Tab Invitations menampilkan undangan pending dengan tombol Accept atau Reject untuk tiap pusat.", "Tab Invitations memaparkan jemputan pending dengan butang Accept atau Reject untuk setiap pusat."),
-        tr("Accept nhầm trung tâm sẽ đổi phạm vi dữ liệu của toàn bộ app, còn Reject nhầm khiến quản lý phải gửi lại lời mời.", "Accepting the wrong center changes the whole app data scope; rejecting the wrong invitation forces the manager to resend it.", "接受错误中心会改变整个应用的数据范围；误拒邀请会让管理员重新发送。", "Accept ผิดศูนย์จะเปลี่ยนขอบเขตข้อมูลทั้งแอป ส่วน Reject ผิดทำให้ผู้จัดการต้องส่งคำเชิญใหม่", "Accept pusat yang salah mengubah cakupan data seluruh app; Reject salah memaksa manajer mengirim ulang.", "Accept pusat yang salah menukar skop data seluruh app; Reject salah memaksa pengurus menghantar semula."),
-        "## Accept là điểm chuyển từ onboarding sang app dạy học\n\nKhi trung tâm chủ động mời giáo viên, lời mời nằm ở tab Invitations. Mỗi thẻ hiển thị trung tâm, trạng thái pending và hai hành động Accept hoặc Reject. Sau khi Accept thành công, app refetch hồ sơ giáo viên; nếu `partnerId` đã được gắn, bạn sẽ vào Home và các menu dạy học.\n\nVì Accept đổi toàn bộ phạm vi dữ liệu, hãy kiểm tra kỹ tên trung tâm trước khi bấm. Nếu bạn làm cho nhiều cơ sở thuộc cùng chuỗi, chỉ nhận lời mời đúng đơn vị đã phân công; các lời mời khác cần hỏi lại quản lý.\n\n### Thao tác an toàn\n\n- Mở tab Invitations.\n- Đọc tên trung tâm trên từng invitation card.\n- Bấm Accept nếu đúng nơi làm việc đã xác nhận.\n- Bấm Reject khi lời mời sai hoặc không còn hiệu lực.\n- Sau khi Accept, chờ app reload rồi kiểm tra Home, Schedule và Classes.\n\n### Cạm bẫy thường gặp\n\nKhông bấm Accept chỉ để thử. Nếu lời mời sai, dữ liệu app sẽ chuyển sang trung tâm đó và mọi lịch, lớp, chat đều thay đổi theo scope mới."
-    ),
-    lesson(
-        "teacher-understand-account-scope",
-        tr("Hiểu phạm vi tài khoản giáo viên", "Understand teacher account scope", "了解教师账号范围", "เข้าใจขอบเขตบัญชีครู", "Memahami cakupan akun guru", "Memahami skop akaun guru"),
-        "/?scope=home",
-        practice.home,
-        screens.profile,
-        tr("Home và các tab chỉ hoạt động đầy đủ khi teacher có cả teacherId và partnerId.", "Home and the main tabs work fully only when the teacher has both teacherId and partnerId.", "只有同时具备 teacherId 和 partnerId，Home 与主标签才完整工作。", "Home และแท็บหลักทำงานเต็มที่เมื่อครูมีทั้ง teacherId และ partnerId", "Home dan tab utama bekerja penuh hanya saat guru memiliki teacherId dan partnerId.", "Home dan tab utama berfungsi penuh hanya apabila guru mempunyai teacherId dan partnerId."),
-        tr("Dữ liệu lớp được scope theo giáo viên đăng nhập; dùng teacherId người khác là lỗi bảo mật và thường bị backend chặn.", "Class data is scoped to the signed-in teacher; using another teacherId is a security mistake and is usually blocked by the backend.", "班级数据按当前教师限制；使用他人 teacherId 是安全错误，通常会被后端拦截。", "ข้อมูลชั้นถูกจำกัดตามครูที่เข้าสู่ระบบ การใช้ teacherId คนอื่นเป็นข้อผิดพลาดด้านความปลอดภัยและมักถูก backend บล็อก", "Data kelas dicakup oleh guru yang login; memakai teacherId orang lain adalah kesalahan keamanan dan biasanya diblokir backend.", "Data kelas diskopkan kepada guru yang log masuk; menggunakan teacherId orang lain ialah kesilapan keselamatan dan biasanya disekat backend."),
-        "## Teacher chỉ thấy phần được giao cho chính mình\n\nSau onboarding, app dùng `teacherId` và `partnerId` của hồ sơ đang đăng nhập để gọi Schedule, Classes, Assignments, Reports, Messages và Notifications. Điều đó có nghĩa là giáo viên không cần chọn chi nhánh thủ công, cũng không được truyền ID của giáo viên khác để xem thêm lớp.\n\nNếu một lớp chưa hiện, nguyên nhân thường là trung tâm chưa phân công hoặc lịch chưa nằm trong khoảng thời gian app đang tải. Cách xử lý đúng là báo academic hoặc quản lý chi nhánh kiểm tra phân công, không tự tạo bản ghi thay cho người khác.\n\n### Thao tác an toàn\n\n- Kiểm tra Home sau khi nhận lời mời để chắc app đã vào đúng trung tâm.\n- Mở Schedule và Classes để xác nhận lớp được giao.\n- Khi thiếu lớp, gửi tên lớp và thời điểm cho trung tâm kiểm tra.\n- Chỉ thao tác trên session, học viên và bài tập xuất hiện trong app.\n- Sau khi đổi trung tâm hoặc đăng nhập lại, refresh trước khi kết luận dữ liệu mất.\n\n### Cạm bẫy thường gặp\n\nĐừng chia sẻ tài khoản giữa nhiều giáo viên trong cùng lớp. Dấu vết check-in, điểm danh, chấm điểm và chat sẽ bị gắn sai người."
-    ),
-    lesson(
-        "teacher-read-weekly-schedule",
-        tr("Đọc lịch tuần và chi tiết buổi", "Read weekly schedule and session detail", "查看周课表和课次详情", "อ่านตารางสัปดาห์และรายละเอียดคาบ", "Membaca jadwal mingguan dan detail sesi", "Membaca jadual mingguan dan butiran sesi"),
-        "/schedule?view=week",
-        practice.schedule,
-        screens.schedule,
-        tr("Schedule có bộ đổi tuần, dải ngày trong tuần và các ScheduleCard cho từng buổi.", "Schedule has week navigation, a seven-day strip, and ScheduleCard entries for each session.", "Schedule 提供周切换、七天日期条和每节课的 ScheduleCard。", "Schedule มีตัวเปลี่ยนสัปดาห์ แถบเจ็ดวัน และ ScheduleCard ของแต่ละคาบ", "Schedule memiliki navigasi minggu, strip tujuh hari, dan ScheduleCard untuk setiap sesi.", "Schedule mempunyai navigasi minggu, jalur tujuh hari dan ScheduleCard bagi setiap sesi."),
-        tr("Chọn nhầm tuần hoặc ngày khiến giáo viên mở attendance của buổi khác, nhất là khi lịch bù có tên lớp giống nhau.", "Choosing the wrong week or day makes the teacher open attendance for another session, especially with make-up lessons that share a class name.", "选错周或日期会打开其他课次的考勤，尤其是同名补课。", "เลือกสัปดาห์หรือวันผิดทำให้เปิด attendance ของคาบอื่น โดยเฉพาะคาบชดเชยที่ชื่อชั้นเหมือนกัน", "Memilih minggu atau hari yang salah membuat guru membuka attendance sesi lain, terutama sesi pengganti dengan nama kelas sama.", "Memilih minggu atau hari yang salah membuat guru membuka attendance sesi lain, terutama sesi ganti dengan nama kelas sama."),
-        "## Schedule là bản đồ làm việc trong tuần\n\nMàn Schedule hiển thị dải ngày từ thứ hai đến chủ nhật, nút Previous week, Next week và nút Today. Mỗi ngày có số buổi bằng chấm nhỏ; bấm vào ngày sẽ thấy các ScheduleCard của lớp trong ngày đó.\n\nTrên mỗi card, giáo viên cần đọc tên lớp, giờ học và trạng thái trước khi mở chi tiết. Bấm card để vào Class detail của lớp hoặc bấm Attendance để đi thẳng sang màn điểm danh với `scheduleId`, `classId`, `className` và `time` đã truyền sẵn.\n\n### Thao tác an toàn\n\n- Bấm Today để quay về tuần hiện tại khi bị lạc lịch.\n- Dùng Previous week hoặc Next week khi cần xem lịch bù.\n- Chọn đúng ngày trên dải 7 ngày.\n- Đọc ScheduleCard trước khi bấm Attendance.\n- Mở Class detail nếu cần xem học viên, báo cáo hoặc bài tập của buổi.\n\n### Cạm bẫy thường gặp\n\nKhông điểm danh dựa trên thói quen “thứ ba lớp này luôn học giờ đó”. Lịch bù và đổi ca làm các buổi có tên giống nhau nhưng `scheduleId` khác nhau."
-    ),
-    lesson(
-        "teacher-check-in-with-photo",
-        tr("Check-in giáo viên có ảnh", "Check in with a photo", "用照片签到", "เช็กอินพร้อมภาพ", "Check-in dengan foto", "Daftar masuk dengan foto"),
-        "/schedule?action=checkin",
-        practice.schedule,
-        screens.schedule,
-        tr("CheckinSheet mở từ ScheduleCard và gửi file ảnh cùng scheduleId, teacherId.", "CheckinSheet opens from ScheduleCard and uploads the image file with scheduleId and teacherId.", "CheckinSheet 从 ScheduleCard 打开，并上传图片、scheduleId 与 teacherId。", "CheckinSheet เปิดจาก ScheduleCard และอัปโหลดภาพพร้อม scheduleId กับ teacherId", "CheckinSheet dibuka dari ScheduleCard dan mengunggah gambar dengan scheduleId serta teacherId.", "CheckinSheet dibuka daripada ScheduleCard dan memuat naik imej bersama scheduleId dan teacherId."),
-        tr("Gửi lại liên tục sau lỗi mạng có thể tạo cảm giác check-in nhiều lần; cần quay lại buổi để xác nhận trạng thái.", "Retrying repeatedly after network errors can make check-in look duplicated; reopen the session to confirm status.", "网络错误后反复重试可能造成重复签到感；应回到课次确认状态。", "ส่งซ้ำหลายครั้งหลังเครือข่ายผิดพลาดอาจทำให้ดูเหมือนเช็กอินซ้ำ ต้องกลับไปตรวจสถานะคาบ", "Mencoba ulang berkali-kali setelah error jaringan dapat membuat check-in tampak ganda; buka ulang sesi untuk memastikan status.", "Mencuba semula berkali-kali selepas ralat rangkaian boleh membuat daftar masuk kelihatan berganda; buka semula sesi untuk mengesahkan status."),
-        "## Check-in là bằng chứng bạn có mặt ở buổi dạy\n\nTrong ScheduleCard, nút check-in mở CheckinSheet. Sheet này yêu cầu ảnh và gửi lên backend cùng `scheduleId` và `teacherId` của phiên đăng nhập. Lịch sử check-in được tải lại khi mở Schedule, nên buổi đã check-in sẽ hiển thị trạng thái tương ứng.\n\nẢnh check-in nên là bằng chứng đủ rõ cho trung tâm đối chiếu, không phải ảnh màn hình hoặc file cũ trong máy. Nếu đang đứng lớp thay, vẫn dùng tài khoản của chính mình; trung tâm cần thấy đúng ai có mặt ở buổi đó.\n\n### Thao tác an toàn\n\n- Mở đúng ngày và đúng ScheduleCard.\n- Bấm check-in trên buổi sắp dạy.\n- Chọn hoặc chụp ảnh rõ, đúng thời điểm.\n- Gửi một lần và chờ phản hồi.\n- Nếu lỗi mạng, quay lại Schedule xem buổi đã được đánh dấu chưa rồi mới gửi lại.\n\n### Cạm bẫy thường gặp\n\nKhông gửi ảnh qua chat để nhờ lễ tân check-in hộ. Check-in hộ làm mất dấu vết teacherId và có thể ảnh hưởng bảng lương hoặc kiểm tra vận hành."
-    ),
-    lesson(
-        "teacher-record-student-attendance",
-        tr("Ghi điểm danh đúng buổi và đúng học viên", "Record attendance for the right session and students", "为正确课次和学员记录考勤", "บันทึกการเข้าเรียนให้ถูกคาบและนักเรียน", "Mencatat kehadiran untuk sesi dan siswa yang benar", "Merekod kehadiran untuk sesi dan pelajar yang betul"),
-        "/attendance?mode=session",
-        practice.attendance,
-        screens.attendance,
-        tr("Attendance nhận scheduleId và classId từ ScheduleCard, tải học viên, attendance cũ và leave requests.", "Attendance receives scheduleId and classId from ScheduleCard, then loads students, existing attendance, and leave requests.", "Attendance 从 ScheduleCard 接收 scheduleId 与 classId，然后加载学员、已有考勤和请假。", "Attendance รับ scheduleId และ classId จาก ScheduleCard แล้วโหลดนักเรียน attendance เดิม และ leave requests", "Attendance menerima scheduleId dan classId dari ScheduleCard, lalu memuat siswa, attendance lama, dan leave requests.", "Attendance menerima scheduleId dan classId daripada ScheduleCard, lalu memuat pelajar, attendance lama dan leave requests."),
-        tr("Submit bị chặn khi còn học viên PENDING; ghi nhanh All Present mà không đọc leave request sẽ sai dữ liệu.", "Submit is blocked while students remain PENDING; using All Present without reading leave requests corrupts data.", "仍有 PENDING 学员时 Submit 会被拦截；不看请假就 All Present 会破坏数据。", "Submit จะถูกบล็อกเมื่อยังมีนักเรียน PENDING การกด All Present โดยไม่อ่าน leave request ทำให้ข้อมูลผิด", "Submit diblokir jika masih ada siswa PENDING; All Present tanpa membaca leave request merusak data.", "Submit disekat jika masih ada pelajar PENDING; All Present tanpa membaca leave request merosakkan data."),
-        "## Điểm danh phải kết thúc trạng thái PENDING\n\nMàn Attendance tải danh sách học viên của lớp, bản ghi attendance cũ và leave request của đúng `scheduleId`. Mỗi học viên bắt đầu ở PENDING nếu chưa có dữ liệu. Giáo viên phải chọn PRESENT, LATE hoặc ABSENT cho từng em; học viên có leave request pending hoặc approved được hiển thị riêng và không nên ghi đè.\n\nNút All Present và All Absent chỉ là công cụ tăng tốc, không thay cho việc đọc danh sách. Trước khi Submit attendance, hãy nhìn số pending ở thanh tổng kết. Nếu còn pending, màn hình sẽ báo lỗi và không gửi.\n\n### Thao tác an toàn\n\n- Vào Attendance từ ScheduleCard của đúng buổi.\n- Đọc tên lớp và giờ ở phần đầu màn hình.\n- Xử lý học viên có badge leave trước.\n- Dùng PRESENT, LATE, ABSENT cho từng học viên còn lại.\n- Chỉ bấm Submit attendance khi pendingCount bằng 0.\n\n### Cạm bẫy thường gặp\n\nĐừng sửa điểm danh của buổi khác để “bù” cho hôm nay. Báo cáo học tập và MoovPass dựa vào đúng `scheduleId`, nên sửa nhầm ngày sẽ làm lệch nhiều nơi."
-    ),
-    lesson(
-        "teacher-handle-leave-requests",
-        tr("Xem và xử lý đơn nghỉ trong lớp phụ trách", "Handle leave requests in assigned classes", "处理负责班级的请假", "จัดการคำขอลาในชั้นที่รับผิดชอบ", "Menangani izin di kelas yang ditugaskan", "Mengurus cuti dalam kelas ditugaskan"),
-        "/attendance?filter=leave",
-        practice.attendance,
-        screens.attendance,
-        tr("Leave requests được tải cùng Attendance và hiển thị trạng thái LEAVE_REQUESTED hoặc LEAVE_APPROVED.", "Leave requests load inside Attendance and appear as LEAVE_REQUESTED or LEAVE_APPROVED.", "请假请求在 Attendance 中加载，并显示为 LEAVE_REQUESTED 或 LEAVE_APPROVED。", "Leave requests โหลดใน Attendance และแสดงเป็น LEAVE_REQUESTED หรือ LEAVE_APPROVED", "Leave requests dimuat di Attendance dan muncul sebagai LEAVE_REQUESTED atau LEAVE_APPROVED.", "Leave requests dimuat dalam Attendance dan muncul sebagai LEAVE_REQUESTED atau LEAVE_APPROVED."),
-        tr("Đánh vắng học viên đã có leave approved làm báo cáo phụ huynh mâu thuẫn với đơn nghỉ.", "Marking an approved-leave student absent makes parent reports conflict with the leave request.", "把已批准请假的学员标为缺勤，会让家长报告与请假单冲突。", "ทำเครื่องหมาย absent ให้เด็กที่ leave approved แล้วทำให้รายงานผู้ปกครองขัดกับคำขอลา", "Menandai siswa yang izinnya disetujui sebagai absent membuat laporan orang tua bertentangan dengan izin.", "Menanda pelajar leave approved sebagai absent membuat laporan ibu bapa bercanggah dengan cuti."),
-        "## Leave request không phải một ghi chú bên lề\n\nTrong Attendance, học viên có đơn nghỉ sẽ hiện trạng thái LEAVE_REQUESTED hoặc LEAVE_APPROVED. Giáo viên cần đọc trạng thái này trước khi bấm All Present hoặc All Absent. Nếu đơn đã approved, đó là thông tin chính thức để giải thích vì sao học viên không có mặt.\n\nVới đơn pending, giáo viên không tự biến thành approved nếu quy trình của trung tâm yêu cầu academic hoặc lễ tân xử lý. Việc của giáo viên là ghi nhận thực tế buổi học và để trạng thái đơn nghỉ được thể hiện rõ trong báo cáo.\n\n### Thao tác an toàn\n\n- Mở Attendance của đúng session.\n- Nhìn badge leave bên dưới tên học viên.\n- Không ghi đè học viên đang LEAVE_APPROVED.\n- Với LEAVE_REQUESTED, hỏi quy trình trung tâm trước khi kết luận vắng.\n- Submit sau khi mọi học viên còn lại đã có trạng thái rõ.\n\n### Cạm bẫy thường gặp\n\nĐừng dùng All Absent khi lớp có nhiều đơn nghỉ. Một cú bấm nhanh có thể biến dữ liệu hợp lệ của phụ huynh thành vắng không lý do."
-    ),
-    lesson(
-        "teacher-read-assigned-classes",
-        tr("Đọc danh sách lớp được phân công", "Read assigned classes", "查看已分配班级", "อ่านชั้นที่ได้รับมอบหมาย", "Membaca kelas yang ditugaskan", "Membaca kelas yang ditugaskan"),
-        "/classes",
-        practice.classes,
-        screens.classes,
-        tr("Classes liệt kê các lớp theo teacher hiện tại, có ô search và thẻ class mở sang Class detail.", "Classes lists the current teacher's classes, with search and class cards that open Class detail.", "Classes 列出当前教师的班级，带搜索和打开 Class detail 的卡片。", "Classes แสดงชั้นของครูปัจจุบัน มี search และการ์ดที่เปิด Class detail", "Classes menampilkan kelas guru saat ini, dengan search dan kartu yang membuka Class detail.", "Classes memaparkan kelas guru semasa, dengan search dan kad yang membuka Class detail."),
-        tr("Không thấy lớp thường là lỗi phân công hoặc scope, không phải lý do để tạo dữ liệu thủ công.", "A missing class usually means assignment or scope needs checking, not manual data creation.", "看不到班级通常表示分配或范围需要检查，而不是手工造数据。", "ไม่เห็นชั้นมักแปลว่าต้องตรวจการมอบหมายหรือ scope ไม่ใช่สร้างข้อมูลเอง", "Kelas hilang biasanya berarti penugasan atau scope perlu dicek, bukan membuat data manual.", "Kelas hilang biasanya bermaksud tugasan atau skop perlu disemak, bukan mencipta data manual."),
-        "## Classes là danh sách lớp thật của giáo viên\n\nMàn Classes không phải danh mục toàn trung tâm. Nó gọi dữ liệu theo `teacherId` và `partnerId`, rồi hiển thị những lớp bạn được phân công. Ô search chỉ lọc trong danh sách đang có; nó không tìm sang lớp của giáo viên khác.\n\nBấm một class card sẽ mở Class detail, nơi có học viên, lịch gần đây, báo cáo và bài tập theo session. Đây là điểm xuất phát đúng khi bạn muốn chat với phụ huynh của học viên, tạo report cho một buổi hoặc xem bài tập gắn với lớp.\n\n### Thao tác an toàn\n\n- Mở Classes từ thanh điều hướng dưới cùng.\n- Dùng search theo tên lớp nếu danh sách dài.\n- Bấm đúng class card để vào Class detail.\n- Kiểm tra số học viên và subtitle trước khi thao tác tiếp.\n- Nếu lớp thiếu, báo academic kiểm tra phân công teacher.\n\n### Cạm bẫy thường gặp\n\nKhông dùng URL class của đồng nghiệp gửi qua chat. Nếu backend chặn thì bạn mất thời gian; nếu URL trùng dạng nhưng khác scope, bạn vẫn không có quyền xử lý dữ liệu đó."
-    ),
-    lesson(
-        "teacher-follow-course-and-lessons",
-        tr("Xem chương trình, khoá, bài và file đính kèm", "Follow programs, courses, lessons, and attachments", "查看项目、课程、课次和附件", "ดูโปรแกรม คอร์ส บทเรียน และไฟล์แนบ", "Mengikuti program, kursus, pelajaran, dan lampiran", "Mengikuti program, kursus, pelajaran dan lampiran"),
-        "/lessons?pick=program",
-        practice.lessons,
-        screens.lessons,
-        tr("Lessons cho chọn program, tải courses theo program và mở Lesson detail để đọc nội dung bài.", "Lessons lets the teacher choose a program, load courses by program, and open Lesson detail.", "Lessons 可选择 program，按 program 加载 courses，并打开 Lesson detail。", "Lessons ให้เลือก program โหลด courses ตาม program และเปิด Lesson detail", "Lessons memungkinkan memilih program, memuat courses berdasarkan program, dan membuka Lesson detail.", "Lessons membolehkan memilih program, memuat courses mengikut program dan membuka Lesson detail."),
-        tr("Chọn nhầm program khiến giáo viên chuẩn bị sai học liệu dù lớp vẫn có tên quen thuộc.", "Choosing the wrong program makes the teacher prepare the wrong material even when the class name looks familiar.", "选错 program 会让教师准备错误材料，即使班名看起来熟悉。", "เลือก program ผิดทำให้ครูเตรียมสื่อผิด แม้ชื่อชั้นดูคุ้น", "Memilih program salah membuat guru menyiapkan materi salah meski nama kelas familiar.", "Memilih program salah membuat guru menyediakan bahan salah walaupun nama kelas biasa."),
-        "## Lessons là nơi tra giáo án đã xuất bản\n\nMàn Lessons bắt đầu bằng dropdown Select your program. Sau khi chọn program, app tải danh sách Courses; bấm course sẽ mở Lesson detail với lesson dropdown và nội dung bài. Giáo viên nên dùng màn này để đọc nội dung đã được trung tâm xuất bản, thay vì lấy file rời từ nguồn không kiểm soát.\n\nNếu một program không có courses hoặc bài chưa hiện, hãy hỏi academic xem nội dung đã được publish chưa. Không tự sửa giáo trình trong tài khoản giáo viên; teacher-web là bề mặt đọc và dạy, không phải nơi quản trị chương trình.\n\n### Thao tác an toàn\n\n- Mở Lessons từ Drawer.\n- Chọn đúng program của lớp đang dạy.\n- Bấm course phù hợp cấp độ.\n- Trong Lesson detail, chọn lesson theo buổi học.\n- Tải hoặc mở attachment nếu bài có file đính kèm.\n\n### Cạm bẫy thường gặp\n\nĐừng dùng giáo án cũ trong máy khi Lessons đã có bản mới. Phụ huynh và báo cáo học tập sẽ kỳ vọng nội dung khớp chương trình đang publish."
-    ),
-    lesson(
-        "teacher-prepare-a-session",
-        tr("Checklist chuẩn bị trước buổi học", "Prepare a session checklist", "课前准备清单", "เช็กลิสต์ก่อนคาบเรียน", "Checklist persiapan sesi", "Senarai semak persediaan sesi"),
-        "/schedule?prepare=1",
-        practice.schedule,
-        screens.schedule,
-        tr("Chuẩn bị buổi học bắt đầu từ Schedule, rồi đi sang Lessons, Class detail và Messages nếu cần.", "Session preparation starts from Schedule, then moves to Lessons, Class detail, and Messages when needed.", "课前准备从 Schedule 开始，再根据需要进入 Lessons、Class detail 和 Messages。", "การเตรียมคาบเริ่มจาก Schedule แล้วไป Lessons, Class detail และ Messages เมื่อจำเป็น", "Persiapan sesi dimulai dari Schedule, lalu ke Lessons, Class detail, dan Messages bila perlu.", "Persediaan sesi bermula daripada Schedule, kemudian ke Lessons, Class detail dan Messages jika perlu."),
-        tr("Bỏ qua chuẩn bị khiến buổi học thiếu file, thiếu học viên mới hoặc quên thông báo lớp.", "Skipping preparation leads to missing files, new students, or class announcements.", "跳过准备会漏文件、新学员或班级通知。", "ข้ามการเตรียมทำให้ขาดไฟล์ นักเรียนใหม่ หรือประกาศชั้น", "Melewati persiapan membuat file, siswa baru, atau pengumuman kelas terlewat.", "Melangkau persediaan membuat fail, pelajar baharu atau pengumuman kelas tertinggal."),
-        "## Chuẩn bị tốt bắt đầu từ session cụ thể\n\nTrước mỗi buổi, mở Schedule và bấm đúng ScheduleCard để xem lớp, giờ, phòng và đường vào Class detail. Sau đó kiểm tra Lessons để biết bài dạy, file đính kèm, yêu cầu chuẩn bị dụng cụ hoặc nội dung cần nhắc phụ huynh.\n\nNếu lớp có học viên mới, hãy mở Class detail để đọc danh sách và nút chat phụ huynh nếu cần xác nhận thông tin. Chuẩn bị trong MoovPark giúp mọi trao đổi nằm đúng lớp, đúng session, không bị rơi vào tin nhắn cá nhân.\n\n### Thao tác an toàn\n\n- Mở Schedule của ngày dạy.\n- Bấm Class detail từ ScheduleCard.\n- Kiểm tra danh sách học viên và session gần nhất.\n- Mở Lessons để đọc bài tương ứng.\n- Dùng Messages hoặc chat lớp nếu cần nhắc phụ huynh trước buổi.\n\n### Cạm bẫy thường gặp\n\nKhông chuẩn bị bằng cách hỏi lại trong nhóm riêng mỗi lần. Dữ liệu lớp đã có trong MoovPark; hỏi rời rạc làm mất dấu vết và dễ thiếu học viên mới."
-    ),
-    lesson(
-        "teacher-close-a-session",
-        tr("Checklist kết thúc buổi học", "Close a session checklist", "课后收尾清单", "เช็กลิสต์หลังจบคาบ", "Checklist menutup sesi", "Senarai semak menutup sesi"),
-        "/class/0?tab=overview",
-        practice.classDetail,
-        screens.classDetail,
-        tr("Class detail gom attendance, reports và assignments theo session để giáo viên đóng buổi có dấu vết.", "Class detail gathers attendance, reports, and assignments by session so the teacher can close the lesson with traceability.", "Class detail 按课次汇总考勤、报告和作业，方便教师留痕收尾。", "Class detail รวม attendance, reports และ assignments ตาม session เพื่อให้ครูปิดคาบพร้อมร่องรอย", "Class detail mengumpulkan attendance, reports, dan assignments per session agar guru menutup sesi dengan jejak.", "Class detail mengumpulkan attendance, reports dan assignments mengikut session supaya guru menutup sesi dengan jejak."),
-        tr("Kết thúc buổi mà chưa submit attendance hoặc report khiến phụ huynh thấy dữ liệu rỗng sau giờ học.", "Ending the lesson without submitting attendance or report leaves parents seeing empty data after class.", "课后未提交考勤或报告，会让家长课后看到空数据。", "จบคาบโดยไม่ submit attendance หรือ report ทำให้ผู้ปกครองเห็นข้อมูลว่างหลังเรียน", "Menutup sesi tanpa submit attendance atau report membuat orang tua melihat data kosong setelah kelas.", "Menutup sesi tanpa submit attendance atau report membuat ibu bapa melihat data kosong selepas kelas."),
-        "## Buổi học chưa đóng nếu dữ liệu chính chưa đủ\n\nSau khi dạy xong, giáo viên nên quay lại Class detail hoặc Schedule để kiểm tra ba việc: attendance đã submit, bài tập cần giao đã tạo, và báo cáo hoặc ghi chú học tập đã được chuẩn bị nếu trung tâm yêu cầu. Class detail có tab reports và assignments theo session để bạn nhìn nhanh thiếu gì.\n\nKết thúc buổi trong MoovPark không có nghĩa bấm một nút “đóng lớp”. Nó là thói quen hoàn tất các bản ghi chính để ca sau, academic và phụ huynh đều đọc được cùng một sự thật.\n\n### Thao tác an toàn\n\n- Kiểm tra Attendance đã không còn pending.\n- Tạo assignment nếu buổi học có bài về nhà.\n- Tạo report nếu trung tâm yêu cầu phản hồi sau buổi.\n- Xem lại tab assignments và reports trong Class detail.\n- Chỉ rời lớp khi các việc đã có trạng thái rõ.\n\n### Cạm bẫy thường gặp\n\nĐừng hẹn “tối cô gửi sau” rồi để ngoài hệ thống. Báo cáo và bài tập gửi muộn làm phụ huynh tưởng buổi học chưa được cập nhật."
-    ),
-    lesson(
-        "teacher-create-an-assignment",
-        tr("Tạo bài tập đúng lớp, hạn và file", "Create an assignment with class, due date, and files", "创建含班级、截止时间和文件的作业", "สร้างงานพร้อมชั้น กำหนดส่ง และไฟล์", "Membuat tugas dengan kelas, tenggat, dan file", "Mencipta tugasan dengan kelas, tarikh akhir dan fail"),
-        "/assignment/new",
-        practice.assignmentNew,
-        screens.assignmentNew,
-        tr("New assignment dùng `classScheduleId`, title, description, due date và file multipart.", "New assignment uses classScheduleId, title, description, due date, and multipart files.", "New assignment 使用 classScheduleId、标题、描述、截止时间和 multipart 文件。", "New assignment ใช้ classScheduleId, title, description, due date และไฟล์ multipart", "New assignment memakai classScheduleId, title, description, due date, dan file multipart.", "New assignment menggunakan classScheduleId, title, description, due date dan fail multipart."),
-        tr("Không chọn session khiến assignment không gắn được vào buổi; file sai làm học viên nhận nhầm tài liệu.", "Without a session, the assignment cannot attach to the lesson; wrong files send students the wrong material.", "未选 session 作业无法关联课次；文件错误会让学员收到错误资料。", "ไม่เลือก session ทำให้งานไม่ผูกกับคาบ ไฟล์ผิดทำให้นักเรียนได้สื่อผิด", "Tanpa session, tugas tidak terhubung ke pelajaran; file salah mengirim materi salah ke siswa.", "Tanpa session, tugasan tidak dipautkan kepada pelajaran; fail salah menghantar bahan salah kepada pelajar."),
-        "## Assignment phải gắn vào class session\n\nMàn New assignment có thể mở trực tiếp từ Class detail với `classScheduleId` đã khoá, hoặc mở từ Assignments rồi chọn session trong 30 ngày tới. Trường bắt buộc là Title và Class session; Description, Due date và Attach files giúp học viên hiểu yêu cầu rõ hơn.\n\nKhi upload file, hãy kiểm tra tên file và nội dung trước khi bấm Assign. Assignment tạo xong sẽ xuất hiện ở danh sách Assignments và trong tab assignments của lớp tương ứng, kèm số bài đã nộp trên tổng học viên.\n\n### Thao tác an toàn\n\n- Mở New assignment từ đúng session nếu có thể.\n- Nếu phải chọn tay, đọc giờ và tên lớp trong dropdown Class session.\n- Nhập Title cụ thể, không dùng tên chung như Homework.\n- Thêm Due date nếu trung tâm cần theo dõi trễ hạn.\n- Attach files đúng bài rồi bấm Assign một lần.\n\n### Cạm bẫy thường gặp\n\nĐừng tạo assignment cho lớp gần giống chỉ vì dropdown đứng cạnh nhau. Khi sai `classScheduleId`, học viên lớp thật không thấy bài, còn lớp khác nhận nội dung không liên quan."
-    ),
-    lesson(
-        "teacher-edit-or-close-an-assignment",
-        tr("Sửa hoặc đóng bài mà không mất lịch sử", "Edit or close an assignment without losing history", "修改或关闭作业但保留历史", "แก้หรือปิดงานโดยไม่เสียประวัติ", "Mengedit atau menutup tugas tanpa kehilangan riwayat", "Mengedit atau menutup tugasan tanpa kehilangan sejarah"),
-        "/assignments?filter=active",
-        practice.assignments,
-        screens.assignments,
-        tr("Assignments có bộ lọc active, done và all, mỗi thẻ mở Assignment detail.", "Assignments has active, done, and all filters; each card opens Assignment detail.", "Assignments 有 active、done 和 all 筛选，每张卡打开 Assignment detail。", "Assignments มีตัวกรอง active, done และ all และการ์ดเปิด Assignment detail", "Assignments memiliki filter active, done, dan all; tiap kartu membuka Assignment detail.", "Assignments mempunyai filter active, done dan all; setiap kad membuka Assignment detail."),
-        tr("Xoá hoặc tạo lại bài để sửa lỗi làm mất mạch submission; nên chỉnh bài hiện có khi có thể.", "Deleting or recreating work to fix a mistake breaks submission history; edit the existing assignment when possible.", "为修错而删除或重建作业会破坏提交历史；应尽量编辑现有作业。", "ลบหรือสร้างงานใหม่เพื่อแก้ผิดทำให้ประวัติ submission ขาด ควรแก้งานเดิมเมื่อทำได้", "Menghapus atau membuat ulang tugas memutus riwayat submission; edit tugas yang ada jika mungkin.", "Memadam atau mencipta semula tugasan memutuskan sejarah submission; edit tugasan sedia ada jika boleh."),
-        "## Sửa bài tập là giữ lại bối cảnh đã giao\n\nDanh sách Assignments chia bài thành To grade, Graded và All. Mỗi thẻ hiển thị title, lớp, due date, trạng thái và tiến độ nộp. Khi cần sửa đề, đổi hạn hoặc đóng bài, hãy mở Assignment detail từ thẻ cũ để giữ cùng một luồng nộp.\n\nNếu tạo bài mới thay cho bài cũ, học viên có thể nộp vào hai nơi khác nhau, còn giáo viên phải chấm hai danh sách. Chỉ tạo lại khi bài cũ thật sự sai session hoặc file không thể dùng được và trung tâm đã thống nhất cách xử lý.\n\n### Thao tác an toàn\n\n- Mở Assignments từ Drawer.\n- Dùng filter Active để tìm bài đang cần xử lý.\n- Bấm đúng assignment card.\n- Đọc class, due và submission count trước khi sửa.\n- Nếu phải đóng bài, ghi chú lý do trong phản hồi hoặc thông báo lớp.\n\n### Cạm bẫy thường gặp\n\nĐừng đổi deadline sau khi nhiều học viên đã nộp mà không báo lớp. Các em nhìn due date mới nhưng lịch sử nộp cũ vẫn phản ánh thời điểm trước đó."
-    ),
-    lesson(
-        "teacher-review-submissions",
-        tr("Đọc bài nộp và file đính kèm an toàn", "Review submissions and attachments safely", "安全查看提交和附件", "ตรวจงานส่งและไฟล์แนบอย่างปลอดภัย", "Meninjau kiriman dan lampiran dengan aman", "Menyemak penyerahan dan lampiran dengan selamat"),
-        "/assignment?id=0&tab=submissions",
-        practice.assignment,
-        screens.assignments,
-        tr("Assignment detail tải submissions riêng để tránh danh sách tổng phải mang toàn bộ file.", "Assignment detail loads submissions separately so the list view does not carry all files.", "Assignment detail 单独加载提交，避免列表页携带所有文件。", "Assignment detail โหลด submissions แยกเพื่อไม่ให้หน้ารวมถือไฟล์ทั้งหมด", "Assignment detail memuat submissions terpisah agar daftar tidak membawa semua file.", "Assignment detail memuat submissions berasingan supaya senarai tidak membawa semua fail."),
-        tr("Tải file lạ ra ngoài hoặc chia sẻ lại qua kênh riêng làm mất kiểm soát dữ liệu học viên.", "Downloading unknown files externally or resharing through private channels loses control of student data.", "把陌生文件下载到外部或通过私有渠道转发，会失去对学员数据的控制。", "ดาวน์โหลดไฟล์แปลกออกนอกระบบหรือแชร์ต่อส่วนตัวทำให้ควบคุมข้อมูลนักเรียนไม่ได้", "Mengunduh file asing ke luar atau membagikan ulang lewat kanal pribadi menghilangkan kontrol data siswa.", "Memuat turun fail asing ke luar atau berkongsi semula melalui saluran peribadi menghilangkan kawalan data pelajar."),
-        "## Submission cần được đọc trong đúng assignment\n\nAssignment detail hiển thị từng submission cùng file đính kèm nếu học viên nộp file. Giáo viên nên mở file từ đúng dòng học viên, kiểm tra nội dung và trạng thái trước khi chấm. Danh sách tổng Assignments chỉ cho biết số đã nộp; quyết định chấm phải dựa trên detail.\n\nVới file lạ hoặc không mở được, không tải về máy cá nhân rồi gửi vòng qua ứng dụng khác. Hãy ghi nhận lỗi, yêu cầu học viên nộp lại hoặc báo trung tâm nếu nghi ngờ file không an toàn.\n\n### Thao tác an toàn\n\n- Mở assignment card từ danh sách hoặc Class detail.\n- Tải submissions trong Assignment detail.\n- Mở file đúng dòng học viên.\n- Kiểm tra file có khớp yêu cầu bài không.\n- Ghi chú trường hợp file lỗi trước khi chấm hoặc yêu cầu nộp lại.\n\n### Cạm bẫy thường gặp\n\nKhông chấm dựa trên ảnh học viên gửi riêng qua chat nếu submission trong MoovPark đang trống. Điểm phải bám vào bài nộp chính thức."
-    ),
-    lesson(
-        "teacher-grade-with-feedback",
-        tr("Chấm điểm kèm phản hồi", "Grade with feedback", "评分并反馈", "ให้คะแนนพร้อมคำแนะนำ", "Memberi nilai dengan umpan balik", "Memberi markah dengan maklum balas"),
-        "/assignment?id=0&tab=grading",
-        practice.assignment,
-        screens.assignments,
-        tr("GradeSheet để giáo viên lưu điểm và feedback, parent screen chịu trách nhiệm gọi API và reload.", "GradeSheet lets teachers save score and feedback while the parent screen owns the API call and reload.", "GradeSheet 让教师保存分数和反馈，由父页面负责 API 与刷新。", "GradeSheet ให้ครูบันทึกคะแนนและ feedback โดยหน้าหลักเรียก API และ reload", "GradeSheet memungkinkan guru menyimpan skor dan feedback, sementara layar induk memanggil API dan reload.", "GradeSheet membolehkan guru menyimpan skor dan feedback, sementara skrin induk memanggil API dan reload."),
-        tr("Điểm không có feedback khiến phụ huynh khó hiểu tiến bộ; feedback quá riêng tư lại có thể lộ dữ liệu trẻ em.", "A score without feedback is hard for parents to understand; overly private feedback can expose child data.", "只有分数无反馈，家长难以理解进步；过度私密反馈可能暴露儿童数据。", "คะแนน बिना feedback ทำให้ผู้ปกครองเข้าใจพัฒนาการยาก ส่วน feedback ส่วนตัวเกินไปอาจเปิดเผยข้อมูลเด็ก", "Nilai tanpa feedback sulit dipahami orang tua; feedback terlalu pribadi bisa mengekspos data anak.", "Markah tanpa feedback sukar difahami ibu bapa; feedback terlalu peribadi boleh mendedahkan data kanak-kanak."),
-        "## Điểm số cần đi cùng lời giải thích đủ ngắn\n\nKhi mở submission, giáo viên dùng GradeSheet để nhập điểm và phản hồi. Phản hồi nên nói rõ học viên làm tốt gì, cần sửa gì và bước tiếp theo là gì. Đây là thông tin phụ huynh đọc được, nên ngôn ngữ phải chuyên nghiệp và không nêu chuyện riêng của học viên khác.\n\nTrước khi lưu, kiểm tra lại đúng học viên và đúng assignment. Nếu mạng lỗi sau khi bấm lưu, quay lại detail xem trạng thái đã cập nhật chưa rồi mới gửi lại để tránh ghi đè phản hồi.\n\n### Thao tác an toàn\n\n- Mở đúng submission trong Assignment detail.\n- Đọc file hoặc nội dung nộp trước khi nhập điểm.\n- Viết feedback cụ thể, không chỉ “Good”.\n- Kiểm tra tên học viên và assignment title.\n- Bấm lưu một lần, sau lỗi mạng thì reload trước khi thao tác lại.\n\n### Cạm bẫy thường gặp\n\nĐừng copy cùng một feedback cho cả lớp. Phụ huynh dễ nhận ra phản hồi máy móc, và học viên không biết chính xác mình cần sửa phần nào."
-    ),
-    lesson(
-        "teacher-use-published-report-templates",
-        tr("Dùng template PUBLISHED của trung tâm", "Use center-published report templates", "使用中心发布的报告模板", "ใช้เทมเพลตรายงานที่ศูนย์เผยแพร่", "Menggunakan template laporan yang dipublikasikan pusat", "Menggunakan templat laporan yang diterbitkan pusat"),
-        "/reports?section=templates",
-        practice.reports,
-        screens.reports,
-        tr("Reports tải report templates và history; giáo viên bắt đầu từ template đã publish.", "Reports loads report templates and history; teachers start from published templates.", "Reports 加载报告模板和历史；教师从已发布模板开始。", "Reports โหลด report templates และ history ครูเริ่มจาก template ที่ publish แล้ว", "Reports memuat report templates dan history; guru mulai dari template yang published.", "Reports memuat report templates dan history; guru bermula daripada template published."),
-        tr("Dùng mẫu nháp hoặc nội dung tự do khi trung tâm yêu cầu template làm báo cáo lệch chuẩn.", "Using draft templates or free text when the center requires templates creates inconsistent reports.", "中心要求模板时使用草稿或自由文本，会造成报告不统一。", "ใช้ template ร่างหรือข้อความอิสระเมื่อศูนย์กำหนด template ทำให้รายงานไม่เป็นมาตรฐาน", "Memakai template draft atau teks bebas saat pusat mewajibkan template membuat laporan tidak konsisten.", "Menggunakan templat draf atau teks bebas apabila pusat mewajibkan templat membuat laporan tidak konsisten."),
-        "## Template là chuẩn chung trước khi giáo viên viết nhận xét\n\nMàn Reports có khu Start from a template và danh sách history. Template do trung tâm hoặc academic publish để giáo viên dùng cùng một cấu trúc báo cáo. Khi bấm Use template, app mở New report với nội dung được điền sẵn.\n\nNếu không thấy template cần dùng, đừng tự tạo một mẫu riêng trong nội dung report. Hãy báo trung tâm kiểm tra trạng thái publish hoặc quyền truy cập template. Báo cáo gửi phụ huynh là sản phẩm đại diện cho cả chi nhánh, nên format phải thống nhất.\n\n### Thao tác an toàn\n\n- Mở Reports từ Drawer.\n- Tìm khu Start from a template.\n- Chỉ bấm Use template trên mẫu phù hợp lớp và kỳ.\n- Nếu không có mẫu, hỏi academic trước khi gửi tự luận.\n- Sau khi gửi, kiểm tra report xuất hiện trong history.\n\n### Cạm bẫy thường gặp\n\nĐừng copy mẫu từ file cũ ngoài hệ thống. Template publish trong MoovPark mới là bản trung tâm đã duyệt và sẽ khớp PDF hoặc giao diện phụ huynh."
-    ),
-    lesson(
-        "teacher-create-a-learning-report",
-        tr("Soạn báo cáo đúng học viên, lớp và kỳ", "Create a report for the right student, class, and period", "为正确学员、班级和周期创建报告", "สร้างรายงานให้ถูกนักเรียน ชั้น และช่วงเวลา", "Membuat laporan untuk siswa, kelas, dan periode yang benar", "Mencipta laporan untuk pelajar, kelas dan tempoh yang betul"),
-        "/reports/new",
-        practice.reportNew,
-        screens.reportNew,
-        tr("New report yêu cầu Class, Student, report type, session hoặc term, content và file nếu có.", "New report requires Class, Student, report type, session or term, content, and optional files.", "New report 需要 Class、Student、报告类型、课次或学期、内容和可选文件。", "New report ต้องมี Class, Student, report type, session หรือ term, content และไฟล์ถ้ามี", "New report membutuhkan Class, Student, jenis laporan, session atau term, content, dan file opsional.", "New report memerlukan Class, Student, jenis laporan, session atau term, content dan fail pilihan."),
-        tr("Thiếu sessionDate khiến report không khớp tab Reports của lớp và phụ huynh khó tìm đúng buổi.", "Missing sessionDate makes the report fail to match the class Reports tab and parents cannot find the right lesson.", "缺少 sessionDate 会让报告无法匹配班级 Reports 标签，家长难找对应课次。", "ไม่มี sessionDate ทำให้ report ไม่ตรงแท็บ Reports ของชั้นและผู้ปกครองหาไม่เจอ", "Tanpa sessionDate, report tidak cocok dengan tab Reports kelas dan orang tua sulit menemukan sesi.", "Tanpa sessionDate, report tidak sepadan dengan tab Reports kelas dan ibu bapa sukar mencari sesi."),
-        "## Report phải neo vào đúng học viên và buổi học\n\nMàn New report có Class, Student, Program, Report type, Level, Term, Template, Session và Content. Với báo cáo theo buổi, Session là trường rất quan trọng vì Class detail dùng nó để nhóm report vào đúng tab của session.\n\nKhi mở New report từ Class detail, app có thể truyền sẵn class và session. Nếu mở từ Reports, giáo viên phải chọn tay. Trước khi gửi, đọc lại tên học viên, lớp, kỳ và nội dung để tránh gửi nhận xét của em này sang phụ huynh em khác.\n\n### Thao tác an toàn\n\n- Chọn Class trước để danh sách Student tải đúng.\n- Chọn đúng Student.\n- Chọn Report type là By session hoặc By term theo yêu cầu.\n- Với By session, chọn session tương ứng buổi học.\n- Nhập Content, attach file nếu cần rồi bấm Send report.\n\n### Cạm bẫy thường gặp\n\nKhông dùng cùng nội dung report cho anh chị em hoặc học viên cùng tên. ID học viên khác nhau, phụ huynh nhận khác nhau và lỗi này rất khó giải thích sau khi đã gửi."
-    ),
-    lesson(
-        "teacher-review-report-history",
-        tr("Kiểm tra lịch sử và trạng thái báo cáo", "Review report history and status", "检查报告历史和状态", "ตรวจประวัติและสถานะรายงาน", "Meninjau riwayat dan status laporan", "Menyemak sejarah dan status laporan"),
-        "/reports?section=history",
-        practice.reports,
-        screens.reports,
-        tr("Reports history có search, filter theo lớp và chỉ số opened trên từng report.", "Reports history has search, class filters, and opened counts on each report.", "Reports history 提供搜索、班级筛选和每份报告的 opened 统计。", "Reports history มี search, filter ตามชั้น และจำนวน opened ของแต่ละ report", "Reports history memiliki search, filter kelas, dan hitungan opened pada tiap report.", "Reports history mempunyai search, filter kelas dan kiraan opened pada setiap report."),
-        tr("Gửi lại report vì không kiểm tra history có thể tạo bản trùng cho phụ huynh.", "Resending because history was not checked can create duplicate reports for parents.", "未查历史就重发，可能给家长生成重复报告。", "ส่ง report ซ้ำเพราะไม่ตรวจ history อาจสร้างรายงานซ้ำให้ผู้ปกครอง", "Mengirim ulang karena tidak mengecek history dapat membuat laporan duplikat untuk orang tua.", "Menghantar semula kerana tidak menyemak history boleh mencipta laporan pendua kepada ibu bapa."),
-        "## History là nơi kiểm tra report đã đi tới đâu\n\nSau khi gửi report, quay lại Reports để xem lịch sử. Mỗi dòng cho biết lớp, học viên, thời điểm và số người đã mở. Search giúp tìm theo tên; filter theo lớp giúp kiểm tra nhanh những báo cáo của một nhóm học viên.\n\nNếu phụ huynh nói chưa thấy report, đừng gửi lại ngay. Trước hết kiểm tra history xem report đã tạo chưa, opened là bao nhiêu và nội dung có đúng học viên không. Khi cần hỗ trợ, gửi ID hoặc thông tin report cho trung tâm thay vì tạo bản thứ hai.\n\n### Thao tác an toàn\n\n- Mở Reports sau khi gửi.\n- Dùng search theo tên học viên hoặc từ khoá.\n- Lọc theo lớp khi cần soát cả nhóm.\n- Kiểm tra trạng thái opened và số người nhận.\n- Chỉ gửi lại khi chắc bản cũ sai hoặc chưa tạo.\n\n### Cạm bẫy thường gặp\n\nĐừng coi opened bằng 0 là lỗi gửi. Có thể phụ huynh chưa mở app; hãy kiểm tra thông báo hoặc liên hệ đúng kênh trước khi tạo report trùng."
-    ),
-    lesson(
-        "teacher-chat-with-parents-safely",
-        tr("Chat với phụ huynh an toàn", "Chat with parents safely", "安全与家长聊天", "แชตกับผู้ปกครองอย่างปลอดภัย", "Chat dengan orang tua secara aman", "Chat dengan ibu bapa dengan selamat"),
-        "/messages",
-        practice.messages,
-        screens.messages,
-        tr("Messages có hội thoại 1-1, group chat lớp và unread badge; Class detail có nút chat phụ huynh.", "Messages has one-to-one chats, class group chat, and unread badges; Class detail has parent chat buttons.", "Messages 有一对一聊天、班级群聊和未读标记；Class detail 有家长聊天按钮。", "Messages มีแชต 1-1 กลุ่มชั้น และ badge unread; Class detail มีปุ่มแชตผู้ปกครอง", "Messages memiliki chat 1-1, group chat kelas, dan badge unread; Class detail punya tombol chat orang tua.", "Messages mempunyai chat 1-1, group chat kelas dan badge unread; Class detail ada butang chat ibu bapa."),
-        tr("Gửi dữ liệu của học viên này sang phụ huynh khác là lỗi riêng tư; file chat cũng có vòng đời lưu trữ riêng.", "Sending one student's data to another parent is a privacy incident; chat files also have their own storage lifecycle.", "把一个学员资料发给其他家长是隐私事故；聊天文件也有独立存储生命周期。", "ส่งข้อมูลเด็กคนหนึ่งให้ผู้ปกครองคนอื่นคือเหตุการณ์ความเป็นส่วนตัว และไฟล์ chat มี lifecycle จัดเก็บของตัวเอง", "Mengirim data satu siswa ke orang tua lain adalah insiden privasi; file chat juga punya lifecycle penyimpanan sendiri.", "Menghantar data seorang pelajar kepada ibu bapa lain ialah insiden privasi; fail chat juga ada lifecycle storan sendiri."),
-        "## Chat là kênh chính thức, không phải nơi đổ mọi dữ liệu\n\nTab Messages hiển thị hội thoại, group chat lớp và badge tin chưa đọc. Từ Class detail, giáo viên có thể bấm chat phụ huynh của từng học viên hoặc mở nhóm lớp. Mọi tin nhắn cần bám đúng người nhận và đúng bối cảnh lớp.\n\nKhi gửi ảnh, file hoặc nhận xét học viên, hãy kiểm tra header chat trước. Group lớp phù hợp thông báo chung; trao đổi riêng về tiến bộ hoặc hành vi của một học viên nên dùng 1-1 với phụ huynh liên quan.\n\n### Thao tác an toàn\n\n- Mở Messages để xem hội thoại chưa đọc.\n- Từ Class detail, bấm chat đúng phụ huynh của học viên.\n- Kiểm tra tên người nhận ở header trước khi gửi.\n- Dùng group chat cho thông báo chung của lớp.\n- Chỉ attach file cần thiết và phù hợp người nhận.\n\n### Cạm bẫy thường gặp\n\nKhông gửi bảng điểm hoặc ảnh riêng của một em vào group lớp. Đây là lỗi riêng tư, dù nội dung ban đầu chỉ nhằm trao đổi nhanh."
-    ),
-    lesson(
-        "teacher-manage-notifications",
-        tr("Đọc và đánh dấu thông báo", "Read and mark notifications", "阅读并标记通知", "อ่านและทำเครื่องหมายแจ้งเตือน", "Membaca dan menandai notifikasi", "Membaca dan menanda pemberitahuan"),
-        "/?notifications=1",
-        practice.home,
-        screens.profile,
-        tr("Bell sheet trong shell tải notifications, có Mark all read và row click để mark read từng thông báo.", "The bell sheet loads notifications, with Mark all read and row click to mark one notification read.", "铃铛面板加载通知，支持 Mark all read 和点击单条标记已读。", "ชีตกระดิ่งโหลด notifications มี Mark all read และกดแถวเพื่อ mark read ทีละรายการ", "Sheet bel memuat notifications, dengan Mark all read dan klik baris untuk menandai satu notifikasi.", "Sheet loceng memuat notifications, dengan Mark all read dan klik baris untuk menanda satu pemberitahuan."),
-        tr("Bỏ qua thông báo trung tâm làm giáo viên trễ đổi lịch, live hoặc yêu cầu báo cáo.", "Ignoring center notifications makes teachers miss schedule changes, live sessions, or report requests.", "忽略中心通知会错过调课、直播或报告要求。", "ละเลยแจ้งเตือนจากศูนย์ทำให้ครูพลาดการเปลี่ยนตาราง live หรือคำขอรายงาน", "Mengabaikan notifikasi pusat membuat guru melewatkan perubahan jadwal, live, atau permintaan laporan.", "Mengabaikan pemberitahuan pusat membuat guru terlepas perubahan jadual, live atau permintaan laporan."),
-        "## Bell sheet là hàng đợi việc mới từ trung tâm\n\nTrong shell của teacher-web, nút chuông mở NotificationsSheet. Sheet tải danh sách thông báo theo `teacherId` và `partnerId`, hiển thị trạng thái unread, thời gian, tiêu đề và nội dung. Bạn có thể bấm từng dòng để mark read hoặc dùng Mark all read khi đã xử lý hết.\n\nThông báo thường liên quan đổi lịch, phân công lớp, yêu cầu báo cáo hoặc nhắc buổi live. Đọc xong nên hành động ở màn tương ứng, không chỉ xoá badge cho sạch.\n\n### Thao tác an toàn\n\n- Mở chuông thông báo từ app shell.\n- Đọc thông báo unread trước.\n- Bấm vào dòng đã xử lý để mark read.\n- Dùng Mark all read chỉ khi đã xem toàn bộ danh sách.\n- Nếu thông báo nói đổi lịch, quay lại Schedule để kiểm tra session mới.\n\n### Cạm bẫy thường gặp\n\nĐừng mark all read đầu ngày khi chưa đọc. Badge biến mất nhưng lịch hoặc yêu cầu mới vẫn có thể cần bạn xử lý ngay."
-    ),
-    lesson(
-        "teacher-host-hybelive-safely",
-        tr("Tổ chức HybeLive an toàn", "Host HybeLive safely", "安全主持 HybeLive", "จัด HybeLive อย่างปลอดภัย", "Mengadakan HybeLive dengan aman", "Mengendalikan HybeLive dengan selamat"),
-        "/live",
-        practice.live,
-        screens.live,
-        tr("Route /live được code-split riêng và phục vụ luồng live của giáo viên.", "The /live route is code-split separately and serves the teacher live workflow.", "/live 路由单独拆包，用于教师直播流程。", "route /live ถูก code-split แยกและใช้กับ workflow live ของครู", "Route /live dipisah bundle dan melayani alur live guru.", "Route /live dipisah bundle dan melayani aliran live guru."),
-        tr("Mở live sai lớp hoặc quên kết thúc phòng khiến phụ huynh và học viên nhận nhầm thông báo.", "Starting live for the wrong class or forgetting to end the room sends parents and students the wrong signal.", "给错误班级开直播或忘记结束房间，会向家长和学员发出错误信号。", "เปิด live ผิดชั้นหรือ忘记ปิดห้องทำให้ผู้ปกครองและนักเรียนได้รับสัญญาณผิด", "Membuka live untuk kelas salah atau lupa mengakhiri room mengirim sinyal salah ke orang tua dan siswa.", "Membuka live untuk kelas salah atau lupa menamatkan room menghantar isyarat salah kepada ibu bapa dan pelajar."),
-        "## HybeLive phải gắn với đúng lớp và thời điểm\n\nMàn Live phục vụ buổi học trực tuyến hoặc hoạt động cần phát trực tiếp. Trước khi mở phòng, giáo viên cần kiểm tra lớp, thời gian và nhóm người nhận thông báo. Nếu live dùng cho buổi học cụ thể, hãy đối chiếu với Schedule để tránh mở sai lớp.\n\nKhi kết thúc, cần rời và đóng phòng đúng cách để học viên không tiếp tục vào link cũ. Nếu có sự cố âm thanh, camera hoặc mạng, thông báo trong chat lớp bằng câu ngắn và quay lại live khi đã ổn định.\n\n### Thao tác an toàn\n\n- Mở Live từ Drawer hoặc route /live.\n- Chọn đúng lớp hoặc ngữ cảnh buổi học.\n- Kiểm tra camera, microphone và đường truyền trước khi báo lớp.\n- Gửi thông báo lớp bằng kênh chính thức nếu cần.\n- Kết thúc phòng khi buổi live đã xong.\n\n### Cạm bẫy thường gặp\n\nKhông dùng link live cũ cho buổi mới. Link cũ có thể gắn sai session hoặc nhóm người nhận, khiến báo cáo tham gia không khớp."
-    ),
-    lesson(
-        "teacher-make-and-receive-calls",
-        tr("Gọi 1-1 và quyền riêng tư", "One-to-one calls and privacy", "一对一通话与隐私", "การโทร 1-1 และความเป็นส่วนตัว", "Panggilan 1-1 dan privasi", "Panggilan 1-1 dan privasi"),
-        "/messages?mode=call",
-        practice.chat,
-        screens.messages,
-        tr("Voice call overlay thuộc HybeLive 1-1, có trạng thái cuộc gọi và nút nhận, từ chối hoặc kết thúc.", "The voice call overlay belongs to HybeLive one-to-one calls, with call state and accept, reject, or end actions.", "语音通话浮层属于 HybeLive 一对一通话，含状态和接听、拒绝或结束操作。", "voice call overlay เป็นของ HybeLive 1-1 มีสถานะและปุ่มรับ ปฏิเสธ หรือจบสาย", "Overlay voice call milik HybeLive 1-1, dengan status panggilan dan tombol terima, tolak, atau akhiri.", "Overlay voice call milik HybeLive 1-1, dengan status panggilan dan butang terima, tolak atau tamat."),
-        tr("Gọi phụ huynh sai người hoặc nói thông tin học viên nơi công cộng là lỗi riêng tư dù cuộc gọi không lưu như chat.", "Calling the wrong parent or discussing student data in public is a privacy issue even if calls are not stored like chat.", "打给错误家长或在公共场所讨论学员数据，都是隐私问题，即使通话不像聊天那样保存。", "โทรผิดผู้ปกครองหรือคุยข้อมูลนักเรียนในที่สาธารณะเป็นปัญหาความเป็นส่วนตัว แม้การโทรจะไม่เก็บเหมือน chat", "Menelepon orang tua yang salah atau membahas data siswa di tempat umum adalah masalah privasi meski panggilan tidak disimpan seperti chat.", "Menelefon ibu bapa yang salah atau membincangkan data pelajar di tempat awam ialah isu privasi walaupun panggilan tidak disimpan seperti chat."),
-        "## Cuộc gọi nhanh vẫn cần kiểm tra người nhận\n\nTeacher app có lớp voice call overlay cho HybeLive 1-1. Khi có cuộc gọi đến, màn hình hiển thị tên, trạng thái và các nút hành động. Khi gọi đi từ ngữ cảnh chat, giáo viên cần chắc người nhận là đúng phụ huynh hoặc người liên hệ của học viên.\n\nVì cuộc gọi diễn ra thời gian thực, sai người nhận khó thu hồi hơn tin nhắn. Trước khi nói nội dung riêng, xác nhận danh tính người nghe và tránh trao đổi dữ liệu học viên ở nơi có người khác nghe thấy.\n\n### Thao tác an toàn\n\n- Gọi từ đúng conversation hoặc học viên trong Class detail.\n- Kiểm tra tên người nhận trên overlay.\n- Từ chối hoặc hủy nếu không chắc đúng người.\n- Khi nghe máy, xác nhận ngắn người đang trao đổi.\n- Kết thúc cuộc gọi rồi ghi chú cần thiết trong MoovPark nếu có việc phải theo dõi.\n\n### Cạm bẫy thường gặp\n\nKhông đọc điểm số, sức khoẻ hoặc hành vi của học viên qua loa ngoài ở văn phòng đông người. Dù gọi đúng phụ huynh, môi trường nghe cũng là một phần của quyền riêng tư."
-    ),
-    lesson(
-        "teacher-device-language-and-logout",
-        tr("Ngôn ngữ, push token, logout và thiết bị chung", "Language, push token, logout, and shared devices", "语言、推送 token、退出和共享设备", "ภาษา push token logout และอุปกรณ์ใช้ร่วมกัน", "Bahasa, push token, logout, dan perangkat bersama", "Bahasa, push token, logout dan peranti kongsi"),
-        "/settings",
-        practice.settings,
-        screens.settings,
-        tr("Settings chứa cài đặt tài khoản; shell cũng đăng ký web push theo userId và có sign out trong drawer.", "Settings contains account preferences; the shell also registers web push by userId and has sign out in the drawer.", "Settings 保存账号偏好；shell 还按 userId 注册 web push，并在 drawer 提供退出。", "Settings มีค่าบัญชี; shell ยังลงทะเบียน web push ตาม userId และมี sign out ใน drawer", "Settings berisi preferensi akun; shell juga mendaftarkan web push berdasarkan userId dan punya sign out di drawer.", "Settings mengandungi pilihan akaun; shell juga mendaftarkan web push mengikut userId dan ada sign out dalam drawer."),
-        tr("Không logout trên thiết bị dùng chung khiến thông báo, chat và lịch dạy của giáo viên còn mở cho người sau.", "Failing to log out on shared devices leaves notifications, chat, and schedules open to the next user.", "共享设备不退出，会把通知、聊天和课表暴露给下一个使用者。", "ไม่ logout บนอุปกรณ์ร่วมทำให้ notifications, chat และ schedule เปิดให้คนถัดไป", "Tidak logout di perangkat bersama membuat notifikasi, chat, dan jadwal terbuka untuk pengguna berikutnya.", "Tidak logout pada peranti kongsi membuat pemberitahuan, chat dan jadual terbuka kepada pengguna seterusnya."),
-        "## Thiết bị của giáo viên cũng là một phần bảo mật\n\nSettings là nơi kiểm tra cài đặt cá nhân như ngôn ngữ hoặc đổi mật khẩu. App shell còn đăng ký web push theo `userId`, nên thiết bị đang đăng nhập có thể nhận thông báo từ trung tâm, tin chat và nhắc lịch học.\n\nNếu dùng máy tính hoặc điện thoại chung ở trung tâm, giáo viên phải sign out sau ca dạy. Chỉ tắt tab trình duyệt không đủ, vì phiên đăng nhập hoặc push token có thể vẫn còn hiệu lực cho người mở sau.\n\n### Thao tác an toàn\n\n- Mở Settings để kiểm tra ngôn ngữ và cài đặt cá nhân.\n- Dùng Change password khi nghi ngờ mật khẩu lộ.\n- Không lưu mật khẩu trên thiết bị dùng chung.\n- Sau ca dạy, mở Drawer và bấm Sign out.\n- Khi đổi thiết bị, kiểm tra lại thông báo push hoạt động đúng tài khoản.\n\n### Cạm bẫy thường gặp\n\nĐừng để tài khoản giáo viên mở trên máy phòng học. Người sau có thể thấy chat phụ huynh, report và lịch dạy mà không cần biết mật khẩu."
-    ),
-];
-
-const [l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20, l21, l22, l23, l24] = lessons;
-
-const commonOptions = {
-    scope: [
-        ["A", tr("Dùng `teacherId` và `partnerId` của tài khoản đang đăng nhập", "Use the signed-in account's teacherId and partnerId", "使用当前登录账号的 teacherId 和 partnerId", "ใช้ teacherId และ partnerId ของบัญชีที่เข้าสู่ระบบ", "Memakai teacherId dan partnerId akun yang sedang login", "Menggunakan teacherId dan partnerId akaun yang sedang log masuk")],
-        ["B", tr("Mượn `teacherId` của giáo viên khác", "Borrow another teacher's teacherId", "借用其他教师的 teacherId", "ยืม teacherId ของครูคนอื่น", "Meminjam teacherId guru lain", "Meminjam teacherId guru lain")],
-        ["C", tr("Tạo dữ liệu ngoài MoovPark rồi gửi sau", "Create data outside MoovPark and send it later", "在 MoovPark 外创建数据之后再发", "สร้างข้อมูลนอก MoovPark แล้วค่อยส่ง", "Membuat data di luar MoovPark lalu mengirim nanti", "Mencipta data di luar MoovPark kemudian menghantar kemudian")],
-        ["D", tr("Nhập URL đoán tay để mở màn bị thiếu", "Type a guessed URL to open a missing screen", "手工猜 URL 打开缺失页面", "พิมพ์ URL เดาเพื่อเปิดหน้าที่ไม่มี", "Mengetik URL tebakan untuk membuka layar hilang", "Menaip URL tekaan untuk membuka skrin hilang")],
-    ],
-};
-
-const quiz = {
-    onboarding: [
-        q(tr("Khi chưa có `partnerId`, vì sao giáo viên chưa thấy Schedule?", "When partnerId is missing, why does the teacher not see Schedule?", "缺少 partnerId 时，为什么教师看不到 Schedule？", "เมื่อไม่มี partnerId ทำไมครูไม่เห็น Schedule?", "Saat partnerId belum ada, mengapa guru belum melihat Schedule?", "Apabila partnerId belum ada, mengapa guru belum melihat Schedule?"), [["A", tr("Vì app giữ giáo viên ở onboarding cho tới khi thuộc trung tâm", "Because the app keeps the teacher in onboarding until center membership exists", "因为应用会让教师停留在 onboarding，直到加入中心", "เพราะแอปให้ครูอยู่ใน onboarding จนกว่าจะมีสังกัดศูนย์", "Karena app menahan guru di onboarding sampai punya pusat", "Kerana app menahan guru di onboarding sehingga mempunyai pusat")], ...commonOptions.scope.slice(1)], "A", tr("Schedule chỉ hoạt động sau khi hồ sơ có partnerId; các cách còn lại đều phá scope hoặc tạo dữ liệu ngoài hệ thống.", "Schedule works only after partnerId is present; the other choices break scope or create external records.", "Schedule 只有在有 partnerId 后才工作；其他方式都会破坏范围或制造外部记录。", "Schedule ทำงานหลังมี partnerId เท่านั้น ตัวเลือกอื่นทำลาย scope หรือสร้างข้อมูลนอกระบบ", "Schedule bekerja setelah partnerId ada; pilihan lain merusak scope atau membuat catatan luar.", "Schedule berfungsi selepas partnerId ada; pilihan lain merosakkan skop atau mencipta rekod luar.")),
-        q(tr("Trước khi bấm Accept lời mời, giáo viên cần kiểm tra gì?", "Before accepting an invitation, what should the teacher check?", "接受邀请前教师应检查什么？", "ก่อน Accept คำเชิญ ครูควรตรวจอะไร?", "Sebelum Accept undangan, apa yang perlu dicek guru?", "Sebelum Accept jemputan, apa yang perlu disemak guru?"), [["A", tr("Tên trung tâm trên invitation card", "The center name on the invitation card", "邀请卡上的中心名称", "ชื่อศูนย์บน invitation card", "Nama pusat pada invitation card", "Nama pusat pada invitation card")], ["B", tr("Màu của nút Accept", "The color of the Accept button", "Accept 按钮颜色", "สีของปุ่ม Accept", "Warna tombol Accept", "Warna butang Accept")], ["C", tr("Số thông báo chưa đọc", "Unread notification count", "未读通知数量", "จำนวนแจ้งเตือนยังไม่อ่าน", "Jumlah notifikasi belum dibaca", "Bilangan pemberitahuan belum dibaca")], ["D", tr("Lớp của giáo viên khác", "Another teacher's class", "其他教师的班级", "ชั้นของครูคนอื่น", "Kelas guru lain", "Kelas guru lain")]], "A", tr("Accept gắn tài khoản vào trung tâm đó, nên tên trung tâm là dữ kiện cần xác nhận trước.", "Accept links the account to that center, so the center name must be verified first.", "Accept 会把账号绑定到该中心，因此必须先确认中心名称。", "Accept ผูกบัญชีกับศูนย์นั้น จึงต้องยืนยันชื่อศูนย์ก่อน", "Accept menghubungkan akun ke pusat tersebut, jadi nama pusat harus dipastikan dulu.", "Accept memautkan akaun kepada pusat itu, jadi nama pusat mesti disahkan dahulu.")),
-        q(tr("Cách xử lý đúng khi lớp chưa xuất hiện sau khi đã vào trung tâm là gì?", "What is correct when a class does not appear after center membership?", "加入中心后班级仍未出现，应如何处理？", "ถ้าเข้าศูนย์แล้วแต่ชั้นยังไม่ขึ้น ควรทำอย่างไร?", "Jika sudah bergabung tetapi kelas belum muncul, apa yang benar?", "Jika sudah menyertai tetapi kelas belum muncul, apa yang betul?"), [["A", tr("Báo academic hoặc quản lý kiểm tra phân công teacher", "Ask academic or manager to check teacher assignment", "请教务或管理者检查教师分配", "แจ้ง academic หรือผู้จัดการตรวจการมอบหมายครู", "Minta akademik atau manajer memeriksa penugasan guru", "Minta akademik atau pengurus menyemak tugasan guru")], ...commonOptions.scope.slice(1)], "A", tr("Classes được scope theo phân công; thiếu lớp phải sửa nguồn phân công, không thao tác vòng.", "Classes are scoped by assignment; missing classes must be fixed at assignment source.", "Classes 按分配限制；缺班级应从分配源头修正。", "Classes ถูก scope ตามการมอบหมาย ต้องแก้ที่ต้นทาง", "Classes dicakup oleh penugasan; kelas hilang diperbaiki di sumber penugasan.", "Classes diskopkan oleh tugasan; kelas hilang dibaiki pada sumber tugasan.")),
-        q(tr("Khi cập nhật chứng chỉ, lựa chọn nào an toàn?", "When updating certificates, which choice is safe?", "更新证书时哪项安全？", "เมื่ออัปเดตใบรับรอง ตัวเลือกใดปลอดภัย?", "Saat memperbarui sertifikat, pilihan mana aman?", "Apabila mengemas kini sijil, pilihan mana selamat?"), [["A", tr("Upload file đúng người trong Edit Profile", "Upload the correct person's file in Edit Profile", "在 Edit Profile 上传本人正确文件", "อัปโหลดไฟล์ของตัวเองที่ถูกต้องใน Edit Profile", "Unggah file orang yang benar di Edit Profile", "Muat naik fail orang yang betul dalam Edit Profile")], ["B", tr("Gửi file qua chat riêng cho quản lý", "Send the file privately to the manager", "通过私聊发给管理者", "ส่งไฟล์ส่วนตัวให้ผู้จัดการ", "Kirim file lewat chat pribadi ke manajer", "Hantar fail melalui chat peribadi kepada pengurus")], ["C", tr("Dùng file của đồng nghiệp cùng bằng cấp", "Use a colleague's certificate file", "使用同事证书文件", "ใช้ไฟล์ใบรับรองของเพื่อนร่วมงาน", "Memakai file sertifikat rekan", "Menggunakan fail sijil rakan")], ["D", tr("Để trống rồi nói miệng khi nhận lớp", "Leave it empty and explain verbally", "留空后口头说明", "ปล่อยว่างแล้วบอกปากเปล่า", "Biarkan kosong lalu jelaskan lisan", "Biarkan kosong lalu jelaskan lisan")]], "A", tr("Hồ sơ chính thức phải nằm trong Edit Profile; các kênh riêng không tạo dấu vết duyệt ổn định.", "The official profile belongs in Edit Profile; private channels do not create a stable review trail.", "正式档案应在 Edit Profile；私有渠道没有稳定审核痕迹。", "โปรไฟล์ทางการต้องอยู่ใน Edit Profile ช่องทางส่วนตัวไม่มีร่องรอยอนุมัติที่มั่นคง", "Profil resmi harus ada di Edit Profile; kanal pribadi tidak memberi jejak review stabil.", "Profil rasmi mesti dalam Edit Profile; saluran peribadi tidak memberi jejak semakan stabil.")),
-        q(tr("Vì sao không nên chia sẻ tài khoản giữa nhiều giáo viên?", "Why should teachers not share one account?", "为什么教师不应共用账号？", "ทำไมครูไม่ควรใช้บัญชีร่วมกัน?", "Mengapa guru tidak boleh berbagi akun?", "Mengapa guru tidak patut berkongsi akaun?"), [["A", tr("Dấu vết check-in, điểm danh, chấm điểm và chat sẽ gắn sai người", "Check-in, attendance, grading, and chat traces attach to the wrong person", "签到、考勤、评分和聊天痕迹会挂错人", "ร่องรอย check-in, attendance, grading และ chat จะผูกผิดคน", "Jejak check-in, attendance, grading, dan chat menempel pada orang salah", "Jejak check-in, attendance, grading dan chat melekat pada orang salah")], ["B", tr("Vì app không có Profile", "Because the app has no Profile", "因为应用没有 Profile", "เพราะแอปไม่มี Profile", "Karena app tidak punya Profile", "Kerana app tiada Profile")], ["C", tr("Vì Schedule sẽ tải nhanh hơn", "Because Schedule loads faster", "因为 Schedule 会更快", "เพราะ Schedule จะโหลดเร็วขึ้น", "Karena Schedule akan lebih cepat", "Kerana Schedule akan lebih cepat")], ["D", tr("Vì sẽ tự tạo lớp mới", "Because it automatically creates new classes", "因为会自动创建新班级", "เพราะจะสร้างชั้นใหม่อัตโนมัติ", "Karena akan membuat kelas baru otomatis", "Kerana akan mencipta kelas baharu automatik")]], "A", tr("Tất cả thao tác nghiệp vụ gắn với teacher đang đăng nhập, nên dùng chung tài khoản làm sai audit trail.", "All operational actions attach to the signed-in teacher, so shared accounts corrupt the audit trail.", "所有业务操作都挂在当前教师下，共用账号会破坏审计轨迹。", "ทุกงานผูกกับครูที่ login บัญชีร่วมทำให้ audit trail ผิด", "Semua aksi melekat pada guru login; akun bersama merusak audit trail.", "Semua aksi melekat pada guru login; akaun bersama merosakkan audit trail.")),
-        q(tr("Nếu gửi nhầm hồ sơ Apply, giáo viên nên làm gì?", "If an Apply request was sent to the wrong center, what should the teacher do?", "Apply 申请发错中心后应怎么做？", "ถ้าส่ง Apply ผิดศูนย์ควรทำอย่างไร?", "Jika Apply terkirim ke pusat salah, apa yang harus dilakukan?", "Jika Apply dihantar ke pusat salah, apa yang perlu dibuat?"), [["A", tr("Báo trung tâm để họ reject hoặc xử lý hồ sơ sai", "Tell the center so they can reject or handle the wrong request", "通知中心拒绝或处理错误申请", "แจ้งศูนย์ให้ reject หรือจัดการคำขอผิด", "Beri tahu pusat agar mereka reject atau menangani permintaan salah", "Maklumkan pusat supaya mereka reject atau mengurus permintaan salah")], ["B", tr("Gửi lặp lại thật nhiều lần", "Send it again many times", "反复提交很多次", "ส่งซ้ำหลายครั้ง", "Kirim berulang kali", "Hantar berulang kali")], ["C", tr("Tạo tài khoản mới", "Create a new account", "新建账号", "สร้างบัญชีใหม่", "Buat akun baru", "Cipta akaun baharu")], ["D", tr("Nhập URL Schedule để bỏ qua onboarding", "Type the Schedule URL to skip onboarding", "输入 Schedule URL 跳过 onboarding", "พิมพ์ URL Schedule เพื่อข้าม onboarding", "Ketik URL Schedule untuk melewati onboarding", "Taip URL Schedule untuk melangkau onboarding")]], "A", tr("Hồ sơ sai cần được xử lý ở luồng duyệt; gửi lặp hoặc tạo tài khoản mới chỉ làm dữ liệu rối hơn.", "The wrong request should be handled in the approval flow; repeats or new accounts make data messier.", "错误申请应在审核流程处理；重复提交或新账号只会让数据更乱。", "คำขอผิดควรจัดการใน flow อนุมัติ การส่งซ้ำหรือสร้างบัญชีใหม่ทำให้ข้อมูลยุ่ง", "Permintaan salah perlu ditangani di alur approval; pengulangan atau akun baru membuat data kacau.", "Permintaan salah perlu diurus dalam aliran approval; ulangan atau akaun baharu membuat data kacau.")),
-    ],
-};
-
-function sixGeneric(chapterName, right, wrong1, wrong2, wrong3) {
-    return Array.from({ length: 6 }, (_, i) => q(
-        tr(`${chapterName}: lựa chọn an toàn nhất ở tình huống ${i + 1} là gì?`, `${chapterName}: what is the safest choice in situation ${i + 1}?`, `${chapterName}：情境 ${i + 1} 中最安全的选择是什么？`, `${chapterName}: ตัวเลือกที่ปลอดภัยที่สุดในสถานการณ์ ${i + 1} คืออะไร?`, `${chapterName}: pilihan paling aman pada situasi ${i + 1} apa?`, `${chapterName}: pilihan paling selamat dalam situasi ${i + 1} apa?`),
-        [["A", right], ["B", wrong1], ["C", wrong2], ["D", wrong3]],
-        "A",
-        tr(`Tình huống ${i + 1}: ${right.vi} là đúng vì bám dữ liệu trong MoovPark; các lựa chọn còn lại dùng nhầm phạm vi, bỏ qua trạng thái hoặc tạo dấu vết ngoài hệ thống.`, `Situation ${i + 1}: ${right.en} is correct because it stays inside MoovPark data; the other choices use the wrong scope, ignore status, or create records outside the system.`, `情境 ${i + 1}：${right.zh} 是正确的，因为它留在 MoovPark 数据内；其他选项会用错范围、忽略状态或产生外部记录。`, `สถานการณ์ ${i + 1}: ${right.th} ถูกต้องเพราะอยู่ในข้อมูล MoovPark ตัวเลือกอื่นใช้ scope ผิด มองข้ามสถานะ หรือสร้างร่องรอยนอกระบบ`, `Situasi ${i + 1}: ${right.id} benar karena tetap di data MoovPark; pilihan lain memakai scope salah, mengabaikan status, atau membuat jejak luar sistem.`, `Situasi ${i + 1}: ${right.ms} betul kerana kekal dalam data MoovPark; pilihan lain menggunakan skop salah, mengabaikan status atau mencipta jejak luar sistem.`)
-    ));
-}
-
 export default {
-    role: "TEACHER",
-    slug: "moovpark-for-teacher",
-    title: tr("MoovPark cho giáo viên", "MoovPark for teachers", "面向教师的 MoovPark", "MoovPark สำหรับครู", "MoovPark untuk guru", "MoovPark untuk guru"),
-    summary: tr("Làm đúng lớp được phân công, ghi nhận buổi học rõ dấu vết và giữ liên lạc an toàn.", "Work in assigned classes, keep session records auditable, and communicate safely.", "在分配的班级中工作，留下可审计的课次记录，并安全沟通。", "ทำงานในชั้นที่ได้รับมอบหมาย บันทึกคาบเรียนให้ตรวจสอบได้ และสื่อสารอย่างปลอดภัย", "Bekerja pada kelas yang ditugaskan, mencatat sesi dengan jejak audit, dan berkomunikasi aman.", "Bekerja pada kelas ditugaskan, merekod sesi dengan jejak audit, dan berkomunikasi dengan selamat."),
-    description: tr("Khoá này hướng dẫn giáo viên dùng teacher-web theo đúng phạm vi tài khoản: gia nhập trung tâm, đọc lịch, check-in, điểm danh, theo lớp, giao bài, chấm điểm, gửi báo cáo, chat với phụ huynh, dùng HybeLive và bảo vệ thiết bị.", "This course teaches teachers to use teacher-web within account scope: center membership, schedule, check-in, attendance, classes, assignments, grading, reports, parent chat, HybeLive, and device safety.", "本课程指导教师在账号范围内使用 teacher-web：加入中心、课表、签到、考勤、班级、作业、评分、报告、家长聊天、HybeLive 和设备安全。", "คอร์สนี้สอนครูใช้ teacher-web ตามขอบเขตบัญชี: เข้าศูนย์ ตาราง check-in attendance ชั้น งาน คะแนน รายงาน แชตผู้ปกครอง HybeLive และความปลอดภัยอุปกรณ์", "Kursus ini mengajarkan guru memakai teacher-web sesuai cakupan akun: bergabung pusat, jadwal, check-in, kehadiran, kelas, tugas, penilaian, laporan, chat orang tua, HybeLive, dan keamanan perangkat.", "Kursus ini mengajar guru menggunakan teacher-web mengikut skop akaun: menyertai pusat, jadual, check-in, kehadiran, kelas, tugasan, pemarkahan, laporan, chat ibu bapa, HybeLive dan keselamatan peranti."),
-    chapters: [
-        { title: tr("Bắt đầu và gia nhập trung tâm", "Getting started and joining a center", "开始使用并加入中心", "เริ่มต้นและเข้าร่วมศูนย์", "Memulai dan bergabung dengan pusat", "Bermula dan menyertai pusat"), lessons: [l1, l2, l3, l4], quiz: { questions: quiz.onboarding } },
-        { title: tr("Lịch dạy và điểm danh", "Schedule, check-in, and attendance", "课表、签到与考勤", "ตาราง เช็กอิน และการเข้าเรียน", "Jadwal, check-in, dan kehadiran", "Jadual, daftar masuk dan kehadiran"), lessons: [l5, l6, l7, l8], quiz: { questions: sixGeneric("Lịch dạy", tr("Mở ScheduleCard đúng ngày rồi mới vào Attendance", "Open the correct day's ScheduleCard before Attendance", "先打开正确日期的 ScheduleCard 再进 Attendance", "เปิด ScheduleCard วันที่ถูกต้องก่อนเข้า Attendance", "Buka ScheduleCard hari yang benar sebelum Attendance", "Buka ScheduleCard hari betul sebelum Attendance"), tr("Điểm danh theo trí nhớ", "Take attendance from memory", "凭记忆点名", "เช็กชื่อตามความจำ", "Mencatat dari ingatan", "Merekod daripada ingatan"), tr("Ghi đè học viên có leave approved", "Override an approved leave", "覆盖已批准请假", "ทับ leave approved", "Menimpa izin approved", "Menimpa cuti approved"), tr("Gửi lại check-in liên tục sau lỗi mạng", "Retry check-in repeatedly after network error", "网络错误后不断重试签到", "ส่ง check-in ซ้ำหลังเน็ตล้ม", "Mengulang check-in berkali-kali", "Mengulang check-in berkali-kali")) } },
-        { title: tr("Nội dung dạy và lớp học", "Classes, lessons, and materials", "班级、课次与材料", "ชั้นเรียน บทเรียน และสื่อ", "Kelas, pelajaran, dan materi", "Kelas, pelajaran dan bahan"), lessons: [l9, l10, l11, l12], quiz: { questions: sixGeneric("Lớp học", tr("Dùng Classes và Lessons để kiểm tra lớp, học viên và giáo án publish", "Use Classes and Lessons to check class, students, and published material", "使用 Classes 和 Lessons 检查班级、学员和已发布材料", "ใช้ Classes และ Lessons ตรวจชั้น นักเรียน และสื่อที่ publish", "Gunakan Classes dan Lessons untuk mengecek kelas, siswa, dan materi published", "Gunakan Classes dan Lessons untuk menyemak kelas, pelajar dan bahan published"), tr("Dùng URL lớp của đồng nghiệp", "Use a colleague's class URL", "使用同事班级 URL", "ใช้ URL ชั้นของเพื่อนร่วมงาน", "Memakai URL kelas rekan", "Menggunakan URL kelas rakan"), tr("Dạy theo file cũ ngoài hệ thống", "Teach from old files outside the system", "用系统外旧文件授课", "สอนจากไฟล์เก่านอกระบบ", "Mengajar dari file lama luar sistem", "Mengajar daripada fail lama luar sistem"), tr("Bỏ qua Class detail cuối buổi", "Skip Class detail after the session", "课后跳过 Class detail", "ข้าม Class detail หลังจบคาบ", "Melewati Class detail setelah sesi", "Melangkau Class detail selepas sesi")) } },
-        { title: tr("Bài tập và chấm điểm", "Assignments and grading", "作业与评分", "งานมอบหมายและการให้คะแนน", "Tugas dan penilaian", "Tugasan dan pemarkahan"), lessons: [l13, l14, l15, l16], quiz: { questions: sixGeneric("Bài tập", tr("Gắn assignment vào đúng classScheduleId và chấm trong Assignment detail", "Attach the assignment to the right classScheduleId and grade in Assignment detail", "把作业关联正确 classScheduleId，并在 Assignment detail 评分", "ผูก assignment กับ classScheduleId ที่ถูกและให้คะแนนใน Assignment detail", "Hubungkan assignment ke classScheduleId yang benar dan nilai di Assignment detail", "Pautkan assignment kepada classScheduleId betul dan beri markah dalam Assignment detail"), tr("Tạo bài mới mỗi khi sửa lỗi nhỏ", "Create a new assignment for every small edit", "每次小修都新建作业", "สร้างงานใหม่ทุกครั้งที่แก้นิดเดียว", "Membuat tugas baru untuk tiap revisi kecil", "Mencipta tugasan baharu untuk setiap suntingan kecil"), tr("Chấm dựa trên ảnh gửi riêng", "Grade from a private photo", "根据私发照片评分", "ให้คะแนนจากรูปที่ส่งส่วนตัว", "Menilai dari foto pribadi", "Menilai daripada foto peribadi"), tr("Copy feedback giống nhau cho cả lớp", "Copy identical feedback for the whole class", "全班复制相同反馈", "คัดลอก feedback เดียวกันทั้งชั้น", "Menyalin feedback sama untuk seluruh kelas", "Menyalin feedback sama untuk seluruh kelas")) } },
-        { title: tr("Báo cáo học tập và liên lạc gia đình", "Learning reports and family communication", "学习报告与家庭沟通", "รายงานการเรียนและการสื่อสารกับครอบครัว", "Laporan belajar dan komunikasi keluarga", "Laporan pembelajaran dan komunikasi keluarga"), lessons: [l17, l18, l19, l20], quiz: { questions: sixGeneric("Báo cáo", tr("Dùng template published, chọn đúng Student và Session trước khi gửi", "Use a published template and choose the right Student and Session before sending", "使用已发布模板，并在发送前选择正确 Student 与 Session", "ใช้ template published และเลือก Student กับ Session ให้ถูกก่อนส่ง", "Gunakan template published dan pilih Student serta Session yang benar sebelum mengirim", "Gunakan templat published dan pilih Student serta Session betul sebelum menghantar"), tr("Gửi report tự do khi trung tâm yêu cầu template", "Send free text when the center requires a template", "中心要求模板时发送自由文本", "ส่งข้อความอิสระเมื่อศูนย์ต้องใช้ template", "Mengirim teks bebas saat pusat mewajibkan template", "Menghantar teks bebas apabila pusat mewajibkan templat"), tr("Gửi lại mà chưa xem history", "Resend without checking history", "不查历史就重发", "ส่งซ้ำโดยไม่ดู history", "Mengirim ulang tanpa cek history", "Menghantar semula tanpa semak history"), tr("Gửi thông tin riêng vào group lớp", "Send private data into class group chat", "把私密信息发到班级群", "ส่งข้อมูลส่วนตัวเข้ากลุ่มชั้น", "Mengirim data pribadi ke group kelas", "Menghantar data peribadi ke group kelas")) } },
-        { title: tr("Thông báo, HybeLive và an toàn tài khoản", "Notifications, HybeLive, and account safety", "通知、HybeLive 与账号安全", "การแจ้งเตือน HybeLive และความปลอดภัยบัญชี", "Notifikasi, HybeLive, dan keamanan akun", "Pemberitahuan, HybeLive dan keselamatan akaun"), lessons: [l21, l22, l23, l24], quiz: { questions: sixGeneric("An toàn tài khoản", tr("Đọc notification, mở đúng Live hoặc Chat, và logout trên thiết bị chung", "Read notifications, open the right Live or Chat, and log out on shared devices", "阅读通知，打开正确 Live 或 Chat，并在共享设备退出", "อ่าน notification เปิด Live หรือ Chat ที่ถูก และ logout บนอุปกรณ์ร่วม", "Baca notification, buka Live atau Chat yang benar, dan logout di perangkat bersama", "Baca notification, buka Live atau Chat betul dan logout pada peranti kongsi"), tr("Mark all read khi chưa đọc", "Mark all read before reading", "未读就全部标已读", "Mark all read ก่อนอ่าน", "Mark all read sebelum membaca", "Mark all read sebelum membaca"), tr("Dùng link live cũ cho buổi mới", "Reuse an old live link for a new session", "新课次复用旧直播链接", "ใช้ link live เก่าสำหรับคาบใหม่", "Memakai link live lama untuk sesi baru", "Menggunakan link live lama untuk sesi baharu"), tr("Để tài khoản mở trên máy phòng học", "Leave the account open on a classroom device", "在教室设备上保持账号登录", "ทิ้งบัญชีไว้บนเครื่องห้องเรียน", "Membiarkan akun terbuka di perangkat kelas", "Membiarkan akaun terbuka pada peranti kelas")) } },
-    ],
+  "role": "TEACHER",
+  "slug": "moovpark-for-teacher",
+  "title": {
+    "vi": "Giáo viên quản lý lớp học dễ hiểu",
+    "en": "Teacher classroom work made simple",
+    "zh": "教师课堂工作简明课程",
+    "th": "คู่มือครูสำหรับจัดการคลาสแบบเข้าใจง่าย",
+    "id": "Panduan kerja guru yang mudah",
+    "ms": "Panduan kerja guru yang mudah"
+  },
+  "summary": {
+    "vi": "Học cách xem lịch, vào đúng lớp, điểm danh, quản lý bài học, giao/chấm bài, báo cáo tiến độ và liên lạc phụ huynh an toàn.",
+    "en": "Learn how to read schedules, enter the right class, record attendance, manage lessons, handle assignments, report progress, and contact families safely.",
+    "zh": "学习如何查看课表、进入正确班级、记录考勤、管理课堂内容、处理作业、汇报进度并安全联系家长。",
+    "th": "เรียนรู้วิธีดูตาราง เข้าให้ถูกคลาส เช็กชื่อ จัดการบทเรียน ดูแลงาน รายงานความคืบหน้า และติดต่อครอบครัวอย่างปลอดภัย",
+    "id": "Belajar membaca jadwal, masuk kelas yang tepat, mencatat kehadiran, mengelola pelajaran, menangani tugas, melaporkan progres, dan menghubungi keluarga dengan aman.",
+    "ms": "Belajar membaca jadual, masuk kelas yang tepat, mencatat kehadiran, mengurus pelajaran, mengendalikan tugasan, melaporkan progres dan menghubungi keluarga dengan selamat."
+  },
+  "description": {
+    "vi": "Khóa này dành cho giáo viên đang dạy trên MoovPark. Nội dung tập trung vào việc hằng ngày: kiểm tra hồ sơ cá nhân, xem lịch, vào đúng lớp được phân công, điểm danh theo thực tế, đọc nội dung bài học, giao và chấm bài, viết báo cáo dễ hiểu, nhắn phụ huynh đúng mực, dùng HybeLive cho lớp trực tuyến và bảo vệ tài khoản. Khóa không dạy giáo viên xử lý học phí, hóa đơn, bảng lương, tuyển sinh, tuyển dụng hoặc tạo lớp ngoài phạm vi được giao.",
+    "en": "This course is for teachers working in MoovPark. It focuses on daily work: checking the personal profile, reading the schedule, entering assigned classes, recording real attendance, reviewing lesson content, assigning and grading work, writing clear reports, messaging families respectfully, using HybeLive for online class, and protecting the account. It does not teach teachers to handle tuition, invoices, payroll, admissions, recruitment, or classes outside their assigned scope.",
+    "zh": "本课程面向在 MoovPark 工作的教师，重点是日常教学工作：检查个人资料、查看课表、进入已分配班级、按实际情况考勤、阅读课程内容、布置和批改作业、写清楚学习报告、得体联系家长、使用 HybeLive 进行线上课堂，并保护账号。本课程不教授教师处理学费、发票、工资、招生、招聘或超出分配范围的班级。",
+    "th": "คอร์สนี้สำหรับครูที่ทำงานใน MoovPark โดยเน้นงานประจำวัน: ตรวจโปรไฟล์ส่วนตัว อ่านตาราง เข้าเฉพาะคลาสที่ได้รับมอบหมาย บันทึกการเข้าเรียนตามจริง อ่านเนื้อหาบทเรียน สั่งงานและตรวจงาน เขียนรายงานให้เข้าใจง่าย ติดต่อครอบครัวอย่างสุภาพ ใช้ HybeLive สำหรับคลาสออนไลน์ และปกป้องบัญชี คอร์สนี้ไม่สอนให้ครูจัดการค่าเรียน ใบแจ้งหนี้ payroll งานรับสมัครนักเรียน งานรับสมัครพนักงาน หรือคลาสที่อยู่นอกขอบเขตของตน",
+    "id": "Kursus ini untuk guru yang bekerja di MoovPark. Fokusnya pekerjaan harian: memeriksa profil pribadi, membaca jadwal, masuk kelas yang ditugaskan, mencatat kehadiran nyata, membaca isi pelajaran, memberi dan menilai tugas, menulis laporan jelas, mengirim pesan ke keluarga dengan sopan, memakai HybeLive untuk kelas online, dan menjaga akun. Kursus ini tidak mengajarkan guru mengurus biaya belajar, invoice, payroll, penerimaan siswa, rekrutmen, atau kelas di luar cakupan tugas.",
+    "ms": "Kursus ini untuk guru yang bekerja di MoovPark. Fokusnya kerja harian: menyemak profil peribadi, membaca jadual, masuk kelas ditugaskan, mencatat kehadiran sebenar, membaca kandungan pelajaran, memberi dan menilai tugasan, menulis laporan jelas, menghantar mesej kepada keluarga dengan sopan, menggunakan HybeLive untuk kelas dalam talian dan menjaga akaun. Kursus ini tidak mengajar guru mengurus yuran belajar, invois, payroll, kemasukan pelajar, rekrutmen atau kelas di luar skop tugas."
+  },
+  "chapters": [
+    {
+      "slug": "teacher-account-profile-and-scope",
+      "title": {
+        "vi": "Tài khoản, hồ sơ và phạm vi giáo viên",
+        "en": "Teacher account, profile, and scope",
+        "zh": "教师账号、资料和职责范围",
+        "th": "บัญชี โปรไฟล์ และขอบเขตของครู",
+        "id": "Akun, profil, dan cakupan guru",
+        "ms": "Akaun, profil dan skop guru"
+      },
+      "lessons": [
+        {
+          "slug": "teacher-account-profile-and-scope",
+          "title": {
+            "vi": "Tài khoản, hồ sơ và phạm vi giáo viên",
+            "en": "Teacher account, profile, and scope",
+            "zh": "教师账号、资料和职责范围",
+            "th": "บัญชี โปรไฟล์ และขอบเขตของครู",
+            "id": "Akun, profil, dan cakupan guru",
+            "ms": "Akaun, profil dan skop guru"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Tài khoản, hồ sơ và phạm vi giáo viên\n\n### Dùng đúng tài khoản và hiểu mình được làm gì\n\nTài khoản giáo viên giống thẻ tên khi đi dạy: hệ thống dựa vào tài khoản này để biết bạn là ai, lớp nào thuộc bạn và thông tin nào bạn được xem. Vì vậy, trước khi dạy, hãy kiểm tra hồ sơ cá nhân và chỉ làm việc trên dữ liệu được phân công. Nếu thấy thiếu lớp, sai tên hoặc sai thông tin liên hệ, đừng tự đoán; hãy báo người phụ trách để chỉnh đúng.\n\n#### Thông tin cần nhìn\n\nKiểm tra tên hiển thị, số điện thoại, email, bằng cấp hoặc chứng chỉ nếu có, rồi đối chiếu lớp và lịch được phân công. Phạm vi giáo viên là dạy, ghi nhận học tập và liên lạc học tập; không phải xử lý tiền, hóa đơn, bảng lương hay tuyển sinh.\n\n#### Quy trình thao tác\n\n- Mở hồ sơ cá nhân của bạn.\n- Kiểm tra từng thông tin quan trọng trước khi dạy.\n- Mở lịch hoặc danh sách lớp để xem đúng lớp được giao.\n- Nếu thiếu dữ liệu, ghi rõ lớp, thời gian và vấn đề để báo người phụ trách.\n- Sau khi được chỉnh, kiểm tra lại trước khi ghi nhận buổi học.\n\n### Lỗi cần tránh\n\n- Đừng dùng tài khoản của người khác để vào lớp, dù chỉ để làm nhanh.",
+            "en": "## Teacher account, profile, and scope\n\n### Use the right account and understand your scope\n\nA teacher account is like a name badge for teaching: the system uses it to know who you are, which classes belong to you, and what information you may view. Before teaching, check your personal profile and work only on assigned data. If a class is missing or your details are wrong, do not guess; report it to the responsible person.\n\n#### What to check\n\nCheck display name, phone, email, degree or certificates if any, then compare assigned classes and schedule. Teacher scope is teaching, learning records, and learning communication; it is not money, invoices, payroll, or admissions.\n\n#### Operating steps\n\n- Open your personal profile.\n- Check each important detail before teaching.\n- View the schedule or class list for assigned classes.\n- If data is missing, note the class, time, and issue for the responsible person.\n- After correction, recheck before recording the session.\n\n#### Mistake to avoid\n\nDo not use someone else's account to enter class, even for speed. The wrong account can attach attendance, assignments, and reports to the wrong person, confusing the class and families.",
+            "zh": "## 教师账号、资料和职责范围\n\n### 使用正确账号并理解自己的范围\n\n教师账号就像上课时的名牌：系统用它识别你是谁、哪些班级属于你、你可以查看哪些信息。因此上课前要检查个人资料，并只处理已分配的数据。如果班级缺失、姓名或联系方式错误，不要猜测，应通知负责人修正。\n\n#### 需要查看的信息\n\n检查显示姓名、电话、邮箱、学历或证书，然后核对已分配班级和课表。教师范围是教学、学习记录和学习沟通；不包括收款、发票、工资或招生。\n\n#### 操作步骤\n\n- 打开个人资料。\n- 上课前检查每项重要信息。\n- 查看课表或班级列表，确认已分配班级。\n- 如果资料缺失，记录班级、时间和问题后告知负责人。\n- 修正后，再检查一次再记录课堂。\n\n#### 需要避免的错误\n\n不要使用他人账号进入班级，即使只是为了更快。错误账号可能让考勤、作业和报告关联到错误人员，影响班级和家长理解。",
+            "th": "## บัญชี โปรไฟล์ และขอบเขตของครู\n\n### ใช้บัญชีให้ถูกและเข้าใจขอบเขตของตน\n\nบัญชีครูเหมือนป้ายชื่อเวลาสอน ระบบใช้บัญชีนี้เพื่อรู้ว่าคุณคือใคร คลาสใดเป็นของคุณ และข้อมูลใดที่คุณมีสิทธิ์ดู ดังนั้นก่อนสอนให้ตรวจโปรไฟล์ส่วนตัว และทำงานเฉพาะข้อมูลที่ได้รับมอบหมาย หากไม่เห็นคลาสหรือข้อมูลติดต่อผิด อย่าเดา ให้แจ้งผู้รับผิดชอบแก้ให้ถูก\n\n#### ข้อมูลที่ต้องดู\n\nตรวจชื่อที่แสดง เบอร์โทร อีเมล วุฒิหรือใบรับรองถ้ามี แล้วเทียบกับคลาสและตารางที่ได้รับมอบหมาย ขอบเขตครูคือการสอน การบันทึกการเรียน และการสื่อสารเรื่องการเรียน ไม่ใช่เรื่องเงิน ใบแจ้งหนี้ payroll หรือการรับสมัครนักเรียน\n\n#### ขั้นตอนการทำงาน\n\n- เปิดโปรไฟล์ส่วนตัวของคุณ\n- ตรวจข้อมูลสำคัญแต่ละส่วนก่อนสอน\n- ดูตารางหรือรายชื่อคลาสที่ได้รับมอบหมาย\n- หากข้อมูลขาด ให้จดชื่อคลาส เวลา และปัญหาเพื่อแจ้งผู้รับผิดชอบ\n- หลังแก้แล้ว ตรวจอีกครั้งก่อนบันทึกคาบเรียน\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าใช้บัญชีของคนอื่นเข้าเรียนแม้จะคิดว่าเร็วกว่า เพราะบัญชีผิดอาจทำให้การเช็กชื่อ งาน และรายงานผูกกับคนผิด ทำให้คลาสและครอบครัวสับสน",
+            "id": "## Akun, profil, dan cakupan guru\n\n### Gunakan akun tepat dan pahami cakupan kerja\n\nAkun guru seperti tanda nama saat mengajar: sistem memakai akun ini untuk tahu siapa Anda, kelas mana milik Anda, dan data apa yang boleh dilihat. Sebelum mengajar, cek profil pribadi dan kerjakan hanya data yang ditugaskan. Jika kelas hilang atau kontak salah, jangan menebak; laporkan ke penanggung jawab.\n\n#### Informasi yang perlu dilihat\n\nCek nama tampilan, telepon, email, gelar atau sertifikat jika ada, lalu cocokkan kelas dan jadwal yang ditugaskan. Cakupan guru adalah mengajar, catatan belajar, dan komunikasi belajar; bukan uang, invoice, payroll, atau penerimaan siswa.\n\n#### Langkah kerja\n\n- Buka profil pribadi Anda.\n- Cek tiap detail penting sebelum mengajar.\n- Lihat jadwal atau daftar kelas yang ditugaskan.\n- Jika data kurang, catat kelas, waktu, dan masalah untuk penanggung jawab.\n- Setelah diperbaiki, cek ulang sebelum mencatat sesi.\n\n#### Kesalahan yang perlu dihindari\n\nJangan memakai akun orang lain untuk masuk kelas meski agar cepat. Akun yang salah bisa membuat absensi, tugas, dan laporan melekat ke orang yang salah sehingga kelas dan keluarga bingung.",
+            "ms": "## Akaun, profil dan skop guru\n\n### Gunakan akaun tepat dan fahami skop kerja\n\nAkaun guru seperti tanda nama semasa mengajar: sistem menggunakan akaun ini untuk tahu siapa anda, kelas mana milik anda dan data apa yang boleh dilihat. Sebelum mengajar, semak profil peribadi dan urus hanya data ditugaskan. Jika kelas hilang atau kontak salah, jangan meneka; laporkan kepada penanggungjawab.\n\n#### Maklumat yang perlu dilihat\n\nSemak nama paparan, telefon, email, kelayakan atau sijil jika ada, kemudian padankan kelas dan jadual ditugaskan. Skop guru ialah mengajar, rekod belajar dan komunikasi belajar; bukan wang, invois, payroll atau kemasukan pelajar.\n\n#### Langkah kerja\n\n- Buka profil peribadi anda.\n- Semak setiap butiran penting sebelum mengajar.\n- Lihat jadual atau senarai kelas ditugaskan.\n- Jika data kurang, catat kelas, masa dan isu untuk penanggungjawab.\n- Selepas dibetulkan, semak semula sebelum merekod sesi.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan guna akaun orang lain untuk masuk kelas walaupun mahu cepat. Akaun salah boleh menyebabkan kehadiran, tugasan dan laporan tersambung kepada orang salah lalu mengelirukan kelas dan keluarga."
+          },
+          "practicePath": "/profile/edit",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 420
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Khi bắt đầu dùng tài khoản giáo viên, việc đầu tiên nên làm là gì?",
+              "en": "When starting with a teacher account, what should be done first?",
+              "zh": "开始使用教师账号时，第一件事应该做什么？",
+              "th": "เมื่อเริ่มใช้บัญชีครู ควรทำอะไรก่อน?",
+              "id": "Saat mulai memakai akun guru, apa yang perlu dilakukan dulu?",
+              "ms": "Apabila mula menggunakan akaun guru, apa yang perlu dibuat dahulu?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Kiểm tra hồ sơ cá nhân và thông tin liên hệ của mình",
+                  "en": "Check the personal profile and contact details",
+                  "zh": "检查个人资料和联系方式",
+                  "th": "ตรวจโปรไฟล์ส่วนตัวและข้อมูลติดต่อ",
+                  "id": "Memeriksa profil pribadi dan kontak",
+                  "ms": "Menyemak profil peribadi dan kontak"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Dùng tài khoản của đồng nghiệp",
+                  "en": "Use a colleague's account",
+                  "zh": "使用同事账号",
+                  "th": "ใช้บัญชีของเพื่อนร่วมงาน",
+                  "id": "Memakai akun rekan kerja",
+                  "ms": "Menggunakan akaun rakan sekerja"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên làm việc trong đúng phạm vi: dùng tài khoản cá nhân, xem lớp được phân công và chuyển việc ngoài quyền cho người phụ trách. Khi bắt đầu dùng tài khoản giáo viên, việc đầu tiên nên làm là gì?",
+              "en": "The correct answer keeps teachers in scope: use a personal account, view assigned classes, and hand off work outside their authority. When starting with a teacher account, what should be done first?",
+              "zh": "正确答案能让教师保持在职责范围内：使用个人账号、查看已分配班级，并把超出权限的事项交给负责人。 开始使用教师账号时，第一件事应该做什么？",
+              "th": "คำตอบที่ถูกช่วยให้ครูทำงานในขอบเขตของตน: ใช้บัญชีส่วนตัว ดูคลาสที่ได้รับมอบหมาย และส่งต่องานที่เกินสิทธิ์ให้ผู้รับผิดชอบ เมื่อเริ่มใช้บัญชีครู ควรทำอะไรก่อน?",
+              "id": "Jawaban benar menjaga guru tetap sesuai cakupan: memakai akun pribadi, melihat kelas yang ditugaskan, dan menyerahkan hal di luar wewenang. Saat mulai memakai akun guru, apa yang perlu dilakukan dulu?",
+              "ms": "Jawapan betul memastikan guru bekerja dalam skop: guna akaun sendiri, lihat kelas ditugaskan dan serahkan perkara di luar kuasa. Apabila mula menggunakan akaun guru, apa yang perlu dibuat dahulu?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Giáo viên nên dùng tài khoản nào để dạy và ghi nhận buổi học?",
+              "en": "Which account should a teacher use for teaching and records?",
+              "zh": "教师应该用哪个账号上课并记录课堂？",
+              "th": "ครูควรใช้บัญชีใดในการสอนและบันทึกคาบเรียน?",
+              "id": "Akun mana yang dipakai guru untuk mengajar dan mencatat sesi?",
+              "ms": "Akaun mana patut digunakan guru untuk mengajar dan merekod sesi?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tài khoản cá nhân được cấp cho chính giáo viên đó",
+                  "en": "The personal account assigned to that teacher",
+                  "zh": "分配给该教师本人的个人账号",
+                  "th": "บัญชีส่วนตัวที่มอบให้ครูคนนั้น",
+                  "id": "Akun pribadi yang diberikan kepada guru tersebut",
+                  "ms": "Akaun peribadi yang diberikan kepada guru tersebut"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Dùng tài khoản của đồng nghiệp",
+                  "en": "Use a colleague's account",
+                  "zh": "使用同事账号",
+                  "th": "ใช้บัญชีของเพื่อนร่วมงาน",
+                  "id": "Memakai akun rekan kerja",
+                  "ms": "Menggunakan akaun rakan sekerja"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên làm việc trong đúng phạm vi: dùng tài khoản cá nhân, xem lớp được phân công và chuyển việc ngoài quyền cho người phụ trách. Giáo viên nên dùng tài khoản nào để dạy và ghi nhận buổi học?",
+              "en": "The correct answer keeps teachers in scope: use a personal account, view assigned classes, and hand off work outside their authority. Which account should a teacher use for teaching and records?",
+              "zh": "正确答案能让教师保持在职责范围内：使用个人账号、查看已分配班级，并把超出权限的事项交给负责人。 教师应该用哪个账号上课并记录课堂？",
+              "th": "คำตอบที่ถูกช่วยให้ครูทำงานในขอบเขตของตน: ใช้บัญชีส่วนตัว ดูคลาสที่ได้รับมอบหมาย และส่งต่องานที่เกินสิทธิ์ให้ผู้รับผิดชอบ ครูควรใช้บัญชีใดในการสอนและบันทึกคาบเรียน?",
+              "id": "Jawaban benar menjaga guru tetap sesuai cakupan: memakai akun pribadi, melihat kelas yang ditugaskan, dan menyerahkan hal di luar wewenang. Akun mana yang dipakai guru untuk mengajar dan mencatat sesi?",
+              "ms": "Jawapan betul memastikan guru bekerja dalam skop: guna akaun sendiri, lihat kelas ditugaskan dan serahkan perkara di luar kuasa. Akaun mana patut digunakan guru untuk mengajar dan merekod sesi?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu không thấy lớp mình phụ trách, giáo viên nên làm gì?",
+              "en": "If an assigned class is missing, what should the teacher do?",
+              "zh": "如果看不到自己负责的班级，教师应该怎么做？",
+              "th": "ถ้าไม่เห็นคลาสที่ตนรับผิดชอบ ครูควรทำอย่างไร?",
+              "id": "Jika kelas yang ditugaskan tidak terlihat, apa yang guru lakukan?",
+              "ms": "Jika kelas ditugaskan tidak kelihatan, apa yang guru perlu buat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Báo tên lớp và thời gian cho học vụ hoặc quản lý kiểm tra",
+                  "en": "Report the class name and time to academic staff or a manager",
+                  "zh": "把班级名称和时间告知教务或管理者检查",
+                  "th": "แจ้งชื่อคลาสและเวลาให้ฝ่ายวิชาการหรือผู้จัดการตรวจ",
+                  "id": "Melaporkan nama kelas dan waktu ke akademik atau manajer",
+                  "ms": "Melaporkan nama kelas dan masa kepada akademik atau pengurus"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên làm việc trong đúng phạm vi: dùng tài khoản cá nhân, xem lớp được phân công và chuyển việc ngoài quyền cho người phụ trách. Nếu không thấy lớp mình phụ trách, giáo viên nên làm gì?",
+              "en": "The correct answer keeps teachers in scope: use a personal account, view assigned classes, and hand off work outside their authority. If an assigned class is missing, what should the teacher do?",
+              "zh": "正确答案能让教师保持在职责范围内：使用个人账号、查看已分配班级，并把超出权限的事项交给负责人。 如果看不到自己负责的班级，教师应该怎么做？",
+              "th": "คำตอบที่ถูกช่วยให้ครูทำงานในขอบเขตของตน: ใช้บัญชีส่วนตัว ดูคลาสที่ได้รับมอบหมาย และส่งต่องานที่เกินสิทธิ์ให้ผู้รับผิดชอบ ถ้าไม่เห็นคลาสที่ตนรับผิดชอบ ครูควรทำอย่างไร?",
+              "id": "Jawaban benar menjaga guru tetap sesuai cakupan: memakai akun pribadi, melihat kelas yang ditugaskan, dan menyerahkan hal di luar wewenang. Jika kelas yang ditugaskan tidak terlihat, apa yang guru lakukan?",
+              "ms": "Jawapan betul memastikan guru bekerja dalam skop: guna akaun sendiri, lihat kelas ditugaskan dan serahkan perkara di luar kuasa. Jika kelas ditugaskan tidak kelihatan, apa yang guru perlu buat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Giáo viên có cần tự xử lý học phí của học viên không?",
+              "en": "Should teachers handle student tuition?",
+              "zh": "教师需要自己处理学生学费吗？",
+              "th": "ครูต้องจัดการค่าเรียนของนักเรียนเองไหม?",
+              "id": "Apakah guru perlu menangani biaya belajar siswa?",
+              "ms": "Adakah guru perlu mengurus yuran belajar pelajar?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Không, việc đó thuộc bộ phận phù hợp khác",
+                  "en": "No, that belongs to the appropriate team",
+                  "zh": "不需要，那属于相应团队处理",
+                  "th": "ไม่ต้อง เรื่องนั้นเป็นหน้าที่ของทีมที่เกี่ยวข้อง",
+                  "id": "Tidak, itu milik tim yang sesuai",
+                  "ms": "Tidak, itu tugas pasukan yang sesuai"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên làm việc trong đúng phạm vi: dùng tài khoản cá nhân, xem lớp được phân công và chuyển việc ngoài quyền cho người phụ trách. Giáo viên có cần tự xử lý học phí của học viên không?",
+              "en": "The correct answer keeps teachers in scope: use a personal account, view assigned classes, and hand off work outside their authority. Should teachers handle student tuition?",
+              "zh": "正确答案能让教师保持在职责范围内：使用个人账号、查看已分配班级，并把超出权限的事项交给负责人。 教师需要自己处理学生学费吗？",
+              "th": "คำตอบที่ถูกช่วยให้ครูทำงานในขอบเขตของตน: ใช้บัญชีส่วนตัว ดูคลาสที่ได้รับมอบหมาย และส่งต่องานที่เกินสิทธิ์ให้ผู้รับผิดชอบ ครูต้องจัดการค่าเรียนของนักเรียนเองไหม?",
+              "id": "Jawaban benar menjaga guru tetap sesuai cakupan: memakai akun pribadi, melihat kelas yang ditugaskan, dan menyerahkan hal di luar wewenang. Apakah guru perlu menangani biaya belajar siswa?",
+              "ms": "Jawapan betul memastikan guru bekerja dalam skop: guna akaun sendiri, lihat kelas ditugaskan dan serahkan perkara di luar kuasa. Adakah guru perlu mengurus yuran belajar pelajar?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Thông tin nào không nên chia sẻ khi nhờ hỗ trợ?",
+              "en": "What information should not be shared when asking for help?",
+              "zh": "寻求协助时不应该分享什么信息？",
+              "th": "เมื่อขอความช่วยเหลือ ไม่ควรแชร์ข้อมูลใด?",
+              "id": "Informasi apa yang tidak boleh dibagikan saat meminta bantuan?",
+              "ms": "Maklumat apa tidak patut dikongsi semasa meminta bantuan?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Mật khẩu hoặc mã đăng nhập cá nhân",
+                  "en": "Password or personal sign-in code",
+                  "zh": "密码或个人登录码",
+                  "th": "รหัสผ่านหรือรหัสเข้าสู่ระบบส่วนตัว",
+                  "id": "Kata sandi atau kode masuk pribadi",
+                  "ms": "Kata laluan atau kod log masuk peribadi"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên làm việc trong đúng phạm vi: dùng tài khoản cá nhân, xem lớp được phân công và chuyển việc ngoài quyền cho người phụ trách. Thông tin nào không nên chia sẻ khi nhờ hỗ trợ?",
+              "en": "The correct answer keeps teachers in scope: use a personal account, view assigned classes, and hand off work outside their authority. What information should not be shared when asking for help?",
+              "zh": "正确答案能让教师保持在职责范围内：使用个人账号、查看已分配班级，并把超出权限的事项交给负责人。 寻求协助时不应该分享什么信息？",
+              "th": "คำตอบที่ถูกช่วยให้ครูทำงานในขอบเขตของตน: ใช้บัญชีส่วนตัว ดูคลาสที่ได้รับมอบหมาย และส่งต่องานที่เกินสิทธิ์ให้ผู้รับผิดชอบ เมื่อขอความช่วยเหลือ ไม่ควรแชร์ข้อมูลใด?",
+              "id": "Jawaban benar menjaga guru tetap sesuai cakupan: memakai akun pribadi, melihat kelas yang ditugaskan, dan menyerahkan hal di luar wewenang. Informasi apa yang tidak boleh dibagikan saat meminta bantuan?",
+              "ms": "Jawapan betul memastikan guru bekerja dalam skop: guna akaun sendiri, lihat kelas ditugaskan dan serahkan perkara di luar kuasa. Maklumat apa tidak patut dikongsi semasa meminta bantuan?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Phạm vi tài khoản giáo viên dùng để nhắc điều gì?",
+              "en": "What does teacher account scope remind us?",
+              "zh": "教师账号范围提醒我们什么？",
+              "th": "ขอบเขตบัญชีครูเตือนเรื่องอะไร?",
+              "id": "Cakupan akun guru mengingatkan hal apa?",
+              "ms": "Skop akaun guru mengingatkan perkara apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Chỉ làm dữ liệu của lớp và học viên được phân công",
+                  "en": "Work only with assigned class and student data",
+                  "zh": "只处理已分配班级和学生资料",
+                  "th": "ทำเฉพาะข้อมูลของคลาสและนักเรียนที่ได้รับมอบหมาย",
+                  "id": "Hanya mengerjakan data kelas dan siswa yang ditugaskan",
+                  "ms": "Hanya mengurus data kelas dan pelajar yang ditugaskan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên làm việc trong đúng phạm vi: dùng tài khoản cá nhân, xem lớp được phân công và chuyển việc ngoài quyền cho người phụ trách. Phạm vi tài khoản giáo viên dùng để nhắc điều gì?",
+              "en": "The correct answer keeps teachers in scope: use a personal account, view assigned classes, and hand off work outside their authority. What does teacher account scope remind us?",
+              "zh": "正确答案能让教师保持在职责范围内：使用个人账号、查看已分配班级，并把超出权限的事项交给负责人。 教师账号范围提醒我们什么？",
+              "th": "คำตอบที่ถูกช่วยให้ครูทำงานในขอบเขตของตน: ใช้บัญชีส่วนตัว ดูคลาสที่ได้รับมอบหมาย และส่งต่องานที่เกินสิทธิ์ให้ผู้รับผิดชอบ ขอบเขตบัญชีครูเตือนเรื่องอะไร?",
+              "id": "Jawaban benar menjaga guru tetap sesuai cakupan: memakai akun pribadi, melihat kelas yang ditugaskan, dan menyerahkan hal di luar wewenang. Cakupan akun guru mengingatkan hal apa?",
+              "ms": "Jawapan betul memastikan guru bekerja dalam skop: guna akaun sendiri, lihat kelas ditugaskan dan serahkan perkara di luar kuasa. Skop akaun guru mengingatkan perkara apa?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "teacher-schedule-and-attendance",
+      "title": {
+        "vi": "Lịch dạy và điểm danh",
+        "en": "Schedule and attendance",
+        "zh": "课表和考勤",
+        "th": "ตารางสอนและการเช็กชื่อ",
+        "id": "Jadwal dan absensi",
+        "ms": "Jadual dan kehadiran"
+      },
+      "lessons": [
+        {
+          "slug": "teacher-schedule-and-attendance",
+          "title": {
+            "vi": "Lịch dạy và điểm danh",
+            "en": "Schedule and attendance",
+            "zh": "课表和考勤",
+            "th": "ตารางสอนและการเช็กชื่อ",
+            "id": "Jadwal dan absensi",
+            "ms": "Jadual dan kehadiran"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Lịch dạy và điểm danh\n\n### Đọc lịch, vào đúng lớp và điểm danh đúng thực tế\n\nLịch dạy là bản đồ trong ngày của giáo viên. Trên đó bạn cần biết lớp nào, giờ nào, học viên nào và có ghi chú gì cần chuẩn bị. Điểm danh không phải là thao tác cho đủ ô; đó là bằng chứng buổi học đã diễn ra thế nào. Khi điểm danh đúng, học vụ biết tình hình lớp, phụ huynh hiểu con có tham gia không, và giáo viên buổi sau có thông tin để tiếp tục.\n\n#### Thông tin cần nhìn\n\nNhìn tên lớp, thời gian, danh sách học viên, trạng thái hiện tại và ghi chú. Nếu học viên đến muộn, nghỉ có phép hoặc có sự cố, hãy ghi ngắn gọn theo sự thật để người sau đọc hiểu ngay.\n\n#### Quy trình thao tác\n\n- Mở lịch dạy trong ngày hoặc tuần.\n- Chọn đúng buổi học trước khi vào lớp.\n- Đối chiếu danh sách học viên với lớp thực tế.\n- Ghi điểm danh theo tình hình thật.\n- Thêm ghi chú khi có học viên vắng, trễ hoặc cần theo dõi.\n\n### Lỗi cần tránh\n\n- Đừng điểm danh theo trí nhớ hoặc để cuối ngày mới đoán lại.",
+            "en": "## Schedule and attendance\n\n### Read schedule, enter the right class, and record real attendance\n\nThe schedule is the teacher's map for the day. It shows which class, what time, which students, and what notes need preparation. Attendance is not box-ticking; it is evidence of how the session happened. Accurate attendance helps academic staff, families, and the next teacher continue with context.\n\n#### What to check\n\nCheck class name, time, student list, current status, and notes. If a student is late, excused, or there is an issue, write a short factual note so the next person understands.\n\n#### Operating steps\n\n- View the day or week schedule.\n- Choose the correct session before class.\n- Compare the student list with the real class.\n- Record attendance based on reality.\n- Add notes for absence, lateness, or follow-up needs.\n\n#### Mistake to avoid\n\nDo not mark attendance from memory or guess at the end of the day. A few wrong statuses can distort class reports and family communication.",
+            "zh": "## 课表和考勤\n\n### 查看课表、进入正确班级并按实际考勤\n\n课表是教师当天的地图，说明哪个班、什么时间、哪些学生以及需要准备的备注。考勤不是填满表格，而是课堂实际情况的证据。准确考勤能帮助教务、家长和下一位教师理解情况。\n\n#### 需要查看的信息\n\n查看班级名称、时间、学生名单、当前状态和备注。如果学生迟到、请假或出现问题，应写简短事实备注，方便后来的人理解。\n\n#### 操作步骤\n\n- 查看当天或本周课表。\n- 上课前选择正确课堂。\n- 把学生名单和实际课堂核对。\n- 按真实情况记录考勤。\n- 对缺勤、迟到或需要跟进的学生添加备注。\n\n#### 需要避免的错误\n\n不要凭记忆考勤，也不要到一天结束后再猜。几个状态错误就可能影响班级报告和家校沟通。",
+            "th": "## ตารางสอนและการเช็กชื่อ\n\n### อ่านตาราง เข้าให้ถูกคลาส และเช็กชื่อตามจริง\n\nตารางสอนคือแผนที่ประจำวันของครู บอกว่าคลาสใด เวลาใด นักเรียนคนใด และมีหมายเหตุที่ต้องเตรียมอะไร การเช็กชื่อไม่ใช่แค่กรอกให้ครบ แต่เป็นหลักฐานว่าคาบเรียนเกิดขึ้นอย่างไร เมื่อบันทึกถูก ฝ่ายวิชาการ ครอบครัว และครูคาบถัดไปจะต่อเนื่องได้\n\n#### ข้อมูลที่ต้องดู\n\nดูชื่อคลาส เวลา รายชื่อนักเรียน สถานะปัจจุบัน และหมายเหตุ หากนักเรียนมาสาย ลา หรือมีปัญหา ให้จดสั้น ๆ ตามความจริงเพื่อให้คนถัดไปอ่านเข้าใจ\n\n#### ขั้นตอนการทำงาน\n\n- ดูตารางของวันหรือสัปดาห์\n- เลือกคาบเรียนให้ถูกก่อนเข้าเรียน\n- เทียบรายชื่อนักเรียนกับคลาสจริง\n- บันทึกการเข้าเรียนตามความจริง\n- เพิ่มหมายเหตุเมื่อมีนักเรียนขาด มาสาย หรือต้องติดตาม\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าเช็กชื่อจากความจำหรือค่อยเดาตอนจบวัน แค่สถานะผิดไม่กี่คน รายงานคลาสและการสื่อสารกับครอบครัวก็คลาดเคลื่อนได้",
+            "id": "## Jadwal dan absensi\n\n### Baca jadwal, masuk kelas tepat, dan catat absensi nyata\n\nJadwal adalah peta harian guru. Di sana terlihat kelas apa, jam berapa, siswa siapa, dan catatan apa yang perlu disiapkan. Absensi bukan sekadar mengisi kotak; itu bukti bagaimana sesi berlangsung. Absensi tepat membantu akademik, keluarga, dan guru berikutnya memahami konteks.\n\n#### Informasi yang perlu dilihat\n\nLihat nama kelas, waktu, daftar siswa, status saat ini, dan catatan. Jika siswa terlambat, izin, atau ada masalah, tulis catatan faktual singkat agar orang berikutnya paham.\n\n#### Langkah kerja\n\n- Buka jadwal harian atau mingguan.\n- Pilih sesi yang tepat sebelum kelas.\n- Cocokkan daftar siswa dengan kelas nyata.\n- Catat absensi sesuai kenyataan.\n- Tambahkan catatan untuk absen, terlambat, atau perlu tindak lanjut.\n\n#### Kesalahan yang perlu dihindari\n\nJangan mengisi absensi dari ingatan atau menebak di akhir hari. Beberapa status salah bisa membuat laporan kelas dan komunikasi keluarga meleset.",
+            "ms": "## Jadual dan kehadiran\n\n### Baca jadual, masuk kelas tepat dan catat kehadiran sebenar\n\nJadual ialah peta harian guru. Di situ terlihat kelas apa, pukul berapa, pelajar siapa dan nota apa yang perlu disediakan. Kehadiran bukan sekadar isi kotak; ia bukti bagaimana sesi berlaku. Rekod tepat membantu akademik, keluarga dan guru seterusnya faham konteks.\n\n#### Maklumat yang perlu dilihat\n\nLihat nama kelas, masa, senarai pelajar, status semasa dan nota. Jika pelajar lewat, izin atau ada isu, tulis nota fakta ringkas supaya orang seterusnya faham.\n\n#### Langkah kerja\n\n- Buka jadual harian atau mingguan.\n- Pilih sesi yang tepat sebelum kelas.\n- Padankan senarai pelajar dengan kelas sebenar.\n- Catat kehadiran mengikut keadaan sebenar.\n- Tambah nota untuk tidak hadir, lewat atau perlu susulan.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan isi kehadiran daripada ingatan atau meneka pada hujung hari. Beberapa status salah boleh membuat laporan kelas dan komunikasi keluarga tersasar."
+          },
+          "practicePath": "/schedule",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 540
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Trước buổi dạy, giáo viên nên kiểm tra gì trên lịch?",
+              "en": "Before teaching, what should the teacher check on the schedule?",
+              "zh": "上课前，教师应在课表查看什么？",
+              "th": "ก่อนสอน ครูควรดูอะไรในตาราง?",
+              "id": "Sebelum mengajar, apa yang guru cek di jadwal?",
+              "ms": "Sebelum mengajar, apa yang guru semak pada jadual?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tên lớp, giờ học, học viên và ghi chú cần chuẩn bị",
+                  "en": "Class name, time, students, and preparation notes",
+                  "zh": "班级名称、时间、学生和备课备注",
+                  "th": "ชื่อคลาส เวลา นักเรียน และหมายเหตุที่ต้องเตรียม",
+                  "id": "Nama kelas, waktu, siswa, dan catatan persiapan",
+                  "ms": "Nama kelas, masa, pelajar dan nota persediaan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp buổi học không bị rối: đọc đúng lịch, vào đúng lớp, điểm danh theo thực tế và ghi chú khi có bất thường. Trước buổi dạy, giáo viên nên kiểm tra gì trên lịch?",
+              "en": "The correct answer keeps sessions organized: read the right schedule, enter the right class, mark real attendance, and note exceptions. Before teaching, what should the teacher check on the schedule?",
+              "zh": "正确答案能让课堂安排清楚：看准课表、进入正确班级、按实际情况考勤，并记录异常。 上课前，教师应在课表查看什么？",
+              "th": "คำตอบที่ถูกช่วยให้คาบเรียนไม่สับสน: ดูตารางให้ถูก เข้าให้ถูกคลาส เช็กชื่อจากความจริง และจดบันทึกเมื่อมีสิ่งผิดปกติ ก่อนสอน ครูควรดูอะไรในตาราง?",
+              "id": "Jawaban benar membuat sesi rapi: baca jadwal tepat, masuk kelas tepat, catat kehadiran nyata, dan beri catatan saat ada hal berbeda. Sebelum mengajar, apa yang guru cek di jadwal?",
+              "ms": "Jawapan betul memastikan sesi tersusun: baca jadual tepat, masuk kelas tepat, catat kehadiran sebenar dan tulis nota jika ada perkara luar biasa. Sebelum mengajar, apa yang guru semak pada jadual?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Điểm danh đúng nghĩa là gì?",
+              "en": "What does proper attendance mean?",
+              "zh": "正确考勤是什么意思？",
+              "th": "การเช็กชื่อที่ถูกต้องหมายถึงอะไร?",
+              "id": "Apa arti absensi yang benar?",
+              "ms": "Apa maksud kehadiran yang betul?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Ghi theo tình hình có mặt thực tế của từng học viên",
+                  "en": "Record each student's real presence",
+                  "zh": "按每位学生实际到课情况记录",
+                  "th": "บันทึกตามการมาเรียนจริงของนักเรียนแต่ละคน",
+                  "id": "Mencatat kehadiran nyata setiap siswa",
+                  "ms": "Mencatat kehadiran sebenar setiap pelajar"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Điểm danh cho đủ số",
+                  "en": "Mark attendance just to fill the list",
+                  "zh": "为了凑数而考勤",
+                  "th": "เช็กชื่อให้ครบจำนวนเท่านั้น",
+                  "id": "Mengisi kehadiran hanya agar lengkap",
+                  "ms": "Mengisi kehadiran hanya supaya lengkap"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp buổi học không bị rối: đọc đúng lịch, vào đúng lớp, điểm danh theo thực tế và ghi chú khi có bất thường. Điểm danh đúng nghĩa là gì?",
+              "en": "The correct answer keeps sessions organized: read the right schedule, enter the right class, mark real attendance, and note exceptions. What does proper attendance mean?",
+              "zh": "正确答案能让课堂安排清楚：看准课表、进入正确班级、按实际情况考勤，并记录异常。 正确考勤是什么意思？",
+              "th": "คำตอบที่ถูกช่วยให้คาบเรียนไม่สับสน: ดูตารางให้ถูก เข้าให้ถูกคลาส เช็กชื่อจากความจริง และจดบันทึกเมื่อมีสิ่งผิดปกติ การเช็กชื่อที่ถูกต้องหมายถึงอะไร?",
+              "id": "Jawaban benar membuat sesi rapi: baca jadwal tepat, masuk kelas tepat, catat kehadiran nyata, dan beri catatan saat ada hal berbeda. Apa arti absensi yang benar?",
+              "ms": "Jawapan betul memastikan sesi tersusun: baca jadual tepat, masuk kelas tepat, catat kehadiran sebenar dan tulis nota jika ada perkara luar biasa. Apa maksud kehadiran yang betul?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu học viên đến muộn hoặc nghỉ có lý do, giáo viên nên làm gì?",
+              "en": "If a student is late or absent with a reason, what should the teacher do?",
+              "zh": "如果学生迟到或请假，教师应该怎么做？",
+              "th": "ถ้านักเรียนมาสายหรือขาดโดยมีเหตุผล ครูควรทำอย่างไร?",
+              "id": "Jika siswa terlambat atau absen dengan alasan, apa yang guru lakukan?",
+              "ms": "Jika pelajar lewat atau tidak hadir dengan sebab, apa yang guru perlu buat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Cập nhật trạng thái đúng và ghi chú ngắn gọn",
+                  "en": "Set the correct status and add a short note",
+                  "zh": "设置正确状态并写简短备注",
+                  "th": "ตั้งสถานะให้ถูกและเพิ่มหมายเหตุสั้น ๆ",
+                  "id": "Mengatur status tepat dan menulis catatan singkat",
+                  "ms": "Menetapkan status tepat dan menulis nota ringkas"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Điểm danh cho đủ số",
+                  "en": "Mark attendance just to fill the list",
+                  "zh": "为了凑数而考勤",
+                  "th": "เช็กชื่อให้ครบจำนวนเท่านั้น",
+                  "id": "Mengisi kehadiran hanya agar lengkap",
+                  "ms": "Mengisi kehadiran hanya supaya lengkap"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp buổi học không bị rối: đọc đúng lịch, vào đúng lớp, điểm danh theo thực tế và ghi chú khi có bất thường. Nếu học viên đến muộn hoặc nghỉ có lý do, giáo viên nên làm gì?",
+              "en": "The correct answer keeps sessions organized: read the right schedule, enter the right class, mark real attendance, and note exceptions. If a student is late or absent with a reason, what should the teacher do?",
+              "zh": "正确答案能让课堂安排清楚：看准课表、进入正确班级、按实际情况考勤，并记录异常。 如果学生迟到或请假，教师应该怎么做？",
+              "th": "คำตอบที่ถูกช่วยให้คาบเรียนไม่สับสน: ดูตารางให้ถูก เข้าให้ถูกคลาส เช็กชื่อจากความจริง และจดบันทึกเมื่อมีสิ่งผิดปกติ ถ้านักเรียนมาสายหรือขาดโดยมีเหตุผล ครูควรทำอย่างไร?",
+              "id": "Jawaban benar membuat sesi rapi: baca jadwal tepat, masuk kelas tepat, catat kehadiran nyata, dan beri catatan saat ada hal berbeda. Jika siswa terlambat atau absen dengan alasan, apa yang guru lakukan?",
+              "ms": "Jawapan betul memastikan sesi tersusun: baca jadual tepat, masuk kelas tepat, catat kehadiran sebenar dan tulis nota jika ada perkara luar biasa. Jika pelajar lewat atau tidak hadir dengan sebab, apa yang guru perlu buat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi lịch trên hệ thống khác với thông tin ngoài đời, nên xử lý thế nào?",
+              "en": "When the schedule differs from real-life information, what should be done?",
+              "zh": "当系统课表和实际信息不一致时，应如何处理？",
+              "th": "เมื่อตารางในระบบไม่ตรงกับข้อมูลจริง ควรทำอย่างไร?",
+              "id": "Saat jadwal sistem berbeda dari informasi nyata, apa yang dilakukan?",
+              "ms": "Apabila jadual sistem berbeza daripada maklumat sebenar, apa yang dibuat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Dừng lại, xác nhận với người phụ trách rồi mới ghi nhận",
+                  "en": "Pause, confirm with the responsible person, then record",
+                  "zh": "先暂停，向负责人确认后再记录",
+                  "th": "หยุดก่อน ยืนยันกับผู้รับผิดชอบ แล้วจึงบันทึก",
+                  "id": "Berhenti dulu, konfirmasi ke penanggung jawab, lalu catat",
+                  "ms": "Berhenti dahulu, sahkan dengan penanggungjawab, kemudian catat"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp buổi học không bị rối: đọc đúng lịch, vào đúng lớp, điểm danh theo thực tế và ghi chú khi có bất thường. Khi lịch trên hệ thống khác với thông tin ngoài đời, nên xử lý thế nào?",
+              "en": "The correct answer keeps sessions organized: read the right schedule, enter the right class, mark real attendance, and note exceptions. When the schedule differs from real-life information, what should be done?",
+              "zh": "正确答案能让课堂安排清楚：看准课表、进入正确班级、按实际情况考勤，并记录异常。 当系统课表和实际信息不一致时，应如何处理？",
+              "th": "คำตอบที่ถูกช่วยให้คาบเรียนไม่สับสน: ดูตารางให้ถูก เข้าให้ถูกคลาส เช็กชื่อจากความจริง และจดบันทึกเมื่อมีสิ่งผิดปกติ เมื่อตารางในระบบไม่ตรงกับข้อมูลจริง ควรทำอย่างไร?",
+              "id": "Jawaban benar membuat sesi rapi: baca jadwal tepat, masuk kelas tepat, catat kehadiran nyata, dan beri catatan saat ada hal berbeda. Saat jadwal sistem berbeda dari informasi nyata, apa yang dilakukan?",
+              "ms": "Jawapan betul memastikan sesi tersusun: baca jadual tepat, masuk kelas tepat, catat kehadiran sebenar dan tulis nota jika ada perkara luar biasa. Apabila jadual sistem berbeza daripada maklumat sebenar, apa yang dibuat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Sau khi điểm danh, giáo viên nên kiểm tra lại điều gì?",
+              "en": "After attendance, what should the teacher recheck?",
+              "zh": "考勤后，教师应再次检查什么？",
+              "th": "หลังเช็กชื่อ ครูควรตรวจซ้ำเรื่องอะไร?",
+              "id": "Setelah absensi, apa yang guru cek ulang?",
+              "ms": "Selepas kehadiran, apa yang guru semak semula?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Số học viên và trạng thái đã khớp với buổi học",
+                  "en": "Student count and statuses match the session",
+                  "zh": "学生人数和状态与本节课一致",
+                  "th": "จำนวนและสถานะนักเรียนตรงกับคาบเรียน",
+                  "id": "Jumlah siswa dan status cocok dengan sesi",
+                  "ms": "Bilangan pelajar dan status sepadan dengan sesi"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Dùng tài khoản của đồng nghiệp",
+                  "en": "Use a colleague's account",
+                  "zh": "使用同事账号",
+                  "th": "ใช้บัญชีของเพื่อนร่วมงาน",
+                  "id": "Memakai akun rekan kerja",
+                  "ms": "Menggunakan akaun rakan sekerja"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp buổi học không bị rối: đọc đúng lịch, vào đúng lớp, điểm danh theo thực tế và ghi chú khi có bất thường. Sau khi điểm danh, giáo viên nên kiểm tra lại điều gì?",
+              "en": "The correct answer keeps sessions organized: read the right schedule, enter the right class, mark real attendance, and note exceptions. After attendance, what should the teacher recheck?",
+              "zh": "正确答案能让课堂安排清楚：看准课表、进入正确班级、按实际情况考勤，并记录异常。 考勤后，教师应再次检查什么？",
+              "th": "คำตอบที่ถูกช่วยให้คาบเรียนไม่สับสน: ดูตารางให้ถูก เข้าให้ถูกคลาส เช็กชื่อจากความจริง และจดบันทึกเมื่อมีสิ่งผิดปกติ หลังเช็กชื่อ ครูควรตรวจซ้ำเรื่องอะไร?",
+              "id": "Jawaban benar membuat sesi rapi: baca jadwal tepat, masuk kelas tepat, catat kehadiran nyata, dan beri catatan saat ada hal berbeda. Setelah absensi, apa yang guru cek ulang?",
+              "ms": "Jawapan betul memastikan sesi tersusun: baca jadual tepat, masuk kelas tepat, catat kehadiran sebenar dan tulis nota jika ada perkara luar biasa. Selepas kehadiran, apa yang guru semak semula?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu không chắc trạng thái điểm danh, giáo viên nên chọn cách nào?",
+              "en": "If unsure about attendance status, what should the teacher choose?",
+              "zh": "如果不确定考勤状态，教师应选择什么做法？",
+              "th": "ถ้าไม่แน่ใจสถานะเช็กชื่อ ครูควรเลือกวิธีใด?",
+              "id": "Jika tidak yakin status absensi, apa yang guru pilih?",
+              "ms": "Jika tidak pasti status kehadiran, apa yang guru pilih?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Hỏi lại hoặc ghi chú rõ, không tự đoán",
+                  "en": "Ask again or note clearly; do not guess",
+                  "zh": "再次询问或清楚备注，不要猜测",
+                  "th": "ถามอีกครั้งหรือจดให้ชัด อย่าเดา",
+                  "id": "Tanya lagi atau beri catatan jelas, jangan menebak",
+                  "ms": "Tanya lagi atau beri nota jelas, jangan meneka"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Điểm danh cho đủ số",
+                  "en": "Mark attendance just to fill the list",
+                  "zh": "为了凑数而考勤",
+                  "th": "เช็กชื่อให้ครบจำนวนเท่านั้น",
+                  "id": "Mengisi kehadiran hanya agar lengkap",
+                  "ms": "Mengisi kehadiran hanya supaya lengkap"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp buổi học không bị rối: đọc đúng lịch, vào đúng lớp, điểm danh theo thực tế và ghi chú khi có bất thường. Nếu không chắc trạng thái điểm danh, giáo viên nên chọn cách nào?",
+              "en": "The correct answer keeps sessions organized: read the right schedule, enter the right class, mark real attendance, and note exceptions. If unsure about attendance status, what should the teacher choose?",
+              "zh": "正确答案能让课堂安排清楚：看准课表、进入正确班级、按实际情况考勤，并记录异常。 如果不确定考勤状态，教师应选择什么做法？",
+              "th": "คำตอบที่ถูกช่วยให้คาบเรียนไม่สับสน: ดูตารางให้ถูก เข้าให้ถูกคลาส เช็กชื่อจากความจริง และจดบันทึกเมื่อมีสิ่งผิดปกติ ถ้าไม่แน่ใจสถานะเช็กชื่อ ครูควรเลือกวิธีใด?",
+              "id": "Jawaban benar membuat sesi rapi: baca jadwal tepat, masuk kelas tepat, catat kehadiran nyata, dan beri catatan saat ada hal berbeda. Jika tidak yakin status absensi, apa yang guru pilih?",
+              "ms": "Jawapan betul memastikan sesi tersusun: baca jadual tepat, masuk kelas tepat, catat kehadiran sebenar dan tulis nota jika ada perkara luar biasa. Jika tidak pasti status kehadiran, apa yang guru pilih?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "teacher-classes-and-session-content",
+      "title": {
+        "vi": "Nội dung dạy và lớp học",
+        "en": "Class content and teaching flow",
+        "zh": "班级内容和教学流程",
+        "th": "เนื้อหาคลาสและลำดับการสอน",
+        "id": "Isi kelas dan alur mengajar",
+        "ms": "Kandungan kelas dan aliran mengajar"
+      },
+      "lessons": [
+        {
+          "slug": "teacher-classes-and-session-content",
+          "title": {
+            "vi": "Nội dung dạy và lớp học",
+            "en": "Class content and teaching flow",
+            "zh": "班级内容和教学流程",
+            "th": "เนื้อหาคลาสและลำดับการสอน",
+            "id": "Isi kelas dan alur mengajar",
+            "ms": "Kandungan kelas dan aliran mengajar"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Nội dung dạy và lớp học\n\n### Chuẩn bị bài dạy và ghi lại điều cần theo dõi\n\nMỗi lớp có mục tiêu học, nội dung cần dạy và tình hình học viên riêng. Giáo viên không cần hiểu kỹ thuật hệ thống; chỉ cần biết đọc đúng thông tin, chuẩn bị đúng bài và ghi lại điều quan trọng sau buổi học. Ghi chú tốt giúp lớp không bị đứt mạch khi đổi giáo viên, nghỉ bù hoặc cần học vụ xem lại.\n\n#### Thông tin cần nhìn\n\nXem mục tiêu buổi học, bài cần dạy, tài liệu, danh sách học viên và ghi chú từ buổi trước. Nếu có khác biệt giữa nội dung trên hệ thống và lớp thật, hãy xác nhận trước khi tự thay đổi hướng dạy.\n\n#### Quy trình thao tác\n\n- Mở danh sách lớp được phân công.\n- Chọn đúng lớp sẽ dạy.\n- Đọc mục tiêu, nội dung và ghi chú trước buổi học.\n- Trong lúc dạy, để ý học viên cần hỗ trợ thêm.\n- Sau buổi học, ghi lại điểm đã học và điều cần theo dõi.\n\n### Lỗi cần tránh\n\n- Đừng chỉ dạy theo cảm giác mà bỏ qua nội dung lớp.",
+            "en": "## Class content and teaching flow\n\n### Prepare class content and record follow-up\n\nEach class has its own learning goal, content, and student situation. Teachers do not need technical system knowledge; they need to read the right information, prepare the right material, and record important points after class. Good notes keep the class continuous when another teacher steps in or academic staff review it.\n\n#### What to check\n\nCheck session goal, material to teach, resources, student list, and previous notes. If system content differs from the real class situation, confirm before changing direction.\n\n#### Operating steps\n\n- View assigned classes.\n- Select the class to teach.\n- Read goals, content, and notes before class.\n- During class, notice students needing extra help.\n- After class, record what was covered and what needs follow-up.\n\n#### Mistake to avoid\n\nDo not teach only by feeling while ignoring class content. If a session moves away from the goal without notes, the next person will not know where the class stands.",
+            "zh": "## 班级内容和教学流程\n\n### 准备教学内容并记录后续事项\n\n每个班都有自己的学习目标、教学内容和学生情况。教师不需要懂系统技术；只要能读准信息、准备正确材料，并在课后记录重要事项。好的备注能让换老师、补课或教务复查时保持连续。\n\n#### 需要查看的信息\n\n查看课堂目标、要教的内容、资料、学生名单和上节课备注。如果系统内容与实际课堂不同，应先确认再调整。\n\n#### 操作步骤\n\n- 查看已分配班级。\n- 选择要上的正确班级。\n- 课前阅读目标、内容和备注。\n- 上课时留意需要额外帮助的学生。\n- 课后记录已学内容和需要跟进的事项。\n\n#### 需要避免的错误\n\n不要只凭感觉上课而忽略班级内容。如果课堂偏离目标却没有备注，后来的人会不知道班级进度。",
+            "th": "## เนื้อหาคลาสและลำดับการสอน\n\n### เตรียมเนื้อหาสอนและบันทึกสิ่งที่ต้องติดตาม\n\nแต่ละคลาสมีเป้าหมาย เนื้อหา และสภาพนักเรียนไม่เหมือนกัน ครูไม่จำเป็นต้องรู้เทคนิคระบบ เพียงอ่านข้อมูลให้ถูก เตรียมบทให้ถูก และบันทึกเรื่องสำคัญหลังเรียน หมายเหตุที่ดีช่วยให้คลาสต่อเนื่องเมื่อเปลี่ยนครู มีคาบชดเชย หรือฝ่ายวิชาการต้องตรวจย้อนหลัง\n\n#### ข้อมูลที่ต้องดู\n\nดูเป้าหมายคาบ บทที่จะสอน สื่อ รายชื่อนักเรียน และหมายเหตุจากคาบก่อน หากเนื้อหาในระบบต่างจากสภาพคลาสจริง ให้ยืนยันก่อนเปลี่ยนแนวสอนเอง\n\n#### ขั้นตอนการทำงาน\n\n- ดูคลาสที่ได้รับมอบหมาย\n- เลือกคลาสที่จะสอนให้ถูก\n- อ่านเป้าหมาย เนื้อหา และหมายเหตุก่อนเรียน\n- ระหว่างสอน สังเกตนักเรียนที่ต้องการความช่วยเหลือเพิ่ม\n- หลังเรียน บันทึกสิ่งที่เรียนแล้วและสิ่งที่ต้องติดตาม\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าสอนตามความรู้สึกอย่างเดียวจนไม่ดูเนื้อหาคลาส หากคาบเรียนหลุดจากเป้าหมายแต่ไม่มีหมายเหตุ คนถัดไปจะไม่รู้ว่าคลาสอยู่ตรงไหน",
+            "id": "## Isi kelas dan alur mengajar\n\n### Siapkan isi pelajaran dan catat tindak lanjut\n\nSetiap kelas punya tujuan belajar, isi, dan kondisi siswa masing-masing. Guru tidak perlu paham teknis sistem; cukup membaca informasi benar, menyiapkan materi tepat, dan mencatat hal penting setelah kelas. Catatan baik menjaga kelas tetap nyambung saat guru lain menggantikan atau akademik meninjau.\n\n#### Informasi yang perlu dilihat\n\nLihat tujuan sesi, materi yang diajar, bahan, daftar siswa, dan catatan sebelumnya. Jika isi sistem berbeda dari kondisi kelas nyata, konfirmasi sebelum mengubah arah mengajar.\n\n#### Langkah kerja\n\n- Buka kelas yang ditugaskan.\n- Pilih kelas yang akan diajar.\n- Baca tujuan, isi, dan catatan sebelum kelas.\n- Saat mengajar, perhatikan siswa yang perlu bantuan tambahan.\n- Setelah kelas, catat yang sudah dipelajari dan tindak lanjut.\n\n#### Kesalahan yang perlu dihindari\n\nJangan mengajar hanya berdasarkan perasaan sampai mengabaikan isi kelas. Jika sesi keluar dari tujuan tanpa catatan, orang berikutnya tidak tahu posisi kelas.",
+            "ms": "## Kandungan kelas dan aliran mengajar\n\n### Sediakan kandungan pelajaran dan catat susulan\n\nSetiap kelas ada matlamat belajar, kandungan dan keadaan pelajar tersendiri. Guru tidak perlu faham teknikal sistem; cukup membaca maklumat betul, menyediakan bahan tepat dan mencatat perkara penting selepas kelas. Nota baik menjaga kelas bersambung apabila guru lain mengganti atau akademik menyemak.\n\n#### Maklumat yang perlu dilihat\n\nLihat matlamat sesi, bahan diajar, sumber, senarai pelajar dan nota sebelumnya. Jika kandungan sistem berbeza daripada keadaan kelas sebenar, sahkan sebelum mengubah arah mengajar.\n\n#### Langkah kerja\n\n- Buka kelas yang ditugaskan.\n- Pilih kelas yang akan diajar.\n- Baca matlamat, kandungan dan nota sebelum kelas.\n- Semasa mengajar, perhatikan pelajar yang perlu bantuan tambahan.\n- Selepas kelas, catat yang sudah dipelajari dan susulan.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan mengajar hanya ikut rasa sehingga mengabaikan kandungan kelas. Jika sesi lari daripada matlamat tanpa nota, orang seterusnya tidak tahu kedudukan kelas."
+          },
+          "practicePath": "/classes",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 540
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Trước khi vào lớp, giáo viên nên đọc phần nào?",
+              "en": "Before class, what should the teacher read?",
+              "zh": "上课前教师应阅读什么？",
+              "th": "ก่อนเข้าเรียน ครูควรอ่านส่วนใด?",
+              "id": "Sebelum masuk kelas, apa yang guru baca?",
+              "ms": "Sebelum masuk kelas, apa yang guru baca?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Nội dung bài, mục tiêu buổi học và ghi chú của lớp",
+                  "en": "Lesson content, session goal, and class notes",
+                  "zh": "课程内容、课堂目标和班级备注",
+                  "th": "เนื้อหาบทเรียน เป้าหมายคาบ และหมายเหตุของคลาส",
+                  "id": "Isi pelajaran, tujuan sesi, dan catatan kelas",
+                  "ms": "Kandungan pelajaran, matlamat sesi dan nota kelas"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên chuẩn bị bài rõ ràng: xem nội dung lớp, dạy theo bài được giao và ghi lại điều cần theo dõi sau buổi học. Trước khi vào lớp, giáo viên nên đọc phần nào?",
+              "en": "The correct answer helps teachers prepare clearly: review class content, teach the assigned material, and record follow-up needs after class. Before class, what should the teacher read?",
+              "zh": "正确答案帮助教师清楚备课：查看班级内容、教授已安排的材料，并记录课后需要跟进的事项。 上课前教师应阅读什么？",
+              "th": "คำตอบที่ถูกช่วยให้ครูเตรียมสอนได้ชัดเจน: ตรวจเนื้อหาคลาส สอนตามบทที่ได้รับ และจดสิ่งที่ต้องติดตามหลังเรียน ก่อนเข้าเรียน ครูควรอ่านส่วนใด?",
+              "id": "Jawaban benar membantu guru menyiapkan kelas: lihat isi kelas, ajar materi yang ditugaskan, dan catat tindak lanjut setelah sesi. Sebelum masuk kelas, apa yang guru baca?",
+              "ms": "Jawapan betul membantu guru bersedia: semak kandungan kelas, ajar bahan ditugaskan dan catat susulan selepas sesi. Sebelum masuk kelas, apa yang guru baca?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu nội dung bài học chưa rõ, giáo viên nên làm gì?",
+              "en": "If lesson content is unclear, what should the teacher do?",
+              "zh": "如果课程内容不清楚，教师应该怎么做？",
+              "th": "ถ้าเนื้อหาบทเรียนไม่ชัด ครูควรทำอย่างไร?",
+              "id": "Jika isi pelajaran belum jelas, apa yang guru lakukan?",
+              "ms": "Jika kandungan pelajaran belum jelas, apa yang guru perlu buat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Hỏi học vụ hoặc người quản lý lớp trước khi dạy",
+                  "en": "Ask academic staff or the class manager before teaching",
+                  "zh": "上课前询问教务或班级管理者",
+                  "th": "ถามฝ่ายวิชาการหรือผู้ดูแลคลาสก่อนสอน",
+                  "id": "Bertanya ke akademik atau pengelola kelas sebelum mengajar",
+                  "ms": "Bertanya kepada akademik atau pengurus kelas sebelum mengajar"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Dùng tài khoản của đồng nghiệp",
+                  "en": "Use a colleague's account",
+                  "zh": "使用同事账号",
+                  "th": "ใช้บัญชีของเพื่อนร่วมงาน",
+                  "id": "Memakai akun rekan kerja",
+                  "ms": "Menggunakan akaun rakan sekerja"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên chuẩn bị bài rõ ràng: xem nội dung lớp, dạy theo bài được giao và ghi lại điều cần theo dõi sau buổi học. Nếu nội dung bài học chưa rõ, giáo viên nên làm gì?",
+              "en": "The correct answer helps teachers prepare clearly: review class content, teach the assigned material, and record follow-up needs after class. If lesson content is unclear, what should the teacher do?",
+              "zh": "正确答案帮助教师清楚备课：查看班级内容、教授已安排的材料，并记录课后需要跟进的事项。 如果课程内容不清楚，教师应该怎么做？",
+              "th": "คำตอบที่ถูกช่วยให้ครูเตรียมสอนได้ชัดเจน: ตรวจเนื้อหาคลาส สอนตามบทที่ได้รับ และจดสิ่งที่ต้องติดตามหลังเรียน ถ้าเนื้อหาบทเรียนไม่ชัด ครูควรทำอย่างไร?",
+              "id": "Jawaban benar membantu guru menyiapkan kelas: lihat isi kelas, ajar materi yang ditugaskan, dan catat tindak lanjut setelah sesi. Jika isi pelajaran belum jelas, apa yang guru lakukan?",
+              "ms": "Jawapan betul membantu guru bersedia: semak kandungan kelas, ajar bahan ditugaskan dan catat susulan selepas sesi. Jika kandungan pelajaran belum jelas, apa yang guru perlu buat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Trong lớp, giáo viên nên ghi lại điều gì?",
+              "en": "During class, what should the teacher record?",
+              "zh": "课堂中教师应记录什么？",
+              "th": "ระหว่างเรียน ครูควรบันทึกอะไร?",
+              "id": "Selama kelas, apa yang guru catat?",
+              "ms": "Semasa kelas, apa yang guru catat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Điểm học viên cần luyện thêm và điều cần theo dõi buổi sau",
+                  "en": "What students need to practice and what to follow next session",
+                  "zh": "学生需要加强的内容和下节课要跟进的事项",
+                  "th": "สิ่งที่นักเรียนต้องฝึกเพิ่มและเรื่องที่ต้องติดตามคาบหน้า",
+                  "id": "Hal yang perlu siswa latih dan tindak lanjut sesi berikutnya",
+                  "ms": "Perkara yang perlu pelajar latih dan susulan sesi seterusnya"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Điểm danh cho đủ số",
+                  "en": "Mark attendance just to fill the list",
+                  "zh": "为了凑数而考勤",
+                  "th": "เช็กชื่อให้ครบจำนวนเท่านั้น",
+                  "id": "Mengisi kehadiran hanya agar lengkap",
+                  "ms": "Mengisi kehadiran hanya supaya lengkap"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên chuẩn bị bài rõ ràng: xem nội dung lớp, dạy theo bài được giao và ghi lại điều cần theo dõi sau buổi học. Trong lớp, giáo viên nên ghi lại điều gì?",
+              "en": "The correct answer helps teachers prepare clearly: review class content, teach the assigned material, and record follow-up needs after class. During class, what should the teacher record?",
+              "zh": "正确答案帮助教师清楚备课：查看班级内容、教授已安排的材料，并记录课后需要跟进的事项。 课堂中教师应记录什么？",
+              "th": "คำตอบที่ถูกช่วยให้ครูเตรียมสอนได้ชัดเจน: ตรวจเนื้อหาคลาส สอนตามบทที่ได้รับ และจดสิ่งที่ต้องติดตามหลังเรียน ระหว่างเรียน ครูควรบันทึกอะไร?",
+              "id": "Jawaban benar membantu guru menyiapkan kelas: lihat isi kelas, ajar materi yang ditugaskan, dan catat tindak lanjut setelah sesi. Selama kelas, apa yang guru catat?",
+              "ms": "Jawapan betul membantu guru bersedia: semak kandungan kelas, ajar bahan ditugaskan dan catat susulan selepas sesi. Semasa kelas, apa yang guru catat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Giáo viên có nên dạy khác hẳn nội dung lớp mà không báo ai không?",
+              "en": "Should a teacher teach completely different content without telling anyone?",
+              "zh": "教师可以不告知任何人而教授完全不同的内容吗？",
+              "th": "ครูควรสอนเนื้อหาที่ต่างไปมากโดยไม่บอกใครไหม?",
+              "id": "Apakah guru boleh mengajar materi sangat berbeda tanpa memberi tahu siapa pun?",
+              "ms": "Adakah guru boleh mengajar kandungan sangat berbeza tanpa memberitahu sesiapa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Không, cần bám mục tiêu lớp hoặc trao đổi trước",
+                  "en": "No, follow class goals or discuss first",
+                  "zh": "不可以，应遵循班级目标或先沟通",
+                  "th": "ไม่ควร ต้องยึดเป้าหมายคลาสหรือคุยก่อน",
+                  "id": "Tidak, ikuti tujuan kelas atau diskusikan dulu",
+                  "ms": "Tidak, ikut matlamat kelas atau bincang dahulu"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên chuẩn bị bài rõ ràng: xem nội dung lớp, dạy theo bài được giao và ghi lại điều cần theo dõi sau buổi học. Giáo viên có nên dạy khác hẳn nội dung lớp mà không báo ai không?",
+              "en": "The correct answer helps teachers prepare clearly: review class content, teach the assigned material, and record follow-up needs after class. Should a teacher teach completely different content without telling anyone?",
+              "zh": "正确答案帮助教师清楚备课：查看班级内容、教授已安排的材料，并记录课后需要跟进的事项。 教师可以不告知任何人而教授完全不同的内容吗？",
+              "th": "คำตอบที่ถูกช่วยให้ครูเตรียมสอนได้ชัดเจน: ตรวจเนื้อหาคลาส สอนตามบทที่ได้รับ และจดสิ่งที่ต้องติดตามหลังเรียน ครูควรสอนเนื้อหาที่ต่างไปมากโดยไม่บอกใครไหม?",
+              "id": "Jawaban benar membantu guru menyiapkan kelas: lihat isi kelas, ajar materi yang ditugaskan, dan catat tindak lanjut setelah sesi. Apakah guru boleh mengajar materi sangat berbeda tanpa memberi tahu siapa pun?",
+              "ms": "Jawapan betul membantu guru bersedia: semak kandungan kelas, ajar bahan ditugaskan dan catat susulan selepas sesi. Adakah guru boleh mengajar kandungan sangat berbeza tanpa memberitahu sesiapa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Sau buổi học, ghi chú tốt nên giúp ai?",
+              "en": "After class, who should a good note help?",
+              "zh": "课后好的备注应该帮助谁？",
+              "th": "หลังเรียน หมายเหตุที่ดีควรช่วยใคร?",
+              "id": "Setelah kelas, catatan yang baik membantu siapa?",
+              "ms": "Selepas kelas, nota baik membantu siapa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Giáo viên buổi sau, học vụ và phụ huynh khi cần xem tiến độ",
+                  "en": "Next teacher, academic staff, and families who need progress context",
+                  "zh": "下一位教师、教务以及需要了解进度的家长",
+                  "th": "ครูคาบถัดไป ฝ่ายวิชาการ และครอบครัวที่ต้องดูความคืบหน้า",
+                  "id": "Guru berikutnya, akademik, dan keluarga yang perlu konteks progres",
+                  "ms": "Guru seterusnya, akademik dan keluarga yang perlukan konteks progres"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên chuẩn bị bài rõ ràng: xem nội dung lớp, dạy theo bài được giao và ghi lại điều cần theo dõi sau buổi học. Sau buổi học, ghi chú tốt nên giúp ai?",
+              "en": "The correct answer helps teachers prepare clearly: review class content, teach the assigned material, and record follow-up needs after class. After class, who should a good note help?",
+              "zh": "正确答案帮助教师清楚备课：查看班级内容、教授已安排的材料，并记录课后需要跟进的事项。 课后好的备注应该帮助谁？",
+              "th": "คำตอบที่ถูกช่วยให้ครูเตรียมสอนได้ชัดเจน: ตรวจเนื้อหาคลาส สอนตามบทที่ได้รับ และจดสิ่งที่ต้องติดตามหลังเรียน หลังเรียน หมายเหตุที่ดีควรช่วยใคร?",
+              "id": "Jawaban benar membantu guru menyiapkan kelas: lihat isi kelas, ajar materi yang ditugaskan, dan catat tindak lanjut setelah sesi. Setelah kelas, catatan yang baik membantu siapa?",
+              "ms": "Jawapan betul membantu guru bersedia: semak kandungan kelas, ajar bahan ditugaskan dan catat susulan selepas sesi. Selepas kelas, nota baik membantu siapa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi gặp vấn đề trong lớp, cách ghi nhận nào dễ hiểu nhất?",
+              "en": "When there is a class issue, which record is easiest to understand?",
+              "zh": "课堂出现问题时，哪种记录最容易理解？",
+              "th": "เมื่อมีปัญหาในคลาส การบันทึกแบบใดเข้าใจง่ายที่สุด?",
+              "id": "Saat ada masalah kelas, catatan mana paling mudah dipahami?",
+              "ms": "Apabila ada isu kelas, nota mana paling mudah difahami?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Ghi ai liên quan, chuyện gì xảy ra và bước tiếp theo",
+                  "en": "Record who is involved, what happened, and the next step",
+                  "zh": "记录相关人员、发生的事情和下一步",
+                  "th": "จดว่าเกี่ยวกับใคร เกิดอะไรขึ้น และขั้นตอนถัดไป",
+                  "id": "Catat siapa terkait, apa yang terjadi, dan langkah berikutnya",
+                  "ms": "Catat siapa terlibat, apa berlaku dan langkah seterusnya"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Điểm danh cho đủ số",
+                  "en": "Mark attendance just to fill the list",
+                  "zh": "为了凑数而考勤",
+                  "th": "เช็กชื่อให้ครบจำนวนเท่านั้น",
+                  "id": "Mengisi kehadiran hanya agar lengkap",
+                  "ms": "Mengisi kehadiran hanya supaya lengkap"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp giáo viên chuẩn bị bài rõ ràng: xem nội dung lớp, dạy theo bài được giao và ghi lại điều cần theo dõi sau buổi học. Khi gặp vấn đề trong lớp, cách ghi nhận nào dễ hiểu nhất?",
+              "en": "The correct answer helps teachers prepare clearly: review class content, teach the assigned material, and record follow-up needs after class. When there is a class issue, which record is easiest to understand?",
+              "zh": "正确答案帮助教师清楚备课：查看班级内容、教授已安排的材料，并记录课后需要跟进的事项。 课堂出现问题时，哪种记录最容易理解？",
+              "th": "คำตอบที่ถูกช่วยให้ครูเตรียมสอนได้ชัดเจน: ตรวจเนื้อหาคลาส สอนตามบทที่ได้รับ และจดสิ่งที่ต้องติดตามหลังเรียน เมื่อมีปัญหาในคลาส การบันทึกแบบใดเข้าใจง่ายที่สุด?",
+              "id": "Jawaban benar membantu guru menyiapkan kelas: lihat isi kelas, ajar materi yang ditugaskan, dan catat tindak lanjut setelah sesi. Saat ada masalah kelas, catatan mana paling mudah dipahami?",
+              "ms": "Jawapan betul membantu guru bersedia: semak kandungan kelas, ajar bahan ditugaskan dan catat susulan selepas sesi. Apabila ada isu kelas, nota mana paling mudah difahami?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "teacher-assignments-and-grading",
+      "title": {
+        "vi": "Bài tập và chấm điểm",
+        "en": "Assignments and grading",
+        "zh": "作业和评分",
+        "th": "งานและการให้คะแนน",
+        "id": "Tugas dan penilaian",
+        "ms": "Tugasan dan pemarkahan"
+      },
+      "lessons": [
+        {
+          "slug": "teacher-assignments-and-grading",
+          "title": {
+            "vi": "Bài tập và chấm điểm",
+            "en": "Assignments and grading",
+            "zh": "作业和评分",
+            "th": "งานและการให้คะแนน",
+            "id": "Tugas dan penilaian",
+            "ms": "Tugasan dan pemarkahan"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Bài tập và chấm điểm\n\n### Giao bài rõ ràng, xem bài nộp và phản hồi dễ hiểu\n\nBài tập là cách nối buổi học với phần tự luyện ở nhà. Một bài tập tốt không cần dài, nhưng phải rõ học viên cần làm gì, nộp khi nào và giáo viên sẽ nhìn vào tiêu chí nào để chấm. Khi phản hồi, giáo viên nên viết như đang chỉ đường: cụ thể, tôn trọng và giúp học viên biết bước tiếp theo.\n\n#### Thông tin cần nhìn\n\nKiểm tra đúng lớp, đúng bài, hạn nộp, yêu cầu, bài học viên đã gửi và phần phản hồi. Khi chấm, hãy dựa vào nội dung nộp thật, không dựa vào ấn tượng hoặc trí nhớ ngoài hệ thống.\n\n#### Quy trình thao tác\n\n- Tạo hoặc mở bài tập đúng lớp.\n- Viết yêu cầu bằng câu ngắn, rõ kết quả cần nộp.\n- Kiểm tra hạn nộp trước khi gửi.\n- Khi học viên nộp bài, mở đúng bài nộp để xem.\n- Chấm điểm và viết phản hồi giúp học viên biết cần luyện gì.\n\n### Lỗi cần tránh\n\n- Đừng phản hồi chung chung như “tốt” hoặc “sai” mà không giải thích.",
+            "en": "## Assignments and grading\n\n### Assign clearly, review submissions, and give understandable feedback\n\nAssignments connect class time with home practice. A good assignment does not need to be long, but it must clearly say what students should do, when to submit, and what criteria will be used. Feedback should work like directions: specific, respectful, and helpful for the next step.\n\n#### What to check\n\nCheck the right class, assignment, due time, requirements, submitted work, and feedback. Grade based on the actual submission, not impressions or memory outside the system.\n\n#### Operating steps\n\n- Create or open the assignment for the right class.\n- Write short requirements with a clear expected output.\n- Check the due time before sending.\n- When a student submits, view the correct submission.\n- Grade and write feedback that shows what to practice.\n\n#### Mistake to avoid\n\nDo not give vague feedback such as “good” or “wrong” without explanation. Students and families need to know what was done well and what needs more practice.",
+            "zh": "## 作业和评分\n\n### 清楚布置作业、查看提交并给出易懂反馈\n\n作业把课堂学习和课后练习连接起来。好的作业不一定很长，但必须说明学生要做什么、何时提交，以及教师按什么标准评价。反馈应像指路一样：具体、尊重，并帮助学生知道下一步。\n\n#### 需要查看的信息\n\n检查班级、作业、截止时间、要求、学生提交内容和反馈是否正确。评分应基于实际提交内容，而不是印象或系统外记忆。\n\n#### 操作步骤\n\n- 为正确班级创建或打开作业。\n- 用简短语句写清楚要求和提交结果。\n- 发送前检查截止时间。\n- 学生提交后，打开正确提交内容查看。\n- 评分并写反馈，让学生知道需要练习什么。\n\n#### 需要避免的错误\n\n不要只写“好”或“错”却不解释。学生和家长需要知道具体哪里做得好、哪里还要练习。",
+            "th": "## งานและการให้คะแนน\n\n### สั่งงานให้ชัด ตรวจงานที่ส่ง และให้คำแนะนำเข้าใจง่าย\n\nงานเชื่อมคาบเรียนกับการฝึกที่บ้าน งานที่ดีไม่จำเป็นต้องยาว แต่ต้องบอกชัดว่านักเรียนต้องทำอะไร ส่งเมื่อไร และครูจะดูเกณฑ์ใด ตอนให้คำแนะนำควรเหมือนการชี้ทาง: เฉพาะเจาะจง สุภาพ และช่วยให้นักเรียนรู้ขั้นตอนถัดไป\n\n#### ข้อมูลที่ต้องดู\n\nตรวจคลาส งาน กำหนดส่ง คำสั่ง งานที่นักเรียนส่ง และคำแนะนำให้ถูก เมื่อตรวจคะแนนให้อิงงานที่ส่งจริง ไม่ใช่ความรู้สึกหรือความจำข้างนอกระบบ\n\n#### ขั้นตอนการทำงาน\n\n- สร้างหรือเปิดงานของคลาสให้ถูก\n- เขียนคำสั่งสั้นและบอกผลงานที่ต้องส่งให้ชัด\n- ตรวจกำหนดส่งก่อนส่งงาน\n- เมื่อนักเรียนส่ง ให้เปิดงานที่ส่งให้ถูก\n- ให้คะแนนและเขียนคำแนะนำว่านักเรียนควรฝึกอะไร\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าให้คำแนะนำกว้าง ๆ เช่น “ดี” หรือ “ผิด” โดยไม่อธิบาย นักเรียนและครอบครัวต้องรู้ว่าทำส่วนใดได้ดี และส่วนใดต้องฝึกเพิ่ม",
+            "id": "## Tugas dan penilaian\n\n### Beri tugas jelas, cek kiriman, dan beri umpan balik mudah\n\nTugas menghubungkan waktu kelas dengan latihan di rumah. Tugas yang baik tidak harus panjang, tetapi harus jelas siswa perlu melakukan apa, kapan mengumpulkan, dan kriteria apa yang dipakai. Umpan balik sebaiknya seperti petunjuk arah: spesifik, sopan, dan membantu langkah berikutnya.\n\n#### Informasi yang perlu dilihat\n\nCek kelas, tugas, batas waktu, instruksi, kiriman siswa, dan umpan balik. Nilai berdasarkan kiriman nyata, bukan kesan atau ingatan di luar sistem.\n\n#### Langkah kerja\n\n- Buat atau buka tugas untuk kelas yang tepat.\n- Tulis instruksi pendek dengan hasil yang jelas.\n- Cek batas waktu sebelum mengirim.\n- Saat siswa mengumpulkan, buka kiriman yang benar.\n- Nilai dan tulis umpan balik tentang hal yang perlu dilatih.\n\n#### Kesalahan yang perlu dihindari\n\nJangan memberi umpan balik umum seperti “bagus” atau “salah” tanpa penjelasan. Siswa dan keluarga perlu tahu bagian mana sudah baik dan mana perlu latihan lagi.",
+            "ms": "## Tugasan dan pemarkahan\n\n### Beri tugasan jelas, semak hantaran dan beri maklum balas mudah\n\nTugasan menghubungkan masa kelas dengan latihan di rumah. Tugasan baik tidak perlu panjang, tetapi mesti jelas pelajar perlu buat apa, bila hantar dan kriteria apa digunakan. Maklum balas patut seperti panduan arah: khusus, hormat dan membantu langkah seterusnya.\n\n#### Maklumat yang perlu dilihat\n\nSemak kelas, tugasan, tarikh akhir, arahan, hantaran pelajar dan maklum balas. Beri markah berdasarkan hantaran sebenar, bukan tanggapan atau ingatan luar sistem.\n\n#### Langkah kerja\n\n- Cipta atau buka tugasan untuk kelas yang tepat.\n- Tulis arahan pendek dengan hasil yang jelas.\n- Semak tarikh akhir sebelum menghantar.\n- Apabila pelajar menghantar, buka hantaran yang betul.\n- Beri markah dan tulis maklum balas tentang perkara perlu dilatih.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan beri maklum balas umum seperti “bagus” atau “salah” tanpa penjelasan. Pelajar dan keluarga perlu tahu bahagian mana sudah baik dan mana perlu latihan lagi."
+          },
+          "practicePath": "/assignment/new",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 540
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Một bài tập dễ hiểu cần có gì?",
+              "en": "What should an understandable assignment include?",
+              "zh": "一份清楚的作业应包含什么？",
+              "th": "งานที่เข้าใจง่ายควรมีอะไร?",
+              "id": "Tugas yang mudah dipahami perlu berisi apa?",
+              "ms": "Tugasan yang mudah difahami perlu ada apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Yêu cầu rõ, hạn nộp và cách học viên biết mình cần làm gì",
+                  "en": "Clear requirements, due time, and what students need to do",
+                  "zh": "清楚要求、截止时间，以及学生需要做什么",
+                  "th": "คำสั่งชัด กำหนดส่ง และสิ่งที่นักเรียนต้องทำ",
+                  "id": "Instruksi jelas, batas waktu, dan apa yang perlu dikerjakan siswa",
+                  "ms": "Arahan jelas, tarikh akhir dan apa yang perlu dibuat pelajar"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ bài tập dễ theo dõi: giao rõ yêu cầu, xem bài nộp, chấm công bằng và phản hồi bằng lời dễ hiểu. Một bài tập dễ hiểu cần có gì?",
+              "en": "The correct answer keeps assignments easy to follow: give clear requirements, review submissions, grade fairly, and write understandable feedback. What should an understandable assignment include?",
+              "zh": "正确答案让作业容易跟进：清楚布置要求、查看提交内容、公平评分，并写出易懂反馈。 一份清楚的作业应包含什么？",
+              "th": "คำตอบที่ถูกทำให้งานติดตามง่าย: สั่งงานให้ชัด ตรวจงานที่ส่ง ให้คะแนนอย่างเป็นธรรม และเขียนคำแนะนำให้เข้าใจง่าย งานที่เข้าใจง่ายควรมีอะไร?",
+              "id": "Jawaban benar membuat tugas mudah diikuti: beri instruksi jelas, lihat kiriman, nilai dengan adil, dan tulis umpan balik mudah dipahami. Tugas yang mudah dipahami perlu berisi apa?",
+              "ms": "Jawapan betul menjadikan tugasan mudah diikuti: beri arahan jelas, semak hantaran, beri markah adil dan tulis maklum balas mudah faham. Tugasan yang mudah difahami perlu ada apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi xem bài nộp, giáo viên nên kiểm tra gì?",
+              "en": "When reviewing a submission, what should the teacher check?",
+              "zh": "查看作业提交时教师应检查什么？",
+              "th": "เมื่อตรวจงานที่ส่ง ครูควรดูอะไร?",
+              "id": "Saat melihat kiriman tugas, apa yang guru cek?",
+              "ms": "Semasa menyemak hantaran tugasan, apa yang guru semak?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đúng học viên, đúng bài và nội dung đã nộp",
+                  "en": "Correct student, correct assignment, and submitted content",
+                  "zh": "学生正确、作业正确、内容已提交",
+                  "th": "นักเรียนถูก งานถูก และเนื้อหาที่ส่งมา",
+                  "id": "Siswa benar, tugas benar, dan isi yang dikirim",
+                  "ms": "Pelajar betul, tugasan betul dan kandungan dihantar"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ bài tập dễ theo dõi: giao rõ yêu cầu, xem bài nộp, chấm công bằng và phản hồi bằng lời dễ hiểu. Khi xem bài nộp, giáo viên nên kiểm tra gì?",
+              "en": "The correct answer keeps assignments easy to follow: give clear requirements, review submissions, grade fairly, and write understandable feedback. When reviewing a submission, what should the teacher check?",
+              "zh": "正确答案让作业容易跟进：清楚布置要求、查看提交内容、公平评分，并写出易懂反馈。 查看作业提交时教师应检查什么？",
+              "th": "คำตอบที่ถูกทำให้งานติดตามง่าย: สั่งงานให้ชัด ตรวจงานที่ส่ง ให้คะแนนอย่างเป็นธรรม และเขียนคำแนะนำให้เข้าใจง่าย เมื่อตรวจงานที่ส่ง ครูควรดูอะไร?",
+              "id": "Jawaban benar membuat tugas mudah diikuti: beri instruksi jelas, lihat kiriman, nilai dengan adil, dan tulis umpan balik mudah dipahami. Saat melihat kiriman tugas, apa yang guru cek?",
+              "ms": "Jawapan betul menjadikan tugasan mudah diikuti: beri arahan jelas, semak hantaran, beri markah adil dan tulis maklum balas mudah faham. Semasa menyemak hantaran tugasan, apa yang guru semak?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Phản hồi tốt nên viết như thế nào?",
+              "en": "How should good feedback be written?",
+              "zh": "好的反馈应如何书写？",
+              "th": "คำแนะนำที่ดีควรเขียนอย่างไร?",
+              "id": "Bagaimana umpan balik yang baik ditulis?",
+              "ms": "Bagaimana maklum balas baik ditulis?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Cụ thể, lịch sự và chỉ ra học viên nên cải thiện gì",
+                  "en": "Specific, respectful, and clear about what to improve",
+                  "zh": "具体、有礼貌，并指出应改进的内容",
+                  "th": "เฉพาะเจาะจง สุภาพ และบอกว่าควรพัฒนาอะไร",
+                  "id": "Spesifik, sopan, dan jelas tentang hal yang perlu diperbaiki",
+                  "ms": "Khusus, hormat dan jelas tentang perkara yang perlu diperbaiki"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Điểm danh cho đủ số",
+                  "en": "Mark attendance just to fill the list",
+                  "zh": "为了凑数而考勤",
+                  "th": "เช็กชื่อให้ครบจำนวนเท่านั้น",
+                  "id": "Mengisi kehadiran hanya agar lengkap",
+                  "ms": "Mengisi kehadiran hanya supaya lengkap"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ bài tập dễ theo dõi: giao rõ yêu cầu, xem bài nộp, chấm công bằng và phản hồi bằng lời dễ hiểu. Phản hồi tốt nên viết như thế nào?",
+              "en": "The correct answer keeps assignments easy to follow: give clear requirements, review submissions, grade fairly, and write understandable feedback. How should good feedback be written?",
+              "zh": "正确答案让作业容易跟进：清楚布置要求、查看提交内容、公平评分，并写出易懂反馈。 好的反馈应如何书写？",
+              "th": "คำตอบที่ถูกทำให้งานติดตามง่าย: สั่งงานให้ชัด ตรวจงานที่ส่ง ให้คะแนนอย่างเป็นธรรม และเขียนคำแนะนำให้เข้าใจง่าย คำแนะนำที่ดีควรเขียนอย่างไร?",
+              "id": "Jawaban benar membuat tugas mudah diikuti: beri instruksi jelas, lihat kiriman, nilai dengan adil, dan tulis umpan balik mudah dipahami. Bagaimana umpan balik yang baik ditulis?",
+              "ms": "Jawapan betul menjadikan tugasan mudah diikuti: beri arahan jelas, semak hantaran, beri markah adil dan tulis maklum balas mudah faham. Bagaimana maklum balas baik ditulis?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu bài nộp thiếu file hoặc sai yêu cầu, giáo viên nên làm gì?",
+              "en": "If a submission misses a file or misses requirements, what should the teacher do?",
+              "zh": "如果提交缺少文件或不符合要求，教师应怎么做？",
+              "th": "ถ้างานที่ส่งขาดไฟล์หรือไม่ตรงคำสั่ง ครูควรทำอย่างไร?",
+              "id": "Jika kiriman kurang file atau tidak sesuai instruksi, apa yang guru lakukan?",
+              "ms": "Jika hantaran kurang fail atau tidak ikut arahan, apa yang guru perlu buat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Ghi rõ thiếu gì và hướng dẫn học viên nộp lại đúng cách",
+                  "en": "State what is missing and guide the student to resubmit correctly",
+                  "zh": "说明缺少什么，并指导学生正确重新提交",
+                  "th": "ระบุว่าขาดอะไร และแนะนำให้นักเรียนส่งใหม่ให้ถูก",
+                  "id": "Tulis apa yang kurang dan arahkan siswa mengirim ulang dengan benar",
+                  "ms": "Tulis apa yang kurang dan pandu pelajar hantar semula dengan betul"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ bài tập dễ theo dõi: giao rõ yêu cầu, xem bài nộp, chấm công bằng và phản hồi bằng lời dễ hiểu. Nếu bài nộp thiếu file hoặc sai yêu cầu, giáo viên nên làm gì?",
+              "en": "The correct answer keeps assignments easy to follow: give clear requirements, review submissions, grade fairly, and write understandable feedback. If a submission misses a file or misses requirements, what should the teacher do?",
+              "zh": "正确答案让作业容易跟进：清楚布置要求、查看提交内容、公平评分，并写出易懂反馈。 如果提交缺少文件或不符合要求，教师应怎么做？",
+              "th": "คำตอบที่ถูกทำให้งานติดตามง่าย: สั่งงานให้ชัด ตรวจงานที่ส่ง ให้คะแนนอย่างเป็นธรรม และเขียนคำแนะนำให้เข้าใจง่าย ถ้างานที่ส่งขาดไฟล์หรือไม่ตรงคำสั่ง ครูควรทำอย่างไร?",
+              "id": "Jawaban benar membuat tugas mudah diikuti: beri instruksi jelas, lihat kiriman, nilai dengan adil, dan tulis umpan balik mudah dipahami. Jika kiriman kurang file atau tidak sesuai instruksi, apa yang guru lakukan?",
+              "ms": "Jawapan betul menjadikan tugasan mudah diikuti: beri arahan jelas, semak hantaran, beri markah adil dan tulis maklum balas mudah faham. Jika hantaran kurang fail atau tidak ikut arahan, apa yang guru perlu buat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi chấm điểm, giáo viên nên dựa vào đâu?",
+              "en": "When grading, what should the teacher rely on?",
+              "zh": "评分时教师应依据什么？",
+              "th": "เมื่อตรวจให้คะแนน ครูควรอิงอะไร?",
+              "id": "Saat memberi nilai, guru perlu berpegang pada apa?",
+              "ms": "Semasa memberi markah, guru perlu berdasarkan apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tiêu chí bài tập và nội dung học viên đã nộp",
+                  "en": "Assignment criteria and what the student submitted",
+                  "zh": "作业标准和学生提交内容",
+                  "th": "เกณฑ์งานและสิ่งที่นักเรียนส่ง",
+                  "id": "Kriteria tugas dan isi yang dikirim siswa",
+                  "ms": "Kriteria tugasan dan kandungan yang dihantar pelajar"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ bài tập dễ theo dõi: giao rõ yêu cầu, xem bài nộp, chấm công bằng và phản hồi bằng lời dễ hiểu. Khi chấm điểm, giáo viên nên dựa vào đâu?",
+              "en": "The correct answer keeps assignments easy to follow: give clear requirements, review submissions, grade fairly, and write understandable feedback. When grading, what should the teacher rely on?",
+              "zh": "正确答案让作业容易跟进：清楚布置要求、查看提交内容、公平评分，并写出易懂反馈。 评分时教师应依据什么？",
+              "th": "คำตอบที่ถูกทำให้งานติดตามง่าย: สั่งงานให้ชัด ตรวจงานที่ส่ง ให้คะแนนอย่างเป็นธรรม และเขียนคำแนะนำให้เข้าใจง่าย เมื่อตรวจให้คะแนน ครูควรอิงอะไร?",
+              "id": "Jawaban benar membuat tugas mudah diikuti: beri instruksi jelas, lihat kiriman, nilai dengan adil, dan tulis umpan balik mudah dipahami. Saat memberi nilai, guru perlu berpegang pada apa?",
+              "ms": "Jawapan betul menjadikan tugasan mudah diikuti: beri arahan jelas, semak hantaran, beri markah adil dan tulis maklum balas mudah faham. Semasa memberi markah, guru perlu berdasarkan apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Giáo viên có nên xóa bài nộp vì chấm nhầm không?",
+              "en": "Should a teacher delete a submission because of a grading mistake?",
+              "zh": "教师应因为评分错误而删除提交内容吗？",
+              "th": "ครูควรลบงานที่ส่งเพราะให้คะแนนผิดไหม?",
+              "id": "Apakah guru perlu menghapus kiriman karena salah nilai?",
+              "ms": "Adakah guru perlu memadam hantaran kerana tersalah markah?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Không, nên kiểm tra lại và sửa phản hồi hoặc điểm theo quy trình",
+                  "en": "No, recheck and correct feedback or score according to process",
+                  "zh": "不应，应复核后按流程修改反馈或分数",
+                  "th": "ไม่ควร ควรตรวจซ้ำและแก้คำแนะนำหรือคะแนนตามขั้นตอน",
+                  "id": "Tidak, cek ulang lalu perbaiki umpan balik atau nilai sesuai proses",
+                  "ms": "Tidak, semak semula lalu betulkan maklum balas atau markah ikut proses"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Dùng tài khoản của đồng nghiệp",
+                  "en": "Use a colleague's account",
+                  "zh": "使用同事账号",
+                  "th": "ใช้บัญชีของเพื่อนร่วมงาน",
+                  "id": "Memakai akun rekan kerja",
+                  "ms": "Menggunakan akaun rakan sekerja"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ bài tập dễ theo dõi: giao rõ yêu cầu, xem bài nộp, chấm công bằng và phản hồi bằng lời dễ hiểu. Giáo viên có nên xóa bài nộp vì chấm nhầm không?",
+              "en": "The correct answer keeps assignments easy to follow: give clear requirements, review submissions, grade fairly, and write understandable feedback. Should a teacher delete a submission because of a grading mistake?",
+              "zh": "正确答案让作业容易跟进：清楚布置要求、查看提交内容、公平评分，并写出易懂反馈。 教师应因为评分错误而删除提交内容吗？",
+              "th": "คำตอบที่ถูกทำให้งานติดตามง่าย: สั่งงานให้ชัด ตรวจงานที่ส่ง ให้คะแนนอย่างเป็นธรรม และเขียนคำแนะนำให้เข้าใจง่าย ครูควรลบงานที่ส่งเพราะให้คะแนนผิดไหม?",
+              "id": "Jawaban benar membuat tugas mudah diikuti: beri instruksi jelas, lihat kiriman, nilai dengan adil, dan tulis umpan balik mudah dipahami. Apakah guru perlu menghapus kiriman karena salah nilai?",
+              "ms": "Jawapan betul menjadikan tugasan mudah diikuti: beri arahan jelas, semak hantaran, beri markah adil dan tulis maklum balas mudah faham. Adakah guru perlu memadam hantaran kerana tersalah markah?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "teacher-reports-and-family-contact",
+      "title": {
+        "vi": "Báo cáo học tập và liên lạc gia đình",
+        "en": "Learning reports and family communication",
+        "zh": "学习报告和家校沟通",
+        "th": "รายงานการเรียนและการสื่อสารกับครอบครัว",
+        "id": "Laporan belajar dan komunikasi keluarga",
+        "ms": "Laporan belajar dan komunikasi keluarga"
+      },
+      "lessons": [
+        {
+          "slug": "teacher-reports-and-family-contact",
+          "title": {
+            "vi": "Báo cáo học tập và liên lạc gia đình",
+            "en": "Learning reports and family communication",
+            "zh": "学习报告和家校沟通",
+            "th": "รายงานการเรียนและการสื่อสารกับครอบครัว",
+            "id": "Laporan belajar dan komunikasi keluarga",
+            "ms": "Laporan belajar dan komunikasi keluarga"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Báo cáo học tập và liên lạc gia đình\n\n### Viết báo cáo dễ hiểu và nhắn phụ huynh đúng mực\n\nPhụ huynh không ngồi trong lớp nên báo cáo của giáo viên là cửa sổ để họ hiểu con đang học thế nào. Báo cáo tốt cần cụ thể nhưng không nặng thuật ngữ: hôm nay học gì, làm tốt điểm nào, cần luyện thêm gì và giáo viên đề xuất bước tiếp theo ra sao. Khi nhắn phụ huynh, hãy giữ giọng tôn trọng và chỉ nói trong phạm vi dạy học.\n\n#### Thông tin cần nhìn\n\nNhìn đúng học viên, đúng lớp, nội dung buổi học, nhận xét, điểm cần luyện và kênh liên lạc. Nếu phụ huynh hỏi học phí, hoàn tiền, đổi lớp hoặc vấn đề ngoài dạy học, hãy ghi nhận rồi chuyển người phụ trách.\n\n#### Quy trình thao tác\n\n- Mở danh sách báo cáo hoặc hồ sơ học viên cần viết.\n- Kiểm tra đúng lớp và đúng buổi học.\n- Viết nhận xét theo ví dụ cụ thể.\n- Thêm gợi ý luyện tập ngắn, dễ làm.\n- Trước khi gửi, đọc lại để tránh lộ thông tin của học viên khác.\n\n### Lỗi cần tránh\n\n- Đừng biến tin nhắn phụ huynh thành nơi hứa giảm phí, hoàn tiền hoặc đổi lịch.",
+            "en": "## Learning reports and family communication\n\n### Write clear reports and message families respectfully\n\nFamilies are not in the classroom, so the teacher report is their window into learning progress. A good report is specific without heavy jargon: what was studied, what went well, what needs practice, and the next suggestion. Messages should stay respectful and within teaching scope.\n\n#### What to check\n\nCheck the correct student, class, session content, comments, practice needs, and communication channel. If families ask about fees, refunds, class changes, or matters outside teaching, record the question and hand it off.\n\n#### Operating steps\n\n- Open the report list or student record.\n- Check the correct class and session.\n- Write comments with specific examples.\n- Add short and doable practice suggestions.\n- Before sending, reread to avoid exposing another student's information.\n\n#### Mistake to avoid\n\nDo not turn family messages into promises about discounts, refunds, or schedule changes. Teachers can explain learning progress; other operational decisions should go to the right person.",
+            "zh": "## 学习报告和家校沟通\n\n### 写清楚报告并得体联系家长\n\n家长不在课堂里，所以教师报告是他们了解学习进度的窗口。好的报告要具体但不堆术语：今天学了什么、哪里做得好、哪里需要练习、下一步建议是什么。联系家长时应保持尊重，并只谈教学范围内的事项。\n\n#### 需要查看的信息\n\n查看学生、班级、课堂内容、评价、需要练习的地方和沟通渠道是否正确。如果家长询问费用、退款、换班或教学外事项，应记录并转交。\n\n#### 操作步骤\n\n- 打开报告列表或学生资料。\n- 确认班级和课堂正确。\n- 用具体例子写评价。\n- 添加简短可执行的练习建议。\n- 发送前重读，避免泄露其他学生资料。\n\n#### 需要避免的错误\n\n不要在家长消息中承诺折扣、退款或改课。教师可以说明学习情况，其他运营决定应交给合适人员。",
+            "th": "## รายงานการเรียนและการสื่อสารกับครอบครัว\n\n### เขียนรายงานให้เข้าใจง่ายและสื่อสารกับครอบครัวอย่างสุภาพ\n\nครอบครัวไม่ได้อยู่ในห้องเรียน รายงานของครูจึงเป็นหน้าต่างให้เห็นพัฒนาการเรียน รายงานที่ดีต้องเฉพาะเจาะจงแต่ไม่ใช้คำยากมาก: วันนี้เรียนอะไร ทำอะไรได้ดี ต้องฝึกอะไร และแนะนำขั้นตอนถัดไปอย่างไร เมื่อติดต่อครอบครัว ให้ใช้น้ำเสียงสุภาพและพูดเฉพาะเรื่องการสอน\n\n#### ข้อมูลที่ต้องดู\n\nดูนักเรียน คลาส เนื้อหาคาบ ความเห็น จุดที่ต้องฝึก และช่องทางติดต่อให้ถูก หากครอบครัวถามเรื่องค่าเรียน คืนเงิน เปลี่ยนคลาส หรือเรื่องนอกการสอน ให้บันทึกแล้วส่งต่อผู้รับผิดชอบ\n\n#### ขั้นตอนการทำงาน\n\n- เปิดรายการรายงานหรือข้อมูลนักเรียน\n- ตรวจคลาสและคาบเรียนให้ถูก\n- เขียนความเห็นพร้อมตัวอย่างเฉพาะ\n- เพิ่มคำแนะนำฝึกสั้น ๆ ที่ทำได้\n- ก่อนส่ง อ่านซ้ำเพื่อไม่ให้เปิดเผยข้อมูลนักเรียนคนอื่น\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าใช้ข้อความถึงครอบครัวเป็นที่สัญญาเรื่องส่วนลด คืนเงิน หรือเปลี่ยนตาราง ครูอธิบายพัฒนาการเรียนได้ ส่วนการตัดสินใจด้านการจัดการอื่นควรส่งให้คนที่ถูกต้อง",
+            "id": "## Laporan belajar dan komunikasi keluarga\n\n### Tulis laporan jelas dan hubungi keluarga dengan sopan\n\nKeluarga tidak berada di kelas, jadi laporan guru menjadi jendela untuk memahami progres belajar. Laporan baik harus spesifik tanpa istilah berat: hari ini belajar apa, bagian mana baik, apa yang perlu dilatih, dan saran berikutnya. Saat mengirim pesan, tetap sopan dan dalam cakupan pengajaran.\n\n#### Informasi yang perlu dilihat\n\nCek siswa, kelas, isi sesi, komentar, kebutuhan latihan, dan kanal komunikasi. Jika keluarga bertanya soal biaya, pengembalian dana, pindah kelas, atau hal di luar pengajaran, catat lalu serahkan.\n\n#### Langkah kerja\n\n- Buka daftar laporan atau data siswa.\n- Cek kelas dan sesi yang tepat.\n- Tulis komentar dengan contoh spesifik.\n- Tambahkan saran latihan singkat dan mudah dilakukan.\n- Sebelum mengirim, baca ulang agar tidak membuka data siswa lain.\n\n#### Kesalahan yang perlu dihindari\n\nJangan menjadikan pesan keluarga sebagai tempat berjanji soal diskon, pengembalian dana, atau perubahan jadwal. Guru boleh menjelaskan progres belajar; keputusan operasional lain perlu diserahkan ke orang tepat.",
+            "ms": "## Laporan belajar dan komunikasi keluarga\n\n### Tulis laporan jelas dan hubungi keluarga dengan hormat\n\nKeluarga tidak berada di kelas, jadi laporan guru menjadi jendela untuk memahami progres belajar. Laporan baik mesti khusus tanpa istilah berat: hari ini belajar apa, bahagian mana baik, apa perlu dilatih dan cadangan seterusnya. Semasa menghantar mesej, kekal hormat dan dalam skop pengajaran.\n\n#### Maklumat yang perlu dilihat\n\nSemak pelajar, kelas, kandungan sesi, komen, keperluan latihan dan saluran komunikasi. Jika keluarga bertanya tentang yuran, pulangan wang, tukar kelas atau perkara luar pengajaran, catat lalu serahkan.\n\n#### Langkah kerja\n\n- Buka senarai laporan atau data pelajar.\n- Semak kelas dan sesi yang tepat.\n- Tulis komen dengan contoh khusus.\n- Tambah cadangan latihan ringkas dan mudah dibuat.\n- Sebelum menghantar, baca semula supaya tidak mendedahkan data pelajar lain.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan jadikan mesej keluarga tempat berjanji tentang diskaun, pulangan wang atau perubahan jadual. Guru boleh menerangkan progres belajar; keputusan operasi lain perlu diserahkan kepada orang tepat."
+          },
+          "practicePath": "/reports",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 540
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Báo cáo học tập nên nói về điều gì?",
+              "en": "What should a learning report describe?",
+              "zh": "学习报告应说明什么？",
+              "th": "รายงานการเรียนควรพูดถึงอะไร?",
+              "id": "Laporan belajar sebaiknya menjelaskan apa?",
+              "ms": "Laporan belajar patut menerangkan apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tiến độ, điểm mạnh, điểm cần luyện và gợi ý tiếp theo",
+                  "en": "Progress, strengths, practice needs, and next suggestions",
+                  "zh": "进度、优点、需要练习的地方和下一步建议",
+                  "th": "ความคืบหน้า จุดแข็ง จุดที่ต้องฝึก และคำแนะนำถัดไป",
+                  "id": "Progres, kelebihan, hal yang perlu dilatih, dan saran berikutnya",
+                  "ms": "Progres, kekuatan, perkara perlu dilatih dan cadangan seterusnya"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp phụ huynh hiểu tình hình học tập: ghi nhận cụ thể, dùng lời tôn trọng và không hứa điều ngoài phạm vi giáo viên. Báo cáo học tập nên nói về điều gì?",
+              "en": "The correct answer helps families understand learning progress: record specifics, use respectful language, and avoid promises outside teacher scope. What should a learning report describe?",
+              "zh": "正确答案帮助家长理解学习进度：记录具体情况、使用尊重的表达，并避免承诺教师职责外的事项。 学习报告应说明什么？",
+              "th": "คำตอบที่ถูกช่วยให้ครอบครัวเข้าใจพัฒนาการเรียน: บันทึกให้เฉพาะเจาะจง ใช้ถ้อยคำสุภาพ และไม่สัญญาเรื่องที่เกินหน้าที่ครู รายงานการเรียนควรพูดถึงอะไร?",
+              "id": "Jawaban benar membantu keluarga memahami perkembangan belajar: catat hal spesifik, gunakan bahasa sopan, dan jangan menjanjikan hal di luar tugas guru. Laporan belajar sebaiknya menjelaskan apa?",
+              "ms": "Jawapan betul membantu keluarga faham perkembangan belajar: catat perkara khusus, guna bahasa hormat dan jangan berjanji perkara di luar tugas guru. Laporan belajar patut menerangkan apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi nhắn phụ huynh, giọng văn nào phù hợp?",
+              "en": "When messaging families, what tone is suitable?",
+              "zh": "给家长发消息时，什么语气合适？",
+              "th": "เมื่อติดต่อครอบครัว ควรใช้น้ำเสียงแบบใด?",
+              "id": "Saat mengirim pesan ke keluarga, nada seperti apa yang tepat?",
+              "ms": "Semasa menghantar mesej kepada keluarga, nada apa yang sesuai?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Rõ ràng, tôn trọng và tập trung vào việc học",
+                  "en": "Clear, respectful, and focused on learning",
+                  "zh": "清楚、尊重，并聚焦学习",
+                  "th": "ชัดเจน สุภาพ และเน้นเรื่องการเรียน",
+                  "id": "Jelas, sopan, dan fokus pada belajar",
+                  "ms": "Jelas, hormat dan fokus kepada pembelajaran"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hứa giảm phí hoặc hoàn tiền",
+                  "en": "Promise discounts or refunds",
+                  "zh": "承诺折扣或退款",
+                  "th": "สัญญาลดราคาหรือคืนเงิน",
+                  "id": "Menjanjikan diskon atau pengembalian dana",
+                  "ms": "Berjanji diskaun atau pulangan wang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp phụ huynh hiểu tình hình học tập: ghi nhận cụ thể, dùng lời tôn trọng và không hứa điều ngoài phạm vi giáo viên. Khi nhắn phụ huynh, giọng văn nào phù hợp?",
+              "en": "The correct answer helps families understand learning progress: record specifics, use respectful language, and avoid promises outside teacher scope. When messaging families, what tone is suitable?",
+              "zh": "正确答案帮助家长理解学习进度：记录具体情况、使用尊重的表达，并避免承诺教师职责外的事项。 给家长发消息时，什么语气合适？",
+              "th": "คำตอบที่ถูกช่วยให้ครอบครัวเข้าใจพัฒนาการเรียน: บันทึกให้เฉพาะเจาะจง ใช้ถ้อยคำสุภาพ และไม่สัญญาเรื่องที่เกินหน้าที่ครู เมื่อติดต่อครอบครัว ควรใช้น้ำเสียงแบบใด?",
+              "id": "Jawaban benar membantu keluarga memahami perkembangan belajar: catat hal spesifik, gunakan bahasa sopan, dan jangan menjanjikan hal di luar tugas guru. Saat mengirim pesan ke keluarga, nada seperti apa yang tepat?",
+              "ms": "Jawapan betul membantu keluarga faham perkembangan belajar: catat perkara khusus, guna bahasa hormat dan jangan berjanji perkara di luar tugas guru. Semasa menghantar mesej kepada keluarga, nada apa yang sesuai?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Giáo viên không nên hứa điều gì với phụ huynh?",
+              "en": "What should teachers avoid promising families?",
+              "zh": "教师应避免向家长承诺什么？",
+              "th": "ครูไม่ควรสัญญาอะไรกับครอบครัว?",
+              "id": "Apa yang tidak boleh dijanjikan guru kepada keluarga?",
+              "ms": "Apa yang tidak patut dijanjikan guru kepada keluarga?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Giảm phí, hoàn tiền hoặc thay đổi lớp ngoài quyền",
+                  "en": "Discounts, refunds, or class changes outside authority",
+                  "zh": "折扣、退款或超出权限的换班",
+                  "th": "ส่วนลด คืนเงิน หรือเปลี่ยนคลาสที่เกินสิทธิ์",
+                  "id": "Diskon, pengembalian dana, atau perubahan kelas di luar wewenang",
+                  "ms": "Diskaun, pulangan wang atau perubahan kelas di luar kuasa"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Điểm danh cho đủ số",
+                  "en": "Mark attendance just to fill the list",
+                  "zh": "为了凑数而考勤",
+                  "th": "เช็กชื่อให้ครบจำนวนเท่านั้น",
+                  "id": "Mengisi kehadiran hanya agar lengkap",
+                  "ms": "Mengisi kehadiran hanya supaya lengkap"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp phụ huynh hiểu tình hình học tập: ghi nhận cụ thể, dùng lời tôn trọng và không hứa điều ngoài phạm vi giáo viên. Giáo viên không nên hứa điều gì với phụ huynh?",
+              "en": "The correct answer helps families understand learning progress: record specifics, use respectful language, and avoid promises outside teacher scope. What should teachers avoid promising families?",
+              "zh": "正确答案帮助家长理解学习进度：记录具体情况、使用尊重的表达，并避免承诺教师职责外的事项。 教师应避免向家长承诺什么？",
+              "th": "คำตอบที่ถูกช่วยให้ครอบครัวเข้าใจพัฒนาการเรียน: บันทึกให้เฉพาะเจาะจง ใช้ถ้อยคำสุภาพ และไม่สัญญาเรื่องที่เกินหน้าที่ครู ครูไม่ควรสัญญาอะไรกับครอบครัว?",
+              "id": "Jawaban benar membantu keluarga memahami perkembangan belajar: catat hal spesifik, gunakan bahasa sopan, dan jangan menjanjikan hal di luar tugas guru. Apa yang tidak boleh dijanjikan guru kepada keluarga?",
+              "ms": "Jawapan betul membantu keluarga faham perkembangan belajar: catat perkara khusus, guna bahasa hormat dan jangan berjanji perkara di luar tugas guru. Apa yang tidak patut dijanjikan guru kepada keluarga?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu phụ huynh hỏi chuyện ngoài chuyên môn dạy học, giáo viên nên làm gì?",
+              "en": "If a family asks about matters outside teaching, what should the teacher do?",
+              "zh": "如果家长询问教学以外的事项，教师应怎么做？",
+              "th": "ถ้าครอบครัวถามเรื่องนอกเหนือการสอน ครูควรทำอย่างไร?",
+              "id": "Jika keluarga bertanya hal di luar pengajaran, apa yang guru lakukan?",
+              "ms": "Jika keluarga bertanya perkara di luar pengajaran, apa yang guru perlu buat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Ghi nhận câu hỏi và chuyển người phụ trách phù hợp",
+                  "en": "Record the question and hand it to the right person",
+                  "zh": "记录问题并交给合适负责人",
+                  "th": "บันทึกคำถามและส่งต่อให้ผู้รับผิดชอบที่เหมาะสม",
+                  "id": "Catat pertanyaan dan serahkan ke orang yang tepat",
+                  "ms": "Catat pertanyaan dan serahkan kepada orang yang tepat"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hứa giảm phí hoặc hoàn tiền",
+                  "en": "Promise discounts or refunds",
+                  "zh": "承诺折扣或退款",
+                  "th": "สัญญาลดราคาหรือคืนเงิน",
+                  "id": "Menjanjikan diskon atau pengembalian dana",
+                  "ms": "Berjanji diskaun atau pulangan wang"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp phụ huynh hiểu tình hình học tập: ghi nhận cụ thể, dùng lời tôn trọng và không hứa điều ngoài phạm vi giáo viên. Nếu phụ huynh hỏi chuyện ngoài chuyên môn dạy học, giáo viên nên làm gì?",
+              "en": "The correct answer helps families understand learning progress: record specifics, use respectful language, and avoid promises outside teacher scope. If a family asks about matters outside teaching, what should the teacher do?",
+              "zh": "正确答案帮助家长理解学习进度：记录具体情况、使用尊重的表达，并避免承诺教师职责外的事项。 如果家长询问教学以外的事项，教师应怎么做？",
+              "th": "คำตอบที่ถูกช่วยให้ครอบครัวเข้าใจพัฒนาการเรียน: บันทึกให้เฉพาะเจาะจง ใช้ถ้อยคำสุภาพ และไม่สัญญาเรื่องที่เกินหน้าที่ครู ถ้าครอบครัวถามเรื่องนอกเหนือการสอน ครูควรทำอย่างไร?",
+              "id": "Jawaban benar membantu keluarga memahami perkembangan belajar: catat hal spesifik, gunakan bahasa sopan, dan jangan menjanjikan hal di luar tugas guru. Jika keluarga bertanya hal di luar pengajaran, apa yang guru lakukan?",
+              "ms": "Jawapan betul membantu keluarga faham perkembangan belajar: catat perkara khusus, guna bahasa hormat dan jangan berjanji perkara di luar tugas guru. Jika keluarga bertanya perkara di luar pengajaran, apa yang guru perlu buat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Thông tin nào giúp báo cáo dễ tin hơn?",
+              "en": "What makes a report more trustworthy?",
+              "zh": "什么信息让报告更可信？",
+              "th": "ข้อมูลใดทำให้รายงานน่าเชื่อถือขึ้น?",
+              "id": "Informasi apa yang membuat laporan lebih dipercaya?",
+              "ms": "Maklumat apa membuat laporan lebih dipercayai?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Ví dụ cụ thể từ buổi học và nhận xét có căn cứ",
+                  "en": "Specific examples from class and evidence-based comments",
+                  "zh": "课堂中的具体例子和有依据的评价",
+                  "th": "ตัวอย่างจริงจากคาบเรียนและความเห็นที่มีหลักฐาน",
+                  "id": "Contoh nyata dari kelas dan komentar berdasar bukti",
+                  "ms": "Contoh nyata daripada kelas dan komen berdasarkan bukti"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp phụ huynh hiểu tình hình học tập: ghi nhận cụ thể, dùng lời tôn trọng và không hứa điều ngoài phạm vi giáo viên. Thông tin nào giúp báo cáo dễ tin hơn?",
+              "en": "The correct answer helps families understand learning progress: record specifics, use respectful language, and avoid promises outside teacher scope. What makes a report more trustworthy?",
+              "zh": "正确答案帮助家长理解学习进度：记录具体情况、使用尊重的表达，并避免承诺教师职责外的事项。 什么信息让报告更可信？",
+              "th": "คำตอบที่ถูกช่วยให้ครอบครัวเข้าใจพัฒนาการเรียน: บันทึกให้เฉพาะเจาะจง ใช้ถ้อยคำสุภาพ และไม่สัญญาเรื่องที่เกินหน้าที่ครู ข้อมูลใดทำให้รายงานน่าเชื่อถือขึ้น?",
+              "id": "Jawaban benar membantu keluarga memahami perkembangan belajar: catat hal spesifik, gunakan bahasa sopan, dan jangan menjanjikan hal di luar tugas guru. Informasi apa yang membuat laporan lebih dipercaya?",
+              "ms": "Jawapan betul membantu keluarga faham perkembangan belajar: catat perkara khusus, guna bahasa hormat dan jangan berjanji perkara di luar tugas guru. Maklumat apa membuat laporan lebih dipercayai?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Trước khi gửi báo cáo, giáo viên nên kiểm tra lại gì?",
+              "en": "Before sending a report, what should the teacher recheck?",
+              "zh": "发送报告前，教师应再次检查什么？",
+              "th": "ก่อนส่งรายงาน ครูควรตรวจซ้ำเรื่องอะไร?",
+              "id": "Sebelum mengirim laporan, apa yang guru cek ulang?",
+              "ms": "Sebelum menghantar laporan, apa yang guru semak semula?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đúng học viên, đúng lớp, nội dung lịch sự và không lộ dữ liệu người khác",
+                  "en": "Correct student, correct class, respectful content, and no other person's data",
+                  "zh": "学生正确、班级正确、内容得体，并且没有泄露他人资料",
+                  "th": "นักเรียนถูก คลาสถูก เนื้อหาสุภาพ และไม่เปิดเผยข้อมูลคนอื่น",
+                  "id": "Siswa benar, kelas benar, isi sopan, dan tidak membuka data orang lain",
+                  "ms": "Pelajar betul, kelas betul, kandungan sopan dan tidak mendedahkan data orang lain"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp phụ huynh hiểu tình hình học tập: ghi nhận cụ thể, dùng lời tôn trọng và không hứa điều ngoài phạm vi giáo viên. Trước khi gửi báo cáo, giáo viên nên kiểm tra lại gì?",
+              "en": "The correct answer helps families understand learning progress: record specifics, use respectful language, and avoid promises outside teacher scope. Before sending a report, what should the teacher recheck?",
+              "zh": "正确答案帮助家长理解学习进度：记录具体情况、使用尊重的表达，并避免承诺教师职责外的事项。 发送报告前，教师应再次检查什么？",
+              "th": "คำตอบที่ถูกช่วยให้ครอบครัวเข้าใจพัฒนาการเรียน: บันทึกให้เฉพาะเจาะจง ใช้ถ้อยคำสุภาพ และไม่สัญญาเรื่องที่เกินหน้าที่ครู ก่อนส่งรายงาน ครูควรตรวจซ้ำเรื่องอะไร?",
+              "id": "Jawaban benar membantu keluarga memahami perkembangan belajar: catat hal spesifik, gunakan bahasa sopan, dan jangan menjanjikan hal di luar tugas guru. Sebelum mengirim laporan, apa yang guru cek ulang?",
+              "ms": "Jawapan betul membantu keluarga faham perkembangan belajar: catat perkara khusus, guna bahasa hormat dan jangan berjanji perkara di luar tugas guru. Sebelum menghantar laporan, apa yang guru semak semula?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "teacher-notifications-live-and-security",
+      "title": {
+        "vi": "Thông báo, HybeLive và an toàn tài khoản",
+        "en": "Notices, HybeLive, and account safety",
+        "zh": "通知、HybeLive 和账号安全",
+        "th": "ประกาศ HybeLive และความปลอดภัยบัญชี",
+        "id": "Pemberitahuan, HybeLive, dan keamanan akun",
+        "ms": "Notis, HybeLive dan keselamatan akaun"
+      },
+      "lessons": [
+        {
+          "slug": "teacher-notifications-live-and-security",
+          "title": {
+            "vi": "Thông báo, HybeLive và an toàn tài khoản",
+            "en": "Notices, HybeLive, and account safety",
+            "zh": "通知、HybeLive 和账号安全",
+            "th": "ประกาศ HybeLive และความปลอดภัยบัญชี",
+            "id": "Pemberitahuan, HybeLive, dan keamanan akun",
+            "ms": "Notis, HybeLive dan keselamatan akaun"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Thông báo, HybeLive và an toàn tài khoản\n\n### Theo dõi thông báo, dạy trực tuyến và bảo vệ tài khoản\n\nNgoài lớp học trực tiếp, giáo viên còn cần chú ý thông báo, lớp trực tuyến và an toàn tài khoản. Thông báo giúp biết thay đổi lịch hoặc việc cần làm. HybeLive giúp dạy từ xa khi lớp cần học trực tuyến. An toàn tài khoản giúp bảo vệ thông tin học viên, phụ huynh và nội dung lớp. Ba việc này nghe nhỏ, nhưng nếu bỏ qua sẽ dễ gây nhầm lịch, lộ dữ liệu hoặc làm gián đoạn buổi học.\n\n#### Thông tin cần nhìn\n\nKiểm tra thông báo mới, lịch lớp trực tuyến, đúng lớp trên HybeLive, thiết bị dạy học và trạng thái đăng nhập. Khi dùng máy chung, luôn đăng xuất sau khi dạy và không lưu mật khẩu.\n\n#### Quy trình thao tác\n\n- Đọc thông báo đầu ngày hoặc trước buổi dạy.\n- Nếu có lớp trực tuyến, kiểm tra đúng lớp và giờ.\n- Chuẩn bị camera, micro, tài liệu và đường truyền.\n- Sau buổi học, ghi lại điểm cần theo dõi như lớp thường.\n- Đăng xuất khỏi thiết bị chung và báo quản lý nếu nghi ngờ tài khoản bị lộ.\n\n### Lỗi cần tránh\n\n- Đừng gửi đường vào lớp, hình ảnh học viên hoặc thông tin lớp cho người không liên quan.",
+            "en": "## Notices, HybeLive, and account safety\n\n### Follow notices, teach online, and protect the account\n\nBesides in-person class, teachers must watch notices, online classes, and account safety. Notices show schedule changes or required actions. HybeLive supports remote teaching when a class meets online. Account safety protects student, family, and class information. These sound small, but ignoring them can cause schedule confusion, data exposure, or class interruption.\n\n#### What to check\n\nCheck new notices, online class timing, the correct HybeLive class, teaching device, and sign-in state. On shared devices, always sign out after teaching and never save the password.\n\n#### Operating steps\n\n- Read notices at the start of the day or before class.\n- For online class, check the correct class and time.\n- Prepare camera, microphone, materials, and connection.\n- After class, record follow-up points as with regular class.\n- Sign out of shared devices and notify a manager if the account may be exposed.\n\n#### Mistake to avoid\n\nDo not send class access, student images, or class information to unrelated people. Online class is still real class, so privacy matters just as much as in-person teaching.",
+            "zh": "## 通知、HybeLive 和账号安全\n\n### 跟进通知、线上教学并保护账号\n\n除了线下课堂，教师还要关注通知、线上课堂和账号安全。通知说明课表变化或待办事项。HybeLive 支持需要线上学习的班级。账号安全保护学生、家长和班级信息。这些看似小事，但忽略后可能造成课表混乱、资料泄露或课堂中断。\n\n#### 需要查看的信息\n\n检查新通知、线上课堂时间、正确的 HybeLive 班级、教学设备和登录状态。使用共用设备时，课后一定退出账号，不要保存密码。\n\n#### 操作步骤\n\n- 在每天开始或上课前阅读通知。\n- 如有线上课，确认班级和时间正确。\n- 准备摄像头、麦克风、资料和网络。\n- 课后像普通课堂一样记录跟进事项。\n- 退出共用设备；如怀疑账号泄露，通知管理者。\n\n#### 需要避免的错误\n\n不要把课堂入口、学生照片或班级信息发给无关人员。线上课堂仍然是真实课堂，隐私保护和线下教学一样重要。",
+            "th": "## ประกาศ HybeLive และความปลอดภัยบัญชี\n\n### ติดตามประกาศ สอนออนไลน์ และปกป้องบัญชี\n\nนอกจากคลาสเจอหน้ากัน ครูยังต้องใส่ใจประกาศ คลาสออนไลน์ และความปลอดภัยบัญชี ประกาศช่วยให้รู้การเปลี่ยนตารางหรือสิ่งที่ต้องทำ HybeLive ช่วยสอนทางไกลเมื่อคลาสเรียนออนไลน์ ความปลอดภัยบัญชีช่วยปกป้องข้อมูลนักเรียน ครอบครัว และเนื้อหาคลาส เรื่องเหล่านี้ดูเล็ก แต่ถ้าละเลยอาจทำให้ตารางสับสน ข้อมูลรั่ว หรือคาบเรียนสะดุด\n\n#### ข้อมูลที่ต้องดู\n\nตรวจประกาศใหม่ เวลาเรียนออนไลน์ คลาส HybeLive ให้ถูก อุปกรณ์สอน และสถานะเข้าสู่ระบบ เมื่อใช้เครื่องร่วม ให้ออกจากระบบหลังสอนและไม่บันทึกรหัสผ่าน\n\n#### ขั้นตอนการทำงาน\n\n- อ่านประกาศตอนเริ่มวันหรือก่อนสอน\n- ถ้ามีคลาสออนไลน์ ตรวจคลาสและเวลาให้ถูก\n- เตรียมกล้อง ไมค์ เอกสาร และสัญญาณ\n- หลังเรียน บันทึกสิ่งที่ต้องติดตามเหมือนคลาสปกติ\n- ออกจากระบบบนเครื่องร่วม และแจ้งผู้จัดการหากสงสัยว่าบัญชีรั่วไหล\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าส่งทางเข้าคลาส รูปนักเรียน หรือข้อมูลคลาสให้คนที่ไม่เกี่ยวข้อง คลาสออนไลน์ก็เป็นคลาสจริง จึงต้องรักษาความเป็นส่วนตัวเหมือนการสอนต่อหน้า",
+            "id": "## Pemberitahuan, HybeLive, dan keamanan akun\n\n### Ikuti pemberitahuan, mengajar online, dan jaga akun\n\nSelain kelas tatap muka, guru perlu memperhatikan pemberitahuan, kelas online, dan keamanan akun. Pemberitahuan memberi tahu perubahan jadwal atau tindakan yang perlu. HybeLive membantu mengajar jarak jauh saat kelas online. Keamanan akun melindungi data siswa, keluarga, dan isi kelas. Hal kecil ini bisa menyebabkan jadwal kacau, data terbuka, atau kelas terganggu jika diabaikan.\n\n#### Informasi yang perlu dilihat\n\nCek pemberitahuan baru, waktu kelas online, kelas HybeLive yang tepat, perangkat mengajar, dan status masuk. Pada perangkat bersama, selalu keluar setelah mengajar dan jangan simpan kata sandi.\n\n#### Langkah kerja\n\n- Baca pemberitahuan awal hari atau sebelum kelas.\n- Untuk kelas online, cek kelas dan waktu yang tepat.\n- Siapkan kamera, mikrofon, materi, dan koneksi.\n- Setelah kelas, catat tindak lanjut seperti kelas biasa.\n- Keluar dari perangkat bersama dan beri tahu manajer jika akun mungkin bocor.\n\n#### Kesalahan yang perlu dihindari\n\nJangan mengirim akses kelas, foto siswa, atau informasi kelas ke orang yang tidak terkait. Kelas online tetap kelas nyata, jadi privasi sama pentingnya dengan tatap muka.",
+            "ms": "## Notis, HybeLive dan keselamatan akaun\n\n### Ikuti notis, mengajar dalam talian dan jaga akaun\n\nSelain kelas bersemuka, guru perlu memberi perhatian kepada notis, kelas dalam talian dan keselamatan akaun. Notis memberitahu perubahan jadual atau tindakan perlu. HybeLive membantu mengajar jarak jauh semasa kelas dalam talian. Keselamatan akaun melindungi data pelajar, keluarga dan kandungan kelas. Perkara kecil ini boleh menyebabkan jadual keliru, data terdedah atau kelas terganggu jika diabaikan.\n\n#### Maklumat yang perlu dilihat\n\nSemak notis baru, masa kelas dalam talian, kelas HybeLive yang tepat, peranti mengajar dan status log masuk. Pada peranti bersama, sentiasa log keluar selepas mengajar dan jangan simpan kata laluan.\n\n#### Langkah kerja\n\n- Baca notis awal hari atau sebelum kelas.\n- Untuk kelas dalam talian, semak kelas dan masa yang tepat.\n- Sediakan kamera, mikrofon, bahan dan sambungan.\n- Selepas kelas, catat susulan seperti kelas biasa.\n- Log keluar daripada peranti bersama dan beritahu pengurus jika akaun mungkin terdedah.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan hantar akses kelas, gambar pelajar atau maklumat kelas kepada orang tidak berkaitan. Kelas dalam talian tetap kelas sebenar, jadi privasi sama penting seperti kelas bersemuka."
+          },
+          "practicePath": "/",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 540
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Thông báo quan trọng nên được xử lý thế nào?",
+              "en": "How should important notices be handled?",
+              "zh": "重要通知应如何处理？",
+              "th": "ประกาศสำคัญควรจัดการอย่างไร?",
+              "id": "Bagaimana menangani pemberitahuan penting?",
+              "ms": "Bagaimana mengendalikan notis penting?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đọc kỹ, làm việc cần thiết và ghi nhớ hạn hoặc thay đổi liên quan",
+                  "en": "Read carefully, take needed action, and note deadlines or changes",
+                  "zh": "仔细阅读，完成必要事项，并记住期限或相关变化",
+                  "th": "อ่านให้ละเอียด ทำสิ่งที่จำเป็น และจำกำหนดเวลาหรือการเปลี่ยนแปลง",
+                  "id": "Baca teliti, lakukan tindakan perlu, dan catat tenggat atau perubahan",
+                  "ms": "Baca teliti, buat tindakan perlu dan catat tarikh akhir atau perubahan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ thông tin lớp an toàn: đọc thông báo, dùng lớp trực tuyến đúng mục đích và bảo vệ tài khoản cá nhân. Thông báo quan trọng nên được xử lý thế nào?",
+              "en": "The correct answer keeps class information safe: read notices, use live class tools for learning, and protect the personal account. How should important notices be handled?",
+              "zh": "正确答案能保护班级信息：阅读通知、把直播课堂用于学习，并保护个人账号。 重要通知应如何处理？",
+              "th": "คำตอบที่ถูกช่วยรักษาข้อมูลคลาสให้ปลอดภัย: อ่านประกาศ ใช้เครื่องมือเรียนสดเพื่อการเรียน และปกป้องบัญชีส่วนตัว ประกาศสำคัญควรจัดการอย่างไร?",
+              "id": "Jawaban benar menjaga informasi kelas aman: baca pemberitahuan, gunakan kelas live untuk belajar, dan lindungi akun pribadi. Bagaimana menangani pemberitahuan penting?",
+              "ms": "Jawapan betul menjaga maklumat kelas selamat: baca notis, guna kelas langsung untuk pembelajaran dan lindungi akaun sendiri. Bagaimana mengendalikan notis penting?"
+            }
+          },
+          {
+            "question": {
+              "vi": "HybeLive nên dùng cho mục đích gì?",
+              "en": "What should HybeLive be used for?",
+              "zh": "HybeLive 应用于什么目的？",
+              "th": "HybeLive ควรใช้เพื่ออะไร?",
+              "id": "HybeLive dipakai untuk tujuan apa?",
+              "ms": "HybeLive digunakan untuk tujuan apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tổ chức buổi học trực tuyến đúng lớp và đúng học viên",
+                  "en": "Run the correct online class for the correct students",
+                  "zh": "为正确班级和学生进行线上课程",
+                  "th": "จัดคาบเรียนออนไลน์ให้ถูกคลาสและถูกนักเรียน",
+                  "id": "Mengadakan kelas online untuk kelas dan siswa yang tepat",
+                  "ms": "Mengendalikan kelas dalam talian untuk kelas dan pelajar yang tepat"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ thông tin lớp an toàn: đọc thông báo, dùng lớp trực tuyến đúng mục đích và bảo vệ tài khoản cá nhân. HybeLive nên dùng cho mục đích gì?",
+              "en": "The correct answer keeps class information safe: read notices, use live class tools for learning, and protect the personal account. What should HybeLive be used for?",
+              "zh": "正确答案能保护班级信息：阅读通知、把直播课堂用于学习，并保护个人账号。 HybeLive 应用于什么目的？",
+              "th": "คำตอบที่ถูกช่วยรักษาข้อมูลคลาสให้ปลอดภัย: อ่านประกาศ ใช้เครื่องมือเรียนสดเพื่อการเรียน และปกป้องบัญชีส่วนตัว HybeLive ควรใช้เพื่ออะไร?",
+              "id": "Jawaban benar menjaga informasi kelas aman: baca pemberitahuan, gunakan kelas live untuk belajar, dan lindungi akun pribadi. HybeLive dipakai untuk tujuan apa?",
+              "ms": "Jawapan betul menjaga maklumat kelas selamat: baca notis, guna kelas langsung untuk pembelajaran dan lindungi akaun sendiri. HybeLive digunakan untuk tujuan apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Trước khi vào lớp trực tuyến, giáo viên nên kiểm tra gì?",
+              "en": "Before joining an online class, what should the teacher check?",
+              "zh": "进入线上课堂前，教师应检查什么？",
+              "th": "ก่อนเข้าคลาสออนไลน์ ครูควรตรวจอะไร?",
+              "id": "Sebelum masuk kelas online, apa yang guru cek?",
+              "ms": "Sebelum masuk kelas dalam talian, apa yang guru semak?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đúng lớp, giờ học, thiết bị và tài liệu cần dùng",
+                  "en": "Correct class, time, device, and needed materials",
+                  "zh": "班级、时间、设备和所需资料正确",
+                  "th": "คลาส เวลา อุปกรณ์ และสื่อที่ต้องใช้ถูกต้อง",
+                  "id": "Kelas, waktu, perangkat, dan bahan yang diperlukan sudah benar",
+                  "ms": "Kelas, masa, peranti dan bahan diperlukan sudah betul"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tính lương giáo viên",
+                  "en": "Calculate teacher payroll",
+                  "zh": "计算教师工资",
+                  "th": "คำนวณเงินเดือนครู",
+                  "id": "Menghitung payroll guru",
+                  "ms": "Mengira payroll guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ thông tin lớp an toàn: đọc thông báo, dùng lớp trực tuyến đúng mục đích và bảo vệ tài khoản cá nhân. Trước khi vào lớp trực tuyến, giáo viên nên kiểm tra gì?",
+              "en": "The correct answer keeps class information safe: read notices, use live class tools for learning, and protect the personal account. Before joining an online class, what should the teacher check?",
+              "zh": "正确答案能保护班级信息：阅读通知、把直播课堂用于学习，并保护个人账号。 进入线上课堂前，教师应检查什么？",
+              "th": "คำตอบที่ถูกช่วยรักษาข้อมูลคลาสให้ปลอดภัย: อ่านประกาศ ใช้เครื่องมือเรียนสดเพื่อการเรียน และปกป้องบัญชีส่วนตัว ก่อนเข้าคลาสออนไลน์ ครูควรตรวจอะไร?",
+              "id": "Jawaban benar menjaga informasi kelas aman: baca pemberitahuan, gunakan kelas live untuk belajar, dan lindungi akun pribadi. Sebelum masuk kelas online, apa yang guru cek?",
+              "ms": "Jawapan betul menjaga maklumat kelas selamat: baca notis, guna kelas langsung untuk pembelajaran dan lindungi akaun sendiri. Sebelum masuk kelas dalam talian, apa yang guru semak?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu nghi ngờ tài khoản bị lộ, giáo viên nên làm gì?",
+              "en": "If an account may be exposed, what should the teacher do?",
+              "zh": "如果怀疑账号泄露，教师应怎么做？",
+              "th": "ถ้าสงสัยว่าบัญชีรั่วไหล ครูควรทำอย่างไร?",
+              "id": "Jika curiga akun bocor, apa yang guru lakukan?",
+              "ms": "Jika curiga akaun terdedah, apa yang guru perlu buat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đổi mật khẩu nếu có thể và báo quản lý ngay",
+                  "en": "Change the password if possible and notify a manager immediately",
+                  "zh": "如可行先改密码，并立即通知管理者",
+                  "th": "เปลี่ยนรหัสผ่านถ้าทำได้และแจ้งผู้จัดการทันที",
+                  "id": "Ganti kata sandi jika bisa dan segera beri tahu manajer",
+                  "ms": "Tukar kata laluan jika boleh dan segera beritahu pengurus"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Dùng tài khoản của đồng nghiệp",
+                  "en": "Use a colleague's account",
+                  "zh": "使用同事账号",
+                  "th": "ใช้บัญชีของเพื่อนร่วมงาน",
+                  "id": "Memakai akun rekan kerja",
+                  "ms": "Menggunakan akaun rakan sekerja"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ thông tin lớp an toàn: đọc thông báo, dùng lớp trực tuyến đúng mục đích và bảo vệ tài khoản cá nhân. Nếu nghi ngờ tài khoản bị lộ, giáo viên nên làm gì?",
+              "en": "The correct answer keeps class information safe: read notices, use live class tools for learning, and protect the personal account. If an account may be exposed, what should the teacher do?",
+              "zh": "正确答案能保护班级信息：阅读通知、把直播课堂用于学习，并保护个人账号。 如果怀疑账号泄露，教师应怎么做？",
+              "th": "คำตอบที่ถูกช่วยรักษาข้อมูลคลาสให้ปลอดภัย: อ่านประกาศ ใช้เครื่องมือเรียนสดเพื่อการเรียน และปกป้องบัญชีส่วนตัว ถ้าสงสัยว่าบัญชีรั่วไหล ครูควรทำอย่างไร?",
+              "id": "Jawaban benar menjaga informasi kelas aman: baca pemberitahuan, gunakan kelas live untuk belajar, dan lindungi akun pribadi. Jika curiga akun bocor, apa yang guru lakukan?",
+              "ms": "Jawapan betul menjaga maklumat kelas selamat: baca notis, guna kelas langsung untuk pembelajaran dan lindungi akaun sendiri. Jika curiga akaun terdedah, apa yang guru perlu buat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi dùng thiết bị chung, giáo viên cần nhớ gì?",
+              "en": "When using a shared device, what must the teacher remember?",
+              "zh": "使用共用设备时，教师必须记住什么？",
+              "th": "เมื่อใช้เครื่องร่วม ครูต้องจำเรื่องอะไร?",
+              "id": "Saat memakai perangkat bersama, apa yang guru ingat?",
+              "ms": "Semasa menggunakan peranti bersama, apa yang guru perlu ingat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đăng xuất sau khi dùng và không lưu mật khẩu",
+                  "en": "Sign out after use and do not save the password",
+                  "zh": "使用后退出账号，并且不要保存密码",
+                  "th": "ออกจากระบบหลังใช้และไม่บันทึกรหัสผ่าน",
+                  "id": "Keluar setelah selesai dan jangan simpan kata sandi",
+                  "ms": "Log keluar selepas guna dan jangan simpan kata laluan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Dùng tài khoản của đồng nghiệp",
+                  "en": "Use a colleague's account",
+                  "zh": "使用同事账号",
+                  "th": "ใช้บัญชีของเพื่อนร่วมงาน",
+                  "id": "Memakai akun rekan kerja",
+                  "ms": "Menggunakan akaun rakan sekerja"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xử lý hóa đơn học phí",
+                  "en": "Handle tuition invoices",
+                  "zh": "处理学费发票",
+                  "th": "จัดการใบแจ้งหนี้ค่าเรียน",
+                  "id": "Menangani invoice biaya belajar",
+                  "ms": "Mengurus invois yuran belajar"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ thông tin lớp an toàn: đọc thông báo, dùng lớp trực tuyến đúng mục đích và bảo vệ tài khoản cá nhân. Khi dùng thiết bị chung, giáo viên cần nhớ gì?",
+              "en": "The correct answer keeps class information safe: read notices, use live class tools for learning, and protect the personal account. When using a shared device, what must the teacher remember?",
+              "zh": "正确答案能保护班级信息：阅读通知、把直播课堂用于学习，并保护个人账号。 使用共用设备时，教师必须记住什么？",
+              "th": "คำตอบที่ถูกช่วยรักษาข้อมูลคลาสให้ปลอดภัย: อ่านประกาศ ใช้เครื่องมือเรียนสดเพื่อการเรียน และปกป้องบัญชีส่วนตัว เมื่อใช้เครื่องร่วม ครูต้องจำเรื่องอะไร?",
+              "id": "Jawaban benar menjaga informasi kelas aman: baca pemberitahuan, gunakan kelas live untuk belajar, dan lindungi akun pribadi. Saat memakai perangkat bersama, apa yang guru ingat?",
+              "ms": "Jawapan betul menjaga maklumat kelas selamat: baca notis, guna kelas langsung untuk pembelajaran dan lindungi akaun sendiri. Semasa menggunakan peranti bersama, apa yang guru perlu ingat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Thông tin lớp học nên được chia sẻ với ai?",
+              "en": "Who should class information be shared with?",
+              "zh": "班级信息应分享给谁？",
+              "th": "ข้อมูลคลาสควรแชร์กับใคร?",
+              "id": "Informasi kelas sebaiknya dibagikan kepada siapa?",
+              "ms": "Maklumat kelas patut dikongsi dengan siapa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Người có liên quan đến lớp và có quyền xem",
+                  "en": "People related to the class who are allowed to view it",
+                  "zh": "与班级相关且有查看权限的人",
+                  "th": "คนที่เกี่ยวข้องกับคลาสและมีสิทธิ์ดู",
+                  "id": "Orang yang terkait kelas dan berhak melihat",
+                  "ms": "Orang berkaitan kelas dan dibenarkan melihat"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Mở mọi lớp của trung tâm",
+                  "en": "Open every class in the center",
+                  "zh": "查看中心所有班级",
+                  "th": "เปิดทุกคลาสของศูนย์",
+                  "id": "Membuka semua kelas pusat",
+                  "ms": "Membuka semua kelas pusat"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for the parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านของผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Đoán thông tin còn thiếu",
+                  "en": "Guess missing information",
+                  "zh": "猜测缺少的信息",
+                  "th": "เดาข้อมูลที่ยังขาด",
+                  "id": "Menebak informasi yang kurang",
+                  "ms": "Meneka maklumat yang kurang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ thông tin lớp an toàn: đọc thông báo, dùng lớp trực tuyến đúng mục đích và bảo vệ tài khoản cá nhân. Thông tin lớp học nên được chia sẻ với ai?",
+              "en": "The correct answer keeps class information safe: read notices, use live class tools for learning, and protect the personal account. Who should class information be shared with?",
+              "zh": "正确答案能保护班级信息：阅读通知、把直播课堂用于学习，并保护个人账号。 班级信息应分享给谁？",
+              "th": "คำตอบที่ถูกช่วยรักษาข้อมูลคลาสให้ปลอดภัย: อ่านประกาศ ใช้เครื่องมือเรียนสดเพื่อการเรียน และปกป้องบัญชีส่วนตัว ข้อมูลคลาสควรแชร์กับใคร?",
+              "id": "Jawaban benar menjaga informasi kelas aman: baca pemberitahuan, gunakan kelas live untuk belajar, dan lindungi akun pribadi. Informasi kelas sebaiknya dibagikan kepada siapa?",
+              "ms": "Jawapan betul menjaga maklumat kelas selamat: baca notis, guna kelas langsung untuk pembelajaran dan lindungi akaun sendiri. Maklumat kelas patut dikongsi dengan siapa?"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "coverImageUrl": "/images/academy-banners/teacher-classroom.png"
 };

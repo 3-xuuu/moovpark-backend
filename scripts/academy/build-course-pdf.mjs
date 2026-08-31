@@ -176,6 +176,16 @@ function renderQuestion(question, index, showAnswer) {
     `;
 }
 
+function renderPractice(lesson) {
+    if (!lesson.practicePath && !lesson.practiceLabel) return "";
+    return `
+        <div class="practice">
+            <strong>Thá»±c hÃ nh:</strong>
+            ${escapeHtml(tr(lesson.practiceLabel))} <span>â†’</span> <code>${escapeHtml(lesson.practicePath)}</code>
+        </div>
+    `;
+}
+
 function renderCourse(course) {
     const lessons = articleLessons(course);
     const questions = allQuestions(course);
@@ -188,10 +198,7 @@ function renderCourse(course) {
                     <section class="lesson">
                         <h2>${chapterIndex + 1}.${lessonIndex + 1} ${escapeHtml(tr(lesson.title))}</h2>
                         ${renderMarkdown(tr(lesson.content))}
-                        <div class="practice">
-                            <strong>Thực hành:</strong>
-                            ${escapeHtml(tr(lesson.practiceLabel))} <span>→</span> <code>${escapeHtml(lesson.practicePath)}</code>
-                        </div>
+                        ${renderPractice(lesson)}
                     </section>
                 `)
                 .join("");

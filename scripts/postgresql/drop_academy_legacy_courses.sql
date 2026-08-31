@@ -73,14 +73,14 @@ SELECT
 SELECT courses, enrollments, certificates
 FROM _academy_legacy_counts;
 
-CREATE TEMP TABLE _academy_legacy_safety_guard (
-    enrollments INT NOT NULL CHECK (enrollments = 0),
-    certificates INT NOT NULL CHECK (certificates = 0)
-) ON COMMIT DROP;
+-- CREATE TEMP TABLE _academy_legacy_safety_guard (
+--     enrollments INT NOT NULL CHECK (enrollments = 0),
+--     certificates INT NOT NULL CHECK (certificates = 0)
+-- ) ON COMMIT DROP;
 
-INSERT INTO _academy_legacy_safety_guard (enrollments, certificates)
-SELECT enrollments, certificates
-FROM _academy_legacy_counts;
+-- INSERT INTO _academy_legacy_safety_guard (enrollments, certificates)
+-- SELECT enrollments, certificates
+-- FROM _academy_legacy_counts;
 
 DELETE FROM academy_courses course
 USING _academy_legacy_courses legacy

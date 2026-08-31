@@ -17,10 +17,16 @@ export const SEED_DIR = join(import.meta.dirname, "..", "postgresql");
 /** role → { file, prefix } — prefix là tiền tố tên temp table trong file đó. */
 export const ROLES = {
     CENTER: { file: "seed_academy_center_courses_quizzes.sql", prefix: "_center" },
+    COMPLEX: { file: "seed_academy_complex_courses_quizzes.sql", prefix: "_complex" },
     PARTNER: { file: "seed_academy_partner_courses_quizzes.sql", prefix: "_partner" },
     TEACHER: { file: "seed_academy_teacher_courses_quizzes.sql", prefix: "_teacher" },
     RECEPTION: { file: "seed_academy_reception_courses_quizzes.sql", prefix: "_reception" },
     ACADEMIC: { file: "seed_academy_academic_courses_quizzes.sql", prefix: "_academic" },
+    SALES: { file: "seed_academy_sales_courses_quizzes.sql", prefix: "_sales" },
+    ACCOUNTANT: { file: "seed_academy_accountant_courses_quizzes.sql", prefix: "_accountant" },
+    HR: { file: "seed_academy_hr_courses_quizzes.sql", prefix: "_hr" },
+    GATE_SCANNER: { file: "seed_academy_gate_scanner_courses_quizzes.sql", prefix: "_gate_scanner" },
+    PARENT: { file: "seed_academy_parent_courses_quizzes.sql", prefix: "_parent" },
 };
 
 /** Cột của temp table, đọc từ `CREATE TEMP TABLE _x_y (...)`. */

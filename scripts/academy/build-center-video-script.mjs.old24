@@ -1,0 +1,547 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import centerCourse from "./content/center.mjs";
+
+const OUT_PATH = join(import.meta.dirname, "..", "..", "..", "docs", "ACADEMY_CENTER_VIDEO_SCRIPT.md");
+const MIN_WORDS = 280;
+
+const screenNotes = {
+  "why-you-dont-see-classes-menu":
+    "Quay menu bên trái trước, sau đó chỉ rõ tài khoản trung tâm dùng để điều phối chuỗi, còn lớp học hằng ngày nằm ở tài khoản chi nhánh.",
+  "reading-the-chain-dashboard":
+    "Quay màn Tổng quan, các thẻ số liệu, bộ lọc thời gian nếu có, rồi nhắc người xem đây là màn cảnh báo nhanh chứ không phải báo cáo đối soát.",
+  "opening-a-new-branch":
+    "Quay danh sách Chi nhánh, form tạo/sửa chi nhánh và điểm cần kiểm trước khi cấp tài khoản quản lý cho chi nhánh.",
+  "delegating-modules-to-branches":
+    "Quay phần phân quyền trong chi nhánh, bật/tắt từng nhóm quyền và giải thích vì sao nên mở quyền theo từng bước.",
+  "teachers-and-students-belong-to-chain":
+    "Quay danh sách Giáo viên/Học viên ở cấp trung tâm, nhấn mạnh một người chỉ nên có một hồ sơ dùng chung toàn chuỗi.",
+  "six-staff-roles":
+    "Quay màn Nhân sự, danh sách vai trò và cách chọn vai trò theo việc thật sự làm hằng ngày.",
+  "recruiting-via-moovpark-channel":
+    "Quay màn Tuyển dụng, từ tin đăng đến ứng viên, trạng thái xử lý và bước chuyển người được tuyển thành hồ sơ nhân sự.",
+  "self-authored-training-materials":
+    "Quay Academy nội bộ, form khóa học, chương, bài học, ảnh đại diện, đối tượng học và trạng thái xuất bản.",
+  "where-attendance-numbers-come-from":
+    "Quay màn Điểm danh, giải thích số liệu đến từ lớp/buổi học do chi nhánh vận hành, trung tâm chỉ đọc để kiểm soát.",
+  "four-attendance-report-tabs":
+    "Quay bốn tab báo cáo điểm danh, dừng ở mỗi tab đủ lâu để người xem hiểu tab đó trả lời câu hỏi gì.",
+  "where-moovpass-credits-come-from":
+    "Quay MoovPass phần Mã MoovPass, kiểm tổng lượt, lượt còn lại, trạng thái và thao tác in lại/nạp thêm nếu có.",
+  "three-common-gate-scan-issues":
+    "Quay MoovPass phần Lịch sử quét, chọn một dòng demo và chỉ cách đọc thời gian, trạng thái, mã, học viên, lớp.",
+  "chain-bank-accounts":
+    "Quay Tài khoản ngân hàng, phân biệt thông tin nhận tiền với kết nối thanh toán tự động ở Online Payment.",
+  "online-payment-vs-bank-account":
+    "Quay Thanh toán online, trạng thái đã kết nối hoặc chưa kết nối, nơi xem thông tin nhà cung cấp và điểm cần tránh trước khi ngắt kết nối.",
+  "two-types-of-invoices":
+    "Quay Hoá đơn và Gói cước, giải thích hai loại tiền khác nhau: phụ huynh trả cho trung tâm và trung tâm trả cho nền tảng.",
+  "branch-payroll-preparation-and-root-approval":
+    "Quay Bảng lương, kỳ lương, đề xuất từ chi nhánh, trạng thái duyệt/chi và phiếu lương PDF, không bấm xác nhận cuối trên dữ liệu thật.",
+  "reading-chainwide-revenue":
+    "Quay Doanh thu, lọc thời gian/chi nhánh nếu có, đối chiếu số tiền với hoá đơn và điểm danh trước khi kết luận.",
+  "limits-and-upgrades":
+    "Quay Gói cước, chỉ rõ Trial, Professional và SCALE-UP; nhấn mạnh website riêng, tên miền riêng, MoovPass, Moov AI và Wallet thuộc SCALE-UP.",
+  "inbox-where-every-request-lands":
+    "Quay Hộp tin nhắn nếu tài khoản SCALE-UP có website riêng; lọc nguồn yêu cầu, trạng thái xử lý và cách ghi lại kết quả cuộc gọi.",
+  "banner-and-moov-ai":
+    "Quay Banner trước; sau đó mở Moov AI nếu tài khoản SCALE-UP đã bật website riêng và trợ lý tư vấn.",
+  "sending-notifications-to-the-right-people":
+    "Quay Thông báo, chọn đúng nhóm nhận, kiểm tiêu đề/nội dung, chỉ dừng trước bước gửi thật.",
+  "building-the-report-template":
+    "Quay Báo cáo, danh sách mẫu, nội dung từng phần và cách làm mẫu ngắn, dễ điền, dễ hiểu cho phụ huynh.",
+  "course-completion-certificate":
+    "Quay Chứng chỉ, mẫu chứng chỉ, danh sách học viên đủ điều kiện và bước kiểm trước khi cấp hàng loạt.",
+  "reading-reviews-and-feedback":
+    "Quay Đánh giá, lọc thời gian/chi nhánh, đọc một phản hồi demo và chuyển thành việc cần xử lý.",
+};
+
+const demoActions = {
+  "why-you-dont-see-classes-menu": {
+    steps: [
+      "đăng nhập bằng tài khoản chủ trung tâm, mở menu bên trái và dừng ở nhóm vận hành chính",
+      "chỉ cho người xem thấy các mục cấp trung tâm như Chi nhánh, Giáo viên, Học viên, Nhân sự, Báo cáo và Tài chính",
+      "nói rõ phần Lớp học, Lịch học, Đăng ký và Phân công giáo viên nằm ở tài khoản chi nhánh",
+      "mở Chi nhánh để cho thấy mỗi chi nhánh mới là nơi xử lý lớp cụ thể",
+    ],
+    stop: "Không cần thử gõ đường dẫn lạ trên trình duyệt; bài này chỉ cần chứng minh bằng menu và màn Chi nhánh.",
+  },
+  "reading-the-chain-dashboard": {
+    steps: [
+      "mở Tổng quan và dừng ở các thẻ số liệu đầu trang",
+      "đọc chậm từng nhóm số: học viên, doanh thu, lớp hoặc cảnh báo nếu màn có hiển thị",
+      "đổi bộ lọc thời gian nếu có, rồi giải thích số liệu thay đổi theo khoảng ngày đang chọn",
+      "chọn một cảnh báo hoặc một dòng nổi bật để nói bước xử lý tiếp theo là kiểm tra ở màn chi tiết",
+    ],
+  },
+  "opening-a-new-branch": {
+    steps: [
+      "mở Chi nhánh từ menu bên trái",
+      "nhìn bốn thẻ số liệu tổng, đang hoạt động, chờ xử lý và tạm ngưng",
+      "gõ một tên chi nhánh demo vào ô tìm kiếm hoặc đổi bộ lọc trạng thái",
+      "bấm Thêm chi nhánh để mở form, chỉ các trường tên chi nhánh, email quản lý và số điện thoại",
+    ],
+    stop: "Dừng trước nút tạo chi nhánh nếu đang quay trên dữ liệu thật.",
+  },
+  "delegating-modules-to-branches": {
+    steps: [
+      "mở Chi nhánh và chọn một chi nhánh demo trong danh sách",
+      "mở phần phân quyền hoặc uỷ quyền cho chi nhánh đó",
+      "chỉ từng ô quyền như Nhân sự, Học viên, MoovPass, Báo cáo, Tài khoản ngân hàng, Tuyển dụng và Thông báo",
+      "giải thích mỗi quyền nên bật theo việc chi nhánh thật sự được giao, không bật toàn bộ cho nhanh",
+    ],
+    stop: "Không bấm Lưu nếu chưa thống nhất quyền với người quản lý chi nhánh.",
+  },
+  "teachers-and-students-belong-to-chain": {
+    steps: [
+      "mở Giáo viên, tìm một giáo viên demo và chỉ thông tin hồ sơ dùng chung toàn chuỗi",
+      "mở Học viên, dùng ô tìm kiếm hoặc bộ lọc để tìm một hồ sơ mẫu",
+      "giải thích một người nên có một hồ sơ chính, chi nhánh chỉ dùng lại hồ sơ đó khi mở lớp hoặc đăng ký",
+      "nếu có nút thêm mới, mở form để chỉ các trường cần nhập nhưng không lưu dữ liệu thật",
+    ],
+  },
+  "six-staff-roles": {
+    steps: [
+      "mở Nhân sự và nhìn danh sách nhân viên hiện có",
+      "dùng bộ lọc vai trò để lần lượt chỉ Lễ tân, Học vụ, Kinh doanh, Kế toán, Nhân sự và Quét cổng",
+      "bấm Thêm nhân viên để mở form, chỉ các trường họ tên, chức danh, email, vai trò và chi nhánh phụ trách",
+      "giải thích nếu chức danh không cần tài khoản đăng nhập thì không nên tạo tài khoản hệ thống",
+    ],
+    stop: "Dừng trước nút tạo nhân viên nếu không dùng dữ liệu demo.",
+  },
+  "recruiting-via-moovpark-channel": {
+    steps: [
+      "mở Tuyển dụng và nhìn danh sách tin tuyển dụng",
+      "bấm tạo tin hoặc mở một tin demo để chỉ tiêu đề, vị trí, mô tả và trạng thái",
+      "mở danh sách ứng viên của tin đó, chỉ các cột trạng thái như mới nhận, đang phỏng vấn, đạt hoặc không phù hợp",
+      "mở form đặt lịch phỏng vấn nếu có, rồi giải thích sau khi nhận người mới thì mới chuyển sang hồ sơ nhân sự",
+    ],
+    stop: "Không gửi lời mời phỏng vấn thật trong lúc quay.",
+  },
+  "self-authored-training-materials": {
+    steps: [
+      "mở Academy nội bộ và chọn một khoá đào tạo demo",
+      "chỉ cấu trúc khoá gồm chương học, bài học, bài kiểm tra và trạng thái xuất bản",
+      "mở một bài học để chỉ nơi nhập tiêu đề, nội dung, file PDF, ảnh hoặc video",
+      "nhắc rằng tài liệu nội bộ nên viết bằng lời dễ hiểu, giống hướng dẫn cho nhân viên mới làm theo",
+    ],
+    stop: "Nếu upload file, dùng file mẫu không có dữ liệu khách hàng.",
+  },
+  "where-attendance-numbers-come-from": {
+    steps: [
+      "mở Điểm danh từ menu trung tâm",
+      "chỉ bộ lọc ngày, chi nhánh hoặc lớp nếu màn có hiển thị",
+      "mở một dòng demo và giải thích số điểm danh đến từ buổi học do chi nhánh ghi nhận",
+      "nói rõ trung tâm đọc để kiểm soát, còn người ghi nhận từng buổi thường là chi nhánh hoặc giáo viên",
+    ],
+  },
+  "four-attendance-report-tabs": {
+    steps: [
+      "mở màn Điểm danh hoặc phần báo cáo điểm danh",
+      "đi qua từng tab báo cáo trên màn hình, mỗi tab dừng vài giây",
+      "ở mỗi tab, nói câu hỏi mà tab đó trả lời: ai đi học, ai vắng, lớp nào lệch số, chi nhánh nào cần nhắc",
+      "đổi bộ lọc thời gian hoặc chi nhánh để cho thấy báo cáo dùng cho kiểm tra định kỳ",
+    ],
+  },
+  "where-moovpass-credits-come-from": {
+    steps: [
+      "mở MoovPass và dừng ở phần tổng số mã hoặc lượt còn lại",
+      "chỉ một mã MoovPass demo, trạng thái, số lượt và thời hạn nếu có",
+      "giải thích mã dùng để kiểm soát lượt vào cổng hoặc lượt sử dụng dịch vụ theo cấu hình của trung tâm",
+      "nếu có thao tác in lại hoặc nạp thêm, chỉ vị trí nút nhưng chưa xác nhận",
+    ],
+    stop: "Không tạo hoặc nạp lượt thật khi chưa có dữ liệu demo.",
+  },
+  "three-common-gate-scan-issues": {
+    steps: [
+      "mở MoovPass rồi chuyển sang Lịch sử quét",
+      "chọn một dòng demo sạch, không lộ thông tin cá nhân",
+      "đọc các thông tin chính: thời gian quét, trạng thái thành công hay bị từ chối, mã sử dụng và chi nhánh",
+      "nêu ba lỗi hay gặp: mã hết lượt, mã không đúng người, hoặc quét sai nơi/sai thời điểm",
+    ],
+  },
+  "chain-bank-accounts": {
+    steps: [
+      "mở Tài khoản ngân hàng và nhìn danh sách tài khoản nhận tiền",
+      "mở form thêm hoặc sửa tài khoản để chỉ tên ngân hàng, số tài khoản, chủ tài khoản và trạng thái sử dụng",
+      "giải thích đây là thông tin để đối soát và hiển thị nhận tiền, không phải nút kết nối cổng thanh toán tự động",
+      "nhắc người xem luôn kiểm tra đúng chủ tài khoản trước khi công bố cho phụ huynh",
+    ],
+    stop: "Không lưu số tài khoản thật trong video nếu màn hình đang được ghi.",
+  },
+  "online-payment-vs-bank-account": {
+    steps: [
+      "mở Thanh toán online và nhìn trạng thái đã kết nối hay chưa kết nối",
+      "chỉ tên nhà cung cấp thanh toán, trạng thái hoạt động và khu vực cấu hình nếu có",
+      "so sánh nhanh: Tài khoản ngân hàng là nơi nhận tiền, Thanh toán online là cách hệ thống tự ghi nhận giao dịch",
+      "nếu có nút kết nối hoặc ngắt kết nối, chỉ vị trí nút và nói rõ cần kiểm tra hợp đồng trước",
+    ],
+    stop: "Không bấm kết nối, ngắt kết nối hoặc đổi khoá thanh toán trên dữ liệu thật.",
+  },
+  "two-types-of-invoices": {
+    steps: [
+      "mở Hoá đơn để xem tiền phụ huynh hoặc khách hàng trả cho trung tâm",
+      "lọc theo thời gian, trạng thái thanh toán hoặc chi nhánh nếu có",
+      "mở Gói cước để xem phần trung tâm trả cho nền tảng MoovPark",
+      "đặt hai màn cạnh nhau trong lời nói: một bên là tiền vào của trung tâm, một bên là phí sử dụng phần mềm",
+    ],
+  },
+  "branch-payroll-preparation-and-root-approval": {
+    steps: [
+      "mở Bảng lương và chọn một kỳ lương demo",
+      "chỉ danh sách đề xuất từ chi nhánh, trạng thái chờ duyệt, đã duyệt hoặc đã chi",
+      "mở một dòng để xem người nhận, số tiền, ghi chú và file phiếu lương nếu có",
+      "giải thích trung tâm nên kiểm tra nguồn số liệu trước khi duyệt hoặc chi tiền",
+    ],
+    stop: "Dừng trước nút duyệt, xác nhận chi hoặc gửi phiếu lương.",
+  },
+  "reading-chainwide-revenue": {
+    steps: [
+      "mở Doanh thu và chọn khoảng thời gian cần xem",
+      "lọc theo chi nhánh nếu màn có bộ lọc",
+      "đọc các con số tổng, doanh thu theo chi nhánh và các khoản cần đối soát",
+      "mở Hoá đơn hoặc Đăng ký liên quan nếu cần kiểm tra vì sao số tiền tăng hoặc giảm",
+    ],
+  },
+  "limits-and-upgrades": {
+    steps: [
+      "mở Gói cước và chỉ gói hiện tại của trung tâm",
+      "đọc các giới hạn quan trọng như số người dùng, số học viên, tính năng báo cáo, MoovPass hoặc Moov AI nếu có",
+      "giải thích Professional phù hợp vận hành thường ngày, còn SCALE-UP dùng khi cần website riêng, tên miền riêng và bộ tính năng mở rộng",
+      "chỉ khu vực nâng cấp hoặc liên hệ hỗ trợ nếu màn có hiển thị",
+    ],
+    stop: "Không bấm nâng cấp hoặc thanh toán thật trong lúc quay.",
+  },
+  "inbox-where-every-request-lands": {
+    steps: [
+      "mở Hộp tin nhắn trên tài khoản có website riêng",
+      "lọc theo nguồn yêu cầu hoặc trạng thái xử lý nếu có",
+      "mở một tin demo và chỉ nội dung phụ huynh gửi, thời gian nhận và người phụ trách",
+      "ghi lại kết quả xử lý mẫu như đã gọi lại, cần tư vấn tiếp hoặc đã chuyển cho chi nhánh",
+    ],
+    stop: "Không hiển thị số điện thoại, email hoặc nội dung riêng tư của khách thật.",
+  },
+  "banner-and-moov-ai": {
+    steps: [
+      "mở Banner và chỉ danh sách ảnh đang hiển thị trên trang giới thiệu hoặc website riêng",
+      "mở form thêm banner để chỉ tiêu đề, ảnh, đường dẫn và trạng thái bật tắt",
+      "nếu tài khoản có Moov AI, mở phần trợ lý để chỉ nơi cấu hình nội dung tư vấn",
+      "giải thích banner là phần người ngoài nhìn thấy, còn Moov AI là phần hỗ trợ trả lời câu hỏi ban đầu",
+    ],
+    stop: "Không bật banner hoặc nội dung tư vấn mới nếu chưa kiểm tra hình ảnh và câu chữ.",
+  },
+  "sending-notifications-to-the-right-people": {
+    steps: [
+      "mở Thông báo và nhìn danh sách thông báo đã tạo",
+      "bấm tạo thông báo để chỉ nhóm nhận, tiêu đề, nội dung và thời gian gửi",
+      "chọn ví dụ nhóm nhận như toàn chuỗi, một chi nhánh, giáo viên hoặc học viên",
+      "đọc lại tiêu đề và nội dung trước khi gửi để người xem thấy bước kiểm tra cuối",
+    ],
+    stop: "Dừng trước nút gửi thật.",
+  },
+  "building-the-report-template": {
+    steps: [
+      "mở Báo cáo và xem danh sách mẫu báo cáo hiện có",
+      "mở một mẫu demo để chỉ các phần cần điền như nhận xét, tiến độ, điểm mạnh và việc cần cải thiện",
+      "giải thích mẫu báo cáo càng rõ thì giáo viên hoặc học vụ càng dễ điền đúng",
+      "nếu tạo mẫu mới, chỉ nhập vài dòng mẫu rồi dừng trước khi lưu",
+    ],
+  },
+  "course-completion-certificate": {
+    steps: [
+      "mở Chứng chỉ và xem danh sách mẫu chứng chỉ",
+      "mở một mẫu demo để chỉ tên mẫu, nội dung hiển thị và trạng thái sử dụng",
+      "chuyển sang danh sách học viên đủ điều kiện nếu màn có tab cấp chứng chỉ",
+      "giải thích trước khi cấp hàng loạt phải kiểm tra đúng khoá, đúng học viên và đúng mẫu",
+    ],
+    stop: "Không cấp, thu hồi hoặc xoá chứng chỉ thật trong lúc quay.",
+  },
+  "reading-reviews-and-feedback": {
+    steps: [
+      "mở Đánh giá và chọn khoảng thời gian cần xem",
+      "lọc theo chi nhánh hoặc mức sao nếu màn có bộ lọc",
+      "mở một phản hồi demo và đọc ý chính, không đọc thông tin cá nhân",
+      "chuyển phản hồi thành việc cụ thể: gọi lại, nhắc chi nhánh, sửa quy trình hoặc thêm bài đào tạo nội bộ",
+    ],
+  },
+};
+
+function words(text) {
+  return (text.match(/[\p{L}\p{N}]+/gu) ?? []).length;
+}
+
+function slugifyFilename(text) {
+  return String(text)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+function plain(markdown) {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`]*`/g, " ")
+    .replace(/[#>*_]/g, " ")
+    .replace(/\[(.*?)\]\(.*?\)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function section(markdown, heading) {
+  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = markdown.match(new RegExp(`### ${escaped}\\n\\n([\\s\\S]*?)(?=\\n### |$)`));
+  return match ? plain(match[1]) : "";
+}
+
+function introParagraphs(markdown) {
+  return markdown
+    .replace(/^## .+\r?\n\r?\n/, "")
+    .split(/\r?\n### /)[0]
+    .split(/\r?\n\r?\n/)
+    .map(plain)
+    .filter(Boolean)
+    .slice(0, 2);
+}
+
+function bullets(text) {
+  return text
+    .split(/\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("- "))
+    .map((line) => cleanSentence(line.replace(/^- /, "").trim()));
+}
+
+function cleanSentence(text) {
+  return String(text ?? "")
+    .replace(/\s+/g, " ")
+    .replace(/\s+([,.!?;:])/g, "$1")
+    .replace(/[.;:]+$/g, "")
+    .trim();
+}
+
+function sentence(text) {
+  const cleaned = cleanSentence(text);
+  if (!cleaned) return "";
+  return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+}
+
+function softenWhen(text) {
+  const cleaned = cleanSentence(text)
+    .replace(/^Dùng khi\s+/i, "")
+    .replace(/^Dùng\s+/i, "");
+  if (!cleaned) return "";
+  if (/^trước khi\b/i.test(cleaned)) return `Mình dùng bài này ${cleaned}`;
+  return `Mình dùng bài này khi ${cleaned.charAt(0).toLowerCase()}${cleaned.slice(1)}`;
+}
+
+function numberedSteps(items) {
+  const labels = ["Một", "Hai", "Ba", "Bốn", "Năm", "Sáu"];
+  return items
+    .slice(0, 6)
+    .map((item, index) => `${labels[index]} là ${item.charAt(0).toLowerCase()}${item.slice(1)}`)
+    .join(". ");
+}
+
+function demoActionText(lesson) {
+  const demo = demoActions[lesson.slug];
+  if (!demo) {
+    return `Bây giờ mình demo trực tiếp trên màn hình. Một là mở đúng mục ${practiceTarget(lesson)}. Hai là nhìn tiêu đề và danh sách chính để chắc chắn mình đang ở đúng nơi. Ba là mở một dòng dữ liệu mẫu, đọc các thông tin quan trọng, rồi nói rõ bước tiếp theo nên làm là gì.`;
+  }
+
+  const steps = numberedSteps(demo.steps);
+  const stop = demo.stop ? ` ${demo.stop}` : "";
+  return `Bây giờ mình demo trực tiếp, bạn có thể vừa nhìn màn hình vừa làm theo. ${steps}. ${stop}`;
+}
+
+function practiceTarget(lesson) {
+  const label = cleanSentence(lesson.practiceLabel?.vi ?? lesson.title.vi);
+  return label.replace(/^Mở\s+/i, "").replace(/^màn\s+/i, "");
+}
+
+function spokenScreenNote(text) {
+  const cleaned = cleanSentence(text).replace(/^Quay\s+/i, "");
+  return cleaned ? `Trên màn hình, mình sẽ đi theo thứ tự: ${cleaned}.` : "";
+}
+
+function buildFullVoice(lesson, index) {
+  const intro = introParagraphs(lesson.content.vi);
+  const when = section(lesson.content.vi, "Khi nào dùng bài này");
+  const avoid = section(lesson.content.vi, "Lỗi cần tránh") || section(lesson.content.vi, "Ví dụ dễ hiểu");
+  const processBullets = bullets(sectionRaw(lesson.content.vi, "Quy trình thao tác"));
+  const note = screenNotes[lesson.slug] ?? "Quay đúng màn thực hành, nói chậm theo thứ tự nhìn thấy trên giao diện.";
+
+  const processSentence =
+    processBullets.length > 0
+      ? `Phần thao tác mình làm chậm theo từng bước. ${numberedSteps(processBullets)}. Sau mỗi bước, mình dừng lại một chút để người xem thấy màn hình đã thay đổi như thế nào.`
+      : `Phần thao tác mình làm chậm: mở đúng màn hình, đọc danh sách hiện có, mở một dòng mẫu, kiểm thông tin quan trọng rồi mới quyết định bước tiếp theo.`;
+
+  return [
+    `Ở video này, mình hướng dẫn phần "${lesson.title.vi}". Mình sẽ nói chậm và chỉ trực tiếp trên màn hình, để người mới dùng MoovPark vẫn hiểu được nên mở mục nào, nhìn thông tin nào trước, và khi nào thì cần chuyển việc cho đúng người.`,
+    intro.map(sentence).join("\n\n"),
+    when ? sentence(softenWhen(when)) : "",
+    `Bây giờ mình vào phần ${practiceTarget(lesson)}. Khi màn hình hiện ra, mình dừng lại vài giây ở tiêu đề và khu vực danh sách để người xem biết mình đang ở đúng chỗ. ${spokenScreenNote(note)}`,
+    demoActionText(lesson),
+    processSentence,
+    avoid ? `Cuối video, mình nhắc lỗi dễ gặp nhất: ${sentence(avoid)}` : "",
+    `Chốt lại, sau bài này người xem cần nhớ hai ý: màn này dùng để xử lý việc gì, và trước khi thao tác thật thì phải kiểm điểm nào. Nếu sau này gặp tình huống tương tự, họ sẽ biết quay lại đúng màn để kiểm tra trước, thay vì đoán hoặc hỏi lại từ đầu.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function sectionRaw(markdown, heading) {
+  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = markdown.match(new RegExp(`### ${escaped}\\n\\n([\\s\\S]*?)(?=\\n### |$)`));
+  return match ? match[1].trim() : "";
+}
+
+function padVoice(voice, lesson) {
+  let out = voice;
+  while (words(out) < MIN_WORDS) {
+    out += `\n\nNếu cần nói thêm cho đủ nhịp, mình lấy một ví dụ rất đời thường. Ví dụ hôm nay có nhân sự hỏi vì sao phải vào phần ${practiceTarget(lesson)}, mình sẽ chỉ lại đúng vị trí trên menu bên trái, mở một dòng dữ liệu mẫu, đọc chậm từng thông tin chính, rồi nói quyết định tiếp theo là gì. Cách nói này giúp người xem hiểu bằng tình huống thật, không có cảm giác đang nghe đọc tài liệu.`;
+  }
+  return out;
+}
+
+function timelineScript(voice) {
+  const paragraphs = voice.split(/\n\n+/).map((part) => part.trim()).filter(Boolean);
+  const groups = [
+    {
+      time: "0:00-0:20",
+      label: "Mở đầu",
+      instruction: "Đọc đoạn này khi bắt đầu video.",
+      text: paragraphs.slice(0, 1),
+    },
+    {
+      time: "0:20-0:55",
+      label: "Giải thích bối cảnh",
+      instruction: "Vừa đọc vừa chỉ màn hình/menu chính, không cần thao tác nhanh.",
+      text: paragraphs.slice(1, 4),
+    },
+    {
+      time: "0:55-1:50",
+      label: "Thao tác trên màn hình",
+      instruction: "Đọc đoạn này trong lúc click và chỉ dữ liệu demo.",
+      text: paragraphs.slice(4, 6),
+    },
+    {
+      time: "1:50-2:20",
+      label: "Lỗi cần tránh",
+      instruction: "Đọc đoạn cảnh báo lỗi thường gặp.",
+      text: paragraphs.slice(6, 7),
+    },
+    {
+      time: "2:20-2:45",
+      label: "Chốt bài",
+      instruction: "Đọc đoạn kết, rồi dừng ở màn kết quả.",
+      text: paragraphs.slice(7),
+    },
+  ];
+
+  return groups
+    .filter((group) => group.text.length > 0)
+    .map((group) => `### ${group.time} - ${group.label}
+
+_Không đọc dòng tiêu đề này. ${group.instruction}_
+
+${group.text.join("\n\n")}`)
+    .join("\n\n");
+}
+
+function lessonBlock(lesson, index) {
+  const voice = padVoice(buildFullVoice(lesson, index), lesson);
+  const byTimeline = timelineScript(voice);
+  return `## ${index}. ${lesson.title.vi}
+
+File: \`center-${String(index).padStart(2, "0")}-${slugifyFilename(lesson.title.vi)}.mp4\`
+
+Màn quay: ${lesson.practiceLabel?.vi ?? lesson.title.vi}
+
+Đường dẫn mở nếu cần: \`${lesson.practicePath || "/admin"}\`
+
+Mục tiêu: người xem hiểu bài này dùng trong tình huống nào, mở màn nào, thao tác theo thứ tự nào và lỗi nào cần tránh.
+
+Timeline quay:
+- 0:00-0:20: đọc phần mở đầu.
+- 0:20-0:55: đọc phần giải thích bối cảnh, đồng thời chỉ màn hình/menu.
+- 0:55-1:50: đọc phần thao tác, vừa click vừa giải thích.
+- 1:50-2:20: đọc phần lỗi cần tránh.
+- 2:20-2:45: đọc phần chốt bài.
+
+DOC_THEO_TIMELINE:
+
+${byTimeline}
+
+WORD_COUNT_NOTE: lời thoại phần này có khoảng **${words(voice)} từ**. Nói tốc độ bình thường 130-150 từ/phút, cộng thời gian click và dừng màn hình sẽ đạt hơn 2 phút.
+
+GHI_CHU_CHO_NGUOI_QUAY:
+
+- Phần này **không đọc trong video**.
+- Quay chậm, không lướt màn hình quá nhanh.
+- Chỉ dùng dữ liệu demo; tránh lộ số điện thoại, email, thông tin phụ huynh, học viên hoặc lương thật.
+- Với các nút nhạy cảm như lưu, gửi, duyệt, chi tiền, xoá dữ liệu hoặc bật/ngắt tính năng quan trọng, chỉ quay tới bước trước khi xác nhận cuối.
+`;
+}
+
+const lessons = centerCourse.chapters.flatMap((chapter) => chapter.lessons);
+const blocks = lessons.map((lesson, index) => lessonBlock(lesson, index + 1));
+const counts = blocks.map((block) => {
+  const timeline = block.match(/DOC_THEO_TIMELINE:\n\n([\s\S]*?)\n\nWORD_COUNT_NOTE:/)?.[1] ?? "";
+  const speechOnly = timeline
+    .split(/\n/)
+    .filter((line) => !line.startsWith("### ") && !line.startsWith("_Không đọc"))
+    .join("\n");
+  return words(speechOnly);
+});
+const short = counts.findIndex((count) => count < MIN_WORDS);
+if (short !== -1) {
+  throw new Error(`Lesson ${short + 1} generated only ${counts[short]} words`);
+}
+
+const doc = `# Kịch bản quay video Academy - CENTER
+
+Course: **${centerCourse.title.vi}**
+
+Mục tiêu bản này: mỗi lesson phải đủ chất liệu quay **từ 2 phút trở lên**, ưu tiên 2-3 phút. Nội dung viết theo kiểu người vận hành nói chuyện trực tiếp: mở màn hình, chỉ dữ liệu, làm một thao tác demo, nhắc lỗi cần tránh. Không đọc cứng như tài liệu kỹ thuật.
+
+## Chuẩn thời lượng
+
+- Mỗi video nên có tối thiểu 280 từ trong mục \`DOC_THEO_TIMELINE\`.
+- Trong \`DOC_THEO_TIMELINE\`, chỉ đọc phần chữ thường bên dưới từng mốc thời gian; không đọc dòng tiêu đề mốc giờ và không đọc dòng ghi chú in nghiêng.
+- Nói tốc độ bình thường khoảng 130-150 từ/phút, cộng thời gian rê chuột, click, chờ màn hình đổi và dừng để người xem nhìn dữ liệu.
+- Nếu quay xong dưới 2 phút, dùng đoạn "ví dụ đời thường" trong từng bài để kéo nhịp lên, không nói nhanh hơn.
+- Mục \`GHI_CHU_CHO_NGUOI_QUAY\` chỉ để nhắc người quay, không đọc thành lời trong video.
+
+## Cập nhật theo source hiện tại
+
+- CENTER thường có Tổng quan, Chi nhánh, Giáo viên, Học viên, Nhân sự, Tuyển dụng, Banner, Academy nội bộ, Báo cáo, Điểm danh, Đánh giá, Chứng chỉ, Doanh thu, Tài khoản ngân hàng, Online Payment, Hoá đơn, Bảng lương, Gói cước, Thông báo và Cài đặt.
+- Trial dùng để thử. Professional dùng cho vận hành trung tâm chuyên nghiệp: mở rộng học viên/nhân sự, tuyển dụng, thông báo, chứng chỉ, báo cáo nâng cao, lớp online và tài khoản ngân hàng.
+- SCALE-UP là gói cao nhất do MoovPark kích hoạt/hợp đồng riêng. Khi quay các bài về website riêng, tên miền riêng, Inbox từ website, MoovPass, Moov AI hoặc Wallet, hãy nhắc rõ đây là nhóm tính năng SCALE-UP.
+- Nếu tài khoản quay không thấy Website, Inbox, MoovPass hoặc Moov AI, nói rõ đây thường là do gói hiện tại chưa bật, không phải lỗi tài khoản.
+- MoovPass nên gọi bằng ngôn ngữ người dùng: phần Mã MoovPass và phần Lịch sử quét.
+- Online Payment là kết nối cổng thanh toán tự động; Tài khoản ngân hàng là thông tin tài khoản nhận tiền.
+- Academy nội bộ dùng để tạo khóa đào tạo riêng cho nhân sự trong trung tâm.
+
+---
+
+${blocks.join("\n---\n\n")}
+
+## Checklist trước khi upload
+
+- Video dài từ 2 phút trở lên.
+- Tên file đúng lesson.
+- Không lộ dữ liệu thật.
+- Màn hình zoom đủ rõ để đọc.
+- Có mở đúng đường dẫn hoặc màn thực hành.
+- Có nói lỗi cần tránh ở cuối bài.
+`;
+
+writeFileSync(OUT_PATH, doc, "utf8");
+console.log(`wrote ${OUT_PATH}`);
+console.log(`lessons=${lessons.length}`);
+console.log(`min_words=${Math.min(...counts)} max_words=${Math.max(...counts)}`);

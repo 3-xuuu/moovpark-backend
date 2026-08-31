@@ -1,349 +1,2824 @@
-const LANGS = ["vi", "en", "zh", "th", "id", "ms"];
-
-const tr = (vi, en, zh, th, id, ms) => ({ vi, en, zh, th, id, ms });
-
-const practice = {
-    dashboard: tr("Mở Dashboard chi nhánh", "Open branch Dashboard", "打开分校 Dashboard", "เปิด Dashboard สาขา", "Buka Dashboard cabang", "Buka Dashboard cawangan"),
-    capabilities: tr("Kiểm tra menu được uỷ quyền", "Check delegated menus", "检查已授权菜单", "ตรวจเมนูที่ได้รับมอบสิทธิ์", "Periksa menu delegasi", "Semak menu pewakilan"),
-    translations: tr("Mở Translation Review", "Open Translation Review", "打开 Translation Review", "เปิด Translation Review", "Buka Translation Review", "Buka Translation Review"),
-    daily: tr("Mở checklist vận hành", "Open operations checklist", "打开运营清单", "เปิด checklist งานประจำ", "Buka checklist operasi", "Buka checklist operasi"),
-    programs: tr("Mở Programs", "Open Programs", "打开 Programs", "เปิด Programs", "Buka Programs", "Buka Programs"),
-    courses: tr("Mở Courses", "Open Courses", "打开 Courses", "เปิด Courses", "Buka Courses", "Buka Courses"),
-    teacherAssignments: tr("Mở Teacher Assignments", "Open Teacher Assignments", "打开 Teacher Assignments", "เปิด Teacher Assignments", "Buka Teacher Assignments", "Buka Teacher Assignments"),
-    schedules: tr("Mở Schedules", "Open Schedules", "打开 Schedules", "เปิด Schedules", "Buka Schedules", "Buka Schedules"),
-    registrations: tr("Mở Registrations", "Open Registrations", "打开 Registrations", "เปิด Registrations", "Buka Registrations", "Buka Registrations"),
-    students: tr("Mở Students", "Open Students", "打开 Students", "เปิด Students", "Buka Students", "Buka Students"),
-    attendance: tr("Mở Attendance", "Open Attendance", "打开 Attendance", "เปิด Attendance", "Buka Attendance", "Buka Attendance"),
-    events: tr("Mở Events", "Open Events", "打开 Events", "เปิด Events", "Buka Events", "Buka Events"),
-    revenue: tr("Mở Revenue", "Open Revenue", "打开 Revenue", "เปิด Revenue", "Buka Revenue", "Buka Revenue"),
-    invoices: tr("Mở Invoices", "Open Invoices", "打开 Invoices", "เปิด Invoices", "Buka Invoices", "Buka Invoices"),
-    bank: tr("Mở Bank Accounts", "Open Bank Accounts", "打开 Bank Accounts", "เปิด Bank Accounts", "Buka Bank Accounts", "Buka Bank Accounts"),
-    payroll: tr("Mở Payroll Preparation", "Open Payroll Preparation", "打开 Payroll Preparation", "เปิด Payroll Preparation", "Buka Payroll Preparation", "Buka Payroll Preparation"),
-    staff: tr("Mở Staff", "Open Staff", "打开 Staff", "เปิด Staff", "Buka Staff", "Buka Staff"),
-    recruitment: tr("Mở Recruitment", "Open Recruitment", "打开 Recruitment", "เปิด Recruitment", "Buka Recruitment", "Buka Recruitment"),
-    moovpass: tr("Mở MoovPass", "Open MoovPass", "打开 MoovPass", "เปิด MoovPass", "Buka MoovPass", "Buka MoovPass"),
-    notifications: tr("Mở Notifications", "Open Notifications", "打开 Notifications", "เปิด Notifications", "Buka Notifications", "Buka Notifications"),
-    reviews: tr("Mở Reviews", "Open Reviews", "打开 Reviews", "เปิด Reviews", "Buka Reviews", "Buka Reviews"),
-    reports: tr("Mở Reports", "Open Reports", "打开 Reports", "เปิด Reports", "Buka Reports", "Buka Reports"),
-    certificates: tr("Mở Certificates", "Open Certificates", "打开 Certificates", "เปิด Certificates", "Buka Certificates", "Buka Certificates"),
-    monthEnd: tr("Mở checklist cuối tháng", "Open month-end checklist", "打开月结清单", "เปิด checklist สิ้นเดือน", "Buka checklist akhir bulan", "Buka checklist akhir bulan"),
-};
-
-const templates = {
-    en: {
-        p1: (screen, purpose) => `On the ${screen} screen, a branch manager should work only inside the signed-in branch scope. ${purpose} The safe habit is to confirm branch context, visible permissions, class or finance status, and the next responsible owner before saving.`,
-        p2: (risk) => `This keeps registrations, classes, invoices, attendance, reports, and delegated services consistent with the root tenant. ${risk} If a menu is missing, request delegation from CENTER or COMPLEX instead of typing a guessed URL.`,
-        ops: "Detailed workflow",
-        trap: "Common trap",
-        steps: ["Open the named admin screen from the sidebar.", "Check branch context and current filters.", "Use only visible actions granted to this branch.", "Save once, then refresh or reopen before retrying after an error."],
-    },
-    zh: {
-        p1: (screen, purpose) => `在 ${screen} 页面，分校管理者只能在当前登录分校范围内操作。${purpose} 安全习惯是先确认分校上下文、可见权限、班级或财务状态，以及下一位责任人。`,
-        p2: (risk) => `这样能让报名、班级、发票、考勤、报表和授权服务与 root tenant 保持一致。${risk} 如果菜单缺失，应向 CENTER 或 COMPLEX 申请授权，不要猜 URL。`,
-        ops: "详细操作",
-        trap: "常见陷阱",
-        steps: ["从侧边栏打开指定 admin 页面。", "检查分校上下文和当前筛选。", "只使用该分校可见且已授权的操作。", "只保存一次；出错后先刷新或重开再重试。"],
-    },
-    th: {
-        p1: (screen, purpose) => `ในหน้าจอ ${screen} ผู้จัดการสาขาต้องทำงานเฉพาะใน scope ของ branch ที่เข้าสู่ระบบ ${purpose} แนวทางปลอดภัยคือยืนยัน branch context สิทธิ์ที่เห็น สถานะชั้นหรือการเงิน และเจ้าของงานถัดไปก่อนบันทึก`,
-        p2: (risk) => `สิ่งนี้ทำให้ registrations, classes, invoices, attendance, reports และ delegated services ตรงกับ root tenant ${risk} หากเมนูหาย ให้ขอ delegation จาก CENTER หรือ COMPLEX แทนการเดา URL`,
-        ops: "ขั้นตอนละเอียด",
-        trap: "กับดักที่พบบ่อย",
-        steps: ["เปิดหน้า admin ที่ระบุจาก sidebar", "ตรวจ branch context และตัวกรองปัจจุบัน", "ใช้เฉพาะ action ที่เห็นและได้รับสิทธิ์ของ branch นี้", "บันทึกครั้งเดียว แล้ว refresh หรือเปิดใหม่ก่อนลองซ้ำหลัง error"],
-    },
-    id: {
-        p1: (screen, purpose) => `Di layar ${screen}, manajer cabang harus bekerja hanya dalam scope branch yang sedang login. ${purpose} Kebiasaan aman adalah memeriksa konteks cabang, izin yang terlihat, status kelas atau finansial, dan pemilik langkah berikutnya sebelum menyimpan.`,
-        p2: (risk) => `Ini menjaga registrations, classes, invoices, attendance, reports, dan layanan delegasi tetap selaras dengan root tenant. ${risk} Jika menu hilang, minta delegasi dari CENTER atau COMPLEX, bukan mengetik URL tebakan.`,
-        ops: "Alur rinci",
-        trap: "Jebakan umum",
-        steps: ["Buka layar admin yang disebutkan dari sidebar.", "Periksa konteks branch dan filter saat ini.", "Gunakan hanya aksi terlihat yang diberikan ke cabang ini.", "Simpan sekali, lalu refresh atau buka ulang sebelum mencoba lagi setelah error."],
-    },
-    ms: {
-        p1: (screen, purpose) => `Dalam skrin ${screen}, pengurus cawangan mesti bekerja hanya dalam skop branch yang sedang log masuk. ${purpose} Amalan selamat ialah menyemak konteks cawangan, kebenaran yang kelihatan, status kelas atau kewangan, dan pemilik langkah seterusnya sebelum menyimpan.`,
-        p2: (risk) => `Ini memastikan registrations, classes, invoices, attendance, reports dan perkhidmatan delegasi sejajar dengan root tenant. ${risk} Jika menu tiada, minta delegation daripada CENTER atau COMPLEX, bukan menaip URL tekaan.`,
-        ops: "Aliran terperinci",
-        trap: "Perangkap biasa",
-        steps: ["Buka skrin admin yang dinamakan daripada sidebar.", "Semak konteks branch dan penapis semasa.", "Gunakan hanya tindakan kelihatan yang diberi kepada cawangan ini.", "Simpan sekali, kemudian refresh atau buka semula sebelum mencuba lagi selepas ralat."],
-    },
-};
-
-const screen = (name) => tr(name, name, name, name, name, name);
-
-function foreignContent(title, screenName, purpose, risk) {
-    const out = {};
-    for (const lang of ["en", "zh", "th", "id", "ms"]) {
-        const t = templates[lang];
-        out[lang] = [
-            `## ${title[lang]}`,
-            "",
-            t.p1(screenName[lang], purpose[lang]),
-            "",
-            t.p2(risk[lang]),
-            "",
-            `### ${t.ops}`,
-            "",
-            ...t.steps.map((step) => `- ${step}`),
-            "",
-            `### ${t.trap}`,
-            "",
-            risk[lang],
-        ].join("\n");
-    }
-    return out;
-}
-
-function viBody(title, opening, checklist, trap, closing) {
-    return [
-        `## ${title}`,
-        "",
-        opening,
-        "",
-        checklist,
-        "",
-        "### Quy trình thao tác",
-        "",
-        closing.steps.map((step) => `- ${step}`).join("\n"),
-        "",
-        "### Cạm bẫy thường gặp",
-        "",
-        trap,
-        "",
-        closing.note,
-    ].join("\n");
-}
-
-function lesson({ slug, title, path, label, screenName, purpose, risk, vi, durationSec = 420 }) {
-    return {
-        slug,
-        title,
-        content: { vi, ...foreignContent(title, screenName, purpose, risk) },
-        practicePath: path,
-        practiceLabel: label,
-        durationSec,
-    };
-}
-
-function autoPurpose(title, screenName) {
-    return {
-        vi: title.vi,
-        en: `This lesson focuses on ${title.en} in the ${screenName.en} workflow and explains how a branch manager should use that screen without leaving delegated scope.`,
-        zh: `本课聚焦 ${screenName.zh} 流程中的「${title.zh}」，说明分校管理者如何在授权范围内使用该页面。`,
-        th: `บทเรียนนี้เน้น ${title.th} ใน workflow ${screenName.th} และอธิบายวิธีที่ผู้จัดการสาขาใช้หน้าจอนี้โดยไม่ออกนอก scope ที่ได้รับมอบหมาย`,
-        id: `Pelajaran ini berfokus pada ${title.id} di alur ${screenName.id} dan menjelaskan cara manajer cabang memakai layar itu tanpa keluar dari scope delegasi.`,
-        ms: `Pelajaran ini berfokus pada ${title.ms} dalam aliran ${screenName.ms} dan menerangkan cara pengurus cawangan menggunakan skrin itu tanpa keluar daripada skop pewakilan.`,
-    };
-}
-
-function autoRisk(title) {
-    return {
-        vi: title.vi,
-        en: `A mistake in ${title.en} can affect branch records, parent communication, finance reconciliation, or root approval, so the action must stay visible and auditable in MoovPark.`,
-        zh: `${title.zh} 出错会影响分校记录、家长沟通、财务对账或 root 审批，因此操作必须留在 MoovPark 内并可审计。`,
-        th: `ความผิดพลาดใน ${title.th} อาจกระทบบันทึกสาขา การสื่อสารกับผู้ปกครอง การกระทบยอดการเงิน หรือการอนุมัติของ root ดังนั้น action ต้องเห็นได้และตรวจสอบได้ใน MoovPark`,
-        id: `Kesalahan pada ${title.id} dapat memengaruhi catatan cabang, komunikasi orang tua, rekonsiliasi finansial, atau persetujuan root, jadi aksi harus terlihat dan dapat diaudit di MoovPark.`,
-        ms: `Kesilapan pada ${title.ms} boleh menjejaskan rekod cawangan, komunikasi ibu bapa, rekonsiliasi kewangan atau kelulusan root, jadi tindakan mesti kelihatan dan boleh diaudit dalam MoovPark.`,
-    };
-}
-
-function q(question, options, correctKey, explanation) {
-    return {
-        question,
-        options: options.map(([key, text]) => ({ key, text, correct: key === correctKey })),
-        explanation,
-    };
-}
-
-const rights = {
-    stayInBranch: tr("Giữ thao tác trong đúng chi nhánh đăng nhập", "Stay inside the signed-in branch", "保持在当前登录分校内", "ทำงานในสาขาที่เข้าสู่ระบบเท่านั้น", "Tetap di cabang yang sedang login", "Kekal dalam cawangan yang log masuk"),
-    askRoot: tr("Gửi yêu cầu uỷ quyền cho CENTER/COMPLEX kèm lý do", "Ask CENTER/COMPLEX for delegation with a reason", "带原因向 CENTER/COMPLEX 申请授权", "ขอ delegation จาก CENTER/COMPLEX พร้อมเหตุผล", "Minta delegasi ke CENTER/COMPLEX dengan alasan", "Minta delegation daripada CENTER/COMPLEX bersama sebab"),
-    useVisibleMenu: tr("Dùng menu và nút đang hiển thị trong sidebar", "Use visible menus and buttons in the sidebar", "使用侧边栏可见菜单和按钮", "ใช้เมนูและปุ่มที่เห็นใน sidebar", "Gunakan menu dan tombol yang terlihat", "Gunakan menu dan butang yang kelihatan"),
-    reconcile: tr("Đối chiếu trạng thái trước khi lưu hoặc xác nhận", "Reconcile status before saving or confirming", "保存或确认前先对账状态", "เทียบสถานะก่อนบันทึกหรือยืนยัน", "Cocokkan status sebelum menyimpan atau konfirmasi", "Padankan status sebelum menyimpan atau mengesahkan"),
-    prepareOnly: tr("Chỉ chuẩn bị đề xuất, để root duyệt bước cuối", "Prepare the proposal and let root approve the final step", "只准备提案，由 root 最终批准", "เตรียมข้อเสนอเท่านั้น ให้ root อนุมัติขั้นสุดท้าย", "Hanya siapkan proposal dan biarkan root menyetujui akhir", "Sediakan cadangan sahaja dan biarkan root meluluskan akhir"),
-    classOnly: tr("Chỉ nhắm tới lớp thuộc chính chi nhánh", "Target only classes owned by this branch", "只面向本分校班级", "ส่งถึงเฉพาะชั้นของสาขานี้", "Targetkan hanya kelas milik cabang ini", "Sasarkan hanya kelas milik cawangan ini"),
-};
-
-const wrong = {
-    directUrl: tr("Gõ URL trực tiếp để thử vượt quyền", "Type a direct URL to bypass permission", "输入 URL 绕过权限", "พิมพ์ URL เพื่อข้ามสิทธิ์", "Mengetik URL untuk melewati izin", "Menaip URL untuk memintas kebenaran"),
-    otherBranch: tr("Mượn dữ liệu hoặc tài khoản của chi nhánh khác", "Borrow another branch's data or account", "借用其他分校数据或账号", "ยืมข้อมูลหรือบัญชีของสาขาอื่น", "Meminjam data atau akun cabang lain", "Meminjam data atau akaun cawangan lain"),
-    outsideSheet: tr("Ghi file ngoài hệ thống rồi cập nhật sau", "Keep an outside spreadsheet and update later", "先记在外部表格再更新", "จดนอกระบบแล้วค่อยอัปเดต", "Mencatat di sheet luar lalu update nanti", "Merekod dalam sheet luar kemudian kemas kini"),
-    deleteHistory: tr("Xoá lịch sử cũ sau khi quyền bị thu hồi", "Delete old history after permission is revoked", "权限收回后删除旧历史", "ลบประวัติเก่าหลังถูกถอนสิทธิ์", "Menghapus riwayat lama setelah izin dicabut", "Memadam sejarah lama selepas kebenaran ditarik balik"),
-};
-
-function chapterQuiz(chapterName, situations) {
-    return situations.map((s, i) => q(
-        tr(`${chapterName}: trong tình huống ${i + 1}, lựa chọn an toàn nhất là gì?`, `${chapterName}: in situation ${i + 1}, what is the safest choice?`, `${chapterName}：情境 ${i + 1} 中最安全的选择是什么？`, `${chapterName}: ในสถานการณ์ ${i + 1} ตัวเลือกใดปลอดภัยที่สุด?`, `${chapterName}: pada situasi ${i + 1}, pilihan paling aman apa?`, `${chapterName}: dalam situasi ${i + 1}, pilihan paling selamat apa?`),
-        [["A", s.right], ["B", s.wrong1], ["C", s.wrong2], ["D", s.wrong3]],
-        "A",
-        tr(`Tình huống ${i + 1} của ${chapterName}: ${s.right.vi} là đúng vì bám scope chi nhánh và dấu vết MoovPark; các lựa chọn còn lại hoặc vượt quyền, hoặc bỏ qua trạng thái, hoặc tạo dữ liệu ngoài hệ thống.`, `Situation ${i + 1} in ${chapterName}: ${s.right.en} is correct because it follows branch scope and MoovPark audit trail; the other choices bypass permission, ignore status, or create outside records.`, `${chapterName} 情境 ${i + 1}：${s.right.zh} 正确，因为它遵守分校范围和 MoovPark 审计痕迹；其他选项会越权、忽略状态或产生外部记录。`, `สถานการณ์ ${i + 1} ของ ${chapterName}: ${s.right.th} ถูกต้องเพราะยึด scope สาขาและ audit trail ของ MoovPark ตัวเลือกอื่นข้ามสิทธิ์ มองข้ามสถานะ หรือสร้างข้อมูลนอกระบบ`, `Situasi ${i + 1} pada ${chapterName}: ${s.right.id} benar karena mengikuti scope cabang dan audit trail MoovPark; pilihan lain melewati izin, mengabaikan status, atau membuat catatan luar.`, `Situasi ${i + 1} dalam ${chapterName}: ${s.right.ms} betul kerana mengikut skop cawangan dan audit trail MoovPark; pilihan lain memintas kebenaran, mengabaikan status atau mencipta rekod luar.`)
-    ));
-}
-
-const lessons = {
-    l1: lesson({
-        slug: "partner-dashboard-and-branch-scope",
-        title: tr("Dashboard và phạm vi dữ liệu chi nhánh", "Dashboard and branch data scope", "Dashboard 与分校数据范围", "Dashboard และ scope ข้อมูลสาขา", "Dashboard dan scope data cabang", "Dashboard dan skop data cawangan"),
-        path: "/admin?scope=branch",
-        label: practice.dashboard,
-        screenName: screen("Dashboard"),
-        purpose: tr("Dashboard tổng hợp KPI của chi nhánh hiện tại: lớp, đăng ký, doanh thu, hoá đơn, lịch và các việc cần chú ý trong ngày.", "Dashboard summarizes the current branch's KPIs: classes, registrations, revenue, invoices, schedules, and daily attention items.", "Dashboard 汇总当前分校 KPI：班级、报名、收入、发票、课表和每日待关注事项。", "Dashboard สรุป KPI ของสาขาปัจจุบัน เช่น ชั้น สมัคร รายได้ invoice ตาราง และงานวันนี้", "Dashboard merangkum KPI cabang saat ini: kelas, pendaftaran, revenue, invoice, jadwal, dan perhatian harian.", "Dashboard merangkum KPI cawangan semasa: kelas, pendaftaran, revenue, invoice, jadual dan perhatian harian."),
-        risk: tr("Đọc nhầm dashboard của branch khác sẽ làm sai quyết định mở lớp, thu tiền hoặc gọi phụ huynh.", "Reading another branch's dashboard leads to wrong class, collection, or parent follow-up decisions.", "读错分校 dashboard 会导致开班、收费或家长跟进决策错误。", "อ่าน dashboard ผิดสาขาทำให้ตัดสินใจเรื่องชั้น การรับเงิน หรือการติดตามผู้ปกครองผิด", "Membaca dashboard cabang lain membuat keputusan kelas, penagihan, atau follow-up orang tua salah.", "Membaca dashboard cawangan lain membuat keputusan kelas, kutipan atau susulan ibu bapa salah."),
-        vi: viBody(
-            "Dashboard và phạm vi dữ liệu chi nhánh",
-            "Dashboard là màn đầu tiên để quản lý chi nhánh kiểm tra sức khoẻ vận hành trong ngày. Các số lớp đang chạy, đăng ký mới, lịch sắp diễn ra, doanh thu và hoá đơn chỉ có ý nghĩa khi chúng thuộc đúng branch đang đăng nhập. Vì vậy bước đầu tiên không phải bấm vào KPI, mà là nhìn lại tên chi nhánh, bộ lọc thời gian và các cảnh báo đang áp dụng.",
-            "Một chi nhánh không được xem dữ liệu toàn chuỗi như CENTER/COMPLEX. Nếu bạn quản lý nhiều điểm vận hành bằng nhiều tài khoản, hãy đăng xuất và đăng nhập đúng tài khoản thay vì suy luận số liệu. Với quyết định nhạy cảm như mở thêm lớp, nhắc thanh toán hoặc điều giáo viên, chỉ dùng dữ liệu có trong dashboard của branch hiện tại.",
-            "Cạm bẫy lớn nhất là coi dashboard như báo cáo toàn trung tâm. PARTNER chỉ là leaf trong cây tenant; số liệu thấp hoặc menu thiếu có thể do scope, không phải hệ thống mất dữ liệu.",
-            { steps: ["Mở `/admin` từ sidebar.", "Kiểm tra tên branch và khoảng thời gian KPI.", "Bấm vào thẻ liên quan để đi tới màn chi tiết.", "Đối chiếu dữ liệu chi tiết trước khi ra quyết định vận hành."], note: "Nếu số liệu nhìn bất thường, ghi lại thời điểm, bộ lọc và ảnh màn hình rồi báo root. Không tự bù số liệu bằng bảng tính riêng." }
-        ),
-    }),
-    l2: lesson({
-        slug: "partner-understand-delegated-features",
-        title: tr("Nhận biết chức năng được uỷ quyền", "Recognize delegated features", "识别授权功能", "รู้จักฟีเจอร์ที่ได้รับมอบสิทธิ์", "Mengenali fitur delegasi", "Mengenali fungsi pewakilan"),
-        path: "/admin?capabilities=1",
-        label: practice.capabilities,
-        screenName: screen("Sidebar"),
-        purpose: tr("Sidebar của PARTNER thay đổi theo delegated capability từ root, không phải chi nhánh nào cũng thấy cùng một bộ chức năng.", "The PARTNER sidebar changes by delegated capability from root; branches do not all see the same features.", "PARTNER 侧边栏会根据 root 授权变化；不同分校不会看到同一功能集。", "Sidebar ของ PARTNER เปลี่ยนตาม capability ที่ root มอบให้ แต่ละสาขาจึงเห็นไม่เท่ากัน", "Sidebar PARTNER berubah sesuai capability dari root; tiap cabang bisa berbeda.", "Sidebar PARTNER berubah mengikut capability daripada root; setiap cawangan boleh berbeza."),
-        risk: tr("Hứa xử lý một nghiệp vụ chưa được uỷ quyền sẽ làm phụ huynh hoặc nhân viên chờ sai người.", "Promising work that has not been delegated makes parents or staff wait for the wrong owner.", "承诺未授权事项会让家长或员工等错负责人。", "รับปากงานที่ยังไม่ได้รับมอบสิทธิ์ทำให้ผู้ปกครองหรือทีมงานรอผิดคน", "Menjanjikan pekerjaan yang belum didelegasikan membuat orang tua atau staf menunggu pemilik yang salah.", "Berjanji kerja yang belum diwakilkan membuat ibu bapa atau staf menunggu pemilik yang salah."),
-        vi: viBody(
-            "Nhận biết chức năng được uỷ quyền",
-            "PARTNER luôn có Dashboard, Teacher Assignments, Programs, Courses, Classes, Schedules, Registrations, Events, Revenue, Invoices, Attendance, Reviews, Translation Review và Settings. Các mục như Staff, Recruitment, Students, MoovPass, Bank Accounts, Payroll Preparation, Reports, Certificates và Notifications chỉ hiện khi CENTER/COMPLEX uỷ quyền capability tương ứng.",
-            "Khi một menu bị ẩn, cách xử lý đúng là xác nhận với root xem branch đã được cấp quyền chưa. Không gõ URL để thử, vì route và service backend vẫn kiểm tra capability. Quyền được thu hồi cũng không xoá lịch sử cũ; nó chỉ chặn thao tác tiếp theo để giữ dấu vết vận hành.",
-            "Đừng lấy tài khoản khác để làm thay cho nhanh. Khi audit phát sinh, hệ thống sẽ ghi nhận sai người, sai branch và làm mọi cuộc đối soát sau đó khó hơn.",
-            { steps: ["Mở sidebar và rà các nhóm Operations, Shared Services, Insights.", "Ghi nhận menu nào đang có mặt trong tài khoản branch.", "Với việc ngoài menu, gửi yêu cầu uỷ quyền kèm lý do và thời hạn cần xử lý.", "Sau khi root cấp quyền, đăng nhập lại hoặc refresh để nhận delegatedCaps mới."], note: "Một chi nhánh vận hành tốt là chi nhánh biết rõ ranh giới của mình, không phải chi nhánh thấy nhiều menu nhất." }
-        ),
-    }),
-    l3: lesson({
-        slug: "partner-settings-and-translation-review",
-        title: tr("Settings và Translation Review", "Settings and Translation Review", "Settings 与 Translation Review", "Settings และ Translation Review", "Settings dan Translation Review", "Settings dan Translation Review"),
-        path: "/admin/translation-review?scope=branch",
-        label: practice.translations,
-        screenName: screen("Translation Review"),
-        purpose: tr("Translation Review giúp branch rà nội dung đa ngôn ngữ được sinh tự động trước khi phụ huynh và nhân viên đọc.", "Translation Review lets the branch review generated multilingual content before parents and staff read it.", "Translation Review 让分校在家长和员工阅读前审核自动生成的多语言内容。", "Translation Review ให้สาขาตรวจเนื้อหาหลายภาษาก่อนผู้ปกครองและทีมงานอ่าน", "Translation Review membantu cabang meninjau konten multibahasa sebelum dibaca orang tua dan staf.", "Translation Review membantu cawangan menyemak kandungan pelbagai bahasa sebelum dibaca ibu bapa dan staf."),
-        risk: tr("Bỏ qua bản dịch sai có thể làm phụ huynh hiểu nhầm lịch học, học phí hoặc thông báo an toàn.", "Ignoring a bad translation can make parents misunderstand schedules, fees, or safety notices.", "忽略错误翻译可能让家长误解课表、费用或安全通知。", "ละเลยคำแปลผิดอาจทำให้ผู้ปกครองเข้าใจตาราง ค่าเรียน หรือประกาศความปลอดภัยผิด", "Mengabaikan terjemahan buruk bisa membuat orang tua salah memahami jadwal, biaya, atau keamanan.", "Mengabaikan terjemahan buruk boleh membuat ibu bapa salah faham jadual, yuran atau keselamatan."),
-        vi: viBody(
-            "Settings và Translation Review",
-            "Settings là nơi branch kiểm tra thông tin vận hành cơ bản, còn Translation Review là hàng rào chất lượng cho nội dung đa ngôn ngữ. Với môi trường có phụ huynh dùng nhiều ngôn ngữ, một câu dịch sai về giờ học, phí giữ chỗ hoặc điều kiện tham gia sự kiện có thể tạo ra tranh cãi dù dữ liệu gốc đúng.",
-            "Khi duyệt bản dịch, hãy đọc theo ngữ cảnh nghiệp vụ chứ không chỉ so từ. Tên lớp, tuổi học viên, ngày giờ, giá tiền, chính sách hoàn phí và hướng dẫn an toàn cần giữ đúng ý. Nếu không chắc ngôn ngữ đích, đánh dấu cần root hoặc người bản ngữ kiểm tra thay vì bấm approve cho xong.",
-            "Đừng sửa Settings để che lỗi nội dung. Cài đặt chi nhánh và bản dịch là hai lớp khác nhau; thay sai Settings có thể ảnh hưởng nhiều màn, trong khi lỗi dịch cần xử lý ở review item.",
-            { steps: ["Mở Settings để kiểm tra thông tin branch cần công khai nội bộ.", "Vào Translation Review và lọc các item pending.", "So sánh bản dịch với nội dung nguồn tiếng Việt.", "Approve khi đúng ý hoặc gửi lại root nếu cần sửa nội dung gốc."], note: "Ưu tiên review các nội dung chạm phụ huynh trước: lịch, phí, thông báo lớp, sự kiện và chứng chỉ." }
-        ),
-    }),
-    l4: lesson({
-        slug: "partner-operational-day-checklist",
-        title: tr("Checklist mở và đóng ngày vận hành", "Opening and closing day checklist", "开店与收店运营清单", "Checklist เปิดและปิดวันทำงาน", "Checklist buka dan tutup hari", "Checklist buka dan tutup hari"),
-        path: "/admin?checklist=open-close",
-        label: practice.daily,
-        screenName: screen("Dashboard"),
-        purpose: tr("Checklist biến dashboard thành nhịp kiểm tra sáng và cuối ngày cho lịch, lớp, đăng ký, hoá đơn và sự cố.", "A checklist turns Dashboard into a morning and closing rhythm for schedules, classes, registrations, invoices, and incidents.", "清单把 Dashboard 变成早晚检查课表、班级、报名、发票和事件的节奏。", "Checklist ทำให้ Dashboard เป็นจังหวะตรวจเช้าและปิดวันสำหรับตาราง ชั้น สมัคร invoice และ incident", "Checklist mengubah Dashboard menjadi ritme pagi dan tutup hari untuk jadwal, kelas, registrasi, invoice, dan insiden.", "Checklist menjadikan Dashboard ritma pagi dan tutup hari untuk jadual, kelas, pendaftaran, invoice dan insiden."),
-        risk: tr("Bỏ sót cuối ngày khiến ngày mai bắt đầu bằng hoá đơn treo, lịch trùng hoặc phản hồi phụ huynh chưa đóng.", "Skipping closing checks makes tomorrow start with pending invoices, schedule conflicts, or unresolved parent feedback.", "漏掉收尾会让明天从挂起发票、冲突课表或未关闭家长反馈开始。", "ข้ามการปิดวันทำให้พรุ่งนี้เริ่มด้วย invoice ค้าง ตารางชน หรือ feedback ผู้ปกครองยังไม่จบ", "Melewati penutupan membuat besok dimulai dengan invoice pending, jadwal bentrok, atau feedback belum selesai.", "Melangkau penutupan membuat esok bermula dengan invoice pending, jadual bertindih atau feedback belum selesai."),
-        vi: viBody(
-            "Checklist mở và đóng ngày vận hành",
-            "Một ngày vận hành của PARTNER nên có hai nhịp cố định. Đầu ngày, kiểm lịch, giáo viên, phòng, đăng ký mới và các lớp có nguy cơ thiếu người. Cuối ngày, kiểm điểm danh, hoá đơn, doanh thu, review, sự kiện và các lỗi cần chuyển root. Checklist giúp branch tránh phụ thuộc trí nhớ của một quản lý duy nhất.",
-            "Không phải mọi việc đều cần xử lý ngay bởi PARTNER. Nếu thiếu capability, checklist vẫn ghi nhận tình trạng và người chịu trách nhiệm tiếp theo. Ví dụ lỗi Bank Accounts chuyển root tài chính, yêu cầu Staff chuyển root nếu chưa có MANAGE_STAFF, còn payroll chỉ dừng ở chuẩn bị đề xuất.",
-            "Đừng đóng ngày chỉ bằng cảm giác quầy đã hết khách. MoovPark còn các dấu vết online: đăng ký pending, hoá đơn chưa khớp, thông báo chưa gửi, review chưa phản hồi và lịch ngày mai chưa khoá.",
-            { steps: ["Đầu ngày mở Dashboard và Schedules.", "Soát lớp hôm nay, teacher assignment, phòng và đăng ký mới.", "Cuối ngày mở Attendance, Invoices, Revenue và Reviews.", "Tạo danh sách việc cần root duyệt hoặc hỗ trợ trước khi rời ca."], note: "Checklist tốt không làm ngày dài hơn; nó làm ngày mai ít bất ngờ hơn." }
-        ),
-    }),
-};
-
-const moreLessons = [
-    ["l5", "partner-build-program-structure", tr("Dựng Programs đúng cấu trúc", "Build program structure", "构建课程项目结构", "สร้างโครงสร้าง Programs", "Membangun struktur Programs", "Membina struktur Programs"), "/admin/programs?step=structure", practice.programs, "Programs", "Programs là khung học tập của chi nhánh: cấp độ, nhóm tuổi, mục tiêu, thứ tự học và cách phụ huynh hiểu lộ trình. Khi tạo chương trình, PARTNER cần dùng ngôn ngữ nhất quán với root để học viên chuyển lớp hoặc học bù không bị lệch tên gọi.", "Nếu mỗi branch đặt Program theo thói quen riêng, Courses và Classes phía sau sẽ rời rạc. Hãy mô tả mục tiêu, đầu ra và điều kiện tham gia rõ ràng; tránh nhồi lịch, học phí hoặc tên giáo viên vào Program vì các dữ liệu đó thuộc lớp sau.", "Đừng tạo Program mới chỉ để sửa một lỗi nhỏ trong mô tả. Việc nhân bản lung tung làm báo cáo enrollment bị chia nhỏ và phụ huynh khó so sánh lộ trình.", ["Mở Programs.", "Kiểm tra program hiện có trước khi tạo mới.", "Nhập tên, nhóm tuổi, mục tiêu và trạng thái.", "Lưu rồi dùng Course để triển khai nội dung cụ thể."], "Program là xương sống học thuật của branch, không phải nơi ghi chú tạm cho ca tư vấn."],
-    ["l6", "partner-create-and-publish-course", tr("Tạo và xuất bản Courses", "Create and publish courses", "创建并发布 Courses", "สร้างและเผยแพร่ Courses", "Membuat dan publish Courses", "Mencipta dan publish Courses"), "/admin/courses?step=publish", practice.courses, "Courses", "Course là sản phẩm học cụ thể nằm dưới Program. PARTNER cần kiểm tên, mô tả, thời lượng, giá trị đầu ra, trạng thái publish và mối liên hệ với lớp dự kiến mở. Course chưa publish không nên được dùng để tư vấn như sản phẩm chính thức.", "Khi cập nhật Course, hãy nghĩ tới các lớp và đăng ký đang phụ thuộc vào nó. Sửa tên hoặc mô tả sau khi đã tuyển sinh cần có thông báo nội bộ để lễ tân, sales và giáo viên không dùng hai phiên bản lời hứa khác nhau.", "Đừng publish chỉ để xem thử ngoài hệ thống. Course publish là tín hiệu vận hành thật; nếu còn nháp, giữ draft và nhờ root/học vụ review trước.", ["Mở Courses.", "Chọn Program đúng.", "Hoàn thiện mô tả, thời lượng và trạng thái.", "Publish khi nội dung đã sẵn sàng cho tư vấn và mở lớp."], "Một Course tốt giúp lớp dễ bán hơn, nhưng quan trọng hơn là giúp giáo viên dạy đúng cam kết."],
-    ["l7", "partner-open-class-and-assign-teacher", tr("Mở lớp và phân công giáo viên từ pool root", "Open classes and assign root-pool teachers", "开班并分配 root 教师池", "เปิดชั้นและมอบหมายครูจาก pool root", "Membuka kelas dan assign guru pool root", "Membuka kelas dan assign guru pool root"), "/admin/classes?step=assign-teacher", practice.teacherAssignments, "Classes", "PARTNER mở lớp trong branch của mình và phân công giáo viên đã thuộc pool của root qua Teacher Assignments. Chi nhánh không tạo giáo viên mới trong pool, không xoá giáo viên khỏi chuỗi và không dùng hồ sơ ngoài MoovPark để thay thế assignment.", "Trước khi mở lớp, hãy kiểm Course, sức chứa, độ tuổi, lịch dự kiến và teacher khả dụng. Nếu giáo viên phù hợp chưa có trong pool, branch gửi yêu cầu cho CENTER/COMPLEX xử lý hồ sơ giáo viên trước, sau đó mới assign vào branch.", "Cạm bẫy là nhập tên giáo viên vào ghi chú lớp thay vì dùng Teacher Assignments. Ghi chú không tạo quyền teacher-web, không hiện lịch dạy và không có audit trail.", ["Mở Teacher Assignments để kiểm giáo viên đã được root quản lý.", "Assign giáo viên vào branch nếu được phép.", "Mở Classes và chọn Course đúng.", "Gắn giáo viên, sức chứa và trạng thái lớp trước khi tuyển sinh."], "Teacher assignment đúng là điều kiện để lịch, điểm danh, báo cáo và payroll phía sau khớp nhau."],
-    ["l8", "partner-build-conflict-free-schedule", tr("Xếp Schedules tránh trùng", "Build conflict-free schedules", "安排无冲突课表", "จัด Schedules ไม่ให้ชน", "Menyusun jadwal tanpa bentrok", "Menyusun jadual tanpa konflik"), "/admin/schedules?check=conflicts", practice.schedules, "Schedules", "Schedules biến lớp thành các buổi học cụ thể. PARTNER cần soát ngày, giờ, phòng, giáo viên, trạng thái nghỉ bù và giới hạn sức chứa trước khi lưu. Một lịch trùng không chỉ làm giáo viên khó xử mà còn kéo theo điểm danh, thông báo và doanh thu sai kỳ.", "Khi đổi lịch, hãy kiểm các đăng ký đang active và thông báo liên quan. Nếu đổi vì sự kiện, ngày lễ hoặc giáo viên nghỉ, ghi lý do rõ ràng trong hệ thống để người xem sau hiểu vì sao session thay đổi.", "Đừng xếp lịch dựa trên file cá nhân của quản lý. File ngoài có thể giúp nháp, nhưng lịch chính thức phải nằm trong Schedules để teacher-web và phụ huynh nhận đúng dữ liệu.", ["Mở Schedules.", "Lọc theo lớp hoặc giáo viên.", "Kiểm xung đột phòng, giờ và teacher.", "Lưu lịch chính thức rồi thông báo người liên quan theo quyền được cấp."], "Lịch sạch là nền móng cho attendance sạch; sửa lịch muộn luôn đắt hơn kiểm trước khi publish."],
-    ["l9", "partner-process-registration", tr("Xử lý Registrations", "Process registrations", "处理 Registrations", "จัดการ Registrations", "Memproses Registrations", "Memproses Registrations"), "/admin/registrations?status=pending", practice.registrations, "Registrations", "Registrations là nơi branch chuyển nhu cầu học thành hồ sơ ghi danh có trạng thái. PARTNER cần kiểm lớp, học viên, gói học, số tiền, ghi chú tư vấn và bằng chứng thanh toán trước khi xác nhận. Một registration chưa rõ tiền hoặc lớp không nên được đẩy sang active chỉ để kịp chỉ tiêu.", "Khi phụ huynh thay đổi lớp hoặc lịch học, cập nhật trong registration theo trạng thái hiện tại thay vì tạo hồ sơ song song. Điều này giữ doanh thu, invoice và danh sách lớp cùng nói một câu chuyện.", "Đừng dùng registration như sổ nháp tư vấn. Lead chưa đủ thông tin nên nằm ở luồng tư vấn/sales; registration là cam kết vận hành cần kiểm soát.", ["Mở Registrations và lọc pending.", "Kiểm student, class, course và số tiền.", "Đối chiếu invoice hoặc payment note.", "Xác nhận, từ chối hoặc yêu cầu bổ sung thông tin theo trạng thái thật."], "Registration đúng giúp branch không phải tranh luận sau này về ai đã hứa gì với phụ huynh."],
-    ["l10", "partner-manage-students-when-delegated", tr("Quản lý Students khi có MANAGE_STUDENTS", "Manage Students with MANAGE_STUDENTS", "拥有 MANAGE_STUDENTS 时管理 Students", "จัดการ Students เมื่อมี MANAGE_STUDENTS", "Mengelola Students dengan MANAGE_STUDENTS", "Mengurus Students dengan MANAGE_STUDENTS"), "/admin/students?capability=MANAGE_STUDENTS", practice.students, "Students", "Điều kiện quyền: cần `MANAGE_STUDENTS`. Nếu menu Students không hiện, PARTNER phải nhờ CENTER/COMPLEX cập nhật hồ sơ học viên hoặc cấp capability; không nhập URL trực tiếp và không mượn tài khoản staff/root. Khi có quyền, branch chỉ xử lý học viên thuộc phạm vi branch hoặc đang học lớp của branch.", "Hồ sơ học viên chứa dữ liệu trẻ em và phụ huynh, nên mọi chỉnh sửa cần rõ lý do: số điện thoại, ngày sinh, lớp đang học, trạng thái bảo lưu hoặc thông tin liên hệ. Nếu một học viên thuộc root pool nhưng chỉ học tạm ở branch, hãy cẩn thận trước khi sửa thông tin nền.", "Đừng tạo trùng học viên để né việc thiếu quyền. Hồ sơ trùng làm invoice, attendance, chứng chỉ và báo cáo học tập sai người.", ["Kiểm tra menu Students có hiển thị.", "Tìm học viên bằng tên, số điện thoại hoặc lớp.", "Sửa đúng trường cần thiết và ghi chú nếu là thay đổi nhạy cảm.", "Nếu không chắc ownership, chuyển root xác minh trước."], "Quyền Students mở thao tác, nhưng không xoá nghĩa vụ bảo vệ dữ liệu trẻ em."],
-    ["l11", "partner-record-and-correct-attendance", tr("Ghi và sửa Attendance có dấu vết", "Record and correct auditable attendance", "记录并修正可审计考勤", "บันทึกและแก้ Attendance มีหลักฐาน", "Mencatat dan koreksi Attendance beraudit", "Merekod dan membetulkan Attendance beraudit"), "/admin/attendance?mode=correction", practice.attendance, "Attendance", "Attendance mở mặc định cho PARTNER vì đây là dữ liệu vận hành lớp của branch. Quản lý chi nhánh dùng màn này để kiểm giáo viên đã điểm danh, xử lý vắng mặt, ghi lý do sửa và theo dõi lớp có dấu hiệu rơi rụng.", "Khi sửa điểm danh, đừng thay đổi im lặng. Hãy đối chiếu lịch, giáo viên, bằng chứng check-in hoặc thông tin phụ huynh, sau đó ghi lý do đủ rõ để root hoặc học vụ đọc lại hiểu. Attendance là đầu vào cho báo cáo học tập và đôi khi ảnh hưởng payroll.", "Cạm bẫy là sửa hàng loạt vì một phụ huynh phàn nàn mà chưa kiểm session. Một lỗi nhỏ trong ngày giờ có thể biến thành sai lịch sử chuyên cần của cả lớp.", ["Mở Attendance và lọc theo lớp/ngày.", "Kiểm session, teacher và danh sách học viên.", "Sửa trạng thái từng học viên khi có căn cứ.", "Ghi lý do và kiểm lại báo cáo lớp sau khi lưu."], "Điểm danh sạch là bằng chứng vận hành, không chỉ là danh sách có mặt vắng mặt."],
-    ["l12", "partner-run-events", tr("Tạo Events và kiểm soát người tham dự", "Run Events and control attendees", "运营 Events 并控制参与者", "จัด Events และควบคุมผู้เข้าร่วม", "Menjalankan Events dan mengontrol peserta", "Menjalankan Events dan mengawal peserta"), "/admin/events?mode=participants", practice.events, "Events", "Events có thể hiển thị tùy cây tenant và gói, nhưng với PARTNER được phép thấy menu thì mọi dữ liệu vẫn phải nằm trong branch. Sự kiện cần có tên, thời gian, sức chứa, đối tượng, trạng thái publish và cách xử lý đăng ký tham dự.", "Trước ngày diễn ra, branch kiểm danh sách người tham dự, lớp liên quan, nhân sự trực và thông điệp gửi phụ huynh. Nếu sự kiện dùng check-in hoặc MoovPass, chỉ thực hiện phần được uỷ quyền; thiếu MANAGE_MOOVPASS thì chuyển người có quyền xử lý quét.", "Đừng dùng Events để broadcast thông báo ngoài phạm vi. Event là hoạt động có ngữ cảnh; gửi nhầm toàn chuỗi hoặc nhầm branch sẽ tạo trải nghiệm rất khó thu hồi.", ["Mở Events.", "Tạo hoặc cập nhật sự kiện thuộc branch.", "Kiểm capacity, thời gian và danh sách đăng ký.", "Sau sự kiện, đối chiếu người tham dự với ghi chú vận hành."], "Một sự kiện tốt kết thúc bằng dữ liệu tham dự rõ ràng, không chỉ bằng ảnh đẹp trên nhóm chat."],
-    ["l13", "partner-read-branch-revenue", tr("Đọc Revenue của chi nhánh", "Read branch Revenue", "读取分校 Revenue", "อ่าน Revenue ของสาขา", "Membaca Revenue cabang", "Membaca Revenue cawangan"), "/admin/revenue?period=month", practice.revenue, "Revenue", "Revenue của PARTNER phản ánh dòng tiền gắn với vận hành branch, không phải báo cáo tài chính toàn CENTER/COMPLEX. Khi xem doanh thu, hãy lọc đúng kỳ, loại giao dịch, lớp, trạng thái invoice và các khoản điều chỉnh để biết con số đã thu hay chỉ mới ghi nhận.", "Doanh thu nên được đọc cùng Invoices và Registrations. Một tháng có nhiều đăng ký pending có thể làm pipeline đẹp nhưng tiền thật chưa về. Ngược lại, refund hoặc chuyển lớp có thể làm số ngày hiện tại khác với cảm giác tại quầy.", "Đừng chụp một KPI Revenue rồi gửi như kết quả cuối tháng. Số liệu cần trạng thái, kỳ và phạm vi; thiếu ba thứ đó thì người nhận rất dễ hiểu sai.", ["Mở Revenue.", "Chọn kỳ ngày hoặc tháng.", "Đối chiếu lớp, invoice và registration liên quan.", "Ghi chú các khoản cần root kế toán xử lý tiếp."], "Revenue là nơi ra quyết định, nhưng quyết định tốt luôn đi kèm đối soát nguồn."],
-    ["l14", "partner-reconcile-invoices", tr("Đối soát Invoices", "Reconcile Invoices", "对账 Invoices", "กระทบยอด Invoices", "Rekonsiliasi Invoices", "Rekonsiliasi Invoices"), "/admin/invoices?reconcile=1", practice.invoices, "Invoices", "Invoices là bằng chứng thu tiền và nghĩa vụ tài chính với phụ huynh. PARTNER cần kiểm trạng thái, số tiền, học viên, lớp, phương thức thanh toán và liên hệ với registration trước khi đánh dấu đã xử lý hoặc báo root hỗ trợ.", "Khi có lệch giữa tiền thực nhận và invoice, đừng sửa đại một bên. Hãy ghi nhận nguồn lệch: phụ huynh chuyển thiếu, chọn nhầm lớp, hoàn phí, đổi gói, hoặc thanh toán vào tài khoản root thay vì tài khoản branch. Sau đó chuyển đúng người có quyền quyết định.", "Cạm bẫy là coi invoice paid như mọi việc đã xong. Nếu registration chưa active hoặc attendance chưa gắn lớp, branch vẫn còn việc vận hành cần khớp.", ["Mở Invoices và lọc unpaid, paid, overdue.", "Mở chi tiết invoice có nghi vấn.", "Đối chiếu registration, student và bằng chứng thanh toán.", "Ghi chú sai lệch rồi xử lý trong đúng quyền của branch."], "Đối soát tốt làm giảm tranh cãi phụ huynh và giúp báo cáo revenue đáng tin."],
-    ["l15", "partner-manage-bank-account-when-delegated", tr("Bank Accounts khi có MANAGE_BANK_ACCOUNTS", "Bank Accounts with MANAGE_BANK_ACCOUNTS", "拥有 MANAGE_BANK_ACCOUNTS 时管理 Bank Accounts", "Bank Accounts เมื่อมี MANAGE_BANK_ACCOUNTS", "Bank Accounts dengan MANAGE_BANK_ACCOUNTS", "Bank Accounts dengan MANAGE_BANK_ACCOUNTS"), "/admin/bank-accounts?capability=MANAGE_BANK_ACCOUNTS", practice.bank, "Bank Accounts", "Điều kiện quyền: cần `MANAGE_BANK_ACCOUNTS`. Nếu menu Bank Accounts không hiện, PARTNER phải dùng tài khoản nhận tiền do root cấu hình hoặc gửi yêu cầu uỷ quyền; không tự đưa số tài khoản ngoài MoovPark vào tin nhắn phụ huynh. Khi có quyền, branch khai báo tài khoản nhận học phí riêng theo quy định của root.", "Tài khoản ngân hàng là dữ liệu tài chính nhạy cảm. Mỗi thay đổi cần kiểm chủ tài khoản, ngân hàng, số tài khoản, trạng thái active và luồng fallback về root. Nếu nhập sai một chữ số, invoice và bằng chứng thanh toán phía phụ huynh có thể lệch nhiều ngày.", "Đừng sửa Bank Accounts trong lúc đang xử lý một đợt thanh toán lớn nếu chưa thông báo đội quầy. Phụ huynh có thể nhận hai hướng dẫn chuyển khoản khác nhau.", ["Kiểm tra menu Bank Accounts có hiển thị.", "Mở danh sách tài khoản của branch.", "Thêm hoặc cập nhật tài khoản theo dữ liệu xác minh.", "Đặt active/fallback rõ ràng và báo người xử lý invoice."], "Capability ngân hàng mở quyền cấu hình, nhưng root vẫn là nơi đặt quy tắc tài chính chung."],
-    ["l16", "partner-prepare-payroll-for-approval", tr("Chuẩn bị Payroll Preparation", "Prepare Payroll Preparation", "准备 Payroll Preparation", "เตรียม Payroll Preparation", "Menyiapkan Payroll Preparation", "Menyediakan Payroll Preparation"), "/admin/payroll-prepare?period=current", practice.payroll, "Payroll Preparation", "Điều kiện quyền: cần `PREPARE_BRANCH_PAYROLL`. Nếu chưa được cấp, PARTNER chỉ tổng hợp dữ liệu attendance, lịch dạy và ghi chú gửi root; không nhập URL và không hứa ngày chi lương. Khi có quyền, branch chuẩn bị đề xuất bảng lương cho phần việc tại chi nhánh.", "PARTNER không duyệt và không chi payroll. Vai trò của branch là đối chiếu buổi dạy, vắng mặt, dạy bù, bonus/phạt theo quy định và ghi lý do rõ ràng để CENTER/COMPLEX duyệt cuối. Mọi khoản chưa chắc nên để trạng thái cần review.", "Cạm bẫy là coi payroll preparation như bảng lương cuối cùng. Nếu gửi thông tin đó cho giáo viên như cam kết chi trả, branch đã vượt quyền và dễ tạo tranh chấp.", ["Mở Payroll Preparation khi có capability.", "Chọn kỳ lương và lọc giáo viên/lớp của branch.", "Đối chiếu attendance, schedules và ghi chú điều chỉnh.", "Gửi proposal cho root duyệt; không tự đánh dấu đã chi."], "Một đề xuất payroll tốt giúp root duyệt nhanh hơn vì có đủ nguồn, không vì branch quyết thay root."],
-    ["l17", "partner-manage-staff-when-delegated", tr("Staff khi có MANAGE_STAFF", "Staff with MANAGE_STAFF", "拥有 MANAGE_STAFF 时管理 Staff", "Staff เมื่อมี MANAGE_STAFF", "Staff dengan MANAGE_STAFF", "Staff dengan MANAGE_STAFF"), "/admin/staff?capability=MANAGE_STAFF", practice.staff, "Staff", "Điều kiện quyền: cần `MANAGE_STAFF`. Nếu menu Staff không hiện, PARTNER gửi yêu cầu nhân sự cho CENTER/COMPLEX; không tạo tài khoản bằng đường vòng và không dùng chung login tại quầy. Khi có quyền, branch quản staff phục vụ vận hành branch như lễ tân, học vụ hoặc sales theo phạm vi được root mở.", "Staff là người có thể chạm dữ liệu phụ huynh, học viên, lịch và hoá đơn. Khi thêm hoặc sửa staff, hãy chọn role đúng việc, trạng thái active đúng thời điểm, số điện thoại/email chính xác và thu hồi quyền khi nghỉ việc. Thu hồi quyền không xoá lịch sử thao tác cũ.", "Đừng cấp role cao hơn chỉ để staff thấy một menu nhanh hơn. Cấp thừa quyền làm hỏng mô hình phân tách trách nhiệm và tăng rủi ro dữ liệu.", ["Kiểm tra menu Staff có hiển thị.", "Tạo hoặc cập nhật staff theo hồ sơ đã xác minh.", "Chọn role sát công việc và branch scope.", "Khi nhân sự nghỉ, deactivate thay vì xoá dấu vết."], "Quản staff tốt là cân bằng giữa tốc độ vận hành và dấu vết trách nhiệm."],
-    ["l18", "partner-recruit-when-delegated", tr("Recruitment khi có MANAGE_RECRUITMENT", "Recruitment with MANAGE_RECRUITMENT", "拥有 MANAGE_RECRUITMENT 时使用 Recruitment", "Recruitment เมื่อมี MANAGE_RECRUITMENT", "Recruitment dengan MANAGE_RECRUITMENT", "Recruitment dengan MANAGE_RECRUITMENT"), "/admin/recruitment?capability=MANAGE_RECRUITMENT", practice.recruitment, "Recruitment", "Điều kiện quyền: cần `MANAGE_RECRUITMENT`. Nếu menu Recruitment không hiện, chi nhánh gửi nhu cầu tuyển dụng cho root hoặc HR; không thu hồ sơ ứng viên bằng bảng riêng rồi hứa lịch phỏng vấn ngoài hệ thống. Khi được cấp, branch thao tác job post và ứng viên trong phạm vi branch.", "Tuyển dụng cần rõ vị trí, lịch làm, yêu cầu chứng chỉ, người phỏng vấn và trạng thái ứng viên. Với giáo viên, việc tuyển chưa đồng nghĩa đã thuộc teacher pool; root vẫn cần xử lý hồ sơ để người đó có thể được assign đúng cách.", "Đừng dùng Recruitment để thay thế Teacher Assignments. Ứng viên là người đang xét tuyển; teacher pool là người đã đủ điều kiện để branch phân công.", ["Mở Recruitment khi có capability.", "Tạo nhu cầu tuyển hoặc cập nhật ứng viên theo branch.", "Ghi trạng thái phỏng vấn và ghi chú chuyên môn.", "Khi ứng viên đạt, chuyển root/HR hoàn tất hồ sơ trước khi assign."], "Recruitment tốt tạo nguồn nhân lực, nhưng quyền dạy thật vẫn phải đi qua pool chính thức."],
-    ["l19", "partner-operate-moovpass-when-delegated", tr("MoovPass khi có MANAGE_MOOVPASS", "MoovPass with MANAGE_MOOVPASS", "拥有 MANAGE_MOOVPASS 时运营 MoovPass", "MoovPass เมื่อมี MANAGE_MOOVPASS", "MoovPass dengan MANAGE_MOOVPASS", "MoovPass dengan MANAGE_MOOVPASS"), "/admin/moovpass?capability=MANAGE_MOOVPASS", practice.moovpass, "MoovPass", "Điều kiện quyền: cần `MANAGE_MOOVPASS` và tenant phải thuộc cây được mở MoovPass. Nếu menu MoovPass hoặc Scan không hiện, PARTNER chuyển ca quét/thẻ cho người có quyền; không lưu mã thẻ trong ghi chú ngoài hệ thống. Khi có quyền, branch quản thẻ và lịch sử quét trong phạm vi branch.", "MoovPass liên quan check-in, quyền vào lớp hoặc dịch vụ tại điểm vận hành. Khi xử lý lỗi quét, hãy kiểm học viên, trạng thái thẻ, thời điểm scan, thiết bị và kết nối. Nếu scan nhầm, ghi nhận sự cố thay vì xoá dấu vết.", "Cạm bẫy là xử lý thẻ như mã giảm giá tự do. MoovPass có lịch sử sử dụng; mọi lần cấp, khoá hoặc quét đều cần khớp người và branch.", ["Mở MoovPass hoặc Scan History khi có capability.", "Tìm học viên/thẻ cần xử lý.", "Kiểm trạng thái active, bị khoá hoặc lỗi scan.", "Ghi chú sự cố và báo root nếu vượt thẩm quyền."], "Dịch vụ quét tốt nhất là dịch vụ có lịch sử rõ, không phải dịch vụ sửa nhanh trong im lặng."],
-    ["l20", "partner-send-class-notifications-when-delegated", tr("Notifications trong lớp của chi nhánh", "Notifications for branch classes", "向分校班级发送 Notifications", "Notifications สำหรับชั้นของสาขา", "Notifications untuk kelas cabang", "Notifications untuk kelas cawangan"), "/admin/notifications?capability=MANAGE_NOTIFICATIONS", practice.notifications, "Notifications", "Điều kiện quyền: cần `MANAGE_NOTIFICATIONS`. Nếu menu Notifications không hiện, PARTNER nhờ CENTER/COMPLEX hoặc học vụ gửi hộ; không dùng sự kiện, chat cá nhân hoặc tài khoản khác để broadcast. Khi có quyền, branch chỉ gửi thông báo tới lớp thuộc chính chi nhánh.", "Thông báo lớp cần có mục tiêu rõ: đổi lịch, nhắc học phí, chuẩn bị dụng cụ, sự kiện hoặc thông tin khẩn. Trước khi gửi, hãy kiểm class, audience, ngôn ngữ, thời gian gửi và người chịu trách nhiệm trả lời phụ huynh.", "Đừng chọn audience rộng hơn vì muốn chắc mọi người nhận được. Thông báo sai phạm vi khó thu hồi và có thể lộ thông tin lớp cho phụ huynh không liên quan.", ["Mở Notifications khi có capability.", "Chọn class thuộc branch.", "Soạn nội dung ngắn, đúng ngôn ngữ và đúng thời điểm.", "Gửi rồi kiểm lịch sử thông báo để tránh gửi lặp."], "Thông báo tốt là thông báo đúng người, đúng lớp, đúng lúc; không phải thông báo dài nhất."],
-    ["l21", "partner-read-and-act-on-reviews", tr("Đọc Reviews và đóng vòng phản hồi", "Read Reviews and close feedback loops", "读取 Reviews 并闭环反馈", "อ่าน Reviews และปิด feedback loop", "Membaca Reviews dan menutup feedback", "Membaca Reviews dan menutup feedback"), "/admin/reviews?followup=1", practice.reviews, "Reviews", "Reviews là nguồn tín hiệu chất lượng trực tiếp từ phụ huynh hoặc học viên. PARTNER cần đọc theo lớp, giáo viên, thời điểm, nội dung và mức độ khẩn. Một review thấp không chỉ là điểm số; nó là lời nhắc kiểm lại lịch, chăm sóc, giáo viên hoặc kỳ vọng tư vấn.", "Khi phản hồi review, hãy ghi hành động cụ thể: gọi phụ huynh, quan sát lớp, đổi lịch học bù, nhắc giáo viên cập nhật report hoặc chuyển root nếu liên quan chính sách. Đóng vòng nghĩa là có hành động và người chịu trách nhiệm, không phải chỉ đánh dấu đã đọc.", "Đừng tranh luận với phụ huynh bằng cảm tính trong kênh ngoài hệ thống. Review cần được xử lý có dấu vết để lần sau branch biết vấn đề đã lặp hay đã cải thiện.", ["Mở Reviews và lọc theo thời gian/lớp.", "Ưu tiên review thấp hoặc có từ khoá khẩn.", "Ghi hành động follow-up và chủ sở hữu.", "Theo dõi lại sau buổi học kế tiếp."], "Chất lượng được cải thiện bằng vòng phản hồi đóng kín, không bằng việc tránh đọc đánh giá khó."],
-    ["l22", "partner-use-reports-when-delegated", tr("Reports khi có MANAGE_REPORTS", "Reports with MANAGE_REPORTS", "拥有 MANAGE_REPORTS 时使用 Reports", "Reports เมื่อมี MANAGE_REPORTS", "Reports dengan MANAGE_REPORTS", "Reports dengan MANAGE_REPORTS"), "/admin/reports?capability=MANAGE_REPORTS", practice.reports, "Reports", "Điều kiện quyền: cần `MANAGE_REPORTS`. Nếu menu Reports không hiện, PARTNER xin root xuất hoặc cấp quyền; không chụp dữ liệu từ nhiều màn để ghép báo cáo ngoài. Khi có quyền, branch đọc báo cáo theo lớp, học viên, doanh thu hoặc vận hành trong phạm vi branch.", "Reports giúp phát hiện xu hướng: lớp sắp đầy, học viên nghỉ nhiều, doanh thu lệch kỳ, giáo viên chậm báo cáo hoặc event chuyển đổi thấp. Đọc report cần đi kèm câu hỏi vận hành cụ thể; nếu không, người xem dễ bị chìm trong số liệu.", "Cạm bẫy là coi Reports như quyền xem mọi thứ. Capability này mở báo cáo branch, không mở dữ liệu toàn chuỗi hoặc hồ sơ root ngoài phạm vi.", ["Mở Reports khi có capability.", "Chọn mẫu báo cáo và kỳ dữ liệu.", "Lọc theo lớp, course hoặc nhóm học viên.", "Ghi hành động tiếp theo từ insight chính."], "Report hữu ích nhất khi kết thúc bằng một quyết định nhỏ nhưng rõ ràng cho branch."],
-    ["l23", "partner-issue-certificates-when-delegated", tr("Certificates và quyền mẫu tách biệt", "Certificates and separate template permission", "Certificates 与模板权限分离", "Certificates และสิทธิ์ template แยกกัน", "Certificates dan izin template terpisah", "Certificates dan kebenaran template berasingan"), "/admin/certificates?capability=MANAGE_CERTIFICATES", practice.certificates, "Certificates", "Điều kiện quyền: cần `MANAGE_CERTIFICATES` để cấp chứng chỉ; cần thêm `MANAGE_CERTIFICATE_TEMPLATES` nếu muốn quản lý mẫu trong trang Certificates. Nếu thiếu một trong hai quyền, PARTNER phải nhờ CENTER/COMPLEX hoặc học vụ xử lý phần tương ứng, không tự tạo mẫu ngoài MoovPark.", "Chứng chỉ là credential của trung tâm/root, nên branch phải kiểm đúng học viên, course, lớp, ngày hoàn thành, mẫu, ngôn ngữ và trạng thái phê duyệt trước khi cấp. Mẫu chứng chỉ sai logo hoặc sai điều kiện hoàn thành có thể làm ảnh hưởng uy tín toàn hệ thống.", "Đừng cấp chứng chỉ để làm hài lòng phụ huynh khi attendance hoặc course completion chưa đủ. Một chứng chỉ sai thường khó sửa hơn một lời giải thích chậm vài giờ.", ["Mở Certificates khi có capability.", "Chọn học viên và course đủ điều kiện.", "Kiểm template và dữ liệu hiển thị.", "Cấp chứng chỉ hoặc chuyển root/học vụ khi thiếu quyền mẫu."], "Quyền cấp và quyền sửa mẫu tách nhau để branch vận hành nhanh nhưng vẫn bảo vệ chuẩn credential."],
-    ["l24", "partner-month-end-control-checklist", tr("Checklist kiểm soát cuối tháng", "Month-end control checklist", "月末控制清单", "Checklist ควบคุมสิ้นเดือน", "Checklist kontrol akhir bulan", "Checklist kawalan akhir bulan"), "/admin?checklist=month-end", practice.monthEnd, "Dashboard", "Cuối tháng là lúc PARTNER gom các luồng vận hành thành một bức tranh sạch: lớp đang chạy, attendance, registrations, invoices, revenue, payroll proposal, reviews, reports và các capability đang mở. Checklist cuối tháng giúp root duyệt nhanh và giúp branch bước sang kỳ mới không mang nợ dữ liệu.", "Hãy kiểm cả việc quyền có còn phù hợp không. Staff đã nghỉ cần deactivate, payroll đã gửi cần chờ root duyệt, bank account thay đổi cần đối soát, notifications quan trọng cần có lịch sử, certificates cần khớp điều kiện hoàn thành. Thu hồi capability chỉ chặn việc sau này, không xoá dấu vết đã phát sinh.", "Đừng dọn dữ liệu bằng cách xoá hoặc sửa lịch sử cho đẹp số. Cuối tháng cần trung thực để tháng sau vận hành tốt hơn, không phải làm dashboard trông sạch tạm thời.", ["Mở Dashboard cuối tháng và ghi kỳ kiểm soát.", "Soát Attendance, Invoices, Revenue và Reviews.", "Kiểm các màn capability-gated đang được branch dùng.", "Gửi root danh sách việc cần duyệt hoặc khoá trước kỳ mới."], "Một kỳ tháng khép lại tốt là kỳ mà người khác có thể đọc lại và hiểu branch đã làm gì."],
-];
-
-for (const [key, slug, title, path, label, screenName, opening, checklist, trap, steps, note] of moreLessons) {
-    lessons[key] = lesson({
-        slug,
-        title,
-        path,
-        label,
-        screenName: screen(screenName),
-        purpose: autoPurpose(title, screen(screenName)),
-        risk: autoRisk(title),
-        vi: viBody(title.vi, opening, checklist, trap, { steps, note }),
-    });
-}
-
-const quiz = {
-    scope: chapterQuiz("Phạm vi chi nhánh", [
-        { right: rights.stayInBranch, wrong1: wrong.directUrl, wrong2: wrong.otherBranch, wrong3: wrong.outsideSheet },
-        { right: rights.askRoot, wrong1: wrong.directUrl, wrong2: wrong.otherBranch, wrong3: wrong.deleteHistory },
-        { right: rights.useVisibleMenu, wrong1: wrong.directUrl, wrong2: wrong.outsideSheet, wrong3: wrong.otherBranch },
-        { right: rights.reconcile, wrong1: wrong.outsideSheet, wrong2: wrong.deleteHistory, wrong3: wrong.directUrl },
-        { right: rights.askRoot, wrong1: wrong.otherBranch, wrong2: wrong.directUrl, wrong3: wrong.outsideSheet },
-        { right: rights.useVisibleMenu, wrong1: wrong.deleteHistory, wrong2: wrong.directUrl, wrong3: wrong.otherBranch },
-    ]),
-    setup: chapterQuiz("Dựng lớp học", [
-        { right: tr("Tạo Program trước rồi gắn Course đúng cấu trúc", "Create Program first, then attach Course correctly", "先创建 Program，再正确关联 Course", "สร้าง Program ก่อนแล้วผูก Course ให้ถูก", "Buat Program dulu lalu hubungkan Course benar", "Cipta Program dahulu kemudian pautkan Course betul"), wrong1: wrong.outsideSheet, wrong2: wrong.otherBranch, wrong3: wrong.directUrl },
-        { right: tr("Chỉ publish Course khi nội dung đã sẵn sàng tư vấn", "Publish Course only when ready for advising", "Course 准备好咨询后才 publish", "publish Course เมื่อพร้อมให้คำปรึกษาเท่านั้น", "Publish Course hanya saat siap untuk konsultasi", "Publish Course hanya apabila sedia untuk konsultasi"), wrong1: wrong.outsideSheet, wrong2: wrong.deleteHistory, wrong3: wrong.directUrl },
-        { right: tr("Assign giáo viên đã thuộc pool root", "Assign teachers already in the root pool", "分配已在 root 池中的教师", "assign ครูที่อยู่ใน pool root แล้ว", "Assign guru yang sudah ada di pool root", "Assign guru yang sudah ada dalam pool root"), wrong1: tr("Tạo giáo viên mới trong branch", "Create a new teacher in the branch", "在分校新建教师", "สร้างครูใหม่ใน branch", "Membuat guru baru di branch", "Mencipta guru baharu dalam branch"), wrong2: wrong.outsideSheet, wrong3: wrong.otherBranch },
-        { right: tr("Kiểm xung đột giáo viên, phòng và thời gian", "Check teacher, room, and time conflicts", "检查教师、教室和时间冲突", "ตรวจครู ห้อง และเวลาไม่ให้ชน", "Cek bentrok guru, ruangan, dan waktu", "Semak konflik guru, bilik dan masa"), wrong1: wrong.outsideSheet, wrong2: wrong.deleteHistory, wrong3: wrong.directUrl },
-        { right: rights.reconcile, wrong1: wrong.otherBranch, wrong2: wrong.directUrl, wrong3: wrong.outsideSheet },
-        { right: rights.useVisibleMenu, wrong1: wrong.directUrl, wrong2: wrong.otherBranch, wrong3: wrong.deleteHistory },
-    ]),
-    operations: chapterQuiz("Đăng ký và buổi học", [
-        { right: tr("Xác nhận registration sau khi khớp lớp, tiền và học viên", "Confirm registration after class, money, and student match", "班级、金额和学员匹配后确认报名", "ยืนยัน registration หลังชั้น เงิน และนักเรียนตรงกัน", "Konfirmasi registration setelah kelas, uang, dan siswa cocok", "Sahkan registration selepas kelas, wang dan pelajar padan"), wrong1: wrong.outsideSheet, wrong2: wrong.deleteHistory, wrong3: wrong.directUrl },
-        { right: tr("Với Students bị ẩn, xin MANAGE_STUDENTS hoặc nhờ root xử lý", "If Students is hidden, ask for MANAGE_STUDENTS or root help", "Students 隐藏时申请 MANAGE_STUDENTS 或请 root 处理", "ถ้า Students ถูกซ่อน ให้ขอ MANAGE_STUDENTS หรือให้ root ช่วย", "Jika Students tersembunyi, minta MANAGE_STUDENTS atau bantuan root", "Jika Students tersembunyi, minta MANAGE_STUDENTS atau bantuan root"), wrong1: wrong.directUrl, wrong2: wrong.otherBranch, wrong3: wrong.outsideSheet },
-        { right: tr("Sửa attendance với lý do và căn cứ session", "Correct attendance with reason and session evidence", "带理由和课次依据修正考勤", "แก้ attendance พร้อมเหตุผลและหลักฐาน session", "Koreksi attendance dengan alasan dan bukti session", "Betulkan attendance dengan sebab dan bukti session"), wrong1: wrong.deleteHistory, wrong2: wrong.outsideSheet, wrong3: wrong.otherBranch },
-        { right: tr("Quản Events trong phạm vi branch và capacity thật", "Manage Events within branch scope and real capacity", "在分校范围和真实容量内管理 Events", "จัด Events ใน scope branch และ capacity จริง", "Kelola Events dalam scope branch dan kapasitas nyata", "Urus Events dalam skop branch dan kapasiti sebenar"), wrong1: wrong.otherBranch, wrong2: wrong.directUrl, wrong3: wrong.deleteHistory },
-        { right: rights.reconcile, wrong1: wrong.outsideSheet, wrong2: wrong.directUrl, wrong3: wrong.otherBranch },
-        { right: rights.stayInBranch, wrong1: wrong.otherBranch, wrong2: wrong.deleteHistory, wrong3: wrong.directUrl },
-    ]),
-    finance: chapterQuiz("Tài chính chi nhánh", [
-        { right: tr("Đọc Revenue cùng kỳ, trạng thái và phạm vi branch", "Read Revenue with period, status, and branch scope", "按期间、状态和分校范围读 Revenue", "อ่าน Revenue พร้อมรอบ สถานะ และ scope branch", "Baca Revenue dengan periode, status, dan scope cabang", "Baca Revenue dengan tempoh, status dan skop cawangan"), wrong1: wrong.outsideSheet, wrong2: wrong.otherBranch, wrong3: wrong.directUrl },
-        { right: tr("Đối soát Invoice với registration và bằng chứng thanh toán", "Reconcile Invoice with registration and payment evidence", "用报名和付款凭证对账 Invoice", "กระทบยอด Invoice กับ registration และหลักฐานชำระเงิน", "Cocokkan Invoice dengan registration dan bukti pembayaran", "Padankan Invoice dengan registration dan bukti bayaran"), wrong1: wrong.deleteHistory, wrong2: wrong.otherBranch, wrong3: wrong.outsideSheet },
-        { right: tr("Chỉ sửa Bank Accounts khi có MANAGE_BANK_ACCOUNTS", "Edit Bank Accounts only with MANAGE_BANK_ACCOUNTS", "仅在拥有 MANAGE_BANK_ACCOUNTS 时修改 Bank Accounts", "แก้ Bank Accounts เฉพาะเมื่อมี MANAGE_BANK_ACCOUNTS", "Edit Bank Accounts hanya dengan MANAGE_BANK_ACCOUNTS", "Edit Bank Accounts hanya dengan MANAGE_BANK_ACCOUNTS"), wrong1: wrong.directUrl, wrong2: wrong.outsideSheet, wrong3: wrong.otherBranch },
-        { right: rights.prepareOnly, wrong1: tr("Tự duyệt và chi payroll", "Approve and pay payroll directly", "自行批准并支付 payroll", "อนุมัติและจ่าย payroll เอง", "Menyetujui dan membayar payroll sendiri", "Meluluskan dan membayar payroll sendiri"), wrong2: wrong.deleteHistory, wrong3: wrong.outsideSheet },
-        { right: rights.askRoot, wrong1: wrong.directUrl, wrong2: wrong.otherBranch, wrong3: wrong.outsideSheet },
-        { right: rights.reconcile, wrong1: wrong.deleteHistory, wrong2: wrong.directUrl, wrong3: wrong.otherBranch },
-    ]),
-    services: chapterQuiz("Dịch vụ uỷ quyền", [
-        { right: tr("Cấp Staff theo role sát công việc khi có MANAGE_STAFF", "Grant Staff by job-fit role with MANAGE_STAFF", "拥有 MANAGE_STAFF 时按岗位授予 Staff", "ให้ Staff ตาม role งานเมื่อมี MANAGE_STAFF", "Berikan Staff sesuai peran kerja dengan MANAGE_STAFF", "Berikan Staff mengikut role kerja dengan MANAGE_STAFF"), wrong1: wrong.directUrl, wrong2: wrong.otherBranch, wrong3: wrong.deleteHistory },
-        { right: tr("Dùng Recruitment cho ứng viên, Teacher Assignments cho teacher pool", "Use Recruitment for candidates and Teacher Assignments for teacher pool", "Recruitment 管候选人，Teacher Assignments 管教师池", "ใช้ Recruitment กับผู้สมัคร และ Teacher Assignments กับ teacher pool", "Gunakan Recruitment untuk kandidat dan Teacher Assignments untuk pool guru", "Gunakan Recruitment untuk calon dan Teacher Assignments untuk pool guru"), wrong1: wrong.outsideSheet, wrong2: wrong.otherBranch, wrong3: wrong.directUrl },
-        { right: tr("Xử lý MoovPass trong lịch sử thẻ và scan của branch", "Handle MoovPass in branch card and scan history", "在分校卡和扫描历史中处理 MoovPass", "จัด MoovPass ในประวัติบัตรและ scan ของ branch", "Tangani MoovPass pada riwayat kartu dan scan branch", "Urus MoovPass pada sejarah kad dan scan branch"), wrong1: wrong.outsideSheet, wrong2: wrong.deleteHistory, wrong3: wrong.otherBranch },
-        { right: rights.classOnly, wrong1: tr("Broadcast toàn chuỗi từ tài khoản branch", "Broadcast to the whole chain from a branch account", "用分校账号广播全链", "broadcast ทั้งเครือข่ายจากบัญชี branch", "Broadcast seluruh chain dari akun branch", "Broadcast seluruh chain daripada akaun branch"), wrong2: wrong.otherBranch, wrong3: wrong.directUrl },
-        { right: rights.askRoot, wrong1: wrong.directUrl, wrong2: wrong.outsideSheet, wrong3: wrong.deleteHistory },
-        { right: rights.useVisibleMenu, wrong1: wrong.otherBranch, wrong2: wrong.directUrl, wrong3: wrong.outsideSheet },
-    ]),
-    quality: chapterQuiz("Chất lượng và chứng nhận", [
-        { right: tr("Đóng vòng Reviews bằng hành động follow-up rõ chủ sở hữu", "Close Reviews with owned follow-up actions", "用明确负责人和跟进动作闭环 Reviews", "ปิด Reviews ด้วย action follow-up ที่มีเจ้าของ", "Tutup Reviews dengan aksi follow-up berpemilik", "Tutup Reviews dengan tindakan follow-up berpemilik"), wrong1: wrong.deleteHistory, wrong2: wrong.outsideSheet, wrong3: wrong.otherBranch },
-        { right: tr("Dùng Reports trong scope branch khi có MANAGE_REPORTS", "Use Reports inside branch scope with MANAGE_REPORTS", "拥有 MANAGE_REPORTS 时在分校范围使用 Reports", "ใช้ Reports ใน scope branch เมื่อมี MANAGE_REPORTS", "Gunakan Reports dalam scope branch dengan MANAGE_REPORTS", "Gunakan Reports dalam skop branch dengan MANAGE_REPORTS"), wrong1: wrong.directUrl, wrong2: wrong.otherBranch, wrong3: wrong.outsideSheet },
-        { right: tr("Cấp Certificates khi đủ điều kiện và đúng quyền", "Issue Certificates only when eligible and permitted", "满足条件且有权限时才发 Certificates", "ออก Certificates เมื่อผ่านเงื่อนไขและมีสิทธิ์", "Terbitkan Certificates hanya saat memenuhi syarat dan izin", "Terbitkan Certificates hanya apabila layak dan berizin"), wrong1: wrong.deleteHistory, wrong2: wrong.outsideSheet, wrong3: wrong.otherBranch },
-        { right: tr("Tách quyền cấp chứng chỉ và quyền sửa template", "Separate issuing certificates from editing templates", "区分发证权限和模板编辑权限", "แยกสิทธิ์ออกใบรับรองกับแก้ template", "Pisahkan penerbitan sertifikat dari edit template", "Pisahkan penerbitan sijil daripada edit template"), wrong1: wrong.directUrl, wrong2: wrong.outsideSheet, wrong3: wrong.deleteHistory },
-        { right: tr("Cuối tháng kiểm dữ liệu thay vì xoá lịch sử", "At month end, check data instead of deleting history", "月末检查数据而不是删除历史", "สิ้นเดือนตรวจข้อมูลแทนการลบประวัติ", "Akhir bulan periksa data, bukan hapus riwayat", "Akhir bulan semak data, bukan padam sejarah"), wrong1: wrong.deleteHistory, wrong2: wrong.otherBranch, wrong3: wrong.directUrl },
-        { right: rights.reconcile, wrong1: wrong.outsideSheet, wrong2: wrong.deleteHistory, wrong3: wrong.otherBranch },
-    ]),
-};
-
 export default {
-    role: "PARTNER",
-    slug: "moovpark-for-branch-manager",
-    title: tr("MoovPark cho quản lý chi nhánh", "MoovPark for branch managers", "面向分校管理者的 MoovPark", "MoovPark สำหรับผู้จัดการสาขา", "MoovPark untuk manajer cabang", "MoovPark untuk pengurus cawangan"),
-    summary: tr("Vận hành chi nhánh trong phạm vi được uỷ quyền, từ lớp học, đăng ký, tài chính đến chất lượng.", "Operate a branch within delegated scope, from classes, registrations, finance, to quality.", "在授权范围内运营分校，涵盖班级、报名、财务和质量。", "ดำเนินงานสาขาภายในขอบเขตที่ได้รับมอบหมาย ตั้งแต่ชั้น สมัคร การเงิน ถึงคุณภาพ", "Mengoperasikan cabang dalam scope delegasi, dari kelas, registrasi, finansial, hingga mutu.", "Mengendalikan cawangan dalam skop pewakilan, daripada kelas, pendaftaran, kewangan hingga kualiti."),
-    description: tr("Khoá này hướng dẫn PARTNER dùng admin dashboard như quản lý chi nhánh: hiểu ranh giới dữ liệu, nhận biết capability được root uỷ quyền, dựng program/course/class, xử lý đăng ký, đối soát doanh thu, chuẩn bị payroll, vận hành dịch vụ được uỷ quyền và kiểm soát chất lượng cuối tháng.", "This course teaches PARTNER users to run the admin dashboard as branch managers: data boundaries, root-delegated capabilities, program/course/class setup, registrations, revenue reconciliation, payroll preparation, delegated services, and month-end quality controls.", "本课程指导 PARTNER 作为分校管理者使用 admin dashboard：数据边界、root 授权能力、项目/课程/班级设置、报名、收入对账、薪资准备、授权服务和月末质量控制。", "คอร์สนี้สอนผู้ใช้ PARTNER ใช้ admin dashboard ในฐานะผู้จัดการสาขา: ขอบเขตข้อมูล capability ที่ root มอบให้ การตั้ง program/course/class การสมัคร กระทบยอดรายได้ เตรียม payroll บริการที่ได้รับมอบสิทธิ์ และควบคุมคุณภาพสิ้นเดือน", "Kursus ini mengajarkan pengguna PARTNER menjalankan admin dashboard sebagai manajer cabang: batas data, capability dari root, setup program/course/class, registrasi, rekonsiliasi revenue, payroll preparation, layanan delegasi, dan kontrol mutu akhir bulan.", "Kursus ini mengajar pengguna PARTNER menjalankan admin dashboard sebagai pengurus cawangan: sempadan data, capability daripada root, setup program/course/class, pendaftaran, rekonsiliasi revenue, payroll preparation, perkhidmatan delegasi dan kawalan kualiti akhir bulan."),
-    chapters: [
-        { slug: "partner-branch-scope-and-delegation", title: tr("Khởi động chi nhánh và ranh giới quyền", "Branch startup and permission boundaries", "分校启动与权限边界", "เริ่มสาขาและขอบเขตสิทธิ์", "Awal cabang dan batas izin", "Permulaan cawangan dan batas kebenaran"), lessons: [lessons.l1, lessons.l2, lessons.l3, lessons.l4], quiz: { questions: quiz.scope } },
-        { slug: "partner-program-course-class-setup", title: tr("Dựng sản phẩm học và mở lớp", "Learning products and class opening", "学习产品与开班", "ผลิตภัณฑ์การเรียนและเปิดชั้น", "Produk belajar dan pembukaan kelas", "Produk pembelajaran dan pembukaan kelas"), lessons: [lessons.l5, lessons.l6, lessons.l7, lessons.l8], quiz: { questions: quiz.setup } },
-        { slug: "partner-registration-student-attendance", title: tr("Đăng ký, học viên và vận hành buổi học", "Registrations, students, and sessions", "报名、学员与课次运营", "สมัคร นักเรียน และ session", "Registrasi, siswa, dan sesi", "Pendaftaran, pelajar dan sesi"), lessons: [lessons.l9, lessons.l10, lessons.l11, lessons.l12], quiz: { questions: quiz.operations } },
-        { slug: "partner-revenue-invoices-and-payroll", title: tr("Thu tiền và đối soát tại chi nhánh", "Branch collection and reconciliation", "分校收款与对账", "รับเงินและกระทบยอดสาขา", "Penagihan dan rekonsiliasi cabang", "Kutipan dan rekonsiliasi cawangan"), lessons: [lessons.l13, lessons.l14, lessons.l15, lessons.l16], quiz: { questions: quiz.finance } },
-        { slug: "partner-delegated-people-and-services", title: tr("Nguồn lực và dịch vụ được uỷ quyền", "Delegated people and services", "授权人员与服务", "บุคลากรและบริการที่ได้รับมอบสิทธิ์", "SDM dan layanan delegasi", "Orang dan perkhidmatan pewakilan"), lessons: [lessons.l17, lessons.l18, lessons.l19, lessons.l20], quiz: { questions: quiz.services } },
-        { slug: "partner-quality-reports-certificates", title: tr("Chất lượng, báo cáo và chứng nhận", "Quality, reports, and certificates", "质量、报表与证书", "คุณภาพ รายงาน และใบรับรอง", "Mutu, reports, dan certificates", "Kualiti, reports dan certificates"), lessons: [lessons.l21, lessons.l22, lessons.l23, lessons.l24], quiz: { questions: quiz.quality } },
-    ],
+  "role": "PARTNER",
+  "slug": "moovpark-partner-branch-operations",
+  "coverImageUrl": "/images/academy-banners/branch-management.png",
+  "accessMode": "ROLE_LOCKED",
+  "level": "BEGINNER",
+  "sortOrder": 20,
+  "title": {
+    "vi": "Điều hành chi nhánh dễ hiểu",
+    "en": "Branch operations made simple",
+    "zh": "分校运营简明课程",
+    "th": "คู่มือบริหารสาขาแบบเข้าใจง่าย",
+    "id": "Panduan cabang yang mudah",
+    "ms": "Panduan cawangan yang mudah"
+  },
+  "summary": {
+    "vi": "Quản lý chi nhánh theo phần việc được giao: lớp học, đăng ký, học viên, doanh thu, nhân sự, dịch vụ, báo cáo và chất lượng.",
+    "en": "Manage a branch within assigned duties: classes, registrations, students, income, people, services, reports, and quality.",
+    "zh": "按分工管理分校：班级、报名、学生、收入、人员、服务、报告和质量。",
+    "th": "จัดการสาขาตามหน้าที่ที่ได้รับ: คลาส การสมัคร นักเรียน รายได้ บุคลากร บริการ รายงาน และคุณภาพ",
+    "id": "Mengelola cabang sesuai tugas: kelas, pendaftaran, siswa, pendapatan, orang, layanan, laporan, dan kualitas.",
+    "ms": "Mengurus cawangan ikut tugas: kelas, pendaftaran, pelajar, pendapatan, orang, perkhidmatan, laporan dan kualiti."
+  },
+  "description": {
+    "vi": "Khóa này dành cho người quản lý chi nhánh hoặc đối tác được giao vận hành một phần trung tâm. Nội dung dùng ngôn ngữ đời thường: kiểm đúng dữ liệu chi nhánh, mở lớp, xếp lịch, xử lý đăng ký, theo dõi học viên, đối soát doanh thu, chuẩn bị lương nháp, quản lý nhân sự và dịch vụ được giao, đọc đánh giá, xem báo cáo, kiểm chứng chỉ và chốt danh sách kiểm cuối tháng. Khóa không dạy thao tác vượt quyền như sửa dữ liệu chi nhánh khác, duyệt lương cuối cùng khi chưa được giao, hoặc gửi thông báo quá rộng.",
+    "en": "This course is for branch managers or partners assigned to operate part of a center. It uses plain language: check branch data, open classes, schedule, handle registrations, follow students, reconcile income, prepare draft salary data, manage assigned people and services, read reviews, check reports, verify certificates, and close month-end checklists. It does not teach overreach such as editing another branch, approving final salary without authority, or sending notices too broadly.",
+    "zh": "本课程面向被分配运营中心部分工作的分校管理者或合作伙伴。内容使用日常语言：检查分校资料、开班、排课、处理报名、跟进学生、对账收入、准备工资草稿、管理被分配的人员和服务、阅读评价、查看报告、核验证书，并完成月末清单。本课程不教授越权操作，例如修改其他分校资料、未授权最终批准工资，或过度发送通知。",
+    "th": "คอร์สนี้สำหรับผู้จัดการสาขาหรือผู้ร่วมดูแลที่ได้รับมอบหมายให้ดูแลส่วนหนึ่งของศูนย์ ใช้ภาษาง่าย: ตรวจข้อมูลสาขา เปิดคลาส จัดตาราง จัดการการสมัคร ติดตามนักเรียน กระทบยอดรายได้ เตรียมร่างเงินเดือน จัดการบุคลากรและบริการที่ได้รับมอบ อ่านรีวิว ดูรายงาน ตรวจใบรับรอง และปิดเช็กลิสต์สิ้นเดือน คอร์สนี้ไม่สอนการทำเกินสิทธิ์ เช่น แก้ข้อมูลสาขาอื่น อนุมัติเงินเดือนสุดท้ายโดยไม่ได้รับมอบหมาย หรือส่งประกาศกว้างเกินไป",
+    "id": "Kursus ini untuk manajer cabang atau mitra yang ditugaskan menjalankan sebagian pusat. Bahasanya sederhana: cek data cabang, buka kelas, buat jadwal, tangani pendaftaran, ikuti siswa, cocokkan pendapatan, siapkan draf gaji, kelola orang dan layanan yang diberikan, baca ulasan, cek laporan, verifikasi sertifikat, dan tutup daftar periksa akhir bulan. Kursus ini tidak mengajarkan tindakan melewati wewenang seperti mengubah cabang lain, menyetujui gaji akhir tanpa tugas, atau mengirim pemberitahuan terlalu luas.",
+    "ms": "Kursus ini untuk pengurus cawangan atau rakan kongsi yang ditugaskan menjalankan sebahagian pusat. Bahasanya mudah: semak data cawangan, buka kelas, buat jadual, kendalikan pendaftaran, ikuti pelajar, padankan pendapatan, sediakan draf gaji, urus orang dan perkhidmatan diberi, baca ulasan, semak laporan, sahkan sijil dan tutup senarai semak akhir bulan. Kursus ini tidak mengajar tindakan melebihi kuasa seperti mengubah cawangan lain, meluluskan gaji akhir tanpa tugas atau menghantar notis terlalu luas."
+  },
+  "chapters": [
+    {
+      "slug": "partner-branch-scope-and-delegation",
+      "title": {
+        "vi": "Khởi động chi nhánh và ranh giới quyền",
+        "en": "Branch startup and boundaries",
+        "zh": "分校启动与边界",
+        "th": "เริ่มสาขาและขอบเขตงาน",
+        "id": "Awal cabang dan batas kerja",
+        "ms": "Permulaan cawangan dan batas kerja"
+      },
+      "lessons": [
+        {
+          "slug": "partner-account-scope-and-delegation",
+          "title": {
+            "vi": "Tài khoản chi nhánh và phần việc được giao",
+            "en": "Branch account and assigned duties",
+            "zh": "分校账号与分配职责",
+            "th": "บัญชีสาขาและหน้าที่ที่ได้รับ",
+            "id": "Akun cabang dan tugas yang diberikan",
+            "ms": "Akaun cawangan dan tugas yang diberi"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Tài khoản chi nhánh và phần việc được giao\n\nTài khoản đối tác giống chìa khóa vận hành chi nhánh. Chìa khóa này không mở mọi thứ trong hệ thống, mà chỉ mở phần công việc chi nhánh được giao. Người quản lý cần bắt đầu ngày làm việc bằng cách nhìn lớp hôm nay, đăng ký chờ xử lý, doanh thu cần đối soát và các việc còn treo. Khi gặp việc không thuộc phần mình, cách tốt nhất là ghi rõ tình huống rồi chuyển đúng người.\n\n### Thông tin cần nhìn\n\nKiểm tên chi nhánh, lớp, đăng ký, học viên, doanh thu, thông báo và các việc cần xử lý. Nếu màn hình không có mục bạn cần, đó có thể là phần chưa được giao, không phải lỗi để tự đi đường vòng.\n\n### Quy trình thao tác\n\n- Mở trang chính của khu quản lý chi nhánh.\n- Đọc các số liệu trong phạm vi chi nhánh mình.\n- Ghi lại việc cần xử lý trong ngày.\n- Khi thiếu quyền, hỏi người phụ trách thay vì đoán.\n- Cuối ca, rà lại việc nào đã xong và việc nào cần bàn giao.\n\n### Lỗi cần tránh\n\nĐừng xem tài khoản đối tác như tài khoản toàn quyền. Nếu cố xử lý dữ liệu ngoài chi nhánh, báo cáo và trách nhiệm vận hành sẽ bị lệch.",
+            "en": "## Branch account and assigned duties\n\nA partner account is like a key for branch operations. It does not open everything in the system; it opens the work assigned to that branch. Managers should start the day by checking today's classes, pending registrations, income to match, and open issues. When work is outside the assigned area, record the situation and hand it to the right person.\n\n### What to check\n\nCheck branch name, classes, registrations, students, income, notices, and pending work. If a needed item is not visible, it may not be assigned to the branch; do not work around it.\n\n### Operating steps\n\n- Open the branch management home.\n- Read figures within your branch.\n- Record work to handle today.\n- When permission is missing, ask instead of guessing.\n- At shift end, review completed and handoff items.\n\n### Mistake to avoid\n\nDo not treat a partner account as full access. Handling data outside the branch can distort reports and responsibility.",
+            "zh": "## 分校账号与分配职责\n\n合作伙伴账号像分校运营钥匙。它不会打开系统中的所有内容，只打开分校被分配的工作。管理者应从查看当天班级、待处理报名、需对账收入和未完成事项开始。遇到不属于自己的工作时，应记录情况并转交正确人员。\n\n### 需要查看的信息\n\n检查分校名称、班级、报名、学生、收入、通知和待办。如果看不到需要的项目，可能是尚未分配给分校，不要绕过流程。\n\n### 操作步骤\n\n- 打开分校管理首页。\n- 阅读本分校范围内的数据。\n- 记录当天需要处理的工作。\n- 权限不足时询问负责人，不要猜测。\n- 班次结束时复查已完成事项和需交接事项。\n\n### 需要避免的错误\n\n不要把合作伙伴账号当作全权限账号。处理分校外资料会让报告和责任边界失真。",
+            "th": "## บัญชีสาขาและหน้าที่ที่ได้รับ\n\nบัญชีผู้ร่วมดูแลเหมือนกุญแจสำหรับดำเนินงานสาขา กุญแจนี้ไม่ได้เปิดทุกอย่างในระบบ แต่เปิดเฉพาะงานที่สาขาได้รับมอบหมาย ผู้จัดการควรเริ่มวันด้วยการดูคลาสวันนี้ การสมัครค้าง รายได้ที่ต้องกระทบยอด และงานที่ยังค้าง เมื่องานอยู่นอกขอบเขต ให้จดสถานการณ์แล้วส่งต่อคนที่ถูก\n\n### ข้อมูลที่ต้องดู\n\nตรวจชื่อสาขา คลาส การสมัคร นักเรียน รายได้ ประกาศ และงานค้าง หากไม่เห็นรายการที่ต้องใช้ อาจเป็นส่วนที่ยังไม่ได้รับมอบ ไม่ควรเลี่ยงวิธี\n\n### ขั้นตอนการทำงาน\n\n- เปิดหน้าหลักการจัดการสาขา\n- อ่านตัวเลขในขอบเขตสาขาของตน\n- จดงานที่ต้องจัดการวันนี้\n- เมื่อไม่มีสิทธิ์ ให้ถามแทนการเดา\n- ท้ายกะ ตรวจงานที่เสร็จและงานที่ต้องส่งต่อ\n\n### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่ามองบัญชีผู้ร่วมดูแลว่าเป็นบัญชีสิทธิ์เต็ม หากจัดการข้อมูลนอกสาขา รายงานและความรับผิดชอบจะคลาดเคลื่อน",
+            "id": "## Akun cabang dan tugas yang diberikan\n\nAkun mitra seperti kunci operasional cabang. Kunci ini tidak membuka semua hal di sistem, tetapi membuka pekerjaan yang diberikan ke cabang. Manajer memulai hari dengan melihat kelas hari ini, pendaftaran tertunda, pendapatan yang perlu dicocokkan, dan pekerjaan terbuka. Jika pekerjaan di luar bagian yang diberikan, catat situasi lalu serahkan ke orang tepat.\n\n### Informasi yang perlu dilihat\n\nCek nama cabang, kelas, pendaftaran, siswa, pendapatan, pemberitahuan, dan pekerjaan tertunda. Jika item tidak terlihat, mungkin belum diberikan ke cabang; jangan mencari jalan pintas.\n\n### Langkah kerja\n\n- Buka halaman utama pengelolaan cabang.\n- Baca angka dalam cakupan cabang sendiri.\n- Catat pekerjaan yang perlu ditangani hari ini.\n- Saat izin tidak ada, tanya daripada menebak.\n- Akhir shift, cek yang selesai dan yang perlu handoff.\n\n### Kesalahan yang perlu dihindari\n\nJangan menganggap akun mitra sebagai akses penuh. Mengelola data di luar cabang membuat laporan dan tanggung jawab meleset.",
+            "ms": "## Akaun cawangan dan tugas yang diberi\n\nAkaun rakan kongsi seperti kunci operasi cawangan. Kunci ini tidak membuka semua hal dalam sistem, tetapi membuka kerja yang diberi kepada cawangan. Pengurus memulakan hari dengan melihat kelas hari ini, pendaftaran tertunda, pendapatan perlu dipadankan dan kerja terbuka. Jika kerja di luar bahagian diberi, catat situasi lalu serahkan kepada orang tepat.\n\n### Maklumat yang perlu dilihat\n\nSemak nama cawangan, kelas, pendaftaran, pelajar, pendapatan, notis dan kerja tertunda. Jika item tidak kelihatan, mungkin belum diberi kepada cawangan; jangan mencari jalan pintas.\n\n### Langkah kerja\n\n- Buka halaman utama pengurusan cawangan.\n- Baca angka dalam skop cawangan sendiri.\n- Catat kerja yang perlu dikendalikan hari ini.\n- Apabila kebenaran tiada, tanya daripada meneka.\n- Akhir syif, semak yang selesai dan yang perlu serahan.\n\n### Kesilapan yang perlu dielakkan\n\nJangan menganggap akaun rakan kongsi sebagai akses penuh. Mengurus data luar cawangan membuat laporan dan tanggungjawab tersasar."
+          },
+          "practicePath": "/admin",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 330
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Quản lý chi nhánh nên kiểm gì ngay đầu ngày?",
+              "en": "What should a branch manager check at the start of the day?",
+              "zh": "分校管理者每天开始应检查什么？",
+              "th": "ผู้จัดการสาขาควรตรวจอะไรตอนเริ่มวัน?",
+              "id": "Apa yang perlu dicek manajer cabang di awal hari?",
+              "ms": "Apa yang perlu disemak pengurus cawangan pada awal hari?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Lớp hôm nay, đăng ký chờ xử lý, doanh thu cần đối soát và việc còn treo",
+                  "en": "Today's classes, pending registrations, income to reconcile, and pending work",
+                  "zh": "当天班级、待处理报名、需对账收入和未完成工作",
+                  "th": "คลาสวันนี้ การสมัครค้าง รายได้ที่ต้องกระทบยอด และงานค้าง",
+                  "id": "Kelas hari ini, pendaftaran tertunda, pendapatan yang perlu direkonsiliasi, dan kerja tertunda",
+                  "ms": "Kelas hari ini, pendaftaran tertunda, pendapatan perlu direkonsiliasi dan kerja tertunda"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tuyển người ngoài phần việc được giao",
+                  "en": "Recruit outside assigned work",
+                  "zh": "招聘超出分工范围的人员",
+                  "th": "รับสมัครนอกงานที่ได้รับมอบหมาย",
+                  "id": "Merekrut di luar tugas yang diberikan",
+                  "ms": "Merekrut di luar tugas yang diberi"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp quản lý chi nhánh làm đúng phần việc được giao, đọc đúng dữ liệu chi nhánh và chuyển việc ngoài quyền cho người phụ trách. Quản lý chi nhánh nên kiểm gì ngay đầu ngày?",
+              "en": "The correct answer helps branch managers work within assigned duties, read branch data correctly, and hand off work outside their authority. What should a branch manager check at the start of the day?",
+              "zh": "正确答案帮助分校管理者在分工范围内工作，正确读取分校资料，并把超出权限的事项交给负责人。 分校管理者每天开始应检查什么？",
+              "th": "คำตอบที่ถูกช่วยให้ผู้จัดการสาขาทำงานในหน้าที่ที่ได้รับ อ่านข้อมูลสาขาให้ถูก และส่งต่องานนอกสิทธิ์ให้ผู้รับผิดชอบ ผู้จัดการสาขาควรตรวจอะไรตอนเริ่มวัน?",
+              "id": "Jawaban benar membantu manajer cabang bekerja sesuai tugas, membaca data cabang dengan benar, dan menyerahkan hal di luar wewenang. Apa yang perlu dicek manajer cabang di awal hari?",
+              "ms": "Jawapan betul membantu pengurus cawangan bekerja ikut tugas, membaca data cawangan dengan betul dan menyerahkan hal di luar kuasa. Apa yang perlu disemak pengurus cawangan pada awal hari?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Phần việc được giao nghĩa là gì?",
+              "en": "What do assigned duties mean?",
+              "zh": "被分配的工作范围是什么意思？",
+              "th": "หน้าที่ที่ได้รับมอบหมายหมายถึงอะไร?",
+              "id": "Apa arti tugas yang diberikan?",
+              "ms": "Apa maksud tugas yang diberi?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Chỉ thao tác dữ liệu và chức năng mà chi nhánh được phép dùng",
+                  "en": "Use only data and functions the branch is allowed to use",
+                  "zh": "只操作分校被允许使用的资料和功能",
+                  "th": "ใช้เฉพาะข้อมูลและงานที่สาขาได้รับอนุญาต",
+                  "id": "Hanya memakai data dan fungsi yang diizinkan untuk cabang",
+                  "ms": "Hanya menggunakan data dan fungsi yang dibenarkan untuk cawangan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp quản lý chi nhánh làm đúng phần việc được giao, đọc đúng dữ liệu chi nhánh và chuyển việc ngoài quyền cho người phụ trách. Phần việc được giao nghĩa là gì?",
+              "en": "The correct answer helps branch managers work within assigned duties, read branch data correctly, and hand off work outside their authority. What do assigned duties mean?",
+              "zh": "正确答案帮助分校管理者在分工范围内工作，正确读取分校资料，并把超出权限的事项交给负责人。 被分配的工作范围是什么意思？",
+              "th": "คำตอบที่ถูกช่วยให้ผู้จัดการสาขาทำงานในหน้าที่ที่ได้รับ อ่านข้อมูลสาขาให้ถูก และส่งต่องานนอกสิทธิ์ให้ผู้รับผิดชอบ หน้าที่ที่ได้รับมอบหมายหมายถึงอะไร?",
+              "id": "Jawaban benar membantu manajer cabang bekerja sesuai tugas, membaca data cabang dengan benar, dan menyerahkan hal di luar wewenang. Apa arti tugas yang diberikan?",
+              "ms": "Jawapan betul membantu pengurus cawangan bekerja ikut tugas, membaca data cawangan dengan betul dan menyerahkan hal di luar kuasa. Apa maksud tugas yang diberi?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu không thấy một mục cần dùng, nên làm gì?",
+              "en": "If a needed item is not visible, what should be done?",
+              "zh": "如果看不到需要的项目，应怎么做？",
+              "th": "ถ้าไม่เห็นรายการที่ต้องใช้ ควรทำอย่างไร?",
+              "id": "Jika item yang diperlukan tidak terlihat, apa yang dilakukan?",
+              "ms": "Jika item diperlukan tidak kelihatan, apa yang dibuat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Hỏi người quản lý hệ thống hoặc chủ trung tâm trước khi làm vòng",
+                  "en": "Ask the system manager or center owner before working around it",
+                  "zh": "先询问系统管理者或中心负责人，不要绕过流程",
+                  "th": "ถามผู้ดูแลระบบหรือเจ้าของศูนย์ก่อนเลี่ยงวิธี",
+                  "id": "Tanya pengelola sistem atau pemilik pusat sebelum mencari jalan pintas",
+                  "ms": "Tanya pengurus sistem atau pemilik pusat sebelum mencari jalan pintas"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp quản lý chi nhánh làm đúng phần việc được giao, đọc đúng dữ liệu chi nhánh và chuyển việc ngoài quyền cho người phụ trách. Nếu không thấy một mục cần dùng, nên làm gì?",
+              "en": "The correct answer helps branch managers work within assigned duties, read branch data correctly, and hand off work outside their authority. If a needed item is not visible, what should be done?",
+              "zh": "正确答案帮助分校管理者在分工范围内工作，正确读取分校资料，并把超出权限的事项交给负责人。 如果看不到需要的项目，应怎么做？",
+              "th": "คำตอบที่ถูกช่วยให้ผู้จัดการสาขาทำงานในหน้าที่ที่ได้รับ อ่านข้อมูลสาขาให้ถูก และส่งต่องานนอกสิทธิ์ให้ผู้รับผิดชอบ ถ้าไม่เห็นรายการที่ต้องใช้ ควรทำอย่างไร?",
+              "id": "Jawaban benar membantu manajer cabang bekerja sesuai tugas, membaca data cabang dengan benar, dan menyerahkan hal di luar wewenang. Jika item yang diperlukan tidak terlihat, apa yang dilakukan?",
+              "ms": "Jawapan betul membantu pengurus cawangan bekerja ikut tugas, membaca data cawangan dengan betul dan menyerahkan hal di luar kuasa. Jika item diperlukan tidak kelihatan, apa yang dibuat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi bàn giao việc ngoài quyền, cần gửi gì?",
+              "en": "When handing off work outside your assigned area, what should be sent?",
+              "zh": "转交超出范围的工作时应发送什么？",
+              "th": "เมื่อส่งต่องานนอกสิทธิ์ ควรส่งอะไร?",
+              "id": "Saat menyerahkan kerja di luar bagian Anda, apa yang dikirim?",
+              "ms": "Semasa menyerahkan kerja di luar bahagian anda, apa yang dihantar?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Mã hoặc tên bản ghi, vấn đề, người liên quan và bước cần xử lý",
+                  "en": "Record code or name, issue, related people, and needed next step",
+                  "zh": "记录编号或名称、问题、相关人员和下一步",
+                  "th": "รหัสหรือชื่อข้อมูล ปัญหา คนเกี่ยวข้อง และขั้นตอนถัดไป",
+                  "id": "Kode atau nama data, masalah, orang terkait, dan langkah berikutnya",
+                  "ms": "Kod atau nama data, isu, orang berkaitan dan langkah seterusnya"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Gửi thông báo cho toàn bộ hệ thống",
+                  "en": "Send notices to everyone",
+                  "zh": "向所有人发送通知",
+                  "th": "ส่งประกาศถึงทุกคน",
+                  "id": "Mengirim pemberitahuan ke semua orang",
+                  "ms": "Menghantar notis kepada semua orang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp quản lý chi nhánh làm đúng phần việc được giao, đọc đúng dữ liệu chi nhánh và chuyển việc ngoài quyền cho người phụ trách. Khi bàn giao việc ngoài quyền, cần gửi gì?",
+              "en": "The correct answer helps branch managers work within assigned duties, read branch data correctly, and hand off work outside their authority. When handing off work outside your assigned area, what should be sent?",
+              "zh": "正确答案帮助分校管理者在分工范围内工作，正确读取分校资料，并把超出权限的事项交给负责人。 转交超出范围的工作时应发送什么？",
+              "th": "คำตอบที่ถูกช่วยให้ผู้จัดการสาขาทำงานในหน้าที่ที่ได้รับ อ่านข้อมูลสาขาให้ถูก และส่งต่องานนอกสิทธิ์ให้ผู้รับผิดชอบ เมื่อส่งต่องานนอกสิทธิ์ ควรส่งอะไร?",
+              "id": "Jawaban benar membantu manajer cabang bekerja sesuai tugas, membaca data cabang dengan benar, dan menyerahkan hal di luar wewenang. Saat menyerahkan kerja di luar bagian Anda, apa yang dikirim?",
+              "ms": "Jawapan betul membantu pengurus cawangan bekerja ikut tugas, membaca data cawangan dengan betul dan menyerahkan hal di luar kuasa. Semasa menyerahkan kerja di luar bahagian anda, apa yang dihantar?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Quản lý chi nhánh có nên sửa dữ liệu chi nhánh khác không?",
+              "en": "Should a branch manager edit another branch's data?",
+              "zh": "分校管理者应修改其他分校资料吗？",
+              "th": "ผู้จัดการสาขาควรแก้ข้อมูลสาขาอื่นไหม?",
+              "id": "Apakah manajer cabang boleh mengubah data cabang lain?",
+              "ms": "Adakah pengurus cawangan boleh mengubah data cawangan lain?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Không, chỉ xử lý phần thuộc chi nhánh mình",
+                  "en": "No, handle only the branch's own area",
+                  "zh": "不，应只处理本分校范围",
+                  "th": "ไม่ควร จัดการเฉพาะส่วนของสาขาตน",
+                  "id": "Tidak, tangani hanya area cabang sendiri",
+                  "ms": "Tidak, urus hanya kawasan cawangan sendiri"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp quản lý chi nhánh làm đúng phần việc được giao, đọc đúng dữ liệu chi nhánh và chuyển việc ngoài quyền cho người phụ trách. Quản lý chi nhánh có nên sửa dữ liệu chi nhánh khác không?",
+              "en": "The correct answer helps branch managers work within assigned duties, read branch data correctly, and hand off work outside their authority. Should a branch manager edit another branch's data?",
+              "zh": "正确答案帮助分校管理者在分工范围内工作，正确读取分校资料，并把超出权限的事项交给负责人。 分校管理者应修改其他分校资料吗？",
+              "th": "คำตอบที่ถูกช่วยให้ผู้จัดการสาขาทำงานในหน้าที่ที่ได้รับ อ่านข้อมูลสาขาให้ถูก และส่งต่องานนอกสิทธิ์ให้ผู้รับผิดชอบ ผู้จัดการสาขาควรแก้ข้อมูลสาขาอื่นไหม?",
+              "id": "Jawaban benar membantu manajer cabang bekerja sesuai tugas, membaca data cabang dengan benar, dan menyerahkan hal di luar wewenang. Apakah manajer cabang boleh mengubah data cabang lain?",
+              "ms": "Jawapan betul membantu pengurus cawangan bekerja ikut tugas, membaca data cawangan dengan betul dan menyerahkan hal di luar kuasa. Adakah pengurus cawangan boleh mengubah data cawangan lain?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Cách làm tốt nhất khi chưa chắc quyền thao tác là gì?",
+              "en": "What is best when unsure about permission?",
+              "zh": "不确定权限时最好的做法是什么？",
+              "th": "เมื่อไม่แน่ใจสิทธิ์ วิธีที่ดีที่สุดคืออะไร?",
+              "id": "Apa cara terbaik saat ragu soal izin?",
+              "ms": "Apa cara terbaik apabila ragu tentang kebenaran?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Dừng lại, kiểm phần việc được giao rồi hỏi người phụ trách",
+                  "en": "Pause, check assigned duties, then ask the responsible person",
+                  "zh": "先暂停，检查分工，再询问负责人",
+                  "th": "หยุดก่อน ตรวจหน้าที่ที่ได้รับ แล้วถามผู้รับผิดชอบ",
+                  "id": "Berhenti, cek tugas yang diberikan, lalu tanya penanggung jawab",
+                  "ms": "Berhenti, semak tugas yang diberi, lalu tanya penanggungjawab"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp quản lý chi nhánh làm đúng phần việc được giao, đọc đúng dữ liệu chi nhánh và chuyển việc ngoài quyền cho người phụ trách. Cách làm tốt nhất khi chưa chắc quyền thao tác là gì?",
+              "en": "The correct answer helps branch managers work within assigned duties, read branch data correctly, and hand off work outside their authority. What is best when unsure about permission?",
+              "zh": "正确答案帮助分校管理者在分工范围内工作，正确读取分校资料，并把超出权限的事项交给负责人。 不确定权限时最好的做法是什么？",
+              "th": "คำตอบที่ถูกช่วยให้ผู้จัดการสาขาทำงานในหน้าที่ที่ได้รับ อ่านข้อมูลสาขาให้ถูก และส่งต่องานนอกสิทธิ์ให้ผู้รับผิดชอบ เมื่อไม่แน่ใจสิทธิ์ วิธีที่ดีที่สุดคืออะไร?",
+              "id": "Jawaban benar membantu manajer cabang bekerja sesuai tugas, membaca data cabang dengan benar, dan menyerahkan hal di luar wewenang. Apa cara terbaik saat ragu soal izin?",
+              "ms": "Jawapan betul membantu pengurus cawangan bekerja ikut tugas, membaca data cawangan dengan betul dan menyerahkan hal di luar kuasa. Apa cara terbaik apabila ragu tentang kebenaran?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "partner-program-course-class-setup",
+      "title": {
+        "vi": "Dựng sản phẩm học và mở lớp",
+        "en": "Learning products and class opening",
+        "zh": "学习产品与开班",
+        "th": "ผลิตภัณฑ์การเรียนและเปิดคลาส",
+        "id": "Produk belajar dan pembukaan kelas",
+        "ms": "Produk belajar dan pembukaan kelas"
+      },
+      "lessons": [
+        {
+          "slug": "partner-programs-and-courses",
+          "title": {
+            "vi": "Xây chương trình và khóa học",
+            "en": "Build programs and courses",
+            "zh": "创建项目与课程",
+            "th": "สร้างโปรแกรมและคอร์ส",
+            "id": "Membangun program dan kursus",
+            "ms": "Membina program dan kursus"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Xây chương trình và khóa học\n\nChi nhánh chỉ mở lớp tốt khi sản phẩm học được đặt nền rõ. Chương trình là nhóm mục tiêu lớn, khóa học là nội dung cụ thể, còn lớp là nơi học viên thật sự tham gia. Khi tên khóa rõ và mô tả dễ hiểu, đội tư vấn nói đúng, giáo viên chuẩn bị đúng và phụ huynh hiểu con sẽ học gì.\n\n### Thông tin cần nhìn\n\nỞ Chương trình, kiểm tên, mô tả và ảnh bìa. Ở Khóa học, kiểm đúng Chương trình, tên khóa, số bài dự kiến, cấp độ và tài liệu nguồn nếu có. Tránh tạo trùng vì dữ liệu sẽ bị chia nhỏ.\n\n### Quy trình thao tác\n\n- Tìm chương trình hoặc khóa đã có.\n- Tạo Chương trình với tên, mô tả và ảnh bìa nếu cần.\n- Mở Cấu hình Khóa học của đúng Chương trình.\n- Tạo Khóa học với tên, số bài, cấp độ và tài liệu nguồn nếu có.\n- Kiểm kết quả trong danh sách trước khi chuyển bước.\n\n### Lỗi cần tránh\n\nĐừng đặt tên khóa theo thói quen nội bộ quá khó hiểu. Người mới, giáo viên và phụ huynh cần đọc tên là đoán được mục tiêu học.",
+            "en": "## Build programs and courses\n\nA branch opens classes well when the learning product is clear. A program is the big goal group, a course is concrete content, and a class is where students join. Clear course names and descriptions help advisors explain, teachers prepare, and families understand what children will learn.\n\n### What to check\n\nFor a program, check name, description, and cover image. For a course, check its program, title, planned lesson count, level, and optional source file. Avoid duplicates because data will split.\n\n### Operating steps\n\n- Search existing programs and courses.\n- Create the program with name, description, and optional cover.\n- Open Course Configuration from the correct program.\n- Create the course with title, lesson count, level, and optional source file.\n- Check the list before moving on.\n\n### Mistake to avoid\n\nDo not name courses with internal shorthand that is hard to understand. New staff, teachers, and families should understand the learning goal from the name.",
+            "zh": "## 创建项目与课程\n\n分校要顺利开班，学习产品必须清楚。项目是大的目标组，课程是具体内容，班级是学生实际参加的地方。清楚的课程名称和说明能帮助顾问说明、教师准备，也让家长知道孩子会学什么。\n\n### 需要查看的信息\n\n项目需检查名称、说明和封面图。课程需检查所属项目、名称、预计课次数、级别和可选源文件。避免重复创建，以免资料分散。\n\n### 操作步骤\n\n- 先搜索已有项目和课程。\n- 用名称、说明和可选封面创建项目。\n- 从正确项目打开课程配置。\n- 用名称、课次数、级别和可选源文件创建课程。\n- 继续前在列表中检查结果。\n\n### 需要避免的错误\n\n不要用难懂的内部简称给课程命名。新人、教师和家长应能从名称理解学习目标。",
+            "th": "## สร้างโปรแกรมและคอร์ส\n\nสาขาจะเปิดคลาสได้ดีเมื่อผลิตภัณฑ์การเรียนชัด โปรแกรมคือกลุ่มเป้าหมายใหญ่ คอร์สคือเนื้อหาเฉพาะ และคลาสคือที่นักเรียนเข้าร่วมจริง ชื่อคอร์สและคำอธิบายที่ชัดช่วยให้ที่ปรึกษาพูดถูก ครูเตรียมถูก และครอบครัวเข้าใจว่าบุตรจะเรียนอะไร\n\n### ข้อมูลที่ต้องดู\n\nในโปรแกรมให้ตรวจชื่อ คำอธิบาย และภาพปก ในคอร์สให้ตรวจโปรแกรม ชื่อ จำนวนบทเรียน ระดับ และไฟล์ต้นฉบับถ้ามี หลีกเลี่ยงการสร้างซ้ำเพราะข้อมูลจะแยกกัน\n\n### ขั้นตอนการทำงาน\n\n- ค้นหาโปรแกรมหรือคอร์สที่มีอยู่\n- สร้างโปรแกรมด้วยชื่อ คำอธิบาย และภาพปกถ้าต้องการ\n- เปิดตั้งค่าคอร์สจากโปรแกรมที่ถูก\n- สร้างคอร์สด้วยชื่อ จำนวนบทเรียน ระดับ และไฟล์ต้นฉบับถ้ามี\n- ตรวจผลในรายการก่อนทำต่อ\n\n### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าตั้งชื่อคอร์สด้วยคำย่อภายในที่เข้าใจยาก คนใหม่ ครู และครอบครัวควรอ่านชื่อแล้วพอเข้าใจเป้าหมายการเรียน",
+            "id": "## Membangun program dan kursus\n\nCabang membuka kelas dengan baik saat produk belajar jelas. Program adalah kelompok tujuan besar, kursus adalah isi konkret, dan kelas tempat siswa ikut. Nama dan deskripsi kursus yang jelas membantu konsultan menjelaskan, guru menyiapkan, dan keluarga memahami yang dipelajari anak.\n\n### Informasi yang perlu dilihat\n\nPada program, cek nama, deskripsi, dan gambar sampul. Pada kursus, cek program, judul, jumlah pelajaran rencana, level, dan file sumber jika ada. Hindari duplikat agar data tidak terpecah.\n\n### Langkah kerja\n\n- Cari program dan kursus yang sudah ada.\n- Buat program dengan nama, deskripsi, dan sampul opsional.\n- Buka konfigurasi kursus dari program yang tepat.\n- Buat kursus dengan judul, jumlah pelajaran, level, dan file sumber opsional.\n- Cek hasil di daftar sebelum lanjut.\n\n### Kesalahan yang perlu dihindari\n\nJangan memberi nama kursus dengan singkatan internal yang sulit dipahami. Staf baru, guru, dan keluarga perlu memahami tujuan belajar dari nama.",
+            "ms": "## Membina program dan kursus\n\nCawangan membuka kelas dengan baik apabila produk belajar jelas. Program ialah kumpulan matlamat besar, kursus ialah kandungan khusus dan kelas tempat pelajar ikut. Nama dan penerangan kursus yang jelas membantu penasihat menerangkan, guru menyediakan dan keluarga memahami apa yang anak belajar.\n\n### Maklumat yang perlu dilihat\n\nPada program, semak nama, penerangan dan imej muka depan. Pada kursus, semak program, tajuk, bilangan pelajaran dirancang, tahap dan fail sumber jika ada. Elakkan duplikat supaya data tidak berpecah.\n\n### Langkah kerja\n\n- Cari program dan kursus yang sudah ada.\n- Cipta program dengan nama, penerangan dan muka depan pilihan.\n- Buka konfigurasi kursus daripada program yang betul.\n- Cipta kursus dengan tajuk, bilangan pelajaran, tahap dan fail sumber pilihan.\n- Semak hasil dalam senarai sebelum teruskan.\n\n### Kesilapan yang perlu dielakkan\n\nJangan memberi nama kursus dengan singkatan dalaman yang sukar difahami. Staf baru, guru dan keluarga perlu memahami matlamat belajar daripada nama."
+          },
+          "practicePath": "/admin/programs",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 300
+        },
+        {
+          "slug": "partner-classes-teachers-and-schedules",
+          "title": {
+            "vi": "Mở lớp, phân công và xếp lịch",
+            "en": "Open classes, assign teachers, and schedule",
+            "zh": "开班、安排教师与排课",
+            "th": "เปิดคลาส มอบหมายครู และจัดตาราง",
+            "id": "Membuka kelas, menugaskan guru, dan menjadwalkan",
+            "ms": "Membuka kelas, menugaskan guru dan menjadualkan"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Mở lớp, phân công và xếp lịch\n\nSau khi có khóa học, chi nhánh mới biến nhu cầu thành lớp thật. Lớp cần có giáo viên, lịch, số lượng học viên và ghi chú vận hành. Một lớp mở vội mà thiếu lịch hoặc sai giáo viên sẽ làm phụ huynh hỏi nhiều, giáo viên khó chuẩn bị và lễ tân khó hỗ trợ.\n\n### Thông tin cần nhìn\n\nTrước tiên kiểm giáo viên đã được gán vào chi nhánh. Khi mở lớp, kiểm tên lớp, sức chứa, số buổi, giáo viên chủ nhiệm và ghi chú. Khóa học và bài học được chọn ở bước xếp lịch, cùng ngày giờ, rồi kiểm xung đột trước khi lưu.\n\n### Quy trình thao tác\n\n- Gán giáo viên vào chi nhánh ở Phân công Giáo viên.\n- Mở lớp với tên, sức chứa, số buổi, giáo viên và ghi chú.\n- Bấm Xếp lịch cho lớp vừa tạo.\n- Chọn thời gian, Chương trình, Khóa học và bài học.\n- Xem trước, xử lý cảnh báo trùng rồi mới lưu.\n\n### Lỗi cần tránh\n\nĐừng mở lớp rồi mới đi tìm giáo viên hoặc lịch. Thứ tự ngược này làm lớp dễ bị đổi nhiều lần và phụ huynh mất niềm tin.",
+            "en": "## Open classes, assign teachers, and schedule\n\nAfter a course exists, the branch turns demand into a real class. A class needs teacher, schedule, student count, and operating notes. A rushed class with missing schedule or wrong teacher creates family questions, teacher confusion, and front desk issues.\n\n### What to check\n\nFirst confirm the teacher is assigned to the branch. On the class form, check class name, capacity, session count, homeroom teacher, and notes. Select course and lesson during scheduling, together with date and time, then check conflicts before saving.\n\n### Operating steps\n\n- Assign the teacher to the branch in Teacher Assignments.\n- Create the class with name, capacity, session count, teacher, and notes.\n- Open scheduling for the new class.\n- Choose time, program, course, and lesson.\n- Preview, resolve conflicts, then save.\n\n### Mistake to avoid\n\nDo not open a class first and search for teacher or time later. That reversed order causes repeated changes and reduces family trust.",
+            "zh": "## 开班、安排教师与排课\n\n有了课程后，分校才把需求变成真实班级。班级需要教师、课表、学生人数和运营备注。匆忙开班、课表缺失或教师错误，会让家长疑问、教师难准备、前台难支持。\n\n### 需要查看的信息\n\n先确认教师已分配到分校。开班表单需检查班级名称、容量、课次数、班主任和备注。课程与课时内容在排课时连同日期时间选择，并在保存前检查冲突。\n\n### 操作步骤\n\n- 在教师分配中把教师分配到分校。\n- 用名称、容量、课次数、教师和备注创建班级。\n- 为新班级打开排课。\n- 选择时间、项目、课程和课时内容。\n- 预览并解决冲突后再保存。\n\n### 需要避免的错误\n\n不要先开班再找教师或时间。顺序颠倒会造成反复变更，降低家长信任。",
+            "th": "## เปิดคลาส มอบหมายครู และจัดตาราง\n\nหลังมีคอร์ส สาขาจึงเปลี่ยนความต้องการเป็นคลาสจริง คลาสต้องมีครู ตาราง จำนวนผู้เรียน และหมายเหตุดำเนินงาน คลาสที่เปิดรีบโดยไม่มีตารางหรือครูผิด จะทำให้ครอบครัวถามมาก ครูเตรียมยาก และเคาน์เตอร์ช่วยยาก\n\n### ข้อมูลที่ต้องดู\n\nก่อนอื่นตรวจว่าครูถูกมอบหมายให้สาขาแล้ว แบบฟอร์มคลาสให้ตรวจชื่อ ความจุ จำนวนคาบ ครูประจำชั้น และหมายเหตุ เลือกคอร์สและบทเรียนตอนจัดตารางพร้อมวันเวลา แล้วตรวจเวลาชนก่อนบันทึก\n\n### ขั้นตอนการทำงาน\n\n- มอบหมายครูให้สาขาในหน้ามอบหมายครู\n- สร้างคลาสด้วยชื่อ ความจุ จำนวนคาบ ครู และหมายเหตุ\n- เปิดจัดตารางสำหรับคลาสใหม่\n- เลือกเวลา โปรแกรม คอร์ส และบทเรียน\n- ดูตัวอย่าง แก้เวลาชน แล้วจึงบันทึก\n\n### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าเปิดคลาสก่อนแล้วค่อยหาครูหรือเวลา ลำดับที่กลับกันนี้ทำให้คลาสเปลี่ยนบ่อยและครอบครัวเสียความเชื่อมั่น",
+            "id": "## Membuka kelas, menugaskan guru, dan menjadwalkan\n\nSetelah kursus ada, cabang mengubah kebutuhan menjadi kelas nyata. Kelas perlu guru, jadwal, jumlah siswa, dan catatan operasional. Kelas yang terburu-buru tanpa jadwal atau salah guru membuat keluarga banyak bertanya, guru sulit siap, dan front desk sulit membantu.\n\n### Informasi yang perlu dilihat\n\nPastikan dulu guru sudah ditugaskan ke cabang. Pada formulir kelas, cek nama, kapasitas, jumlah sesi, wali kelas, dan catatan. Pilih kursus dan pelajaran saat membuat jadwal bersama tanggal dan waktu, lalu cek bentrok sebelum simpan.\n\n### Langkah kerja\n\n- Tugaskan guru ke cabang di Penugasan Guru.\n- Buat kelas dengan nama, kapasitas, jumlah sesi, guru, dan catatan.\n- Buka penjadwalan untuk kelas baru.\n- Pilih waktu, program, kursus, dan pelajaran.\n- Pratinjau, selesaikan bentrok, lalu simpan.\n\n### Kesalahan yang perlu dihindari\n\nJangan membuka kelas dulu lalu mencari guru atau waktu belakangan. Urutan terbalik membuat kelas sering berubah dan keluarga kurang percaya.",
+            "ms": "## Membuka kelas, menugaskan guru dan menjadualkan\n\nSelepas kursus ada, cawangan mengubah keperluan menjadi kelas sebenar. Kelas perlu guru, jadual, bilangan pelajar dan nota operasi. Kelas tergesa tanpa jadual atau salah guru membuat keluarga banyak bertanya, guru sukar bersedia dan kaunter sukar membantu.\n\n### Maklumat yang perlu dilihat\n\nPastikan dahulu guru sudah ditugaskan kepada cawangan. Pada borang kelas, semak nama, kapasiti, bilangan sesi, guru kelas dan nota. Pilih kursus dan pelajaran semasa membuat jadual bersama tarikh dan masa, lalu semak pertindihan sebelum simpan.\n\n### Langkah kerja\n\n- Tugaskan guru kepada cawangan di Penugasan Guru.\n- Cipta kelas dengan nama, kapasiti, bilangan sesi, guru dan nota.\n- Buka penjadualan untuk kelas baru.\n- Pilih masa, program, kursus dan pelajaran.\n- Pratonton, selesaikan pertindihan, kemudian simpan.\n\n### Kesilapan yang perlu dielakkan\n\nJangan membuka kelas dahulu lalu mencari guru atau masa kemudian. Urutan terbalik membuat kelas sering berubah dan keluarga kurang percaya."
+          },
+          "practicePath": "/admin/classes",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 360
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Trước khi tạo lớp, chi nhánh cần chuẩn bị gì?",
+              "en": "What should a branch prepare before creating a class?",
+              "zh": "创建班级前分校应准备什么？",
+              "th": "ก่อนสร้างคลาส สาขาต้องเตรียมอะไร?",
+              "id": "Apa yang perlu disiapkan cabang sebelum membuat kelas?",
+              "ms": "Apa yang perlu disediakan cawangan sebelum mencipta kelas?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tên lớp, sức chứa, số buổi, giáo viên đã được phân công và lịch dự kiến",
+                  "en": "Class name, capacity, session count, an assigned teacher, and a planned schedule",
+                  "zh": "班级名称、容量、课次数、已分配教师和预计课表",
+                  "th": "ชื่อคลาส ความจุ จำนวนคาบ ครูที่ได้รับมอบหมาย และตารางที่วางไว้",
+                  "id": "Nama kelas, kapasitas, jumlah sesi, guru yang sudah ditugaskan, dan jadwal rencana",
+                  "ms": "Nama kelas, kapasiti, bilangan sesi, guru yang sudah ditugaskan dan jadual dirancang"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán số tiền còn thiếu",
+                  "en": "Guess the missing amount",
+                  "zh": "猜测缺少金额",
+                  "th": "เดายอดเงินที่ขาด",
+                  "id": "Menebak nominal yang kurang",
+                  "ms": "Meneka jumlah yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự duyệt lương cuối cùng",
+                  "en": "Approve final salary alone",
+                  "zh": "自行最终批准工资",
+                  "th": "อนุมัติเงินเดือนสุดท้ายเอง",
+                  "id": "Menyetujui gaji akhir sendiri",
+                  "ms": "Meluluskan gaji akhir sendiri"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp chi nhánh mở lớp dễ vận hành: chương trình rõ, khóa đúng, lớp đủ thông tin, giáo viên và lịch được kiểm trước. Trước khi tạo lớp, chi nhánh cần chuẩn bị gì?",
+              "en": "The correct answer helps the branch open classes that run well: clear programs, correct courses, enough class details, and checked teachers and schedules. What should a branch prepare before creating a class?",
+              "zh": "正确答案帮助分校开设易运营的班级：项目清楚、课程正确、班级信息完整，并提前检查教师和课表。 创建班级前分校应准备什么？",
+              "th": "คำตอบที่ถูกช่วยให้สาขาเปิดคลาสที่เดินงานง่าย: โปรแกรมชัด คอร์สถูก ข้อมูลคลาสครบ และตรวจครูกับตารางก่อน ก่อนสร้างคลาส สาขาต้องเตรียมอะไร?",
+              "id": "Jawaban benar membantu cabang membuka kelas yang mudah dijalankan: program jelas, kursus tepat, detail kelas cukup, guru dan jadwal dicek. Apa yang perlu disiapkan cabang sebelum membuat kelas?",
+              "ms": "Jawapan betul membantu cawangan membuka kelas yang mudah dijalankan: program jelas, kursus tepat, butiran kelas cukup, guru dan jadual disemak. Apa yang perlu disediakan cawangan sebelum mencipta kelas?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Tên khóa học nên viết thế nào?",
+              "en": "How should a course name be written?",
+              "zh": "课程名称应如何书写？",
+              "th": "ชื่อคอร์สควรเขียนอย่างไร?",
+              "id": "Bagaimana menulis nama kursus?",
+              "ms": "Bagaimana menulis nama kursus?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Ngắn, rõ cấp độ hoặc mục tiêu để tư vấn và phụ huynh hiểu",
+                  "en": "Short and clear about level or goal so advisors and families understand",
+                  "zh": "简短并清楚说明级别或目标，让顾问和家长理解",
+                  "th": "สั้น ชัดเรื่องระดับหรือเป้าหมาย เพื่อให้ที่ปรึกษาและครอบครัวเข้าใจ",
+                  "id": "Singkat, jelas tentang level atau tujuan agar konsultan dan keluarga paham",
+                  "ms": "Ringkas, jelas tentang tahap atau matlamat supaya penasihat dan keluarga faham"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp chi nhánh mở lớp dễ vận hành: chương trình rõ, khóa đúng, lớp đủ thông tin, giáo viên và lịch được kiểm trước. Tên khóa học nên viết thế nào?",
+              "en": "The correct answer helps the branch open classes that run well: clear programs, correct courses, enough class details, and checked teachers and schedules. How should a course name be written?",
+              "zh": "正确答案帮助分校开设易运营的班级：项目清楚、课程正确、班级信息完整，并提前检查教师和课表。 课程名称应如何书写？",
+              "th": "คำตอบที่ถูกช่วยให้สาขาเปิดคลาสที่เดินงานง่าย: โปรแกรมชัด คอร์สถูก ข้อมูลคลาสครบ และตรวจครูกับตารางก่อน ชื่อคอร์สควรเขียนอย่างไร?",
+              "id": "Jawaban benar membantu cabang membuka kelas yang mudah dijalankan: program jelas, kursus tepat, detail kelas cukup, guru dan jadwal dicek. Bagaimana menulis nama kursus?",
+              "ms": "Jawapan betul membantu cawangan membuka kelas yang mudah dijalankan: program jelas, kursus tepat, butiran kelas cukup, guru dan jadual disemak. Bagaimana menulis nama kursus?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi mở lớp, thông tin nào cần kiểm trên biểu mẫu?",
+              "en": "Which fields should be checked on the class form?",
+              "zh": "开班表单上应检查哪些字段？",
+              "th": "ในแบบฟอร์มเปิดคลาสควรตรวจข้อมูลใด?",
+              "id": "Kolom apa yang perlu dicek pada formulir kelas?",
+              "ms": "Medan apa yang perlu disemak pada borang kelas?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tên lớp, sức chứa, số buổi, giáo viên chủ nhiệm và ghi chú",
+                  "en": "Class name, capacity, session count, homeroom teacher, and notes",
+                  "zh": "班级名称、容量、课次数、班主任和备注",
+                  "th": "ชื่อคลาส ความจุ จำนวนคาบ ครูประจำชั้น และหมายเหตุ",
+                  "id": "Nama kelas, kapasitas, jumlah sesi, wali kelas, dan catatan",
+                  "ms": "Nama kelas, kapasiti, bilangan sesi, guru kelas dan nota"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tuyển người ngoài phần việc được giao",
+                  "en": "Recruit outside assigned work",
+                  "zh": "招聘超出分工范围的人员",
+                  "th": "รับสมัครนอกงานที่ได้รับมอบหมาย",
+                  "id": "Merekrut di luar tugas yang diberikan",
+                  "ms": "Merekrut di luar tugas yang diberi"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Đoán số tiền còn thiếu",
+                  "en": "Guess the missing amount",
+                  "zh": "猜测缺少金额",
+                  "th": "เดายอดเงินที่ขาด",
+                  "id": "Menebak nominal yang kurang",
+                  "ms": "Meneka jumlah yang kurang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp chi nhánh mở lớp dễ vận hành: chương trình rõ, khóa đúng, lớp đủ thông tin, giáo viên và lịch được kiểm trước. Khi mở lớp, thông tin nào cần kiểm trên biểu mẫu?",
+              "en": "The correct answer helps the branch open classes that run well: clear programs, correct courses, enough class details, and checked teachers and schedules. Which fields should be checked on the class form?",
+              "zh": "正确答案帮助分校开设易运营的班级：项目清楚、课程正确、班级信息完整，并提前检查教师和课表。 开班表单上应检查哪些字段？",
+              "th": "คำตอบที่ถูกช่วยให้สาขาเปิดคลาสที่เดินงานง่าย: โปรแกรมชัด คอร์สถูก ข้อมูลคลาสครบ และตรวจครูกับตารางก่อน ในแบบฟอร์มเปิดคลาสควรตรวจข้อมูลใด?",
+              "id": "Jawaban benar membantu cabang membuka kelas yang mudah dijalankan: program jelas, kursus tepat, detail kelas cukup, guru dan jadwal dicek. Kolom apa yang perlu dicek pada formulir kelas?",
+              "ms": "Jawapan betul membantu cawangan membuka kelas yang mudah dijalankan: program jelas, kursus tepat, butiran kelas cukup, guru dan jadual disemak. Medan apa yang perlu disemak pada borang kelas?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu lịch giáo viên bị trùng, nên làm gì?",
+              "en": "If a teacher schedule overlaps, what should be done?",
+              "zh": "如果教师时间冲突，应怎么办？",
+              "th": "ถ้าตารางครูชนกัน ควรทำอย่างไร?",
+              "id": "Jika jadwal guru bentrok, apa yang dilakukan?",
+              "ms": "Jika jadual guru bertindih, apa yang dibuat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Kiểm lại thời gian và đổi lịch hoặc đổi giáo viên trước khi lưu",
+                  "en": "Recheck time and change schedule or teacher before saving",
+                  "zh": "复查时间，并在保存前调整课表或教师",
+                  "th": "ตรวจเวลาอีกครั้งและเปลี่ยนตารางหรือครูก่อนบันทึก",
+                  "id": "Cek ulang waktu lalu ubah jadwal atau guru sebelum simpan",
+                  "ms": "Semak semula masa lalu ubah jadual atau guru sebelum simpan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp chi nhánh mở lớp dễ vận hành: chương trình rõ, khóa đúng, lớp đủ thông tin, giáo viên và lịch được kiểm trước. Nếu lịch giáo viên bị trùng, nên làm gì?",
+              "en": "The correct answer helps the branch open classes that run well: clear programs, correct courses, enough class details, and checked teachers and schedules. If a teacher schedule overlaps, what should be done?",
+              "zh": "正确答案帮助分校开设易运营的班级：项目清楚、课程正确、班级信息完整，并提前检查教师和课表。 如果教师时间冲突，应怎么办？",
+              "th": "คำตอบที่ถูกช่วยให้สาขาเปิดคลาสที่เดินงานง่าย: โปรแกรมชัด คอร์สถูก ข้อมูลคลาสครบ และตรวจครูกับตารางก่อน ถ้าตารางครูชนกัน ควรทำอย่างไร?",
+              "id": "Jawaban benar membantu cabang membuka kelas yang mudah dijalankan: program jelas, kursus tepat, detail kelas cukup, guru dan jadwal dicek. Jika jadwal guru bentrok, apa yang dilakukan?",
+              "ms": "Jawapan betul membantu cawangan membuka kelas yang mudah dijalankan: program jelas, kursus tepat, butiran kelas cukup, guru dan jadual disemak. Jika jadual guru bertindih, apa yang dibuat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Sau khi tạo lớp, nên kiểm lại ở đâu?",
+              "en": "After creating a class, where should it be checked?",
+              "zh": "创建班级后应在哪里复查？",
+              "th": "หลังสร้างคลาส ควรตรวจที่ไหน?",
+              "id": "Setelah membuat kelas, di mana dicek?",
+              "ms": "Selepas mencipta kelas, di mana disemak?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Danh sách lớp và lịch liên quan của chi nhánh",
+                  "en": "The branch class list and related schedule",
+                  "zh": "分校班级列表和相关课表",
+                  "th": "รายการคลาสของสาขาและตารางที่เกี่ยวข้อง",
+                  "id": "Daftar kelas cabang dan jadwal terkait",
+                  "ms": "Senarai kelas cawangan dan jadual berkaitan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự duyệt lương cuối cùng",
+                  "en": "Approve final salary alone",
+                  "zh": "自行最终批准工资",
+                  "th": "อนุมัติเงินเดือนสุดท้ายเอง",
+                  "id": "Menyetujui gaji akhir sendiri",
+                  "ms": "Meluluskan gaji akhir sendiri"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp chi nhánh mở lớp dễ vận hành: chương trình rõ, khóa đúng, lớp đủ thông tin, giáo viên và lịch được kiểm trước. Sau khi tạo lớp, nên kiểm lại ở đâu?",
+              "en": "The correct answer helps the branch open classes that run well: clear programs, correct courses, enough class details, and checked teachers and schedules. After creating a class, where should it be checked?",
+              "zh": "正确答案帮助分校开设易运营的班级：项目清楚、课程正确、班级信息完整，并提前检查教师和课表。 创建班级后应在哪里复查？",
+              "th": "คำตอบที่ถูกช่วยให้สาขาเปิดคลาสที่เดินงานง่าย: โปรแกรมชัด คอร์สถูก ข้อมูลคลาสครบ และตรวจครูกับตารางก่อน หลังสร้างคลาส ควรตรวจที่ไหน?",
+              "id": "Jawaban benar membantu cabang membuka kelas yang mudah dijalankan: program jelas, kursus tepat, detail kelas cukup, guru dan jadwal dicek. Setelah membuat kelas, di mana dicek?",
+              "ms": "Jawapan betul membantu cawangan membuka kelas yang mudah dijalankan: program jelas, kursus tepat, butiran kelas cukup, guru dan jadual disemak. Selepas mencipta kelas, di mana disemak?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Không nên làm gì khi chưa chắc lớp đã đúng?",
+              "en": "What should not be done if the class is not confirmed?",
+              "zh": "尚未确认班级正确时不应做什么？",
+              "th": "ถ้ายังไม่แน่ใจว่าคลาสถูก ไม่ควรทำอะไร?",
+              "id": "Apa yang tidak boleh dilakukan jika kelas belum pasti benar?",
+              "ms": "Apa yang tidak patut dibuat jika kelas belum pasti betul?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Mở đăng ký hàng loạt hoặc thông báo cho phụ huynh ngay",
+                  "en": "Open mass registrations or notify families immediately",
+                  "zh": "立即开放大量报名或通知家长",
+                  "th": "เปิดรับสมัครจำนวนมากหรือแจ้งครอบครัวทันที",
+                  "id": "Membuka pendaftaran massal atau langsung memberi tahu keluarga",
+                  "ms": "Membuka pendaftaran pukal atau terus memberitahu keluarga"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Kiểm tên lớp",
+                  "en": "Check class name",
+                  "zh": "检查班级名称",
+                  "th": "ตรวจชื่อคลาส",
+                  "id": "Cek nama kelas",
+                  "ms": "Semak nama kelas"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Kiểm giáo viên",
+                  "en": "Check teacher",
+                  "zh": "检查教师",
+                  "th": "ตรวจครู",
+                  "id": "Cek guru",
+                  "ms": "Semak guru"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Kiểm lịch",
+                  "en": "Check schedule",
+                  "zh": "检查课表",
+                  "th": "ตรวจตาราง",
+                  "id": "Cek jadwal",
+                  "ms": "Semak jadual"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp chi nhánh mở lớp dễ vận hành: chương trình rõ, khóa đúng, lớp đủ thông tin, giáo viên và lịch được kiểm trước. Không nên làm gì khi chưa chắc lớp đã đúng?",
+              "en": "The correct answer helps the branch open classes that run well: clear programs, correct courses, enough class details, and checked teachers and schedules. What should not be done if the class is not confirmed?",
+              "zh": "正确答案帮助分校开设易运营的班级：项目清楚、课程正确、班级信息完整，并提前检查教师和课表。 尚未确认班级正确时不应做什么？",
+              "th": "คำตอบที่ถูกช่วยให้สาขาเปิดคลาสที่เดินงานง่าย: โปรแกรมชัด คอร์สถูก ข้อมูลคลาสครบ และตรวจครูกับตารางก่อน ถ้ายังไม่แน่ใจว่าคลาสถูก ไม่ควรทำอะไร?",
+              "id": "Jawaban benar membantu cabang membuka kelas yang mudah dijalankan: program jelas, kursus tepat, detail kelas cukup, guru dan jadwal dicek. Apa yang tidak boleh dilakukan jika kelas belum pasti benar?",
+              "ms": "Jawapan betul membantu cawangan membuka kelas yang mudah dijalankan: program jelas, kursus tepat, butiran kelas cukup, guru dan jadual disemak. Apa yang tidak patut dibuat jika kelas belum pasti betul?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "partner-registration-student-attendance",
+      "title": {
+        "vi": "Đăng ký, học viên và vận hành buổi học",
+        "en": "Registrations, students, and sessions",
+        "zh": "报名、学生与课次运营",
+        "th": "การสมัคร นักเรียน และการจัดคาบเรียน",
+        "id": "Pendaftaran, siswa, dan sesi",
+        "ms": "Pendaftaran, pelajar dan sesi"
+      },
+      "lessons": [
+        {
+          "slug": "partner-registrations-students-attendance-and-events",
+          "title": {
+            "vi": "Đăng ký, học viên, điểm danh và sự kiện",
+            "en": "Registrations, students, attendance, and events",
+            "zh": "报名、学生、考勤与活动",
+            "th": "การสมัคร นักเรียน การเข้าเรียน และกิจกรรม",
+            "id": "Pendaftaran, siswa, absensi, dan acara",
+            "ms": "Pendaftaran, pelajar, kehadiran dan acara"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Đăng ký, học viên, điểm danh và sự kiện\n\nKhi lớp bắt đầu có học viên, chi nhánh cần giữ dữ liệu sạch từ đăng ký tới điểm danh. Một đăng ký đúng giúp tiền và lớp khớp nhau. Một hồ sơ học viên đúng giúp giáo viên và phụ huynh trao đổi dễ hơn. Điểm danh đúng giúp hiểu buổi học thật sự diễn ra như thế nào. Sự kiện cũng cần theo dõi người đăng ký và trạng thái rõ ràng.\n\n### Thông tin cần nhìn\n\nKiểm tên học viên, lớp đăng ký, chứng từ, số tiền, trạng thái đăng ký, hồ sơ học viên, điểm danh và danh sách sự kiện. Khi thông tin thiếu, hỏi thêm thay vì tự điền.\n\n### Quy trình thao tác\n\n- Mở danh sách đăng ký chờ xử lý.\n- Đối chiếu lớp, học viên, số tiền và chứng từ.\n- Tạo hoặc cập nhật hồ sơ học viên khi có đủ thông tin.\n- Theo dõi điểm danh theo buổi học thật.\n- Với sự kiện, kiểm người đăng ký và bước tiếp theo.\n\n### Lỗi cần tránh\n\nĐừng tạo hồ sơ mới khi chưa tìm hồ sơ cũ. Hồ sơ trùng làm lịch sử học, thanh toán và liên lạc bị chia làm nhiều mảnh.",
+            "en": "## Registrations, students, attendance, and events\n\nWhen students join, the branch must keep data clean from registration to attendance. A correct registration connects payment and class. A correct student record helps teachers and families communicate. Accurate attendance shows what happened in class. Events also need clear registrants and statuses.\n\n### What to check\n\nCheck student name, registered class, proof, amount, registration status, student record, attendance, and event list. When information is missing, ask instead of filling it yourself.\n\n### Operating steps\n\n- Open pending registrations.\n- Compare class, student, amount, and proof.\n- Create or update student record when details are enough.\n- Follow attendance by real session.\n- For events, check registrants and next step.\n\n### Mistake to avoid\n\nDo not create a new record before searching existing ones. Duplicates split learning history, payments, and communication.",
+            "zh": "## 报名、学生、考勤与活动\n\n当学生加入后，分校需要从报名到考勤保持资料清楚。正确报名让费用和班级对应。正确学生档案帮助教师和家长沟通。准确考勤说明课堂实际情况。活动也需要清楚跟进报名人员和状态。\n\n### 需要查看的信息\n\n检查学生姓名、报名班级、凭证、金额、报名状态、学生档案、考勤和活动列表。信息缺失时应询问，不要自行填写。\n\n### 操作步骤\n\n- 打开待处理报名列表。\n- 核对班级、学生、金额和凭证。\n- 信息足够时创建或更新学生档案。\n- 按真实课次跟进考勤。\n- 对于活动，检查报名人员和下一步。\n\n### 需要避免的错误\n\n不要在搜索旧档案前创建新档案。重复档案会把学习历史、付款和沟通拆散。",
+            "th": "## การสมัคร นักเรียน การเข้าเรียน และกิจกรรม\n\nเมื่อนักเรียนเริ่มเข้าคลาส สาขาต้องรักษาข้อมูลให้สะอาดตั้งแต่การสมัครถึงการเข้าเรียน การสมัครที่ถูกทำให้เงินและคลาสตรงกัน โปรไฟล์นักเรียนที่ถูกช่วยให้ครูและครอบครัวสื่อสารง่าย การเข้าเรียนที่ถูกบอกว่าคาบเกิดขึ้นจริงอย่างไร กิจกรรมก็ต้องติดตามผู้ลงทะเบียนและสถานะให้ชัด\n\n### ข้อมูลที่ต้องดู\n\nตรวจชื่อนักเรียน คลาสที่สมัคร หลักฐาน ยอดเงิน สถานะสมัคร โปรไฟล์นักเรียน การเข้าเรียน และรายการกิจกรรม เมื่อข้อมูลขาด ให้ถามเพิ่มแทนการกรอกเอง\n\n### ขั้นตอนการทำงาน\n\n- เปิดรายการสมัครที่รอดำเนินการ\n- เทียบคลาส นักเรียน ยอดเงิน และหลักฐาน\n- สร้างหรืออัปเดตโปรไฟล์นักเรียนเมื่อข้อมูลครบ\n- ติดตามการเข้าเรียนตามคาบจริง\n- สำหรับกิจกรรม ตรวจผู้ลงทะเบียนและขั้นตอนถัดไป\n\n### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าสร้างโปรไฟล์ใหม่ก่อนค้นหาโปรไฟล์เดิม ข้อมูลซ้ำทำให้ประวัติเรียน การชำระเงิน และการสื่อสารถูกแบ่งออก",
+            "id": "## Pendaftaran, siswa, absensi, dan acara\n\nSaat siswa mulai ikut, cabang perlu menjaga data rapi dari pendaftaran sampai absensi. Pendaftaran tepat menghubungkan pembayaran dan kelas. Data siswa tepat membantu guru dan keluarga berkomunikasi. Absensi tepat menunjukkan yang terjadi di kelas. Acara juga perlu pendaftar dan status jelas.\n\n### Informasi yang perlu dilihat\n\nCek nama siswa, kelas terdaftar, bukti, nominal, status pendaftaran, data siswa, absensi, dan daftar acara. Jika informasi kurang, tanya lagi daripada mengisi sendiri.\n\n### Langkah kerja\n\n- Buka pendaftaran yang tertunda.\n- Cocokkan kelas, siswa, nominal, dan bukti.\n- Buat atau perbarui data siswa saat detail cukup.\n- Ikuti absensi berdasarkan sesi nyata.\n- Untuk acara, cek pendaftar dan langkah berikutnya.\n\n### Kesalahan yang perlu dihindari\n\nJangan membuat data baru sebelum mencari data lama. Duplikat memecah riwayat belajar, pembayaran, dan komunikasi.",
+            "ms": "## Pendaftaran, pelajar, kehadiran dan acara\n\nApabila pelajar mula ikut, cawangan perlu menjaga data kemas daripada pendaftaran sampai kehadiran. Pendaftaran tepat menghubungkan bayaran dan kelas. Data pelajar tepat membantu guru dan keluarga berkomunikasi. Kehadiran tepat menunjukkan perkara berlaku dalam kelas. Acara juga perlu pendaftar dan status jelas.\n\n### Maklumat yang perlu dilihat\n\nSemak nama pelajar, kelas didaftar, bukti, jumlah, status pendaftaran, data pelajar, kehadiran dan senarai acara. Jika maklumat kurang, tanya lagi daripada mengisi sendiri.\n\n### Langkah kerja\n\n- Buka pendaftaran tertunda.\n- Padankan kelas, pelajar, jumlah dan bukti.\n- Cipta atau kemas kini data pelajar apabila butiran cukup.\n- Ikuti kehadiran berdasarkan sesi sebenar.\n- Untuk acara, semak pendaftar dan langkah seterusnya.\n\n### Kesilapan yang perlu dielakkan\n\nJangan mencipta data baru sebelum mencari data lama. Duplikat memecah sejarah belajar, bayaran dan komunikasi."
+          },
+          "practicePath": "/admin/registrations",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 420
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Đăng ký học nên được kiểm trước khi xác nhận điều gì?",
+              "en": "What should be checked before confirming a registration?",
+              "zh": "确认报名前应检查什么？",
+              "th": "ก่อนยืนยันการสมัครควรตรวจอะไร?",
+              "id": "Apa yang dicek sebelum mengonfirmasi pendaftaran?",
+              "ms": "Apa yang disemak sebelum mengesahkan pendaftaran?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đúng học viên, lớp, số tiền, chứng từ và trạng thái",
+                  "en": "Correct student, class, amount, proof, and status",
+                  "zh": "学生、班级、金额、凭证和状态正确",
+                  "th": "นักเรียน คลาส ยอดเงิน หลักฐาน และสถานะถูกต้อง",
+                  "id": "Siswa, kelas, nominal, bukti, dan status benar",
+                  "ms": "Pelajar, kelas, jumlah, bukti dan status betul"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán số tiền còn thiếu",
+                  "en": "Guess the missing amount",
+                  "zh": "猜测缺少金额",
+                  "th": "เดายอดเงินที่ขาด",
+                  "id": "Menebak nominal yang kurang",
+                  "ms": "Meneka jumlah yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ dữ liệu học viên sạch: đăng ký đúng, hồ sơ đúng, điểm danh có căn cứ và sự kiện được theo dõi rõ. Đăng ký học nên được kiểm trước khi xác nhận điều gì?",
+              "en": "The correct answer keeps student data clean: correct registration, profile, evidence-based attendance, and clear event follow-up. What should be checked before confirming a registration?",
+              "zh": "正确答案保持学生资料清楚：报名正确、档案正确、考勤有依据，活动跟进清楚。 确认报名前应检查什么？",
+              "th": "คำตอบที่ถูกทำให้ข้อมูลนักเรียนสะอาด: สมัครถูก โปรไฟล์ถูก การเข้าเรียนมีหลักฐาน และติดตามกิจกรรมชัด ก่อนยืนยันการสมัครควรตรวจอะไร?",
+              "id": "Jawaban benar menjaga data siswa rapi: pendaftaran tepat, profil benar, absensi berdasar bukti, dan acara jelas. Apa yang dicek sebelum mengonfirmasi pendaftaran?",
+              "ms": "Jawapan betul menjaga data pelajar kemas: pendaftaran tepat, profil betul, kehadiran berdasarkan bukti dan acara jelas. Apa yang disemak sebelum mengesahkan pendaftaran?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Trước khi tạo hồ sơ học viên mới, nên làm gì?",
+              "en": "Before creating a new student record, what should be done?",
+              "zh": "创建新学生档案前应做什么？",
+              "th": "ก่อนสร้างข้อมูลนักเรียนใหม่ ควรทำอะไร?",
+              "id": "Sebelum membuat data siswa baru, apa yang dilakukan?",
+              "ms": "Sebelum mencipta data pelajar baru, apa yang dibuat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tìm trước để tránh tạo trùng",
+                  "en": "Search first to avoid duplicates",
+                  "zh": "先搜索，避免重复",
+                  "th": "ค้นหาก่อนเพื่อไม่สร้างซ้ำ",
+                  "id": "Cari dulu agar tidak duplikat",
+                  "ms": "Cari dahulu supaya tidak duplikat"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ dữ liệu học viên sạch: đăng ký đúng, hồ sơ đúng, điểm danh có căn cứ và sự kiện được theo dõi rõ. Trước khi tạo hồ sơ học viên mới, nên làm gì?",
+              "en": "The correct answer keeps student data clean: correct registration, profile, evidence-based attendance, and clear event follow-up. Before creating a new student record, what should be done?",
+              "zh": "正确答案保持学生资料清楚：报名正确、档案正确、考勤有依据，活动跟进清楚。 创建新学生档案前应做什么？",
+              "th": "คำตอบที่ถูกทำให้ข้อมูลนักเรียนสะอาด: สมัครถูก โปรไฟล์ถูก การเข้าเรียนมีหลักฐาน และติดตามกิจกรรมชัด ก่อนสร้างข้อมูลนักเรียนใหม่ ควรทำอะไร?",
+              "id": "Jawaban benar menjaga data siswa rapi: pendaftaran tepat, profil benar, absensi berdasar bukti, dan acara jelas. Sebelum membuat data siswa baru, apa yang dilakukan?",
+              "ms": "Jawapan betul menjaga data pelajar kemas: pendaftaran tepat, profil betul, kehadiran berdasarkan bukti dan acara jelas. Sebelum mencipta data pelajar baru, apa yang dibuat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Điểm danh dùng để hiểu điều gì?",
+              "en": "What does attendance help explain?",
+              "zh": "考勤帮助说明什么？",
+              "th": "การเข้าเรียนช่วยอธิบายอะไร?",
+              "id": "Absensi membantu menjelaskan apa?",
+              "ms": "Kehadiran membantu menerangkan apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Học viên có tham gia buổi học thật hay không",
+                  "en": "Whether the student actually attended class",
+                  "zh": "学生是否实际参加课堂",
+                  "th": "นักเรียนเข้าคลาสจริงหรือไม่",
+                  "id": "Apakah siswa benar-benar hadir di kelas",
+                  "ms": "Sama ada pelajar benar-benar hadir di kelas"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự duyệt lương cuối cùng",
+                  "en": "Approve final salary alone",
+                  "zh": "自行最终批准工资",
+                  "th": "อนุมัติเงินเดือนสุดท้ายเอง",
+                  "id": "Menyetujui gaji akhir sendiri",
+                  "ms": "Meluluskan gaji akhir sendiri"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tuyển người ngoài phần việc được giao",
+                  "en": "Recruit outside assigned work",
+                  "zh": "招聘超出分工范围的人员",
+                  "th": "รับสมัครนอกงานที่ได้รับมอบหมาย",
+                  "id": "Merekrut di luar tugas yang diberikan",
+                  "ms": "Merekrut di luar tugas yang diberi"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ dữ liệu học viên sạch: đăng ký đúng, hồ sơ đúng, điểm danh có căn cứ và sự kiện được theo dõi rõ. Điểm danh dùng để hiểu điều gì?",
+              "en": "The correct answer keeps student data clean: correct registration, profile, evidence-based attendance, and clear event follow-up. What does attendance help explain?",
+              "zh": "正确答案保持学生资料清楚：报名正确、档案正确、考勤有依据，活动跟进清楚。 考勤帮助说明什么？",
+              "th": "คำตอบที่ถูกทำให้ข้อมูลนักเรียนสะอาด: สมัครถูก โปรไฟล์ถูก การเข้าเรียนมีหลักฐาน และติดตามกิจกรรมชัด การเข้าเรียนช่วยอธิบายอะไร?",
+              "id": "Jawaban benar menjaga data siswa rapi: pendaftaran tepat, profil benar, absensi berdasar bukti, dan acara jelas. Absensi membantu menjelaskan apa?",
+              "ms": "Jawapan betul menjaga data pelajar kemas: pendaftaran tepat, profil betul, kehadiran berdasarkan bukti dan acara jelas. Kehadiran membantu menerangkan apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu phụ huynh báo sai điểm danh, chi nhánh nên gửi gì cho người xử lý?",
+              "en": "If a parent reports wrong attendance, what should the branch send?",
+              "zh": "家长反馈考勤错误时，分校应发送什么？",
+              "th": "ถ้าผู้ปกครองแจ้งการเข้าเรียนผิด สาขาควรส่งอะไร?",
+              "id": "Jika orang tua melaporkan absensi salah, cabang mengirim apa?",
+              "ms": "Jika ibu bapa melaporkan kehadiran salah, cawangan menghantar apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tên học viên, lớp, buổi học và ảnh hoặc ghi chú liên quan",
+                  "en": "Student name, class, session, and related screenshot or note",
+                  "zh": "学生姓名、班级、课次和相关截图或备注",
+                  "th": "ชื่อนักเรียน คลาส คาบ และภาพหรือหมายเหตุที่เกี่ยวข้อง",
+                  "id": "Nama siswa, kelas, sesi, dan tangkapan layar atau catatan terkait",
+                  "ms": "Nama pelajar, kelas, sesi dan tangkapan skrin atau nota berkaitan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Gửi thông báo cho toàn bộ hệ thống",
+                  "en": "Send notices to everyone",
+                  "zh": "向所有人发送通知",
+                  "th": "ส่งประกาศถึงทุกคน",
+                  "id": "Mengirim pemberitahuan ke semua orang",
+                  "ms": "Menghantar notis kepada semua orang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ dữ liệu học viên sạch: đăng ký đúng, hồ sơ đúng, điểm danh có căn cứ và sự kiện được theo dõi rõ. Nếu phụ huynh báo sai điểm danh, chi nhánh nên gửi gì cho người xử lý?",
+              "en": "The correct answer keeps student data clean: correct registration, profile, evidence-based attendance, and clear event follow-up. If a parent reports wrong attendance, what should the branch send?",
+              "zh": "正确答案保持学生资料清楚：报名正确、档案正确、考勤有依据，活动跟进清楚。 家长反馈考勤错误时，分校应发送什么？",
+              "th": "คำตอบที่ถูกทำให้ข้อมูลนักเรียนสะอาด: สมัครถูก โปรไฟล์ถูก การเข้าเรียนมีหลักฐาน และติดตามกิจกรรมชัด ถ้าผู้ปกครองแจ้งการเข้าเรียนผิด สาขาควรส่งอะไร?",
+              "id": "Jawaban benar menjaga data siswa rapi: pendaftaran tepat, profil benar, absensi berdasar bukti, dan acara jelas. Jika orang tua melaporkan absensi salah, cabang mengirim apa?",
+              "ms": "Jawapan betul menjaga data pelajar kemas: pendaftaran tepat, profil betul, kehadiran berdasarkan bukti dan acara jelas. Jika ibu bapa melaporkan kehadiran salah, cawangan menghantar apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Sự kiện tại chi nhánh cần theo dõi gì?",
+              "en": "What should branch events track?",
+              "zh": "分校活动需要跟进什么？",
+              "th": "กิจกรรมของสาขาต้องติดตามอะไร?",
+              "id": "Apa yang perlu diikuti pada acara cabang?",
+              "ms": "Apa yang perlu diikuti pada acara cawangan?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tên sự kiện, người đăng ký, trạng thái và việc cần làm tiếp",
+                  "en": "Event name, registrants, status, and next action",
+                  "zh": "活动名称、报名人员、状态和下一步",
+                  "th": "ชื่อกิจกรรม ผู้ลงทะเบียน สถานะ และงานถัดไป",
+                  "id": "Nama acara, pendaftar, status, dan langkah berikutnya",
+                  "ms": "Nama acara, pendaftar, status dan langkah seterusnya"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự duyệt lương cuối cùng",
+                  "en": "Approve final salary alone",
+                  "zh": "自行最终批准工资",
+                  "th": "อนุมัติเงินเดือนสุดท้ายเอง",
+                  "id": "Menyetujui gaji akhir sendiri",
+                  "ms": "Meluluskan gaji akhir sendiri"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ dữ liệu học viên sạch: đăng ký đúng, hồ sơ đúng, điểm danh có căn cứ và sự kiện được theo dõi rõ. Sự kiện tại chi nhánh cần theo dõi gì?",
+              "en": "The correct answer keeps student data clean: correct registration, profile, evidence-based attendance, and clear event follow-up. What should branch events track?",
+              "zh": "正确答案保持学生资料清楚：报名正确、档案正确、考勤有依据，活动跟进清楚。 分校活动需要跟进什么？",
+              "th": "คำตอบที่ถูกทำให้ข้อมูลนักเรียนสะอาด: สมัครถูก โปรไฟล์ถูก การเข้าเรียนมีหลักฐาน และติดตามกิจกรรมชัด กิจกรรมของสาขาต้องติดตามอะไร?",
+              "id": "Jawaban benar menjaga data siswa rapi: pendaftaran tepat, profil benar, absensi berdasar bukti, dan acara jelas. Apa yang perlu diikuti pada acara cabang?",
+              "ms": "Jawapan betul menjaga data pelajar kemas: pendaftaran tepat, profil betul, kehadiran berdasarkan bukti dan acara jelas. Apa yang perlu diikuti pada acara cawangan?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi thông tin học viên chưa đủ, cách an toàn là gì?",
+              "en": "When student information is incomplete, what is safe?",
+              "zh": "学生信息不完整时，安全做法是什么？",
+              "th": "เมื่อข้อมูลนักเรียนไม่ครบ วิธีปลอดภัยคืออะไร?",
+              "id": "Saat informasi siswa belum lengkap, cara aman apa?",
+              "ms": "Apabila maklumat pelajar belum lengkap, cara selamat apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Hỏi thêm hoặc ghi chú rõ, không tự đoán",
+                  "en": "Ask for more details or note clearly; do not guess",
+                  "zh": "补充询问或清楚备注，不要猜测",
+                  "th": "ถามเพิ่มหรือจดให้ชัด อย่าเดา",
+                  "id": "Tanya lagi atau beri catatan jelas, jangan menebak",
+                  "ms": "Tanya lagi atau beri nota jelas, jangan meneka"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giữ dữ liệu học viên sạch: đăng ký đúng, hồ sơ đúng, điểm danh có căn cứ và sự kiện được theo dõi rõ. Khi thông tin học viên chưa đủ, cách an toàn là gì?",
+              "en": "The correct answer keeps student data clean: correct registration, profile, evidence-based attendance, and clear event follow-up. When student information is incomplete, what is safe?",
+              "zh": "正确答案保持学生资料清楚：报名正确、档案正确、考勤有依据，活动跟进清楚。 学生信息不完整时，安全做法是什么？",
+              "th": "คำตอบที่ถูกทำให้ข้อมูลนักเรียนสะอาด: สมัครถูก โปรไฟล์ถูก การเข้าเรียนมีหลักฐาน และติดตามกิจกรรมชัด เมื่อข้อมูลนักเรียนไม่ครบ วิธีปลอดภัยคืออะไร?",
+              "id": "Jawaban benar menjaga data siswa rapi: pendaftaran tepat, profil benar, absensi berdasar bukti, dan acara jelas. Saat informasi siswa belum lengkap, cara aman apa?",
+              "ms": "Jawapan betul menjaga data pelajar kemas: pendaftaran tepat, profil betul, kehadiran berdasarkan bukti dan acara jelas. Apabila maklumat pelajar belum lengkap, cara selamat apa?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "partner-revenue-invoices-and-payroll",
+      "title": {
+        "vi": "Thu tiền và đối soát tại chi nhánh",
+        "en": "Branch collection and reconciliation",
+        "zh": "分校收款与对账",
+        "th": "รับเงินและกระทบยอดที่สาขา",
+        "id": "Penagihan dan rekonsiliasi cabang",
+        "ms": "Kutipan dan rekonsiliasi cawangan"
+      },
+      "lessons": [
+        {
+          "slug": "partner-finance-and-reconciliation",
+          "title": {
+            "vi": "Tài chính, đối soát và chuẩn bị lương nháp",
+            "en": "Finance, reconciliation, and draft salary data",
+            "zh": "财务、对账与工资草稿",
+            "th": "การเงิน กระทบยอด และร่างเงินเดือน",
+            "id": "Keuangan, rekonsiliasi, dan draf gaji",
+            "ms": "Kewangan, rekonsiliasi dan draf gaji"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Tài chính, đối soát và chuẩn bị lương nháp\n\nTài chính chi nhánh cần rõ và có chứng từ. Quản lý chi nhánh có thể theo dõi doanh thu, đối chiếu giao dịch, kiểm hóa đơn liên quan và chuẩn bị dữ liệu lương nháp. Phần quan trọng là hiểu ranh giới: chuẩn bị dữ liệu không đồng nghĩa với tự duyệt cuối cùng. Khi có lệch số, cần chứng từ và người có quyền xác nhận.\n\n### Thông tin cần nhìn\n\nKiểm giao dịch, số tiền, chứng từ, lớp hoặc học viên liên quan, trạng thái hóa đơn và dữ liệu lương nháp. Nếu đã chốt tháng, mọi chỉnh sửa nên có lý do và người xác nhận.\n\n### Quy trình thao tác\n\n- Mở báo cáo doanh thu của chi nhánh.\n- Đối chiếu từng khoản với chứng từ.\n- Gắn khoản thu với lớp hoặc học viên đúng.\n- Chuẩn bị dữ liệu lương nháp nếu được giao.\n- Gửi lệch số cho người có quyền xác nhận.\n\n### Lỗi cần tránh\n\nĐừng sửa số tiền theo cảm giác để báo cáo nhìn đẹp. Tiền luôn cần chứng từ; nếu thiếu chứng từ, việc đúng là ghi nhận thiếu và nhờ đối chiếu.",
+            "en": "## Finance, reconciliation, and draft salary data\n\nBranch finance needs clarity and proof. Branch managers can follow income, compare transactions, check related invoices, and prepare draft salary data. The important boundary is that preparing data is not the same as final approval. When numbers differ, proof and an authorized confirmer are needed.\n\n### What to check\n\nCheck transactions, amount, proof, related class or student, invoice status, and draft salary data. If the month is closed, every correction should have a reason and confirmer.\n\n### Operating steps\n\n- Open the branch income report.\n- Compare each amount with proof.\n- Connect income to the correct class or student.\n- Prepare draft salary data if assigned.\n- Send differences to an authorized confirmer.\n\n### Mistake to avoid\n\nDo not adjust money by feeling to make reports look good. Money needs proof; if proof is missing, record the gap and request checking.",
+            "zh": "## 财务、对账与工资草稿\n\n分校财务需要清楚且有凭证。分校管理者可以跟进收入、核对交易、检查相关发票，并准备工资草稿资料。重要边界是：准备资料不等于最终审批。数字不一致时，需要凭证和有权限人员确认。\n\n### 需要查看的信息\n\n检查交易、金额、凭证、相关班级或学生、发票状态和工资草稿资料。如果月份已结算，每次修改都应有原因和确认人。\n\n### 操作步骤\n\n- 打开分校收入报告。\n- 把每笔金额与凭证核对。\n- 把收入关联到正确班级或学生。\n- 如被分配，准备工资草稿资料。\n- 把差异发送给有权限确认的人。\n\n### 需要避免的错误\n\n不要凭感觉修改金额让报告好看。钱款必须有凭证；缺凭证时应记录缺口并请求核对。",
+            "th": "## การเงิน กระทบยอด และร่างเงินเดือน\n\nการเงินสาขาต้องชัดและมีหลักฐาน ผู้จัดการสาขาติดตามรายได้ เทียบธุรกรรม ตรวจใบแจ้งหนี้ที่เกี่ยวข้อง และเตรียมข้อมูลร่างเงินเดือนได้ ขอบเขตสำคัญคือ การเตรียมข้อมูลไม่ใช่การอนุมัติสุดท้าย เมื่อตัวเลขไม่ตรง ต้องมีหลักฐานและผู้มีสิทธิ์ยืนยัน\n\n### ข้อมูลที่ต้องดู\n\nตรวจธุรกรรม ยอดเงิน หลักฐาน คลาสหรือนักเรียนที่เกี่ยวข้อง สถานะใบแจ้งหนี้ และข้อมูลร่างเงินเดือน หากปิดเดือนไปแล้ว ทุกการแก้ควรมีเหตุผลและผู้ยืนยัน\n\n### ขั้นตอนการทำงาน\n\n- เปิดรายงานรายได้ของสาขา\n- เทียบแต่ละยอดกับหลักฐาน\n- ผูกรายได้กับคลาสหรือนักเรียนที่ถูก\n- เตรียมข้อมูลร่างเงินเดือนถ้าได้รับมอบหมาย\n- ส่งยอดที่ต่างให้ผู้มีสิทธิ์ยืนยัน\n\n### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าแก้ยอดเงินตามความรู้สึกเพื่อให้รายงานดูดี เงินต้องมีหลักฐาน หากขาดหลักฐาน ให้บันทึกว่ายังขาดและขอให้ตรวจ",
+            "id": "## Keuangan, rekonsiliasi, dan draf gaji\n\nKeuangan cabang perlu jelas dan berbukti. Manajer cabang dapat mengikuti pendapatan, mencocokkan transaksi, mengecek tagihan terkait, dan menyiapkan data draf gaji. Batas pentingnya: menyiapkan data tidak sama dengan persetujuan akhir. Saat angka berbeda, perlu bukti dan konfirmasi orang berwenang.\n\n### Informasi yang perlu dilihat\n\nCek transaksi, nominal, bukti, kelas atau siswa terkait, status tagihan, dan data draf gaji. Jika bulan sudah ditutup, setiap koreksi perlu alasan dan konfirmasi.\n\n### Langkah kerja\n\n- Buka laporan pendapatan cabang.\n- Cocokkan tiap nominal dengan bukti.\n- Hubungkan pendapatan ke kelas atau siswa tepat.\n- Siapkan data draf gaji jika ditugaskan.\n- Kirim selisih ke orang berwenang.\n\n### Kesalahan yang perlu dihindari\n\nJangan mengubah nominal berdasarkan perasaan agar laporan terlihat bagus. Uang perlu bukti; jika bukti kurang, catat kekurangan dan minta pengecekan.",
+            "ms": "## Kewangan, rekonsiliasi dan draf gaji\n\nKewangan cawangan perlu jelas dan berbukti. Pengurus cawangan boleh mengikuti pendapatan, memadankan transaksi, menyemak invois berkaitan dan menyediakan data draf gaji. Batas penting: menyediakan data tidak sama dengan kelulusan akhir. Apabila angka berbeza, perlu bukti dan pengesahan orang berkuasa.\n\n### Maklumat yang perlu dilihat\n\nSemak transaksi, jumlah, bukti, kelas atau pelajar berkaitan, status invois dan data draf gaji. Jika bulan sudah ditutup, setiap pembetulan perlu sebab dan pengesahan.\n\n### Langkah kerja\n\n- Buka laporan pendapatan cawangan.\n- Padankan setiap jumlah dengan bukti.\n- Hubungkan pendapatan kepada kelas atau pelajar tepat.\n- Sediakan data draf gaji jika ditugaskan.\n- Hantar perbezaan kepada orang berkuasa.\n\n### Kesilapan yang perlu dielakkan\n\nJangan mengubah jumlah berdasarkan rasa supaya laporan kelihatan baik. Wang perlu bukti; jika bukti kurang, catat kekurangan dan minta semakan."
+          },
+          "practicePath": "/admin/revenue",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 420
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Đối soát doanh thu cần dựa vào gì?",
+              "en": "What should income matching rely on?",
+              "zh": "收入对账应依据什么？",
+              "th": "การกระทบยอดรายได้ควรอิงอะไร?",
+              "id": "Rekonsiliasi pendapatan berdasar apa?",
+              "ms": "Rekonsiliasi pendapatan berdasarkan apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Giao dịch, chứng từ, lớp hoặc học viên liên quan",
+                  "en": "Transactions, proof, and related class or student",
+                  "zh": "交易、凭证以及相关班级或学生",
+                  "th": "ธุรกรรม หลักฐาน และคลาสหรือนักเรียนที่เกี่ยวข้อง",
+                  "id": "Transaksi, bukti, dan kelas atau siswa terkait",
+                  "ms": "Transaksi, bukti dan kelas atau pelajar berkaitan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đoán số tiền còn thiếu",
+                  "en": "Guess the missing amount",
+                  "zh": "猜测缺少金额",
+                  "th": "เดายอดเงินที่ขาด",
+                  "id": "Menebak nominal yang kurang",
+                  "ms": "Meneka jumlah yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp đối soát tiền an toàn: dùng chứng từ, đọc đúng giao dịch, chuẩn bị lương nháp và chờ người có quyền duyệt cuối. Đối soát doanh thu cần dựa vào gì?",
+              "en": "The correct answer keeps money reconciliation safe: use evidence, read transactions correctly, prepare draft salary data, and wait for final approval. What should income matching rely on?",
+              "zh": "正确答案让对账更安全：使用凭证、正确读取交易、准备工资草稿，并等待最终审批。 收入对账应依据什么？",
+              "th": "คำตอบที่ถูกทำให้การกระทบยอดเงินปลอดภัย: ใช้หลักฐาน อ่านธุรกรรมให้ถูก เตรียมร่างเงินเดือน และรอการอนุมัติสุดท้าย การกระทบยอดรายได้ควรอิงอะไร?",
+              "id": "Jawaban benar menjaga rekonsiliasi uang aman: pakai bukti, baca transaksi tepat, siapkan draf gaji, dan tunggu persetujuan akhir. Rekonsiliasi pendapatan berdasar apa?",
+              "ms": "Jawapan betul menjaga rekonsiliasi wang selamat: guna bukti, baca transaksi tepat, sediakan draf gaji dan tunggu kelulusan akhir. Rekonsiliasi pendapatan berdasarkan apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi số tiền không khớp, không nên làm gì?",
+              "en": "When amounts do not match, what should not be done?",
+              "zh": "金额不一致时不应做什么？",
+              "th": "เมื่อยอดเงินไม่ตรงกัน ไม่ควรทำอะไร?",
+              "id": "Saat nominal tidak cocok, apa yang tidak boleh dilakukan?",
+              "ms": "Apabila jumlah tidak padan, apa yang tidak patut dibuat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tự đoán rồi sửa cho đẹp số",
+                  "en": "Guess and adjust the number to look right",
+                  "zh": "自行猜测并改成看起来正确",
+                  "th": "เดาแล้วแก้ตัวเลขให้ดูดี",
+                  "id": "Menebak lalu mengubah angka agar terlihat cocok",
+                  "ms": "Meneka lalu mengubah angka supaya kelihatan padan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Kiểm chứng từ",
+                  "en": "Check proof",
+                  "zh": "检查凭证",
+                  "th": "ตรวจหลักฐาน",
+                  "id": "Cek bukti",
+                  "ms": "Semak bukti"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Kiểm giao dịch",
+                  "en": "Check transaction",
+                  "zh": "检查交易",
+                  "th": "ตรวจธุรกรรม",
+                  "id": "Cek transaksi",
+                  "ms": "Semak transaksi"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi người phụ trách",
+                  "en": "Ask the responsible person",
+                  "zh": "询问负责人",
+                  "th": "ถามผู้รับผิดชอบ",
+                  "id": "Tanya penanggung jawab",
+                  "ms": "Tanya penanggungjawab"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp đối soát tiền an toàn: dùng chứng từ, đọc đúng giao dịch, chuẩn bị lương nháp và chờ người có quyền duyệt cuối. Khi số tiền không khớp, không nên làm gì?",
+              "en": "The correct answer keeps money reconciliation safe: use evidence, read transactions correctly, prepare draft salary data, and wait for final approval. When amounts do not match, what should not be done?",
+              "zh": "正确答案让对账更安全：使用凭证、正确读取交易、准备工资草稿，并等待最终审批。 金额不一致时不应做什么？",
+              "th": "คำตอบที่ถูกทำให้การกระทบยอดเงินปลอดภัย: ใช้หลักฐาน อ่านธุรกรรมให้ถูก เตรียมร่างเงินเดือน และรอการอนุมัติสุดท้าย เมื่อยอดเงินไม่ตรงกัน ไม่ควรทำอะไร?",
+              "id": "Jawaban benar menjaga rekonsiliasi uang aman: pakai bukti, baca transaksi tepat, siapkan draf gaji, dan tunggu persetujuan akhir. Saat nominal tidak cocok, apa yang tidak boleh dilakukan?",
+              "ms": "Jawapan betul menjaga rekonsiliasi wang selamat: guna bukti, baca transaksi tepat, sediakan draf gaji dan tunggu kelulusan akhir. Apabila jumlah tidak padan, apa yang tidak patut dibuat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Chuẩn bị lương nháp khác gì duyệt lương cuối?",
+              "en": "How is draft salary preparation different from final approval?",
+              "zh": "准备工资草稿和最终审批有什么不同？",
+              "th": "การเตรียมร่างเงินเดือนต่างจากอนุมัติสุดท้ายอย่างไร?",
+              "id": "Apa beda menyiapkan draf gaji dan persetujuan akhir?",
+              "ms": "Apa beza menyediakan draf gaji dan kelulusan akhir?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Chi nhánh tổng hợp dữ liệu; người có quyền mới duyệt cuối",
+                  "en": "The branch summarizes data; an authorized person gives final approval",
+                  "zh": "分校汇总资料，由有权限人员最终审批",
+                  "th": "สาขารวบรวมข้อมูล ผู้มีสิทธิ์จึงอนุมัติสุดท้าย",
+                  "id": "Cabang merangkum data; orang berwenang menyetujui akhir",
+                  "ms": "Cawangan merumus data; orang berkuasa meluluskan akhir"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự duyệt lương cuối cùng",
+                  "en": "Approve final salary alone",
+                  "zh": "自行最终批准工资",
+                  "th": "อนุมัติเงินเดือนสุดท้ายเอง",
+                  "id": "Menyetujui gaji akhir sendiri",
+                  "ms": "Meluluskan gaji akhir sendiri"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Đoán số tiền còn thiếu",
+                  "en": "Guess the missing amount",
+                  "zh": "猜测缺少金额",
+                  "th": "เดายอดเงินที่ขาด",
+                  "id": "Menebak nominal yang kurang",
+                  "ms": "Meneka jumlah yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp đối soát tiền an toàn: dùng chứng từ, đọc đúng giao dịch, chuẩn bị lương nháp và chờ người có quyền duyệt cuối. Chuẩn bị lương nháp khác gì duyệt lương cuối?",
+              "en": "The correct answer keeps money reconciliation safe: use evidence, read transactions correctly, prepare draft salary data, and wait for final approval. How is draft salary preparation different from final approval?",
+              "zh": "正确答案让对账更安全：使用凭证、正确读取交易、准备工资草稿，并等待最终审批。 准备工资草稿和最终审批有什么不同？",
+              "th": "คำตอบที่ถูกทำให้การกระทบยอดเงินปลอดภัย: ใช้หลักฐาน อ่านธุรกรรมให้ถูก เตรียมร่างเงินเดือน และรอการอนุมัติสุดท้าย การเตรียมร่างเงินเดือนต่างจากอนุมัติสุดท้ายอย่างไร?",
+              "id": "Jawaban benar menjaga rekonsiliasi uang aman: pakai bukti, baca transaksi tepat, siapkan draf gaji, dan tunggu persetujuan akhir. Apa beda menyiapkan draf gaji dan persetujuan akhir?",
+              "ms": "Jawapan betul menjaga rekonsiliasi wang selamat: guna bukti, baca transaksi tepat, sediakan draf gaji dan tunggu kelulusan akhir. Apa beza menyediakan draf gaji dan kelulusan akhir?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Chứng từ thanh toán nên được xử lý thế nào?",
+              "en": "How should payment proof be handled?",
+              "zh": "付款凭证应如何处理？",
+              "th": "หลักฐานการชำระเงินควรจัดการอย่างไร?",
+              "id": "Bagaimana bukti pembayaran ditangani?",
+              "ms": "Bagaimana bukti bayaran dikendalikan?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Lưu đúng hồ sơ và chỉ chia sẻ qua kênh riêng cần thiết",
+                  "en": "Attach to the correct record and share only through needed private channels",
+                  "zh": "保存到正确记录，只通过必要私密渠道分享",
+                  "th": "เก็บกับข้อมูลที่ถูกต้องและแชร์ผ่านช่องทางส่วนตัวที่จำเป็นเท่านั้น",
+                  "id": "Simpan pada data yang tepat dan bagikan hanya lewat kanal pribadi yang perlu",
+                  "ms": "Simpan pada data yang tepat dan kongsi hanya melalui saluran peribadi yang perlu"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Gửi thông báo cho toàn bộ hệ thống",
+                  "en": "Send notices to everyone",
+                  "zh": "向所有人发送通知",
+                  "th": "ส่งประกาศถึงทุกคน",
+                  "id": "Mengirim pemberitahuan ke semua orang",
+                  "ms": "Menghantar notis kepada semua orang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp đối soát tiền an toàn: dùng chứng từ, đọc đúng giao dịch, chuẩn bị lương nháp và chờ người có quyền duyệt cuối. Chứng từ thanh toán nên được xử lý thế nào?",
+              "en": "The correct answer keeps money reconciliation safe: use evidence, read transactions correctly, prepare draft salary data, and wait for final approval. How should payment proof be handled?",
+              "zh": "正确答案让对账更安全：使用凭证、正确读取交易、准备工资草稿，并等待最终审批。 付款凭证应如何处理？",
+              "th": "คำตอบที่ถูกทำให้การกระทบยอดเงินปลอดภัย: ใช้หลักฐาน อ่านธุรกรรมให้ถูก เตรียมร่างเงินเดือน และรอการอนุมัติสุดท้าย หลักฐานการชำระเงินควรจัดการอย่างไร?",
+              "id": "Jawaban benar menjaga rekonsiliasi uang aman: pakai bukti, baca transaksi tepat, siapkan draf gaji, dan tunggu persetujuan akhir. Bagaimana bukti pembayaran ditangani?",
+              "ms": "Jawapan betul menjaga rekonsiliasi wang selamat: guna bukti, baca transaksi tepat, sediakan draf gaji dan tunggu kelulusan akhir. Bagaimana bukti bayaran dikendalikan?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Báo cáo doanh thu chi nhánh giúp hiểu điều gì?",
+              "en": "What does a branch income report help explain?",
+              "zh": "分校收入报告帮助理解什么？",
+              "th": "รายงานรายได้สาขาช่วยเข้าใจอะไร?",
+              "id": "Laporan pendapatan cabang membantu menjelaskan apa?",
+              "ms": "Laporan pendapatan cawangan membantu menerangkan apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tiền đến từ lớp, đăng ký hoặc dịch vụ nào",
+                  "en": "Which class, registration, or service the money came from",
+                  "zh": "收入来自哪个班级、报名或服务",
+                  "th": "เงินมาจากคลาส การสมัคร หรือบริการใด",
+                  "id": "Uang berasal dari kelas, pendaftaran, atau layanan mana",
+                  "ms": "Wang datang daripada kelas, pendaftaran atau perkhidmatan mana"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tuyển người ngoài phần việc được giao",
+                  "en": "Recruit outside assigned work",
+                  "zh": "招聘超出分工范围的人员",
+                  "th": "รับสมัครนอกงานที่ได้รับมอบหมาย",
+                  "id": "Merekrut di luar tugas yang diberikan",
+                  "ms": "Merekrut di luar tugas yang diberi"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp đối soát tiền an toàn: dùng chứng từ, đọc đúng giao dịch, chuẩn bị lương nháp và chờ người có quyền duyệt cuối. Báo cáo doanh thu chi nhánh giúp hiểu điều gì?",
+              "en": "The correct answer keeps money reconciliation safe: use evidence, read transactions correctly, prepare draft salary data, and wait for final approval. What does a branch income report help explain?",
+              "zh": "正确答案让对账更安全：使用凭证、正确读取交易、准备工资草稿，并等待最终审批。 分校收入报告帮助理解什么？",
+              "th": "คำตอบที่ถูกทำให้การกระทบยอดเงินปลอดภัย: ใช้หลักฐาน อ่านธุรกรรมให้ถูก เตรียมร่างเงินเดือน และรอการอนุมัติสุดท้าย รายงานรายได้สาขาช่วยเข้าใจอะไร?",
+              "id": "Jawaban benar menjaga rekonsiliasi uang aman: pakai bukti, baca transaksi tepat, siapkan draf gaji, dan tunggu persetujuan akhir. Laporan pendapatan cabang membantu menjelaskan apa?",
+              "ms": "Jawapan betul menjaga rekonsiliasi wang selamat: guna bukti, baca transaksi tepat, sediakan draf gaji dan tunggu kelulusan akhir. Laporan pendapatan cawangan membantu menerangkan apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu cần chỉnh số liệu tài chính đã chốt, nên làm gì?",
+              "en": "If finalized finance data needs correction, what should be done?",
+              "zh": "已结算财务数据需要修改时，应怎么办？",
+              "th": "ถ้าต้องแก้ข้อมูลการเงินที่ปิดแล้ว ควรทำอย่างไร?",
+              "id": "Jika data finansial final perlu diperbaiki, apa yang dilakukan?",
+              "ms": "Jika data kewangan final perlu dibetulkan, apa yang dibuat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Ghi lý do, kèm chứng từ và xin người có quyền xử lý",
+                  "en": "Record the reason, attach proof, and ask an authorized person to handle it",
+                  "zh": "记录原因、附上凭证，并请有权限人员处理",
+                  "th": "จดเหตุผล แนบหลักฐาน และขอให้ผู้มีสิทธิ์จัดการ",
+                  "id": "Catat alasan, lampirkan bukti, dan minta orang berwenang menangani",
+                  "ms": "Catat sebab, lampirkan bukti dan minta orang berkuasa menangani"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Đoán số tiền còn thiếu",
+                  "en": "Guess the missing amount",
+                  "zh": "猜测缺少金额",
+                  "th": "เดายอดเงินที่ขาด",
+                  "id": "Menebak nominal yang kurang",
+                  "ms": "Meneka jumlah yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp đối soát tiền an toàn: dùng chứng từ, đọc đúng giao dịch, chuẩn bị lương nháp và chờ người có quyền duyệt cuối. Nếu cần chỉnh số liệu tài chính đã chốt, nên làm gì?",
+              "en": "The correct answer keeps money reconciliation safe: use evidence, read transactions correctly, prepare draft salary data, and wait for final approval. If finalized finance data needs correction, what should be done?",
+              "zh": "正确答案让对账更安全：使用凭证、正确读取交易、准备工资草稿，并等待最终审批。 已结算财务数据需要修改时，应怎么办？",
+              "th": "คำตอบที่ถูกทำให้การกระทบยอดเงินปลอดภัย: ใช้หลักฐาน อ่านธุรกรรมให้ถูก เตรียมร่างเงินเดือน และรอการอนุมัติสุดท้าย ถ้าต้องแก้ข้อมูลการเงินที่ปิดแล้ว ควรทำอย่างไร?",
+              "id": "Jawaban benar menjaga rekonsiliasi uang aman: pakai bukti, baca transaksi tepat, siapkan draf gaji, dan tunggu persetujuan akhir. Jika data finansial final perlu diperbaiki, apa yang dilakukan?",
+              "ms": "Jawapan betul menjaga rekonsiliasi wang selamat: guna bukti, baca transaksi tepat, sediakan draf gaji dan tunggu kelulusan akhir. Jika data kewangan final perlu dibetulkan, apa yang dibuat?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "partner-delegated-people-and-services",
+      "title": {
+        "vi": "Nguồn lực và dịch vụ được giao",
+        "en": "Assigned people and services",
+        "zh": "被分配的人员与服务",
+        "th": "บุคลากรและบริการที่ได้รับ",
+        "id": "Orang dan layanan yang diberikan",
+        "ms": "Orang dan perkhidmatan yang diberi"
+      },
+      "lessons": [
+        {
+          "slug": "partner-delegated-people-and-services",
+          "title": {
+            "vi": "Quản lý người và dịch vụ trong đúng phần việc",
+            "en": "Manage people and services within assigned work",
+            "zh": "在分工范围内管理人员和服务",
+            "th": "จัดการคนและบริการในหน้าที่ที่ได้รับ",
+            "id": "Kelola orang dan layanan sesuai tugas",
+            "ms": "Urus orang dan perkhidmatan ikut tugas"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Quản lý người và dịch vụ trong đúng phần việc\n\nMột chi nhánh có thể được giao quản lý nhân sự, dịch vụ, MoovPass, thông báo hoặc một số việc vận hành khác. Điều quan trọng không phải là có bao nhiêu mục trên menu, mà là mục nào thật sự thuộc trách nhiệm của chi nhánh. Khi quản lý người hoặc dịch vụ, mọi thay đổi cần có lý do rõ vì nó ảnh hưởng tới quyền làm việc và trải nghiệm của khách.\n\n### Thông tin cần nhìn\n\nKiểm tên nhân sự, vai trò, trạng thái, dịch vụ được giao, người nhận thông báo và nhóm bị ảnh hưởng. Nếu không chắc một việc có thuộc chi nhánh không, hỏi trước khi sửa.\n\n### Quy trình thao tác\n\n- Mở danh sách nhân sự hoặc dịch vụ được giao.\n- Tìm đúng người hoặc đúng dịch vụ.\n- Đọc trạng thái hiện tại trước khi sửa.\n- Ghi lý do nếu thay đổi ảnh hưởng quyền làm việc.\n- Gửi thông báo đúng nhóm liên quan, không gửi quá rộng.\n\n### Lỗi cần tránh\n\nĐừng tuyển, khóa tài khoản hoặc gửi thông báo hàng loạt chỉ vì thấy nút thao tác. Quyết định liên quan con người và dữ liệu riêng cần có căn cứ.",
+            "en": "## Manage people and services within assigned work\n\nA branch may be assigned people, services, MoovPass, notices, or other operations. The important point is not how many menu items exist, but which ones are truly the branch's responsibility. Changes to people or services need clear reasons because they affect work access and customer experience.\n\n### What to check\n\nCheck staff name, role, status, assigned service, notice recipients, and affected group. If unsure whether something belongs to the branch, ask before editing.\n\n### Operating steps\n\n- Open assigned people or services.\n- Find the correct person or service.\n- Read current status before editing.\n- Record a reason if work access changes.\n- Send notices to the right group, not too broadly.\n\n### Mistake to avoid\n\nDo not recruit, disable accounts, or send mass notices just because a button is visible. Decisions about people and private data need evidence.",
+            "zh": "## 在分工范围内管理人员和服务\n\n分校可能被分配管理人员、服务、MoovPass、通知或其他运营事项。重点不是菜单有多少项，而是哪一项真正属于分校责任。修改人员或服务时需要清楚原因，因为会影响工作权限和客户体验。\n\n### 需要查看的信息\n\n检查人员姓名、角色、状态、被分配服务、通知对象和受影响群体。如不确定某项是否属于分校，修改前先问。\n\n### 操作步骤\n\n- 打开被分配的人员或服务。\n- 找到正确人员或服务。\n- 修改前阅读当前状态。\n- 如影响工作权限，记录原因。\n- 把通知发送给正确群体，不要过度发送。\n\n### 需要避免的错误\n\n不要因为看到按钮就招聘、停用账号或群发通知。涉及人员和私人资料的决定必须有依据。",
+            "th": "## จัดการคนและบริการในหน้าที่ที่ได้รับ\n\nสาขาอาจได้รับมอบหมายให้ดูแลบุคลากร บริการ MoovPass ประกาศ หรือการดำเนินงานอื่น จุดสำคัญไม่ใช่มีเมนูกี่รายการ แต่คือรายการใดเป็นความรับผิดชอบของสาขาจริง การเปลี่ยนคนหรือบริการต้องมีเหตุผลชัด เพราะกระทบสิทธิ์ทำงานและประสบการณ์ลูกค้า\n\n### ข้อมูลที่ต้องดู\n\nตรวจชื่อบุคลากร บทบาท สถานะ บริการที่ได้รับ ผู้รับประกาศ และกลุ่มที่ได้รับผล หากไม่แน่ใจว่างานเป็นของสาขาหรือไม่ ให้ถามก่อนแก้\n\n### ขั้นตอนการทำงาน\n\n- เปิดบุคลากรหรือบริการที่ได้รับมอบหมาย\n- หาคนหรือบริการให้ถูก\n- อ่านสถานะปัจจุบันก่อนแก้\n- จดเหตุผลถ้ากระทบสิทธิ์ทำงาน\n- ส่งประกาศให้กลุ่มที่ถูก ไม่ส่งกว้างเกิน\n\n### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่ารับสมัคร ปิดบัญชี หรือส่งประกาศจำนวนมากเพียงเพราะเห็นปุ่ม การตัดสินใจเกี่ยวกับคนและข้อมูลส่วนตัวต้องมีหลักฐาน",
+            "id": "## Kelola orang dan layanan sesuai tugas\n\nCabang bisa diberi tugas mengelola orang, layanan, MoovPass, pemberitahuan, atau operasi lain. Yang penting bukan jumlah menu, tetapi mana yang benar-benar tanggung jawab cabang. Perubahan pada orang atau layanan perlu alasan jelas karena memengaruhi akses kerja dan pengalaman pelanggan.\n\n### Informasi yang perlu dilihat\n\nCek nama staf, peran, status, layanan yang diberikan, penerima pemberitahuan, dan grup terdampak. Jika ragu apakah suatu hal milik cabang, tanya sebelum mengubah.\n\n### Langkah kerja\n\n- Buka orang atau layanan yang diberikan.\n- Cari orang atau layanan yang tepat.\n- Baca status saat ini sebelum mengubah.\n- Catat alasan jika akses kerja berubah.\n- Kirim pemberitahuan ke grup tepat, jangan terlalu luas.\n\n### Kesalahan yang perlu dihindari\n\nJangan merekrut, menonaktifkan akun, atau mengirim massal hanya karena tombol terlihat. Keputusan tentang orang dan data pribadi perlu dasar.",
+            "ms": "## Urus orang dan perkhidmatan ikut tugas\n\nCawangan boleh diberi tugas mengurus orang, perkhidmatan, MoovPass, notis atau operasi lain. Yang penting bukan jumlah menu, tetapi mana yang benar-benar tanggungjawab cawangan. Perubahan pada orang atau perkhidmatan perlu sebab jelas kerana mempengaruhi akses kerja dan pengalaman pelanggan.\n\n### Maklumat yang perlu dilihat\n\nSemak nama staf, peranan, status, perkhidmatan diberi, penerima notis dan kumpulan terjejas. Jika ragu sama ada sesuatu milik cawangan, tanya sebelum mengubah.\n\n### Langkah kerja\n\n- Buka orang atau perkhidmatan diberi.\n- Cari orang atau perkhidmatan yang tepat.\n- Baca status semasa sebelum mengubah.\n- Catat sebab jika akses kerja berubah.\n- Hantar notis kepada kumpulan tepat, jangan terlalu luas.\n\n### Kesilapan yang perlu dielakkan\n\nJangan merekrut, menyahaktifkan akaun atau menghantar massal hanya kerana butang kelihatan. Keputusan tentang orang dan data peribadi perlu asas."
+          },
+          "practicePath": "/admin/staff",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 420
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Khi quản lý nhân sự chi nhánh, cần kiểm gì?",
+              "en": "When managing branch people, what should be checked?",
+              "zh": "管理分校人员时应检查什么？",
+              "th": "เมื่อจัดการบุคลากรสาขาต้องตรวจอะไร?",
+              "id": "Saat mengelola SDM cabang, apa yang dicek?",
+              "ms": "Semasa mengurus orang cawangan, apa yang disemak?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Tên, vai trò, trạng thái làm việc và phần việc được giao",
+                  "en": "Name, role, work status, and assigned duties",
+                  "zh": "姓名、角色、工作状态和分工",
+                  "th": "ชื่อ บทบาท สถานะงาน และหน้าที่ที่ได้รับ",
+                  "id": "Nama, peran, status kerja, dan tugas yang diberikan",
+                  "ms": "Nama, peranan, status kerja dan tugas yang diberi"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp dùng phần được giao không vượt quyền: quản lý người, dịch vụ và thông báo theo đúng ranh giới chi nhánh. Khi quản lý nhân sự chi nhánh, cần kiểm gì?",
+              "en": "The correct answer uses delegated work without overreach: manage people, services, and notices within branch boundaries. When managing branch people, what should be checked?",
+              "zh": "正确答案帮助在授权范围内工作：按分校边界管理人员、服务和通知。 管理分校人员时应检查什么？",
+              "th": "คำตอบที่ถูกช่วยใช้งานที่ได้รับมอบหมายโดยไม่เกินสิทธิ์: จัดการคน บริการ และประกาศในขอบเขตสาขา เมื่อจัดการบุคลากรสาขาต้องตรวจอะไร?",
+              "id": "Jawaban benar memakai tugas delegasi tanpa melewati wewenang: kelola orang, layanan, dan pemberitahuan dalam batas cabang. Saat mengelola SDM cabang, apa yang dicek?",
+              "ms": "Jawapan betul menggunakan tugas wakilan tanpa melebihi kuasa: urus orang, perkhidmatan dan notis dalam batas cawangan. Semasa mengurus orang cawangan, apa yang disemak?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Dịch vụ được giao nên được hiểu thế nào?",
+              "en": "How should assigned services be understood?",
+              "zh": "应如何理解被分配的服务？",
+              "th": "ควรเข้าใจบริการที่ได้รับมอบหมายอย่างไร?",
+              "id": "Bagaimana memahami layanan yang diberikan?",
+              "ms": "Bagaimana memahami perkhidmatan yang diberi?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Chi nhánh chỉ vận hành phần đã được cho phép",
+                  "en": "The branch operates only the allowed part",
+                  "zh": "分校只运营被允许的部分",
+                  "th": "สาขาดำเนินเฉพาะส่วนที่ได้รับอนุญาต",
+                  "id": "Cabang menjalankan hanya bagian yang diizinkan",
+                  "ms": "Cawangan menjalankan hanya bahagian dibenarkan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tuyển người ngoài phần việc được giao",
+                  "en": "Recruit outside assigned work",
+                  "zh": "招聘超出分工范围的人员",
+                  "th": "รับสมัครนอกงานที่ได้รับมอบหมาย",
+                  "id": "Merekrut di luar tugas yang diberikan",
+                  "ms": "Merekrut di luar tugas yang diberi"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp dùng phần được giao không vượt quyền: quản lý người, dịch vụ và thông báo theo đúng ranh giới chi nhánh. Dịch vụ được giao nên được hiểu thế nào?",
+              "en": "The correct answer uses delegated work without overreach: manage people, services, and notices within branch boundaries. How should assigned services be understood?",
+              "zh": "正确答案帮助在授权范围内工作：按分校边界管理人员、服务和通知。 应如何理解被分配的服务？",
+              "th": "คำตอบที่ถูกช่วยใช้งานที่ได้รับมอบหมายโดยไม่เกินสิทธิ์: จัดการคน บริการ และประกาศในขอบเขตสาขา ควรเข้าใจบริการที่ได้รับมอบหมายอย่างไร?",
+              "id": "Jawaban benar memakai tugas delegasi tanpa melewati wewenang: kelola orang, layanan, dan pemberitahuan dalam batas cabang. Bagaimana memahami layanan yang diberikan?",
+              "ms": "Jawapan betul menggunakan tugas wakilan tanpa melebihi kuasa: urus orang, perkhidmatan dan notis dalam batas cawangan. Bagaimana memahami perkhidmatan yang diberi?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Thông báo chi nhánh nên gửi cho ai?",
+              "en": "Who should branch notices be sent to?",
+              "zh": "分校通知应发送给谁？",
+              "th": "ประกาศสาขาควรส่งถึงใคร?",
+              "id": "Pemberitahuan cabang dikirim ke siapa?",
+              "ms": "Notis cawangan dihantar kepada siapa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đúng phụ huynh, học viên hoặc nhân sự liên quan",
+                  "en": "The related families, students, or staff",
+                  "zh": "相关家长、学生或员工",
+                  "th": "ครอบครัว นักเรียน หรือพนักงานที่เกี่ยวข้อง",
+                  "id": "Keluarga, siswa, atau staf terkait",
+                  "ms": "Keluarga, pelajar atau staf berkaitan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Gửi thông báo cho toàn bộ hệ thống",
+                  "en": "Send notices to everyone",
+                  "zh": "向所有人发送通知",
+                  "th": "ส่งประกาศถึงทุกคน",
+                  "id": "Mengirim pemberitahuan ke semua orang",
+                  "ms": "Menghantar notis kepada semua orang"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp dùng phần được giao không vượt quyền: quản lý người, dịch vụ và thông báo theo đúng ranh giới chi nhánh. Thông báo chi nhánh nên gửi cho ai?",
+              "en": "The correct answer uses delegated work without overreach: manage people, services, and notices within branch boundaries. Who should branch notices be sent to?",
+              "zh": "正确答案帮助在授权范围内工作：按分校边界管理人员、服务和通知。 分校通知应发送给谁？",
+              "th": "คำตอบที่ถูกช่วยใช้งานที่ได้รับมอบหมายโดยไม่เกินสิทธิ์: จัดการคน บริการ และประกาศในขอบเขตสาขา ประกาศสาขาควรส่งถึงใคร?",
+              "id": "Jawaban benar memakai tugas delegasi tanpa melewati wewenang: kelola orang, layanan, dan pemberitahuan dalam batas cabang. Pemberitahuan cabang dikirim ke siapa?",
+              "ms": "Jawapan betul menggunakan tugas wakilan tanpa melebihi kuasa: urus orang, perkhidmatan dan notis dalam batas cawangan. Notis cawangan dihantar kepada siapa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu muốn tuyển thêm người cho chi nhánh, cần nhớ gì?",
+              "en": "If hiring more people for the branch, what should be remembered?",
+              "zh": "如果分校想增加人员，应记住什么？",
+              "th": "ถ้าต้องการรับคนเพิ่มให้สาขา ต้องจำอะไร?",
+              "id": "Jika ingin menambah orang di cabang, apa yang perlu diingat?",
+              "ms": "Jika mahu menambah orang di cawangan, apa yang perlu diingat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Chỉ làm theo quy trình và phần việc đã được giao",
+                  "en": "Follow only the assigned process and duties",
+                  "zh": "只按已分配流程和职责处理",
+                  "th": "ทำตามขั้นตอนและหน้าที่ที่ได้รับเท่านั้น",
+                  "id": "Ikuti hanya proses dan tugas yang diberikan",
+                  "ms": "Ikut hanya proses dan tugas yang diberi"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tuyển người ngoài phần việc được giao",
+                  "en": "Recruit outside assigned work",
+                  "zh": "招聘超出分工范围的人员",
+                  "th": "รับสมัครนอกงานที่ได้รับมอบหมาย",
+                  "id": "Merekrut di luar tugas yang diberikan",
+                  "ms": "Merekrut di luar tugas yang diberi"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp dùng phần được giao không vượt quyền: quản lý người, dịch vụ và thông báo theo đúng ranh giới chi nhánh. Nếu muốn tuyển thêm người cho chi nhánh, cần nhớ gì?",
+              "en": "The correct answer uses delegated work without overreach: manage people, services, and notices within branch boundaries. If hiring more people for the branch, what should be remembered?",
+              "zh": "正确答案帮助在授权范围内工作：按分校边界管理人员、服务和通知。 如果分校想增加人员，应记住什么？",
+              "th": "คำตอบที่ถูกช่วยใช้งานที่ได้รับมอบหมายโดยไม่เกินสิทธิ์: จัดการคน บริการ และประกาศในขอบเขตสาขา ถ้าต้องการรับคนเพิ่มให้สาขา ต้องจำอะไร?",
+              "id": "Jawaban benar memakai tugas delegasi tanpa melewati wewenang: kelola orang, layanan, dan pemberitahuan dalam batas cabang. Jika ingin menambah orang di cabang, apa yang perlu diingat?",
+              "ms": "Jawapan betul menggunakan tugas wakilan tanpa melebihi kuasa: urus orang, perkhidmatan dan notis dalam batas cawangan. Jika mahu menambah orang di cawangan, apa yang perlu diingat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi đổi trạng thái nhân sự, nên có gì?",
+              "en": "When changing staff status, what should exist?",
+              "zh": "更改人员状态时应有什么？",
+              "th": "เมื่อเปลี่ยนสถานะพนักงานควรมีอะไร?",
+              "id": "Saat mengubah status staf, apa yang perlu ada?",
+              "ms": "Semasa mengubah status staf, apa yang perlu ada?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Lý do rõ và người chịu trách nhiệm xác nhận",
+                  "en": "A clear reason and a responsible confirmer",
+                  "zh": "清楚原因和负责确认的人",
+                  "th": "เหตุผลชัดและผู้รับผิดชอบยืนยัน",
+                  "id": "Alasan jelas dan penanggung jawab yang mengonfirmasi",
+                  "ms": "Sebab jelas dan penanggungjawab yang mengesahkan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp dùng phần được giao không vượt quyền: quản lý người, dịch vụ và thông báo theo đúng ranh giới chi nhánh. Khi đổi trạng thái nhân sự, nên có gì?",
+              "en": "The correct answer uses delegated work without overreach: manage people, services, and notices within branch boundaries. When changing staff status, what should exist?",
+              "zh": "正确答案帮助在授权范围内工作：按分校边界管理人员、服务和通知。 更改人员状态时应有什么？",
+              "th": "คำตอบที่ถูกช่วยใช้งานที่ได้รับมอบหมายโดยไม่เกินสิทธิ์: จัดการคน บริการ และประกาศในขอบเขตสาขา เมื่อเปลี่ยนสถานะพนักงานควรมีอะไร?",
+              "id": "Jawaban benar memakai tugas delegasi tanpa melewati wewenang: kelola orang, layanan, dan pemberitahuan dalam batas cabang. Saat mengubah status staf, apa yang perlu ada?",
+              "ms": "Jawapan betul menggunakan tugas wakilan tanpa melebihi kuasa: urus orang, perkhidmatan dan notis dalam batas cawangan. Semasa mengubah status staf, apa yang perlu ada?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Không nên gửi thông báo kiểu nào?",
+              "en": "What kind of notice should not be sent?",
+              "zh": "哪类通知不应发送？",
+              "th": "ไม่ควรส่งประกาศแบบใด?",
+              "id": "Pemberitahuan seperti apa tidak boleh dikirim?",
+              "ms": "Notis seperti apa tidak patut dihantar?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Thông báo chứa dữ liệu riêng nhưng gửi quá rộng",
+                  "en": "A notice with private data sent too broadly",
+                  "zh": "包含私人资料却发送过广的通知",
+                  "th": "ประกาศที่มีข้อมูลส่วนตัวแต่ส่งกว้างเกินไป",
+                  "id": "Pemberitahuan berisi data pribadi tetapi dikirim terlalu luas",
+                  "ms": "Notis berisi data peribadi tetapi dihantar terlalu luas"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Thông báo đổi phòng cho đúng lớp",
+                  "en": "Room change notice for the right class",
+                  "zh": "发给正确班级的换教室通知",
+                  "th": "ประกาศเปลี่ยนห้องให้คลาสที่ถูก",
+                  "id": "Pemberitahuan pindah ruang untuk kelas tepat",
+                  "ms": "Notis tukar bilik untuk kelas tepat"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Nhắc lịch sự kiện cho người đăng ký",
+                  "en": "Event reminder for registrants",
+                  "zh": "发送给报名者的活动提醒",
+                  "th": "เตือนกิจกรรมให้ผู้ลงทะเบียน",
+                  "id": "Pengingat acara untuk pendaftar",
+                  "ms": "Peringatan acara untuk pendaftar"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Báo lịch nghỉ cho nhóm liên quan",
+                  "en": "Leave schedule notice to the related group",
+                  "zh": "给相关群体的放假通知",
+                  "th": "แจ้งวันหยุดให้กลุ่มที่เกี่ยวข้อง",
+                  "id": "Pemberitahuan libur ke grup terkait",
+                  "ms": "Notis cuti kepada kumpulan berkaitan"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp dùng phần được giao không vượt quyền: quản lý người, dịch vụ và thông báo theo đúng ranh giới chi nhánh. Không nên gửi thông báo kiểu nào?",
+              "en": "The correct answer uses delegated work without overreach: manage people, services, and notices within branch boundaries. What kind of notice should not be sent?",
+              "zh": "正确答案帮助在授权范围内工作：按分校边界管理人员、服务和通知。 哪类通知不应发送？",
+              "th": "คำตอบที่ถูกช่วยใช้งานที่ได้รับมอบหมายโดยไม่เกินสิทธิ์: จัดการคน บริการ และประกาศในขอบเขตสาขา ไม่ควรส่งประกาศแบบใด?",
+              "id": "Jawaban benar memakai tugas delegasi tanpa melewati wewenang: kelola orang, layanan, dan pemberitahuan dalam batas cabang. Pemberitahuan seperti apa tidak boleh dikirim?",
+              "ms": "Jawapan betul menggunakan tugas wakilan tanpa melebihi kuasa: urus orang, perkhidmatan dan notis dalam batas cawangan. Notis seperti apa tidak patut dihantar?"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "partner-quality-reports-certificates",
+      "title": {
+        "vi": "Chất lượng, báo cáo và chứng nhận",
+        "en": "Quality, reports, and certificates",
+        "zh": "质量、报告与证书",
+        "th": "คุณภาพ รายงาน และใบรับรอง",
+        "id": "Kualitas, laporan, dan sertifikat",
+        "ms": "Kualiti, laporan dan sijil"
+      },
+      "lessons": [
+        {
+          "slug": "partner-reviews-and-reports",
+          "title": {
+            "vi": "Đánh giá và báo cáo chi nhánh",
+            "en": "Branch reviews and reports",
+            "zh": "分校评价与报告",
+            "th": "รีวิวและรายงานสาขา",
+            "id": "Ulasan dan laporan cabang",
+            "ms": "Ulasan dan laporan cawangan"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Đánh giá và báo cáo chi nhánh\n\nĐánh giá và báo cáo là cách chi nhánh nhìn lại chất lượng. Một phản hồi lẻ có thể chỉ là cảm nhận của một phụ huynh, nhưng nhiều phản hồi giống nhau là tín hiệu cần xử lý. Báo cáo cuối tháng giúp quản lý thấy lớp nào ổn, lớp nào cần hỗ trợ, doanh thu có khớp không và việc nào còn treo.\n\n### Thông tin cần nhìn\n\nKiểm lớp, giáo viên, buổi học, nội dung phản hồi, xu hướng lặp lại và người phụ trách xử lý. Báo cáo nên được đọc cùng dữ liệu lớp và doanh thu để thấy toàn cảnh.\n\n### Quy trình thao tác\n\n- Mở đánh giá mới của chi nhánh.\n- Đọc theo lớp, giáo viên và buổi học.\n- Ghi lại phản hồi lặp lại nhiều lần.\n- Mở báo cáo cuối tháng để nhìn toàn cảnh.\n- Giao việc cải thiện cho người phụ trách rõ ràng.\n\n### Lỗi cần tránh\n\nĐừng chỉ xem điểm sao rồi bỏ qua nội dung chữ. Lý do phía sau đánh giá mới là phần giúp chi nhánh cải thiện thật.",
+            "en": "## Branch reviews and reports\n\nReviews and reports help the branch review quality. One review may be one family's feeling, but repeated similar feedback is a signal to act. Month-end reports help managers see stable classes, classes needing support, whether income matches records, and pending work.\n\n### What to check\n\nCheck class, teacher, session, feedback content, repeated patterns, and owner. Reports should be read with class and income data for the full picture.\n\n### Operating steps\n\n- Open new branch reviews.\n- Read by class, teacher, and session.\n- Record feedback that repeats.\n- Open month-end reports for the big picture.\n- Assign improvement work to a clear owner.\n\n### Mistake to avoid\n\nDo not look only at stars and ignore the text. The reason behind a review is what helps the branch improve.",
+            "zh": "## 分校评价与报告\n\n评价和报告帮助分校回看质量。单条反馈可能只是一个家庭的感受，但相似反馈重复出现就是需要处理的信号。月末报告帮助管理者看到哪些班稳定、哪些班需支持、收入是否匹配以及还有哪些未完成工作。\n\n### 需要查看的信息\n\n检查班级、教师、课次、反馈内容、重复趋势和负责人。报告应结合班级和收入资料一起阅读，才能看到全貌。\n\n### 操作步骤\n\n- 打开分校新评价。\n- 按班级、教师和课次阅读。\n- 记录重复出现的反馈。\n- 打开月末报告查看全局。\n- 把改进工作明确交给负责人。\n\n### 需要避免的错误\n\n不要只看星级而忽略文字。评价背后的原因才真正帮助分校改进。",
+            "th": "## รีวิวและรายงานสาขา\n\nรีวิวและรายงานช่วยให้สาขามองคุณภาพย้อนหลัง รีวิวหนึ่งรายการอาจเป็นความรู้สึกของครอบครัวเดียว แต่ความเห็นคล้ายกันหลายครั้งคือสัญญาณที่ต้องจัดการ รายงานสิ้นเดือนช่วยให้ผู้จัดการเห็นว่าคลาสใดดี คลาสใดต้องช่วย รายได้ตรงไหม และงานใดยังค้าง\n\n### ข้อมูลที่ต้องดู\n\nตรวจคลาส ครู คาบ เนื้อหาความเห็น รูปแบบที่ซ้ำ และผู้รับผิดชอบ ควรอ่านรายงานร่วมกับข้อมูลคลาสและรายได้เพื่อเห็นภาพรวม\n\n### ขั้นตอนการทำงาน\n\n- เปิดรีวิวใหม่ของสาขา\n- อ่านตามคลาส ครู และคาบ\n- จดความเห็นที่เกิดซ้ำ\n- เปิดรายงานสิ้นเดือนเพื่อดูภาพรวม\n- มอบงานปรับปรุงให้ผู้รับผิดชอบชัดเจน\n\n### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าดูแค่ดาวแล้วข้ามข้อความ เหตุผลหลังรีวิวคือส่วนที่ช่วยให้สาขาปรับปรุงจริง",
+            "id": "## Ulasan dan laporan cabang\n\nUlasan dan laporan membantu cabang melihat kualitas. Satu ulasan bisa hanya perasaan satu keluarga, tetapi umpan balik serupa yang berulang adalah sinyal untuk bertindak. Laporan akhir bulan membantu manajer melihat kelas stabil, kelas perlu bantuan, pendapatan cocok, dan kerja tertunda.\n\n### Informasi yang perlu dilihat\n\nCek kelas, guru, sesi, isi umpan balik, pola berulang, dan penanggung jawab. Laporan perlu dibaca bersama data kelas dan pendapatan agar terlihat utuh.\n\n### Langkah kerja\n\n- Buka ulasan baru cabang.\n- Baca berdasarkan kelas, guru, dan sesi.\n- Catat umpan balik yang berulang.\n- Buka laporan akhir bulan untuk gambaran besar.\n- Berikan pekerjaan perbaikan ke penanggung jawab jelas.\n\n### Kesalahan yang perlu dihindari\n\nJangan hanya melihat bintang lalu mengabaikan teks. Alasan di balik ulasan adalah bagian yang membantu cabang membaik.",
+            "ms": "## Ulasan dan laporan cawangan\n\nUlasan dan laporan membantu cawangan melihat kualiti. Satu ulasan mungkin hanya rasa satu keluarga, tetapi maklum balas serupa berulang ialah isyarat untuk bertindak. Laporan akhir bulan membantu pengurus melihat kelas stabil, kelas perlu bantuan, pendapatan padan dan kerja tertunda.\n\n### Maklumat yang perlu dilihat\n\nSemak kelas, guru, sesi, kandungan maklum balas, pola berulang dan penanggungjawab. Laporan perlu dibaca bersama data kelas dan pendapatan supaya terlihat lengkap.\n\n### Langkah kerja\n\n- Buka ulasan baru cawangan.\n- Baca berdasarkan kelas, guru dan sesi.\n- Catat maklum balas berulang.\n- Buka laporan akhir bulan untuk gambaran besar.\n- Berikan kerja penambahbaikan kepada penanggungjawab jelas.\n\n### Kesilapan yang perlu dielakkan\n\nJangan hanya melihat bintang lalu mengabaikan teks. Sebab di balik ulasan ialah bahagian yang membantu cawangan bertambah baik."
+          },
+          "practicePath": "/admin/reviews",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 240
+        },
+        {
+          "slug": "partner-certificates-and-month-end",
+          "title": {
+            "vi": "Chứng chỉ và kiểm soát cuối tháng",
+            "en": "Certificates and month-end control",
+            "zh": "证书与月末检查",
+            "th": "ใบรับรองและการตรวจสิ้นเดือน",
+            "id": "Sertifikat dan kontrol akhir bulan",
+            "ms": "Sijil dan kawalan akhir bulan"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Chứng chỉ và kiểm soát cuối tháng\n\nChứng chỉ là tài liệu có giá trị với học viên và phụ huynh, nên không được cấp vội. Cuối tháng, chi nhánh cần rà lại lớp, học viên, doanh thu, phản hồi, chứng chỉ và việc còn treo. Checklist cuối tháng không phải giấy tờ cho có; nó giúp tháng sau không phải sửa lại những lỗi cũ.\n\n### Thông tin cần nhìn\n\nKiểm tên học viên, khóa hoàn thành, điều kiện cấp, mẫu chứng chỉ, ngày cấp và người nhận. Với danh sách kiểm cuối tháng, kiểm việc đã chốt, việc còn treo và người chịu trách nhiệm.\n\n### Quy trình thao tác\n\n- Mở danh sách chứng chỉ cần xử lý.\n- Đối chiếu học viên và khóa hoàn thành.\n- Kiểm mẫu trước khi cấp hoặc gửi.\n- Rà danh sách kiểm cuối tháng theo từng nhóm việc.\n- Ghi người phụ trách cho các việc còn treo.\n\n### Lỗi cần tránh\n\nĐừng cấp chứng chỉ chỉ vì phụ huynh hỏi gấp. Cấp sai tên hoặc sai khóa sẽ làm chi nhánh mất thời gian sửa và giảm độ tin cậy.",
+            "en": "## Certificates and month-end control\n\nCertificates matter to students and families, so they should not be issued carelessly. At month end, the branch should review classes, students, income, feedback, certificates, and pending work. The checklist is not paperwork; it prevents the next month from repeating old mistakes.\n\n### What to check\n\nCheck student name, completed course, issue condition, certificate template, issue date, and recipient. For month-end, check closed work, pending work, and owner.\n\n### Operating steps\n\n- Open certificates to handle.\n- Compare student and completed course.\n- Check the template before issuing or sending.\n- Review the month-end checklist by work group.\n- Record the owner for pending work.\n\n### Mistake to avoid\n\nDo not issue a certificate only because a family asks urgently. Wrong name or course creates rework and lowers trust.",
+            "zh": "## 证书与月末检查\n\n证书对学生和家长有价值，因此不能草率发放。月末时，分校应复查班级、学生、收入、反馈、证书和未完成事项。月末清单不是形式文件；它帮助下个月避免重复旧错误。\n\n### 需要查看的信息\n\n检查学生姓名、完成课程、发放条件、证书模板、发放日期和接收人。月末时检查已关闭事项、未完成事项和负责人。\n\n### 操作步骤\n\n- 打开需要处理的证书列表。\n- 核对学生和已完成课程。\n- 发放或发送前检查模板。\n- 按工作组复查月末清单。\n- 记录未完成事项负责人。\n\n### 需要避免的错误\n\n不要仅因家长催促就发证。姓名或课程错误会造成返工，并降低信任。",
+            "th": "## ใบรับรองและการตรวจสิ้นเดือน\n\nใบรับรองมีคุณค่ากับนักเรียนและครอบครัว จึงไม่ควรออกอย่างรีบเร่ง สิ้นเดือน สาขาควรตรวจคลาส นักเรียน รายได้ ความเห็น ใบรับรอง และงานค้าง เช็กลิสต์สิ้นเดือนไม่ใช่เอกสารทำไปงั้น แต่ช่วยให้เดือนถัดไปไม่ต้องแก้ข้อผิดพลาดเดิม\n\n### ข้อมูลที่ต้องดู\n\nตรวจชื่อนักเรียน คอร์สที่จบ เงื่อนไขออกใบรับรอง แม่แบบใบรับรอง วันที่ออก และผู้รับ สำหรับสิ้นเดือน ตรวจงานที่ปิดแล้ว งานค้าง และผู้รับผิดชอบ\n\n### ขั้นตอนการทำงาน\n\n- เปิดรายการใบรับรองที่ต้องจัดการ\n- เทียบนักเรียนและคอร์สที่จบ\n- ตรวจแม่แบบก่อนออกหรือส่ง\n- ตรวจเช็กลิสต์สิ้นเดือนตามกลุ่มงาน\n- จดผู้รับผิดชอบสำหรับงานค้าง\n\n### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าออกใบรับรองเพียงเพราะครอบครัวเร่ง ถ้าชื่อหรือคอร์สผิด สาขาต้องเสียเวลาแก้และความน่าเชื่อถือลดลง",
+            "id": "## Sertifikat dan kontrol akhir bulan\n\nSertifikat penting bagi siswa dan keluarga, jadi tidak boleh diterbitkan sembarangan. Akhir bulan, cabang perlu meninjau kelas, siswa, pendapatan, umpan balik, sertifikat, dan kerja tertunda. Daftar periksa bukan formalitas; itu mencegah bulan berikutnya mengulang kesalahan lama.\n\n### Informasi yang perlu dilihat\n\nCek nama siswa, kursus selesai, syarat penerbitan, templat sertifikat, tanggal terbit, dan penerima. Untuk akhir bulan, cek kerja tertutup, kerja tertunda, dan penanggung jawab.\n\n### Langkah kerja\n\n- Buka sertifikat yang perlu ditangani.\n- Cocokkan siswa dan kursus selesai.\n- Cek templat sebelum menerbitkan atau mengirim.\n- Tinjau daftar periksa akhir bulan per kelompok kerja.\n- Catat penanggung jawab untuk kerja tertunda.\n\n### Kesalahan yang perlu dihindari\n\nJangan menerbitkan sertifikat hanya karena keluarga mendesak. Nama atau kursus salah membuat cabang bekerja ulang dan kepercayaan turun.",
+            "ms": "## Sijil dan kawalan akhir bulan\n\nSijil penting bagi pelajar dan keluarga, jadi tidak boleh dikeluarkan sembarangan. Akhir bulan, cawangan perlu menyemak kelas, pelajar, pendapatan, maklum balas, sijil dan kerja tertunda. Senarai semak bukan formaliti; ia mencegah bulan seterusnya mengulang kesalahan lama.\n\n### Maklumat yang perlu dilihat\n\nSemak nama pelajar, kursus selesai, syarat pengeluaran, templat sijil, tarikh keluar dan penerima. Untuk akhir bulan, semak kerja ditutup, kerja tertunda dan penanggungjawab.\n\n### Langkah kerja\n\n- Buka sijil yang perlu dikendalikan.\n- Padankan pelajar dan kursus selesai.\n- Semak templat sebelum mengeluarkan atau menghantar.\n- Semak senarai akhir bulan mengikut kumpulan kerja.\n- Catat penanggungjawab untuk kerja tertunda.\n\n### Kesilapan yang perlu dielakkan\n\nJangan mengeluarkan sijil hanya kerana keluarga mendesak. Nama atau kursus salah membuat cawangan kerja ulang dan kepercayaan turun."
+          },
+          "practicePath": "/admin/certificates",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open practice screen",
+            "zh": "打开练习页面",
+            "th": "เปิดหน้าฝึกปฏิบัติ",
+            "id": "Buka layar latihan",
+            "ms": "Buka skrin latihan"
+          },
+          "durationSec": 210
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Đánh giá của phụ huynh nên được đọc theo gì?",
+              "en": "Family reviews should be read by what context?",
+              "zh": "家长评价应按什么背景阅读？",
+              "th": "ควรอ่านรีวิวครอบครัวตามบริบทใด?",
+              "id": "Ulasan keluarga dibaca berdasarkan konteks apa?",
+              "ms": "Ulasan keluarga dibaca berdasarkan konteks apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đúng lớp, buổi học, giáo viên và nội dung phản hồi",
+                  "en": "Correct class, session, teacher, and feedback content",
+                  "zh": "正确班级、课次、教师和反馈内容",
+                  "th": "คลาส คาบ ครู และเนื้อหาความเห็นที่ถูก",
+                  "id": "Kelas, sesi, guru, dan isi umpan balik yang tepat",
+                  "ms": "Kelas, sesi, guru dan kandungan maklum balas yang tepat"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp cuối tháng nhẹ hơn: đọc đánh giá, xem báo cáo, kiểm chứng chỉ và khóa lại các việc còn treo. Đánh giá của phụ huynh nên được đọc theo gì?",
+              "en": "The correct answer makes month-end easier: read reviews, check reports, verify certificates, and close pending items. Family reviews should be read by what context?",
+              "zh": "正确答案让月末更轻松：阅读评价、查看报告、核验证书，并关闭未完成事项。 家长评价应按什么背景阅读？",
+              "th": "คำตอบที่ถูกทำให้สิ้นเดือนเบาขึ้น: อ่านรีวิว ดูรายงาน ตรวจใบรับรอง และปิดงานที่ค้าง ควรอ่านรีวิวครอบครัวตามบริบทใด?",
+              "id": "Jawaban benar membuat akhir bulan lebih ringan: baca ulasan, cek laporan, verifikasi sertifikat, dan tutup pekerjaan tertunda. Ulasan keluarga dibaca berdasarkan konteks apa?",
+              "ms": "Jawapan betul membuat akhir bulan lebih ringan: baca ulasan, semak laporan, sahkan sijil dan tutup kerja tertunda. Ulasan keluarga dibaca berdasarkan konteks apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Báo cáo chi nhánh cuối tháng nên nhìn gì?",
+              "en": "What should month-end branch reports show?",
+              "zh": "分校月末报告应看什么？",
+              "th": "รายงานสิ้นเดือนของสาขาควรดูอะไร?",
+              "id": "Apa yang dilihat pada laporan akhir bulan cabang?",
+              "ms": "Apa yang dilihat pada laporan akhir bulan cawangan?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Lớp, doanh thu, học viên, chất lượng và việc chưa xong",
+                  "en": "Classes, income, students, quality, and unfinished work",
+                  "zh": "班级、收入、学生、质量和未完成事项",
+                  "th": "คลาส รายได้ นักเรียน คุณภาพ และงานที่ยังไม่เสร็จ",
+                  "id": "Kelas, pendapatan, siswa, kualitas, dan pekerjaan belum selesai",
+                  "ms": "Kelas, pendapatan, pelajar, kualiti dan kerja belum selesai"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tuyển người ngoài phần việc được giao",
+                  "en": "Recruit outside assigned work",
+                  "zh": "招聘超出分工范围的人员",
+                  "th": "รับสมัครนอกงานที่ได้รับมอบหมาย",
+                  "id": "Merekrut di luar tugas yang diberikan",
+                  "ms": "Merekrut di luar tugas yang diberi"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp cuối tháng nhẹ hơn: đọc đánh giá, xem báo cáo, kiểm chứng chỉ và khóa lại các việc còn treo. Báo cáo chi nhánh cuối tháng nên nhìn gì?",
+              "en": "The correct answer makes month-end easier: read reviews, check reports, verify certificates, and close pending items. What should month-end branch reports show?",
+              "zh": "正确答案让月末更轻松：阅读评价、查看报告、核验证书，并关闭未完成事项。 分校月末报告应看什么？",
+              "th": "คำตอบที่ถูกทำให้สิ้นเดือนเบาขึ้น: อ่านรีวิว ดูรายงาน ตรวจใบรับรอง และปิดงานที่ค้าง รายงานสิ้นเดือนของสาขาควรดูอะไร?",
+              "id": "Jawaban benar membuat akhir bulan lebih ringan: baca ulasan, cek laporan, verifikasi sertifikat, dan tutup pekerjaan tertunda. Apa yang dilihat pada laporan akhir bulan cabang?",
+              "ms": "Jawapan betul membuat akhir bulan lebih ringan: baca ulasan, semak laporan, sahkan sijil dan tutup kerja tertunda. Apa yang dilihat pada laporan akhir bulan cawangan?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Trước khi cấp chứng chỉ, cần kiểm gì?",
+              "en": "Before issuing a certificate, what should be checked?",
+              "zh": "签发证书前应检查什么？",
+              "th": "ก่อนออกใบรับรอง ต้องตรวจอะไร?",
+              "id": "Sebelum menerbitkan sertifikat, apa yang dicek?",
+              "ms": "Sebelum mengeluarkan sijil, apa yang disemak?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đúng học viên, đúng khóa và đủ điều kiện hoàn thành",
+                  "en": "Correct student, course, and completion condition",
+                  "zh": "学生、课程正确，并满足完成条件",
+                  "th": "นักเรียนถูก คอร์สถูก และครบเงื่อนไขจบ",
+                  "id": "Siswa tepat, kursus tepat, dan syarat selesai terpenuhi",
+                  "ms": "Pelajar tepat, kursus tepat dan syarat selesai dipenuhi"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Đoán số tiền còn thiếu",
+                  "en": "Guess the missing amount",
+                  "zh": "猜测缺少金额",
+                  "th": "เดายอดเงินที่ขาด",
+                  "id": "Menebak nominal yang kurang",
+                  "ms": "Meneka jumlah yang kurang"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp cuối tháng nhẹ hơn: đọc đánh giá, xem báo cáo, kiểm chứng chỉ và khóa lại các việc còn treo. Trước khi cấp chứng chỉ, cần kiểm gì?",
+              "en": "The correct answer makes month-end easier: read reviews, check reports, verify certificates, and close pending items. Before issuing a certificate, what should be checked?",
+              "zh": "正确答案让月末更轻松：阅读评价、查看报告、核验证书，并关闭未完成事项。 签发证书前应检查什么？",
+              "th": "คำตอบที่ถูกทำให้สิ้นเดือนเบาขึ้น: อ่านรีวิว ดูรายงาน ตรวจใบรับรอง และปิดงานที่ค้าง ก่อนออกใบรับรอง ต้องตรวจอะไร?",
+              "id": "Jawaban benar membuat akhir bulan lebih ringan: baca ulasan, cek laporan, verifikasi sertifikat, dan tutup pekerjaan tertunda. Sebelum menerbitkan sertifikat, apa yang dicek?",
+              "ms": "Jawapan betul membuat akhir bulan lebih ringan: baca ulasan, semak laporan, sahkan sijil dan tutup kerja tertunda. Sebelum mengeluarkan sijil, apa yang disemak?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Nếu chứng chỉ sai tên học viên, nên làm gì?",
+              "en": "If a certificate has the wrong student name, what should be done?",
+              "zh": "如果证书学生姓名错误，应怎么办？",
+              "th": "ถ้าใบรับรองชื่อนักเรียนผิด ควรทำอย่างไร?",
+              "id": "Jika sertifikat salah nama siswa, apa yang dilakukan?",
+              "ms": "Jika sijil salah nama pelajar, apa yang dibuat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Dừng phát hành, kiểm hồ sơ và nhờ người phụ trách sửa",
+                  "en": "Stop issuing, check the profile, and ask the responsible person to correct it",
+                  "zh": "停止发放，检查档案，并请负责人修正",
+                  "th": "หยุดออก ตรวจโปรไฟล์ และขอให้ผู้รับผิดชอบแก้",
+                  "id": "Hentikan penerbitan, cek profil, dan minta penanggung jawab memperbaiki",
+                  "ms": "Hentikan pengeluaran, semak profil dan minta penanggungjawab membetulkan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Gửi thông báo cho toàn bộ hệ thống",
+                  "en": "Send notices to everyone",
+                  "zh": "向所有人发送通知",
+                  "th": "ส่งประกาศถึงทุกคน",
+                  "id": "Mengirim pemberitahuan ke semua orang",
+                  "ms": "Menghantar notis kepada semua orang"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp cuối tháng nhẹ hơn: đọc đánh giá, xem báo cáo, kiểm chứng chỉ và khóa lại các việc còn treo. Nếu chứng chỉ sai tên học viên, nên làm gì?",
+              "en": "The correct answer makes month-end easier: read reviews, check reports, verify certificates, and close pending items. If a certificate has the wrong student name, what should be done?",
+              "zh": "正确答案让月末更轻松：阅读评价、查看报告、核验证书，并关闭未完成事项。 如果证书学生姓名错误，应怎么办？",
+              "th": "คำตอบที่ถูกทำให้สิ้นเดือนเบาขึ้น: อ่านรีวิว ดูรายงาน ตรวจใบรับรอง และปิดงานที่ค้าง ถ้าใบรับรองชื่อนักเรียนผิด ควรทำอย่างไร?",
+              "id": "Jawaban benar membuat akhir bulan lebih ringan: baca ulasan, cek laporan, verifikasi sertifikat, dan tutup pekerjaan tertunda. Jika sertifikat salah nama siswa, apa yang dilakukan?",
+              "ms": "Jawapan betul membuat akhir bulan lebih ringan: baca ulasan, semak laporan, sahkan sijil dan tutup kerja tertunda. Jika sijil salah nama pelajar, apa yang dibuat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Danh sách kiểm cuối tháng giúp chi nhánh điều gì?",
+              "en": "What does a month-end checklist help the branch do?",
+              "zh": "月末清单帮助分校做什么？",
+              "th": "เช็กลิสต์สิ้นเดือนช่วยสาขาเรื่องอะไร?",
+              "id": "Daftar periksa akhir bulan membantu cabang apa?",
+              "ms": "Senarai semak akhir bulan membantu cawangan apa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Không bỏ sót doanh thu, lớp, chứng chỉ, phản hồi và việc còn treo",
+                  "en": "Avoid missing income, classes, certificates, feedback, and pending work",
+                  "zh": "避免遗漏收入、班级、证书、反馈和未完成事项",
+                  "th": "ไม่พลาดรายได้ คลาส ใบรับรอง ความเห็น และงานค้าง",
+                  "id": "Tidak melewatkan pendapatan, kelas, sertifikat, umpan balik, dan kerja tertunda",
+                  "ms": "Tidak terlepas pendapatan, kelas, sijil, maklum balas dan kerja tertunda"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Hỏi mật khẩu của phụ huynh",
+                  "en": "Ask for a parent's password",
+                  "zh": "询问家长密码",
+                  "th": "ขอรหัสผ่านผู้ปกครอง",
+                  "id": "Meminta kata sandi orang tua",
+                  "ms": "Meminta kata laluan ibu bapa"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Làm theo nút không thấy trên màn hình",
+                  "en": "Follow a button that is not visible",
+                  "zh": "操作页面上看不到的按钮",
+                  "th": "ทำตามปุ่มที่มองไม่เห็นบนหน้า",
+                  "id": "Mengikuti tombol yang tidak terlihat",
+                  "ms": "Mengikut butang yang tidak kelihatan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Sửa dữ liệu chi nhánh khác",
+                  "en": "Edit another branch's data",
+                  "zh": "修改其他分校资料",
+                  "th": "แก้ข้อมูลสาขาอื่น",
+                  "id": "Mengubah data cabang lain",
+                  "ms": "Mengubah data cawangan lain"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp cuối tháng nhẹ hơn: đọc đánh giá, xem báo cáo, kiểm chứng chỉ và khóa lại các việc còn treo. Danh sách kiểm cuối tháng giúp chi nhánh điều gì?",
+              "en": "The correct answer makes month-end easier: read reviews, check reports, verify certificates, and close pending items. What does a month-end checklist help the branch do?",
+              "zh": "正确答案让月末更轻松：阅读评价、查看报告、核验证书，并关闭未完成事项。 月末清单帮助分校做什么？",
+              "th": "คำตอบที่ถูกทำให้สิ้นเดือนเบาขึ้น: อ่านรีวิว ดูรายงาน ตรวจใบรับรอง และปิดงานที่ค้าง เช็กลิสต์สิ้นเดือนช่วยสาขาเรื่องอะไร?",
+              "id": "Jawaban benar membuat akhir bulan lebih ringan: baca ulasan, cek laporan, verifikasi sertifikat, dan tutup pekerjaan tertunda. Daftar periksa akhir bulan membantu cabang apa?",
+              "ms": "Jawapan betul membuat akhir bulan lebih ringan: baca ulasan, semak laporan, sahkan sijil dan tutup kerja tertunda. Senarai semak akhir bulan membantu cawangan apa?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi có phản hồi xấu lặp lại, chi nhánh nên làm gì?",
+              "en": "When bad feedback repeats, what should the branch do?",
+              "zh": "负面反馈重复出现时，分校应怎么做？",
+              "th": "เมื่อมีความเห็นไม่ดีซ้ำ สาขาควรทำอะไร?",
+              "id": "Saat umpan balik buruk berulang, apa yang cabang lakukan?",
+              "ms": "Apabila maklum balas buruk berulang, apa yang cawangan buat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Ghi mẫu vấn đề, xác định người phụ trách và theo dõi hành động sửa",
+                  "en": "Record the pattern, identify the owner, and track the fix",
+                  "zh": "记录问题规律，确定负责人，并跟进行动",
+                  "th": "จดรูปแบบปัญหา ระบุผู้รับผิดชอบ และติดตามการแก้",
+                  "id": "Catat pola masalah, tentukan penanggung jawab, dan ikuti perbaikan",
+                  "ms": "Catat pola isu, tentukan penanggungjawab dan ikuti pembetulan"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Xóa dữ liệu để làm lại",
+                  "en": "Delete data and start over",
+                  "zh": "删除资料后重做",
+                  "th": "ลบข้อมูลแล้วทำใหม่",
+                  "id": "Menghapus data lalu mulai ulang",
+                  "ms": "Memadam data lalu mula semula"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Tự đoán thông tin rồi lưu",
+                  "en": "Guess the information and save it",
+                  "zh": "猜测资料后保存",
+                  "th": "เดาข้อมูลแล้วบันทึก",
+                  "id": "Menebak informasi lalu menyimpan",
+                  "ms": "Meneka maklumat lalu menyimpan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tự duyệt lương cuối cùng",
+                  "en": "Approve final salary alone",
+                  "zh": "自行最终批准工资",
+                  "th": "อนุมัติเงินเดือนสุดท้ายเอง",
+                  "id": "Menyetujui gaji akhir sendiri",
+                  "ms": "Meluluskan gaji akhir sendiri"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đáp án đúng giúp cuối tháng nhẹ hơn: đọc đánh giá, xem báo cáo, kiểm chứng chỉ và khóa lại các việc còn treo. Khi có phản hồi xấu lặp lại, chi nhánh nên làm gì?",
+              "en": "The correct answer makes month-end easier: read reviews, check reports, verify certificates, and close pending items. When bad feedback repeats, what should the branch do?",
+              "zh": "正确答案让月末更轻松：阅读评价、查看报告、核验证书，并关闭未完成事项。 负面反馈重复出现时，分校应怎么做？",
+              "th": "คำตอบที่ถูกทำให้สิ้นเดือนเบาขึ้น: อ่านรีวิว ดูรายงาน ตรวจใบรับรอง และปิดงานที่ค้าง เมื่อมีความเห็นไม่ดีซ้ำ สาขาควรทำอะไร?",
+              "id": "Jawaban benar membuat akhir bulan lebih ringan: baca ulasan, cek laporan, verifikasi sertifikat, dan tutup pekerjaan tertunda. Saat umpan balik buruk berulang, apa yang cabang lakukan?",
+              "ms": "Jawapan betul membuat akhir bulan lebih ringan: baca ulasan, semak laporan, sahkan sijil dan tutup kerja tertunda. Apabila maklum balas buruk berulang, apa yang cawangan buat?"
+            }
+          }
+        ]
+      }
+    }
+  ]
 };
