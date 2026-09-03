@@ -386,11 +386,16 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // người thao tác. Gateway resolver sẽ fallback lên cấu hình root nếu zone
         // chưa kết nối online payment riêng.
         Integer ownerPartnerId = registration.getPartnerId();
+
+        // Resolve TRƯỚC khi dựng intent để cột provider ghi đúng vendor thật sự thu
+        // tiền (center có thể đã chuyển từ PayOS sang VNPAY) — trước đây hardcode PAYOS.
+        var resolved = tuitionGatewayResolver.resolveFor(ownerPartnerId);
+
         TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.REGISTRATION)
                 .sourceRefId(registrationRequestId)
                 .partnerId(ownerPartnerId)
-                .provider(TuitionPaymentProvider.PAYOS) // Bước 1: chỉ PayOS — vendor khác wire khi có nhu cầu
+                .provider(resolved.gateway().provider())
                 .amount(req.amount())
                 .sessions(req.sessions())
                 .note(req.note())
@@ -402,7 +407,6 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .build();
         intent = tuitionPaymentIntentRepository.save(intent); // flush id để dùng làm orderCode
 
-        var resolved = tuitionGatewayResolver.resolveFor(ownerPartnerId);
         var checkout = resolved.gateway().createCheckout(
                 TuitionCheckoutRequest.builder()
                         .orderCode(intent.getId())

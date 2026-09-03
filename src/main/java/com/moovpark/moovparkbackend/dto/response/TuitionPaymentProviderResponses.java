@@ -26,15 +26,29 @@ public class TuitionPaymentProviderResponses {
             String provider,
             String clientId,
             String webhookUrl,
-            boolean inheritedFromRoot
+            boolean inheritedFromRoot,
+            /**
+             * URL webhook của TỪNG vendor, keyed theo tên provider ("PAYOS", "VNPAY").
+             *
+             * <p><b>WHY cần map, trong khi đã có {@code webhookUrl}?</b> Mỗi vendor có
+             * đường webhook riêng và center phải dán URL vào dashboard vendor TRƯỚC khi
+             * bấm lưu credential. Lúc đó hệ thống chưa biết họ sẽ chọn vendor nào, nên
+             * một URL đơn lẻ không đủ — form chọn vendor cần hiện đúng URL tương ứng
+             * ngay khi người dùng đổi lựa chọn.</p>
+             *
+             * <p>{@code webhookUrl} giữ nguyên ý nghĩa cũ (URL của vendor ĐANG dùng, mặc
+             * định PayOS khi chưa cấu hình) để không phá client cũ.</p>
+             */
+            java.util.Map<String, String> webhookUrls
     ) {
-        public static ProviderStatus notConfigured(String webhookUrl) {
-            return new ProviderStatus(false, null, null, webhookUrl, false);
+        public static ProviderStatus notConfigured(String webhookUrl, java.util.Map<String, String> webhookUrls) {
+            return new ProviderStatus(false, null, null, webhookUrl, false, webhookUrls);
         }
 
         /** Chi nhánh chưa tự kết nối nhưng root đã có — thu online vẫn chạy, tiền về root. */
-        public static ProviderStatus inherited(String provider, String webhookUrl) {
-            return new ProviderStatus(false, provider, null, webhookUrl, true);
+        public static ProviderStatus inherited(String provider, String webhookUrl,
+                                               java.util.Map<String, String> webhookUrls) {
+            return new ProviderStatus(false, provider, null, webhookUrl, true, webhookUrls);
         }
     }
 }

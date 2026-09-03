@@ -41,6 +41,14 @@ public class Endpoints {
             // trong gateway, (2) IP whitelist enforce ở VnPayIpnInterceptor.
             // Path này khớp PaymentController.ipnVnPay @GetMapping("/ipn/vnpay").
             "/api/payments/ipn/vnpay",
+            // VNPAY IPN thu HOC PHI per-tenant — KHAC HAN dong tren (do la subscription
+            // cua MoovPark, merchant chung). Day la merchant RIENG cua tung center.
+            // Bao mat = HMAC-SHA512 verify bang hashSecret CUA CENTER trong
+            // VnPayTuitionGateway.verifyWebhook; {partnerId} tren path chi de biet lay
+            // credential nao ra giai ma, KHONG phai rao chan.
+            // KHONG di qua VnPayIpnInterceptor (IP whitelist) — interceptor do gan cho
+            // duong subscription; xem javadoc TuitionPaymentProviderController.vnpayWebhook.
+            "/api/partner/tuition-payment-provider/webhook/vnpay/{partnerId}",
             "/v3/api-docs/**",
             "/swagger-ui/**",
             // Thiếu dấu "/" đầu thì Spring Security log WARN mỗi lần khởi động và

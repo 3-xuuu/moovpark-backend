@@ -11,4 +11,17 @@ public class TuitionPaymentProviderRequests {
             @NotBlank(message = "apiKey is required") String apiKey,
             @NotBlank(message = "checksumKey is required") String checksumKey
     ) {}
+
+    /**
+     * 2 credential VNPAY cấp cho merchant của CENTER (không phải của MoovPark).
+     *
+     * <p>{@code tmnCode} là mã website merchant — công khai, đi kèm mọi request và
+     * lưu plaintext ở cột {@code client_id}. {@code hashSecret} là khoá ký HMAC —
+     * bí mật tuyệt đối, mã hoá vào {@code credentials_enc} và không bao giờ đọc
+     * ngược ra cho FE.</p>
+     */
+    public record SaveVnPayRequest(
+            @NotBlank(message = "tmnCode is required") String tmnCode,
+            @NotBlank(message = "hashSecret is required") String hashSecret
+    ) {}
 }

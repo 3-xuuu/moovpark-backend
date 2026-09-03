@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SavePayOsRequest;
+import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SaveVnPayRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses.ProviderStatus;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
@@ -73,6 +74,25 @@ public class TuitionPaymentProviderController {
         return ResponseEntity.ok().build();
     }
 
+    /**
+     * WHY endpoint riêng cho VNPAY thay vì 1 endpoint chung nhận "provider + map credential"?
+     * -> Mỗi vendor có tập field bắt buộc khác nhau (PayOS 3, VNPAY 2). Endpoint chung
+     *    thì validate phải làm bằng tay trong service (đọc map, tự check khoá) và mất
+     *    hoàn toàn Bean Validation + tài liệu OpenAPI. Hai endpoint với hai record là
+     *    cách duy nhất giữ được lỗi 400 rõ ràng cho từng field thiếu.
+     */
+    @Operation(summary = "Kết nối/cập nhật tài khoản VNPAY của trung tâm (GHI ĐÈ cấu hình vendor cũ)")
+    @PostMapping("/vnpay")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
+    public ResponseEntity<Void> saveVnPay(
+            @Valid @RequestBody SaveVnPayRequest request,
+            @AuthenticationPrincipal User user) {
+        Integer partnerId = getPartnerId(user);
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
+        providerService.saveVnPay(partnerId, request);
+        return ResponseEntity.ok().build();
+    }
+
     @Operation(summary = "Ngắt kết nối vendor hiện tại")
     @DeleteMapping
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
@@ -130,7 +150,7 @@ public class TuitionPaymentProviderController {
         log.info("PayOS webhook: partnerId={}, outcome={}, orderId={}, amount={}",
                 partnerId, result.outcome(), result.orderId(), result.paidAmount());
 
-        boolean applied = result.isSuccess() && applyToSource(result);
+        boolean applied = result.isSuccess() && applyToSource(result, "PAYOS");
 
         auditLogger.logIpnInbound("PAYOS", result.orderId(), extractClientIp(httpRequest), true,
                 Map.of("partnerId", String.valueOf(partnerId),
@@ -143,19 +163,83 @@ public class TuitionPaymentProviderController {
     }
 
     /**
-     * orderId PayOS = TuitionPaymentIntent.id (String hoá) — xem
+     * VNPAY IPN cho luồng thu HỌC PHÍ của center.
+     *
+     * <p><b>Ba khác biệt so với {@link #payosWebhook} — đọc kỹ trước khi sửa:</b></p>
+     * <ol>
+     *   <li><b>GET + query params, không phải POST JSON.</b> Spec VNPAY 2.1.0 quy định
+     *       IPN là GET; tham số nằm trên query string và đều tham gia chuỗi ký.</li>
+     *   <li><b>Response phải đúng khuôn {@code {RspCode, Message}}.</b> Trả sai khuôn
+     *       thì VNPAY coi như chưa nhận được và retry nhiều lần. Đặc biệt: đơn đã xử
+     *       lý trước đó phải trả "02" chứ không phải lỗi, nếu không sẽ retry mãi.</li>
+     *   <li><b>RspCode KHÔNG phản ánh giao dịch thành công hay không</b> — nó chỉ trả
+     *       lời "merchant đã nhận và xử lý IPN đúng chưa". Giao dịch bị khách huỷ vẫn
+     *       là "00". Mirror {@code PaymentController.ipnVnPay}.</li>
+     * </ol>
+     *
+     * <p><b>WHY endpoint này KHÔNG qua {@code VnPayIpnInterceptor} (whitelist IP như
+     * IPN subscription)?</b> Whitelist IP ở luồng subscription là yêu cầu go-live cho
+     * merchant CỦA MOOVPARK. Ở đây mỗi center là một merchant riêng và dải IP VNPAY
+     * dùng để gọi họ là như nhau — nhưng rào chắn thật sự vẫn là chữ ký HMAC-SHA512
+     * ký bằng hashSecret của chính center đó. {@code {partnerId}} trên path CHỈ để
+     * biết lấy credential nào ra giải mã, KHÔNG phải cơ chế bảo mật.</p>
+     */
+    @Operation(summary = "VNPAY IPN thu học phí (server-to-server) — verify chữ ký bằng hashSecret của center")
+    @GetMapping("/webhook/vnpay/{partnerId}")
+    public ResponseEntity<Map<String, String>> vnpayWebhook(
+            @PathVariable Integer partnerId,
+            @RequestParam Map<String, String> params,
+            HttpServletRequest httpRequest) {
+        String clientIp = extractClientIp(httpRequest);
+        PaymentVerification result;
+        try {
+            var resolved = gatewayResolver.resolveFor(partnerId);
+            result = resolved.gateway().verifyWebhook(params, resolved.credentials());
+        } catch (Exception ex) {
+            log.error("VNPAY tuition IPN lỗi khi resolve/verify: partnerId={}", partnerId, ex);
+            auditLogger.logIpnInbound("VNPAY_TUITION", params.get("vnp_TxnRef"), clientIp, true,
+                    params, "99", ex.getMessage());
+            return ResponseEntity.ok(Map.of("RspCode", "99", "Message", "Unknown error"));
+        }
+
+        boolean applied = result.isSuccess() && applyToSource(result, "VNPAY");
+
+        // WHY "00" cho cả CANCELLED/FAILED? Xem javadoc: RspCode nói về việc NHẬN IPN,
+        // không phải kết cục giao dịch. Chỉ chữ ký sai mới là "97".
+        String rspCode = switch (result.outcome()) {
+            case SUCCESS -> applied ? "00" : "02";
+            case CANCELLED, FAILED -> "00";
+            case INVALID -> "97";
+        };
+        String message = result.message() != null ? result.message() : "Confirm Success";
+
+        auditLogger.logIpnInbound("VNPAY_TUITION", result.orderId(), clientIp, true,
+                params, rspCode, message);
+
+        log.info("VNPAY tuition IPN: partnerId={}, outcome={}, orderCode={}, applied={}, rspCode={}",
+                partnerId, result.outcome(), result.orderId(), applied, rspCode);
+
+        return ResponseEntity.ok(Map.of("RspCode", rspCode, "Message", message));
+    }
+
+    /**
+     * orderId = TuitionPaymentIntent.id (String hoá) — xem
      * RegistrationServiceImpl/GuestOrderServiceImpl.createPaymentIntent. Lỗi
      * parse/áp dụng KHÔNG được throw ra ngoài — webhook luôn trả 200 cho
-     * PayOS (idempotent, tránh retry storm), audit log giữ lại để tự đối
+     * vendor (idempotent, tránh retry storm), audit log giữ lại để tự đối
      * soát sau.
+     *
+     * @param providerTag nhãn vendor ghi vào lịch sử áp dụng ("PAYOS" | "VNPAY").
+     *                    Trước đây hardcode "PAYOS" — giữ nguyên sau khi thêm VNPAY
+     *                    sẽ ghi sai nguồn tiền trong audit trail của center.
      */
-    private boolean applyToSource(PaymentVerification result) {
+    private boolean applyToSource(PaymentVerification result, String providerTag) {
         try {
             Long intentId = Long.parseLong(result.orderId());
             long paidAmount = result.paidAmount() != null ? result.paidAmount() : 0L;
-            return applyDispatcher.apply(intentId, paidAmount, result.transactionId(), "PAYOS");
+            return applyDispatcher.apply(intentId, paidAmount, result.transactionId(), providerTag);
         } catch (Exception ex) {
-            log.error("PayOS webhook: áp dụng thanh toán thất bại, orderId={}", result.orderId(), ex);
+            log.error("{} webhook: áp dụng thanh toán thất bại, orderId={}", providerTag, result.orderId(), ex);
             return false;
         }
     }

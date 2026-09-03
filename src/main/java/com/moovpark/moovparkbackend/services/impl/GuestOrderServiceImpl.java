@@ -295,20 +295,25 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
             throw new BusinessException("Chỉ tạo link thanh toán cho đơn đang chờ (PENDING).");
         }
         if (!"VND".equalsIgnoreCase(order.getCurrencyCode())) {
-            // PayOS chỉ hỗ trợ VND — GuestOrder khác lại đa currency (SGD default).
-            throw new BusinessException("Thanh toán online (PayOS) chỉ hỗ trợ đơn VND.");
+            // Cả PayOS lẫn VNPAY đều chỉ thu VND — GuestOrder thì đa currency (SGD default).
+            throw new BusinessException("Thanh toán online chỉ hỗ trợ đơn VND.");
         }
+
+        // WHY resolve gateway TRƯỚC khi dựng intent?
+        // -> Cột provider của intent phải ghi ĐÚNG vendor sẽ thu tiền. Trước đây nó
+        //    hardcode PAYOS vì chỉ có một vendor; từ khi center chọn được VNPAY, ghi
+        //    cứng sẽ khiến audit trail và màn đối soát nói sai nguồn tiền.
+        var resolved = tuitionGatewayResolver.resolveFor(order.getPartnerId());
 
         TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.GUEST_ORDER)
                 .sourceRefId(orderId)
                 .partnerId(order.getPartnerId())
-                .provider(TuitionPaymentProvider.PAYOS)
+                .provider(resolved.gateway().provider())
                 .amount(order.getTotalAmount())
                 .build();
         intent = tuitionPaymentIntentRepository.save(intent); // flush id để dùng làm orderCode
 
-        var resolved = tuitionGatewayResolver.resolveFor(order.getPartnerId());
         var checkout = resolved.gateway().createCheckout(
                 TuitionCheckoutRequest.builder()
                         .orderCode(intent.getId())

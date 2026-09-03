@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.payment.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SavePayOsRequest;
+import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SaveVnPayRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses.ProviderStatus;
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
@@ -48,13 +49,17 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
     @Override
     @Transactional(readOnly = true)
     public ProviderStatus getStatus(Integer partnerId) {
-        String webhookUrl = buildWebhookUrl(partnerId);
+        Map<String, String> webhookUrls = buildWebhookUrls(partnerId);
+        String defaultUrl = webhookUrls.get(TuitionPaymentProvider.PAYOS.name());
         return repository.findByPartnerId(partnerId)
-                .map(p -> new ProviderStatus(true, p.getProvider().name(), p.getClientId(), webhookUrl, false))
+                .map(p -> new ProviderStatus(true, p.getProvider().name(), p.getClientId(),
+                        // URL của ĐÚNG vendor center đang dùng — không phải PayOS mặc định.
+                        webhookUrls.getOrDefault(p.getProvider().name(), defaultUrl), false, webhookUrls))
                 .orElseGet(() -> resolveParentId(partnerId)
                         .flatMap(repository::findByPartnerId)
-                        .map(rootCfg -> ProviderStatus.inherited(rootCfg.getProvider().name(), webhookUrl))
-                        .orElseGet(() -> ProviderStatus.notConfigured(webhookUrl)));
+                        .map(rootCfg -> ProviderStatus.inherited(rootCfg.getProvider().name(),
+                                webhookUrls.getOrDefault(rootCfg.getProvider().name(), defaultUrl), webhookUrls))
+                        .orElseGet(() -> ProviderStatus.notConfigured(defaultUrl, webhookUrls)));
     }
 
     private java.util.Optional<Integer> resolveParentId(Integer partnerId) {
@@ -70,27 +75,56 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
      *    ĐÃ resolve đúng partnerId (tham số method này) nên tự ghép URL ở đây
      *    loại hẳn khả năng FE hiển thị nhầm URL cho center.
      */
-    private String buildWebhookUrl(Integer partnerId) {
-        return backendPublicBaseUrl + "/api/partner/tuition-payment-provider/webhook/payos/" + partnerId;
+    private Map<String, String> buildWebhookUrls(Integer partnerId) {
+        String base = backendPublicBaseUrl + "/api/partner/tuition-payment-provider/webhook/";
+        return Map.of(
+                TuitionPaymentProvider.PAYOS.name(), base + "payos/" + partnerId,
+                TuitionPaymentProvider.VNPAY.name(), base + "vnpay/" + partnerId);
     }
 
     @Override
     @Transactional
     public void savePayOs(Integer partnerId, SavePayOsRequest request) {
-        String encrypted = encryptSensitiveFields(request.apiKey(), request.checksumKey());
+        upsert(partnerId, TuitionPaymentProvider.PAYOS, request.clientId(), Map.of(
+                PayOsGateway.CredentialKeys.API_KEY, request.apiKey(),
+                PayOsGateway.CredentialKeys.CHECKSUM_KEY, request.checksumKey()));
+    }
 
+    @Override
+    @Transactional
+    public void saveVnPay(Integer partnerId, SaveVnPayRequest request) {
+        // tmnCode đi vào cột client_id (định danh merchant công khai, mirror vai trò
+        // của PayOS clientId); chỉ hashSecret là bí mật nên mới vào blob mã hoá.
+        upsert(partnerId, TuitionPaymentProvider.VNPAY, request.tmnCode(), Map.of(
+                VnPayTuitionGateway.CredentialKeys.HASH_SECRET, request.hashSecret()));
+    }
+
+    /**
+     * Ghi đè cấu hình vendor của 1 partner.
+     *
+     * <p><b>WHY ghi đè thay vì thêm dòng mới?</b> Bảng ràng buộc UNIQUE(partner_id) —
+     * một center chỉ dùng một cổng thu học phí tại một thời điểm (xem migration
+     * V20260816_02). Đổi từ PayOS sang VNPAY là thay hẳn cấu hình cũ, không chạy
+     * song song hai vendor cho cùng một dòng tiền.</p>
+     *
+     * <p><b>GOTCHA:</b> credential cũ của vendor cũ bị ghi đè và KHÔNG khôi phục được
+     * (đã mã hoá, không lưu lịch sử). Center đổi vendor rồi muốn quay lại phải nhập
+     * lại key từ dashboard vendor.</p>
+     */
+    private void upsert(Integer partnerId, TuitionPaymentProvider provider,
+                        String publicId, Map<String, String> secrets) {
         PartnerPaymentProvider entity = repository.findByPartnerId(partnerId).orElseGet(() -> {
             PartnerPaymentProvider p = new PartnerPaymentProvider();
             p.setPartnerId(partnerId);
             return p;
         });
-        entity.setProvider(TuitionPaymentProvider.PAYOS);
-        entity.setClientId(request.clientId());
-        entity.setCredentialsEnc(encrypted);
+        entity.setProvider(provider);
+        entity.setClientId(publicId);
+        entity.setCredentialsEnc(encryptSensitiveFields(secrets));
         entity.setStatus("ACTIVE");
         repository.save(entity);
 
-        log.info("Tuition payment provider saved: partnerId={}, provider=PAYOS", partnerId);
+        log.info("Tuition payment provider saved: partnerId={}, provider={}", partnerId, provider);
     }
 
     @Override
@@ -100,11 +134,9 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
         log.info("Tuition payment provider removed: partnerId={}", partnerId);
     }
 
-    private String encryptSensitiveFields(String apiKey, String checksumKey) {
+    private String encryptSensitiveFields(Map<String, String> secrets) {
         try {
-            String json = objectMapper.writeValueAsString(Map.of(
-                    PayOsGateway.CredentialKeys.API_KEY, apiKey,
-                    PayOsGateway.CredentialKeys.CHECKSUM_KEY, checksumKey));
+            String json = objectMapper.writeValueAsString(secrets);
             return cipher.encrypt(json);
         } catch (Exception ex) {
             throw new IllegalStateException("Không mã hoá được credential thanh toán", ex);

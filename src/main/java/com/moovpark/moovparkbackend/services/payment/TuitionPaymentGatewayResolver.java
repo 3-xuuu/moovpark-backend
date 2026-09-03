@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.payment.impl.PayOsGateway;
+import com.moovpark.moovparkbackend.services.payment.impl.VnPayTuitionGateway;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -91,11 +92,23 @@ public class TuitionPaymentGatewayResolver {
      *    (không nhạy cảm bằng api-key/checksum-key). Gateway (PayOsGateway
      *    .buildClient) đọc CẢ 3 field từ 1 map duy nhất — resolver là nơi
      *    ghép lại, gateway không cần biết field nào mã hoá field nào không.
+     *
+     * WHY tên key của clientId phụ thuộc provider?
+     * -> Cột {@code client_id} giữ "định danh merchant công khai", nhưng mỗi vendor
+     *    gọi nó một tên: PayOS là {@code clientId}, VNPAY là {@code tmnCode}. Nếu
+     *    đổ chung một key thì gateway VNPAY sẽ không tìm thấy tmnCode và báo "thiếu
+     *    cấu hình" dù center đã lưu đầy đủ.
      */
     private Map<String, String> buildCredentials(PartnerPaymentProvider config) {
         Map<String, String> merged = new HashMap<>(decryptSensitiveFields(config.getCredentialsEnc()));
-        merged.put(PayOsGateway.CredentialKeys.CLIENT_ID, config.getClientId());
+        merged.put(publicIdKeyFor(config.getProvider()), config.getClientId());
         return merged;
+    }
+
+    private String publicIdKeyFor(TuitionPaymentProvider provider) {
+        return provider == TuitionPaymentProvider.VNPAY
+                ? VnPayTuitionGateway.CredentialKeys.TMN_CODE
+                : PayOsGateway.CredentialKeys.CLIENT_ID;
     }
 
     private Map<String, String> decryptSensitiveFields(String credentialsEnc) {
