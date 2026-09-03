@@ -277,8 +277,6 @@ public class TenantResponses {
             Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
             /** Page configs draft (Lát 04). Null = đang dùng bản live. */
             Map<String, List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
-            /** Nội dung 3 trang pháp lý draft. Null = đang dùng bản live. */
-            Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalPages,
             /** ISO-8601, null nếu chưa từng lưu draft. */
             String updatedAt
     ) {}

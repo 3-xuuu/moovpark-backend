@@ -357,6 +357,10 @@ public class TenantSetting extends BaseEntity {
      * bi LAM PHANG thanh Map&lt;"<pageKey>.<compositeKey>", Map&lt;lang, text&gt;&gt; de dung
      * chung ĐÚNG shape voi contentBlocksI18n/navConfigI18n (TranslationListener chi
      * biet 1 shape duy nhat: fieldName → Map&lt;lang,text&gt;).
+     *
+     * <p>KHONG co cot draft cho legal_pages — man soan nam o tenant-content (khong co
+     * DraftStatusBar), ghi LIVE ngay qua {@code PUT /api/partner/legal-pages}. Xem
+     * comment trong migration V20260903_01.
      */
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "legal_pages_i18n", columnDefinition = "TEXT")
@@ -430,14 +434,6 @@ public class TenantSetting extends BaseEntity {
     @Column(name = "content_blocks_draft", columnDefinition = "TEXT")
     private java.util.Map<String, ContentBlock> contentBlocksDraft;
 
-    /**
-     * Draft cua legalPages — mirror contentBlocksDraft. Van ban phap ly dai, tenant
-     * soan nhieu luot roi moi cong bo, nen di qua draft nhu contentBlocks/landingCopy
-     * thay vi ghi live ngay (khac topBar/mau sac — field ngan, sua la thay lien).
-     */
-    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
-    @Column(name = "legal_pages_draft", columnDefinition = "TEXT")
-    private java.util.Map<String, LegalDoc> legalPagesDraft;
 
     /**
      * Draft cua landingCopy — mirror kieu du lieu voi cot live (raw source lang,

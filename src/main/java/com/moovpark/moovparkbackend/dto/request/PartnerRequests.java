@@ -246,8 +246,14 @@ public class PartnerRequests {
             /** Khối tự do (Pha C1) — validate qua ContentBlockValidator lúc publish, không lúc save draft. */
             java.util.Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
             /** Page configs (Lát 04) — Map&lt;pageKey, danh sách LayoutSection&gt;, mirror layoutConfig cho từng trang con. */
-            java.util.Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
-            /** Nội dung 3 trang pháp lý — validate qua LegalPageValidator lúc publish, không lúc save draft. */
+            java.util.Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs
+    ) {}
+
+    /**
+     * Ghi LIVE nội dung 3 trang pháp lý — KHÔNG đi qua draft (màn soạn nằm ở
+     * tenant-content, không có DraftStatusBar). Validate ngay khi ghi.
+     */
+    public record UpdateLegalPagesRequest(
             java.util.Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalPages
     ) {}
 

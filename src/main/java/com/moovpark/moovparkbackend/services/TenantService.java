@@ -102,10 +102,20 @@ public interface TenantService {
             java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
             Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
             /** Page configs (Lát 04) — Map&lt;pageKey, danh sách LayoutSection&gt;. Null = không đụng field draft này. */
-            Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
-            /** Nội dung 3 trang pháp lý — Map&lt;pageKey, LegalDoc&gt;. Null = không đụng field draft này. */
+            Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs
+    );
+
+    /**
+     * Ghi LIVE nội dung 3 trang pháp lý (/privacy /refund /terms) — KHÔNG qua draft.
+     * Màn soạn nằm ở tenant-content (không có DraftStatusBar), xem javadoc bản cài đặt.
+     */
+    TenantAdminInfo updateLegalPages(
+            Integer partnerId,
             Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalPages
     );
+
+    /** Bản RAW theo source lang của tenant (chưa localize) — cho form admin. */
+    Map<String, com.moovpark.moovparkbackend.models.LegalDoc> getLegalPages(Integer partnerId);
 
     /**
      * Copy draft → live (chỉ field nào ĐANG có draft), null draft sau khi xong.

@@ -331,13 +331,11 @@ public class TenantServiceImpl implements TenantService {
                 (preview && ts.getContentBlocksDraft() != null)
                         ? blocksSource
                         : localizeContentBlocks(blocksSource, ts.getContentBlocksI18n(), targetLang, sourceLang);
-        // Legal pages: cung nguyen tac preview-uu-tien-draft-RAW nhu navConfig/contentBlocks.
-        Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalSource =
-                (preview && ts.getLegalPagesDraft() != null) ? ts.getLegalPagesDraft() : ts.getLegalPages();
+        // Legal pages: KHONG co nhanh preview/draft — soan o tenant-content va ghi
+        // LIVE ngay (xem comment cot legal_pages_i18n trong TenantSetting), nen ban
+        // dang hien thi luon la ban that.
         Map<String, com.moovpark.moovparkbackend.models.LegalDoc> localizedLegalPages =
-                (preview && ts.getLegalPagesDraft() != null)
-                        ? legalSource
-                        : localizeLegalPages(legalSource, ts.getLegalPagesI18n(), targetLang, sourceLang);
+                localizeLegalPages(ts.getLegalPages(), ts.getLegalPagesI18n(), targetLang, sourceLang);
         return new BrandingTheme(
                 localizedSlogan,
                 ts.getPrimaryColor(),
@@ -543,7 +541,6 @@ public class TenantServiceImpl implements TenantService {
                 ts.getNavConfigDraft(),
                 ts.getContentBlocksDraft(),
                 ts.getPageConfigsDraft(),
-                ts.getLegalPagesDraft(),
                 ts.getDraftUpdatedAt().toString()
         );
     }
@@ -557,8 +554,7 @@ public class TenantServiceImpl implements TenantService {
     public TenantAdminInfo saveDraft(Integer partnerId, List<LayoutSection> layoutConfig, Map<String, String> landingCopy,
                                       List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
                                       Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
-                                      Map<String, List<LayoutSection>> pageConfigs,
-                                      Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalPages) {
+                                      Map<String, List<LayoutSection>> pageConfigs) {
         Partner partner = findPartner(partnerId);
         assertCanManageTenantPage(partnerId);
 
@@ -592,10 +588,6 @@ public class TenantServiceImpl implements TenantService {
             setting.setPageConfigsDraft(pageConfigs);
             touched = true;
         }
-        if (legalPages != null) {
-            setting.setLegalPagesDraft(legalPages);
-            touched = true;
-        }
         if (touched) {
             setting.setDraftUpdatedAt(java.time.LocalDateTime.now());
             tenantSettingRepository.save(setting);
@@ -625,9 +617,6 @@ public class TenantServiceImpl implements TenantService {
         }
         if (setting.getContentBlocksDraft() != null) {
             com.moovpark.moovparkbackend.utils.ContentBlockValidator.validate(setting.getContentBlocksDraft());
-        }
-        if (setting.getLegalPagesDraft() != null) {
-            com.moovpark.moovparkbackend.utils.LegalPageValidator.validate(setting.getLegalPagesDraft());
         }
 
         Map<String, String> changedCopy = new java.util.HashMap<>();
@@ -664,13 +653,6 @@ public class TenantServiceImpl implements TenantService {
             setting.setContentBlocksDraft(null);
             publishedSomething = true;
         }
-        Map<String, String> changedLegal = new java.util.HashMap<>();
-        if (setting.getLegalPagesDraft() != null) {
-            changedLegal.putAll(diffLegalPageTexts(setting.getLegalPages(), setting.getLegalPagesDraft()));
-            setting.setLegalPages(setting.getLegalPagesDraft());
-            setting.setLegalPagesDraft(null);
-            publishedSomething = true;
-        }
         setting.setDraftUpdatedAt(null);
         tenantSettingRepository.save(setting);
 
@@ -700,21 +682,71 @@ public class TenantServiceImpl implements TenantService {
                         e.getValue(), partner.getSourceLang(), partner.getId()));
             }
         }
-        if (!changedLegal.isEmpty()) {
-            for (Map.Entry<String, String> e : changedLegal.entrySet()) {
-                eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                        "tenant_legal_pages", setting.getId(), e.getKey(),
-                        e.getValue(), partner.getSourceLang(), partner.getId()));
-            }
+
+        return buildAdminInfo(partner);
+    }
+
+    // ==========================================
+    // LEGAL PAGES — ghi LIVE ngay (khong qua draft)
+    // ==========================================
+
+    /**
+     * WHY khong di qua draft nhu contentBlocks/navConfig/layoutConfig:
+     *   Man soan legal nam o trang "Noi dung website" (tenant-content) — noi KHONG co
+     *   {@code <DraftStatusBar>} (chi trang "Giao dien website" moi co). Ma
+     *   {@link #publishDraft} xuat ban MOI field draft cung luc, nen neu legal cung
+     *   di qua draft thi hoac tenant luu xong khong thay gi doi (nut Xuat ban nam o
+     *   man khac), hoac them nut publish o day va bam vao se xuat ban luon layout/nav
+     *   dang sua do ben tenant-page. Ghi live ngay = dung ky vong cua man hinh do va
+     *   giong moi tab khac trong tenant-content (blog/faq/about/franchise).
+     */
+    @Override
+    @Transactional
+    public TenantAdminInfo updateLegalPages(
+            Integer partnerId, Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalPages) {
+        Partner partner = findPartner(partnerId);
+        assertCanManageTenantPage(partnerId);
+        com.moovpark.moovparkbackend.utils.LegalPageValidator.validate(legalPages);
+
+        TenantSetting setting = tenantSettingRepository.findByPartnerId(partnerId).orElseGet(() -> {
+            TenantSetting fresh = new TenantSetting();
+            fresh.setPartnerId(partnerId);
+            return fresh;
+        });
+
+        // Diff TRUOC khi ghi de — sau khi set thi ban cu khong con de so.
+        Map<String, String> changed = diffLegalPageTexts(setting.getLegalPages(), legalPages);
+        setting.setLegalPages(legalPages);
+        tenantSettingRepository.save(setting);
+
+        // Cung 2 side-effect voi publishDraft: bust cache (Caffeine BE + Vercel webhook)
+        // + fanout dich rieng tung key THAY DOI (tiet kiem Azure quota).
+        if (partner.getSlug() != null && !partner.getSlug().isBlank()) {
+            revalidationService.invalidate(partner.getSlug());
+        }
+        for (Map.Entry<String, String> e : changed.entrySet()) {
+            eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                    "tenant_legal_pages", setting.getId(), e.getKey(),
+                    e.getValue(), partner.getSourceLang(), partner.getId()));
         }
 
         return buildAdminInfo(partner);
     }
 
+    /** Ban RAW theo source lang (chua localize) — admin sua o chinh ngon ngu goc cua tenant. */
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, com.moovpark.moovparkbackend.models.LegalDoc> getLegalPages(Integer partnerId) {
+        assertCanManageTenantPage(partnerId);
+        return tenantSettingRepository.findByPartnerId(partnerId)
+                .map(TenantSetting::getLegalPages)
+                .orElse(null);
+    }
+
     /**
-     * So sanh legalPages CU (live truoc publish) vs MOI (draft sap publish) — tra ve
-     * Map&lt;"<pageKey>.<compositeKey>", textMoi&gt; cho MOI field THAY DOI. Mirror
-     * diffContentBlockTexts — chi dich khi thay doi, tiet kiem Azure quota.
+     * So sanh legalPages CU vs MOI — tra ve Map&lt;"<pageKey>.<compositeKey>", textMoi&gt;
+     * cho MOI field THAY DOI. Mirror diffContentBlockTexts — chi dich khi thay doi,
+     * tiet kiem Azure quota.
      */
     private Map<String, String> diffLegalPageTexts(
             Map<String, com.moovpark.moovparkbackend.models.LegalDoc> oldPages,
@@ -813,7 +845,6 @@ public class TenantServiceImpl implements TenantService {
             setting.setNavConfigDraft(null);
             setting.setContentBlocksDraft(null);
             setting.setPageConfigsDraft(null);
-            setting.setLegalPagesDraft(null);
             setting.setDraftUpdatedAt(null);
             tenantSettingRepository.save(setting);
         });

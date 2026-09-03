@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
+import com.moovpark.moovparkbackend.dto.request.PartnerRequests.UpdateLegalPagesRequest;
 import com.moovpark.moovparkbackend.dto.request.PartnerRequests.UpdateTenantDraftRequest;
 import com.moovpark.moovparkbackend.dto.response.TenantResponses.*;
 import com.moovpark.moovparkbackend.models.User;
@@ -164,7 +165,29 @@ public class PublicTenantController {
             @AuthenticationPrincipal User user,
             @RequestBody UpdateTenantDraftRequest body) {
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
-        return ResponseEntity.ok(tenantService.saveDraft(partnerId, body.layoutConfig(), body.landingCopy(), body.navConfig(), body.contentBlocks(), body.pageConfigs(), body.legalPages()));
+        return ResponseEntity.ok(tenantService.saveDraft(partnerId, body.layoutConfig(), body.landingCopy(), body.navConfig(), body.contentBlocks(), body.pageConfigs()));
+    }
+
+    /**
+     * Nội dung 3 trang pháp lý (/privacy /refund /terms) — bản RAW theo source lang
+     * để đổ vào form admin (tab "Trang pháp lý" trong Nội dung website).
+     */
+    @Operation(summary = "Lấy nội dung 3 trang pháp lý (bản gốc, chưa dịch).")
+    @GetMapping("/api/partner/legal-pages")
+    public ResponseEntity<java.util.Map<String, com.moovpark.moovparkbackend.models.LegalDoc>> getLegalPages(
+            @AuthenticationPrincipal User user) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(tenantService.getLegalPages(partnerId));
+    }
+
+    /** Ghi LIVE ngay — KHÔNG qua draft (màn soạn không có DraftStatusBar). */
+    @Operation(summary = "Lưu nội dung 3 trang pháp lý — áp dụng ngay lên trang thật.")
+    @PutMapping("/api/partner/legal-pages")
+    public ResponseEntity<TenantAdminInfo> updateLegalPages(
+            @AuthenticationPrincipal User user,
+            @RequestBody UpdateLegalPagesRequest body) {
+        Integer partnerId = partnerService.findByUserId(user.getId()).id();
+        return ResponseEntity.ok(tenantService.updateLegalPages(partnerId, body.legalPages()));
     }
 
     /** Copy draft → live (chỉ field đang có draft), null draft sau khi xong. */
