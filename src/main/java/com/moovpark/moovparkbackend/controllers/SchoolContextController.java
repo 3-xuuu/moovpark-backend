@@ -47,6 +47,10 @@ public class SchoolContextController {
                 .isOwner(ctx.isOwner())
                 .staffId(ctx.staffId())
                 .role(ctx.role() != null ? ctx.role().name() : null)
+                .currencyCode(com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(
+                        partnerRepository.findById(ctx.rootId())
+                                .map(com.moovpark.moovparkbackend.models.Partner::getCountry)
+                                .orElse(null)))
                 .build());
     }
 
