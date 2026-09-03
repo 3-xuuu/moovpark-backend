@@ -23,8 +23,19 @@ public record SubscriptionPaidEmailData(
         String planName,
         String purchaseType,    // UPGRADE | TOP_UP
         String billingPeriod,   // MONTHLY | YEARLY
+        /** Số tiền THỰC THU qua cổng, đơn vị nhỏ nhất của {@code currency}. */
         BigDecimal totalAmount,
-        String currency,        // VND | SGD
+        String currency,        // VND (hien tai) | SGD (don Stripe cu)
+        /**
+         * Số tiền NIÊM YẾT + tiền tệ niêm yết — NULL khi trùng tiền thực thu (khách VN).
+         *
+         * <p><b>WHY email phải hiện cả hai?</b> Khách quốc tế được báo giá $99 nhưng bị
+         * trừ 2.574.000 ₫ (VNPAY chỉ thu VND). Email chỉ ghi mỗi số VND thì khách không
+         * đối chiếu được với đơn hàng của mình — đó chính là kịch bản dẫn tới khiếu nại
+         * và chargeback.</p>
+         */
+        BigDecimal displayAmount,
+        String displayCurrency,
         LocalDateTime paymentDate,
         boolean invoiceRequested,
         String companyName,

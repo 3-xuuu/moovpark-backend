@@ -16,6 +16,7 @@ import com.moovpark.moovparkbackend.services.payment.TransactionQueryable;
 import com.moovpark.moovparkbackend.services.payment.PaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
 import com.moovpark.moovparkbackend.services.payment.PaymentService;
+import com.moovpark.moovparkbackend.services.payment.SettlementConverter;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentInitRequest;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentInitResult;
@@ -46,6 +47,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final InvoiceSubscriptionRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
     private final PaymentAuditLogger auditLogger;
+    private final SettlementConverter settlementConverter;
 
     // ──────────────────────────────────────────────────────────────────────────
     // CHECKOUT — UPGRADE
@@ -66,6 +68,11 @@ public class PaymentServiceImpl implements PaymentService {
         CheckoutPreparation prep = subscriptionService.prepareUpgradeCheckout(
                 partner, planName, billingPeriod, centerCount, invoiceInfo, promoCode, orderId);
 
+        // Step 1b: quy đổi giá NIÊM YẾT (USD) sang tiền THỰC THU của cổng (VND).
+        // No-op với đơn VN. Phải chạy TRƯỚC khi save vì nó ghi đè total_amount/currency
+        // trên chính invoice sắp được persist — xem SettlementConverter javadoc.
+        prep = settlementConverter.toSettlement(prep);
+
         // Step 2: persist invoice TRƯỚC khi gọi gateway
         // WHY save trước gateway call?
         // -> Nếu gateway throw, invoice ở PENDING → admin có record để debug + user
@@ -74,7 +81,7 @@ public class PaymentServiceImpl implements PaymentService {
         invoiceRepository.save(prep.invoice());
 
         // Step 3: gọi gateway
-        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
         persistProviderOrderRef(prep, initResult);
 
         // Audit chiều khởi tạo (BE→gateway) — yêu cầu go-live VNPAY.
@@ -98,10 +105,11 @@ public class PaymentServiceImpl implements PaymentService {
 
         CheckoutPreparation prep = subscriptionService.prepareTopUpCheckout(
                 partner, additionalPartners, promoCode, orderId);
+        prep = settlementConverter.toSettlement(prep);
 
         invoiceRepository.save(prep.invoice());
 
-        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
         persistProviderOrderRef(prep, initResult);
 
         // Audit chiều khởi tạo (BE→gateway) — yêu cầu go-live VNPAY.
@@ -122,10 +130,11 @@ public class PaymentServiceImpl implements PaymentService {
 
         CheckoutPreparation prep = subscriptionService.prepareStudentTopUpCheckout(
                 partner, additionalBlocks, promoCode, orderId);
+        prep = settlementConverter.toSettlement(prep);
 
         invoiceRepository.save(prep.invoice());
 
-        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp));
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
         persistProviderOrderRef(prep, initResult);
 
         auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
@@ -285,13 +294,22 @@ public class PaymentServiceImpl implements PaymentService {
                 + UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private PaymentInitRequest buildGatewayRequest(CheckoutPreparation prep, String clientIp) {
+    /**
+     * WHY truyền Partner vào chỉ để lấy locale?
+     * -> Từ khi mọi đơn (kể cả khách quốc tế) đi qua VNPAY, màn hình cổng thanh toán
+     *    mặc định hiện TIẾNG VIỆT (VnPayGateway fallback {@code vnp_Locale = "vn"}).
+     *    Khách ở Pháp/Mỹ nhìn màn hình tiếng Việt là bỏ giỏ ngay. Đặt "en" cho mọi
+     *    partner ngoài VN.
+     */
+    private PaymentInitRequest buildGatewayRequest(CheckoutPreparation prep, String clientIp, Partner partner) {
+        boolean isVn = partner != null && "VN".equalsIgnoreCase(partner.getCountry());
         return PaymentInitRequest.builder()
                 .orderId(prep.invoice().getOrderId())
                 .amount(prep.amount())
                 .currency(prep.currency())
                 .description(prep.description())
                 .clientIp(clientIp)
+                .locale(isVn ? "vn" : "en")
                 .metadata(prep.metadata())
                 .build();
     }

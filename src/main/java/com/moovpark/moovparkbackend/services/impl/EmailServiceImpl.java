@@ -238,7 +238,7 @@ public class EmailServiceImpl implements EmailService {
     public void sendSubscriptionPaidEmail(SubscriptionPaidEmailData data) {
         // Resolve toan bo text theo lang nguoi mua (catalog tu fallback "en" neu lang la).
         String lang = data.lang();
-        String amount = formatAmount(data.totalAmount(), data.currency());
+        String amount = formatPaidAmount(data);
         String periodLabel = SubscriptionEmailI18n.t(lang,
                 "YEARLY".equalsIgnoreCase(data.billingPeriod())
                         ? SubscriptionEmailI18n.Key.PERIOD_YEAR
@@ -318,17 +318,37 @@ public class EmailServiceImpl implements EmailService {
      * Format so tien theo currency.
      * WHY tach VND vs khac? VND khong co phan le + dung dau cham ngan cach hang nghin
      * (chuan VN). SGD/USD giu 2 chu so thap phan.
+     *
+     * GOTCHA da tung sai: truoc day chi chia 100 khi currency == "SGD", hardcode.
+     * Ngay doi tien te quoc te sang USD la moi don USD hien GAP 100 LAN ($99 -> 9.900,00).
+     * Gio hoi CurrencyResolver.minorUnitsPerMajor — dung cho MOI currency, ke ca
+     * nhom 0 chu so thap phan (JPY/KRW) va cac currency them sau nay.
      */
     private String formatAmount(java.math.BigDecimal amount, String currency) {
         if (amount == null) return "—";
         if ("VND".equalsIgnoreCase(currency)) {
             return String.format("%,d", amount.longValue()).replace(',', '.') + " ₫";
         }
-        java.math.BigDecimal displayAmount = amount;
-        if ("SGD".equalsIgnoreCase(currency)) {
-            displayAmount = amount.divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
+        int minorUnits = com.moovpark.moovparkbackend.utils.CurrencyResolver.minorUnitsPerMajor(currency);
+        java.math.BigDecimal major = minorUnits == 1
+                ? amount
+                : amount.divide(java.math.BigDecimal.valueOf(minorUnits), 2, java.math.RoundingMode.HALF_UP);
+        return String.format("%,.2f %s", major, currency != null ? currency : "");
+    }
+
+    /**
+     * Dong so tien tren email: tien THUC THU, kem tien NIEM YET trong ngoac neu khac.
+     *
+     * <p>Vd khach quoc te: {@code "2.574.000 ₫ (≈ 99,00 USD)"}. Khach VN: chi
+     * {@code "2.400.000 ₫"} vi displayCurrency null.</p>
+     */
+    private String formatPaidAmount(SubscriptionPaidEmailData data) {
+        String charged = formatAmount(data.totalAmount(), data.currency());
+        if (data.displayCurrency() == null || data.displayAmount() == null
+                || data.displayCurrency().equalsIgnoreCase(data.currency())) {
+            return charged;
         }
-        return String.format("%,.2f %s", displayAmount, currency != null ? currency : "");
+        return charged + " (≈ " + formatAmount(data.displayAmount(), data.displayCurrency()) + ")";
     }
 
     /** Escape toi thieu chong HTML injection qua field do user nhap (companyName...). */

@@ -64,7 +64,21 @@ public class SubscriptionResponses {
             Integer inheritedFromCenterId,
             String inheritedFromCenterName,
             /** ISO 3166-1 alpha-2 code from center's account (e.g. "VN", "SG") */
-            String country
+            String country,
+            /**
+             * Tiền tệ THỰC THU qua cổng thanh toán — hiện luôn "VND" (mọi đơn đi VNPAY).
+             *
+             * <p><b>WHY FE cần biết?</b> Khách quốc tế thấy giá niêm yết $99 nhưng bị trừ
+             * tiền bằng VND. Không nói trước là khiếu nại/chargeback. FE dùng cặp
+             * {@code settlementCurrency} + {@code settlementRate} để hiện dòng
+             * "Bạn sẽ được tính phí ₫2.574.000 (≈ $99, tỷ giá 26.000)" ngay ở màn xác nhận.</p>
+             */
+            String settlementCurrency,
+            /**
+             * Tỷ giá 1 đơn vị tiền NIÊM YẾT = ? {@code settlementCurrency}.
+             * NULL khi không cần quy đổi (khách VN vốn đã niêm yết bằng VND).
+             */
+            BigDecimal settlementRate
     ) {}
 
     /** URL checkout trả về cho client redirect. */

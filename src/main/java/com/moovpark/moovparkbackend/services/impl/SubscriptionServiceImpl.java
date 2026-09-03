@@ -25,7 +25,9 @@ import com.moovpark.moovparkbackend.services.SubscriptionService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
+import com.moovpark.moovparkbackend.services.payment.SettlementConverter;
 import com.moovpark.moovparkbackend.services.promo.PromoService;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -45,6 +47,10 @@ import java.util.Map;
  * WHY KHÔNG có gateway dependency?
  * -> Mọi tương tác với VNPAY/Stripe nằm ở PaymentService + PaymentGateway.
  *    Service này chỉ build "prep" (invoice draft + metadata) cho PaymentService.
+ *    Ngoại lệ DUY NHẤT là {@link SettlementConverter}: nó KHÔNG gọi cổng nào cả,
+ *    chỉ giữ tỷ giá quy đổi để {@code getOverview} nói cho FE biết khách quốc tế
+ *    sẽ bị trừ bao nhiêu VND. Đọc tỷ giá qua nó thay vì tự khai @Value lần nữa —
+ *    hai nơi giữ hai giá trị tỷ giá là kiểu bug im lặng tệ nhất trong thanh toán.
  */
 @Service
 @RequiredArgsConstructor
@@ -57,6 +63,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final PlanPricingRepository pricingRepository;
     private final TenantService tenantService;
     private final ApplicationEventPublisher eventPublisher;
+    private final SettlementConverter settlementConverter;
     private final PromoService promoService;
     private final AffiliateService affiliateService;
 
@@ -110,7 +117,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                     false,              // canPurchase
                     center.getId(),
                     center.getName(),
-                    center.getCountry()
+                    center.getCountry(),
+                    SettlementConverter.SETTLEMENT_CURRENCY,
+                    settlementRateFor(center.getCountry())
             );
         }
 
@@ -130,8 +139,20 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 canPurchase,
                 null,
                 null,
-                partner.getCountry()
+                partner.getCountry(),
+                SettlementConverter.SETTLEMENT_CURRENCY,
+                settlementRateFor(partner.getCountry())
         );
+    }
+
+    /**
+     * Tỷ giá FE cần để cảnh báo "giá niêm yết USD nhưng trừ tiền bằng VND".
+     *
+     * @return NULL cho partner VN — giá vốn đã niêm yết VND, không có quy đổi nào
+     *         xảy ra, trả tỷ giá về sẽ khiến FE hiện một dòng cảnh báo vô nghĩa.
+     */
+    private BigDecimal settlementRateFor(String country) {
+        return "VN".equalsIgnoreCase(country) ? null : settlementConverter.currentRate();
     }
 
     /**
@@ -288,7 +309,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 ctx.daysRemaining, ctx.totalDays,
                 ctx.extraVnd, ctx.extraSgdCents,
                 ctx.proratedVnd, ctx.proratedSgdCents,
-                isVn ? "VND" : "SGD",
+                isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY,
                 isVn ? ctx.proratedVnd : ctx.proratedSgdCents,
                 ctx.resolved.plan().getDisplayName()
         );
@@ -319,7 +340,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .pricingId(ctx.resolved.pricing().getId())
                 .partnerQuota(ctx.newQuota)  // absolute new total — callback set partner.quota = này
                 .extraPartnerPriceVnd("VND".equals(currency) ? ctx.extraVnd : null)
-                .extraPartnerPriceSgdCents("SGD".equals(currency) ? ctx.extraSgdCents : null)
+                // WHY !"VND" thay vì =="USD"? Cột này giữ giá QUỐC TẾ bất kể nhãn tiền tệ
+                // đời nào (legacy "SGD", hiện tại "USD"). So sánh phủ định VND miễn nhiễm
+                // với lần đổi tiền tệ kế tiếp — trước đây hardcode "SGD" nên vừa đổi sang
+                // USD là cột này im lặng ghi null, mất snapshot giá.
+                .extraPartnerPriceSgdCents(!"VND".equals(currency) ? ctx.extraSgdCents : null)
                 .discountPercent(ctx.resolved.pricing().getDiscountPercent())
                 .build();
     }
@@ -348,7 +373,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 ctx.daysRemaining, ctx.totalDays,
                 ctx.blockVnd, ctx.blockSgdCents,
                 ctx.proratedVnd, ctx.proratedSgdCents,
-                isVn ? "VND" : "SGD",
+                isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY,
                 isVn ? ctx.proratedVnd : ctx.proratedSgdCents,
                 ctx.resolved.plan().getDisplayName()
         );
@@ -360,7 +385,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                                                            String promoCode, String orderId) {
         StudentTopUpContext ctx = buildStudentTopUpContext(additionalBlocks, partner.getId());
         boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
-        String currency = isVn ? "VND" : "SGD";
+        String currency = isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
         long baseTotal = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
 
         DiscountOutcome discount = applyDiscountIfPresent(
@@ -459,7 +484,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .studentBlocks(ctx.newBlocks)  // absolute new total — callback set partner.extraStudentBlocks = này
                 // Snapshot đơn giá block vào cột extra_partner_price_* (tái dụng, không thêm cột invoice).
                 .extraPartnerPriceVnd("VND".equals(currency) ? ctx.blockVnd : null)
-                .extraPartnerPriceSgdCents("SGD".equals(currency) ? ctx.blockSgdCents : null)
+                .extraPartnerPriceSgdCents(!"VND".equals(currency) ? ctx.blockSgdCents : null)
                 .discountPercent(ctx.resolved.pricing().getDiscountPercent())
                 .build();
     }
@@ -499,7 +524,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         int effectivePartners = resolvePartnerQuota(resolved, centerCount);
 
         boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
-        String currency = isVn ? "VND" : "SGD";
+        String currency = isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
 
         long unitVnd = resolved.pricing().discountedBaseVnd();
         long extraVnd = resolved.pricing().discountedExtraPartnerVnd();
@@ -568,7 +593,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                                                      String promoCode, String orderId) {
         TopUpContext ctx = buildTopUpContext(additionalPartners, partner.getId());
         boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
-        String currency = isVn ? "VND" : "SGD";
+        String currency = isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
         long baseTotal = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
 
         // Mã giảm giá cho top-up: planCode/period không liên quan (isTopup=true).
@@ -606,7 +631,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     public PromoValidation previewPromo(Integer partnerId, ValidatePromoRequest request) {
         Partner partner = findPartner(partnerId);
         boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
-        String currency = isVn ? "VND" : "SGD";
+        String currency = isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
         boolean isTopup = "TOP_UP".equalsIgnoreCase(request.effectivePurchaseType());
 
         try {

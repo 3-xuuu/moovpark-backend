@@ -135,6 +135,20 @@ app:
     secret: ${APP_JWT_TOKEN}
     static-token: ${APP_JWT_STATIC_TOKEN}
 
+  pricing:
+    # ──────────────────────────────────────────────────────────────────────
+    # Ty gia quy doi don QUOC TE (niem yet USD) sang tien THUC THU (VND).
+    # WHY can?
+    #   Tu 2026-09-03 moi checkout subscription di qua VNPAY, ma VNPAY chi nhan
+    #   vnp_CurrCode = "VND". Gia quoc te van niem yet USD ($99/thang) nen phai
+    #   quy doi ngay truoc khi goi cong. Xem SettlementConverter.
+    # WHY co dinh, khong goi API ty gia?
+    #   Ty gia bien dong tung gio -> 2 user bam mua cach nhau 1 phut ra 2 so tien
+    #   khac nhau, va so tien tren invoice khong tai lap duoc khi doi soat.
+    # LUU Y VAN HANH: ra soat lai moi quy. Doi gia tri o day KHONG anh huong don
+    #   da phat hanh (fx_rate da snapshot vao invoice_subscriptions).
+    usd-to-vnd-rate: ${APP_PRICING_USD_TO_VND_RATE:26000}
+
   vnpay:
     # ──────────────────────────────────────────────────────────────────────
     # VNPAY config — tat ca PHAI override qua env khi deploy prod.

@@ -40,18 +40,32 @@ public class PaymentGatewayResolver {
     /**
      * Resolve gateway theo Partner — đây là entry point chính cho business code.
      *
-     * Quy tắc hiện tại:
-     *   country = "VN" → VNPAY
-     *   khác        → STRIPE
+     * <p><b>Quy tắc HIỆN TẠI (từ 2026-09-03): MỌI partner → VNPAY, không phân biệt
+     * country.</b></p>
      *
-     * WHY default Stripe thay vì throw error?
-     * -> Stripe support nhiều card quốc tế (US, EU, SG, MY...) → safe default.
-     *    Nếu partner để country null (data cũ), không nên block thanh toán,
-     *    cho fallback Stripe để giữ revenue.
+     * <p><b>WHY dồn hết về VNPAY, không dùng Stripe nữa?</b><br>
+     * Stripe mới chỉ chạy sandbox và chưa thể lên live: Stripe không nhận merchant
+     * là pháp nhân Việt Nam, mà pháp nhân nước ngoài thì chưa có. Để nguyên nhánh
+     * {@code else → STRIPE} nghĩa là mọi partner ngoài VN bấm "Nâng cấp" sẽ đi vào
+     * một cổng không thu được tiền thật.</p>
+     *
+     * <p><b>HỆ QUẢ phải hiểu rõ:</b> VNPAY chỉ nhận VND (xem VnPayGateway). Đơn của
+     * khách quốc tế được niêm yết USD nhưng THU BẰNG VND theo tỷ giá cố định — việc
+     * quy đổi do {@link SettlementConverter} làm, ngay trước khi gọi gateway. Khách
+     * quốc tế trả bằng thẻ Visa/Master nước ngoài vẫn được, ngân hàng của họ tự quy
+     * đổi ngoại tệ.</p>
+     *
+     * <p><b>WHY KHÔNG xoá luôn StripeGateway?</b> Ba lý do:
+     * (1) invoice Stripe cũ trong DB vẫn cần {@code verifyCallback}/{@code queryTransaction}
+     *     để đối soát — xoá bean là {@link #resolve} ném lỗi khi callback đơn cũ về;
+     * (2) tương lai mở lại Stripe chỉ cần sửa đúng method này;
+     * (3) route callback {@code /stripe} vẫn phải sống.
+     * Bean vẫn được Spring đăng ký, chỉ là KHÔNG còn đường nào tạo checkout mới qua nó.</p>
      */
     public PaymentGateway resolveFor(Partner partner) {
-        PaymentProvider provider = isVietnam(partner) ? PaymentProvider.VNPAY : PaymentProvider.STRIPE;
-        return resolve(provider);
+        // isVietnam() tạm thời không còn quyết định gateway, nhưng GIỮ LẠI: khi Stripe
+        // lên live thì đây là chỗ duy nhất phải sửa để tách nhánh trở lại.
+        return resolve(PaymentProvider.VNPAY);
     }
 
     /** Resolve trực tiếp theo provider — dùng cho callback endpoint (controller đã biết provider). */

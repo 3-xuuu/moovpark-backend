@@ -74,6 +74,8 @@ public class SubscriptionPaidEmailListener {
                 invoice.getBillingPeriod() != null ? invoice.getBillingPeriod().name() : null,
                 invoice.getTotalAmount(),
                 invoice.getCurrency(),
+                invoice.getDisplayAmount(),
+                invoice.getDisplayCurrency(),
                 invoice.getPaymentDate(),
                 Boolean.TRUE.equals(invoice.getInvoiceRequested()),
                 invoice.getCompanyName(),

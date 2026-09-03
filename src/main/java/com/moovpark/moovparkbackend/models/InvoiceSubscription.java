@@ -40,9 +40,39 @@ public class InvoiceSubscription {
     @Column(name = "total_amount", nullable = false, precision = 18, scale = 0)
     private BigDecimal totalAmount;
 
+    /**
+     * Tiền tệ THỰC THU qua cổng thanh toán — luôn khớp với số tiền gateway báo về,
+     * vì {@code PaymentServiceImpl.verifyAmount()} so sánh trực tiếp với
+     * {@link #totalAmount}. Từ 2026-09-03 mọi đơn đều settle bằng VND (VNPAY).
+     */
     @Column(nullable = false, length = 10)
     @Builder.Default
     private String currency = "VND";
+
+    /**
+     * Tiền tệ NIÊM YẾT cho khách — "USD" với khách quốc tế, NULL khi giá niêm yết
+     * đã trùng tiền thực thu (khách VN).
+     *
+     * <p><b>WHY tách khỏi {@link #currency}?</b> Khách quốc tế thấy giá $99 nhưng
+     * VNPAY chỉ thu được VND. Gộp một cột thì hoặc mất giá niêm yết (không xuất
+     * được hoá đơn/không đối chiếu được với bảng giá), hoặc mất số tiền thực thu
+     * (amount-check ở callback rớt oan). Phải giữ cả hai. Xem {@code SettlementConverter}.</p>
+     */
+    @Column(name = "display_currency", length = 10)
+    private String displayCurrency;
+
+    /** Số tiền NIÊM YẾT ở đơn vị nhỏ nhất của {@link #displayCurrency} (9900 = $99.00). */
+    @Column(name = "display_amount", precision = 18, scale = 0)
+    private BigDecimal displayAmount;
+
+    /**
+     * Tỷ giá đã dùng để quy đổi tại thời điểm tạo đơn (1 đơn vị displayCurrency = ? VND).
+     *
+     * <p>Snapshot BẮT BUỘC, không được suy lại từ config lúc đọc: tỷ giá config có
+     * thể đã đổi sau nhiều tháng, còn hoá đơn thì phải tái lập được y nguyên.</p>
+     */
+    @Column(name = "fx_rate", precision = 18, scale = 6)
+    private BigDecimal fxRate;
 
     @Column(name = "transaction_id", length = 50)
     private String transactionId;

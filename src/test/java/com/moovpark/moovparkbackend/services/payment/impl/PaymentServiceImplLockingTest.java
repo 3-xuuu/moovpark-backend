@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.services.payment.PaymentAuditLogger;
 import com.moovpark.moovparkbackend.services.payment.PaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.PaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.PaymentProvider;
+import com.moovpark.moovparkbackend.services.payment.SettlementConverter;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,7 @@ class PaymentServiceImplLockingTest {
     private InvoiceSubscriptionRepository invoiceRepository;
     private PartnerRepository partnerRepository;
     private PaymentAuditLogger auditLogger;
+    private SettlementConverter settlementConverter;
 
     private PaymentServiceImpl service;
 
@@ -51,8 +53,11 @@ class PaymentServiceImplLockingTest {
         invoiceRepository = mock(InvoiceSubscriptionRepository.class);
         partnerRepository = mock(PartnerRepository.class);
         auditLogger = mock(PaymentAuditLogger.class);
+        // Test nay chi exercise duong CALLBACK (khong di qua checkout) nen converter
+        // khong bao gio duoc goi — mock rong la du, khong can stub.
+        settlementConverter = mock(SettlementConverter.class);
         service = new PaymentServiceImpl(subscriptionService, gatewayResolver, invoiceRepository,
-                partnerRepository, auditLogger);
+                partnerRepository, auditLogger, settlementConverter);
     }
 
     @Test

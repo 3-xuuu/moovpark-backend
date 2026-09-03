@@ -20,6 +20,28 @@ public final class CurrencyResolver {
     private CurrencyResolver() {}
 
     /**
+     * Currency NIÊM YẾT cho mọi thị trường ngoài Việt Nam.
+     *
+     * <p><b>ĐỔI TỪ "SGD" → "USD" ngày 2026-09-03</b> (quyết định kinh doanh: định vị
+     * toàn cầu, không neo vào Singapore). Anchor mới: net $99/tháng, $990/năm.</p>
+     *
+     * <p><b>WHY hằng số thay vì literal rải rác?</b> Trước đây chuỗi {@code "SGD"} bị
+     * hardcode ở 7 chỗ trong SubscriptionServiceImpl + EmailServiceImpl. Đổi tiền tệ
+     * lần sau mà sót 1 chỗ = invoice ghi 1 currency, email in currency khác. Gom về
+     * đây để đổi 1 nơi.</p>
+     *
+     * <p><b>GOTCHA — tên cột DB KHÔNG đổi.</b> {@code plan_pricing.base_price_sgd_cents},
+     * {@code invoice_subscriptions.unit_price_sgd_cents}… vẫn giữ hậu tố {@code _sgd_}
+     * nhưng nội dung GIỜ LÀ USD cents. Đổi tên cột đụng 5 file migration đã chạy prod
+     * + 4 entity + ~12 chỗ FE, rủi ro cao mà lợi ích chỉ là thẩm mỹ. Đọc hậu tố
+     * {@code _sgd_cents} là "đơn vị nhỏ nhất của tiền tệ quốc tế", KHÔNG phải "đô Sing".</p>
+     *
+     * <p><b>GOTCHA — invoice CŨ vẫn mang currency "SGD".</b> Mọi chỗ format tiền phải
+     * đọc {@code invoice.currency} thay vì giả định, và vẫn phải xử lý được "SGD".</p>
+     */
+    public static final String INTERNATIONAL_CURRENCY = "USD";
+
+    /**
      * Map ISO country code → ISO currency code.
      *
      * 6 nước đầu (VN/SG/MY/TH/ID/PH) là thị trường vận hành gốc — GIỮ NGUYÊN
