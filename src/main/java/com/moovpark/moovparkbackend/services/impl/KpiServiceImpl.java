@@ -36,6 +36,7 @@ import com.moovpark.moovparkbackend.services.KpiService;
 import com.moovpark.moovparkbackend.services.LeadService;
 import com.moovpark.moovparkbackend.services.StaffCommsMetricsService;
 import com.moovpark.moovparkbackend.services.StaffCommsMetricsService.CommsMetrics;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -173,6 +174,7 @@ public class KpiServiceImpl implements KpiService {
         CallerContext ctx = callerContextService.resolve(user);
         int span = bucket.clampCount(count); // mỗi bucket tự chặn quét vô hạn
         return KpiSeries.builder()
+                .currencyCode(currencyFor(ctx.rootId()))
                 .points(revenueSeries(ctx, bucket, span))
                 .build();
     }
@@ -478,7 +480,27 @@ public class KpiServiceImpl implements KpiService {
                 .replySlaBreaches(comms.slaBreaches())
                 .awaitingReply(comms.awaitingReply())
                 .targets(targets)
+                .currencyCode(currencyFor(rootId))
                 .build();
+    }
+
+    /**
+     * Tiền tệ hiển thị cho mọi con số doanh thu của KPI — lấy theo country của
+     * partner GỐC, cùng nguồn với payroll/royalty/revenue ledger để một trung tâm
+     * không hiện hai loại tiền ở hai màn khác nhau.
+     *
+     * <p>WHY gọi thẳng repository trong vòng lặp leaderboard mà không sợ N+1?
+     * -> rootId giống hệt nhau trong cả request, và toàn bộ chạy trong một
+     *    {@code @Transactional(readOnly = true)}; lần {@code findById} đầu tiên nạp
+     *    entity vào L1 cache của Hibernate, các lần sau không sinh query mới. Truyền
+     *    currency qua 6 tầng tham số chỉ để tránh một lookup đã được cache là đổi
+     *    code khó đọc lấy thứ không tồn tại.
+     */
+    private String currencyFor(Integer rootId) {
+        return CurrencyResolver.fromCountry(
+                partnerRepository.findById(rootId)
+                        .map(com.moovpark.moovparkbackend.models.Partner::getCountry)
+                        .orElse(null));
     }
 
     private LeadStats computeLeadStats(Integer rootPartnerId, Integer staffId, YearMonth ym, int slaMinutes) {

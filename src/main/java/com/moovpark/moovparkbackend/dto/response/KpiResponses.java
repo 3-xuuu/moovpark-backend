@@ -57,7 +57,22 @@ public class KpiResponses {
             /** Luồng phụ huynh nhắn xong mà chưa ai đáp — số phụ huynh đang bị bỏ rơi. */
             int awaitingReply,
 
-            List<TargetVsActual> targets
+            List<TargetVsActual> targets,
+
+            /**
+             * ISO 4217 của tiền trong response này ({@link #revenue},
+             * {@link #confirmedRevenue}, và target/actual của metric REVENUE).
+             *
+             * <p><b>WHY phải trả kèm?</b> Trước đây client render doanh thu bằng số
+             * trần, không ký hiệu. Khi nền tảng còn mỗi thị trường VN thì ngầm hiểu
+             * là VND; giờ đã đa quốc gia, "50.000.000" không cho biết là đồng hay
+             * đô, và một chỉ tiêu đặt sai đơn vị tiền thì không ai phát hiện.</p>
+             *
+             * <p>Lấy theo country của partner GỐC (rootId) — cùng nguồn với payroll,
+             * royalty và revenue ledger, để một trung tâm không hiện hai loại tiền
+             * ở hai màn khác nhau.</p>
+             */
+            String currencyCode
     ) {}
 
     /** Bảng xếp hạng phòng — nhiều staff cùng một role. */
@@ -107,6 +122,8 @@ public class KpiResponses {
     /** Chuỗi KPI N tháng gần nhất — nguồn cho biểu đồ doanh thu. */
     @Builder
     public record KpiSeries(
+            /** ISO 4217 của {@code KpiPoint.revenue} — xem KpiSummary.currencyCode. */
+            String currencyCode,
             List<KpiPoint> points
     ) {}
 
