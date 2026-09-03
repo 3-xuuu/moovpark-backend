@@ -72,7 +72,22 @@ public final class TimeZoneResolver {
             Map.entry("BD", ZoneId.of("Asia/Dhaka")),
             Map.entry("LK", ZoneId.of("Asia/Colombo")),
             Map.entry("NP", ZoneId.of("Asia/Kathmandu")),
+            // --- Chau Au ngoai Eurozone + Trung Dong (them 2026-09-03) ---
+            // PHAI khop dung tap nuoc voi CurrencyResolver.COUNTRY_TO_CURRENCY.
+            // Thieu o day = fallback Asia/Singapore (UTC+8) → lech 5-7 gio so
+            // gio dia phuong chau Au → "hom nay" cua diem danh/scan sai ngay.
+            Map.entry("PL", ZoneId.of("Europe/Warsaw")),
+            Map.entry("CZ", ZoneId.of("Europe/Prague")),
+            Map.entry("HU", ZoneId.of("Europe/Budapest")),
+            Map.entry("RO", ZoneId.of("Europe/Bucharest")),
+            Map.entry("BG", ZoneId.of("Europe/Sofia")),
+            Map.entry("TR", ZoneId.of("Europe/Istanbul")),
+            Map.entry("IL", ZoneId.of("Asia/Jerusalem")),
+            Map.entry("UA", ZoneId.of("Europe/Kyiv")),
+            Map.entry("IS", ZoneId.of("Atlantic/Reykjavik")),
             // --- Eurozone (CET/CEST, dai dien Paris) ---
+            // HR gia nhap Eurozone 01/01/2023 — truoc day thieu han khoi 2 map.
+            Map.entry("HR", ZoneId.of("Europe/Zagreb")),
             Map.entry("AT", ZoneId.of("Europe/Paris")), Map.entry("BE", ZoneId.of("Europe/Paris")),
             Map.entry("CY", ZoneId.of("Asia/Nicosia")), Map.entry("EE", ZoneId.of("Europe/Tallinn")),
             Map.entry("FI", ZoneId.of("Europe/Helsinki")), Map.entry("FR", ZoneId.of("Europe/Paris")),

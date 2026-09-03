@@ -93,7 +93,22 @@ public final class CurrencyResolver {
             Map.entry("BD", "BDT"),
             Map.entry("LK", "LKR"),
             Map.entry("NP", "NPR"),
-            // --- Eurozone (19 nước) ---
+            // --- Châu Âu ngoài Eurozone + Trung Đông (thêm 2026-09-03) ---
+            // Thiếu nhóm này thì partner ở đó rơi về fallback SGD, và
+            // TimeZoneResolver rơi về Asia/Singapore (lệch 5-7 giờ) → "hôm nay"
+            // của business day tính sai. Hai map phải luôn có CÙNG tập nước.
+            Map.entry("PL", "PLN"),
+            Map.entry("CZ", "CZK"),
+            Map.entry("HU", "HUF"),
+            Map.entry("RO", "RON"),
+            Map.entry("BG", "BGN"),
+            Map.entry("TR", "TRY"),
+            Map.entry("IL", "ILS"),
+            Map.entry("UA", "UAH"),
+            // ISK là currency 0 chữ số thập phân — ĐÃ thêm vào minorUnitsPerMajor bên dưới.
+            Map.entry("IS", "ISK"),
+            // --- Eurozone (20 nước — HR gia nhập 01/01/2023) ---
+            Map.entry("HR", "EUR"),
             Map.entry("AT", "EUR"), Map.entry("BE", "EUR"), Map.entry("CY", "EUR"),
             Map.entry("EE", "EUR"), Map.entry("FI", "EUR"), Map.entry("FR", "EUR"),
             Map.entry("DE", "EUR"), Map.entry("GR", "EUR"), Map.entry("IE", "EUR"),
@@ -152,7 +167,9 @@ public final class CurrencyResolver {
     public static int minorUnitsPerMajor(String currencyCode) {
         if (currencyCode == null) return 1;
         return switch (currencyCode.trim().toUpperCase()) {
-            case "VND", "IDR", "JPY", "KRW" -> 1;
+            // ISK thêm 2026-09-03 cùng lúc với IS — ISO 4217 quy định 0 chữ số
+            // thập phân. Quên dòng này là số tiền của partner Iceland sai 100 lần.
+            case "VND", "IDR", "JPY", "KRW", "ISK" -> 1;
             default -> 100; // SGD, MYR, THB, PHP + toàn bộ currency mở rộng
         };
     }
