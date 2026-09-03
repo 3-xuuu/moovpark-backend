@@ -27,4 +27,25 @@ public interface TuitionPaymentIntentRepository extends JpaRepository<TuitionPay
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM TuitionPaymentIntent i WHERE i.id = :id")
     Optional<TuitionPaymentIntent> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Đơn còn PENDING trong khoảng [from, to] — đầu vào của job đối soát.
+     *
+     * <p><b>WHY chặn HAI đầu thay vì chỉ "cũ hơn X phút"?</b><br>
+     * Cận trên loại đơn vừa tạo: phụ huynh có thể đang trả dở, hỏi vendor lúc này
+     * chỉ tốn lượt gọi và luôn ra "chưa thanh toán".<br>
+     * Cận dưới loại đơn quá cũ: đơn nằm PENDING nhiều ngày gần như chắc chắn là
+     * khách bỏ ngang. Không chặn thì mỗi lần chạy job lại quét lại toàn bộ lịch sử,
+     * số lần gọi API vendor phình theo tuổi đời hệ thống.</p>
+     *
+     * <p>Sắp xếp theo createdAt để log đọc theo thứ tự thời gian khi cần truy vết.</p>
+     */
+    @Query("""
+            SELECT i FROM TuitionPaymentIntent i
+            WHERE i.status = com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus.PENDING
+              AND i.createdAt BETWEEN :from AND :to
+            ORDER BY i.createdAt ASC
+            """)
+    List<TuitionPaymentIntent> findStalePending(@Param("from") java.time.LocalDateTime from,
+                                                 @Param("to") java.time.LocalDateTime to);
 }

@@ -130,7 +130,10 @@ public class PayOsGateway implements TuitionPaymentGateway {
      * INVALID (giữ nguyên) — CHỈ PAID mới coi là SUCCESS thật.
      */
     @Override
-    public PaymentVerification queryPaymentLink(String orderCode, Map<String, String> credentials) {
+    public PaymentVerification queryPaymentLink(String orderCode, java.time.LocalDateTime createdAt,
+                                                 Map<String, String> credentials) {
+        // createdAt không dùng: PayOS tra cứu chỉ bằng orderCode. Tham số tồn tại
+        // vì VNPAY cần nó (xem javadoc interface) — bỏ qua ở đây là đúng, không phải sót.
         PayOS client = buildClient(credentials);
         long code;
         try {

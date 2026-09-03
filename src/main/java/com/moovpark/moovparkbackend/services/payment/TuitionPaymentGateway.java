@@ -46,6 +46,17 @@ public interface TuitionPaymentGateway {
      */
     PaymentVerification verifyWebhook(Object rawPayload, Map<String, String> credentials);
 
-    /** Đối soát chủ động theo orderCode — dùng khi webhook miss (mirror TransactionQueryable). */
-    PaymentVerification queryPaymentLink(String orderCode, Map<String, String> credentials);
+    /**
+     * Đối soát chủ động theo orderCode — dùng khi webhook miss (mirror TransactionQueryable).
+     *
+     * @param createdAt thời điểm TẠO đơn gốc. PayOS không cần (tra cứu chỉ bằng
+     *                  orderCode), nhưng VNPAY BẮT BUỘC có {@code vnp_TransactionDate}
+     *                  để dựng chuỗi ký lệnh {@code querydr} — thiếu là VNPAY báo
+     *                  "không tìm thấy giao dịch". Tham số nằm ở interface thay vì
+     *                  để implementation tự đọc DB: gateway là adapter, không được
+     *                  phụ thuộc ngược vào tầng persistence (cùng nguyên tắc đã ghi
+     *                  ở {@link TransactionQueryable}).
+     */
+    PaymentVerification queryPaymentLink(String orderCode, java.time.LocalDateTime createdAt,
+                                          Map<String, String> credentials);
 }

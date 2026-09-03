@@ -6,17 +6,24 @@ import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.utils.VnPayLibrary;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * VnPayTuitionGateway — thu HỌC PHÍ qua tài khoản merchant VNPAY RIÊNG của từng
@@ -64,6 +71,29 @@ public class VnPayTuitionGateway implements TuitionPaymentGateway {
      */
     @Value("${app.vnpay.base-url}")
     private String baseUrl;
+
+    /**
+     * Endpoint Merchant Web API (lệnh {@code querydr}) — cũng là địa chỉ của VNPAY,
+     * không phải thông tin của center, nên dùng chung config toàn hệ thống.
+     */
+    @Value("${app.vnpay.api-url:}")
+    private String apiUrl;
+
+    /**
+     * RestClient riêng có timeout rõ ràng, dựng 1 lần lúc khởi động.
+     *
+     * <p>WHY phải đặt timeout? Đối soát là tác vụ nền chạy theo lịch; nếu API VNPAY
+     * treo mà không có timeout thì thread bị giữ vô hạn và cả batch đứng.</p>
+     */
+    private RestClient apiClient;
+
+    @PostConstruct
+    void initApiClient() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(10));
+        factory.setReadTimeout(Duration.ofSeconds(20));
+        this.apiClient = RestClient.builder().requestFactory(factory).build();
+    }
 
     /** Spec VNPAY yêu cầu thời gian theo giờ Việt Nam — mirror VnPayGateway. */
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
@@ -214,26 +244,139 @@ public class VnPayTuitionGateway implements TuitionPaymentGateway {
     // ĐỐI SOÁT CHỦ ĐỘNG
     // ──────────────────────────────────────────────────────────────────────────
     /**
-     * <b>CHƯA hỗ trợ — và đây là giới hạn của VNPAY, không phải việc bỏ dở.</b>
+     * Đối soát chủ động bằng lệnh {@code querydr} của Merchant Web API.
      *
-     * <p>Lệnh {@code querydr} bắt buộc có {@code vnp_TransactionDate} (thời điểm tạo
-     * giao dịch gốc) để dựng chuỗi ký; xem {@code VnPayGateway.queryTransaction},
-     * nơi tham số đó được truyền vào từ {@code invoice.createdAt}. Interface
-     * {@link TuitionPaymentGateway#queryPaymentLink} chỉ đưa {@code orderCode} —
-     * PayOS tra cứu được chỉ bằng mã đơn nên hợp đồng interface được thiết kế theo
-     * PayOS.</p>
+     * <p><b>Vì sao cần dù đã có IPN?</b> IPN không đảm bảo tới 100% (mạng lỗi, server
+     * restart đúng lúc). Phụ huynh trả tiền mà IPN rớt thì đơn treo PENDING vĩnh
+     * viễn — tiền đã thu nhưng học phí không được ghi nhận.</p>
      *
-     * <p>Trả INVALID (không đổi trạng thái đơn) là hành vi đúng: thà không đối soát
-     * được còn hơn đánh dấu sai một đơn phụ huynh đang trả dở. Muốn hỗ trợ thật thì
-     * phải mở rộng interface để truyền thêm ngày tạo đơn — đụng cả PayOS, nên để
-     * lại cho khi thực sự cần.</p>
+     * <p><b>Khác {@code VnPayGateway.queryTransaction} ở đúng một chỗ:</b> tmnCode và
+     * hashSecret lấy từ credential CỦA CENTER truyền vào, không phải config hệ thống.
+     * Ký bằng khoá của MoovPark thì VNPAY trả "sai chữ ký" cho mọi truy vấn.</p>
+     *
+     * <p><b>Mọi lỗi đều trả INVALID, không bao giờ FAILED.</b> INVALID nghĩa là "chưa
+     * xác định được" và giữ nguyên trạng thái đơn; đánh FAILED vì lỗi mạng sẽ khoá
+     * cứng một đơn mà phụ huynh có thể vẫn đang trả dở.</p>
      */
     @Override
-    public PaymentVerification queryPaymentLink(String orderCode, Map<String, String> credentials) {
-        log.warn("VNPAY tuition: chưa hỗ trợ đối soát chủ động (thiếu vnp_TransactionDate), orderCode={}", orderCode);
-        return PaymentVerification.invalid(
-                "VNPAY chưa hỗ trợ đối soát chủ động cho học phí — chờ IPN hoặc đối chiếu tay trên cổng VNPAY.");
+    public PaymentVerification queryPaymentLink(String orderCode, LocalDateTime createdAt,
+                                                 Map<String, String> credentials) {
+        final Creds creds;
+        try {
+            creds = readCredentials(credentials);
+        } catch (BusinessException ex) {
+            return PaymentVerification.invalid(ex.getMessage());
+        }
+        if (apiUrl == null || apiUrl.isBlank()) {
+            return PaymentVerification.invalid("Chưa cấu hình app.vnpay.api-url — không đối soát được.");
+        }
+
+        String requestId = UUID.randomUUID().toString().replace("-", "");
+        String createDate = LocalDateTime.now(VN_ZONE).format(DATE_FMT);
+        // vnp_TransactionDate PHẢI khớp giờ VN đã gửi lúc createCheckout (hàm đó
+        // hardcode VN_ZONE). createdAt lưu theo wall-clock của hệ thống; server chạy
+        // UTC nên nếu dùng thẳng sẽ lệch 7 giờ → VNPAY báo "không tìm thấy giao dịch".
+        String txnDate = (createdAt != null)
+                ? createdAt.atZone(ZoneId.systemDefault())
+                        .withZoneSameInstant(VN_ZONE).toLocalDateTime().format(DATE_FMT)
+                : LocalDateTime.now(VN_ZONE).format(DATE_FMT);
+        String orderInfo = "Query transaction " + orderCode;
+
+        // Thứ tự field của chuỗi ký querydr là pipe-join, KHÔNG url-encode — khác hẳn
+        // luồng pay. Sai thứ tự = sai chữ ký, không có thông báo nào rõ hơn thế.
+        String hashData = String.join("|",
+                requestId, "2.1.0", "querydr", creds.tmnCode(), orderCode,
+                txnDate, createDate, FALLBACK_IP, orderInfo);
+        String secureHash = VnPayLibrary.hmacSHA512(creds.hashSecret(), hashData);
+
+        Map<String, String> body = new LinkedHashMap<>();
+        body.put("vnp_RequestId", requestId);
+        body.put("vnp_Version", "2.1.0");
+        body.put("vnp_Command", "querydr");
+        body.put("vnp_TmnCode", creds.tmnCode());
+        body.put("vnp_TxnRef", orderCode);
+        body.put("vnp_OrderInfo", orderInfo);
+        body.put("vnp_TransactionDate", txnDate);
+        body.put("vnp_CreateDate", createDate);
+        body.put("vnp_IpAddr", FALLBACK_IP);
+        body.put("vnp_SecureHash", secureHash);
+
+        try {
+            JsonNode res = apiClient.post()
+                    .uri(apiUrl)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+            if (res == null) return PaymentVerification.invalid("querydr: response rỗng");
+            return parseQueryResponse(orderCode, res, creds.hashSecret());
+        } catch (Exception ex) {
+            log.error("VNPAY tuition querydr lỗi: orderCode={}", orderCode, ex);
+            return PaymentVerification.invalid("querydr lỗi: " + ex.getMessage());
+        }
     }
+
+    /**
+     * Tách khỏi {@link #queryPaymentLink} để test được phần phân nhánh mà không cần
+     * gọi API thật — mirror {@code PayOsGateway.mapPaymentLinkStatus}.
+     *
+     * <p>{@code vnp_ResponseCode} là kết quả của LỆNH TRUY VẤN (00 = truy vấn OK,
+     * 91 = không thấy giao dịch). {@code vnp_TransactionStatus} mới là kết cục THẬT
+     * của giao dịch. Lẫn hai cái này là báo thành công cho một đơn chưa ai trả.</p>
+     */
+    PaymentVerification parseQueryResponse(String orderCode, JsonNode res, String hashSecret) {
+        String responseCode = text(res, "vnp_ResponseCode");
+        String txnStatus = text(res, "vnp_TransactionStatus");
+        String txnNo = text(res, "vnp_TransactionNo");
+        String message = text(res, "vnp_Message");
+
+        if (!verifyQuerySignature(res, hashSecret)) {
+            // Không có toggle strict như luồng subscription: đây là tiền của center,
+            // không đối soát được thì để nguyên còn hơn tin một response chưa xác thực.
+            log.warn("VNPAY tuition querydr SAI CHỮ KÝ response: orderCode={}", orderCode);
+            return PaymentVerification.invalid("querydr: chữ ký response không hợp lệ");
+        }
+        if (!"00".equals(responseCode)) {
+            return PaymentVerification.invalid("querydr responseCode=" + responseCode + ": " + message);
+        }
+
+        Long paidAmount = parseAmount(text(res, "vnp_Amount"));
+        if ("00".equals(txnStatus)) {
+            return PaymentVerification.success(orderCode, txnNo, paidAmount != null ? paidAmount : 0L, txnStatus);
+        }
+        if ("24".equals(txnStatus)) {
+            return PaymentVerification.cancelled(orderCode, txnStatus);
+        }
+        return PaymentVerification.failed(orderCode, txnStatus, "querydr txnStatus=" + txnStatus);
+    }
+
+    /** Thứ tự field theo spec 2.1.0. Field promo optional nên build bằng chuỗi rỗng khi thiếu. */
+    private boolean verifyQuerySignature(JsonNode res, String hashSecret) {
+        String received = text(res, "vnp_SecureHash");
+        if (received == null || received.isBlank()) return false;
+        String hashData = String.join("|",
+                nz(text(res, "vnp_ResponseId")),
+                nz(text(res, "vnp_Command")),
+                nz(text(res, "vnp_ResponseCode")),
+                nz(text(res, "vnp_Message")),
+                nz(text(res, "vnp_TmnCode")),
+                nz(text(res, "vnp_TxnRef")),
+                nz(text(res, "vnp_Amount")),
+                nz(text(res, "vnp_BankCode")),
+                nz(text(res, "vnp_PayDate")),
+                nz(text(res, "vnp_TransactionNo")),
+                nz(text(res, "vnp_TransactionType")),
+                nz(text(res, "vnp_TransactionStatus")),
+                nz(text(res, "vnp_OrderInfo")));
+        return VnPayLibrary.hmacSHA512(hashSecret, hashData).equalsIgnoreCase(received);
+    }
+
+    private String text(JsonNode node, String field) {
+        JsonNode v = node.get(field);
+        return (v == null || v.isNull()) ? null : v.asText();
+    }
+
+    private String nz(String s) { return s == null ? "" : s; }
 
     // ──────────────────────────────────────────────────────────────────────────
     // HELPERS

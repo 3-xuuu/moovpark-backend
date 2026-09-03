@@ -135,6 +135,23 @@ app:
     secret: ${APP_JWT_TOKEN}
     static-token: ${APP_JWT_STATIC_TOKEN}
 
+  tuition-reconcile:
+    # ──────────────────────────────────────────────────────────────────────
+    # Doi soat don HOC PHI bi treo PENDING vi webhook/IPN khong toi.
+    # WHY can du da co webhook?
+    #   Webhook khong dam bao toi 100% (mang loi, server restart dung luc, center
+    #   dan sai URL roi sua sau). Khi do phu huynh DA TRA TIEN ma don treo PENDING
+    #   vinh vien -> hoc phi khong ghi nhan, MoovPass khong cap. Luong subscription
+    #   da co VnPayReconciliationJob tu lau; luong hoc phi truoc day KHONG co gi.
+    # WHY lech 5 phut so cron cua subscription (0 */10 vs 0 5/10)?
+    #   Tranh 2 job cung ban API vendor tai cung thoi diem.
+    enabled: ${APP_TUITION_RECONCILE_ENABLED:true}
+    cron: ${APP_TUITION_RECONCILE_CRON:0 5/10 * * * *}
+    # Bo qua don moi hon ngan nay phut — phu huynh co the dang tra do.
+    min-age-minutes: ${APP_TUITION_RECONCILE_MIN_AGE_MINUTES:20}
+    # Khong dung don cu hon ngan nay gio — tranh quet lai toan bo lich su moi lan chay.
+    max-age-hours: ${APP_TUITION_RECONCILE_MAX_AGE_HOURS:24}
+
   pricing:
     # ──────────────────────────────────────────────────────────────────────
     # Ty gia quy doi don QUOC TE (niem yet USD) sang tien THUC THU (VND).
