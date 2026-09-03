@@ -280,6 +280,21 @@ public class TranslationListener {
                 logUpdated("content_blocks_i18n[" + event.fieldName() + "]",
                         "tenant_setting", event.entityId(), i18n.size());
             }
+            case "tenant_legal_pages" -> {
+                // fieldName = "<pageKey>.title"/".subtitle"/".badge" hoac
+                // "<pageKey>.<sectionId>.header"/"<pageKey>.<sectionId>.i<index>" —
+                // mirror tenant_content_blocks y het, chi khac ten cot dich.
+                TenantSetting ts = tenantSettingRepository.findById(event.entityId()).orElse(null);
+                if (ts == null) { warnNotFound("TenantSetting", event); return; }
+                Map<String, Map<String, String>> all = ts.getLegalPagesI18n() != null
+                        ? new HashMap<>(ts.getLegalPagesI18n())
+                        : new HashMap<>();
+                all.put(event.fieldName(), i18n);
+                ts.setLegalPagesI18n(all);
+                tenantSettingRepository.save(ts);
+                logUpdated("legal_pages_i18n[" + event.fieldName() + "]",
+                        "tenant_setting", event.entityId(), i18n.size());
+            }
             case "event" -> {
                 // WHY partial UPDATE thay vi findById + setter + save?
                 //   → Listener fan-out 2 thread cho title + description song song. Pattern
@@ -561,6 +576,10 @@ public class TranslationListener {
                     .orElse(Map.of());
             case "tenant_content_blocks" -> tenantSettingRepository.findById(entityId)
                     .map(ts -> ts.getContentBlocksI18n() != null ? ts.getContentBlocksI18n().get(fieldName) : null)
+                    .filter(java.util.Objects::nonNull)
+                    .orElse(Map.of());
+            case "tenant_legal_pages" -> tenantSettingRepository.findById(entityId)
+                    .map(ts -> ts.getLegalPagesI18n() != null ? ts.getLegalPagesI18n().get(fieldName) : null)
                     .filter(java.util.Objects::nonNull)
                     .orElse(Map.of());
             case "about_page" -> aboutPageRepository.findById(entityId)

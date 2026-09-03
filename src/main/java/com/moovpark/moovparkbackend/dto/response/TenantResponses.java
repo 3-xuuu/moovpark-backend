@@ -112,7 +112,12 @@ public class TenantResponses {
             // trang do>. Mirror layoutConfig nhung cho tung trang con (/faq,
             // /teachers, /gallery, /reviews, /schedule, ...) thay vi chi trang
             // chu. NULL hoac thieu key = trang do dung mac dinh cua template.
-            Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs
+            Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
+
+            // Legal pages — Map<pageKey, LegalDoc> voi pageKey in (privacy, refund,
+            // terms), DA localize theo targetLang. NULL hoac thieu key = trang do
+            // dung noi dung mac dinh cua dictionary (hanh vi truoc khi co cot nay).
+            Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalPages
     ) {}
 
     /**
@@ -272,6 +277,8 @@ public class TenantResponses {
             Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
             /** Page configs draft (Lát 04). Null = đang dùng bản live. */
             Map<String, List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
+            /** Nội dung 3 trang pháp lý draft. Null = đang dùng bản live. */
+            Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalPages,
             /** ISO-8601, null nếu chưa từng lưu draft. */
             String updatedAt
     ) {}

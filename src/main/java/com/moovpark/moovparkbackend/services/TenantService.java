@@ -102,7 +102,9 @@ public interface TenantService {
             java.util.List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
             Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
             /** Page configs (Lát 04) — Map&lt;pageKey, danh sách LayoutSection&gt;. Null = không đụng field draft này. */
-            Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs
+            Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
+            /** Nội dung 3 trang pháp lý — Map&lt;pageKey, LegalDoc&gt;. Null = không đụng field draft này. */
+            Map<String, com.moovpark.moovparkbackend.models.LegalDoc> legalPages
     );
 
     /**

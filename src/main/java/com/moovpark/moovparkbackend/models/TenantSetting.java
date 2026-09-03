@@ -337,6 +337,32 @@ public class TenantSetting extends BaseEntity {
     private java.util.Map<String, java.util.Map<String, String>> contentBlocksI18n;
 
     // ==========================================
+    // LEGAL PAGES (noi dung /privacy /refund /terms do CHINH tenant soan)
+    // ==========================================
+
+    /**
+     * Map&lt;pageKey, LegalDoc&gt; voi pageKey ∈ {privacy, refund, terms}.
+     * NULL hoac thieu key → FE fallback ve dictionary tinh (hanh vi cu, khong doi).
+     *
+     * <p>WHY can cot nay: truoc do 3 trang phap ly doc tu dictionary TINH phia FE
+     * nen MOI tenant hien cung mot ban chinh sach — voi van ban phap ly thi do la
+     * trang cua tenant A dang cong bo cam ket cua tenant B.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "legal_pages", columnDefinition = "TEXT")
+    private java.util.Map<String, LegalDoc> legalPages;
+
+    /**
+     * i18n cache cho legal_pages — Map&lt;pageKey, Map&lt;"<compositeKey>|<lang>", text&gt;&gt;
+     * bi LAM PHANG thanh Map&lt;"<pageKey>.<compositeKey>", Map&lt;lang, text&gt;&gt; de dung
+     * chung ĐÚNG shape voi contentBlocksI18n/navConfigI18n (TranslationListener chi
+     * biet 1 shape duy nhat: fieldName → Map&lt;lang,text&gt;).
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "legal_pages_i18n", columnDefinition = "TEXT")
+    private java.util.Map<String, java.util.Map<String, String>> legalPagesI18n;
+
+    // ==========================================
     // LANDING COPY OVERRIDE (text section header/intro do tenant tu chinh)
     // ==========================================
 
@@ -403,6 +429,15 @@ public class TenantSetting extends BaseEntity {
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "content_blocks_draft", columnDefinition = "TEXT")
     private java.util.Map<String, ContentBlock> contentBlocksDraft;
+
+    /**
+     * Draft cua legalPages — mirror contentBlocksDraft. Van ban phap ly dai, tenant
+     * soan nhieu luot roi moi cong bo, nen di qua draft nhu contentBlocks/landingCopy
+     * thay vi ghi live ngay (khac topBar/mau sac — field ngan, sua la thay lien).
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "legal_pages_draft", columnDefinition = "TEXT")
+    private java.util.Map<String, LegalDoc> legalPagesDraft;
 
     /**
      * Draft cua landingCopy — mirror kieu du lieu voi cot live (raw source lang,
