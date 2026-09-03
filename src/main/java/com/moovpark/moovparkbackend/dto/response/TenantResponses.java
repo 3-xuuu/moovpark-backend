@@ -277,6 +277,7 @@ public class TenantResponses {
             Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
             /** Page configs draft (Lát 04). Null = đang dùng bản live. */
             Map<String, List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
+            com.moovpark.moovparkbackend.models.TenantTemplateDraft template,
             /** ISO-8601, null nếu chưa từng lưu draft. */
             String updatedAt
     ) {}

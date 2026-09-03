@@ -165,7 +165,9 @@ public class PublicTenantController {
             @AuthenticationPrincipal User user,
             @RequestBody UpdateTenantDraftRequest body) {
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
-        return ResponseEntity.ok(tenantService.saveDraft(partnerId, body.layoutConfig(), body.landingCopy(), body.navConfig(), body.contentBlocks(), body.pageConfigs()));
+        return ResponseEntity.ok(tenantService.saveDraft(
+                partnerId, body.layoutConfig(), body.landingCopy(), body.navConfig(),
+                body.contentBlocks(), body.pageConfigs(), body.template()));
     }
 
     /**

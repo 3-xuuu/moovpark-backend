@@ -246,7 +246,8 @@ public class PartnerRequests {
             /** Khối tự do (Pha C1) — validate qua ContentBlockValidator lúc publish, không lúc save draft. */
             java.util.Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
             /** Page configs (Lát 04) — Map&lt;pageKey, danh sách LayoutSection&gt;, mirror layoutConfig cho từng trang con. */
-            java.util.Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs
+            java.util.Map<String, java.util.List<com.moovpark.moovparkbackend.models.LayoutSection>> pageConfigs,
+            com.moovpark.moovparkbackend.models.TenantTemplateDraft template
     ) {}
 
     /**

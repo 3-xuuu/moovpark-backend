@@ -146,7 +146,7 @@ public class TenantServiceImpl implements TenantService {
 
         List<SubPartnerBrief> subPartners = buildSubPartnerBriefs(activeChildren, targetLang);
 
-        String complexModel = resolveTemplateModel(partner);
+        String complexModel = resolveTemplateModel(partner, preview);
 
         // Aggregate events: root + cac sub-partners (zones cho COMPLEX, branch cho CENTER).
         // WHY gom?
@@ -318,10 +318,16 @@ public class TenantServiceImpl implements TenantService {
         // dich luc publishDraft), nen preview hien label RAW (sourceLang) cho item
         // moi/sua trong draft. Chap nhan duoc: preview la cong cu cho CHINH tenant do
         // xem, ho doc duoc source lang cua minh.
+        boolean resetNavForTemplate = preview
+                && ts.getNavConfigDraft() == null
+                && ts.getTemplateDraft() != null
+                && Boolean.TRUE.equals(ts.getTemplateDraft().applyDefaults());
         List<com.moovpark.moovparkbackend.models.NavItem> navSource =
-                (preview && ts.getNavConfigDraft() != null) ? ts.getNavConfigDraft() : ts.getNavConfig();
-        List<com.moovpark.moovparkbackend.models.NavItem> localizedNavConfig =
                 (preview && ts.getNavConfigDraft() != null)
+                        ? ts.getNavConfigDraft()
+                        : resetNavForTemplate ? List.of() : ts.getNavConfig();
+        List<com.moovpark.moovparkbackend.models.NavItem> localizedNavConfig =
+                (preview && (ts.getNavConfigDraft() != null || resetNavForTemplate))
                         ? navSource
                         : localizeNavConfig(navSource, ts.getNavConfigI18n(), targetLang, sourceLang);
         // Content blocks (Pha C1): cung nguyen tac preview-uu-tien-draft-RAW nhu navConfig.
@@ -336,35 +342,40 @@ public class TenantServiceImpl implements TenantService {
         // dang hien thi luon la ban that.
         Map<String, com.moovpark.moovparkbackend.models.LegalDoc> localizedLegalPages =
                 localizeLegalPages(ts.getLegalPages(), ts.getLegalPagesI18n(), targetLang, sourceLang);
+        TenantTemplateDraft templateDefaults = preview
+                && ts.getTemplateDraft() != null
+                && Boolean.TRUE.equals(ts.getTemplateDraft().applyDefaults())
+                ? ts.getTemplateDraft()
+                : null;
         return new BrandingTheme(
                 localizedSlogan,
-                ts.getPrimaryColor(),
-                ts.getSecondaryColor(),
-                ts.getAccentColor(),
-                ts.getPaleColor(),
-                ts.getHeaderColor(),
-                ts.getHeaderTextColor(),
-                ts.getHeaderTransparentOnHero(),
-                ts.getFooterColor(),
-                ts.getFooterTextColor(),
-                ts.getSectionColor(),
-                ts.getSectionDarkColor(),
-                ts.getSectionAltColor(),
-                ts.getBodyTextColor(),
-                ts.getHeadingColor(),
-                ts.getLinkColor(),
-                ts.getMutedTextColor(),
-                ts.getButtonColor(),
-                ts.getButtonTextColor(),
-                ts.getCtaButtonColor(),
-                ts.getCtaButtonTextColor(),
-                ts.getFontFamily(),
-                ts.getHeadingFontFamily(),
-                ts.getFontScale(),
-                ts.getBorderRadius(),
-                ts.getLogoSize(),
-                ts.getHeroOverlayColor(),
-                ts.getHeroOverlayOpacity(),
+                templateDefaults != null ? templateDefaults.primaryColor() : ts.getPrimaryColor(),
+                templateDefaults != null ? templateDefaults.secondaryColor() : ts.getSecondaryColor(),
+                templateDefaults != null ? templateDefaults.accentColor() : ts.getAccentColor(),
+                templateDefaults != null ? templateDefaults.paleColor() : ts.getPaleColor(),
+                templateDefaults != null ? templateDefaults.headerColor() : ts.getHeaderColor(),
+                templateDefaults != null ? templateDefaults.headerTextColor() : ts.getHeaderTextColor(),
+                templateDefaults != null ? templateDefaults.headerTransparentOnHero() : ts.getHeaderTransparentOnHero(),
+                templateDefaults != null ? templateDefaults.footerColor() : ts.getFooterColor(),
+                templateDefaults != null ? templateDefaults.footerTextColor() : ts.getFooterTextColor(),
+                templateDefaults != null ? templateDefaults.sectionColor() : ts.getSectionColor(),
+                templateDefaults != null ? templateDefaults.sectionDarkColor() : ts.getSectionDarkColor(),
+                templateDefaults != null ? templateDefaults.sectionAltColor() : ts.getSectionAltColor(),
+                templateDefaults != null ? templateDefaults.bodyTextColor() : ts.getBodyTextColor(),
+                templateDefaults != null ? templateDefaults.headingColor() : ts.getHeadingColor(),
+                templateDefaults != null ? templateDefaults.linkColor() : ts.getLinkColor(),
+                templateDefaults != null ? templateDefaults.mutedTextColor() : ts.getMutedTextColor(),
+                templateDefaults != null ? templateDefaults.buttonColor() : ts.getButtonColor(),
+                templateDefaults != null ? templateDefaults.buttonTextColor() : ts.getButtonTextColor(),
+                templateDefaults != null ? templateDefaults.ctaButtonColor() : ts.getCtaButtonColor(),
+                templateDefaults != null ? templateDefaults.ctaButtonTextColor() : ts.getCtaButtonTextColor(),
+                templateDefaults != null ? templateDefaults.fontFamily() : ts.getFontFamily(),
+                templateDefaults != null ? templateDefaults.headingFontFamily() : ts.getHeadingFontFamily(),
+                templateDefaults != null ? templateDefaults.fontScale() : ts.getFontScale(),
+                templateDefaults != null ? templateDefaults.borderRadius() : ts.getBorderRadius(),
+                templateDefaults != null ? templateDefaults.logoSize() : ts.getLogoSize(),
+                templateDefaults != null ? templateDefaults.heroOverlayColor() : ts.getHeroOverlayColor(),
+                templateDefaults != null ? templateDefaults.heroOverlayOpacity() : ts.getHeroOverlayOpacity(),
                 ts.getFacebookUrl(),
                 ts.getInstagramUrl(),
                 ts.getYoutubeUrl(),
@@ -541,6 +552,7 @@ public class TenantServiceImpl implements TenantService {
                 ts.getNavConfigDraft(),
                 ts.getContentBlocksDraft(),
                 ts.getPageConfigsDraft(),
+                ts.getTemplateDraft(),
                 ts.getDraftUpdatedAt().toString()
         );
     }
@@ -554,7 +566,8 @@ public class TenantServiceImpl implements TenantService {
     public TenantAdminInfo saveDraft(Integer partnerId, List<LayoutSection> layoutConfig, Map<String, String> landingCopy,
                                       List<com.moovpark.moovparkbackend.models.NavItem> navConfig,
                                       Map<String, com.moovpark.moovparkbackend.models.ContentBlock> contentBlocks,
-                                      Map<String, List<LayoutSection>> pageConfigs) {
+                                      Map<String, List<LayoutSection>> pageConfigs,
+                                      com.moovpark.moovparkbackend.models.TenantTemplateDraft template) {
         Partner partner = findPartner(partnerId);
         assertCanManageTenantPage(partnerId);
 
@@ -588,6 +601,11 @@ public class TenantServiceImpl implements TenantService {
             setting.setPageConfigsDraft(pageConfigs);
             touched = true;
         }
+        if (template != null) {
+            validateTemplateDraft(template);
+            setting.setTemplateDraft(template);
+            touched = true;
+        }
         if (touched) {
             setting.setDraftUpdatedAt(java.time.LocalDateTime.now());
             tenantSettingRepository.save(setting);
@@ -618,9 +636,18 @@ public class TenantServiceImpl implements TenantService {
         if (setting.getContentBlocksDraft() != null) {
             com.moovpark.moovparkbackend.utils.ContentBlockValidator.validate(setting.getContentBlocksDraft());
         }
+        if (setting.getTemplateDraft() != null) {
+            validateTemplateDraft(setting.getTemplateDraft());
+        }
 
         Map<String, String> changedCopy = new java.util.HashMap<>();
         boolean publishedSomething = false;
+
+        if (setting.getTemplateDraft() != null) {
+            applyTemplateDraft(setting, setting.getTemplateDraft());
+            setting.setTemplateDraft(null);
+            publishedSomething = true;
+        }
 
         if (setting.getLayoutConfigDraft() != null) {
             setting.setLayoutConfig(setting.getLayoutConfigDraft());
@@ -684,6 +711,60 @@ public class TenantServiceImpl implements TenantService {
         }
 
         return buildAdminInfo(partner);
+    }
+
+    /** Apply the template draft atomically inside publishDraft's transaction. */
+    private void applyTemplateDraft(TenantSetting setting, TenantTemplateDraft draft) {
+        setting.setTemplateKey(draft.templateKey().toUpperCase());
+        if (!Boolean.TRUE.equals(draft.applyDefaults())) return;
+
+        setting.setPrimaryColor(draft.primaryColor());
+        setting.setSecondaryColor(draft.secondaryColor());
+        setting.setAccentColor(draft.accentColor());
+        setting.setPaleColor(draft.paleColor());
+        setting.setHeaderColor(draft.headerColor());
+        setting.setHeaderTextColor(draft.headerTextColor());
+        setting.setHeaderTransparentOnHero(draft.headerTransparentOnHero());
+        setting.setFooterColor(draft.footerColor());
+        setting.setFooterTextColor(draft.footerTextColor());
+        setting.setSectionColor(draft.sectionColor());
+        setting.setSectionDarkColor(draft.sectionDarkColor());
+        setting.setSectionAltColor(draft.sectionAltColor());
+        setting.setBodyTextColor(draft.bodyTextColor());
+        setting.setHeadingColor(draft.headingColor());
+        setting.setLinkColor(draft.linkColor());
+        setting.setMutedTextColor(draft.mutedTextColor());
+        setting.setButtonColor(draft.buttonColor());
+        setting.setButtonTextColor(draft.buttonTextColor());
+        setting.setCtaButtonColor(draft.ctaButtonColor());
+        setting.setCtaButtonTextColor(draft.ctaButtonTextColor());
+        setting.setFontFamily(draft.fontFamily());
+        setting.setHeadingFontFamily(draft.headingFontFamily());
+        setting.setFontScale(draft.fontScale());
+        setting.setBorderRadius(draft.borderRadius());
+        setting.setLogoSize(draft.logoSize());
+        setting.setHeroOverlayColor(draft.heroOverlayColor());
+        setting.setHeroOverlayOpacity(draft.heroOverlayOpacity());
+        // Empty menu means the frontend resolves the new template's default nav.
+        // A separately edited nav draft still wins later in publishDraft().
+        setting.setNavConfig(List.of());
+    }
+
+    private void validateTemplateDraft(TenantTemplateDraft draft) {
+        if (!com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(draft.templateKey())) {
+            throw new BusinessException("Template khong hop le: " + draft.templateKey());
+        }
+        if (Boolean.TRUE.equals(draft.applyDefaults()) && java.util.stream.Stream.of(
+                draft.primaryColor(), draft.secondaryColor(), draft.accentColor(), draft.paleColor(),
+                draft.headerColor(), draft.headerTextColor(), draft.headerTransparentOnHero(),
+                draft.footerColor(), draft.footerTextColor(), draft.sectionColor(), draft.sectionDarkColor(),
+                draft.sectionAltColor(), draft.bodyTextColor(), draft.headingColor(), draft.linkColor(),
+                draft.mutedTextColor(), draft.buttonColor(), draft.buttonTextColor(), draft.ctaButtonColor(),
+                draft.ctaButtonTextColor(), draft.fontFamily(), draft.headingFontFamily(), draft.fontScale(),
+                draft.borderRadius(), draft.logoSize(), draft.heroOverlayColor(), draft.heroOverlayOpacity()
+        ).anyMatch(Objects::isNull)) {
+            throw new BusinessException("Bang mau mac dinh cua template khong day du.");
+        }
     }
 
     // ==========================================
@@ -845,6 +926,7 @@ public class TenantServiceImpl implements TenantService {
             setting.setNavConfigDraft(null);
             setting.setContentBlocksDraft(null);
             setting.setPageConfigsDraft(null);
+            setting.setTemplateDraft(null);
             setting.setDraftUpdatedAt(null);
             tenantSettingRepository.save(setting);
         });
@@ -1302,6 +1384,18 @@ public class TenantServiceImpl implements TenantService {
         return partner.getType() == PartnerType.COMPLEX && partner.getComplexModel() != null
                 ? partner.getComplexModel().name()
                 : null;
+    }
+
+    /** Preview uses the staged template while every public/live response stays unchanged. */
+    private String resolveTemplateModel(Partner partner, boolean preview) {
+        TenantSetting setting = partner.getTenantSetting();
+        String staged = preview && setting != null && setting.getTemplateDraft() != null
+                ? setting.getTemplateDraft().templateKey()
+                : null;
+        if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(staged)) {
+            return staged.toUpperCase();
+        }
+        return resolveTemplateModel(partner);
     }
 
     private Partner findPartner(Integer partnerId) {

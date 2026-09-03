@@ -409,6 +409,14 @@ public class TenantSetting extends BaseEntity {
     private java.util.List<LayoutSection> layoutConfigDraft;
 
     /**
+     * Template va bang mau mac dinh dang cho xuat ban. Luu chung trong mot JSON
+     * document de preview/publish/discard nguyen tu, khong lam doi trang live som.
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "template_draft", columnDefinition = "TEXT")
+    private TenantTemplateDraft templateDraft;
+
+    /**
      * Draft cua pageConfigs (Lat 04) — mirror layoutConfigDraft. NULL = khong
      * co draft dang cho.
      */
