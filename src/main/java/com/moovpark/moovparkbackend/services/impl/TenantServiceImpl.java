@@ -318,16 +318,12 @@ public class TenantServiceImpl implements TenantService {
         // dich luc publishDraft), nen preview hien label RAW (sourceLang) cho item
         // moi/sua trong draft. Chap nhan duoc: preview la cong cu cho CHINH tenant do
         // xem, ho doc duoc source lang cua minh.
-        boolean resetNavForTemplate = preview
-                && ts.getNavConfigDraft() == null
-                && ts.getTemplateDraft() != null
-                && Boolean.TRUE.equals(ts.getTemplateDraft().applyDefaults());
         List<com.moovpark.moovparkbackend.models.NavItem> navSource =
                 (preview && ts.getNavConfigDraft() != null)
                         ? ts.getNavConfigDraft()
-                        : resetNavForTemplate ? List.of() : ts.getNavConfig();
+                        : ts.getNavConfig();
         List<com.moovpark.moovparkbackend.models.NavItem> localizedNavConfig =
-                (preview && (ts.getNavConfigDraft() != null || resetNavForTemplate))
+                (preview && ts.getNavConfigDraft() != null)
                         ? navSource
                         : localizeNavConfig(navSource, ts.getNavConfigI18n(), targetLang, sourceLang);
         // Content blocks (Pha C1): cung nguyen tac preview-uu-tien-draft-RAW nhu navConfig.
@@ -745,9 +741,8 @@ public class TenantServiceImpl implements TenantService {
         setting.setLogoSize(draft.logoSize());
         setting.setHeroOverlayColor(draft.heroOverlayColor());
         setting.setHeroOverlayOpacity(draft.heroOverlayOpacity());
-        // Empty menu means the frontend resolves the new template's default nav.
-        // A separately edited nav draft still wins later in publishDraft().
-        setting.setNavConfig(List.of());
+        // Navigation belongs to the tenant's content model, not its visual skin.
+        // Applying a template palette must never erase or replace the live menu.
     }
 
     private void validateTemplateDraft(TenantTemplateDraft draft) {
