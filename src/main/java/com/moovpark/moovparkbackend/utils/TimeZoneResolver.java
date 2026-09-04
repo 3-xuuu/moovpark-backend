@@ -97,7 +97,41 @@ public final class TimeZoneResolver {
             Map.entry("LU", ZoneId.of("Europe/Paris")), Map.entry("MT", ZoneId.of("Europe/Paris")),
             Map.entry("NL", ZoneId.of("Europe/Paris")), Map.entry("PT", ZoneId.of("Europe/Lisbon")),
             Map.entry("SK", ZoneId.of("Europe/Paris")), Map.entry("SI", ZoneId.of("Europe/Paris")),
-            Map.entry("ES", ZoneId.of("Europe/Paris"))
+            Map.entry("ES", ZoneId.of("Europe/Paris")), Map.entry("MC", ZoneId.of("Europe/Monaco")),
+            // --- My Latinh (them cung dot mo ngon ngu "es") ---
+            // GOTCHA giong MX: AR/CL/BR co nhieu mui gio, lay mui gio thu do vi day la
+            // noi dat tru so doi tac. Chenh lech noi bo <=1h, khong doi business day.
+            Map.entry("AR", ZoneId.of("America/Argentina/Buenos_Aires")),
+            Map.entry("BO", ZoneId.of("America/La_Paz")),
+            Map.entry("CL", ZoneId.of("America/Santiago")),
+            Map.entry("CO", ZoneId.of("America/Bogota")),
+            Map.entry("CR", ZoneId.of("America/Costa_Rica")),
+            Map.entry("DO", ZoneId.of("America/Santo_Domingo")),
+            Map.entry("EC", ZoneId.of("America/Guayaquil")),
+            Map.entry("GT", ZoneId.of("America/Guatemala")),
+            Map.entry("HN", ZoneId.of("America/Tegucigalpa")),
+            Map.entry("NI", ZoneId.of("America/Managua")),
+            Map.entry("PA", ZoneId.of("America/Panama")),
+            Map.entry("PE", ZoneId.of("America/Lima")),
+            Map.entry("PR", ZoneId.of("America/Puerto_Rico")),
+            Map.entry("PY", ZoneId.of("America/Asuncion")),
+            Map.entry("SV", ZoneId.of("America/El_Salvador")),
+            Map.entry("UY", ZoneId.of("America/Montevideo")),
+            // --- Chau Phi noi tieng Phap (them cung dot mo ngon ngu "fr") ---
+            Map.entry("BF", ZoneId.of("Africa/Ouagadougou")),
+            Map.entry("BJ", ZoneId.of("Africa/Porto-Novo")),
+            Map.entry("CG", ZoneId.of("Africa/Brazzaville")),
+            Map.entry("CI", ZoneId.of("Africa/Abidjan")),
+            Map.entry("CM", ZoneId.of("Africa/Douala")),
+            Map.entry("GA", ZoneId.of("Africa/Libreville")),
+            Map.entry("GN", ZoneId.of("Africa/Conakry")),
+            Map.entry("MA", ZoneId.of("Africa/Casablanca")),
+            Map.entry("MG", ZoneId.of("Indian/Antananarivo")),
+            Map.entry("ML", ZoneId.of("Africa/Bamako")),
+            Map.entry("NE", ZoneId.of("Africa/Niamey")),
+            Map.entry("SN", ZoneId.of("Africa/Dakar")),
+            Map.entry("TD", ZoneId.of("Africa/Ndjamena")),
+            Map.entry("TG", ZoneId.of("Africa/Lome"))
     );
 
     /** Mac dinh khi country null / khong nam trong map. */

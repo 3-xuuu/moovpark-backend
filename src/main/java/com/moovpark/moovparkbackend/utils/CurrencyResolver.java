@@ -115,7 +115,33 @@ public final class CurrencyResolver {
             Map.entry("IT", "EUR"), Map.entry("LV", "EUR"), Map.entry("LT", "EUR"),
             Map.entry("LU", "EUR"), Map.entry("MT", "EUR"), Map.entry("NL", "EUR"),
             Map.entry("PT", "EUR"), Map.entry("SK", "EUR"), Map.entry("SI", "EUR"),
-            Map.entry("ES", "EUR")
+            Map.entry("ES", "EUR"), Map.entry("MC", "EUR"),
+            // --- My Latinh noi tieng Tay Ban Nha (them cung dot mo ngon ngu "es") ---
+            // Doi tac o day duoc tra luong/hoa hong/ledger bang noi te thay vi roi ve SGD.
+            // CLP va PYG la currency 0 chu so thap phan — DA them vao minorUnitsPerMajor.
+            // MX (MXN) da nam trong nhom mo rong phia tren — KHONG khai lai:
+            // Map.ofEntries nem IllegalArgumentException khi trung khoa, va no nem luc
+            // nap lop nen app chet ngay tu khoi dong.
+            Map.entry("AR", "ARS"), Map.entry("BO", "BOB"), Map.entry("CL", "CLP"),
+            Map.entry("CO", "COP"), Map.entry("CR", "CRC"), Map.entry("DO", "DOP"),
+            Map.entry("GT", "GTQ"), Map.entry("HN", "HNL"), Map.entry("NI", "NIO"),
+            Map.entry("PA", "PAB"), Map.entry("PE", "PEN"), Map.entry("PY", "PYG"),
+            Map.entry("UY", "UYU"),
+            // Ecuador, El Salvador va Puerto Rico dung THANG dong USD (khong co noi te rieng).
+            Map.entry("EC", "USD"), Map.entry("SV", "USD"), Map.entry("PR", "USD"),
+            // --- Chau Phi noi tieng Phap (them cung dot mo ngon ngu "fr") ---
+            // XOF (Tay Phi) va XAF (Trung Phi) deu la franc CFA, ISO 4217 quy dinh 0 chu
+            // so thap phan — quen khai o minorUnitsPerMajor la moi so tien sai 100 lan.
+            Map.entry("BF", "XOF"), Map.entry("BJ", "XOF"), Map.entry("CI", "XOF"),
+            Map.entry("ML", "XOF"), Map.entry("NE", "XOF"), Map.entry("SN", "XOF"),
+            Map.entry("TG", "XOF"),
+            Map.entry("CG", "XAF"), Map.entry("CM", "XAF"), Map.entry("GA", "XAF"),
+            Map.entry("TD", "XAF"),
+            Map.entry("GN", "GNF"), // franc Guinee — cung nhom 0 chu so thap phan
+            Map.entry("MA", "MAD"),
+            // MGA (ariary Madagascar) tren thuc te chia 1/5, nhung ISO 4217 khai minor
+            // unit = 2 → de roi vao nhanh mac dinh 100, KHONG them vao nhom 0-decimal.
+            Map.entry("MG", "MGA")
     );
 
     /** Tập hợp currency codes hợp lệ — derive từ COUNTRY_TO_CURRENCY values. */
@@ -169,7 +195,11 @@ public final class CurrencyResolver {
         return switch (currencyCode.trim().toUpperCase()) {
             // ISK thêm 2026-09-03 cùng lúc với IS — ISO 4217 quy định 0 chữ số
             // thập phân. Quên dòng này là số tiền của partner Iceland sai 100 lần.
-            case "VND", "IDR", "JPY", "KRW", "ISK" -> 1;
+            // XOF/XAF (franc CFA Tay & Trung Phi), GNF (franc Guinee), CLP (peso Chile)
+            // va PYG (guarani Paraguay) deu la 0 chu so thap phan theo ISO 4217 — them
+            // cung dot mo ngon ngu fr/es. Thieu dong nay thi luong/hoa hong cua doi tac
+            // o cac nuoc do sai dung 100 lan, khong loi, khong log.
+            case "VND", "IDR", "JPY", "KRW", "ISK", "XOF", "XAF", "GNF", "CLP", "PYG" -> 1;
             default -> 100; // SGD, MYR, THB, PHP + toàn bộ currency mở rộng
         };
     }

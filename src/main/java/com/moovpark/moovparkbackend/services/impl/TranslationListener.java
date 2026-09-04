@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.TranslationService;
+import com.moovpark.moovparkbackend.utils.LanguageResolver;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,8 +41,22 @@ import java.util.Map;
 @Slf4j
 public class TranslationListener {
 
-    /** Tat ca lang Moovpark FE ho tro. Source lang se duoc loai khoi list dich. */
-    private static final List<String> SUPPORTED_LANGS = List.of("vi", "en", "zh", "th", "id", "ms");
+    /**
+     * Tat ca lang Moovpark FE ho tro. Source lang se duoc loai khoi list dich.
+     *
+     * <p>Truoc day list nay duoc khai lai tai cho ({@code List.of("vi","en",...)}) song
+     * song voi bang country→lang cua {@link LanguageResolver}. Hai danh sach cung mo ta
+     * "he thong ho tro ngon ngu nao" nhung khong rang buoc gi voi nhau: them "fr" vao
+     * bang mapping ma quen sua o day thi partner Phap duoc gan sourceLang="fr" trong khi
+     * pipeline KHONG BAO GIO sinh ban dich fr — noi dung fr rong, khong loi, khong log.
+     * Nay lay thang tu nguon duy nhat (i18n/country-locale.json).</p>
+     *
+     * <p>Dung {@code contentTranslationLangs()} chu KHONG phai {@code supportedLangs()}:
+     * mo giao dien mot ngon ngu moi (fr/es) khong duoc tu dong keo theo chi phi Azure
+     * cho toan bo tenant dang hoat dong. Hai danh sach lech nhau la co y — xem
+     * javadoc {@code LanguageResolver.CONTENT_TRANSLATION_LANGS}.</p>
+     */
+    private static final List<String> SUPPORTED_LANGS = LanguageResolver.contentTranslationLangs();
 
     /** Default source lang khi resolve toan bo chain ra null. Moovpark home market = VN. */
     private static final String DEFAULT_SOURCE_LANG = "vi";
