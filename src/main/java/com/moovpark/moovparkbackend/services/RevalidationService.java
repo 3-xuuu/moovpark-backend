@@ -11,6 +11,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -18,6 +19,8 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * RevalidationService — goi webhook FE Vercel sau khi commit thay doi tenant data.
@@ -89,6 +92,49 @@ public class RevalidationService {
         invalidateByPartnerId(partnerId, List.of());
     }
 
+    /**
+     * Hang doi slug cho lan xa cache gop. Set concurrent vi nhieu thread dich chay song song.
+     */
+    private final Set<String> pendingSlugs = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Xa cache kieu GOP — danh cho nhung nguon ban ra hang loat, dien hinh la pipeline dich.
+     *
+     * <p>WHY khong dung thang {@link #invalidateByPartnerId}? Mot lan tenant bam Luu trang
+     * landing sinh vai chuc su kien dich, moi su kien ghi mot field. Goi webhook cho tung
+     * field la vai chuc HTTP request lien tiep toi Vercel cho cung MOT tenant — vo nghia vi
+     * cache xa theo tag ca tenant, lan dau da du.</p>
+     *
+     * <p>WHY gom rồi xa SAU (trailing) chu khong phai chan bot (leading)? Chan bot se bo mat
+     * lan xa cuoi cung — dung lan ma noi dung da day du. Gom lai roi xa mot lan o cuoi dam
+     * bao trang thai cuoi cung luon duoc phan anh, doi lai tre toi da vai giay.</p>
+     */
+    public void invalidateByPartnerIdCoalesced(Integer partnerId) {
+        if (partnerId == null) return;
+        Partner partner = partnerRepository.findById(partnerId).orElse(null);
+        if (partner == null) return;
+        String rootSlug = resolveTenantRootSlug(partner);
+        if (rootSlug != null && !rootSlug.isBlank()) {
+            pendingSlugs.add(rootSlug);
+        }
+    }
+
+    /**
+     * Xa cac slug dang cho. Chay dinh ky thay vi ngay lap tuc de gom ca cum su kien dich
+     * cua mot lan luu vao dung mot webhook.
+     */
+    @Scheduled(fixedDelayString = "${app.revalidate.coalesce-ms:5000}")
+    public void flushPendingRevalidations() {
+        if (pendingSlugs.isEmpty()) return;
+        // Copy roi xoa ngay: su kien dich den trong luc dang gui se vao lo ke tiep,
+        // khong bi nuot mat.
+        List<String> slugs = List.copyOf(pendingSlugs);
+        pendingSlugs.removeAll(slugs);
+        for (String slug : slugs) {
+            postRevalidate(slug, List.of());
+        }
+    }
+
     private String resolveTenantRootSlug(Partner partner) {
         // Neu chinh no la CENTER/COMPLEX → dung slug cua chinh no.
         if (partner.getType() == PartnerType.CENTER || partner.getType() == PartnerType.COMPLEX) {
@@ -131,14 +177,25 @@ public class RevalidationService {
     @Async("revalidateExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onTenantChanged(TenantCacheInvalidationEvent event) {
-        if (!enabled) {
-            log.debug("Revalidation disabled — skip event for slug={}", event.slug());
-            return;
-        }
         if (event.slug() == null || event.slug().isBlank()) {
             log.warn("Revalidation event missing slug — skip");
             return;
         }
+        // Cac guard con lai (enabled, URL/secret) nam trong postRevalidate — dung chung
+        // voi duong gop de hai duong khong bao gio lech dieu kien.
+        postRevalidate(event.slug(), event.extraTags());
+    }
+
+    /**
+     * Goi webhook that su. Dung chung cho ca duong su kien (AFTER_COMMIT) va duong gop
+     * (scheduled) — tranh viet lai logic gui o hai noi roi lech nhau.
+     */
+    private void postRevalidate(String slug, List<String> extraTags) {
+        if (!enabled) {
+            log.debug("Revalidation disabled — skip slug={}", slug);
+            return;
+        }
+        if (slug == null || slug.isBlank()) return;
         if (revalidateUrl.isBlank() || revalidateSecret.isBlank()) {
             log.warn("Revalidation enabled but URL/secret not configured — skip");
             return;
@@ -147,8 +204,8 @@ public class RevalidationService {
         // Default tag = "tenant:{slug}" + bat ky tag con FE da mark trong fetch.
         // Caller co the bo sung tag rieng (vd: "tenant:{slug}:courses") de invalidate hat min.
         List<String> tags = new java.util.ArrayList<>();
-        tags.add("tenant:" + event.slug());
-        if (event.extraTags() != null) tags.addAll(event.extraTags());
+        tags.add("tenant:" + slug);
+        if (extraTags != null) tags.addAll(extraTags);
 
         try {
             HttpHeaders headers = new HttpHeaders();

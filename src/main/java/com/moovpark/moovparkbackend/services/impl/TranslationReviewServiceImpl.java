@@ -106,7 +106,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         // Ghi de i18n cua entity bang map admin gui len (hoac ban nhap).
         // WHY khong fire event lai? Khong de tranh loop dich (admin da edit, khong can Azure).
         translationListener.writeI18n(row.getEntityType(), row.getEntityId(),
-                row.getFieldName(), approved);
+                row.getFieldName(), approved, row.getPartnerId());
 
         row.setStatus(TranslationStatus.APPROVED);
         row.setReviewedAt(LocalDateTime.now());
@@ -154,7 +154,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
             }
 
             translationListener.writeI18n(row.getEntityType(), row.getEntityId(),
-                    row.getFieldName(), draft);
+                    row.getFieldName(), draft, row.getPartnerId());
             row.setStatus(TranslationStatus.APPROVED);
             row.setReviewedAt(LocalDateTime.now());
             row.setReviewedBy(reviewerUserId);

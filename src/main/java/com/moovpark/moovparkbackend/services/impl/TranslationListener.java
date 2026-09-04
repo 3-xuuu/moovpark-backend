@@ -23,9 +23,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Listener bat su kien {@link TranslatableContentSavedEvent} → goi Azure dich
- * sang 5 lang con lai → cap nhat field i18n tuong ung → upsert TranslationReview
- * row cho admin xem va sua.
+ * Listener bat su kien {@link TranslatableContentSavedEvent} → goi Azure dich sang cac
+ * ngon ngu TENANT DA BAT → cap nhat field i18n tuong ung → upsert TranslationReview row
+ * cho admin xem va sua.
+ *
+ * <p>Danh sach ngon ngu dich KHONG con la hang so toan cuc: no do
+ * {@link TenantLanguageService} quyet dinh theo tung tenant. Neu tenant bat cong duyet
+ * thi ban dich khong ghi thang vao entity ma nam o {@code TranslationReview.draftI18n}
+ * cho duyet. Xem docs/TRANSLATION_OPT_IN_PLAN.md.</p>
  *
  * WHY @Async?
  *   → Translate ~300ms-1s. Save flow se cham + giu transaction lau. Xu ly o
@@ -46,6 +51,7 @@ public class TranslationListener {
 
     private final TranslationService translationService;
     private final TenantLanguageService tenantLanguageService;
+    private final com.moovpark.moovparkbackend.services.RevalidationService revalidationService;
     private final TranslationReviewRepository reviewRepository;
     private final PartnerRepository partnerRepository;
     private final TenantSettingRepository tenantSettingRepository;
@@ -311,7 +317,25 @@ public class TranslationListener {
      *   → Switch ro rang, type-safe, JIT inline tot. Reflection se kho debug + lo
      *     type-erasure cua Map.
      */
+    /**
+     * Ghi i18n vao entity RÔI xa cache trang public cua tenant.
+     *
+     * <p>WHY xa cache o day? Truoc kia pipeline dich ghi thang vao DB ma khong bao cho FE.
+     * Luu noi dung thi service nghiep vu co goi xa cache, nhung ban dich chay BAT DONG BO
+     * vai giay sau do — luc webhook da ban xong. Ket qua: ban dich nam trong DB nhung trang
+     * public van phuc vu ban cu toi khi cache het han hoac tenant bam Luu lan nua. Loi nay
+     * co san tu truoc, chi lo ro hon khi co nut "dich bo sung" va cong duyet, vi ca hai deu
+     * ghi i18n SAU thoi diem luu.</p>
+     *
+     * <p>Dung ban GOP: mot lan luu trang landing sinh vai chuc su kien dich, moi cai goi mot
+     * webhook la vo nghia vi cache xa theo tag ca tenant.</p>
+     */
     private void applyI18n(TranslatableContentSavedEvent event, Map<String, String> i18n) {
+        applyI18nInternal(event, i18n);
+        revalidationService.invalidateByPartnerIdCoalesced(event.partnerId());
+    }
+
+    private void applyI18nInternal(TranslatableContentSavedEvent event, Map<String, String> i18n) {
         switch (event.entityType()) {
             case "partner" -> {
                 Partner p = partnerRepository.findById(event.entityId()).orElse(null);
@@ -805,10 +829,13 @@ public class TranslationListener {
      * Ghi de i18n map cua entity — dung khi admin approve voi cac edit. Khong fire event
      * lai (tranh loop dich). Khong update review row (caller TranslationReviewService quan ly).
      */
-    public void writeI18n(String entityType, Integer entityId, String fieldName, Map<String, String> i18n) {
+    public void writeI18n(String entityType, Integer entityId, String fieldName,
+                          Map<String, String> i18n, Integer partnerId) {
         // Re-use applyI18n bang cach build event tam — i18n da co san, khong goi Azure.
+        // partnerId PHAI truyen vao: duyet ban dich cung lam doi noi dung trang public nen
+        // cung phai xa cache, ma o day khong co su kien that de lay partnerId ra.
         TranslatableContentSavedEvent fakeEvent = new TranslatableContentSavedEvent(
-                entityType, entityId, fieldName, null, null, null);
+                entityType, entityId, fieldName, null, null, partnerId);
         applyI18n(fakeEvent, i18n);
     }
 
