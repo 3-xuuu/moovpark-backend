@@ -4,9 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.TranslationService;
-import com.moovpark.moovparkbackend.utils.LanguageResolver;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,27 +41,11 @@ import java.util.Map;
 @Slf4j
 public class TranslationListener {
 
-    /**
-     * Tat ca lang Moovpark FE ho tro. Source lang se duoc loai khoi list dich.
-     *
-     * <p>Truoc day list nay duoc khai lai tai cho ({@code List.of("vi","en",...)}) song
-     * song voi bang country→lang cua {@link LanguageResolver}. Hai danh sach cung mo ta
-     * "he thong ho tro ngon ngu nao" nhung khong rang buoc gi voi nhau: them "fr" vao
-     * bang mapping ma quen sua o day thi partner Phap duoc gan sourceLang="fr" trong khi
-     * pipeline KHONG BAO GIO sinh ban dich fr — noi dung fr rong, khong loi, khong log.
-     * Nay lay thang tu nguon duy nhat (i18n/country-locale.json).</p>
-     *
-     * <p>Dung {@code contentTranslationLangs()} chu KHONG phai {@code supportedLangs()}:
-     * mo giao dien mot ngon ngu moi (fr/es) khong duoc tu dong keo theo chi phi Azure
-     * cho toan bo tenant dang hoat dong. Hai danh sach lech nhau la co y — xem
-     * javadoc {@code LanguageResolver.CONTENT_TRANSLATION_LANGS}.</p>
-     */
-    private static final List<String> SUPPORTED_LANGS = LanguageResolver.contentTranslationLangs();
-
     /** Default source lang khi resolve toan bo chain ra null. Moovpark home market = VN. */
     private static final String DEFAULT_SOURCE_LANG = "vi";
 
     private final TranslationService translationService;
+    private final TenantLanguageService tenantLanguageService;
     private final TranslationReviewRepository reviewRepository;
     private final PartnerRepository partnerRepository;
     private final TenantSettingRepository tenantSettingRepository;
@@ -116,14 +100,83 @@ public class TranslationListener {
         // partner cung null (which mean DB chua migrate).
         String fromLang = resolveSourceLang(event);
 
-        // Build target list = SUPPORTED \ {fromLang}.
-        // WHY loai source: dich text VN sang VN la no-op + ton API quota.
-        List<String> toLangs = SUPPORTED_LANGS.stream()
-                .filter(l -> !l.equalsIgnoreCase(fromLang))
-                .toList();
+        // Target list do TENANT quyet dinh (khong con hang so toan cuc), da tru source lang.
+        // WHY: tenant nao khong ban o thi truong do thi khong nen tra phi Azure cho ngon
+        // ngu do — xem docs/TRANSLATION_OPT_IN_PLAN.md.
+        List<String> toLangs = tenantLanguageService.targetLangsFor(event.partnerId(), fromLang);
+
+        if (toLangs.isEmpty()) {
+            // Tenant chi bat dung ngon ngu nguon → khong co gi de dich. Van ghi i18n
+            // source-only de FE doc dong nhat, va KHONG tao hang review (khong co gi duyet).
+            log.debug("Skip translate — tenant partner#{} khong bat ngon ngu dich nao ngoai '{}' ({}#{})",
+                    event.partnerId(), fromLang, event.entityType(), event.entityId());
+            applyI18n(event, Map.of(fromLang, event.sourceText()));
+            return;
+        }
+
+        // Hang review cu (neu co) giu snapshot source text luc dich lan truoc → dung de biet
+        // ban goc CO doi hay khong.
+        TranslationReview existing = reviewRepository
+                .findByEntityTypeAndEntityIdAndFieldName(
+                        event.entityType(), event.entityId(), event.fieldName())
+                .orElse(null);
+
+        // Neu ban goc KHONG doi thi chi can dich cac ngon ngu CON THIEU.
+        //
+        // WHY? Hai kich ban rat hay xay ra deu dang phi tien:
+        //   1. Tenant vua bat them 1 ngon ngu → "dich bo sung" khong nen dich lai ca 6 thu
+        //      tieng da co.
+        //   2. Admin bam Luu ma khong sua gi (hoac sua field khac cung form) → truoc day
+        //      van goi Azure day du.
+        // Ban goc DOI thi moi ban dich cu deu lac hau → phai dich lai tat ca.
+        boolean sourceUnchanged = existing != null
+                && event.sourceText().equals(existing.getSourceText());
+        List<String> langsToTranslate = toLangs;
+        if (sourceUnchanged) {
+            Map<String, String> alreadyHave = new HashMap<>(
+                    readCurrentI18n(event.entityType(), event.entityId(), event.fieldName()));
+            if (existing.getDraftI18n() != null) {
+                // Ban nhap cho duyet cung tinh la "da dich roi" — dich lai chi tao ban nhap
+                // y het, ton tien va lam admin phai duyet hai lan.
+                alreadyHave.putAll(existing.getDraftI18n());
+            }
+            langsToTranslate = toLangs.stream()
+                    .filter(l -> {
+                        String v = alreadyHave.get(l);
+                        return v == null || v.isBlank();
+                    })
+                    .toList();
+
+            if (langsToTranslate.isEmpty()) {
+                log.debug("Skip translate — {}#{} field={} da du ban dich cho {} ngon ngu, source khong doi",
+                        event.entityType(), event.entityId(), event.fieldName(), toLangs.size());
+                return;
+            }
+            log.info("Dich bo sung {}/{} ngon ngu con thieu cho {}#{} field={}",
+                    langsToTranslate.size(), toLangs.size(),
+                    event.entityType(), event.entityId(), event.fieldName());
+        }
 
         Map<String, String> translations = translationService.translateToMany(
-                event.sourceText(), fromLang, toLangs);
+                event.sourceText(), fromLang, langsToTranslate);
+
+        if (sourceUnchanged && !translations.isEmpty()) {
+            // Dich bo sung: gop vao ban DANG co thay vi ghi de, kẻo cac ngon ngu khac
+            // (gom ca ban admin da sua tay) bi xoa sach.
+            Map<String, String> merged = new HashMap<>(
+                    readCurrentI18n(event.entityType(), event.entityId(), event.fieldName()));
+            if (existing.getDraftI18n() != null) merged.putAll(existing.getDraftI18n());
+            merged.putAll(translations);
+            merged.put(fromLang, event.sourceText());
+
+            if (tenantLanguageService.requiresApproval(event.partnerId())) {
+                upsertReview(event, fromLang, TranslationStatus.NEEDS_REVIEW, merged);
+            } else {
+                applyI18n(event, merged);
+                upsertReview(event, fromLang, TranslationStatus.NEEDS_REVIEW, null);
+            }
+            return;
+        }
 
         if (translations.isEmpty()) {
             log.warn("Translate returned empty for {}#{} field={} — fallback to source-only i18n + review FAILED",
@@ -135,7 +188,7 @@ public class TranslationListener {
             //     sua hien o source lang, cac lang khac FE fallback ve raw field.
             //   → Van upsert review FAILED de admin retry dich sau.
             applyI18n(event, Map.of(fromLang, event.sourceText()));
-            upsertReview(event, fromLang, TranslationStatus.FAILED);
+            upsertReview(event, fromLang, TranslationStatus.FAILED, null);
             return;
         }
 
@@ -144,13 +197,45 @@ public class TranslationListener {
         Map<String, String> i18n = new HashMap<>(translations);
         i18n.put(fromLang, event.sourceText());
 
+        if (tenantLanguageService.requiresApproval(event.partnerId())) {
+            // Cong duyet BAT: ban dich may la BAN NHAP, chua duoc xuat ban.
+            //
+            // WHY van ghi {sourceLang: sourceText} vao entity?
+            //   → Ban goc vua sua PHAI hien dung ngay lap tuc; no khong phai ban dich nen
+            //     khong can duyet. Cac ngon ngu khac roi vao fallback san co cua
+            //     LocalizationHelper.pick (i18n[sourceLang] → sourceText) nen hien ban goc,
+            //     khong bao gio trang trang.
+            //
+            // WHY khong dung merge de "ghi de" ban da duyet truoc do?
+            //   → Quyet dinh da chot: ban dich CU DA DUYET van hien thi cho toi khi duyet
+            //     ban moi. applyI18n ghi de ca cot nen o day chi ghi khi entity CHUA co gi
+            //     cho ngon ngu nguon; xem mergeSourceOnly().
+            mergeSourceOnly(event, fromLang);
+            upsertReview(event, fromLang, TranslationStatus.NEEDS_REVIEW, i18n);
+            return;
+        }
+
         applyI18n(event, i18n);
 
         // Sau khi i18n cache da save thanh cong, upsert review row → admin co the
         // vao /admin/translation-review xem va sua.
         // WHY upsert sau applyI18n? Neu applyI18n fail (entity da bi xoa) → khong tao
         // review row "mo coi". Order matter.
-        upsertReview(event, fromLang, TranslationStatus.NEEDS_REVIEW);
+        upsertReview(event, fromLang, TranslationStatus.NEEDS_REVIEW, null);
+    }
+
+    /**
+     * Cap nhat RIENG ban goc vao i18n cua entity, giu nguyen moi ngon ngu da duyet truoc do.
+     *
+     * <p>Dung khi tenant bat cong duyet: sua noi dung goc phai thay ngay, nhung ban dich cu
+     * (da duyet) khong duoc bien mat chi vi co ban nhap moi dang cho.</p>
+     */
+    private void mergeSourceOnly(TranslatableContentSavedEvent event, String sourceLang) {
+        Map<String, String> current = readCurrentI18n(
+                event.entityType(), event.entityId(), event.fieldName());
+        Map<String, String> merged = new HashMap<>(current == null ? Map.of() : current);
+        merged.put(sourceLang, event.sourceText());
+        applyI18n(event, merged);
     }
 
     /**
@@ -191,7 +276,8 @@ public class TranslationListener {
      *     repeated. Insert moi lan → bloat queue. Upsert giu 1 row, reset status ve
      *     NEEDS_REVIEW, clear reviewed_at/by → admin co the review lai bang dich moi.
      */
-    private void upsertReview(TranslatableContentSavedEvent event, String resolvedLang, TranslationStatus status) {
+    private void upsertReview(TranslatableContentSavedEvent event, String resolvedLang,
+                              TranslationStatus status, Map<String, String> draftI18n) {
         TranslationReview row = reviewRepository
                 .findByEntityTypeAndEntityIdAndFieldName(
                         event.entityType(), event.entityId(), event.fieldName())
@@ -205,13 +291,17 @@ public class TranslationListener {
         row.setSourceLang(resolvedLang);
         row.setSourceText(event.sourceText());
         row.setStatus(status);
+        // draftI18n != null ↔ tenant bat cong duyet. Ghi de ban nhap cu: ban nhap dung voi
+        // source text moi nhat, ban nhap truoc do da lac hau.
+        row.setDraftI18n(draftI18n);
         // Reset review state — dich moi → admin can review lai.
         row.setReviewedAt(null);
         row.setReviewedBy(null);
 
         reviewRepository.save(row);
-        log.info("TranslationReview upsert {}#{} field={} status={}",
-                event.entityType(), event.entityId(), event.fieldName(), status);
+        log.info("TranslationReview upsert {}#{} field={} status={} draft={}",
+                event.entityType(), event.entityId(), event.fieldName(), status,
+                draftI18n == null ? "none" : draftI18n.size() + " langs");
     }
 
     /**

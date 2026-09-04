@@ -19,8 +19,15 @@ public final class LocalizationHelper {
 
     private LocalizationHelper() {}
 
-    /** Lang code chuan FE truyen vao qua Accept-Language hoac ?lang=. */
-    public static final List<String> SUPPORTED_LANGS = List.of("vi", "en", "zh", "th", "id", "ms");
+    /**
+     * Lang code chuan FE truyen vao qua Accept-Language hoac ?lang=.
+     *
+     * WHY doc tu LanguageResolver thay vi hardcode?
+     *   → Ban hardcode cu ket lai o 6 lang: mo "fr"/"es" trong country-locale.json
+     *     nhung quen list nay → ?lang=fr bi coi la khong hop le va roi ve "vi".
+     *     Giu 1 nguon chan ly duy nhat de khong lech nua.
+     */
+    public static final List<String> SUPPORTED_LANGS = LanguageResolver.supportedLangs();
 
     /** Default khi caller khong khai bao → Moovpark default = vi. */
     public static final String DEFAULT_LANG = "vi";

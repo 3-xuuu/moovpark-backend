@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import com.moovpark.moovparkbackend.models.AcademyCourse;
 import com.moovpark.moovparkbackend.models.AcademyLesson;
 import com.moovpark.moovparkbackend.models.AcademyModule;
@@ -60,7 +61,9 @@ public class TranslationController {
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
 
-    private static final Set<String> ACADEMY_LANGS = Set.of("vi", "en", "zh", "th", "id", "ms");
+    // Bam theo contentTranslationLangs (country-locale.json) — ban hardcode cu de lech
+    // khi mo them lang giao dien ma chua bat dich noi dung.
+    private static final Set<String> ACADEMY_LANGS = Set.copyOf(LanguageResolver.contentTranslationLangs());
 
     @Operation(summary = "Translate single text to target language (e.g., 'en', 'vi')")
     @GetMapping

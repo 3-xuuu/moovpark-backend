@@ -11,10 +11,11 @@ import java.util.Map;
  *   → EmailServiceImpl lo BUILD HTML; ban dich la DU LIEU thuan. Tach giup them/sua
  *     1 ngon ngu khong dung toi logic mail, va grep toan bo text 1 cho.
  *
- * WHY FALLBACK = "en" (khac StudentImportI18n dung "vi")?
+ * WHY FALLBACK = "en"?
  *   → Email gui theo COUNTRY cua nguoi mua qua {@link LanguageResolver}, ma
  *     LanguageResolver.DEFAULT_LANG = "en" (brand quoc te). Giu fallback dong nhat
- *     voi resolver → thi truong ngoai 6 nuoc target nhan tieng Anh, khong phai tieng Viet.
+ *     voi resolver → thi truong ngoai cac nuoc target nhan tieng Anh, khong phai tieng Viet.
+ *     Toan bo catalog *I18n khac gio cung dung "en" vi ly do nay.
  *
  * WHY MessageFormat cho key co tham so?
  *   → Cho phep dao thu tu tham so theo ngon ngu. CHU Y: template CO {0} PHAI tranh

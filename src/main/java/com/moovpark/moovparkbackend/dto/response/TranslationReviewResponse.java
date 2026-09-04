@@ -8,8 +8,11 @@ import java.util.Map;
 /**
  * DTO tra ve cho admin trang Translation Review.
  *
- * @param i18n  map lang code → text hien tai (lay tu entity goc khi GET).
- *              FE render thanh form 6 input → admin sua → submit lai map nay.
+ * @param i18n       map lang code → text DANG HIEN THI (lay tu entity goc khi GET).
+ *                   FE render thanh form → admin sua → submit lai map nay.
+ * @param draftI18n  ban dich may CHO DUYET, chi co khi tenant bat cong duyet
+ *                   ({@code Partner.requireTranslationApproval}). Null = khong co gi cho.
+ *                   FE dung de hien 2 cot: dang hien thi vs cho duyet.
  */
 public record TranslationReviewResponse(
         Integer id,
@@ -23,5 +26,6 @@ public record TranslationReviewResponse(
         LocalDateTime createdAt,
         LocalDateTime reviewedAt,
         Integer reviewedBy,
-        Map<String, String> i18n
+        Map<String, String> i18n,
+        Map<String, String> draftI18n
 ) {}

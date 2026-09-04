@@ -91,6 +91,20 @@ public class TranslationReviewController {
         return ResponseEntity.ok(approved);
     }
 
+    @Operation(summary = "Duyet hang loat, nhan y nguyen ban dich may")
+    @PostMapping("/approve-all")
+    public ResponseEntity<Map<String, Integer>> approveAll(
+            @AuthenticationPrincipal User user,
+            @RequestBody List<Integer> reviewIds) {
+        // WHY check tung row thay vi tin danh sach client gui?
+        //   → Client co the doan id cua tenant khac. Moi id deu phai qua ensureSameTenant.
+        for (Integer id : reviewIds) {
+            ensureSameTenant(user, reviewService.getDetail(id).partnerId());
+        }
+        int approved = reviewService.approveAll(reviewIds, user.getId());
+        return ResponseEntity.ok(Map.of("approved", approved));
+    }
+
     @Operation(summary = "Re-trigger Azure dich (truong hop FAILED hoac muon dich lai)")
     @PostMapping("/{id}/retry")
     public ResponseEntity<Void> retry(
@@ -100,6 +114,18 @@ public class TranslationReviewController {
         ensureSameTenant(user, current.partnerId());
         reviewService.retry(id);
         return ResponseEntity.accepted().build();
+    }
+
+    @Operation(summary = "Dich bo sung noi dung cu sang cac ngon ngu tenant vua bat")
+    @PostMapping("/backfill")
+    public ResponseEntity<Map<String, Integer>> backfill(@AuthenticationPrincipal User user) {
+        Integer scopedPartnerId = scopePartnerId(user);
+        if (scopedPartnerId == null) {
+            // SYSTEM_ADMIN khong gan voi tenant nao → khong co pham vi de backfill.
+            // Backfill toan he thong da co endpoint rieng (POST /api/translations/backfill).
+            return ResponseEntity.badRequest().body(Map.of("queued", 0));
+        }
+        return ResponseEntity.ok(Map.of("queued", reviewService.backfillForTenant(scopedPartnerId)));
     }
 
     @Operation(summary = "Count pending reviews (badge sidebar)")

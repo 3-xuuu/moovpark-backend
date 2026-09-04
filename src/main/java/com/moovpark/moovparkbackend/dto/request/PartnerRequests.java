@@ -218,6 +218,25 @@ public class PartnerRequests {
             String sourceLang,
 
             /**
+             * Ngon ngu tenant MUON dich noi dung sang (opt-in). Null = khong dung field nay.
+             *
+             * WHY de tenant tu chon?
+             *   → Truoc day he thong dich sang du 6 thu tieng cho MOI tenant, du tenant do
+             *     chi ban o mot thi truong. Tien Azure tra cho ban dich khong ai doc.
+             *     Danh sach nay dua quyet dinh (va chi phi) ve dung nguoi so huu noi dung.
+             *
+             * Ngon ngu nguon luon duoc coi la bat, khong can gui len. Gia tri ngoai
+             * supportedLangs bi bo qua.
+             */
+            java.util.List<String> translationLangs,
+
+            /**
+             * BAT = ban dich may phai qua /admin/translation-review moi hien thi.
+             * Null = khong dung field nay (PATCH semantics).
+             */
+            Boolean requireTranslationApproval,
+
+            /**
              * Landing copy override — Map<dottedKey, sourceText>. Key = path duoi
              * dict.standard (vd "flagship.map.heading"). Value rong/blank = xoa
              * override (revert ve default dictionary). Null = PATCH khong dung field nay.

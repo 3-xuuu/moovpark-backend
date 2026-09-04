@@ -71,6 +71,7 @@ public class TenantServiceImpl implements TenantService {
     private final EventRepository eventRepository;
     private final CenterKeyConfigRepository keyConfigRepository;
     private final TenantMapService tenantMapService;
+    private final com.moovpark.moovparkbackend.services.TenantLanguageService tenantLanguageService;
     // getContentCounts (§9.6) — dem noi dung theo section, canh bao editor section
     // BAT nhung rong. Chi doc, dung lai method + filter DA CO trong buildPublicTenant
     // (khong tu bia query moi — dam bao dem dung khop voi cai khach thay tren trang that).
@@ -223,7 +224,8 @@ public class TenantServiceImpl implements TenantService {
                 tickets,
                 teachers,
                 mapBrief,
-                landingCopy
+                landingCopy,
+                tenantLanguageService.enabledLangsFor(partner.getId())
         );
     }
 
@@ -532,6 +534,10 @@ public class TenantServiceImpl implements TenantService {
                 isTrial,
                 complexModel,
                 partner.getSourceLang(),
+                // Resolve qua service (khong doc tho cot) → tenant chua cau hinh van nhan
+                // danh sach dung, va form admin khong phai tu doan gia tri mac dinh.
+                tenantLanguageService.enabledLangsFor(partner.getId()),
+                partner.isRequireTranslationApproval(),
                 partner.getCountry(),
                 // Admin form sua o source lang → tra raw source map (khong localize).
                 ts != null && ts.getLandingCopy() != null ? ts.getLandingCopy() : Map.of(),

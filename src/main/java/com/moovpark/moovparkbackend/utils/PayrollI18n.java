@@ -15,7 +15,15 @@ public final class PayrollI18n {
 
     private PayrollI18n() {}
 
-    private static final String FALLBACK = "vi";
+    /**
+     * Fallback khi lang khong co bang dich trong catalog nay.
+     *
+     * <p>WHY "en" chu khong phai "vi"? Catalog nay chi phu 6 ngon ngu dau. Mo them
+     * ngon ngu giao dien (fr/es) ma chua kip soan bang dich thi user Phap/Tay Ban Nha
+     * nhan tieng Viet — te hon nhieu so voi tieng Anh. Voi 6 ngon ngu cu khong doi gi
+     * vi chung deu co bang rieng, khong bao gio roi vao fallback.</p>
+     */
+    private static final String FALLBACK = "en";
 
     public enum Key {
         BANNER, PERIOD_PREFIX,

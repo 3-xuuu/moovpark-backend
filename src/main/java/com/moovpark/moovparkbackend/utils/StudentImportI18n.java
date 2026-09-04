@@ -26,8 +26,15 @@ public final class StudentImportI18n {
 
     private StudentImportI18n() {}
 
-    /** Fallback cuoi cung khi lang khong nam trong SUPPORTED — dong bo LocalizationHelper.DEFAULT_LANG. */
-    private static final String FALLBACK = "vi";
+    /**
+     * Fallback khi lang khong co bang dich trong catalog nay.
+     *
+     * <p>WHY "en" chu khong phai "vi"? Catalog nay chi phu 6 ngon ngu dau. Mo them
+     * ngon ngu giao dien (fr/es) ma chua kip soan bang dich thi user Phap/Tay Ban Nha
+     * nhan tieng Viet — te hon nhieu so voi tieng Anh. Voi 6 ngon ngu cu khong doi gi
+     * vi chung deu co bang rieng, khong bao gio roi vao fallback.</p>
+     */
+    private static final String FALLBACK = "en";
 
     /**
      * Key thong diep. Nhom 1: template (sheet/header/example/guide). Nhom 2: ket qua import + loi file.

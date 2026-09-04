@@ -69,6 +69,20 @@ public class TranslationReview extends BaseEntity {
     @Builder.Default
     private TranslationStatus status = TranslationStatus.PENDING;
 
+    /**
+     * Ban dich may dang CHO DUYET (map lang -> text). Null khi khong co gi cho.
+     *
+     * <p>WHY de o day ma khong ghi thang vao entity? Cot {@code *_i18n} tren entity chinh
+     * la thu FE doc de hien thi — ghi vao do la xuat ban ngay. Tach ban nhap ra day giup
+     * cot {@code *_i18n} mang dung mot nghia: "ban DANG hien thi, da duoc duyet". Duyet =
+     * copy tu day sang do, khong doi mot dong nao o duong doc.</p>
+     *
+     * <p>Chi duoc dung khi tenant bat {@code Partner.requireTranslationApproval}.</p>
+     */
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "draft_i18n", columnDefinition = "TEXT")
+    private java.util.Map<String, String> draftI18n;
+
     @Column(name = "reviewed_at")
     private java.time.LocalDateTime reviewedAt;
 

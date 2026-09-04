@@ -148,6 +148,32 @@ public class Partner extends BaseEntity {
     @Builder.Default
     private String sourceLang = "vi";
 
+    /**
+     * Ngon ngu ma noi dung cua tenant nay duoc phep dich sang (opt-in).
+     *
+     * <p>WHY co cot nay? Truoc day danh sach ngon ngu dich la HANG SO TOAN CUC
+     * ({@code contentTranslationLangs}) — moi tenant deu bi dich sang du 6 thu tieng du
+     * co dung hay khong, tra phi Azure cho ca phan khong ai doc. Cot nay dua quyet dinh
+     * (va chi phi) ve dung tenant so huu noi dung.</p>
+     *
+     * <p>NULL = thua ke danh sach toan cuc. Chi co y nghia o partner ROOT
+     * (parentId == null); zone/branch dung theo cay cha.</p>
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "translation_langs", columnDefinition = "TEXT")
+    private List<String> translationLangs;
+
+    /**
+     * TRUE = ban dich may KHONG hien thi ngay, phai qua {@code /admin/translation-review}.
+     *
+     * <p>Mac dinh FALSE de tenant dang chay khong doi hanh vi. Bat len thi ban dich moi
+     * nam o {@code translation_reviews.draft_i18n} cho toi khi duyet; ngon ngu chua duyet
+     * hien thi ban goc theo fallback san co, khong bao gio trang.</p>
+     */
+    @Column(name = "require_translation_approval", nullable = false)
+    @Builder.Default
+    private boolean requireTranslationApproval = false;
+
     @Enumerated(EnumType.STRING)
     private PartnerStatus status;
 

@@ -32,14 +32,28 @@ public interface TranslationReviewService {
 
     /**
      * Admin sua i18n + duyet → status=APPROVED, reviewed_at=now, reviewed_by=current user.
+     *
+     * <p>Body rong duoc phep khi tenant bat cong duyet: khi do lay thang ban nhap
+     * ({@code draftI18n}) lam ban duyet.</p>
      */
     TranslationReviewResponse approve(Integer reviewId, UpdateTranslationReviewRequest request, Integer reviewerUserId);
+
+    /**
+     * Duyet hang loat, nhan y nguyen ban dich may. Tra ve so hang thuc su duoc duyet.
+     */
+    int approveAll(List<Integer> reviewIds, Integer reviewerUserId);
 
     /**
      * Re-trigger Azure dich (truong hop FAILED hoac admin muon dich lai).
      * Fire event moi → listener pickup → upsert review row tro lai NEEDS_REVIEW.
      */
     void retry(Integer reviewId);
+
+    /**
+     * Dich bo sung cho tenant sau khi ho bat them ngon ngu. Chi ton phi cho ngon ngu con
+     * thieu (listener tu so sanh source text). Tra ve so field da xep hang.
+     */
+    int backfillForTenant(Integer partnerId);
 
     /** Count pending — dung cho badge sidebar / dashboard. */
     long countNeedsReview(Integer partnerId);

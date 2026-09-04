@@ -161,7 +161,16 @@ public class TenantResponses {
              * duoi dict.standard (vd "flagship.map.heading"). Rong khi tenant chua
              * override gi → FE dung default dictionary.
              */
-            Map<String, String> landingCopy
+            Map<String, String> landingCopy,
+            /**
+             * Ngon ngu tenant that su bat — bo chuyen ngon ngu tren trang public CHI hien
+             * cac ma nay.
+             *
+             * <p>WHY khong de FE liet ke cung 8 ngon ngu nhu truoc? Vi tenant chi tra tien
+             * dich sang vai thu tieng; hien du 8 nut se dan khach vao ban dich khong ton
+             * tai va roi ve ngon ngu goc — trong nhu loi. Luon chua it nhat ngon ngu nguon.</p>
+             */
+            List<String> enabledLangs
     ) {}
 
     /**
@@ -243,6 +252,13 @@ public class TenantResponses {
             String complexModel,
             /** Lang code cua noi dung nguon — admin form pre-fill dropdown. Null → "vi". */
             String sourceLang,
+            /**
+             * Ngon ngu tenant bat de dich noi dung sang (ke ca ngon ngu nguon) — admin form
+             * pre-fill danh sach tick. Luon co gia tri (resolve qua TenantLanguageService).
+             */
+            List<String> translationLangs,
+            /** BAT = ban dich may phai duyet o /admin/translation-review moi hien thi. */
+            boolean requireTranslationApproval,
             /**
              * ISO 3166-1 alpha-2 country code (e.g. "VN", "SG").
              * FE dùng để:

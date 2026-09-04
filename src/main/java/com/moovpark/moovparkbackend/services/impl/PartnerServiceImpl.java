@@ -23,6 +23,7 @@ import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -143,6 +144,11 @@ public class PartnerServiceImpl implements PartnerService {
                 //     dịch ĐÚNG nguồn. Trước đây bỏ trống → default "vi" cho mọi nước
                 //     → nội dung tiếng Anh của Center SG bị coi là tiếng Việt.
                 .sourceLang(LanguageResolver.fromCountry(data.country()))
+                // Tenant MOI chi bat ngon ngu nguon + tieng Anh. Bat san ca 6 thu tieng
+                // la tra phi Azure cho thi truong ho chua he ban hang; ho tu bat them
+                // trong /admin/tenant-page khi can.
+                .translationLangs(TenantLanguageService.defaultLangsForNewTenant(
+                        LanguageResolver.fromCountry(data.country())))
                 .build();
 
         if (request.cvFile() != null && !request.cvFile().isEmpty()) {
@@ -379,6 +385,23 @@ public class PartnerServiceImpl implements PartnerService {
             // (from=sourceLang) cho tat ca translatable field cua tenant nay.
             if (req.sourceLang() != null && !req.sourceLang().isBlank()) {
                 partner.setSourceLang(req.sourceLang());
+            }
+            // Ngon ngu tenant chon de dich noi dung sang. Loc theo supportedLangs ngay tai
+            // day: gia tri rac ma loi vao DB se lam pipeline goi Azure voi lang code khong
+            // ton tai, that bai am tham o thread async.
+            if (req.translationLangs() != null) {
+                java.util.Set<String> supported =
+                        java.util.Set.copyOf(LanguageResolver.supportedLangs());
+                java.util.List<String> cleaned = req.translationLangs().stream()
+                        .filter(java.util.Objects::nonNull)
+                        .map(l -> l.trim().toLowerCase())
+                        .filter(supported::contains)
+                        .distinct()
+                        .toList();
+                partner.setTranslationLangs(cleaned);
+            }
+            if (req.requireTranslationApproval() != null) {
+                partner.setRequireTranslationApproval(req.requireTranslationApproval());
             }
             if (req.complexModel() != null && !req.complexModel().isBlank()) {
                 partner.setComplexModel(
@@ -902,6 +925,8 @@ public class PartnerServiceImpl implements PartnerService {
                 .partnerQuota(null)
                 .country(request.country())
                 .sourceLang(LanguageResolver.fromCountry(request.country()))
+                .translationLangs(TenantLanguageService.defaultLangsForNewTenant(
+                        LanguageResolver.fromCountry(request.country())))
                 .build();
         partnerRepository.save(partner);
 

@@ -93,23 +93,78 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         TranslationReview row = reviewRepository.findById(reviewId)
                 .orElseThrow(() -> new RuntimeException("TranslationReview not found: " + reviewId));
 
-        if (request.i18n() == null || request.i18n().isEmpty()) {
-            throw new IllegalArgumentException("i18n map cannot be empty when approving");
+        // Khi tenant bat cong duyet, ban dich may nam o draftI18n chu khong o entity.
+        // Cho phep FE bam "Duyet" ma khong gui body → lay thang ban nhap lam ban duyet.
+        Map<String, String> approved = (request != null && request.i18n() != null && !request.i18n().isEmpty())
+                ? request.i18n()
+                : row.getDraftI18n();
+
+        if (approved == null || approved.isEmpty()) {
+            throw new IllegalArgumentException("Khong co noi dung de duyet: body rong va cung khong co ban nhap");
         }
 
-        // Ghi de i18n cua entity bang map admin gui len.
+        // Ghi de i18n cua entity bang map admin gui len (hoac ban nhap).
         // WHY khong fire event lai? Khong de tranh loop dich (admin da edit, khong can Azure).
         translationListener.writeI18n(row.getEntityType(), row.getEntityId(),
-                row.getFieldName(), request.i18n());
+                row.getFieldName(), approved);
 
         row.setStatus(TranslationStatus.APPROVED);
         row.setReviewedAt(LocalDateTime.now());
         row.setReviewedBy(reviewerUserId);
+        // Ban nhap da duoc xuat ban → khong con gi cho duyet. Giu lai chi lam FE hien nham
+        // "dang cho duyet" cho mot hang da duyet xong.
+        row.setDraftI18n(null);
         TranslationReview saved = reviewRepository.save(row);
 
         log.info("TranslationReview #{} APPROVED by user#{} ({}#{} field={})",
                 reviewId, reviewerUserId, row.getEntityType(), row.getEntityId(), row.getFieldName());
-        return toResponse(saved, request.i18n());
+        return toResponse(saved, approved);
+    }
+
+    /**
+     * Duyet hang loat — nhan y nguyen ban dich may, khong sua.
+     *
+     * <p>WHY can cai nay? Moi FIELD la mot hang review. Mot tenant sua trang landing co the
+     * sinh vai chuc hang cung luc. Bat cong duyet ma bat admin bam tung hang thi ho se tat
+     * cong duyet ngay hom sau. Duyet hang loat giu cho tinh nang nay dung duoc that.</p>
+     *
+     * @return so hang thuc su duoc duyet (bo qua hang khong co gi de duyet).
+     */
+    @Override
+    @Transactional
+    public int approveAll(List<Integer> reviewIds, Integer reviewerUserId) {
+        if (reviewIds == null || reviewIds.isEmpty()) return 0;
+
+        int approved = 0;
+        for (Integer id : reviewIds) {
+            TranslationReview row = reviewRepository.findById(id).orElse(null);
+            if (row == null) continue;
+
+            Map<String, String> draft = row.getDraftI18n();
+            if (draft == null || draft.isEmpty()) {
+                // Tenant khong bat cong duyet (ban dich da o entity) → chi danh dau da duyet.
+                if (row.getStatus() == TranslationStatus.NEEDS_REVIEW) {
+                    row.setStatus(TranslationStatus.APPROVED);
+                    row.setReviewedAt(LocalDateTime.now());
+                    row.setReviewedBy(reviewerUserId);
+                    reviewRepository.save(row);
+                    approved++;
+                }
+                continue;
+            }
+
+            translationListener.writeI18n(row.getEntityType(), row.getEntityId(),
+                    row.getFieldName(), draft);
+            row.setStatus(TranslationStatus.APPROVED);
+            row.setReviewedAt(LocalDateTime.now());
+            row.setReviewedBy(reviewerUserId);
+            row.setDraftI18n(null);
+            reviewRepository.save(row);
+            approved++;
+        }
+
+        log.info("Bulk approve: {}/{} hang duoc duyet boi user#{}", approved, reviewIds.size(), reviewerUserId);
+        return approved;
     }
 
     @Override
@@ -129,6 +184,39 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
         row.setStatus(TranslationStatus.PENDING);
         reviewRepository.save(row);
         log.info("TranslationReview #{} RETRY queued", reviewId);
+    }
+
+    /**
+     * Dich bo sung cho tenant: ban lai event cho MOI field da tung dich cua tenant do.
+     *
+     * <p>WHY duyet tren bang translation_reviews thay vi quet tung repository?
+     *   → Moi field tung di qua pipeline deu de lai dung mot hang o day, kem san
+     *     entityType/entityId/fieldName/sourceText/sourceLang. Duyet o day phu HET moi
+     *     loai noi dung (faq, blog, landing copy, legal page, academy...) ma khong phai
+     *     liet ke ~20 repository — danh sach ma chac chan se lac hau khi them entity moi.</p>
+     *
+     * <p>Khong ton tien dich lai: listener so sanh source text voi snapshot; source khong
+     * doi thi chi goi Azure cho ngon ngu CON THIEU. Tenant vua bat them tieng Phap se chi
+     * tra phi cho tieng Phap.</p>
+     *
+     * @return so field da duoc xep hang dich.
+     */
+    @Override
+    @Transactional
+    public int backfillForTenant(Integer partnerId) {
+        if (partnerId == null) return 0;
+
+        List<TranslationReview> rows = reviewRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId);
+        int queued = 0;
+        for (TranslationReview row : rows) {
+            if (row.getSourceText() == null || row.getSourceText().isBlank()) continue;
+            eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                    row.getEntityType(), row.getEntityId(), row.getFieldName(),
+                    row.getSourceText(), row.getSourceLang(), row.getPartnerId()));
+            queued++;
+        }
+        log.info("Backfill dich bo sung cho partner#{}: xep hang {}/{} field", partnerId, queued, rows.size());
+        return queued;
     }
 
     @Override
@@ -153,7 +241,8 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
                 r.getCreatedAt(),
                 r.getReviewedAt(),
                 r.getReviewedBy(),
-                i18n
+                i18n,
+                r.getDraftI18n()
         );
     }
 }
