@@ -2,23 +2,23 @@
 -- The code is intentionally upgrade-only so it cannot discount recurring top-ups.
 INSERT INTO promo_codes (
     code, discount_type, percent_off, applicable_plans, applicable_periods,
-    applies_to_topup, is_active, note
+    applies_to_topup, is_active, note, redeemed_count
 )
 SELECT
     'STAY15', 'PERCENT', 15.00,
     '["PROFESSIONAL"]'::jsonb,
     '["MONTHLY", "YEARLY"]'::jsonb,
-    FALSE, TRUE, 'Dashboard exit-intent retention offer'
+    FALSE, TRUE, 'Dashboard exit-intent retention offer', 0
 WHERE NOT EXISTS (SELECT 1 FROM promo_codes WHERE UPPER(code) = 'STAY15');
 
 -- Growth-market campaign shown only by the dashboard's South America/Africa targeting.
 INSERT INTO promo_codes (
     code, discount_type, percent_off, applicable_plans, applicable_periods,
-    applies_to_topup, is_active, note
+    applies_to_topup, is_active, note, redeemed_count
 )
 SELECT
     'GROW40', 'PERCENT', 40.00,
     '["PROFESSIONAL"]'::jsonb,
     '["MONTHLY", "YEARLY"]'::jsonb,
-    FALSE, TRUE, 'South America and Africa dashboard growth campaign'
+    FALSE, TRUE, 'South America and Africa dashboard growth campaign', 0
 WHERE NOT EXISTS (SELECT 1 FROM promo_codes WHERE UPPER(code) = 'GROW40');
