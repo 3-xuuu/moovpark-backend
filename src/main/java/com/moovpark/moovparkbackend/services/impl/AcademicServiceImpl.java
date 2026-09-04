@@ -71,7 +71,7 @@ public class AcademicServiceImpl implements AcademicService {
                 .toList();
         return new ProgramDetail(
                 program.getId(), program.getName(), program.getDescription(), program.getImageUrl(),
-                courses, program.getCreatedAt(), program.getUpdatedAt()
+                courses, program.isVisible(), program.getCreatedAt(), program.getUpdatedAt()
         );
     }
 
@@ -97,7 +97,7 @@ public class AcademicServiceImpl implements AcademicService {
                 .toList();
         return new ProgramDetail(
                 program.getId(), program.getName(), program.getDescription(), program.getImageUrl(),
-                courses, program.getCreatedAt(), program.getUpdatedAt()
+                courses, program.isVisible(), program.getCreatedAt(), program.getUpdatedAt()
         );
     }
 
@@ -245,7 +245,7 @@ public class AcademicServiceImpl implements AcademicService {
         return new CourseDetail(
                 course.getId(), course.getPartnerId(), course.getTitle(), course.getLevel(), course.getFileUrl(),
                 course.getTotalLessons(), course.getProgramId(), course.getActivities(),
-                lessons, course.getCreatedAt(), course.getUpdatedAt()
+                lessons, course.isVisible(), course.getCreatedAt(), course.getUpdatedAt()
         );
     }
 
@@ -270,7 +270,7 @@ public class AcademicServiceImpl implements AcademicService {
         return new CourseDetail(
                 course.getId(), course.getPartnerId(), course.getTitle(), course.getLevel(), course.getFileUrl(),
                 course.getTotalLessons(), course.getProgramId(), course.getActivities(),
-                lessons, course.getCreatedAt(), course.getUpdatedAt()
+                lessons, course.isVisible(), course.getCreatedAt(), course.getUpdatedAt()
         );
     }
 
@@ -381,7 +381,7 @@ public class AcademicServiceImpl implements AcademicService {
                 .toList();
         return new LessonDetail(
                 lesson.getId(), lesson.getTitle(), lesson.getContent(), lesson.getDescription(),
-                lesson.getCourseId(), attachments, lesson.getCreatedAt(), lesson.getUpdatedAt()
+                lesson.getCourseId(), attachments, lesson.isVisible(), lesson.getCreatedAt(), lesson.getUpdatedAt()
         );
     }
 
@@ -535,6 +535,43 @@ public class AcademicServiceImpl implements AcademicService {
         return cloned;
     }
 
+    // ==================== VISIBILITY ====================
+    //
+    // WHY xa cache o ca ba? Bat/tat hien thi lam doi NGAY noi dung trang public. Khong xa
+    // thi center bam tat, mo trang ra van thay muc do — tuong la nut hong.
+
+    @Override
+    @Transactional
+    public ProgramSummary toggleProgramVisibility(Integer id, Integer partnerId) {
+        AcademicProgram program = findProgramOrThrow(id, partnerId);
+        program.setVisible(!program.isVisible());
+        AcademicProgram saved = programRepository.save(program);
+        revalidationService.invalidateByPartnerId(partnerId);
+        return toProgramSummary(saved);
+    }
+
+    @Override
+    @Transactional
+    public CourseSummary toggleCourseVisibility(Integer id, Integer partnerId) {
+        Course course = findCourseOrThrow(id, partnerId);
+        course.setVisible(!course.isVisible());
+        Course saved = courseRepository.save(course);
+        revalidationService.invalidateByPartnerId(partnerId);
+        return toCourseSummary(saved);
+    }
+
+    @Override
+    @Transactional
+    public LessonSummary toggleLessonVisibility(Integer id) {
+        Lesson lesson = findLessonOrThrow(id);
+        lesson.setVisible(!lesson.isVisible());
+        Lesson saved = lessonRepository.save(lesson);
+        // Lesson khong mang partnerId — lay qua khoa cha de xa dung cay tenant.
+        courseRepository.findById(saved.getCourseId())
+                .ifPresent(c -> revalidationService.invalidateByPartnerId(c.getPartnerId()));
+        return toLessonSummary(saved);
+    }
+
     private AcademicProgram findProgramOrThrow(Integer id, Integer partnerId) {
         return programRepository.findByIdAndPartnerId(id, partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Program not found for ID: " + id));
@@ -567,18 +604,18 @@ public class AcademicServiceImpl implements AcademicService {
 
     private ProgramSummary toProgramSummary(AcademicProgram p) {
         int courseCount = courseRepository.findByProgramId(p.getId()).size();
-        return new ProgramSummary(p.getId(), p.getPartnerId(), p.getName(), p.getDescription(), p.getImageUrl(), courseCount, p.getCreatedAt());
+        return new ProgramSummary(p.getId(), p.getPartnerId(), p.getName(), p.getDescription(), p.getImageUrl(), courseCount, p.isVisible(), p.getCreatedAt());
     }
 
     private CourseSummary toCourseSummary(Course c) {
         return new CourseSummary(
                 c.getId(), c.getPartnerId(), c.getTitle(), c.getLevel(), c.getFileUrl(),
-                c.getTotalLessons(), c.getProgramId(), c.getCreatedAt()
+                c.getTotalLessons(), c.getProgramId(), c.isVisible(), c.getCreatedAt()
         );
     }
 
     private LessonSummary toLessonSummary(Lesson l) {
-        return new LessonSummary(l.getId(), l.getTitle(), l.getContent(), l.getDescription(), l.getCourseId(), l.getCreatedAt());
+        return new LessonSummary(l.getId(), l.getTitle(), l.getContent(), l.getDescription(), l.getCourseId(), l.isVisible(), l.getCreatedAt());
     }
 
     private AttachmentResponse toAttachmentResponse(Attachment a) {

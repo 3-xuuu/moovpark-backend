@@ -173,7 +173,9 @@ public class TenantServiceImpl implements TenantService {
                 .toList();
 
         // Signature programs cua tenant root — localize name/description theo target lang.
+        // Loc isVisible: center co the an chuong trinh dang soan do khoi trang public.
         List<SignatureProgramBrief> signaturePrograms = programRepository.findByPartnerId(partner.getId()).stream()
+                .filter(AcademicProgram::isVisible)
                 .map(p -> toSignatureProgramBrief(p, targetLang, sourceLang))
                 .toList();
 
@@ -964,8 +966,12 @@ public class TenantServiceImpl implements TenantService {
                 .filter(t -> t.isActive() && t.isShowOnWeb())
                 .count());
 
-        // Programs (signature) — cung query voi buildPublicTenant.signaturePrograms.
-        counts.put("programs", programRepository.findByPartnerId(partner.getId()).size());
+        // Programs (signature) — PHAI cung filter voi buildPublicTenant.signaturePrograms,
+        // ke ca isVisible. Dem ca chuong trinh dang an se hien "8 chuong trinh" trong khi
+        // trang chi liet ke 5 — con so tu to cao la sai.
+        counts.put("programs", (int) programRepository.findByPartnerId(partner.getId()).stream()
+                .filter(AcademicProgram::isVisible)
+                .count());
 
         // Tickets — cung query voi buildPublicTenant.tickets (effectiveTo null = dang ban).
         counts.put("tickets", keyConfigRepository.findByPartnerIdAndEffectiveToIsNull(partner.getId()).size());
@@ -1195,10 +1201,17 @@ public class TenantServiceImpl implements TenantService {
             partnerIds.addAll(partnerRepository.findIdsByParentId(partner.getId()));
         }
 
-        List<AcademicProgram> programs = programRepository.findByPartnerIdIn(partnerIds);
+        // Loc isVisible o CA BA cap. WHY khong chi loc o cap chuong trinh? An mot chuong
+        // trinh khong dong nghia voi an tung khoa trong do, va nguoc lai — center phai an
+        // duoc rieng mot khoa hoac rieng mot bai hoc ma van giu phan con lai tren web.
+        List<AcademicProgram> programs = programRepository.findByPartnerIdIn(partnerIds).stream()
+                .filter(AcademicProgram::isVisible)
+                .toList();
         if (programs.isEmpty()) return Collections.emptyList();
 
-        List<Course> allCourses = courseRepository.findByPartnerIdIn(partnerIds);
+        List<Course> allCourses = courseRepository.findByPartnerIdIn(partnerIds).stream()
+                .filter(Course::isVisible)
+                .toList();
         List<CourseData> allCourseData = courseDataRepository.findByPartnerIdInAndIsActiveTrue(partnerIds);
 
         Map<Integer, CourseData> courseDataMap = allCourseData.stream()
@@ -1209,6 +1222,7 @@ public class TenantServiceImpl implements TenantService {
         Map<Integer, List<PublicLessonBrief>> lessonsByCourse = courseIds.isEmpty()
                 ? Collections.emptyMap()
                 : lessonRepository.findByCourseIdIn(courseIds).stream()
+                        .filter(Lesson::isVisible)
                         .collect(Collectors.groupingBy(
                                 Lesson::getCourseId,
                                 Collectors.mapping(
@@ -1456,6 +1470,7 @@ public class TenantServiceImpl implements TenantService {
                     String childSourceLang = child.getSourceLang();
                     List<SignatureProgramBrief> programBriefs =
                             programsByPartner.getOrDefault(child.getId(), List.of()).stream()
+                                    .filter(AcademicProgram::isVisible)
                                     .map(p -> toSignatureProgramBrief(p, targetLang, childSourceLang))
                                     .toList();
                     return new SubPartnerBrief(

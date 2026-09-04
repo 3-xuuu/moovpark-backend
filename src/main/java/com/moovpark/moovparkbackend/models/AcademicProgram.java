@@ -42,6 +42,16 @@ public class AcademicProgram extends BaseEntity {
 
     // --- Relationships ---
 
+    /**
+     * FALSE = an khoi trang public. Khong dong toi quyen xem trong admin.
+     *
+     * <p>WHY can cot nay? Truy van public truoc day khong loc gi — moi chuong trinh vua tao,
+     * ke ca ban dang soan do, len web ngay lap tuc va center khong co cach nao an di.</p>
+     */
+    @Column(name = "is_visible", nullable = false)
+    @Builder.Default
+    private boolean isVisible = true;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "partner_id", insertable = false, updatable = false)
     private Partner partner;

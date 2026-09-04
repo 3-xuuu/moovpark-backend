@@ -20,6 +20,8 @@ public class AcademicResponses {
             String description,
             String imageUrl,
             int courseCount,
+            /** FALSE = dang an khoi trang public. */
+            boolean isVisible,
             LocalDateTime createdAt
     ) {}
 
@@ -29,6 +31,8 @@ public class AcademicResponses {
             String description,
             String imageUrl,
             List<CourseSummary> courses,
+            /** FALSE = dang an khoi trang public. */
+            boolean isVisible,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {}
@@ -43,6 +47,8 @@ public class AcademicResponses {
             String fileUrl,
             Integer totalLessons,
             Integer programId,
+            /** FALSE = dang an khoi trang public. */
+            boolean isVisible,
             LocalDateTime createdAt
     ) {}
 
@@ -56,6 +62,8 @@ public class AcademicResponses {
             Integer programId,
             CourseActivities activities,
             List<LessonSummary> lessons,
+            /** FALSE = dang an khoi trang public. */
+            boolean isVisible,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {}
@@ -68,6 +76,8 @@ public class AcademicResponses {
             String content,
             String description,
             Integer courseId,
+            /** FALSE = dang an khoi trang public. */
+            boolean isVisible,
             LocalDateTime createdAt
     ) {}
 
@@ -78,6 +88,8 @@ public class AcademicResponses {
             String description,
             Integer courseId,
             List<AttachmentResponse> attachments,
+            /** FALSE = dang an khoi trang public. */
+            boolean isVisible,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {}

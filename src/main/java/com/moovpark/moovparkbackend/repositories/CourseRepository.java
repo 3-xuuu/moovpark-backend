@@ -54,7 +54,9 @@ public interface CourseRepository extends JpaRepository<Course, Integer> {
      *   - Project nho, native types (Integer, Long) du dung.
      *   - Tranh extra interface boilerplate cho mot use case.
      */
+    // isVisible = true: caller duy nhat la SubPartnerBrief tren TRANG PUBLIC. Dem ca khoa
+    // dang an se hien "12 khoa" trong khi khach bam vao chi thay 9.
     @Query("SELECT c.partnerId AS partnerId, COUNT(c) AS cnt FROM Course c " +
-           "WHERE c.partnerId IN :partnerIds GROUP BY c.partnerId")
+           "WHERE c.partnerId IN :partnerIds AND c.isVisible = true GROUP BY c.partnerId")
     List<Object[]> countGroupedByPartnerIdIn(@Param("partnerIds") List<Integer> partnerIds);
 }

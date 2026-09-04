@@ -132,6 +132,16 @@ public class AcademicController {
         return ResponseEntity.ok(academicService.updateProgram(id, request, image, partnerId));
     }
 
+    @Operation(summary = "Bat/tat hien thi chuong trinh tren trang public")
+    @PatchMapping("/programs/{id}/visibility")
+    public ResponseEntity<ProgramSummary> toggleProgramVisibility(
+            @PathVariable Integer id,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
+        return ResponseEntity.ok(academicService.toggleProgramVisibility(id, partnerId));
+    }
+
     @Operation(summary = "Clone a program with all its courses and lessons")
     @PostMapping("/programs/{id}/clone")
     public ResponseEntity<ProgramSummary> cloneProgram(
@@ -216,6 +226,16 @@ public class AcademicController {
         return ResponseEntity.ok(academicService.updateCourse(id, request, file, partnerId));
     }
 
+    @Operation(summary = "Bat/tat hien thi khoa hoc tren trang public")
+    @PatchMapping("/courses/{id}/visibility")
+    public ResponseEntity<CourseSummary> toggleCourseVisibility(
+            @PathVariable Integer id,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
+        return ResponseEntity.ok(academicService.toggleCourseVisibility(id, partnerId));
+    }
+
     @Operation(summary = "Clone a course with all its lessons (optionally into another program)")
     @PostMapping("/courses/{id}/clone")
     public ResponseEntity<CourseSummary> cloneCourse(
@@ -274,6 +294,15 @@ public class AcademicController {
             @AuthenticationPrincipal User user) {
         assertLessonVisible(user, id);
         return ResponseEntity.ok(academicService.updateLesson(id, request));
+    }
+
+    @Operation(summary = "Bat/tat hien thi bai hoc tren trang public")
+    @PatchMapping("/lessons/{id}/visibility")
+    public ResponseEntity<LessonSummary> toggleLessonVisibility(
+            @PathVariable Integer id, @AuthenticationPrincipal User user) {
+        // Cung guard voi update/delete: bai hoc nam ngoai pham vi cua user thi khong duoc dong toi.
+        assertLessonVisible(user, id);
+        return ResponseEntity.ok(academicService.toggleLessonVisibility(id));
     }
 
     @Operation(summary = "Delete a lesson and its attachments")

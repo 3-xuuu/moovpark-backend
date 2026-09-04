@@ -23,6 +23,15 @@ public interface AcademicService {
     void deleteProgram(Integer id, Integer partnerId);
 
     /**
+     * Bat/tat hien thi tren trang public.
+     *
+     * <p>WHY toggle rieng thay vi nhet vao updateProgram? Update dung multipart (co anh) va
+     * doi day du payload; an mot chuong trinh la thao tac mot cham, khong nen bat client
+     * dung lai ca form roi gui kem file.</p>
+     */
+    ProgramSummary toggleProgramVisibility(Integer id, Integer partnerId);
+
+    /**
      * Nhân bản chương trình KÈM toàn bộ khóa học + bài học bên dưới.
      *
      * <p>WHY cần: chuỗi mở trung tâm mới hoặc mở khóa kỳ sau thường chỉ cần bản sao của
@@ -44,6 +53,9 @@ public interface AcademicService {
     List<CourseSummary> getAllCoursesInScope(List<Integer> partnerIds);
     CourseSummary createCourse(CreateCourseRequest request, MultipartFile file, Integer partnerId);
     CourseSummary updateCourse(Integer id, UpdateCourseRequest request, MultipartFile file, Integer partnerId);
+
+    /** Bat/tat hien thi khoa hoc tren trang public. */
+    CourseSummary toggleCourseVisibility(Integer id, Integer partnerId);
     void deleteCourse(Integer id, Integer partnerId);
 
     /**
@@ -59,6 +71,9 @@ public interface AcademicService {
     LessonDetail getLesson(Integer id);
     LessonSummary createLesson(Integer courseId, CreateLessonRequest request);
     LessonSummary updateLesson(Integer id, UpdateLessonRequest request);
+
+    /** Bat/tat hien thi bai hoc tren trang public. */
+    LessonSummary toggleLessonVisibility(Integer id);
     void deleteLesson(Integer id);
 
     // --- Lesson Attachments ---
