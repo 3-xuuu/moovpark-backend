@@ -4,23 +4,21 @@ INSERT INTO promo_codes (
     code, discount_type, percent_off, applicable_plans, applicable_periods,
     applies_to_topup, is_active, note
 )
-VALUES (
+SELECT
     'STAY15', 'PERCENT', 15.00,
-    '["PROFESSIONAL", "PROFESSIONAL_PLUS"]'::jsonb,
+    '["PROFESSIONAL"]'::jsonb,
     '["MONTHLY", "YEARLY"]'::jsonb,
     FALSE, TRUE, 'Dashboard exit-intent retention offer'
-)
-ON CONFLICT (code) DO NOTHING;
+WHERE NOT EXISTS (SELECT 1 FROM promo_codes WHERE UPPER(code) = 'STAY15');
 
 -- Growth-market campaign shown only by the dashboard's South America/Africa targeting.
 INSERT INTO promo_codes (
     code, discount_type, percent_off, applicable_plans, applicable_periods,
     applies_to_topup, is_active, note
 )
-VALUES (
+SELECT
     'GROW40', 'PERCENT', 40.00,
-    '["PROFESSIONAL", "PROFESSIONAL_PLUS"]'::jsonb,
+    '["PROFESSIONAL"]'::jsonb,
     '["MONTHLY", "YEARLY"]'::jsonb,
     FALSE, TRUE, 'South America and Africa dashboard growth campaign'
-)
-ON CONFLICT (code) DO NOTHING;
+WHERE NOT EXISTS (SELECT 1 FROM promo_codes WHERE UPPER(code) = 'GROW40');
