@@ -252,6 +252,10 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             return List.of();
         }
 
+        // Auto-issue cũng tạo entitlement mới; không được bypass feature gate của
+        // luồng generate thủ công. Đặt sau idempotent để retry bản ghi cũ vẫn an toàn.
+        quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, registration.getPartnerId());
+
         // 2. Resolve session count: ưu tiên override admin nhập lúc confirm (linh
         //    hoạt theo HS), else multi-level fallback theo lớp.
         int totalSessions = (sessionsOverride != null && sessionsOverride > 0)
@@ -399,6 +403,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     @Transactional
     public void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
+        quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, partnerId);
         var key = keyRepository.findById(keyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Key not found."));
 

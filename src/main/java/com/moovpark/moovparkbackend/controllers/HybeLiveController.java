@@ -92,12 +92,9 @@ public class HybeLiveController {
             @RequestBody(required = false) CreateSessionRequest req,
             @AuthenticationPrincipal User user) {
 
-        // Plan gate: chỉ Pro+/Hyper License được host phòng live. Teacher → rootTenantId
-        // (gói tính theo tenant root). Teacher chưa gắn tenant → bỏ qua (fail-open).
-        teacherRepository.findByUserId(user.getId())
-                .map(t -> t.getRootTenantId())
-                .filter(rootId -> rootId != null)
-                .ifPresent(rootId -> quotaValidator.assertFeatureAllowed(PlanFeature.LIVE_SESSIONS, rootId));
+        // Plan gate follows LIVE_SESSIONS for the tenant's current plan.
+        // An unassigned teacher has no tenant subscription to validate, so keep fail-open.
+        assertLiveSessionsAllowed(user);
 
         String sub = subFor(user);
         String name = displayNameOf(user);
@@ -126,6 +123,9 @@ public class HybeLiveController {
     @Operation(summary = "[WEB/APP] Cấp token ProGuidePass ngắn hạn cho FE (vào hub/LiveKit, refresh)")
     @PostMapping("/token")
     public ResponseEntity<TokenResponse> issueToken(@AuthenticationPrincipal User user) {
+        // The web host creates sessions directly through the HybeLive hub after this
+        // exchange, so gating only POST /sessions leaves a complete bypass.
+        assertLiveSessionsAllowed(user);
         String name = displayNameOf(user);
         String token = tokenFactory.mintToken(subFor(user), name, name, user.getEmail());
         return ResponseEntity.ok(new TokenResponse(
@@ -232,6 +232,7 @@ public class HybeLiveController {
         if (classPartnerId == null) {
             return ResponseEntity.notFound().build();
         }
+        quotaValidator.assertFeatureAllowed(PlanFeature.LIVE_SESSIONS, classPartnerId);
 
         notificationService.sendLiveStartedPush(
                 req.classId(), classPartnerId, req.code(), displayNameOf(user));
@@ -277,5 +278,16 @@ public class HybeLiveController {
             throw new ForbiddenException("Caller and callee do not share an active school relationship.");
         }
         return calleeUserId;
+    }
+
+    private void assertLiveSessionsAllowed(User user) {
+        Integer tenantId = teacherRepository.findByUserId(user.getId())
+                .map(t -> t.getRootTenantId())
+                .orElseGet(() -> parentRepository.findByUserId(user.getId())
+                        .map(p -> p.getPartnerId())
+                        .orElse(null));
+        if (tenantId != null) {
+            quotaValidator.assertFeatureAllowed(PlanFeature.LIVE_SESSIONS, tenantId);
+        }
     }
 }

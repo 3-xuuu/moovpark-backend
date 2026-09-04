@@ -114,6 +114,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     @Override
     @Transactional
     public ReportTemplateResponse updateTemplate(Integer id, UpdateReportTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        quotaValidator.assertFeatureAllowed(PlanFeature.ADVANCED_REPORTS, rootTenantId);
         if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_REPORTS);
         ReportTemplate template = findOwnedOrThrow(id, rootTenantId, branchId);
         template.setTitle(request.title());

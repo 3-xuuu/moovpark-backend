@@ -92,6 +92,7 @@ public class EventServiceImpl implements EventService {
     @Transactional
     public Event updateEvent(Integer eventId, UpdateEventRequest request) {
         Event event = findEvent(eventId);
+        quotaValidator.assertFeatureAllowed(PlanFeature.EVENTS, event.getPartnerId());
 
         // Track field translatable thay doi → publish sau commit (tranh dich khi user chi sua date).
         boolean titleChanged = false;
@@ -158,6 +159,10 @@ public class EventServiceImpl implements EventService {
     @Transactional
     public void toggleActive(Integer eventId) {
         Event event = findEvent(eventId);
+        // Downgrade-safe: vẫn cho tắt event cũ, chỉ chặn chiều kích hoạt.
+        if (!event.isActive()) {
+            quotaValidator.assertFeatureAllowed(PlanFeature.EVENTS, event.getPartnerId());
+        }
         event.setActive(!event.isActive());
         Event saved = eventRepository.save(event);
         revalidationService.invalidateByPartnerId(saved.getPartnerId());

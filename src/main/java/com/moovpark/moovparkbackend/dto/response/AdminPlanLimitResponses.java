@@ -35,6 +35,9 @@ public class AdminPlanLimitResponses {
             int maxPrograms,
             int maxBankAccounts,
             int maxJobPosts,
+            int maxUrgentJobPosts,
+            int maxStorageMb,
+            int attachmentRetentionDays,
             boolean allowMoovpass,
             boolean allowEvents,
             boolean allowRecruitment,
@@ -54,6 +57,8 @@ public class AdminPlanLimitResponses {
                     plan.getId(), plan.getCode(), plan.getDisplayName(), plan.getSortOrder(),
                     l.getMaxStudents(), l.getMaxTeachers(), l.getMaxStaff(),
                     l.getMaxClasses(), l.getMaxPrograms(), l.getMaxBankAccounts(), l.getMaxJobPosts(),
+                    l.getMaxUrgentJobPosts(), l.getMaxStorageMb(),
+                    l.getAttachmentRetentionDays() == null ? -1 : l.getAttachmentRetentionDays(),
                     Boolean.TRUE.equals(l.getAllowMoovpass()),
                     Boolean.TRUE.equals(l.getAllowEvents()),
                     Boolean.TRUE.equals(l.getAllowRecruitment()),
@@ -73,7 +78,7 @@ public class AdminPlanLimitResponses {
         public static PlanLimitView unconfigured(SubscriptionPlan plan) {
             return new PlanLimitView(
                     plan.getId(), plan.getCode(), plan.getDisplayName(), plan.getSortOrder(),
-                    -1, -1, -1, -1, -1, -1, -1,
+                    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
                     true, true, true, true,
                     true, true, true, true, true, true, true,
                     false

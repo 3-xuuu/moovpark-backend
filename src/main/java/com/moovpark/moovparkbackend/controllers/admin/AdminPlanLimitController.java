@@ -103,6 +103,12 @@ public class AdminPlanLimitController {
         if (request.maxPrograms() != null) limit.setMaxPrograms(request.maxPrograms());
         if (request.maxBankAccounts() != null) limit.setMaxBankAccounts(request.maxBankAccounts());
         if (request.maxJobPosts() != null) limit.setMaxJobPosts(request.maxJobPosts());
+        if (request.maxUrgentJobPosts() != null) limit.setMaxUrgentJobPosts(request.maxUrgentJobPosts());
+        if (request.maxStorageMb() != null) limit.setMaxStorageMb(request.maxStorageMb());
+        if (request.attachmentRetentionDays() != null) {
+            limit.setAttachmentRetentionDays(request.attachmentRetentionDays() < 0
+                    ? null : request.attachmentRetentionDays());
+        }
         if (request.allowMoovpass() != null) limit.setAllowMoovpass(request.allowMoovpass());
         if (request.allowEvents() != null) limit.setAllowEvents(request.allowEvents());
         if (request.allowRecruitment() != null) limit.setAllowRecruitment(request.allowRecruitment());

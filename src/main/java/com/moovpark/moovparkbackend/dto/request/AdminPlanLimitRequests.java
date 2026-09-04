@@ -24,7 +24,7 @@ public class AdminPlanLimitRequests {
      *    → reject som tai bean validation, khong de lot xuong DB.
      */
     public record UpdatePlanLimitRequest(
-            @Min(value = -1, message = "maxStudents phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -2, message = "maxStudents phải >= -2 (-2 = tính theo số trung tâm, -1 = không giới hạn)")
             Integer maxStudents,
 
             @Min(value = -1, message = "maxTeachers phải >= -1 (-1 = không giới hạn)")
@@ -44,6 +44,15 @@ public class AdminPlanLimitRequests {
 
             @Min(value = -1, message = "maxJobPosts phải >= -1 (-1 = không giới hạn)")
             Integer maxJobPosts,
+
+            @Min(value = -1, message = "maxUrgentJobPosts phải >= -1 (-1 = không giới hạn)")
+            Integer maxUrgentJobPosts,
+
+            @Min(value = -1, message = "maxStorageMb phải >= -1 (-1 = không giới hạn)")
+            Integer maxStorageMb,
+
+            @Min(value = -1, message = "attachmentRetentionDays phải >= -1 (-1 = lưu vĩnh viễn)")
+            Integer attachmentRetentionDays,
 
             Boolean allowMoovpass,
             Boolean allowEvents,

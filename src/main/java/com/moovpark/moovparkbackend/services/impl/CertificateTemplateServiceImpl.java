@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.dto.response.CertificateResponses.Certificat
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CertificateTemplate;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.repositories.CertificateTemplateRepository;
 import com.moovpark.moovparkbackend.services.CertificateTemplateService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
@@ -23,6 +25,7 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
 
     private final CertificateTemplateRepository templateRepository;
     private final DelegationGuard delegationGuard;
+    private final PlanQuotaValidator quotaValidator;
 
     private static final Set<String> ORIENTATIONS = Set.of("PORTRAIT", "LANDSCAPE");
     private static final Set<String> PAGE_SIZES    = Set.of("A4", "LETTER");
@@ -49,6 +52,7 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
     @Override
     @Transactional
     public CertificateTemplateDetail createTemplate(SaveCertificateTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        quotaValidator.assertFeatureAllowed(PlanFeature.CERTIFICATES, rootTenantId);
         if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATE_TEMPLATES);
         CertificateTemplate template = CertificateTemplate.builder()
                 .rootTenantId(rootTenantId)
@@ -62,6 +66,7 @@ public class CertificateTemplateServiceImpl implements CertificateTemplateServic
     @Override
     @Transactional
     public CertificateTemplateDetail updateTemplate(Integer id, SaveCertificateTemplateRequest request, Integer rootTenantId, Integer branchId) {
+        quotaValidator.assertFeatureAllowed(PlanFeature.CERTIFICATES, rootTenantId);
         if (branchId != null) delegationGuard.assertDelegated(branchId, DelegatedCapability.MANAGE_CERTIFICATE_TEMPLATES);
         CertificateTemplate template = findOwnedOrThrow(id, rootTenantId, branchId);
         applyRequest(template, request);

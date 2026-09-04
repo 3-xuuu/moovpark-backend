@@ -302,6 +302,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
                 .orElseThrow(() -> new ResourceNotFoundException("Teacher not found."));
 
         guardTeacherNotAssigned(teacher, partnerId);
+        // Approve gắn một giáo viên mới vào tenant, nên phải tiêu thụ cùng quota
+        // với luồng tạo trực tiếp. Nếu không, Trial có thể bypass qua đơn ứng tuyển.
+        quotaValidator.assertCanAdd(QuotaResource.TEACHER, partnerId);
 
         // Rich Domain: entity enforces state transition
         request.approve();

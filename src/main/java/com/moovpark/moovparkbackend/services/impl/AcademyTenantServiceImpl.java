@@ -108,6 +108,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public AcademyCourseResponse updateCourse(Integer userId, Integer courseId, AcademyTenantCourseRequest request) {
+        assertAcademyAllowed(userId);
         AcademyCourse existing = requireOwnedCourse(userId, courseId);
 
         if (request.title() != null) existing.setTitle(request.title());
@@ -132,6 +133,8 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public AcademyCourseResponse setPublished(Integer userId, Integer courseId, boolean published) {
+        // Sau downgrade vẫn cho unpublish để tenant gỡ nội dung cũ.
+        if (published) assertAcademyAllowed(userId);
         AcademyCourse course = requireOwnedCourse(userId, courseId);
         course.setIsPublished(published);
         return toCourseResponse(courseRepository.save(course), null);
@@ -149,6 +152,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public AcademyModuleResponse createModule(Integer userId, AcademyModuleRequest request) {
+        assertAcademyAllowed(userId);
         if (request.courseId() == null) {
             throw new IllegalArgumentException("courseId là bắt buộc khi tạo chương");
         }
@@ -168,6 +172,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public AcademyModuleResponse updateModule(Integer userId, Integer moduleId, AcademyModuleRequest request) {
+        assertAcademyAllowed(userId);
         AcademyModule module = requireOwnedModule(userId, moduleId);
         if (request.title() != null) module.setTitle(request.title());
         if (request.sortOrder() != null) module.setSortOrder(request.sortOrder());
@@ -187,6 +192,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public void reorderModules(Integer userId, AcademyReorderRequest request) {
+        assertAcademyAllowed(userId);
         if (request == null || request.items() == null) return;
         for (AcademyReorderRequest.Item item : request.items()) {
             AcademyModule module = requireOwnedModule(userId, item.id());
@@ -200,6 +206,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public AcademyLessonResponse createLesson(Integer userId, AcademyLessonRequest request) {
+        assertAcademyAllowed(userId);
         if (request.moduleId() == null) {
             throw new IllegalArgumentException("moduleId là bắt buộc khi tạo bài học");
         }
@@ -232,6 +239,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public AcademyLessonResponse updateLesson(Integer userId, Integer lessonId, AcademyLessonRequest request) {
+        assertAcademyAllowed(userId);
         AcademyLesson existing = requireOwnedLesson(userId, lessonId);
 
         if (request.title() != null) existing.setTitle(request.title());
@@ -264,6 +272,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public void reorderLessons(Integer userId, AcademyReorderRequest request) {
+        assertAcademyAllowed(userId);
         if (request == null || request.items() == null) return;
         for (AcademyReorderRequest.Item item : request.items()) {
             AcademyLesson lesson = requireOwnedLesson(userId, item.id());
@@ -275,6 +284,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     @Override
     @Transactional
     public AcademyLessonResponse uploadLessonFile(Integer userId, Integer lessonId, MultipartFile file) {
+        assertAcademyAllowed(userId);
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("File rỗng");
         }
@@ -321,6 +331,11 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
             throw new ForbiddenException("Chỉ tài khoản CENTER hoặc COMPLEX (root) mới soạn được khoá Academy.");
         }
         return partner;
+    }
+
+    private void assertAcademyAllowed(Integer userId) {
+        Partner root = resolveRootTenant(userId);
+        quotaValidator.assertFeatureAllowed(PlanFeature.TENANT_ACADEMY, root.getId());
     }
 
     private AcademyCourse requireOwnedCourse(Integer userId, Integer courseId) {

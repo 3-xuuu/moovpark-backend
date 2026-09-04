@@ -108,6 +108,7 @@ public class JobPostServiceImpl implements JobPostService {
     @Transactional
     public JobPostDetail updateJobPost(Integer id, UpdateJobPostRequest request, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
+        guardRecruitmentFeature(partnerId);
         var jobPost = findOwnedJobPost(id, partnerId);
 
         if (request.jobCategoryId() != null) {
@@ -150,6 +151,7 @@ public class JobPostServiceImpl implements JobPostService {
     @Transactional
     public void publishJobPost(Integer id, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_RECRUITMENT);
+        guardRecruitmentFeature(partnerId);
         var jobPost = findOwnedJobPost(id, partnerId);
         // Đã PUBLISHED rồi (vd bấm đăng 2 lần) thì bỏ qua check quota — tin này
         // đã nằm trong current usage, assertCanAdd sẽ tính nó 2 lần và tự chặn oan.
