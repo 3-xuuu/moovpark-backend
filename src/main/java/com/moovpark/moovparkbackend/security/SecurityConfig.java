@@ -25,6 +25,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
+    private final TrialReadOnlyFilter trialReadOnlyFilter;
     private final JwtAuthEntryPoint jwtAuthEntryPoint;
     private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
     private final AuthenticationProvider authenticationProvider;
@@ -258,7 +259,10 @@ public class SecurityConfig {
                 .authenticationProvider(authenticationProvider)
 
                 // 7. JWT filter BEFORE UsernamePasswordAuthenticationFilter
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                // 8. Trial read-only lock — chạy SAU jwtAuthFilter (cần Bearer token hợp lệ
+                //    còn nguyên trong request để tự parse partnerId claim).
+                .addFilterAfter(trialReadOnlyFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

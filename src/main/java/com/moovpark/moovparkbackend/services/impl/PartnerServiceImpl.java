@@ -45,6 +45,22 @@ import java.util.Set;
 @Slf4j
 public class PartnerServiceImpl implements PartnerService {
 
+    /**
+     * Thời hạn Free Trial của Center mới đăng ký — chương trình "Pioneer 1-Year Free".
+     *
+     * WHY hằng số thay vì literal rải rác?
+     * -> Trước đây {@code now.plusMonths(3)} lặp ở 2 nhánh; đổi chính sách phải nhớ
+     *    sửa cả hai. Một nguồn duy nhất, đổi 1 chỗ là xong.
+     *
+     * WHY 1 năm (trước là 3 tháng)?
+     * -> Chiến lược thâm nhập thị trường mới nổi (Châu Phi, Nam Mỹ, VN): trung tâm
+     *    nhập trọn dữ liệu học sinh/lớp/học phí trong 12 tháng → chi phí chuyển đổi
+     *    sang phần mềm khác trở nên rất lớn (lock-in effect). Đánh đổi: mất urgency
+     *    mua gói sớm, bù lại bằng quota chặt (500 HS, 5GB, 3 tài khoản quản lý) và
+     *    upsell theo ngữ cảnh khi chạm trần.
+     */
+    private static final int TRIAL_DURATION_DAYS = 365;
+
     private final PartnerRepository partnerRepository;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -80,14 +96,9 @@ public class PartnerServiceImpl implements PartnerService {
         //    data.planName() từ request → COMPLEX vô tình bị set "Plus" như CENTER,
         //    chiếm dụng quota miễn phí.
         //
-        //    CENTER là chủ thể duy nhất mua gói: default Trial 3 tháng, sau đó user
-        //    tự upgrade Pro/Plus qua /admin/subscription.
-        //
-        //    WHY 3 thang thay vi 1 nam (cu)?
-        //    -> 1 nam free trial qua dai → user khong cam thay urgency mua goi.
-        //       3 thang du de evaluate full features + cam nhan ROI, ngan dung de
-        //       drive conversion. Khop chuan SaaS industry (Slack 30d, Linear 14d,
-        //       MoovPark cho rong rai hon do market SEA chua quen subscription).
+        //    CENTER là chủ thể duy nhất mua gói: default Trial 1 năm
+        //    ({@link #TRIAL_DURATION_DAYS}), sau đó user tự upgrade Pro/Plus qua
+        //    /admin/subscription. Lý do chọn 1 năm: xem javadoc của hằng số.
         //
         //    PARTNER/MOOVPASS: kế thừa từ parent (xử lý ở addSubPartner), không
         //    được tạo qua endpoint register() public này → planName để trống an toàn.
@@ -106,11 +117,11 @@ public class PartnerServiceImpl implements PartnerService {
             //    sẽ được update bởi SubscriptionServiceImpl.upgradePartnerPlan().
             planName = PlanType.TRIAL.getDisplayName();
             isTrial = true;
-            expiryDate = now.plusMonths(3);
+            expiryDate = now.plusDays(TRIAL_DURATION_DAYS);
         } else {
             planName = data.planName() != null ? data.planName() : "";
             isTrial = "Trial".equalsIgnoreCase(planName);
-            expiryDate = isTrial ? now.plusMonths(3) : null;
+            expiryDate = isTrial ? now.plusDays(TRIAL_DURATION_DAYS) : null;
         }
 
         // WHY set initialQuota chỉ cho CENTER?

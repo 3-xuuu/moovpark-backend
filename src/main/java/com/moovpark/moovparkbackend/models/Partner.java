@@ -198,6 +198,16 @@ public class Partner extends BaseEntity {
     @Column(name = "trial_end_date")
     private LocalDateTime trialEndDate;
 
+    /**
+     * true = Trial đã hết hạn, bị khoá read-only (chỉ xem/xuất, chặn tạo/sửa/xoá).
+     * Set bởi {@link com.moovpark.moovparkbackend.services.payment.SubscriptionExpiryJob},
+     * gỡ khi upgrade lên gói trả phí. Enforce ở
+     * {@link com.moovpark.moovparkbackend.security.TrialReadOnlyFilter}.
+     */
+    @Column(name = "trial_locked", nullable = false)
+    @Builder.Default
+    private Boolean trialLocked = false;
+
     // --- Branding ---
 
     @JsonIgnore

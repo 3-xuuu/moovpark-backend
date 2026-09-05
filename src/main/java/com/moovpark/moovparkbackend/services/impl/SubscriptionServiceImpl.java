@@ -113,6 +113,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                     Boolean.TRUE.equals(center.getIsTrial()),
                     center.getTrialEndDate(),
                     center.getSubscriptionExpiry(),
+                    Boolean.TRUE.equals(center.getTrialLocked()),
                     plans,
                     false,              // canPurchase
                     center.getId(),
@@ -135,6 +136,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 Boolean.TRUE.equals(partner.getIsTrial()),
                 partner.getTrialEndDate(),
                 partner.getSubscriptionExpiry(),
+                Boolean.TRUE.equals(partner.getTrialLocked()),
                 plans,
                 canPurchase,
                 null,
@@ -946,6 +948,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // UPGRADE flow
         partner.setPlanName(invoice.getPlanName());
         partner.setIsTrial(false);
+        // WHY: gỡ khoá read-only của Trial hết hạn (nếu có) — mua gói xong phải
+        // ghi được ngay, không đợi vòng SubscriptionExpiryJob tiếp theo.
+        partner.setTrialLocked(false);
 
         // WHY dùng billingPeriod từ invoice thay vì hardcode +1 tháng?
         // -> YEARLY trả 1 lần cho 12 tháng, cần set expiry tương ứng.
@@ -1033,6 +1038,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         for (Partner child : children) {
             child.setPlanName(center.getPlanName());
             child.setIsTrial(false);
+            child.setTrialLocked(false);
             child.setSubscriptionExpiry(center.getSubscriptionExpiry());
             partnerRepository.save(child);
 

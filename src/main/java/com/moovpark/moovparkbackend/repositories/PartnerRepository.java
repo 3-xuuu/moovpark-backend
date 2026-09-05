@@ -96,4 +96,17 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
            "AND p.subscriptionExpiry < :now " +
            "AND p.planName <> 'Trial'")
     List<Partner> findExpiredCenters(@Param("now") java.time.LocalDateTime now);
+
+    /**
+     * Center Trial (gốc, KHÔNG phải zone con) đã hết hạn 1 năm nhưng chưa bị khoá
+     * read-only. Riêng khỏi {@link #findExpiredCenters} vì đó chỉ demote gói TRẢ
+     * PHÍ hết hạn về Trial (planName <> 'Trial') — Trial hết hạn phải bị KHOÁ,
+     * không phải demote (Trial đã là sàn thấp nhất rồi).
+     */
+    @Query("SELECT p FROM Partner p WHERE p.parentId IS NULL " +
+           "AND p.isTrial = true " +
+           "AND p.trialLocked = false " +
+           "AND p.subscriptionExpiry IS NOT NULL " +
+           "AND p.subscriptionExpiry < :now")
+    List<Partner> findExpiredUnlockedTrialCenters(@Param("now") java.time.LocalDateTime now);
 }

@@ -57,6 +57,13 @@ public class SubscriptionResponses {
             boolean isTrial,
             LocalDateTime trialEndDate,
             LocalDateTime subscriptionExpiry,
+            /**
+             * true = Trial đã hết hạn 1 năm, bị khoá read-only (chỉ xem/xuất, chặn
+             * tạo/sửa/xoá — enforce ở {@link com.moovpark.moovparkbackend.security.TrialReadOnlyFilter}).
+             * FE dùng để hiện banner + disable nút tạo mới thay vì để user bấm rồi
+             * ăn lỗi 423 mới biết.
+             */
+            boolean trialLocked,
             List<PlanInfo> plans,
             /** true = user có quyền mua gói (CENTER); false = sub-partner kế thừa */
             boolean canPurchase,

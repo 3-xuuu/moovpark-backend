@@ -74,5 +74,45 @@ public class SubscriptionExpiryJob {
                 log.error("Failed to demote expired subscription for centerId={}: {}", center.getId(), ex.getMessage(), ex);
             }
         }
+
+        lockExpiredTrials(now);
+    }
+
+    /**
+     * Khoá read-only Center Trial đã hết hạn 1 năm (chương trình "Pioneer
+     * 1-Year Free" — xem migration V20260905_01). Cascade xuống zone con vì
+     * TrialReadOnlyFilter chỉ đọc cờ trên chính partner gọi request; zone con
+     * không tự tra lên root ở mỗi request để tránh N+1.
+     *
+     * WHY tách khỏi vòng lặp demote phía trên?
+     * -> demote là chuyển gói TRẢ PHÍ hết hạn VỀ Trial (còn dùng được, chỉ mất
+     *    tính năng premium). Khoá Trial hết hạn là hành vi khác hẳn: Trial đã
+     *    là sàn thấp nhất, hết hạn thì chỉ còn cách khoá ghi để ép nâng cấp.
+     */
+    private void lockExpiredTrials(LocalDateTime now) {
+        List<Partner> expiredTrials = partnerRepository.findExpiredUnlockedTrialCenters(now);
+        if (expiredTrials.isEmpty()) {
+            return;
+        }
+
+        log.info("SubscriptionExpiryJob: Found {} expired Trial center(s) to lock read-only.", expiredTrials.size());
+
+        for (Partner center : expiredTrials) {
+            try {
+                center.setTrialLocked(true);
+                partnerRepository.save(center);
+
+                List<Partner> children = partnerRepository.findByParentId(center.getId());
+                for (Partner child : children) {
+                    child.setTrialLocked(true);
+                    partnerRepository.save(child);
+                }
+
+                log.info("Locked expired Trial centerId={} and its {} child sub-partner(s) to read-only.",
+                        center.getId(), children.size());
+            } catch (Exception ex) {
+                log.error("Failed to lock expired Trial for centerId={}: {}", center.getId(), ex.getMessage(), ex);
+            }
+        }
     }
 }
