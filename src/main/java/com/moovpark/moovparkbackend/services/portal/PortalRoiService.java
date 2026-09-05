@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.*;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import com.moovpark.moovparkbackend.utils.PortalRoiPdfI18n;
+import com.moovpark.moovparkbackend.utils.PortalRoiPdfI18n.Key;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,24 +84,29 @@ public class PortalRoiService {
     }
 
     public byte[] renderPdf(Investment investment, Long scenarioId) {
+        return renderPdf(investment, scenarioId, "en");
+    }
+
+    public byte[] renderPdf(Investment investment, Long scenarioId, String lang) {
         PortalRoiScenario scenario = scenarioRepository.findByIdAndInvestmentId(scenarioId, investment.getId())
                 .orElseThrow(() -> new NoSuchElementException("ROI scenario not found"));
         CalculationResponse r = readResult(scenario.getResultJson());
         StringBuilder rows = new StringBuilder();
-        r.metrics().forEach((key, value) -> rows.append("<tr><td>").append(PdfRenderSupport.esc(label(key)))
-                .append("</td><td class='number'>").append(PdfRenderSupport.esc(money(value, r.currency())))
+        r.metrics().forEach((key, value) -> rows.append("<tr><td>").append(PdfRenderSupport.esc(label(key, lang)))
+                .append("</td><td class='number'>").append(PdfRenderSupport.esc(formatMetric(key, value, r.currency(), lang)))
                 .append("</td></tr>"));
-        String approval = r.assumptionsApproved() ? "Approved assumptions" : "Draft assumptions — for discussion only";
+        String approval = tr(lang, r.assumptionsApproved() ? Key.APPROVED : Key.DRAFT);
         String html = """
                 <html><head><style>
                 @page { size:A4; margin:28mm 20mm; } body{font-family:'DejaVu Sans';color:#172033;font-size:11px}
                 h1{color:#0b1f3a;font-size:24px;margin-bottom:4px}.muted{color:#64748b}.notice{padding:10px;background:#fff7ed;border:1px solid #fdba74;margin:16px 0}
                 table{width:100%%;border-collapse:collapse;margin-top:18px}td{padding:8px;border-bottom:1px solid #e2e8f0}.number{text-align:right;font-weight:bold}
-                </style></head><body><h1>MoovPark ROI Scenario</h1><div class='muted'>%s · %s · %s · Assumption v%d</div>
-                <div class='notice'>%s. Projections are estimates, not a guarantee of financial performance.</div>
-                <table>%s</table><p class='muted'>Investor: %s · Generated: %s</p></body></html>
-                """.formatted(PdfRenderSupport.esc(scenario.getName()), r.model(), r.outlook(),
-                r.assumptionVersion(), approval, rows, PdfRenderSupport.esc(investment.getFullName()), LocalDateTime.now());
+                </style></head><body><h1>%s</h1><div class='muted'>%s · %s · %s · %s</div>
+                <div class='notice'>%s. %s</div>
+                <table>%s</table><p class='muted'>%s: %s · %s: %s</p></body></html>
+                """.formatted(tr(lang, Key.TITLE), PdfRenderSupport.esc(scenario.getName()), r.model(), outlook(lang, r.outlook()),
+                tr(lang, Key.ASSUMPTION_VERSION).formatted(r.assumptionVersion()), approval, tr(lang, Key.DISCLAIMER), rows,
+                tr(lang, Key.INVESTOR), PdfRenderSupport.esc(investment.getFullName()), tr(lang, Key.GENERATED), LocalDateTime.now());
         return pdf.toPdf(html, "portal ROI scenario", scenarioId.intValue());
     }
 
@@ -211,7 +218,33 @@ public class PortalRoiService {
     private BigDecimal sum(BigDecimal... values) { return Arrays.stream(values).reduce(BigDecimal.ZERO, (x, y) -> x.add(y, MC)); }
     private BigDecimal bd(long n) { return BigDecimal.valueOf(n); }
     private Factors factors(String outlook) { return switch (outlook) { case "CONSERVATIVE" -> new Factors(new BigDecimal("0.85"), new BigDecimal("1.10"), new BigDecimal("1.05")); case "UPSIDE" -> new Factors(new BigDecimal("1.15"), new BigDecimal("0.95"), new BigDecimal("0.95")); default -> new Factors(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE); }; }
-    private String label(String key) { return key.replaceAll("([a-z])([A-Z])", "$1 $2").replace("Pct", "%"); }
+    private String label(String key, String lang) {
+        Key translationKey = switch (key) {
+            case "totalCapex" -> Key.TOTAL_CAPEX;
+            case "monthlyRevenue" -> Key.MONTHLY_REVENUE;
+            case "monthlyOpex" -> Key.MONTHLY_OPEX;
+            case "netProfit" -> Key.NET_PROFIT;
+            case "profitMarginPct" -> Key.PROFIT_MARGIN;
+            case "breakevenMonths" -> Key.BREAKEVEN_MONTHS;
+            case "staffCostSavedAnnual" -> Key.STAFF_COST_SAVED_ANNUAL;
+            case "affiliateRevenueAnnual" -> Key.AFFILIATE_REVENUE_ANNUAL;
+            case "platformFeeAnnual" -> Key.PLATFORM_FEE_ANNUAL;
+            case "netAnnualBenefit" -> Key.NET_ANNUAL_BENEFIT;
+            case "oneTimeLicensingFee" -> Key.ONE_TIME_LICENSING_FEE;
+            default -> null;
+        };
+        return translationKey == null ? key.replaceAll("([a-z])([A-Z])", "$1 $2").replace("Pct", "%") : tr(lang, translationKey);
+    }
+    private String formatMetric(String key, BigDecimal value, String currency, String lang) {
+        if ("profitMarginPct".equals(key)) return "%,.2f%%".formatted(value);
+        if ("breakevenMonths".equals(key)) return value.signum() < 0
+                ? tr(lang, Key.OVER_60_MONTHS) : "%s %s".formatted(value.toBigInteger(), tr(lang, Key.MONTHS));
+        return money(value, currency);
+    }
+    private String outlook(String lang, String value) {
+        return tr(lang, switch (value) { case "CONSERVATIVE" -> Key.CONSERVATIVE; case "UPSIDE" -> Key.UPSIDE; default -> Key.BASE; });
+    }
+    private String tr(String lang, Key key) { return PortalRoiPdfI18n.t(lang, key); }
     private String money(BigDecimal value, String currency) { return "%s %,.2f".formatted(currency, value); }
     private record Factors(BigDecimal revenue, BigDecimal capex, BigDecimal opex) {}
 }

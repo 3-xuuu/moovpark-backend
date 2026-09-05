@@ -140,10 +140,11 @@ public class ReportTemplateController {
     public ResponseEntity<byte[]> previewPdf(
             @PathVariable Integer id,
             @RequestParam Integer partnerId,
+            @RequestParam(required = false) String lang,
             @AuthenticationPrincipal User user) {
         var scope = scopeResolver.resolve(user, partnerId);
         ReportTemplateDetail detail = templateService.getTemplateDetail(id, scope.rootTenantId());
-        byte[] pdf = pdfService.renderPreview(detail);
+        byte[] pdf = pdfService.renderPreview(detail, lang);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"template-" + id + "-preview.pdf\"")

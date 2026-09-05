@@ -43,9 +43,12 @@ public final class SubscriptionEmailI18n {
     private static final Map<Key, String> TH = new EnumMap<>(Key.class);
     private static final Map<Key, String> ID = new EnumMap<>(Key.class);
     private static final Map<Key, String> MS = new EnumMap<>(Key.class);
+    private static final Map<Key, String> FR = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ES = new EnumMap<>(Key.class);
 
     private static final Map<String, Map<Key, String>> BY_LANG = Map.of(
-            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS);
+            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS,
+            "fr", FR, "es", ES);
 
     private static void reg(Key k, String vi, String en, String zh, String th, String id, String ms) {
         VI.put(k, vi); EN.put(k, en); ZH.put(k, zh); TH.put(k, th); ID.put(k, id); MS.put(k, ms);
@@ -139,6 +142,35 @@ public final class SubscriptionEmailI18n {
         reg(Key.FOOTER_TEAM,
                 "Đội ngũ MoovPark", "The MoovPark Team", "MoovPark 团队",
                 "ทีมงาน MoovPark", "Tim MoovPark", "Pasukan MoovPark");
+
+        // French and Spanish were added after the original six-locale catalog.
+        frEs(Key.SUBJECT, "MoovPark - Confirmation du paiement de la commande {0}", "MoovPark - Confirmación de pago del pedido {0}");
+        frEs(Key.TITLE, "Paiement effectué", "Pago realizado");
+        frEs(Key.GREETING, "Bonjour {0},", "Hola {0},");
+        frEs(Key.INTRO, "MoovPark confirme que votre commande a bien été payée. Détails de la commande :", "MoovPark confirma que su pedido se ha pagado correctamente. Detalles del pedido:");
+        frEs(Key.L_ORDER_ID, "Numéro de commande", "Número de pedido");
+        frEs(Key.L_TXN_TYPE, "Type de transaction", "Tipo de transacción");
+        frEs(Key.L_PLAN, "Offre", "Plan");
+        frEs(Key.L_PAID_AT, "Date du paiement", "Fecha de pago");
+        frEs(Key.L_TOTAL, "Total", "Total");
+        frEs(Key.TXN_UPGRADE, "Mise à niveau de l’offre", "Mejora del plan");
+        frEs(Key.TXN_TOPUP, "Ajout de places Partner", "Añadir plazas de Partner");
+        frEs(Key.PERIOD_YEAR, "1 an", "1 año");
+        frEs(Key.PERIOD_MONTH, "1 mois", "1 mes");
+        frEs(Key.CTA_HEADING, "Besoin d’une facture avec TVA ?", "¿Necesita una factura con IVA?");
+        frEs(Key.CTA_BODY, "Si vous avez oublié de fournir les informations de facturation lors du paiement, connectez-vous puis ouvrez « Historique des achats » dans votre tableau de bord pour demander la facture de cette commande.", "Si olvidó facilitar los datos de facturación al pagar, inicie sesión y abra «Historial de compras» en su panel para solicitar la factura de este pedido.");
+        frEs(Key.REQ_HEADING, "Votre demande de facture avec TVA a été enregistrée", "Se ha registrado su solicitud de factura con IVA");
+        frEs(Key.REQ_COMPANY, "Société", "Empresa");
+        frEs(Key.REQ_TAX, "Numéro fiscal", "Número fiscal");
+        frEs(Key.REQ_BODY, "La facture sera émise et vous sera envoyée prochainement.", "La factura se emitirá y se le enviará en breve.");
+        frEs(Key.FOOTER_AUTO, "Ceci est un e-mail automatique de MoovPark. Merci de ne pas y répondre.", "Este es un correo automático de MoovPark. No responda a este mensaje.");
+        frEs(Key.FOOTER_REGARDS, "Cordialement,", "Atentamente,");
+        frEs(Key.FOOTER_TEAM, "L’équipe MoovPark", "El equipo de MoovPark");
+    }
+
+    private static void frEs(Key key, String fr, String es) {
+        FR.put(key, fr);
+        ES.put(key, es);
     }
 
     /** Lay text dich theo lang. Fallback: bang(lang) → bang(FALLBACK). */
@@ -151,7 +183,9 @@ public final class SubscriptionEmailI18n {
 
     private static String normalize(String lang) {
         if (lang == null) return FALLBACK;
-        String l = lang.trim().toLowerCase();
+        String l = lang.trim().toLowerCase(java.util.Locale.ROOT);
+        int separator = l.indexOf('-');
+        if (separator > 0) l = l.substring(0, separator);
         return BY_LANG.containsKey(l) ? l : FALLBACK;
     }
 }

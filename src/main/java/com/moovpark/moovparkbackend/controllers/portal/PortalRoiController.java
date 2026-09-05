@@ -34,10 +34,10 @@ public class PortalRoiController {
     public List<PortalRoiService.ScenarioResponse> list() { return service.list(current()); }
 
     @GetMapping("/scenarios/{id}/pdf")
-    public ResponseEntity<byte[]> pdf(@PathVariable Long id) {
+    public ResponseEntity<byte[]> pdf(@PathVariable Long id, @RequestParam(required = false) String lang) {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("MoovPark_ROI_" + id + ".pdf").build().toString())
-                .body(service.renderPdf(current(), id));
+                .body(service.renderPdf(current(), id, lang));
     }
 
     private Investment current() {

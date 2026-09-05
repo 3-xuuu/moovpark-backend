@@ -161,6 +161,7 @@ public class ReportController {
     public ResponseEntity<byte[]> reportPdf(
             @PathVariable Integer id,
             @RequestParam Integer partnerId,
+            @RequestParam(required = false) String lang,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
         assertReportReadable(user, id);
@@ -174,7 +175,7 @@ public class ReportController {
                 // Template đã xoá — render fallback từ snapshot trong results.
             }
         }
-        byte[] pdf = pdfService.renderReport(detail, template);
+        byte[] pdf = pdfService.renderReport(detail, template, lang);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"report-" + id + ".pdf\"")

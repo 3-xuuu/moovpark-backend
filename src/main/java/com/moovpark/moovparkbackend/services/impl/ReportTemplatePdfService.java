@@ -6,6 +6,8 @@ import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportTemplateD
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.SectionResponse;
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import com.moovpark.moovparkbackend.utils.StudentReportI18n;
+import com.moovpark.moovparkbackend.utils.StudentReportI18n.Key;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -39,7 +41,11 @@ public class ReportTemplatePdfService {
     private final PdfRenderSupport pdf;
 
     public byte[] renderPreview(ReportTemplateDetail t) {
-        return pdf.toPdf(buildHtml(t), "template preview", t.id());
+        return renderPreview(t, "en");
+    }
+
+    public byte[] renderPreview(ReportTemplateDetail t, String lang) {
+        return pdf.toPdf(buildHtml(t, lang), "template preview", t.id());
     }
 
     /**
@@ -47,19 +53,23 @@ public class ReportTemplatePdfService {
      * (report free-text legacy / template đã xoá) → fallback render flat results.
      */
     public byte[] renderReport(ReportDetail report, ReportTemplateDetail template) {
-        return pdf.toPdf(buildReportHtml(report, template), "report", report.id());
+        return renderReport(report, template, "en");
+    }
+
+    public byte[] renderReport(ReportDetail report, ReportTemplateDetail template, String lang) {
+        return pdf.toPdf(buildReportHtml(report, template, lang), "report", report.id());
     }
 
     // ──────────────────────── HTML builder ────────────────────────
 
-    private String buildHtml(ReportTemplateDetail t) {
+    private String buildHtml(ReportTemplateDetail t, String lang) {
         String color = blankToDefault(t.primaryColor(), "#1d4ed8");
 
         StringBuilder sb = new StringBuilder(4096);
         openHtml(sb, color, t.orientation(), t.pageSize());
 
         // Header: brand banner + student meta (form trống, chưa có HV/level).
-        appendHeader(sb, t, null, null, null);
+        appendHeader(sb, t, null, null, null, lang);
 
         // Mascot float phải → intro wrap bên trái (giống mẫu).
         appendIllustrations(sb, t);
@@ -68,11 +78,11 @@ public class ReportTemplatePdfService {
         sb.append("<div style=\"clear:both;\"></div>");
 
         // Sections — 2 cột (giống PDF mẫu), form trống (values=null).
-        sb.append(renderSectionsTwoColumn(t.sections(), null));
+        sb.append(renderSectionsTwoColumn(t.sections(), null, lang));
 
         // Trainer notes block (trống)
         sb.append("<div class=\"notes-h\">")
-          .append(esc(blankToDefault(t.trainerNotesLabel(), "TRAINERS NOTES")))
+          .append(esc(notBlank(t.trainerNotesLabel()) ? t.trainerNotesLabel() : tr(lang, Key.TRAINER_NOTES)))
           .append("</div><div class=\"notes-box\"></div>");
 
         appendBrandFooter(sb, t);
@@ -81,7 +91,7 @@ public class ReportTemplatePdfService {
     }
 
     /** Report đã điền của 1 học viên. template==null → fallback flat results. */
-    private String buildReportHtml(ReportDetail r, ReportTemplateDetail t) {
+    private String buildReportHtml(ReportDetail r, ReportTemplateDetail t, String lang) {
         String color = t != null ? blankToDefault(t.primaryColor(), "#1d4ed8") : "#1d4ed8";
         String orientation = t != null ? t.orientation() : "PORTRAIT";
         String pageSize = t != null ? t.pageSize() : "A4";
@@ -91,7 +101,7 @@ public class ReportTemplatePdfService {
 
         // Header: logo + brand banner + tên HV + level/class (đã điền).
         if (t != null) {
-            appendHeader(sb, t, blankToDefault(r.studentName(), "—"), r.className(), r.level());
+            appendHeader(sb, t, blankToDefault(r.studentName(), "—"), r.className(), r.level(), lang);
             appendIllustrations(sb, t);
             appendIntro(sb, t);
             // SESSION → ngày buổi; TERM → term của report (fallback term template).
@@ -103,11 +113,11 @@ public class ReportTemplatePdfService {
         } else {
             // Report free-text (không template): header tối giản.
             sb.append("<table class=\"hdr\"><tr><td class=\"hdr-left\">")
-              .append("<div class=\"brand-banner\">REPORT</div></td>")
-              .append("<td class=\"meta\"><div>NAME: <b>")
+              .append("<div class=\"brand-banner\">").append(esc(tr(lang, Key.REPORT))).append("</div></td>")
+              .append("<td class=\"meta\"><div>").append(esc(tr(lang, Key.NAME))).append(": <b>")
               .append(esc(blankToDefault(r.studentName(), "—"))).append("</b></div>");
             if (notBlank(r.className())) {
-                sb.append("<div>CLASS: <b>").append(esc(r.className())).append("</b></div>");
+                sb.append("<div>").append(esc(tr(lang, Key.CLASS_NAME))).append(": <b>").append(esc(r.className())).append("</b></div>");
             }
             sb.append("</td></tr></table>");
         }
@@ -120,13 +130,13 @@ public class ReportTemplatePdfService {
         }
 
         if (t != null && t.sections() != null && !t.sections().isEmpty()) {
-            sb.append(renderSectionsTwoColumn(t.sections(), values));
+            sb.append(renderSectionsTwoColumn(t.sections(), values, lang));
         } else {
-            sb.append(renderFlatResults(results));
+            sb.append(renderFlatResults(results, lang));
         }
 
         // Trainer notes = comment.
-        String notesLabel = (t != null && notBlank(t.trainerNotesLabel())) ? t.trainerNotesLabel() : "TRAINERS NOTES";
+        String notesLabel = (t != null && notBlank(t.trainerNotesLabel())) ? t.trainerNotesLabel() : tr(lang, Key.TRAINER_NOTES);
         sb.append("<div class=\"notes-h\">").append(esc(notesLabel)).append("</div>");
         sb.append("<div class=\"notes-box filled\">").append(esc(blankToDefault(r.comment(), ""))).append("</div>");
 
@@ -186,25 +196,25 @@ public class ReportTemplatePdfService {
      * <p>{@code .hdr-left} khoá {@code flex-shrink:0} để cột phải (NAME có underline
      * dài) không bóp hẹp banner gây wrap.</p>
      */
-    private void appendHeader(StringBuilder sb, ReportTemplateDetail t, String studentName, String className, String level) {
+    private void appendHeader(StringBuilder sb, ReportTemplateDetail t, String studentName, String className, String level, String lang) {
         // Header chỉ còn banner tên chương trình (đã bỏ logo header đầu trang).
-        String banner = notBlank(t.headerText()) ? t.headerText() : blankToDefault(t.title(), "REPORT");
+        String banner = notBlank(t.headerText()) ? t.headerText() : blankToDefault(t.title(), tr(lang, Key.REPORT));
         boolean form = studentName == null;  // preview = form trống (chưa có HV).
         sb.append("<table class=\"hdr\"><tr>");
         sb.append("<td class=\"hdr-left\"><div class=\"brand-banner\">").append(esc(banner)).append("</div></td>");
         // NAME / LEVEL / CLASS nằm NGANG trên 1 dòng (canh phải, sát line).
         sb.append("<td class=\"meta\">");
-        sb.append("<span class=\"mi\">NAME: <b>")
+        sb.append("<span class=\"mi\">").append(esc(tr(lang, Key.NAME))).append(": <b>")
           .append(form ? "<span class=\"nblank\"></span>" : esc(studentName))
           .append("</b></span>");
         // LEVEL nhập theo report (không còn ở template): form → gạch trống; report → giá trị.
         if (form) {
-            sb.append("<span class=\"mi\">LEVEL: <b><span class=\"nblank short\"></span></b></span>");
+            sb.append("<span class=\"mi\">").append(esc(tr(lang, Key.LEVEL))).append(": <b><span class=\"nblank short\"></span></b></span>");
         } else if (notBlank(level)) {
-            sb.append("<span class=\"mi\">LEVEL: <b>").append(esc(level)).append("</b></span>");
+            sb.append("<span class=\"mi\">").append(esc(tr(lang, Key.LEVEL))).append(": <b>").append(esc(level)).append("</b></span>");
         }
         if (notBlank(className)) {
-            sb.append("<span class=\"mi\">CLASS: <b>").append(esc(className)).append("</b></span>");
+            sb.append("<span class=\"mi\">").append(esc(tr(lang, Key.CLASS_NAME))).append(": <b>").append(esc(className)).append("</b></span>");
         }
         sb.append("</td></tr></table>");
     }
@@ -253,9 +263,9 @@ public class ReportTemplatePdfService {
      * Sections vào bảng 2 cột. {@code values}=null → form trống; else điền giá trị
      * theo criterionId.
      */
-    private String renderSectionsTwoColumn(List<SectionResponse> sections, Map<Integer, String> values) {
+    private String renderSectionsTwoColumn(List<SectionResponse> sections, Map<Integer, String> values, String lang) {
         if (sections == null || sections.isEmpty()) {
-            return "<div class=\"intro\">No sections defined yet.</div>";
+            return "<div class=\"intro\">" + esc(tr(lang, Key.NO_SECTIONS)) + "</div>";
         }
         StringBuilder sb = new StringBuilder();
         sb.append("<table class=\"grid\"><tr><td>");
@@ -301,10 +311,10 @@ public class ReportTemplatePdfService {
     }
 
     /** Fallback khi không có template structure: liệt kê label/value phẳng. */
-    private String renderFlatResults(List<ReportDetailInfo> results) {
+    private String renderFlatResults(List<ReportDetailInfo> results, String lang) {
         if (results == null || results.isEmpty()) return "";
         StringBuilder sb = new StringBuilder();
-        sb.append("<div class=\"sec-h\">RESULTS</div>");
+        sb.append("<div class=\"sec-h\">").append(esc(tr(lang, Key.RESULTS))).append("</div>");
         for (ReportDetailInfo info : results) {
             String label = info.getLabel() != null ? info.getLabel()
                     : (info.getTemplateTitle() != null ? info.getTemplateTitle() : "—");
@@ -379,5 +389,9 @@ public class ReportTemplatePdfService {
     /** Escape cho XHTML well-formed. */
     private String esc(String s) {
         return PdfRenderSupport.esc(s);
+    }
+
+    private static String tr(String lang, Key key) {
+        return StudentReportI18n.t(lang, key);
     }
 }
