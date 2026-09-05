@@ -176,7 +176,7 @@ public class AdminPromoController {
             boolean hasSgd = amountOffSgdCents != null && amountOffSgdCents > 0;
             if (!hasVnd && !hasSgd) {
                 throw new BusinessException(
-                        "Mã loại FIXED phải có ít nhất 1 số tiền giảm (VND hoặc SGD).");
+                        "Mã loại FIXED phải có ít nhất 1 số tiền giảm (VND hoặc USD).");
             }
         }
     }

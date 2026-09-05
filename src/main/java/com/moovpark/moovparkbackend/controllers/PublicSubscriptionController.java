@@ -28,10 +28,11 @@ import java.util.Map;
  *    2. Tránh accidentally leak admin-only field nếu admin endpoint thêm field mới
  *    3. Read-only, cache-friendly (có thể CDN cache layer sau này)
  *
- * WHY return dual currency thay vì để FE convert?
- * -> Currency được lưu trữ trong DB (basePriceVnd + basePriceSgdCents). Convert
+ * WHY return 3 currency thay vì để FE convert?
+ * -> Currency được lưu trữ trong DB (basePriceVnd/SgdCents/EurCents). Convert
  *    runtime cần exchange rate API → biến động, không deterministic. FE đơn
- *    giản pick currency theo i18n locale (vi → VND, khác → SGD).
+ *    giản pick currency theo COUNTRY (không phải locale ngôn ngữ) qua
+ *    resolveSubscriptionCurrency: VN → VND, Eurozone → EUR, còn lại → USD.
  */
 @RestController
 @RequestMapping("/api/public/subscription")

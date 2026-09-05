@@ -23,7 +23,7 @@ public class PromoResponses {
             long discountAmount,     // đơn vị nhỏ nhất theo currency
             long baseAmount,
             long finalAmount,
-            String currency,         // "VND" | "SGD"
+            String currency,         // "VND" | "USD" | "EUR" (legacy "SGD" cho invoice cũ)
             String message           // label khi valid, lý do khi invalid
     ) {
         public static PromoValidation invalid(String code, String reason) {
