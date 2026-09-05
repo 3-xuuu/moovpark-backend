@@ -48,4 +48,21 @@ public interface TuitionPaymentIntentRepository extends JpaRepository<TuitionPay
             """)
     List<TuitionPaymentIntent> findStalePending(@Param("from") java.time.LocalDateTime from,
                                                  @Param("to") java.time.LocalDateTime to);
+
+    /**
+     * Intent PENDING của các registration thuộc 1 phụ huynh — nguồn cho màn
+     * "Học phí" trên app family. Chỉ REGISTRATION (sourceRefId trỏ
+     * registration_requests.id) — mirror đúng ranh giới hiện tại của
+     * TuitionPaymentIntent, chưa có nguồn nào khác cần đọc theo parentId.
+     */
+    @Query("""
+            SELECT i FROM TuitionPaymentIntent i
+            WHERE i.sourceType = com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType.REGISTRATION
+              AND i.status = com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus.PENDING
+              AND i.sourceRefId IN (
+                  SELECT r.id FROM RegistrationRequest r WHERE r.parentId = :parentId
+              )
+            ORDER BY i.createdAt DESC
+            """)
+    List<TuitionPaymentIntent> findPendingByParentId(@Param("parentId") Integer parentId);
 }

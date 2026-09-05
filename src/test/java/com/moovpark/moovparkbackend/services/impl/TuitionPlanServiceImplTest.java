@@ -1,0 +1,243 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.AttachPlanToClassRequest;
+import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.SaveTuitionPlanRequest;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
+import com.moovpark.moovparkbackend.models.TuitionPlan;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeType;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+/**
+ * Trọng tâm: versioning close-old-create-new, guard currency VND khi center
+ * đã kết nối cổng online, và ownership check class/plan cùng 1 partner lúc
+ * gắn vào lớp — xem docs/TUITION_PLAN.md Pha 1.
+ */
+class TuitionPlanServiceImplTest {
+
+    private TuitionPlanRepository tuitionPlanRepository;
+    private ClassTuitionPlanRepository classTuitionPlanRepository;
+    private ClassRepository classRepository;
+    private PartnerPaymentProviderRepository paymentProviderRepository;
+    private PartnerRepository partnerRepository;
+
+    private TuitionPlanServiceImpl service;
+
+    private static final Integer PARTNER_ID = 10;
+
+    @BeforeEach
+    void setUp() {
+        tuitionPlanRepository = mock(TuitionPlanRepository.class);
+        classTuitionPlanRepository = mock(ClassTuitionPlanRepository.class);
+        classRepository = mock(ClassRepository.class);
+        paymentProviderRepository = mock(PartnerPaymentProviderRepository.class);
+        partnerRepository = mock(PartnerRepository.class);
+
+        service = new TuitionPlanServiceImpl(
+                tuitionPlanRepository, classTuitionPlanRepository, classRepository,
+                paymentProviderRepository, partnerRepository);
+
+        when(tuitionPlanRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(paymentProviderRepository.findByPartnerId(any())).thenReturn(Optional.empty());
+        when(partnerRepository.findById(any())).thenReturn(Optional.empty());
+    }
+
+    private SaveTuitionPlanRequest oneTimeRequest(Integer id, String currency) {
+        return new SaveTuitionPlanRequest(id, "Gói cơ bản", TuitionChargeType.ONE_TIME,
+                null, BigDecimal.valueOf(2_400_000), null, currency, 7);
+    }
+
+    // ── save: create ─────────────────────────────────────────────────
+
+    @Test
+    void save_create_setsPartnerIdAndEffectiveFromNoEffectiveTo() {
+        var result = service.save(oneTimeRequest(null, "VND"), PARTNER_ID);
+
+        assertThat(result.partnerId()).isEqualTo(PARTNER_ID);
+        assertThat(result.active()).isTrue();
+        assertThat(result.effectiveTo()).isNull();
+        verify(tuitionPlanRepository, times(1)).save(any());
+    }
+
+    @Test
+    void save_create_perSession_requiresPricePerSessionPositive() {
+        var req = new SaveTuitionPlanRequest(null, "Gói buổi", TuitionChargeType.PER_SESSION,
+                10, null, BigDecimal.ZERO, "VND", null);
+
+        assertThatThrownBy(() -> service.save(req, PARTNER_ID))
+                .isInstanceOf(BusinessException.class);
+        verify(tuitionPlanRepository, never()).save(any());
+    }
+
+    // ── save: update = close old + create new ──────────────────────────
+
+    @Test
+    void save_update_closesOldPlanAndCreatesNewVersion() {
+        TuitionPlan old = TuitionPlan.builder().id(1).partnerId(PARTNER_ID)
+                .name("Cũ").chargeType(TuitionChargeType.ONE_TIME)
+                .price(BigDecimal.valueOf(2_000_000)).currencyCode("VND").build();
+        when(tuitionPlanRepository.findByIdAndEffectiveToIsNull(1)).thenReturn(Optional.of(old));
+
+        service.save(oneTimeRequest(1, "VND"), PARTNER_ID);
+
+        assertThat(old.getEffectiveTo()).isNotNull(); // old closed
+
+        var captor = org.mockito.ArgumentCaptor.forClass(TuitionPlan.class);
+        verify(tuitionPlanRepository, times(2)).save(captor.capture()); // 1 close old + 1 create new
+        assertThat(captor.getAllValues().get(0)).isSameAs(old); // first save = mutate old in place
+        assertThat(captor.getAllValues().get(1)).isNotSameAs(old); // second save = brand new row
+    }
+
+    @Test
+    void save_update_wrongPartner_throws() {
+        TuitionPlan old = TuitionPlan.builder().id(1).partnerId(999)
+                .name("Cũ").chargeType(TuitionChargeType.ONE_TIME)
+                .price(BigDecimal.valueOf(2_000_000)).currencyCode("VND").build();
+        when(tuitionPlanRepository.findByIdAndEffectiveToIsNull(1)).thenReturn(Optional.of(old));
+
+        assertThatThrownBy(() -> service.save(oneTimeRequest(1, "VND"), PARTNER_ID))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    // ── save: guard currency VND khi đã kết nối cổng online ────────────
+
+    @Test
+    void save_nonVndCurrency_blockedWhenGatewayConnected() {
+        when(paymentProviderRepository.findByPartnerId(PARTNER_ID))
+                .thenReturn(Optional.of(PartnerPaymentProvider.builder().partnerId(PARTNER_ID).build()));
+
+        assertThatThrownBy(() -> service.save(oneTimeRequest(null, "SGD"), PARTNER_ID))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("VND");
+        verify(tuitionPlanRepository, never()).save(any());
+    }
+
+    @Test
+    void save_nonVndCurrency_allowedWhenNoGatewayConnected() {
+        var result = service.save(oneTimeRequest(null, "SGD"), PARTNER_ID);
+        assertThat(result.currencyCode()).isEqualTo("SGD");
+    }
+
+    @Test
+    void save_nonVndCurrency_blockedViaParentGatewayFallback() {
+        // Zone chưa có config riêng nhưng root (parentId) đã kết nối — mirror
+        // TuitionPaymentGatewayResolver.resolveFor fallback.
+        when(paymentProviderRepository.findByPartnerId(PARTNER_ID)).thenReturn(Optional.empty());
+        when(partnerRepository.findById(PARTNER_ID))
+                .thenReturn(Optional.of(Partner.builder().id(PARTNER_ID).parentId(1).build()));
+        when(paymentProviderRepository.findByPartnerId(1))
+                .thenReturn(Optional.of(PartnerPaymentProvider.builder().partnerId(1).build()));
+
+        assertThatThrownBy(() -> service.save(oneTimeRequest(null, "SGD"), PARTNER_ID))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    // ── close ─────────────────────────────────────────────────────────
+
+    @Test
+    void close_setsEffectiveToOnActivePlan() {
+        TuitionPlan plan = TuitionPlan.builder().id(5).partnerId(PARTNER_ID)
+                .chargeType(TuitionChargeType.ONE_TIME).currencyCode("VND").build();
+        when(tuitionPlanRepository.findByIdAndEffectiveToIsNull(5)).thenReturn(Optional.of(plan));
+
+        service.close(5, PARTNER_ID);
+
+        assertThat(plan.getEffectiveTo()).isNotNull();
+        verify(tuitionPlanRepository).save(plan);
+    }
+
+    // ── attach/detach class ──────────────────────────────────────────
+
+    @Test
+    void attachToClass_planFromAnotherPartner_notFound() {
+        // findOwnedClass/findOwnedPlan đều lọc theo partnerId của caller — 1
+        // plan thuộc center khác vô hình với center này, kể cả biết đúng id.
+        ClassEntity classEntity = ClassEntity.builder().id(20).partnerId(PARTNER_ID).build();
+        TuitionPlan plan = TuitionPlan.builder().id(1).partnerId(999)
+                .chargeType(TuitionChargeType.ONE_TIME).currencyCode("VND")
+                .effectiveFrom(java.time.LocalDateTime.now()).build();
+        when(classRepository.findByIdAndPartnerId(20, PARTNER_ID)).thenReturn(Optional.of(classEntity));
+        when(tuitionPlanRepository.findById(1)).thenReturn(Optional.of(plan));
+
+        assertThatThrownBy(() -> service.attachToClass(20, 1, null, PARTNER_ID))
+                .isInstanceOf(ResourceNotFoundException.class);
+        verify(classTuitionPlanRepository, never()).save(any());
+    }
+
+    @Test
+    void attachToClass_classNotOwned_throwsNotFound() {
+        when(classRepository.findByIdAndPartnerId(20, PARTNER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.attachToClass(20, 1, null, PARTNER_ID))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void attachToClass_success_savesLinkWithOverride() {
+        ClassEntity classEntity = ClassEntity.builder().id(20).partnerId(PARTNER_ID).build();
+        TuitionPlan plan = TuitionPlan.builder().id(1).partnerId(PARTNER_ID)
+                .chargeType(TuitionChargeType.ONE_TIME).currencyCode("VND")
+                .effectiveFrom(java.time.LocalDateTime.now()).build();
+        when(classRepository.findByIdAndPartnerId(20, PARTNER_ID)).thenReturn(Optional.of(classEntity));
+        when(tuitionPlanRepository.findById(1)).thenReturn(Optional.of(plan));
+        when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 1)).thenReturn(Optional.empty());
+
+        service.attachToClass(20, 1, new AttachPlanToClassRequest(BigDecimal.valueOf(1_800_000)), PARTNER_ID);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(ClassTuitionPlan.class);
+        verify(classTuitionPlanRepository).save(captor.capture());
+        assertThat(captor.getValue().getPriceOverride()).isEqualByComparingTo("1800000");
+    }
+
+    @Test
+    void listForClass_resolvedAmount_prefersOverrideOverPlanPrice() {
+        ClassEntity classEntity = ClassEntity.builder().id(20).partnerId(PARTNER_ID).numberOfSessions(8).build();
+        TuitionPlan plan = TuitionPlan.builder().id(1).partnerId(PARTNER_ID).name("Gói")
+                .chargeType(TuitionChargeType.PER_SESSION).pricePerSession(BigDecimal.valueOf(300_000))
+                .currencyCode("VND").build();
+        ClassTuitionPlan link = ClassTuitionPlan.builder().classId(20).tuitionPlanId(1)
+                .priceOverride(BigDecimal.valueOf(2_000_000)).tuitionPlan(plan).build();
+        when(classRepository.findByIdAndPartnerId(20, PARTNER_ID)).thenReturn(Optional.of(classEntity));
+        when(classTuitionPlanRepository.findActiveByClassId(20)).thenReturn(List.of(link));
+
+        var result = service.listForClass(20, PARTNER_ID);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).resolvedAmount()).isEqualByComparingTo("2000000");
+    }
+
+    @Test
+    void listForClass_resolvedAmount_fallsBackToPlanPricePerSessionTimesClassSessions() {
+        ClassEntity classEntity = ClassEntity.builder().id(20).partnerId(PARTNER_ID).numberOfSessions(8).build();
+        TuitionPlan plan = TuitionPlan.builder().id(1).partnerId(PARTNER_ID).name("Gói")
+                .chargeType(TuitionChargeType.PER_SESSION).pricePerSession(BigDecimal.valueOf(300_000))
+                .currencyCode("VND").build();
+        ClassTuitionPlan link = ClassTuitionPlan.builder().classId(20).tuitionPlanId(1)
+                .tuitionPlan(plan).build(); // no override
+        when(classRepository.findByIdAndPartnerId(20, PARTNER_ID)).thenReturn(Optional.of(classEntity));
+        when(classTuitionPlanRepository.findActiveByClassId(20)).thenReturn(List.of(link));
+
+        var result = service.listForClass(20, PARTNER_ID);
+
+        assertThat(result.get(0).resolvedAmount()).isEqualByComparingTo("2400000"); // 300k * 8
+    }
+}

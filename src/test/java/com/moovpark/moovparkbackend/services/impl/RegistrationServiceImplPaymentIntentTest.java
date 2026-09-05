@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
+import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
@@ -75,7 +76,8 @@ class RegistrationServiceImplPaymentIntentTest {
                 moovPassKeyService,
                 revenueLedgerService,
                 tuitionPaymentIntentRepository,
-                tuitionGatewayResolver);
+                tuitionGatewayResolver,
+                mock(NotificationService.class));
 
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
     }

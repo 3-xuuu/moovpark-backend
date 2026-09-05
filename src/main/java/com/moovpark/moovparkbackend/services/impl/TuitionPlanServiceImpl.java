@@ -1,0 +1,251 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.AttachPlanToClassRequest;
+import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.SaveTuitionPlanRequest;
+import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.ClassTuitionPlanSummary;
+import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.TuitionPlanSummary;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
+import com.moovpark.moovparkbackend.models.TuitionPlan;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeType;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
+import com.moovpark.moovparkbackend.services.TuitionPlanService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * TuitionPlanServiceImpl — versioning "close old + create new" mirror
+ * {@code KeyConfigServiceImpl}, nhưng center tự quản (không phải SYSTEM_ADMIN
+ * catalog). Xem docs/TUITION_PLAN.md Pha 1.
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class TuitionPlanServiceImpl implements TuitionPlanService {
+
+    private final TuitionPlanRepository tuitionPlanRepository;
+    private final ClassTuitionPlanRepository classTuitionPlanRepository;
+    private final ClassRepository classRepository;
+    private final PartnerPaymentProviderRepository paymentProviderRepository;
+    private final PartnerRepository partnerRepository;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TuitionPlanSummary> listActive(Integer partnerId) {
+        return tuitionPlanRepository.findByPartnerIdAndEffectiveToIsNullOrderByCreatedAtDesc(partnerId)
+                .stream().map(this::toSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TuitionPlanSummary> listHistory(Integer partnerId) {
+        return tuitionPlanRepository.findByPartnerIdOrderByEffectiveFromDesc(partnerId)
+                .stream().map(this::toSummary).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TuitionPlanSummary getById(Integer id, Integer partnerId) {
+        return toSummary(findOwnedPlan(id, partnerId));
+    }
+
+    @Override
+    @Transactional
+    public TuitionPlanSummary save(SaveTuitionPlanRequest req, Integer partnerId) {
+        validate(req, partnerId);
+
+        LocalDateTime now = LocalDateTime.now();
+        TuitionPlan saved;
+
+        if (req.id() == null) {
+            // ──── CREATE NEW ────
+            saved = TuitionPlan.builder()
+                    .partnerId(partnerId)
+                    .name(req.name())
+                    .chargeType(req.chargeType())
+                    .sessions(req.sessions())
+                    .price(req.price())
+                    .pricePerSession(req.pricePerSession())
+                    .currencyCode(req.currencyCode())
+                    .dueDays(req.dueDays())
+                    .effectiveFrom(now)
+                    .build();
+            tuitionPlanRepository.save(saved);
+            log.info("TuitionPlan created: partner={}, name={}, chargeType={}",
+                    partnerId, req.name(), req.chargeType());
+        } else {
+            // ──── UPDATE = CLOSE OLD + CREATE NEW ────
+            TuitionPlan old = tuitionPlanRepository.findByIdAndEffectiveToIsNull(req.id())
+                    .filter(p -> p.getPartnerId().equals(partnerId))
+                    .orElseThrow(() -> new BusinessException("Không tìm thấy gói đang áp dụng để sửa: #" + req.id()));
+            old.setEffectiveTo(now);
+            tuitionPlanRepository.save(old);
+
+            saved = TuitionPlan.builder()
+                    .partnerId(partnerId)
+                    .name(req.name())
+                    .chargeType(req.chargeType())
+                    .sessions(req.sessions())
+                    .price(req.price())
+                    .pricePerSession(req.pricePerSession())
+                    .currencyCode(req.currencyCode())
+                    .dueDays(req.dueDays())
+                    .effectiveFrom(now)
+                    .build();
+            tuitionPlanRepository.save(saved);
+            log.info("TuitionPlan updated: old={}, new={}, partner={}", old.getId(), saved.getId(), partnerId);
+        }
+
+        return toSummary(saved);
+    }
+
+    @Override
+    @Transactional
+    public void close(Integer id, Integer partnerId) {
+        TuitionPlan plan = tuitionPlanRepository.findByIdAndEffectiveToIsNull(id)
+                .filter(p -> p.getPartnerId().equals(partnerId))
+                .orElseThrow(() -> new BusinessException("Không tìm thấy gói đang áp dụng để đóng: #" + id));
+        plan.setEffectiveTo(LocalDateTime.now());
+        tuitionPlanRepository.save(plan);
+        log.info("TuitionPlan closed: id={}, partner={}", id, partnerId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ClassTuitionPlanSummary> listForClass(Integer classId, Integer partnerId) {
+        ClassEntity classEntity = findOwnedClass(classId, partnerId);
+        return classTuitionPlanRepository.findActiveByClassId(classId).stream()
+                .map(link -> toClassSummary(link, classEntity))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public void attachToClass(Integer classId, Integer planId, AttachPlanToClassRequest req, Integer partnerId) {
+        // WHY không cần so classEntity.getPartnerId() == plan.getPartnerId():
+        // findOwnedClass/findOwnedPlan đều lọc theo CÙNG partnerId (caller) rồi
+        // — cả 2 chỉ trả về khi đúng owner, nên 2 giá trị NHẤT ĐỊNH bằng nhau
+        // sau khi vượt qua cả 2 lookup. So lại là dead code (đã lộ ra lúc viết
+        // test). Đơn giản hoá có chủ đích cho v1: chưa hỗ trợ zone dùng gói
+        // của root hay ngược lại — xem docs/TUITION_PLAN.md.
+        findOwnedClass(classId, partnerId); // guard: chặn gắn gói vào lớp không thuộc caller
+        TuitionPlan plan = findOwnedPlan(planId, partnerId);
+        if (!plan.isActive()) {
+            throw new BusinessException("Gói học phí này đã đóng, không gắn được vào lớp.");
+        }
+
+        var existing = classTuitionPlanRepository.findByClassIdAndTuitionPlanId(classId, planId);
+        ClassTuitionPlan link = existing.orElseGet(() -> ClassTuitionPlan.builder()
+                .classId(classId)
+                .tuitionPlanId(planId)
+                .build());
+        link.setPriceOverride(req != null ? req.priceOverride() : null);
+        classTuitionPlanRepository.save(link);
+    }
+
+    @Override
+    @Transactional
+    public void detachFromClass(Integer classId, Integer planId, Integer partnerId) {
+        findOwnedClass(classId, partnerId); // guard: chặn xoá link của lớp không thuộc caller
+        classTuitionPlanRepository.deleteByClassIdAndTuitionPlanId(classId, planId);
+    }
+
+    // ══════════════════════════════════════════════════════════
+    //                       HELPERS
+    // ══════════════════════════════════════════════════════════
+
+    private TuitionPlan findOwnedPlan(Integer id, Integer partnerId) {
+        TuitionPlan plan = tuitionPlanRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Tuition plan not found: #" + id));
+        if (!plan.getPartnerId().equals(partnerId)) {
+            throw new ResourceNotFoundException("Tuition plan not found: #" + id);
+        }
+        return plan;
+    }
+
+    private ClassEntity findOwnedClass(Integer classId, Integer partnerId) {
+        return classRepository.findByIdAndPartnerId(classId, partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: #" + classId));
+    }
+
+    private void validate(SaveTuitionPlanRequest req, Integer partnerId) {
+        if (req.name() == null || req.name().isBlank()) {
+            throw new BusinessException("Vui lòng đặt tên gói học phí.");
+        }
+        if (req.chargeType() == null) {
+            throw new BusinessException("Vui lòng chọn cách tính học phí.");
+        }
+        if (req.currencyCode() == null || req.currencyCode().isBlank()) {
+            throw new BusinessException("Vui lòng chọn đơn vị tiền tệ.");
+        }
+
+        // Center đã kết nối cổng thu online (PayOS/VNPAY) — cả 2 vendor CHỈ
+        // thu VND (xem TuitionCheckoutRequest javadoc + VnPayTuitionGateway
+        // hardcode vnp_CurrCode=VND). Chặn NGAY LÚC TẠO GÓI thay vì để phụ
+        // huynh bấm nút rồi mới vỡ giữa chừng lúc checkout.
+        if (!"VND".equalsIgnoreCase(req.currencyCode()) && hasOnlinePaymentGateway(partnerId)) {
+            throw new BusinessException(
+                    "Trung tâm đã kết nối cổng thu học phí online (chỉ hỗ trợ VND) — " +
+                            "gói học phí mới phải dùng VND.");
+        }
+
+        if (req.chargeType() == TuitionChargeType.ONE_TIME) {
+            validatePositive(req.price(), "Giá trọn gói");
+        } else {
+            validatePositive(req.pricePerSession(), "Giá/buổi");
+            if (req.sessions() != null && req.sessions() <= 0) {
+                throw new BusinessException("Số buổi phải lớn hơn 0.");
+            }
+        }
+    }
+
+    private void validatePositive(BigDecimal value, String fieldName) {
+        if (value == null || value.signum() <= 0) {
+            throw new BusinessException(fieldName + " phải lớn hơn 0.");
+        }
+    }
+
+    /** Mirror TuitionPaymentGatewayResolver.resolveFor fallback (zone → parent), không decrypt credential. */
+    private boolean hasOnlinePaymentGateway(Integer partnerId) {
+        if (paymentProviderRepository.findByPartnerId(partnerId).isPresent()) {
+            return true;
+        }
+        return partnerRepository.findById(partnerId)
+                .map(com.moovpark.moovparkbackend.models.Partner::getParentId)
+                .filter(Objects::nonNull)
+                .flatMap(paymentProviderRepository::findByPartnerId)
+                .isPresent();
+    }
+
+    private TuitionPlanSummary toSummary(TuitionPlan p) {
+        return new TuitionPlanSummary(
+                p.getId(), p.getPartnerId(), p.getName(), p.getChargeType(), p.getSessions(),
+                p.getPrice(), p.getPricePerSession(), p.getCurrencyCode(), p.getDueDays(),
+                p.getEffectiveFrom() != null ? p.getEffectiveFrom().toString() : null,
+                p.getEffectiveTo() != null ? p.getEffectiveTo().toString() : null,
+                p.isActive());
+    }
+
+    private ClassTuitionPlanSummary toClassSummary(ClassTuitionPlan link, ClassEntity classEntity) {
+        TuitionPlan plan = link.getTuitionPlan();
+        BigDecimal resolved = link.getPriceOverride() != null
+                ? link.getPriceOverride()
+                : plan.resolveAmount(classEntity.getNumberOfSessions());
+        return new ClassTuitionPlanSummary(
+                link.getClassId(), link.getTuitionPlanId(), plan.getName(), plan.getChargeType(),
+                plan.getCurrencyCode(), link.getPriceOverride(), resolved);
+    }
+}

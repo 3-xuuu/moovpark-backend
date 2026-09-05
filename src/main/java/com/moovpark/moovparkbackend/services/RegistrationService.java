@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentForParentResponse;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.models.Attendance;
@@ -87,6 +88,12 @@ public interface RegistrationService {
      *         amount không khớp — caller tự quyết log mức nào.
      */
     boolean applyOnlinePayment(Long intentId, long paidAmount, String transactionId, String provider);
+
+    /**
+     * Intent PENDING của các con thuộc 1 phụ huynh — màn "Học phí" trên app.
+     * Chỉ trả khoản CÒN CHỜ trả (PAID/CANCELLED không hiện — đã xong hoặc đã huỷ).
+     */
+    List<PaymentIntentForParentResponse> getPendingPaymentIntentsForParent(Integer parentId);
 
     // ──── Queries ────
     List<RegistrationRequest> getByPartner(Integer partnerId);

@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentForParentResponse;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -16,6 +17,7 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
+import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
@@ -67,6 +69,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final RevenueLedgerService revenueLedgerService;
     private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
+    private final NotificationService notificationService;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -424,7 +427,38 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         log.info("Payment intent created: id={}, registration={}, amount={}",
                 intent.getId(), registrationRequestId, req.amount());
 
+        notifyParentAboutPaymentLink(registration, ownerPartnerId, req.amount());
+
         return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
+    }
+
+    /**
+     * Báo phụ huynh có link thanh toán mới — best-effort, KHÔNG chặn việc tạo
+     * link nếu thiếu thông tin (đơn không gắn parent, parent chưa có tài
+     * khoản...). Xem NotificationService.notifyParentUser javadoc cho lý do
+     * cần method riêng thay vì tái dùng NotificationService.send.
+     */
+    private void notifyParentAboutPaymentLink(RegistrationRequest registration, Integer ownerPartnerId,
+                                              BigDecimal amount) {
+        if (registration.getParentId() == null) return;
+        var parent = parentRepository.findById(registration.getParentId()).orElse(null);
+        if (parent == null || parent.getUserId() == null) return;
+
+        Integer rootTenantId = partnerRepository.findById(ownerPartnerId)
+                .map(Partner::resolveTenantRootId)
+                .orElse(null);
+        if (rootTenantId == null) return;
+
+        String className = registration.getClassEntity() != null
+                ? registration.getClassEntity().getClassName() : "";
+        String amountText = java.text.NumberFormat
+                .getInstance(new java.util.Locale("vi", "VN"))
+                .format(amount.longValueExact()) + "đ";
+
+        notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
+                "Học phí cần thanh toán",
+                "Lớp %s — %s. Mở app để thanh toán.".formatted(className, amountText),
+                null);
     }
 
     /**
@@ -492,6 +526,38 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         log.info("applyOnlinePayment applied: intent={}, registration={}", intentId, registration.getId());
         return true;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentIntentForParentResponse> getPendingPaymentIntentsForParent(Integer parentId) {
+        var intents = tuitionPaymentIntentRepository.findPendingByParentId(parentId);
+        if (intents.isEmpty()) return List.of();
+
+        // 2-query pattern (mirror pageRequests): 1 lấy intent, 1 lấy registration
+        // kèm student+class đã fetch sẵn — tránh N+1 khi lặp qua danh sách.
+        var registrationIds = intents.stream()
+                .map(TuitionPaymentIntent::getSourceRefId)
+                .distinct()
+                .toList();
+        var registrationsById = registrationRepository.findWithDetailsByIdIn(registrationIds).stream()
+                .collect(Collectors.toMap(RegistrationRequest::getId, Function.identity()));
+
+        return intents.stream()
+                .map(i -> {
+                    var reg = registrationsById.get(i.getSourceRefId());
+                    if (reg == null) return null; // registration bị xoá — bỏ qua, không đoán
+                    return new PaymentIntentForParentResponse(
+                            i.getId(),
+                            reg.getStudentId(),
+                            reg.getStudent() != null ? reg.getStudent().getFullName() : null,
+                            reg.getClassEntity() != null ? reg.getClassEntity().getClassName() : null,
+                            i.getAmount(),
+                            i.getCheckoutUrl(),
+                            i.getCreatedAt());
+                })
+                .filter(java.util.Objects::nonNull)
+                .toList();
     }
 
     // ══════════════════════════════════════════════════════════

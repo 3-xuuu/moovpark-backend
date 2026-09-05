@@ -198,6 +198,10 @@ public class Endpoints {
     public static final String[] REGISTRATION_RECEPTION_ROUTES = {
             "/api/partner/registrations", "/api/partner/registrations/**",
             "/api/reception", "/api/reception/**",
+            // Bảng giá học phí center tự quản (docs/TUITION_PLAN.md) — RECEPTION/SALES
+            // cần đọc để chọn gói lúc duyệt đơn; sửa giá bị chặn ở tầng controller
+            // (TuitionPlanController.assertCanManagePricing), không phải ở đây.
+            "/api/partner/tuition-plans", "/api/partner/tuition-plans/**",
     };
 
     // STAFF_ROLES + GATE_SCANNER — dùng riêng cho các endpoint quét cổng (read-only)

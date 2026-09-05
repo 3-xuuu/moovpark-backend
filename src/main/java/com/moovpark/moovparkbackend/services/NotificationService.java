@@ -142,6 +142,29 @@ public interface NotificationService {
                          StaffNotice notice, String subject, String url);
 
     /**
+     * Thông báo NHẮM ĐÍCH 1 phụ huynh cụ thể — persist (type=parent,
+     * recipientUserId=parent's userId) + STOMP topic riêng của user +
+     * OneSignal push tới app family. Mirror {@link #notifyStaffUser} nhưng
+     * dùng credential OneSignal của app family (không phải app school), vì
+     * phụ huynh không đăng nhập school-web.
+     *
+     * <p>WHY cần method riêng thay vì tái dùng {@link #send}: {@code send()}
+     * là entry cho staff TỰ SOẠN broadcast (feature-gated bởi
+     * PlanFeature.NOTIFICATIONS, luôn đi kèm {@code SendNotificationRequest}
+     * từ form admin) — không nhắm được 1 user cụ thể và không nên tính vào
+     * quota "thông báo" của center khi hệ thống tự sinh (vd. link thanh toán
+     * học phí vừa tạo).</p>
+     *
+     * @param rootTenantId    node root của tenant — khoá của topic STOMP.
+     * @param recipientUserId {@code users.id} của phụ huynh. Bắt buộc.
+     * @param title           tiêu đề push + bell.
+     * @param message         nội dung push + bell.
+     * @param url             đường dẫn client mở khi bấm (có thể null).
+     */
+    void notifyParentUser(Integer rootTenantId, Integer recipientUserId,
+                          String title, String message, String url);
+
+    /**
      * Thông báo lịch họp lớp tới phụ huynh của lớp: persist bell (type=parent,
      * classId → audience filter cho đúng PH lớp) + STOMP realtime + OneSignal
      * push (đánh thức app đóng). Dùng cho 2 mốc:

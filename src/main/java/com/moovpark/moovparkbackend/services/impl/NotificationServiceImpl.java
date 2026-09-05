@@ -793,6 +793,63 @@ public class NotificationServiceImpl implements NotificationService {
         deliverStaffNotice(rootTenantId, recipients, notice, subject, url);
     }
 
+    @Override
+    public void notifyParentUser(Integer rootTenantId, Integer recipientUserId,
+                                 String title, String message, String url) {
+        if (rootTenantId == null || recipientUserId == null || title == null || message == null) return;
+        // Cùng lý do runAfterCommit + transaction riêng như deliverStaffNotice:
+        // caller (vd. RegistrationServiceImpl.createPaymentIntent) đang ở giữa
+        // 1 @Transactional nghiệp vụ; lỗi ghi notification không được kéo theo
+        // rollback link thanh toán vừa tạo.
+        runAfterCommit(() -> {
+            try {
+                Notification notif = Notification.builder()
+                        .partnerId(rootTenantId)
+                        .title(title)
+                        .message(message)
+                        .url(url)
+                        .type("parent")
+                        .recipientUserId(recipientUserId)
+                        .build();
+                Notification saved = newTransaction().<Notification>execute(
+                        status -> notificationRepository.save(notif));
+                if (saved == null) return;
+                broadcastInApp(saved, "parent", rootTenantId);
+                postParentPush(title, message, url == null ? "" : url, recipientUserId);
+            } catch (Exception ex) {
+                log.error("Parent notice thất bại (rootTenantId={}, recipientUserId={}): {}",
+                        rootTenantId, recipientUserId, ex.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Web/native push tới 1 phụ huynh cụ thể — app family (KHÔNG phải app
+     * school như {@link #postStaffPush}). Nhắm theo external_id (= users.id),
+     * cùng lý do đã ghi ở {@link #dispatchPush}: tag filter trên web hay
+     * rớt/conflict, external_id resolve từ DB thì đáng tin.
+     */
+    private void postParentPush(String title, String message, String url, Integer recipientUserId) {
+        if (oneSignalAppId == null || oneSignalAppId.isBlank()
+                || oneSignalRestKey == null || oneSignalRestKey.isBlank()) {
+            log.warn("OneSignal config thiếu (appId/restKey trống) — bỏ qua push parent user={}", recipientUserId);
+            return;
+        }
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("app_id", oneSignalAppId);
+        payload.put("headings", Map.of("en", title));
+        payload.put("contents", Map.of("en", message));
+        payload.put("data", Map.of("url", url));
+        if (oneSignalAndroidChannelId != null && !oneSignalAndroidChannelId.isBlank()) {
+            payload.put("android_channel_id", oneSignalAndroidChannelId);
+        }
+        payload.put("ios_sound", "default");
+        payload.put("content_available", true);
+        payload.put("include_external_user_ids", List.of(String.valueOf(recipientUserId)));
+        payload.put("channel_for_external_user_ids", "push");
+        postOneSignal(new PushTarget(oneSignalAppId, oneSignalRestKey, true), payload, "parent");
+    }
+
     /**
      * Ghi + phát một thông báo staff cho từng người nhận.
      *
