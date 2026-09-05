@@ -1,5 +1,5 @@
 -- ============================================================================
--- V20260905_09: tuition_payment_intents.expires_at — Pha 2 (docs/TUITION_PLAN.md
+-- V20260905_10: tuition_payment_intents.expires_at — Pha 2 (docs/TUITION_PLAN.md
 --   §7.3). PH tự khởi tạo payment-intent (khác hẳn staff-driven Pha 0/1) cần
 --   dedupe "đã có link PENDING dùng được chưa" trước khi quyết định trả lại
 --   link cũ hay tạo link mới — không có cột này thì không tính được "chưa hết
