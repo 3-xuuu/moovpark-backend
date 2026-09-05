@@ -110,7 +110,10 @@ public class PublicAffiliateController {
                 // trống, và lúc lập phiếu chi thì "bỏ trống" bị hiểu thành 0% —
                 // KOL cá nhân được chuyển nguyên số gộp, MoovPark không khấu trừ
                 // đồng thuế TNCN nào. Xem AffiliateWithholding.
-                .withholdingPercent(AffiliateWithholding.defaultPercentFor(entityKind))
+                // Form tự đăng ký chưa hỏi quốc gia → mặc định theo quy định trong
+                // nước. Người duyệt hồ sơ phải đối chiếu lại: nếu là đối tác nước
+                // ngoài thì mức này sai và phải đặt lại tay.
+                .withholdingPercent(AffiliateWithholding.defaultPercentFor(entityKind, null))
                 .code(generateUniqueCode())
                 .displayName(request.fullName().trim())
                 .email(email)

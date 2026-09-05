@@ -235,9 +235,11 @@ public class AdminAffiliateController {
                 .bankAccountHolder(request.bankAccountHolder())
                 .bankBranch(request.bankBranch())
                 .swiftCode(request.swiftCode())
+                // Đối tác ngoài Việt Nam: defaultPercentFor trả null (không đoán mức
+                // thuế xuyên biên giới) → phiếu chi sẽ bị chặn tới khi admin đặt tay.
                 .withholdingPercent(request.withholdingPercent() != null
                         ? request.withholdingPercent()
-                        : AffiliateWithholding.defaultPercentFor(entityKind))
+                        : AffiliateWithholding.defaultPercentFor(entityKind, request.countryCode()))
                 .customerDiscountPercent(request.customerDiscountPercent())
                 .discountValidTo(request.discountValidTo())
                 .discountMaxRedemptions(request.discountMaxRedemptions())
@@ -799,8 +801,13 @@ public class AdminAffiliateController {
         // gộp, không khấu trừ đồng nào. Chặn tường minh, buộc người phụ trách
         // quyết định trước khi tiền ra khỏi tài khoản.
         if (account.getWithholdingPercent() == null) {
-            throw new BusinessException("Chưa cấu hình % khấu trừ thuế cho đối tác này. "
-                    + "Mở hồ sơ đối tác, đặt tỷ lệ (gợi ý: 10% với cá nhân, 0% với tổ chức) rồi lập lại phiếu chi.");
+            throw new BusinessException(AffiliateWithholding.isVietnam(account.getCountryCode())
+                    ? "Chưa cấu hình % khấu trừ thuế cho đối tác này. Mở hồ sơ đối tác, đặt tỷ lệ "
+                            + "(gợi ý: 10% với cá nhân, 0% với tổ chức) rồi lập lại phiếu chi."
+                    : "Đối tác này ở ngoài Việt Nam (" + account.getCountryCode() + ") nên hệ thống KHÔNG tự "
+                            + "đặt mức khấu trừ thuế — mức chi ra nước ngoài phụ thuộc nước cư trú của đối tác "
+                            + "và hiệp định thuế giữa hai nước. Thống nhất với bộ phận kế toán, đặt tỷ lệ trên "
+                            + "hồ sơ đối tác rồi lập lại phiếu chi.");
         }
 
         // Ngưỡng miễn khấu trừ + tỷ lệ thực áp — xem AffiliateWithholding.

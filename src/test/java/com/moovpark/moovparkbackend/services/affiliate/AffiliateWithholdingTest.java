@@ -21,15 +21,44 @@ class AffiliateWithholdingTest {
     // ─────────── Muc mac dinh luc mo tai khoan ───────────
 
     @Test
-    void caNhan_macDinhKhauTru10PhanTram() {
-        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.INDIVIDUAL))
+    void caNhanVietNam_macDinhKhauTru10PhanTram() {
+        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.INDIVIDUAL, "VN"))
                 .isEqualByComparingTo("10");
     }
 
     @Test
-    void toChuc_khongKhauTruVìTuKeKhaiThue() {
-        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.ORGANIZATION))
+    void toChucVietNam_khongKhauTruViTuKeKhaiThue() {
+        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.ORGANIZATION, "VN"))
                 .isEqualByComparingTo("0");
+    }
+
+    @Test
+    void chuaKhaiQuocGia_coiNhuVietNam() {
+        // Form tu dang ky chua hoi quoc gia. MoovPark la phap nhan Viet Nam nen
+        // mac dinh trong nuoc la suy doan hop ly nhat — nguoi duyet ho so doi chieu lai.
+        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.INDIVIDUAL, null))
+                .isEqualByComparingTo("10");
+        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.INDIVIDUAL, "  "))
+                .isEqualByComparingTo("10");
+    }
+
+    // ─────────── Doi tac ngoai Viet Nam: KHONG doan ───────────
+
+    @Test
+    void doiTacNuocNgoai_khongDatMucMacDinh() {
+        // Tra null = "chua cau hinh" → lap phieu chi se bi chan, buoc nguoi phu
+        // trach quyet dinh. Dat bua 10% cho nguoi nuoc ngoai la tru oan tien ho
+        // hoac lam MoovPark nop sai thue nha thau.
+        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.INDIVIDUAL, "SG")).isNull();
+        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.ORGANIZATION, "DE")).isNull();
+        assertThat(AffiliateWithholding.defaultPercentFor(AffiliateEntityKind.INDIVIDUAL, "US")).isNull();
+    }
+
+    @Test
+    void maQuocGiaVietNam_khongPhanBietHoaThuong() {
+        assertThat(AffiliateWithholding.isVietnam("vn")).isTrue();
+        assertThat(AffiliateWithholding.isVietnam("VN")).isTrue();
+        assertThat(AffiliateWithholding.isVietnam("sg")).isFalse();
     }
 
     // ─────────── Nguong 2 trieu dong ───────────

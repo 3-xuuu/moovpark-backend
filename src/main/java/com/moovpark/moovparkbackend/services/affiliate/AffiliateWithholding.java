@@ -44,12 +44,35 @@ public final class AffiliateWithholding {
      */
     public static final long VND_WITHHOLDING_THRESHOLD = 2_000_000L;
 
-    /** Tỷ lệ mặc định gợi ý khi mở tài khoản — người phụ trách sửa được theo hợp đồng. */
-    public static BigDecimal defaultPercentFor(AffiliateEntityKind entityKind) {
+    /**
+     * Tỷ lệ mặc định gợi ý khi mở tài khoản — người phụ trách sửa được theo hợp đồng.
+     *
+     * <p><b>Trả về {@code null} với đối tác NGOÀI Việt Nam.</b> Chi tiền ra nước
+     * ngoài không dùng mức 10% nội địa: khoản đó rơi vào thuế nhà thầu nước ngoài
+     * (Thông tư 103/2014/TT-BTC), và mức thực tế còn phụ thuộc pháp nhân nào của
+     * MoovPark đứng ra chi, nước cư trú của đối tác, và hiệp định tránh đánh thuế
+     * hai lần giữa hai nước. Không có con số nào đoán được cho đủ mọi trường hợp,
+     * nên ở đây KHÔNG đoán — để trống, và lúc lập phiếu chi hệ thống chặn lại
+     * buộc người phụ trách quyết định. Đoán sai thì hoặc MoovPark nộp thiếu thuế,
+     * hoặc trừ oan tiền của đối tác.</p>
+     *
+     * @param countryCode mã quốc gia 2 ký tự trên hồ sơ. Để trống = chưa khai;
+     *                    coi như Việt Nam vì MoovPark là pháp nhân Việt Nam và
+     *                    luồng tự đăng ký hiện chưa hỏi quốc gia. Người phụ trách
+     *                    vẫn phải đối chiếu lại ở bước duyệt hồ sơ.
+     */
+    public static BigDecimal defaultPercentFor(AffiliateEntityKind entityKind, String countryCode) {
+        if (!isVietnam(countryCode)) return null;
+
         // Tổ chức tự kê khai thuế và xuất hoá đơn cho MoovPark → không khấu trừ TNCN.
         return entityKind == AffiliateEntityKind.ORGANIZATION
                 ? BigDecimal.ZERO
                 : BigDecimal.TEN;
+    }
+
+    /** Hồ sơ thuộc diện áp quy định thuế trong nước. Chưa khai quốc gia = coi như Việt Nam. */
+    public static boolean isVietnam(String countryCode) {
+        return countryCode == null || countryCode.isBlank() || "VN".equalsIgnoreCase(countryCode.trim());
     }
 
     /**
