@@ -167,7 +167,10 @@ app:
     usd-to-vnd-rate: ${APP_PRICING_USD_TO_VND_RATE:26000}
     # Ty gia rieng cho khach Eurozone (tu 2026-09-05) — EUR != USD, khong duoc
     # suy tu usd-to-vnd-rate. Xem SettlementConverter.rateFor.
-    eur-to-vnd-rate: ${APP_PRICING_EUR_TO_VND_RATE:28000}
+    # 30000 la muc tron admin chon (tra Vietcombank 2026-09-05: mua 29.495 /
+    # ban 31.050, trung binh ~30.273 — 30000 nam giua, de nho) — RA SOAT LAI
+    # MOI QUY nhu usd-to-vnd-rate.
+    eur-to-vnd-rate: ${APP_PRICING_EUR_TO_VND_RATE:30000}
 
   vnpay:
     # ──────────────────────────────────────────────────────────────────────

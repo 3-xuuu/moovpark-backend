@@ -66,15 +66,16 @@ public class SettlementConverter {
      * CurrencyResolver.resolveSubscriptionCurrency). Tách riêng khỏi usdToVndRate
      * vì EUR/VND ≠ USD/VND — không được suy ra 1 tỷ giá từ tỷ giá kia.
      *
-     * <p>Default 28000 KHÔNG phải số tuỳ tiện: cùng usdToVndRate mặc định 26000
-     * (2 hằng số này PHẢI cùng nguồn thị trường tại 1 thời điểm để tỷ lệ giữa
-     * chúng phản ánh đúng EUR/USD thật, xem 28000/26000 ≈ 1,077 — khớp mặt bằng
-     * EUR mạnh hơn USD những năm gần đây). Đổi 1 trong 2 số mà không rà lại số
-     * kia sẽ làm khách Eurozone và khách USD trả 2 mức giá trị VND thực khác
-     * nhau cho CÙNG 1 gói niêm yết cùng USD-cents gốc — xem migration
-     * V20260905_06 (backfill giá EUR list dùng đúng tỷ lệ 13/14 từ 2 số này).</p>
+     * <p>Default 30000 là mức tròn admin chọn, lấy từ tỷ giá THẬT Vietcombank ngày 2026-09-05 (mua
+     * 29.495 / bán 31.050₫/EUR, trung bình ~30.273₫) — KHÔNG phải suy từ
+     * usdToVndRate. 2 hằng số usd/eur-to-vnd-rate PHẢI cùng nguồn thị trường
+     * tại 1 thời điểm để tỷ lệ giữa chúng phản ánh đúng EUR/USD thật (30000/26000
+     * ≈ 1,154 USD/EUR — khớp mặt bằng EUR luôn mạnh hơn USD). Đổi 1 trong 2 số
+     * mà không rà lại số kia sẽ làm khách Eurozone và khách USD trả 2 mức giá
+     * trị VND thực khác nhau cho CÙNG 1 gói niêm yết cùng USD-cents gốc — xem
+     * migration V20260905_06 (backfill giá EUR list dùng đúng tỷ lệ 2 số này).</p>
      */
-    @Value("${app.pricing.eur-to-vnd-rate:28000}")
+    @Value("${app.pricing.eur-to-vnd-rate:30000}")
     private BigDecimal eurToVndRate;
 
     /**
