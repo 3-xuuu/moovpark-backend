@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.enums.AffiliateReferrerType;
 import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateClickDailyRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountRegisteredEvent;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateWithholding;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -98,10 +99,18 @@ public class PublicAffiliateController {
             return ResponseEntity.ok(Map.of("success", true));
         }
 
+        AffiliateEntityKind entityKind = request.entityKind() != null
+                ? request.entityKind() : AffiliateEntityKind.INDIVIDUAL;
+
         AffiliateAccount account = AffiliateAccount.builder()
                 .referrerType(AffiliateReferrerType.STANDALONE)
                 .referrerRefId(null)
-                .entityKind(request.entityKind() != null ? request.entityKind() : AffiliateEntityKind.INDIVIDUAL)
+                .entityKind(entityKind)
+                // Đặt mức khấu trừ NGAY từ lúc nộp hồ sơ. Trước đây đường này bỏ
+                // trống, và lúc lập phiếu chi thì "bỏ trống" bị hiểu thành 0% —
+                // KOL cá nhân được chuyển nguyên số gộp, MoovPark không khấu trừ
+                // đồng thuế TNCN nào. Xem AffiliateWithholding.
+                .withholdingPercent(AffiliateWithholding.defaultPercentFor(entityKind))
                 .code(generateUniqueCode())
                 .displayName(request.fullName().trim())
                 .email(email)

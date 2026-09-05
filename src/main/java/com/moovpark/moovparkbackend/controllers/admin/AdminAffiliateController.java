@@ -27,6 +27,7 @@ import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountDecidedEv
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
+import com.moovpark.moovparkbackend.services.affiliate.AffiliateWithholding;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -235,7 +236,8 @@ public class AdminAffiliateController {
                 .bankBranch(request.bankBranch())
                 .swiftCode(request.swiftCode())
                 .withholdingPercent(request.withholdingPercent() != null
-                        ? request.withholdingPercent() : defaultWithholdingPercent(entityKind))
+                        ? request.withholdingPercent()
+                        : AffiliateWithholding.defaultPercentFor(entityKind))
                 .customerDiscountPercent(request.customerDiscountPercent())
                 .discountValidTo(request.discountValidTo())
                 .discountMaxRedemptions(request.discountMaxRedemptions())
@@ -267,10 +269,6 @@ public class AdminAffiliateController {
         return code;
     }
 
-    /** Gợi ý % khấu trừ thuế mặc định theo tư cách pháp lý — admin sửa được tuỳ hợp đồng/quốc gia. */
-    private BigDecimal defaultWithholdingPercent(AffiliateEntityKind entityKind) {
-        return entityKind == AffiliateEntityKind.ORGANIZATION ? BigDecimal.ZERO : BigDecimal.valueOf(10);
-    }
 
     @Operation(summary = "Update affiliate account (PATCH — null = giữ nguyên)")
     @PatchMapping("/accounts/{id}")
@@ -796,12 +794,19 @@ public class AdminAffiliateController {
                     + "hoặc xử lý khoản thu hồi trước.");
         }
 
-        BigDecimal withholdingPercent = account.getWithholdingPercent() != null
-                ? account.getWithholdingPercent() : BigDecimal.ZERO;
-        long withholdingAmount = BigDecimal.valueOf(total)
-                .multiply(withholdingPercent)
-                .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
-                .longValue();
+        // "Chưa cấu hình" KHÔNG đồng nghĩa với 0%. Trước đây null bị lặng lẽ coi
+        // là 0 và mọi hồ sơ KOL tự đăng ký đều rơi vào nhánh đó — chuyển đủ số
+        // gộp, không khấu trừ đồng nào. Chặn tường minh, buộc người phụ trách
+        // quyết định trước khi tiền ra khỏi tài khoản.
+        if (account.getWithholdingPercent() == null) {
+            throw new BusinessException("Chưa cấu hình % khấu trừ thuế cho đối tác này. "
+                    + "Mở hồ sơ đối tác, đặt tỷ lệ (gợi ý: 10% với cá nhân, 0% với tổ chức) rồi lập lại phiếu chi.");
+        }
+
+        // Ngưỡng miễn khấu trừ + tỷ lệ thực áp — xem AffiliateWithholding.
+        BigDecimal withholdingPercent = AffiliateWithholding.effectivePercent(
+                account.getWithholdingPercent(), total, request.currency());
+        long withholdingAmount = AffiliateWithholding.amount(withholdingPercent, total);
         long netAmount = total - withholdingAmount;
 
         AffiliatePayout payout = AffiliatePayout.builder()

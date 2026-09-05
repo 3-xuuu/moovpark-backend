@@ -1,0 +1,86 @@
+package com.moovpark.moovparkbackend.services.affiliate;
+
+import com.moovpark.moovparkbackend.models.enums.AffiliateEntityKind;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+/**
+ * Quy tắc khấu trừ thuế thu nhập cá nhân khi chi hoa hồng cho đối tác giới thiệu.
+ *
+ * <p><b>WHY gom vào một lớp riêng?</b> Trước đây mức mặc định nằm rải ở 2 nơi
+ * tạo tài khoản (admin tạo tay / KOL tự đăng ký) và phép tính nằm ở nơi thứ ba
+ * (lúc lập phiếu chi). Ba nơi đã lệch nhau thật: đường tự đăng ký quên set mức,
+ * để trống, và lúc chi thì "để trống" bị hiểu thành 0% — KOL cá nhân được
+ * chuyển nguyên số gộp, không khấu trừ đồng nào. Gom lại một chỗ để quy tắc
+ * thuế chỉ có duy nhất một nguồn.</p>
+ *
+ * <p><b>Căn cứ:</b> Điều 25 Thông tư 111/2013/TT-BTC — tổ chức chi trả thu nhập
+ * cho cá nhân KHÔNG ký hợp đồng lao động phải khấu trừ 10% trên thu nhập trước
+ * khi trả, áp dụng cho mỗi lần chi trả <b>từ 2 triệu đồng trở lên</b>. Dưới mức
+ * đó thì không khấu trừ.</p>
+ *
+ * <p><b>Ngoài phạm vi lớp này</b> (phải do người phụ trách đặt tay trên từng tài
+ * khoản):</p>
+ * <ul>
+ *   <li><b>Cá nhân không cư trú</b> — tỷ lệ khác 10%, tuỳ loại thu nhập và hiệp
+ *       định tránh đánh thuế hai lần với nước sở tại.</li>
+ *   <li><b>Cá nhân có bản cam kết 08/CK-TNCN</b> (thu nhập cả năm chưa tới mức
+ *       chịu thuế) — đặt mức 0% cho riêng người đó.</li>
+ *   <li><b>Hộ/cá nhân kinh doanh có mã số thuế riêng</b> — nghĩa vụ thuế khác
+ *       với cá nhân thông thường.</li>
+ * </ul>
+ */
+public final class AffiliateWithholding {
+
+    private AffiliateWithholding() {}
+
+    /**
+     * Ngưỡng chi trả bắt đầu phải khấu trừ, đơn vị VND.
+     *
+     * <p>Chỉ so sánh cho phiếu chi bằng VND: phiếu ngoại tệ gần như luôn là chi
+     * cho người ở nước ngoài, thuộc nhóm phải đặt tỷ lệ tay (xem javadoc lớp),
+     * nên áp ngưỡng nội địa vào đó là sai.</p>
+     */
+    public static final long VND_WITHHOLDING_THRESHOLD = 2_000_000L;
+
+    /** Tỷ lệ mặc định gợi ý khi mở tài khoản — người phụ trách sửa được theo hợp đồng. */
+    public static BigDecimal defaultPercentFor(AffiliateEntityKind entityKind) {
+        // Tổ chức tự kê khai thuế và xuất hoá đơn cho MoovPark → không khấu trừ TNCN.
+        return entityKind == AffiliateEntityKind.ORGANIZATION
+                ? BigDecimal.ZERO
+                : BigDecimal.TEN;
+    }
+
+    /**
+     * Tỷ lệ THỰC ÁP cho một lần chi cụ thể — đã xét ngưỡng miễn khấu trừ.
+     *
+     * @param configuredPercent tỷ lệ đặt trên tài khoản (không được null — người
+     *                          gọi phải chặn trước, "chưa cấu hình" KHÔNG đồng
+     *                          nghĩa với 0%)
+     * @param grossAmount       tổng gộp của lần chi này, đơn vị nhỏ nhất của currency
+     * @param currency          loại tiền của phiếu chi
+     */
+    public static BigDecimal effectivePercent(BigDecimal configuredPercent, long grossAmount, String currency) {
+        if (configuredPercent == null || configuredPercent.signum() <= 0) return BigDecimal.ZERO;
+        if (isBelowVndThreshold(grossAmount, currency)) return BigDecimal.ZERO;
+        return configuredPercent;
+    }
+
+    /** Lần chi này có nằm dưới ngưỡng phải khấu trừ không. */
+    public static boolean isBelowVndThreshold(long grossAmount, String currency) {
+        return "VND".equalsIgnoreCase(currency) && grossAmount < VND_WITHHOLDING_THRESHOLD;
+    }
+
+    /**
+     * Số thuế khấu trừ. Làm tròn XUỐNG — trừ thiếu vài đồng thì đối tác nhận
+     * nhỉnh hơn, đúng quy ước làm tròn của toàn hệ thống (xem PromoCode#computeDiscount).
+     */
+    public static long amount(BigDecimal effectivePercent, long grossAmount) {
+        if (effectivePercent == null || effectivePercent.signum() <= 0 || grossAmount <= 0) return 0L;
+        return BigDecimal.valueOf(grossAmount)
+                .multiply(effectivePercent)
+                .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
+                .longValue();
+    }
+}
