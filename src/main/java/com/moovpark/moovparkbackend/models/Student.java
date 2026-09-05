@@ -59,7 +59,11 @@ public class Student extends BaseEntity {
     @Builder.Default
     private Gender gender = Gender.MALE;
 
-    /** CÄƒn cÆ°á»›c cÃ´ng dÃ¢n */
+    /**
+     * Căn cước công dân. Mã hoá at rest (AES-256-GCM) — PII nhạy cảm nhất trên
+     * Student, không dùng cho tra cứu/search ở đâu trong codebase.
+     */
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String cccd;
 
     @Column(name = "date_of_birth")

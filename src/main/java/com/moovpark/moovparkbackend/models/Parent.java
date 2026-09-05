@@ -29,9 +29,18 @@ public class Parent extends BaseEntity {
     @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;
 
+    /**
+     * WHY KHÔNG mã hoá phone (khác address/cccd)?
+     * -> Lễ tân tra cứu học sinh theo SĐT phụ huynh (StudentRepository/ParentRepository
+     *    LIKE search) — mã hoá random-IV sẽ vô hiệu hoá tính năng này ngay lập tức.
+     *    Cần thiết kế blind-index riêng mới mã hoá được cột này an toàn — chưa làm.
+     */
     private String phone;
     private String email;
+
+    /** Mã hoá at rest (AES-256-GCM) — địa chỉ không dùng cho tra cứu/search ở đâu. */
     @Nationalized
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String address;
 
     // --- Relationships ---

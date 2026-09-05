@@ -67,10 +67,13 @@ public class Teacher extends BaseEntity {
     @Nationalized
     private String gender;
 
+    /** Mã hoá at rest (AES-256-GCM) — không dùng cho tra cứu/search ở đâu. */
     @Column(name = "phone_number")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phoneNumber;
 
     @Nationalized
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String address;
     private String avatar;
 

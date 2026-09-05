@@ -34,7 +34,12 @@ public class User extends BaseEntity implements UserDetails {
     @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;
 
+    /**
+     * Mã hoá at rest (AES-256-GCM, xem PiiCipher) — không dùng cho tra cứu
+     * exact-match ở đâu trong codebase, an toàn để mã hoá.
+     */
     @Column(name = "phone_number")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phoneNumber;
 
     @Column(name = "is_active")

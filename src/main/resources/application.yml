@@ -367,6 +367,10 @@ app:
   # làm mọi token đã mã hoá cũ không giải mã được nữa — center phải kết nối lại.
   crypto:
     token-key: ${APP_CRYPTO_TOKEN_KEY:}
+    # Khoá AES-256 RIÊNG mã hoá PII at rest (SDT/địa chỉ/CCCD — xem PiiCipher).
+    # Tách khỏi token-key: leak 1 khoá không kéo theo lộ khoá còn lại. Sinh 1 lần:
+    # `openssl rand -base64 32`. Đổi khoá làm mọi PII đã mã hoá cũ không đọc lại được.
+    pii-key: ${APP_CRYPTO_PII_KEY:}
 
 onesignal:
   # App FAMILY (origin family.moovpark.com). type=parent route vào đây.
