@@ -1,0 +1,141 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.DataDeletionRequest;
+import com.moovpark.moovparkbackend.models.Parent;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.enums.DataDeletionRequestStatus;
+import com.moovpark.moovparkbackend.repositories.DataDeletionRequestRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.services.DataDeletionRequestService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class DataDeletionRequestServiceImpl implements DataDeletionRequestService {
+
+    private final DataDeletionRequestRepository requestRepository;
+    private final ParentRepository parentRepository;
+    private final StudentRepository studentRepository;
+
+    @Override
+    @Transactional
+    public DataDeletionRequest submit(Integer parentUserId, Integer studentId, String reason) {
+        Parent parent = parentRepository.findByUserId(parentUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Parent not found for user: " + parentUserId));
+
+        Student student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
+
+        if (!parent.getId().equals(student.getParentId())) {
+            throw new ForbiddenException("Bạn chỉ có thể yêu cầu xoá dữ liệu cho con của chính mình.");
+        }
+
+        if (requestRepository.existsByStudentIdAndStatus(studentId, DataDeletionRequestStatus.PENDING)) {
+            throw new BusinessException("Đã có 1 yêu cầu xoá dữ liệu đang chờ xử lý cho học sinh này.");
+        }
+
+        DataDeletionRequest request = DataDeletionRequest.builder()
+                .studentId(studentId)
+                .rootTenantId(student.getRootTenantId())
+                .requestedByParentId(parent.getId())
+                .reason(reason)
+                .status(DataDeletionRequestStatus.PENDING)
+                .build();
+
+        return requestRepository.save(request);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DataDeletionRequest> listForParent(Integer parentUserId) {
+        Parent parent = parentRepository.findByUserId(parentUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Parent not found for user: " + parentUserId));
+        return requestRepository.findByRequestedByParentIdOrderByCreatedAtDesc(parent.getId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<DataDeletionRequest> listForTenant(Integer rootTenantId, String statusFilter, Pageable pageable) {
+        if (statusFilter == null || statusFilter.isBlank()) {
+            return requestRepository.findByRootTenantIdOrderByCreatedAtDesc(rootTenantId, pageable);
+        }
+        DataDeletionRequestStatus status;
+        try {
+            status = DataDeletionRequestStatus.valueOf(statusFilter.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException("status không hợp lệ: " + statusFilter);
+        }
+        return requestRepository.findByRootTenantIdAndStatusOrderByCreatedAtDesc(rootTenantId, status, pageable);
+    }
+
+    @Override
+    @Transactional
+    public DataDeletionRequest approveAndAnonymize(Integer requestId, Integer callerRootTenantId, Integer adminUserId, String note) {
+        DataDeletionRequest request = loadOwnedPendingRequest(requestId, callerRootTenantId);
+
+        // WHY chỉ xoá fullName/cccd/mô tả, GIỮ dateOfBirth/gender/enrollment/hoá đơn?
+        // -> PRD yêu cầu xoá "dữ liệu cá nhân/hình ảnh" — tên và CCCD là định
+        //    danh trực tiếp, phải xoá. dateOfBirth/gender không tự định danh 1
+        //    mình và còn dùng cho thống kê. Hoá đơn/report/enrollment PHẢI giữ
+        //    nguyên FK (studentId) vì luật kế toán bắt buộc lưu chứng từ tài
+        //    chính — chúng tự động hiện "Học viên đã xoá #<id>" khi join tới
+        //    Student vì fullName đã bị ghi đè ở đây, không cần sửa nơi khác.
+        // GIỚI HẠN CHƯA XỬ LÝ: PDF report/certificate/hoá đơn ĐÃ XUẤT trước đó
+        //    vẫn còn tên cũ trong file tĩnh — không thể sửa ngược, chỉ chặn từ
+        //    lúc này trở đi. Ảnh học sinh trong tin nhắn chat/đính kèm cũng
+        //    KHÔNG bị xoá ở bước này (nằm ngoài phạm vi entity Student).
+        Student student = studentRepository.findById(request.getStudentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + request.getStudentId()));
+        student.setFullName("Học viên đã xoá #" + student.getId());
+        student.setCccd(null);
+        student.setDescriptionJson(null);
+        studentRepository.save(student);
+
+        request.setStatus(DataDeletionRequestStatus.COMPLETED);
+        request.setResolvedAt(LocalDateTime.now());
+        request.setResolvedByUserId(adminUserId);
+        request.setResolutionNote(note);
+        DataDeletionRequest saved = requestRepository.save(request);
+
+        log.info("DataDeletionRequest {} COMPLETED: studentId={} anonymized by adminUserId={}",
+                requestId, student.getId(), adminUserId);
+        return saved;
+    }
+
+    @Override
+    @Transactional
+    public DataDeletionRequest reject(Integer requestId, Integer callerRootTenantId, Integer adminUserId, String note) {
+        DataDeletionRequest request = loadOwnedPendingRequest(requestId, callerRootTenantId);
+        request.setStatus(DataDeletionRequestStatus.REJECTED);
+        request.setResolvedAt(LocalDateTime.now());
+        request.setResolvedByUserId(adminUserId);
+        request.setResolutionNote(note);
+        return requestRepository.save(request);
+    }
+
+    private DataDeletionRequest loadOwnedPendingRequest(Integer requestId, Integer callerRootTenantId) {
+        DataDeletionRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Data deletion request not found: " + requestId));
+
+        if (request.getRootTenantId() == null || !request.getRootTenantId().equals(callerRootTenantId)) {
+            throw new ForbiddenException("Yêu cầu này không thuộc tenant của bạn.");
+        }
+        if (request.getStatus() != DataDeletionRequestStatus.PENDING) {
+            throw new BusinessException("Yêu cầu đã được xử lý trước đó (trạng thái: " + request.getStatus() + ").");
+        }
+        return request;
+    }
+}

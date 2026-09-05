@@ -288,6 +288,11 @@ public class Endpoints {
             "/api/partner/audit-logs", "/api/partner/audit-logs/**",
     };
 
+    // CENTER/COMPLEX/PARTNER — duyệt/từ chối yêu cầu "Right to be Forgotten" của tenant mình.
+    public static final String[] DATA_DELETION_REQUEST_ROUTES = {
+            "/api/partner/data-deletion-requests", "/api/partner/data-deletion-requests/**",
+    };
+
     // CENTER only — onboarding/đào tạo bắt buộc.
     public static final String[] CENTER_ONLY_ROUTES = {
             "/api/me/onboarding", "/api/me/onboarding/**",

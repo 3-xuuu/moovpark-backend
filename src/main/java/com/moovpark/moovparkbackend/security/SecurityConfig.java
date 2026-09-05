@@ -229,6 +229,7 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
                         .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.AUDIT_LOG_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        .requestMatchers(Endpoints.DATA_DELETION_REQUEST_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.CENTER_ONLY_ROUTES).hasRole("CENTER")
                         .requestMatchers(Endpoints.MOBILE_DEVICE_ROUTES).hasAnyRole("TEACHER", "PARENT")
 
