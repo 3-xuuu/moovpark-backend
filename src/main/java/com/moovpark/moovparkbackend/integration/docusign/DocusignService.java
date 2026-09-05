@@ -1,0 +1,195 @@
+package com.moovpark.moovparkbackend.integration.docusign;
+
+import com.fasterxml.jackson.databind.*;
+import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.portal.*;
+import io.jsonwebtoken.Jwts;
+import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.*;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.RestClient;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.time.*;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class DocusignService {
+    @Value("${app.docusign.enabled:false}") private boolean enabled;
+    @Value("${app.docusign.integration-key:}") private String integrationKey;
+    @Value("${app.docusign.user-id:}") private String userId;
+    @Value("${app.docusign.account-id:}") private String accountId;
+    @Value("${app.docusign.private-key:}") private String privateKeyPem;
+    @Value("${app.docusign.oauth-host:account-d.docusign.com}") private String oauthHost;
+    @Value("${app.docusign.api-base-url:https://demo.docusign.net/restapi}") private String apiBaseUrl;
+    @Value("${app.docusign.portal-return-url:https://portal.moovpark.com/dashboard?docusign=return}") private String returnUrl;
+    @Value("${app.docusign.webhook-url:}") private String webhookUrl;
+    @Value("${app.docusign.webhook-hmac-secret:}") private String webhookHmacSecret;
+    @Value("${app.docusign.moovpark-signer-name:}") private String moovparkSignerName;
+    @Value("${app.docusign.moovpark-signer-email:}") private String moovparkSignerEmail;
+
+    private final InvestmentRepository investmentRepository;
+    private final InvestmentDocumentAcceptanceRepository acceptanceRepository;
+    private final InvestmentJourneyRepository journeyRepository;
+    private final ApplicationEventPublisherFacade events;
+    private final ObjectMapper objectMapper;
+    private RestClient http;
+
+    public record Status(boolean enabled, boolean configured, String envelopeId, String status, String signingUrl,
+                         LocalDateTime sentAt, LocalDateTime completedAt) {}
+
+    @PostConstruct
+    void init() {
+        SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
+        f.setConnectTimeout(Duration.ofSeconds(10)); f.setReadTimeout(Duration.ofSeconds(30));
+        http = RestClient.builder().requestFactory(f).build();
+        if (enabled && !configured()) log.warn("DocuSign enabled but required credentials are missing");
+    }
+
+    public Status status(Investment i) {
+        return new Status(enabled, configured(), i.getDocusignEnvelopeId(), i.getDocusignStatus(), null,
+                i.getDocusignSentAt(), i.getDocusignCompletedAt());
+    }
+
+    @Transactional
+    public Status start(Investment i) {
+        requireConfigured();
+        String token = accessToken();
+        String envelopeId = i.getDocusignEnvelopeId();
+        if (envelopeId == null || envelopeId.isBlank() || terminal(i.getDocusignStatus())) {
+            envelopeId = createEnvelope(i, token);
+            i.setDocusignEnvelopeId(envelopeId); i.setDocusignStatus("sent"); i.setDocusignSentAt(LocalDateTime.now());
+            i.setDocusignCompletedAt(null); investmentRepository.save(i);
+        }
+        String url = createRecipientView(i, envelopeId, token);
+        return new Status(true, true, envelopeId, i.getDocusignStatus(), url, i.getDocusignSentAt(), i.getDocusignCompletedAt());
+    }
+
+    public byte[] download(Investment i) {
+        requireConfigured();
+        if (i.getDocusignEnvelopeId() == null) throw new IllegalStateException("DocuSign envelope has not been created");
+        return http.get().uri(api("/envelopes/" + i.getDocusignEnvelopeId() + "/documents/combined"))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()).retrieve().body(byte[].class);
+    }
+
+    @Transactional
+    public void webhook(String rawBody, String signature) {
+        if (!verifyHmac(rawBody, signature)) throw new SecurityException("Invalid DocuSign webhook signature");
+        JsonNode root;
+        try { root = objectMapper.readTree(rawBody); } catch (Exception e) { throw new IllegalArgumentException("Invalid DocuSign webhook JSON", e); }
+        String envelopeId = text(root, "/data/envelopeId", text(root, "/envelopeId", null));
+        String event = text(root, "/event", "");
+        String status = text(root, "/data/envelopeSummary/status", event.replace("envelope-", ""));
+        if (envelopeId == null) throw new IllegalArgumentException("DocuSign envelopeId missing");
+        Investment i = investmentRepository.findByDocusignEnvelopeId(envelopeId).orElse(null);
+        if (i == null) { log.warn("Ignoring DocuSign event for unknown envelope {}", envelopeId); return; }
+        i.setDocusignStatus(status.toLowerCase(Locale.ROOT));
+        if ("completed".equalsIgnoreCase(status) || "envelope-completed".equalsIgnoreCase(event)) complete(i);
+        investmentRepository.save(i);
+    }
+
+    private void complete(Investment i) {
+        if (i.getDocusignCompletedAt() != null) return; // idempotent Connect retries
+        i.setDocusignCompletedAt(LocalDateTime.now());
+        InvestmentDocumentAcceptance a = acceptanceRepository
+                .findByInvestmentIdAndDocumentCodeIgnoreCase(i.getId(), "CONTRACT").orElseGet(InvestmentDocumentAcceptance::new);
+        a.setInvestmentId(i.getId()); a.setDocumentCode("CONTRACT"); a.setViewed(true); a.setAccepted(true);
+        a.setAcceptedAt(LocalDateTime.now()); acceptanceRepository.save(a);
+        if (i.getCurrentStage() < 5) i.setCurrentStage(5);
+        journeyRepository.findByInvestmentId(i.getId()).ifPresent(j -> { if (j.getCurrentStage() < 5) { j.setCurrentStage(5); journeyRepository.save(j); } });
+        events.publish(i.getId(), PortalNotificationType.CONTRACT_SIGNED);
+    }
+
+    private String createEnvelope(Investment i, String token) {
+        byte[] pdf;
+        try (InputStream in = getClass().getResourceAsStream("/documents/Master_Licensing_Agreement.pdf")) {
+            if (in == null) throw new IllegalStateException("Contract template missing"); pdf = in.readAllBytes();
+        } catch (Exception e) { throw new IllegalStateException("Cannot load contract template", e); }
+
+        Map<String, Object> investor = signer("1", "1", i.getFullName(), i.getEmail(), "investment-" + i.getId(), "2");
+        Map<String, Object> moovpark = signer("2", "2", moovparkSignerName, moovparkSignerEmail, null, "1");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("emailSubject", "MoovPark agreement for signature");
+        body.put("documents", List.of(Map.of("documentBase64", Base64.getEncoder().encodeToString(pdf), "name", "MoovPark Agreement", "fileExtension", "pdf", "documentId", "1")));
+        body.put("recipients", Map.of("signers", List.of(investor, moovpark)));
+        body.put("status", "sent");
+        if (!webhookUrl.isBlank()) body.put("eventNotification", Map.of(
+                "url", webhookUrl, "loggingEnabled", "true", "requireAcknowledgment", "true",
+                "envelopeEvents", List.of(
+                        Map.of("envelopeEventStatusCode", "sent"), Map.of("envelopeEventStatusCode", "declined"),
+                        Map.of("envelopeEventStatusCode", "voided"), Map.of("envelopeEventStatusCode", "completed"))));
+        JsonNode response = http.post().uri(api("/envelopes")).contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).body(body).retrieve().body(JsonNode.class);
+        String id = response == null ? null : response.path("envelopeId").asText(null);
+        if (id == null) throw new IllegalStateException("DocuSign did not return envelopeId"); return id;
+    }
+
+    private Map<String, Object> signer(String recipientId, String order, String name, String email, String clientUserId, String occurrence) {
+        Map<String, Object> signer = new LinkedHashMap<>();
+        signer.put("recipientId", recipientId); signer.put("routingOrder", order); signer.put("name", name); signer.put("email", email);
+        if (clientUserId != null) signer.put("clientUserId", clientUserId);
+        signer.put("tabs", Map.of("signHereTabs", List.of(Map.of("anchorString", "Signature:", "anchorOccurrence", occurrence, "anchorUnits", "pixels", "anchorXOffset", "10", "anchorYOffset", "0"))));
+        return signer;
+    }
+
+    private String createRecipientView(Investment i, String envelopeId, String token) {
+        Map<String, Object> body = Map.of("returnUrl", returnUrl, "authenticationMethod", "none", "email", i.getEmail(),
+                "userName", i.getFullName(), "clientUserId", "investment-" + i.getId());
+        JsonNode response = http.post().uri(api("/envelopes/" + envelopeId + "/views/recipient"))
+                .contentType(MediaType.APPLICATION_JSON).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .body(body).retrieve().body(JsonNode.class);
+        String url = response == null ? null : response.path("url").asText(null);
+        if (url == null) throw new IllegalStateException("DocuSign did not return signing URL"); return url;
+    }
+
+    private String accessToken() {
+        Instant now = Instant.now();
+        String assertion = Jwts.builder().issuer(integrationKey).subject(userId).audience().add(oauthHost).and()
+                .issuedAt(Date.from(now)).expiration(Date.from(now.plusSeconds(300)))
+                .claim("scope", "signature impersonation").signWith(privateKey(), Jwts.SIG.RS256).compact();
+        LinkedMultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"); form.add("assertion", assertion);
+        JsonNode response = http.post().uri("https://" + oauthHost + "/oauth/token")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form).retrieve().body(JsonNode.class);
+        String token = response == null ? null : response.path("access_token").asText(null);
+        if (token == null) throw new IllegalStateException("DocuSign OAuth did not return access_token"); return token;
+    }
+
+    private PrivateKey privateKey() {
+        try {
+            String clean = privateKeyPem.replace("\\n", "\n").replace("-----BEGIN PRIVATE KEY-----", "")
+                    .replace("-----END PRIVATE KEY-----", "").replaceAll("\\s", "");
+            return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(clean)));
+        } catch (Exception e) { throw new IllegalStateException("Invalid DocuSign PKCS#8 private key", e); }
+    }
+
+    private boolean verifyHmac(String body, String signature) {
+        if (webhookHmacSecret.isBlank() || signature == null || signature.isBlank()) return false;
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256"); mac.init(new SecretKeySpec(webhookHmacSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] expected = Base64.getEncoder().encode(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.isEqual(expected, signature.trim().getBytes(StandardCharsets.UTF_8));
+        } catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
+    }
+
+    private boolean configured() { return enabled && notBlank(integrationKey, userId, accountId, privateKeyPem, moovparkSignerName, moovparkSignerEmail, webhookUrl, webhookHmacSecret); }
+    private boolean notBlank(String... values) { return Arrays.stream(values).allMatch(v -> v != null && !v.isBlank()); }
+    private void requireConfigured() { if (!configured()) throw new IllegalStateException("DocuSign integration is not configured"); }
+    private boolean terminal(String status) { return "declined".equalsIgnoreCase(status) || "voided".equalsIgnoreCase(status); }
+    private String api(String path) { return apiBaseUrl.replaceAll("/$", "") + "/v2.1/accounts/" + accountId + path; }
+    private String text(JsonNode root, String pointer, String fallback) { JsonNode n = root.at(pointer); return n.isMissingNode() || n.isNull() ? fallback : n.asText(fallback); }
+}

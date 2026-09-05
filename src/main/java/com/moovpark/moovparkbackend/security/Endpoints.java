@@ -413,7 +413,8 @@ public class Endpoints {
             "/api/portal/auth/login",
             "/api/portal/auth/forgot-password",
             "/api/portal/registration",
-            "/api/portal/guest/live-token"
+            "/api/portal/guest/live-token",
+            "/api/portal/docusign/webhook"
     };
 
     public static final String[] PORTAL_SECURE_ENDPOINTS = {

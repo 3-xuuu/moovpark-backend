@@ -181,6 +181,25 @@ public class Investment {
     @Column(name = "countersign_seal_url", length = 500)
     private String countersignSealUrl;
 
+    /* ====== DOCUSIGN ENVELOPE (optional; internal e-sign remains the fallback) ====== */
+    @Column(name = "docusign_envelope_id", length = 64)
+    private String docusignEnvelopeId;
+
+    @Column(name = "docusign_status", length = 32)
+    private String docusignStatus;
+
+    @Column(name = "docusign_sent_at")
+    private LocalDateTime docusignSentAt;
+
+    @Column(name = "docusign_completed_at")
+    private LocalDateTime docusignCompletedAt;
+
+    @Column(name = "docusign_document_url", length = 500)
+    private String docusignDocumentUrl;
+
+    @Column(name = "docusign_certificate_url", length = 500)
+    private String docusignCertificateUrl;
+
     // --- Relationships ---
 
     @OneToMany(mappedBy = "investment", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)

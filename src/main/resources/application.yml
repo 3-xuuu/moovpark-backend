@@ -165,6 +165,9 @@ app:
     # LUU Y VAN HANH: ra soat lai moi quy. Doi gia tri o day KHONG anh huong don
     #   da phat hanh (fx_rate da snapshot vao invoice_subscriptions).
     usd-to-vnd-rate: ${APP_PRICING_USD_TO_VND_RATE:26000}
+    # Ty gia rieng cho khach Eurozone (tu 2026-09-05) — EUR != USD, khong duoc
+    # suy tu usd-to-vnd-rate. Xem SettlementConverter.rateFor.
+    eur-to-vnd-rate: ${APP_PRICING_EUR_TO_VND_RATE:28000}
 
   vnpay:
     # ──────────────────────────────────────────────────────────────────────
@@ -361,6 +364,22 @@ app:
     # config_id, quyền lấy từ config (không truyền scope). Rỗng → consumer Facebook
     # Login, dùng scope trực tiếp. App hiện tại là Login for Business nên PHẢI set.
     login-config-id: ${META_LOGIN_CONFIG_ID:}
+
+  # DocuSign eSignature. Disabled by default so local/CI and existing internal
+  # signatures keep working until a production integration has passed go-live review.
+  docusign:
+    enabled: ${DOCUSIGN_ENABLED:false}
+    integration-key: ${DOCUSIGN_INTEGRATION_KEY:}
+    user-id: ${DOCUSIGN_USER_ID:}
+    account-id: ${DOCUSIGN_ACCOUNT_ID:}
+    private-key: ${DOCUSIGN_PRIVATE_KEY:}
+    oauth-host: ${DOCUSIGN_OAUTH_HOST:account-d.docusign.com}
+    api-base-url: ${DOCUSIGN_API_BASE_URL:https://demo.docusign.net/restapi}
+    portal-return-url: ${DOCUSIGN_PORTAL_RETURN_URL:https://portal.moovpark.com/dashboard?docusign=return}
+    webhook-url: ${DOCUSIGN_WEBHOOK_URL:}
+    webhook-hmac-secret: ${DOCUSIGN_WEBHOOK_HMAC_SECRET:}
+    moovpark-signer-name: ${DOCUSIGN_MOOVPARK_SIGNER_NAME:}
+    moovpark-signer-email: ${DOCUSIGN_MOOVPARK_SIGNER_EMAIL:}
 
   # Khoá AES-256 (Base64 của đúng 32 byte) mã hoá Page Access Token at rest.
   # Sinh 1 lần: `openssl rand -base64 32`. KHÔNG commit, KHÔNG log. Đổi khoá này
