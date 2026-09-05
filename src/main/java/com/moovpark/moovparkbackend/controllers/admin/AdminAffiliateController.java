@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.models.AffiliateReferral;
 import com.moovpark.moovparkbackend.models.AffiliateRule;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
+import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionSourceType;
 import com.moovpark.moovparkbackend.models.enums.AffiliateCommissionStatus;
 import com.moovpark.moovparkbackend.models.enums.AffiliateEntityKind;
 import com.moovpark.moovparkbackend.models.enums.AffiliateKycStatus;
@@ -21,6 +22,7 @@ import com.moovpark.moovparkbackend.repositories.AffiliateDocumentRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliatePayoutRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateAccountDecidedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionApprovedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliatePayoutPaidEvent;
@@ -72,6 +74,9 @@ public class AdminAffiliateController {
     private final AffiliateCommissionRepository commissionRepository;
     private final AffiliatePayoutRepository payoutRepository;
     private final AffiliateDocumentRepository documentRepository;
+    private final InvoiceSubscriptionRepository invoiceRepository;
+    /** Chỉ để sinh mã không đụng namespace promo — xem generateUniqueCode(). */
+    private final com.moovpark.moovparkbackend.repositories.PromoCodeRepository promoCodeRepository;
     private final AffiliateService affiliateService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -162,10 +167,36 @@ public class AdminAffiliateController {
     @GetMapping("/accounts")
     @Transactional(readOnly = true)
     public ResponseEntity<List<AffiliateAccountView>> listAccounts() {
+        // Số lượt đã giảm giá theo mã — 1 query GROUP BY cho cả trang, không phải
+        // 1 query/account (danh sách đối tác sẽ dài dần theo thời gian).
+        Map<String, Long> discountUsesByCode = invoiceRepository.countPaidAffiliateDiscountUsesGrouped()
+                .stream().collect(java.util.stream.Collectors.toMap(
+                        InvoiceSubscriptionRepository.AffiliateDiscountUsage::getCode,
+                        InvoiceSubscriptionRepository.AffiliateDiscountUsage::getUses));
+
         List<AffiliateAccountView> result = accountRepository.findAllByOrderByCreatedAtDesc().stream()
-                .map(AffiliateAccountView::of)
+                .map(a -> AffiliateAccountView.of(a, discountUsesByCode.getOrDefault(a.getCode(), 0L)))
                 .toList();
         return ResponseEntity.ok(result);
+    }
+
+    /**
+     * 4 hàng đợi đang chờ admin — nguồn cho badge trên tab của trang Affiliate.
+     *
+     * <p>WHY 1 endpoint riêng thay vì để FE đếm từ 4 list nó vốn đã gọi?
+     * FE chỉ gọi list của tab ĐANG mở; badge phải hiện cả 4 con số ngay lúc vào
+     * trang. 4 câu COUNT rẻ hơn hẳn 4 lần load toàn bộ danh sách.</p>
+     */
+    @Operation(summary = "Đếm việc đang chờ xử lý (badge 4 tab)")
+    @GetMapping("/pending-counts")
+    @Transactional(readOnly = true)
+    public ResponseEntity<AffiliatePendingCounts> pendingCounts() {
+        return ResponseEntity.ok(new AffiliatePendingCounts(
+                accountRepository.countByStatus("PENDING"),
+                accountRepository.countByKycStatus(AffiliateKycStatus.SUBMITTED),
+                commissionRepository.countByStatus(AffiliateCommissionStatus.HOLD),
+                payoutRepository.countByStatus("DRAFT")
+        ));
     }
 
     @Operation(summary = "Create affiliate account — code auto-generated")
@@ -204,6 +235,8 @@ public class AdminAffiliateController {
                 .withholdingPercent(request.withholdingPercent() != null
                         ? request.withholdingPercent() : defaultWithholdingPercent(entityKind))
                 .customerDiscountPercent(request.customerDiscountPercent())
+                .discountValidTo(request.discountValidTo())
+                .discountMaxRedemptions(request.discountMaxRedemptions())
                 .commissionPercentOverride(request.commissionPercentOverride())
                 .status("ACTIVE")
                 .kycStatus(AffiliateKycStatus.NONE)
@@ -259,6 +292,17 @@ public class AdminAffiliateController {
         if (request.withholdingPercent() != null) account.setWithholdingPercent(request.withholdingPercent());
 
         if (request.customerDiscountPercent() != null) account.setCustomerDiscountPercent(request.customerDiscountPercent());
+        // Hạn giảm giá: cờ xoá thắng giá trị mới (gửi cả 2 = ý định "bỏ hạn").
+        if (Boolean.TRUE.equals(request.clearDiscountValidTo())) {
+            account.setDiscountValidTo(null);
+        } else if (request.discountValidTo() != null) {
+            account.setDiscountValidTo(request.discountValidTo());
+        }
+        // 0 tường minh = bỏ trần lượt (mirror quy ước của customerDiscountPercent).
+        if (request.discountMaxRedemptions() != null) {
+            account.setDiscountMaxRedemptions(request.discountMaxRedemptions() == 0
+                    ? null : request.discountMaxRedemptions());
+        }
         if (request.commissionPercentOverride() != null) {
             account.setCommissionPercentOverride(request.commissionPercentOverride());
         }
@@ -492,6 +536,71 @@ public class AdminAffiliateController {
         return ResponseEntity.ok(result);
     }
 
+    /**
+     * Tạo 1 dòng hoa hồng ĐIỀU CHỈNH TAY — thưởng, bù dòng từ chối nhầm, hoặc
+     * clawback (số âm) khi khách được hoàn tiền sau lúc đã duyệt/đã chi.
+     *
+     * <p><b>WHY vào thẳng HOLD chứ không APPROVED?</b> Đi đúng một cửa với mọi
+     * dòng hoa hồng khác: người tạo và người duyệt vẫn là 2 bước tách biệt, và
+     * dòng tay là dòng DỄ SAI NHẤT (số do người gõ). Chỉ APPROVED mới vào số dư
+     * và mới gộp được vào payout.</p>
+     *
+     * <p><b>WHY không bắn AffiliateCommissionAccruedEvent?</b> Mail đó nói "khách
+     * bạn giới thiệu vừa trả tiền" — sai hoàn toàn với dòng tay, và với clawback
+     * (số âm) thì còn phản tác dụng. Admin tự thông báo cho đối tác theo ngữ cảnh.</p>
+     */
+    @Operation(summary = "Tạo dòng hoa hồng điều chỉnh tay (thưởng / bù / clawback số âm)")
+    @PostMapping("/accounts/{id}/commissions")
+    @Transactional
+    public ResponseEntity<AffiliateCommissionView> createAdjustment(
+            @PathVariable Long id,
+            @Valid @RequestBody CreateAdjustmentRequest request,
+            @AuthenticationPrincipal User user) {
+        AffiliateAccount account = accountRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
+
+        if (request.amount() == 0) {
+            throw new BusinessException("amount phải khác 0 (dương = cộng thêm, âm = thu hồi).");
+        }
+
+        // Referral tuỳ chọn — nếu có PHẢI thuộc chính affiliate này, nếu không dòng
+        // tiền sẽ hiển thị dưới tên khách của một đối tác khác.
+        if (request.referralId() != null) {
+            AffiliateReferral referral = referralRepository.findById(request.referralId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Referral not found: " + request.referralId()));
+            if (!referral.getAffiliateId().equals(id)) {
+                throw new BusinessException("Khách này không thuộc đối tác đang chọn.");
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        AffiliateCommission commission = AffiliateCommission.builder()
+                .affiliateId(id)
+                .referralId(request.referralId())
+                .sourceType(AffiliateCommissionSourceType.MANUAL_ADJUSTMENT)
+                .sourceRefId(null)
+                .period(null)
+                // base/percent = 0: số tiền do admin quyết trực tiếp, không suy ra
+                // từ tỷ lệ nào — để khác 0 sẽ khiến bảng trông như có công thức.
+                .baseAmount(0L)
+                .revenueSharePercent(null)
+                .commissionPercent(BigDecimal.ZERO)
+                .commissionAmount(request.amount())
+                .currency(request.currency().trim().toUpperCase())
+                .status(AffiliateCommissionStatus.HOLD)
+                .holdUntil(now)
+                .note(request.reason())
+                .createdByUserId(user != null ? user.getId() : null)
+                .createdAt(now)
+                .build();
+        commissionRepository.save(commission);
+
+        log.info("Affiliate manual adjustment created: affiliateId={}, amount={} {}, byUserId={}, reason={}",
+                id, request.amount(), commission.getCurrency(),
+                user != null ? user.getId() : null, request.reason());
+        return ResponseEntity.ok(AffiliateCommissionView.of(commission, account));
+    }
+
     @Operation(summary = "Duyệt 1 commission: HOLD → APPROVED")
     @PatchMapping("/commissions/{id}/approve")
     @Transactional
@@ -579,6 +688,16 @@ public class AdminAffiliateController {
         }
 
         long total = approved.stream().mapToLong(AffiliateCommission::getCommissionAmount).sum();
+
+        // Dòng CLAWBACK (số âm) có thể kéo tổng xuống <= 0. Payout âm là vô nghĩa
+        // (không ai chuyển khoản số âm) và sẽ khoá luôn các dòng dương vào một
+        // payout không bao giờ chi được. Đối tác đang "nợ lại" → chờ hoa hồng mới
+        // bù, hoặc admin thu hồi ngoài hệ thống rồi ghi 1 dòng điều chỉnh.
+        if (total <= 0) {
+            throw new BusinessException("Tổng hoa hồng khả dụng đang là " + total + " " + request.currency()
+                    + " (≤ 0, do có dòng thu hồi). Không tạo được phiếu chi — chờ hoa hồng mới bù trừ "
+                    + "hoặc xử lý khoản thu hồi trước.");
+        }
 
         BigDecimal withholdingPercent = account.getWithholdingPercent() != null
                 ? account.getWithholdingPercent() : BigDecimal.ZERO;
@@ -690,12 +809,18 @@ public class AdminAffiliateController {
     // HELPERS
     // ===================================================
 
-    /** Mirror GuestOrderServiceImpl.generateUniqueKeyCode — UUID hex, uppercase, retry on collision. */
+    /**
+     * Mirror GuestOrderServiceImpl.generateUniqueKeyCode — UUID hex, uppercase, retry on collision.
+     *
+     * <p>Tránh trùng CẢ promo_codes: ô "mã giảm giá" ở checkout thử affiliate
+     * trước, nên một mã affiliate trùng mã khuyến mãi sẽ âm thầm vô hiệu hoá mã
+     * khuyến mãi đó (xem SubscriptionServiceImpl.applyDiscountIfPresent).</p>
+     */
     private String generateUniqueCode() {
         for (int i = 0; i < MAX_CODE_RETRIES; i++) {
             String candidate = UUID.randomUUID().toString().replace("-", "")
                     .substring(0, CODE_LENGTH).toUpperCase();
-            if (!accountRepository.existsByCode(candidate)) {
+            if (!accountRepository.existsByCode(candidate) && !promoCodeRepository.existsByCode(candidate)) {
                 return candidate;
             }
         }

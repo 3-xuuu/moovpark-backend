@@ -106,6 +106,13 @@ public class AdminAffiliateRequests {
             @DecimalMax(value = "100", message = "customerDiscountPercent phải <= 100")
             BigDecimal customerDiscountPercent,
 
+            /** Hạn cuối được giảm giá (null = không hết hạn). Không đụng hiệu lực của mã. */
+            LocalDateTime discountValidTo,
+
+            /** Trần số đơn được giảm bằng mã này (null = không giới hạn). */
+            @Min(value = 1, message = "discountMaxRedemptions phải >= 1")
+            Integer discountMaxRedemptions,
+
             /**
              * % hoa hồng riêng cho affiliate này — đè mức chung của AffiliateRule.
              * Null/0 = ăn theo rule chung.
@@ -157,6 +164,22 @@ public class AdminAffiliateRequests {
             @DecimalMax(value = "100", message = "customerDiscountPercent phải <= 100")
             BigDecimal customerDiscountPercent,
 
+            /** PATCH — null = giữ nguyên. Xoá hạn bằng {@link #clearDiscountValidTo}. */
+            LocalDateTime discountValidTo,
+
+            /**
+             * Cờ xoá hạn giảm giá về "không hết hạn".
+             *
+             * WHY cần cờ riêng thay vì gửi null? -> Trong PATCH, null đã mang nghĩa
+             * "giữ nguyên"; không có giá trị nào của LocalDateTime diễn đạt được
+             * "bỏ hạn" (khác với các field số dùng 0 tường minh).
+             */
+            Boolean clearDiscountValidTo,
+
+            /** PATCH — null = giữ nguyên. Truyền 0 tường minh để BỎ trần lượt. */
+            @Min(value = 0, message = "discountMaxRedemptions phải >= 0")
+            Integer discountMaxRedemptions,
+
             /** PATCH — null = giữ nguyên. Truyền 0 tường minh để về lại rule chung. */
             @DecimalMin(value = "0", message = "commissionPercentOverride phải >= 0")
             @DecimalMax(value = "100", message = "commissionPercentOverride phải <= 100")
@@ -194,6 +217,31 @@ public class AdminAffiliateRequests {
     /** Từ chối 1 hồ sơ KOL tự đăng ký — lý do được gửi kèm trong mail báo. */
     public record RejectAccountRequest(
             @NotBlank String reason
+    ) {}
+
+    /**
+     * Tạo 1 dòng hoa hồng ĐIỀU CHỈNH TAY cho 1 affiliate.
+     *
+     * <p>3 tình huống dùng tới:</p>
+     * <ul>
+     *   <li><b>Bù dòng từ chối nhầm</b> — REJECTED không có đường quay lại và
+     *       accrual tự động chỉ chạy 1 lần/hoá đơn.</li>
+     *   <li><b>Clawback</b> (amount ÂM) — khách được hoàn tiền/chargeback sau khi
+     *       hoa hồng đã duyệt hoặc đã chi.</li>
+     *   <li><b>Thưởng</b> — deal chốt ngoài hệ thống, thưởng chiến dịch.</li>
+     * </ul>
+     */
+    public record CreateAdjustmentRequest(
+            /** Đơn vị NHỎ NHẤT của currency (VND nguyên, SGD/USD cents) — mirror mọi dòng hoa hồng khác. */
+            @NotNull(message = "amount là bắt buộc") Long amount,
+
+            @NotBlank(message = "currency là bắt buộc") @Size(max = 10) String currency,
+
+            /** Bắt buộc — dòng tay không có chứng từ gốc nên lý do LÀ dấu vết audit. */
+            @NotBlank(message = "reason là bắt buộc") @Size(max = 255) String reason,
+
+            /** Optional — gắn dòng này vào 1 khách cụ thể của chính affiliate đó. */
+            Long referralId
     ) {}
 
     /** Gộp mọi commission APPROVED cùng affiliate + currency thành 1 payout DRAFT. */

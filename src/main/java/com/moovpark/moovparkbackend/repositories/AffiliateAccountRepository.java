@@ -33,4 +33,10 @@ public interface AffiliateAccountRepository extends JpaRepository<AffiliateAccou
     Optional<AffiliateAccount> findByEmailIgnoreCase(@Param("email") String email);
 
     List<AffiliateAccount> findAllByStatusOrderByCreatedAtDesc(String status);
+
+    /** Hồ sơ KOL tự đăng ký đang chờ duyệt — badge "cần xử lý" của trang admin. */
+    long countByStatus(String status);
+
+    /** Hồ sơ đã nộp chứng từ, chờ admin thẩm định — cùng badge. */
+    long countByKycStatus(com.moovpark.moovparkbackend.models.enums.AffiliateKycStatus kycStatus);
 }

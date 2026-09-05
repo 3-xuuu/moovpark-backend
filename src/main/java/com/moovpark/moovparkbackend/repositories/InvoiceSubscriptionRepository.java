@@ -107,6 +107,60 @@ public interface InvoiceSubscriptionRepository extends JpaRepository<InvoiceSubs
     long countByInvoiceRequestedTrueAndEinvoiceStatus(String einvoiceStatus);
 
     /**
+     * Số lần MỘT khách đã thực sự dùng 1 promo code — trần
+     * {@code max_redemptions_per_partner} của PromoService.validateForCheckout.
+     *
+     * WHY đếm ở đây thay vì bảng promo_redemptions riêng?
+     *   invoice_subscriptions đã snapshot promoCodeId + partnerId + paymentStatus.
+     *   Đây là nguồn chân lý duy nhất và không thể lệch; thêm bảng phụ chỉ tạo
+     *   thêm một chỗ để lệch.
+     *
+     * WHY chỉ đếm PAID?
+     *   Đơn PENDING/FAILED là mã "đã gõ" chứ chưa "đã dùng" — user bỏ ngang
+     *   giữa chừng không được phép đốt mất lượt của chính họ.
+     */
+    long countByPartnerIdAndPromoCodeIdAndPaymentStatus(
+            Integer partnerId, Long promoCodeId, String paymentStatus);
+
+    /**
+     * Số lần 1 mã affiliate đã được dùng như MÃ GIẢM GIÁ ở checkout — trần
+     * {@code discount_max_redemptions} của AffiliateService.resolveCheckoutDiscount.
+     *
+     * Chỉ đếm đơn PAID (cùng lý do như trên) và chỉ đơn THỰC SỰ ĐƯỢC GIẢM: mã
+     * hết quyền giảm giá vẫn gắn referral bình thường và vẫn snapshot code vào
+     * invoice với amount 0 — những đơn đó không được tính là đã tiêu 1 lượt.
+     */
+    @Query("""
+        SELECT COUNT(i) FROM InvoiceSubscription i
+        WHERE i.affiliateDiscountCode = :code
+          AND i.paymentStatus = 'PAID'
+          AND i.affiliateDiscountAmount IS NOT NULL
+          AND i.affiliateDiscountAmount > 0
+    """)
+    long countPaidAffiliateDiscountUses(@Param("code") String code);
+
+    /**
+     * Batch đếm lượt giảm giá cho MỌI mã affiliate — 1 query cho cả trang
+     * /admin/system/affiliate tab Đối tác (thay vì N query theo từng account).
+     */
+    @Query("""
+        SELECT i.affiliateDiscountCode AS code, COUNT(i) AS uses
+        FROM InvoiceSubscription i
+        WHERE i.affiliateDiscountCode IS NOT NULL
+          AND i.paymentStatus = 'PAID'
+          AND i.affiliateDiscountAmount IS NOT NULL
+          AND i.affiliateDiscountAmount > 0
+        GROUP BY i.affiliateDiscountCode
+    """)
+    List<AffiliateDiscountUsage> countPaidAffiliateDiscountUsesGrouped();
+
+    /** Projection cho {@link #countPaidAffiliateDiscountUsesGrouped()}. */
+    interface AffiliateDiscountUsage {
+        String getCode();
+        long getUses();
+    }
+
+    /**
      * Hoá đơn subscription ĐÃ THU trong khoảng [from, to] — nguồn "doanh thu bán
      * gói" cho trang /admin/system/revenue (SYSTEM_ADMIN).
      *

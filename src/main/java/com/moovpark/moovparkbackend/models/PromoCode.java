@@ -99,6 +99,20 @@ public class PromoCode {
     @Column(name = "max_redemptions")
     private Integer maxRedemptions;
 
+    /**
+     * Số lượt tối đa MỘT KHÁCH được dùng mã này (null = ∞).
+     *
+     * <p>WHY cần tách khỏi {@link #maxRedemptions}? -> Trần toàn hệ thống không
+     * chặn được 1 partner dùng lại mã nhiều lần. Với {@link #appliesToTopup}=true
+     * (mặc định), 1 center có thể mua top-up slot nhiều đợt và ăn giảm giá mọi
+     * đợt. Đây là trần theo KHÁCH, đếm từ invoice_subscriptions đã PAID.</p>
+     *
+     * <p>NULL giữ hành vi cũ (không giới hạn) để không đổi luật chơi của mã đang
+     * chạy trên prod; form tạo mã mới prefill sẵn 1 — xem promo-client.tsx.</p>
+     */
+    @Column(name = "max_redemptions_per_partner")
+    private Integer maxRedemptionsPerPartner;
+
     @Column(name = "redeemed_count", nullable = false)
     @Builder.Default
     private Integer redeemedCount = 0;

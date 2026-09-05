@@ -35,6 +35,9 @@ public interface AffiliateCommissionRepository extends JpaRepository<AffiliateCo
     List<AffiliateCommission> findAllByAffiliateIdAndCurrencyAndStatus(
             Long affiliateId, String currency, AffiliateCommissionStatus status);
 
+    /** Hoa hồng đang chờ duyệt — badge "cần xử lý" của trang admin. */
+    long countByStatus(AffiliateCommissionStatus status);
+
     List<AffiliateCommission> findAllByPayoutId(Long payoutId);
 
     List<AffiliateCommission> findAllByPayoutIdIn(List<Long> payoutIds);

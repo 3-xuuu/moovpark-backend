@@ -36,15 +36,19 @@ public class AffiliateCommission {
     @Column(name = "affiliate_id", nullable = false)
     private Long affiliateId;
 
-    @Column(name = "referral_id", nullable = false)
+    /** NULL với MANUAL_ADJUSTMENT không gắn khách cụ thể (vd thưởng chiến dịch). */
+    @Column(name = "referral_id")
     private Long referralId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "source_type", nullable = false, length = 20)
     private AffiliateCommissionSourceType sourceType;
 
-    /** invoice_subscriptions.id (SAAS_INVOICE) hoặc royalty_periods.id (FRANCHISE_ROYALTY). */
-    @Column(name = "source_ref_id", nullable = false)
+    /**
+     * invoice_subscriptions.id (SAAS_INVOICE) hoặc royalty_periods.id
+     * (FRANCHISE_ROYALTY). NULL với MANUAL_ADJUSTMENT — không đến từ chứng từ nào.
+     */
+    @Column(name = "source_ref_id")
     private Long sourceRefId;
 
     /** 'YYYY-MM' — chỉ FRANCHISE_ROYALTY. NULL cho SAAS_INVOICE (luôn 1 lần). */
@@ -79,6 +83,17 @@ public class AffiliateCommission {
 
     @Column(name = "payout_id")
     private Long payoutId;
+
+    /**
+     * Lý do — BẮT BUỘC với MANUAL_ADJUSTMENT (dòng tay không có invoice để truy
+     * ngược nên phải tự mang dấu vết), NULL với 2 nguồn tự động.
+     */
+    @Column(name = "note", length = 255)
+    private String note;
+
+    /** userId SYSTEM_ADMIN đã tạo dòng tay. NULL với 2 nguồn tự động. */
+    @Column(name = "created_by_user_id")
+    private Integer createdByUserId;
 
     @Column(name = "created_at", updatable = false)
     @Builder.Default

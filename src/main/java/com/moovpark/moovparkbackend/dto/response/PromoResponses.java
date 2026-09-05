@@ -51,6 +51,8 @@ public class PromoResponses {
             LocalDateTime validFrom,
             LocalDateTime validTo,
             Integer maxRedemptions,
+            /** Trần lượt cho MỘT khách (null = ∞) — khác maxRedemptions (toàn hệ thống). */
+            Integer maxRedemptionsPerPartner,
             int redeemedCount,
             boolean isActive,
             String note,

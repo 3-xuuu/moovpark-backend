@@ -82,12 +82,26 @@ public class AdminAffiliateResponses {
             String rejectReason,
             /** % giảm giá cho khách khi dùng mã này lúc checkout — null/0 = không giảm. */
             BigDecimal customerDiscountPercent,
+            /** Hạn cuối được giảm giá — null = không hết hạn. KHÔNG phải hạn của mã. */
+            LocalDateTime discountValidTo,
+            /** Trần số đơn được giảm — null = không giới hạn. */
+            Integer discountMaxRedemptions,
+            /**
+             * Số đơn PAID đã thực sự được giảm bằng mã này. NULL = endpoint này
+             * không tính (chỉ tab danh sách mới batch đếm — xem listAccounts).
+             */
+            Long discountRedeemedCount,
             /** % hoa hồng riêng đè rule chung — null/0 = ăn theo rule chung. */
             BigDecimal commissionPercentOverride,
             LocalDateTime approvedAt,
             LocalDateTime createdAt
     ) {
+        /** Không kèm số lượt đã giảm — dùng cho các endpoint thao tác 1 account. */
         public static AffiliateAccountView of(AffiliateAccount a) {
+            return of(a, null);
+        }
+
+        public static AffiliateAccountView of(AffiliateAccount a, Long discountRedeemedCount) {
             // KHÔNG map password — hash không bao giờ rời khỏi BE, kể cả cho SYSTEM_ADMIN.
             return new AffiliateAccountView(
                     a.getId(), a.getReferrerType().name(), a.getReferrerRefId(),
@@ -102,7 +116,9 @@ public class AdminAffiliateResponses {
                     a.getBankBranch(), a.getSwiftCode(),
                     a.getWithholdingPercent(),
                     a.getChannelUrl(), a.getAudienceNote(), a.getRejectReason(),
-                    a.getCustomerDiscountPercent(), a.getCommissionPercentOverride(),
+                    a.getCustomerDiscountPercent(),
+                    a.getDiscountValidTo(), a.getDiscountMaxRedemptions(), discountRedeemedCount,
+                    a.getCommissionPercentOverride(),
                     a.getApprovedAt(), a.getCreatedAt()
             );
         }
@@ -163,6 +179,10 @@ public class AdminAffiliateResponses {
             String status,
             LocalDateTime holdUntil,
             Long payoutId,
+            /** Lý do — luôn có với MANUAL_ADJUSTMENT, null với 2 nguồn tự động. */
+            String note,
+            /** Admin đã tạo dòng tay — null với 2 nguồn tự động. */
+            Integer createdByUserId,
             LocalDateTime createdAt
     ) {
         public static AffiliateCommissionView of(AffiliateCommission c, AffiliateAccount a) {
@@ -172,8 +192,29 @@ public class AdminAffiliateResponses {
                     c.getReferralId(), c.getSourceType().name(), c.getSourceRefId(), c.getPeriod(),
                     c.getBaseAmount(), c.getRevenueSharePercent(), c.getCommissionPercent(),
                     c.getCommissionAmount(), c.getCurrency(), c.getStatus().name(),
-                    c.getHoldUntil(), c.getPayoutId(), c.getCreatedAt()
+                    c.getHoldUntil(), c.getPayoutId(),
+                    c.getNote(), c.getCreatedByUserId(), c.getCreatedAt()
             );
+        }
+    }
+
+    /**
+     * Đếm việc đang chờ SYSTEM_ADMIN xử lý — 4 hàng đợi nằm ở 4 tab khác nhau.
+     *
+     * WHY gộp 1 endpoint thay vì để FE gọi 4 list rồi tự đếm?
+     * -> 4 list đó trả về TOÀN BỘ bản ghi (mọi trạng thái) chỉ để đếm vài con số;
+     *    số hoa hồng/đối tác sẽ phình theo thời gian. Đây là 4 câu COUNT, không
+     *    load entity nào — mirror InvoiceSubscriptionRepository#countBy... cho
+     *    widget hoá đơn.
+     */
+    public record AffiliatePendingCounts(
+            long pendingAccounts,
+            long kycSubmitted,
+            long holdCommissions,
+            long draftPayouts
+    ) {
+        public long total() {
+            return pendingAccounts + kycSubmitted + holdCommissions + draftPayouts;
         }
     }
 

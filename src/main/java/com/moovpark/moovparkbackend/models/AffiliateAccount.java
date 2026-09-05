@@ -190,6 +190,27 @@ public class AffiliateAccount {
     private BigDecimal customerDiscountPercent;
 
     /**
+     * Hạn cuối của quyền GIẢM GIÁ (không phải hạn của mã). NULL = không hết hạn.
+     *
+     * <p>WHY tách khỏi {@link #status}? -> Hết hạn giảm giá KHÔNG được làm mã
+     * ngừng hoạt động: attribution là vĩnh viễn và độc lập với khuyến mãi. Sau
+     * mốc này mã vẫn gắn khách cho KOL, vẫn sinh hoa hồng, chỉ thôi giảm giá.</p>
+     */
+    @Column(name = "discount_valid_to")
+    private LocalDateTime discountValidTo;
+
+    /**
+     * Trần số ĐƠN được giảm bằng mã này (NULL = không giới hạn). Đếm từ
+     * invoice_subscriptions đã PAID có affiliate_discount_amount > 0.
+     *
+     * <p>WHY cần? -> Mã KOL lọt ra ngoài (group săn deal) trước đây là giảm giá
+     * vô hạn, vĩnh viễn, cho bất kỳ ai gõ. promo_codes vốn đã có max_redemptions;
+     * đây là vế còn thiếu cho phía affiliate.</p>
+     */
+    @Column(name = "discount_max_redemptions")
+    private Integer discountMaxRedemptions;
+
+    /**
      * % hoa hồng riêng ĐÀM PHÁN cho affiliate này — đè lên mức chung của
      * {@link AffiliateRule} cùng dòng sản phẩm. NULL/0 = ăn theo rule chung.
      *
@@ -221,5 +242,14 @@ public class AffiliateAccount {
     /** Mã của account này có cấu hình giảm giá cho khách hay không. */
     public boolean hasCustomerDiscount() {
         return customerDiscountPercent != null && customerDiscountPercent.signum() > 0;
+    }
+
+    /**
+     * Quyền giảm giá còn hiệu lực về mặt THỜI GIAN tại {@code now}.
+     * Trần lượt kiểm ở service (cần đếm invoice) — xem
+     * AffiliateServiceImpl.resolveCheckoutDiscount.
+     */
+    public boolean isDiscountWindowOpenAt(LocalDateTime now) {
+        return discountValidTo == null || discountValidTo.isAfter(now);
     }
 }

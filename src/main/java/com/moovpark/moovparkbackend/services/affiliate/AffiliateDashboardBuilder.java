@@ -56,9 +56,10 @@ public class AffiliateDashboardBuilder {
                         account.getCode(), LocalDate.now().minusDays(Math.max(1, clickDays)));
 
         // Referral nào đã "chuyển đổi" (đã có >=1 commission gắn với nó).
+        // Bỏ qua null: dòng MANUAL_ADJUSTMENT có thể không gắn khách nào.
         Set<Long> convertedReferralIds = new HashSet<>();
         for (AffiliateCommission c : commissions) {
-            convertedReferralIds.add(c.getReferralId());
+            if (c.getReferralId() != null) convertedReferralIds.add(c.getReferralId());
         }
 
         List<MyReferralView> referralViews = buildReferralViews(referrals, convertedReferralIds);

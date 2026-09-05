@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import com.moovpark.moovparkbackend.models.enums.PromoDiscountType;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -86,6 +87,15 @@ public class PromoRequests {
             LocalDateTime validTo,
 
             Integer maxRedemptions,
+
+            /**
+             * Trần lượt cho MỘT khách (null = không giới hạn). Khác
+             * {@link #maxRedemptions} là trần toàn hệ thống — trần đó không ngăn
+             * được 1 partner dùng lại mã nhiều lần, nhất là với mã cho phép top-up.
+             */
+            @Min(value = 1, message = "maxRedemptionsPerPartner phải >= 1")
+            Integer maxRedemptionsPerPartner,
+
             Boolean isActive,
 
             @Size(max = 255)
@@ -114,6 +124,9 @@ public class PromoRequests {
             LocalDateTime validFrom,
             LocalDateTime validTo,
             Integer maxRedemptions,
+            /** PATCH — null = giữ nguyên. Truyền 0 tường minh để BỎ trần lượt/khách. */
+            @Min(value = 0, message = "maxRedemptionsPerPartner phải >= 0")
+            Integer maxRedemptionsPerPartner,
             Boolean isActive,
             @Size(max = 255)
             String note

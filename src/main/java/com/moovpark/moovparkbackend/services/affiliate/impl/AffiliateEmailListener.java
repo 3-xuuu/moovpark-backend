@@ -99,8 +99,13 @@ public class AffiliateEmailListener {
         if (affiliate == null) return;
 
         String amount = formatAmount(commission.getCommissionAmount(), commission.getCurrency());
-        String sourceLabel = commission.getSourceType() == AffiliateCommissionSourceType.SAAS_INVOICE
-                ? "subscription purchase" : "franchise royalty";
+        // switch (không ternary) để thêm nguồn mới không âm thầm rơi vào nhãn sai —
+        // MANUAL_ADJUSTMENT từng bị ternary cũ gán nhầm nhãn "franchise royalty".
+        String sourceLabel = switch (commission.getSourceType()) {
+            case SAAS_INVOICE -> "subscription purchase";
+            case FRANCHISE_ROYALTY -> "franchise royalty";
+            case MANUAL_ADJUSTMENT -> "manual adjustment";
+        };
 
         // 1. Mail cho KOL
         String recipient = resolveEmail(affiliate);

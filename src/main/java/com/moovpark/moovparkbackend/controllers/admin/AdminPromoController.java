@@ -40,6 +40,8 @@ import java.util.List;
 public class AdminPromoController {
 
     private final PromoCodeRepository promoRepository;
+    /** Chỉ để chặn trùng mã với affiliate lúc tạo — xem create(). */
+    private final com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository affiliateAccountRepository;
 
     @Operation(summary = "List all promo codes (newest first)")
     @GetMapping
@@ -61,6 +63,16 @@ public class AdminPromoController {
         String code = normalize(req.code());
         if (promoRepository.existsByCode(code)) {
             throw new BusinessException("Mã '" + code + "' đã tồn tại.");
+        }
+        // Ô "mã giảm giá" ở checkout THỬ AFFILIATE TRƯỚC (xem
+        // SubscriptionServiceImpl.applyDiscountIfPresent). Một promo trùng mã
+        // affiliate sẽ không bao giờ được chạm tới: không lỗi, không log, không
+        // cách nào chẩn đoán ngoài đọc lại code. Chặn ngay từ lúc tạo.
+        if (affiliateAccountRepository.existsByCode(code)) {
+            throw new BusinessException("Mã '" + code
+                    + "' đang là mã của một đối tác giới thiệu (affiliate). Ở trang thanh toán, "
+                    + "mã affiliate được ưu tiên nên mã khuyến mãi này sẽ không bao giờ áp được. "
+                    + "Hãy chọn mã khác.");
         }
         validateDiscountShape(req.discountType(), req.percentOff(),
                 req.amountOffVnd(), req.amountOffSgdCents());
@@ -87,6 +99,7 @@ public class AdminPromoController {
                 .validFrom(validFrom)
                 .validTo(req.validTo())
                 .maxRedemptions(req.maxRedemptions())
+                .maxRedemptionsPerPartner(req.maxRedemptionsPerPartner())
                 .redeemedCount(0)
                 .isActive(req.isActive() == null || req.isActive())
                 .note(req.note())
@@ -120,6 +133,11 @@ public class AdminPromoController {
         if (req.validFrom() != null) promo.setValidFrom(req.validFrom());
         if (req.validTo() != null) promo.setValidTo(req.validTo());
         if (req.maxRedemptions() != null) promo.setMaxRedemptions(req.maxRedemptions());
+        // 0 tường minh = bỏ trần lượt/khách (null trong PATCH đã mang nghĩa "giữ nguyên").
+        if (req.maxRedemptionsPerPartner() != null) {
+            promo.setMaxRedemptionsPerPartner(req.maxRedemptionsPerPartner() == 0
+                    ? null : req.maxRedemptionsPerPartner());
+        }
         if (req.isActive() != null) promo.setIsActive(req.isActive());
         if (req.note() != null) promo.setNote(req.note());
 
@@ -190,7 +208,8 @@ public class AdminPromoController {
                 p.getApplicablePlans(), p.getApplicablePeriods(),
                 Boolean.TRUE.equals(p.getAppliesToTopup()),
                 p.getValidFrom(), p.getValidTo(),
-                p.getMaxRedemptions(), p.getRedeemedCount() != null ? p.getRedeemedCount() : 0,
+                p.getMaxRedemptions(), p.getMaxRedemptionsPerPartner(),
+                p.getRedeemedCount() != null ? p.getRedeemedCount() : 0,
                 Boolean.TRUE.equals(p.getIsActive()), p.getNote(),
                 p.getCreatedByUserId(), p.getCreatedAt(),
                 p.isLiveAt(now) && p.hasRemainingRedemptions()

@@ -46,6 +46,8 @@ public class PublicAffiliateController {
 
     private final AffiliateAccountRepository accountRepository;
     private final AffiliateClickDailyRepository clickRepository;
+    /** Chỉ để sinh mã không đụng namespace promo — xem generateUniqueCode(). */
+    private final com.moovpark.moovparkbackend.repositories.PromoCodeRepository promoCodeRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     /**
@@ -129,12 +131,16 @@ public class PublicAffiliateController {
             @Size(max = 500) String audienceNote
     ) {}
 
-    /** Mirror AdminAffiliateController.generateUniqueCode — UUID hex, uppercase, retry on collision. */
+    /**
+     * Mirror AdminAffiliateController.generateUniqueCode — UUID hex, uppercase,
+     * retry on collision, tránh trùng cả promo_codes (mã affiliate được ưu tiên ở
+     * checkout nên trùng sẽ âm thầm vô hiệu hoá mã khuyến mãi cùng tên).
+     */
     private String generateUniqueCode() {
         for (int i = 0; i < 10; i++) {
             String candidate = java.util.UUID.randomUUID().toString().replace("-", "")
                     .substring(0, 8).toUpperCase();
-            if (!accountRepository.existsByCode(candidate)) {
+            if (!accountRepository.existsByCode(candidate) && !promoCodeRepository.existsByCode(candidate)) {
                 return candidate;
             }
         }

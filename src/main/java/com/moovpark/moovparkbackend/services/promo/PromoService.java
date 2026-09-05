@@ -24,9 +24,13 @@ public interface PromoService {
      * @param planCode    PlanType.name() (chỉ ý nghĩa với UPGRADE; null cho top-up)
      * @param period      "MONTHLY"|"YEARLY" (chỉ ý nghĩa với UPGRADE)
      * @param isTopup     true nếu là luồng top-up Partner slot
+     * @param partnerId   khách đang mua — cần cho trần lượt/khách
+     *                    ({@code maxRedemptionsPerPartner}). NULL = bỏ qua trần
+     *                    này (không có ngữ cảnh khách, vd gọi từ luồng ẩn danh).
      */
     PromoApplication validateForCheckout(String code, long baseAmount, boolean isVnd,
-                                         String planCode, String period, boolean isTopup);
+                                         String planCode, String period, boolean isTopup,
+                                         Integer partnerId);
 
     /**
      * Tăng lượt dùng khi đơn PAID — ATOMIC, idempotency do caller đảm bảo (chỉ gọi

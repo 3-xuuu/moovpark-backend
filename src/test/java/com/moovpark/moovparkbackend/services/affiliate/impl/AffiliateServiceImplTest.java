@@ -53,6 +53,7 @@ class AffiliateServiceImplTest {
     private AffiliateRuleRepository ruleRepository;
     private AffiliateCommissionRepository commissionRepository;
     private PartnerRepository partnerRepository;
+    private com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository invoiceRepository;
     private PlanQuotaValidator quotaValidator;
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
@@ -65,9 +66,10 @@ class AffiliateServiceImplTest {
         ruleRepository = mock(AffiliateRuleRepository.class);
         commissionRepository = mock(AffiliateCommissionRepository.class);
         partnerRepository = mock(PartnerRepository.class);
+        invoiceRepository = mock(com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository.class);
         quotaValidator = mock(PlanQuotaValidator.class);
         eventPublisher = mock(org.springframework.context.ApplicationEventPublisher.class);
-        service = new AffiliateServiceImpl(accountRepository, referralRepository, ruleRepository, commissionRepository, partnerRepository, quotaValidator, eventPublisher);
+        service = new AffiliateServiceImpl(accountRepository, referralRepository, ruleRepository, commissionRepository, partnerRepository, invoiceRepository, quotaValidator, eventPublisher);
 
         // Mac dinh: affiliate ACTIVE, referrer duoc phep dung feature AFFILIATE.
         when(quotaValidator.snapshot(REFERRER_PARTNER_ID)).thenReturn(
@@ -496,5 +498,78 @@ class AffiliateServiceImplTest {
     @Test
     void resolveCheckoutDiscount_zeroBaseAmount_returnsEmpty() {
         assertThat(service.resolveCheckoutDiscount("KOL10PCT", 0L, true)).isEmpty();
+    }
+
+    // ===================================================
+    // A2 — han dung + tran luot cua quyen GIAM GIA (V20260905_12).
+    //
+    // Nguyen tac chung cua ca nhom test nay: het han/het luot chi lam MAT PHAN
+    // GIAM GIA, KHONG lam mat ma. Optional VAN present de applyPaidInvoice con
+    // gan referral (KOL van an hoa hong); tra empty se khien caller dem code di
+    // thu nhu promo roi bao "ma khong ton tai" — sai ca 2 dang.
+    // ===================================================
+
+    private AffiliateAccount discountKol(java.time.LocalDateTime validTo, Integer maxRedemptions) {
+        return AffiliateAccount.builder()
+                .id(AFFILIATE_ID).code("KOLLIMIT").status("ACTIVE")
+                .customerDiscountPercent(new BigDecimal("10.00"))
+                .discountValidTo(validTo)
+                .discountMaxRedemptions(maxRedemptions)
+                .build();
+    }
+
+    @Test
+    void resolveCheckoutDiscount_discountExpired_stillMatchesButZeroDiscount() {
+        when(accountRepository.findByCode("KOLLIMIT"))
+                .thenReturn(Optional.of(discountKol(java.time.LocalDateTime.now().minusDays(1), null)));
+
+        var result = service.resolveCheckoutDiscount("kollimit", 1_000_000L, true);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().discountAmount()).isZero();
+        assertThat(result.get().finalAmount()).isEqualTo(1_000_000L);
+    }
+
+    @Test
+    void resolveCheckoutDiscount_discountWindowStillOpen_appliesDiscount() {
+        when(accountRepository.findByCode("KOLLIMIT"))
+                .thenReturn(Optional.of(discountKol(java.time.LocalDateTime.now().plusDays(30), null)));
+
+        var result = service.resolveCheckoutDiscount("kollimit", 1_000_000L, true);
+
+        assertThat(result.get().discountAmount()).isEqualTo(100_000L);
+    }
+
+    @Test
+    void resolveCheckoutDiscount_redemptionCapReached_stillMatchesButZeroDiscount() {
+        when(accountRepository.findByCode("KOLLIMIT")).thenReturn(Optional.of(discountKol(null, 50)));
+        when(invoiceRepository.countPaidAffiliateDiscountUses("KOLLIMIT")).thenReturn(50L);
+
+        var result = service.resolveCheckoutDiscount("kollimit", 1_000_000L, true);
+
+        assertThat(result).isPresent();
+        assertThat(result.get().discountAmount()).isZero();
+    }
+
+    @Test
+    void resolveCheckoutDiscount_redemptionCapNotReached_appliesDiscount() {
+        when(accountRepository.findByCode("KOLLIMIT")).thenReturn(Optional.of(discountKol(null, 50)));
+        when(invoiceRepository.countPaidAffiliateDiscountUses("KOLLIMIT")).thenReturn(49L);
+
+        var result = service.resolveCheckoutDiscount("kollimit", 1_000_000L, true);
+
+        assertThat(result.get().discountAmount()).isEqualTo(100_000L);
+    }
+
+    @Test
+    void resolveCheckoutDiscount_noLimitsConfigured_skipsUsageQuery() {
+        // Account cu (truoc migration) co ca 2 cot NULL — khong duoc phat sinh
+        // them 1 query dem cho MOI lan checkout cua moi ma khong gioi han.
+        when(accountRepository.findByCode("KOLLIMIT")).thenReturn(Optional.of(discountKol(null, null)));
+
+        var result = service.resolveCheckoutDiscount("kollimit", 1_000_000L, true);
+
+        assertThat(result.get().discountAmount()).isEqualTo(100_000L);
+        verify(invoiceRepository, never()).countPaidAffiliateDiscountUses(any());
     }
 }

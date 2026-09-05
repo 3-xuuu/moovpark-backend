@@ -409,7 +409,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         long baseTotal = amountFor(currency, ctx.proratedVnd, ctx.proratedSgdCents, ctx.proratedEurCents);
 
         DiscountOutcome discount = applyDiscountIfPresent(
-                promoCode, baseTotal, isVn, null, null, true);
+                promoCode, baseTotal, isVn, null, null, true, partner.getId());
         long total = discount != null ? discount.finalAmount() : baseTotal;
 
         InvoiceSubscription invoice = buildStudentTopUpInvoice(ctx, orderId, currency, total);
@@ -573,7 +573,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Mã áp lên giá CUỐI (sau promo gói + yearly) → giảm chồng multiplicative.
         // Thử affiliate TRƯỚC promo — xem applyDiscountIfPresent.
         DiscountOutcome discount = applyDiscountIfPresent(
-                promoCode, baseTotal, isVn, targetType.name(), billingPeriod.name(), false);
+                promoCode, baseTotal, isVn, targetType.name(), billingPeriod.name(), false, partner.getId());
         long total = discount != null ? discount.finalAmount() : baseTotal;
 
         // WHY build invoice với cả 3 currency snapshot?
@@ -629,7 +629,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         // Mã giảm giá cho top-up: planCode/period không liên quan (isTopup=true).
         DiscountOutcome discount = applyDiscountIfPresent(
-                promoCode, baseTotal, isVn, null, null, true);
+                promoCode, baseTotal, isVn, null, null, true, partner.getId());
         long total = discount != null ? discount.finalAmount() : baseTotal;
 
         InvoiceSubscription invoice = buildTopUpInvoice(ctx, orderId, currency, total);
@@ -701,7 +701,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             }
 
             PromoService.PromoApplication app = promoService.validateForCheckout(
-                    request.code(), baseAmount, isVn, planCode, period, isTopup);
+                    request.code(), baseAmount, isVn, planCode, period, isTopup, partnerId);
             return new PromoValidation(true, app.promo().getCode(),
                     app.promo().getDiscountType().name(), app.discountAmount(),
                     app.baseAmount(), app.finalAmount(), currency,
@@ -731,9 +731,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      * gắn referral — xem AffiliateService.resolveCheckoutDiscount). Chỉ khi
      * KHÔNG khớp affiliate nào mới thử như promo code thường (throw nếu invalid,
      * giữ nguyên hành vi cũ).
+     *
+     * <p>{@code partnerId} là khách đang mua — promo cần để áp trần lượt/khách
+     * ({@code maxRedemptionsPerPartner}). Truyền thiếu = trần đó bị bỏ qua âm
+     * thầm, nên MỌI call site phải đưa vào.</p>
      */
     private DiscountOutcome applyDiscountIfPresent(String code, long baseAmount,
-            boolean isVnd, String planCode, String period, boolean isTopup) {
+            boolean isVnd, String planCode, String period, boolean isTopup, Integer partnerId) {
         if (code == null || code.isBlank()) return null;
 
         var affiliateDiscount = affiliateService.resolveCheckoutDiscount(code, baseAmount, isVnd);
@@ -741,7 +745,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             return new DiscountOutcome(affiliateDiscount.get(), null);
         }
         PromoService.PromoApplication promo =
-                promoService.validateForCheckout(code, baseAmount, isVnd, planCode, period, isTopup);
+                promoService.validateForCheckout(code, baseAmount, isVnd, planCode, period, isTopup, partnerId);
         return new DiscountOutcome(null, promo);
     }
 

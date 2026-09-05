@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.repositories.AffiliateAccountRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateCommissionRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateReferralRepository;
 import com.moovpark.moovparkbackend.repositories.AffiliateRuleRepository;
+import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateCommissionAccruedEvent;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateReferralCreatedEvent;
@@ -47,6 +48,7 @@ public class AffiliateServiceImpl implements AffiliateService {
     private final AffiliateRuleRepository ruleRepository;
     private final AffiliateCommissionRepository commissionRepository;
     private final PartnerRepository partnerRepository;
+    private final InvoiceSubscriptionRepository invoiceRepository;
     private final PlanQuotaValidator quotaValidator;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -394,13 +396,20 @@ public class AffiliateServiceImpl implements AffiliateService {
     public Optional<AffiliateCheckoutDiscount> resolveCheckoutDiscount(String code, long baseAmount, boolean isVnd) {
         if (code == null || code.isBlank() || baseAmount <= 0) return Optional.empty();
 
-        Optional<AffiliateAccount> maybeAffiliate = accountRepository.findByCode(code.trim().toUpperCase());
+        String normalized = code.trim().toUpperCase();
+        Optional<AffiliateAccount> maybeAffiliate = accountRepository.findByCode(normalized);
         if (maybeAffiliate.isEmpty()) return Optional.empty(); // không phải mã affiliate — caller thử promo
         AffiliateAccount affiliate = maybeAffiliate.get();
         if (!affiliate.isActive()) return Optional.empty(); // SUSPENDED coi như không tồn tại ở checkout
 
         long discount = 0;
-        if (affiliate.hasCustomerDiscount()) {
+        // WHY hết hạn / hết lượt vẫn trả về Optional CÓ giá trị (discount=0),
+        // không phải Optional.empty()?
+        // -> empty nghĩa là "code này không phải mã affiliate" và caller sẽ đem
+        //    đi thử như promo code rồi ném "Mã giảm giá không tồn tại". Mã KOL
+        //    hết khuyến mãi vẫn là mã HỢP LỆ: nó còn phải gắn referral ở
+        //    applyPaidInvoice để KOL ăn hoa hồng. Chỉ số tiền giảm về 0.
+        if (affiliate.hasCustomerDiscount() && isDiscountStillGranted(affiliate, normalized)) {
             discount = BigDecimal.valueOf(baseAmount)
                     .multiply(affiliate.getCustomerDiscountPercent())
                     .divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN)
@@ -408,5 +417,28 @@ public class AffiliateServiceImpl implements AffiliateService {
                     .longValue();
         }
         return Optional.of(new AffiliateCheckoutDiscount(affiliate, discount, baseAmount, baseAmount - discount));
+    }
+
+    /**
+     * Quyền giảm giá của 1 mã còn hiệu lực không — cửa sổ thời gian + trần lượt.
+     * Cả 2 NULL = không giới hạn (hành vi của mọi account trước migration
+     * V20260905_12).
+     */
+    private boolean isDiscountStillGranted(AffiliateAccount affiliate, String normalizedCode) {
+        if (!affiliate.isDiscountWindowOpenAt(LocalDateTime.now())) {
+            log.info("Affiliate discount: hết hạn khuyến mãi code={} discountValidTo={} — mã vẫn gắn referral",
+                    normalizedCode, affiliate.getDiscountValidTo());
+            return false;
+        }
+        Integer cap = affiliate.getDiscountMaxRedemptions();
+        if (cap == null) return true;
+
+        long used = invoiceRepository.countPaidAffiliateDiscountUses(normalizedCode);
+        if (used >= cap) {
+            log.info("Affiliate discount: hết lượt giảm giá code={} used={}/{} — mã vẫn gắn referral",
+                    normalizedCode, used, cap);
+            return false;
+        }
+        return true;
     }
 }
