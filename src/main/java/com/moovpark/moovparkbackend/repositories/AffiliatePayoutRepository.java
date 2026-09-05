@@ -11,4 +11,7 @@ public interface AffiliatePayoutRepository extends JpaRepository<AffiliatePayout
 
     /** Payout DRAFT chờ chuyển khoản + xác nhận — badge "cần xử lý" của trang admin. */
     long countByStatus(String status);
+
+    /** Lịch sử chi tiền của 1 đối tác — dashboard tự xem của chính họ. */
+    List<AffiliatePayout> findAllByAffiliateIdOrderByCreatedAtDesc(Long affiliateId);
 }

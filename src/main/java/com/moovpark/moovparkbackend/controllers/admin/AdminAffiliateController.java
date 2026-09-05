@@ -78,6 +78,7 @@ public class AdminAffiliateController {
     /** Chỉ để sinh mã không đụng namespace promo — xem generateUniqueCode(). */
     private final com.moovpark.moovparkbackend.repositories.PromoCodeRepository promoCodeRepository;
     private final AffiliateService affiliateService;
+    private final com.moovpark.moovparkbackend.services.affiliate.AffiliateDiagnosticService diagnosticService;
     private final ApplicationEventPublisher eventPublisher;
 
     // ===================================================
@@ -208,7 +209,8 @@ public class AdminAffiliateController {
                 .referrerType(request.referrerType())
                 .referrerRefId(request.referrerRefId())
                 .entityKind(entityKind)
-                .code(generateUniqueCode())
+                .code(request.code() != null && !request.code().isBlank()
+                        ? claimVanityCode(request.code()) : generateUniqueCode())
                 .displayName(request.displayName())
                 .email(request.email())
                 .phone(request.phone())
@@ -246,6 +248,23 @@ public class AdminAffiliateController {
         log.info("Affiliate account created: id={}, code={}, referrerType={}, referrerRefId={}",
                 account.getId(), account.getCode(), request.referrerType(), request.referrerRefId());
         return ResponseEntity.ok(AffiliateAccountView.of(account));
+    }
+
+    /**
+     * Nhận mã tự đặt của admin — chuẩn hoá UPPERCASE rồi kiểm trùng ở CẢ 2
+     * namespace. Xem javadoc của CreateAccountRequest#code để biết vì sao mã
+     * trùng promo là lỗi câm nếu để lọt.
+     */
+    private String claimVanityCode(String raw) {
+        String code = raw.trim().toUpperCase();
+        if (accountRepository.existsByCode(code)) {
+            throw new BusinessException("Mã '" + code + "' đã được dùng cho một đối tác khác.");
+        }
+        if (promoCodeRepository.existsByCode(code)) {
+            throw new BusinessException("Mã '" + code + "' đang là một mã khuyến mãi. Ở trang thanh toán, "
+                    + "mã đối tác được ưu tiên nên đặt trùng sẽ vô hiệu hoá mã khuyến mãi đó. Chọn mã khác.");
+        }
+        return code;
     }
 
     /** Gợi ý % khấu trừ thuế mặc định theo tư cách pháp lý — admin sửa được tuỳ hợp đồng/quốc gia. */
@@ -484,12 +503,27 @@ public class AdminAffiliateController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * Rà soát "vì sao khách này không ra hoa hồng" — công cụ trả lời support,
+     * READ-ONLY. Logic ở {@link AffiliateDiagnosticService}.
+     */
+    @Operation(summary = "Chẩn đoán: vì sao 1 khách không sinh hoa hồng")
+    @GetMapping("/diagnose")
+    @Transactional(readOnly = true)
+    public ResponseEntity<AffiliateDiagnosis> diagnose(@RequestParam Integer partnerId) {
+        return ResponseEntity.ok(diagnosticService.diagnose(partnerId));
+    }
+
     @Operation(summary = "Số dư khả dụng để chi (APPROVED) của 1 affiliate, theo currency")
     @GetMapping("/accounts/{id}/balance")
     @Transactional(readOnly = true)
     public ResponseEntity<List<AffiliateBalance>> getBalance(@PathVariable Long id) {
+        // Chỉ tính dòng CHƯA bị khoá vào payout nào — nếu không, số dư sẽ báo còn
+        // tiền trong khi createPayout lại nói "không có dòng nào trống", và admin
+        // không hiểu vì sao (dòng đó đang nằm trong 1 phiếu chi nháp).
         List<AffiliateCommission> approved = commissionRepository
-                .findAllByAffiliateIdAndStatusOrderByCreatedAtDesc(id, AffiliateCommissionStatus.APPROVED);
+                .findAllByAffiliateIdAndStatusOrderByCreatedAtDesc(id, AffiliateCommissionStatus.APPROVED)
+                .stream().filter(c -> c.getPayoutId() == null).toList();
 
         Map<String, long[]> byCurrency = new HashMap<>(); // [sum, count]
         for (AffiliateCommission c : approved) {
@@ -619,6 +653,41 @@ public class AdminAffiliateController {
                 commission, accountRepository.findById(commission.getAffiliateId()).orElse(null)));
     }
 
+    /**
+     * Duyệt nhiều dòng cùng lúc.
+     *
+     * <p><b>WHY bỏ qua dòng không hợp lệ thay vì ném lỗi cả lô?</b> Admin quét
+     * chọn 40 dòng; nếu 1 dòng vừa bị người khác duyệt xong thì ném lỗi toàn bộ
+     * sẽ khiến 39 dòng còn lại không được xử lý và không nói rõ dòng nào hỏng.
+     * Ở đây duyệt hết phần duyệt được rồi báo lại con số — thao tác lặp lại vẫn
+     * an toàn (dòng đã APPROVED lần trước bị bỏ qua ở lần sau).</p>
+     */
+    @Operation(summary = "Duyệt nhiều commission cùng lúc (bỏ qua dòng không ở trạng thái HOLD)")
+    @PatchMapping("/commissions/bulk-approve")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> bulkApproveCommissions(
+            @Valid @RequestBody BulkApproveRequest request) {
+        List<AffiliateCommission> found = commissionRepository.findAllById(request.ids());
+
+        List<Long> approved = new java.util.ArrayList<>();
+        for (AffiliateCommission c : found) {
+            if (c.getStatus() != AffiliateCommissionStatus.HOLD) continue;
+            c.setStatus(AffiliateCommissionStatus.APPROVED);
+            commissionRepository.save(c);
+            approved.add(c.getId());
+        }
+        // Publish SAU khi lưu hết — listener chạy AFTER_COMMIT nên thứ tự không
+        // đổi kết quả, nhưng gom lại giúp đọc log dễ hơn khi lô lớn.
+        approved.forEach(id -> eventPublisher.publishEvent(new AffiliateCommissionApprovedEvent(id)));
+
+        int skipped = request.ids().size() - approved.size();
+        log.info("Affiliate commissions bulk-approved: approved={}, skipped={}", approved.size(), skipped);
+        return ResponseEntity.ok(Map.of(
+                "approved", approved.size(),
+                "skipped", skipped,
+                "approvedIds", approved));
+    }
+
     @Operation(summary = "Từ chối 1 commission (HOLD/APPROVED → REJECTED)")
     @PatchMapping("/commissions/{id}/reject")
     @Transactional
@@ -680,11 +749,39 @@ public class AdminAffiliateController {
         AffiliateAccount account = accountRepository.findById(request.affiliateId())
                 .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + request.affiliateId()));
 
-        List<AffiliateCommission> approved = commissionRepository.findAllByAffiliateIdAndCurrencyAndStatus(
-                request.affiliateId(), request.currency(), AffiliateCommissionStatus.APPROVED);
+        // Loại dòng ĐÃ bị khoá vào một payout khác.
+        //
+        // WHY: dòng nằm trong payout DRAFT vẫn giữ status APPROVED (chỉ markPaid
+        // mới chuyển PAID), nên query theo status sẽ hút lại chính chúng. Bấm
+        // "Tạo payout" 2 lần liên tiếp cho cùng đối tác+currency sẽ ghi đè
+        // payout_id sang phiếu mới: phiếu cũ giữ nguyên total nhưng mất sạch dòng
+        // liên kết, và tổng tiền bị đếm 2 lần ở 2 phiếu — chi trùng.
+        List<AffiliateCommission> approved = commissionRepository
+                .findAllByAffiliateIdAndCurrencyAndStatus(
+                        request.affiliateId(), request.currency(), AffiliateCommissionStatus.APPROVED)
+                .stream()
+                .filter(c -> c.getPayoutId() == null)
+                .toList();
         if (approved.isEmpty()) {
-            throw new BusinessException("Không có commission APPROVED nào ở currency "
-                    + request.currency() + " cho đối tác này.");
+            throw new BusinessException("Không có hoa hồng nào đã duyệt và còn trống ở currency "
+                    + request.currency() + " cho đối tác này (dòng đã nằm trong một phiếu chi khác "
+                    + "sẽ không được gộp lại).");
+        }
+
+        // Chọn tập con (tuỳ chọn) — lọc TỪ danh sách hợp lệ ở trên chứ không tra
+        // thẳng theo id, nên id lạ/của đối tác khác/sai currency tự động rơi ra
+        // thay vì lọt vào payout.
+        if (request.commissionIds() != null && !request.commissionIds().isEmpty()) {
+            java.util.Set<Long> wanted = new java.util.HashSet<>(request.commissionIds());
+            List<AffiliateCommission> picked = approved.stream()
+                    .filter(c -> wanted.contains(c.getId()))
+                    .toList();
+            if (picked.size() != wanted.size()) {
+                throw new BusinessException("Có dòng hoa hồng không hợp lệ trong lựa chọn (không thuộc đối tác "
+                        + "này, khác currency, chưa duyệt, hoặc đã nằm trong một phiếu chi khác). "
+                        + "Tải lại trang rồi chọn lại.");
+            }
+            approved = picked;
         }
 
         long total = approved.stream().mapToLong(AffiliateCommission::getCommissionAmount).sum();

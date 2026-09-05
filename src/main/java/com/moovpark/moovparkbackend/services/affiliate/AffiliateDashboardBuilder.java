@@ -43,6 +43,7 @@ public class AffiliateDashboardBuilder {
     private final AffiliateReferralRepository referralRepository;
     private final AffiliateCommissionRepository commissionRepository;
     private final AffiliateClickDailyRepository clickRepository;
+    private final com.moovpark.moovparkbackend.repositories.AffiliatePayoutRepository payoutRepository;
     private final PartnerRepository partnerRepository;
     private final InvestmentRepository investmentRepository;
 
@@ -71,7 +72,26 @@ public class AffiliateDashboardBuilder {
                 totalClicks, referrals.size(), convertedReferralIds.size(), buildEarnings(commissions));
 
         return new MyAffiliateDashboard(
-                MyAffiliateView.of(account), summary, clickPoints, referralViews, commissionViews);
+                MyAffiliateView.of(account), summary, clickPoints, referralViews, commissionViews,
+                buildPayoutViews(account.getId(), commissions));
+    }
+
+    /**
+     * Lịch sử chi tiền của chính đối tác.
+     *
+     * <p>Số dòng hoa hồng trong mỗi phiếu đếm từ danh sách commission ĐÃ tải ở
+     * trên (mọi dòng của account này), nên không phát sinh query thêm.</p>
+     */
+    private List<MyPayoutView> buildPayoutViews(Long affiliateId, List<AffiliateCommission> commissions) {
+        Map<Long, Integer> countByPayoutId = new HashMap<>();
+        for (AffiliateCommission c : commissions) {
+            if (c.getPayoutId() != null) {
+                countByPayoutId.merge(c.getPayoutId(), 1, Integer::sum);
+            }
+        }
+        return payoutRepository.findAllByAffiliateIdOrderByCreatedAtDesc(affiliateId).stream()
+                .map(p -> MyPayoutView.of(p, countByPayoutId.getOrDefault(p.getId(), 0)))
+                .toList();
     }
 
     private List<MyReferralView> buildReferralViews(List<AffiliateReferral> referrals, Set<Long> convertedReferralIds) {

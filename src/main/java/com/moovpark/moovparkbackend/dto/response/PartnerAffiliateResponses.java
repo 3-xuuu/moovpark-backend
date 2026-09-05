@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.dto.response;
 import com.moovpark.moovparkbackend.models.AffiliateAccount;
 import com.moovpark.moovparkbackend.models.AffiliateClickDaily;
 import com.moovpark.moovparkbackend.models.AffiliateCommission;
+import com.moovpark.moovparkbackend.models.AffiliatePayout;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -103,6 +104,41 @@ public class PartnerAffiliateResponses {
         }
     }
 
+    /**
+     * 1 lần chi tiền cho chính đối tác đang xem.
+     *
+     * <p>WHY cho đối tác thấy? Trước đây dashboard chỉ có tổng theo trạng thái —
+     * đối tác thấy tiền chuyển từ APPROVED sang PAID mà không biết chi ngày nào,
+     * gộp những dòng nào, trừ thuế bao nhiêu, nên phải nhắn hỏi admin từng lần.</p>
+     *
+     * <p>KHÔNG lộ {@code bankInfoSnapshot} (thông tin nội bộ lúc chi) và
+     * {@code adminId}. {@code proofUrl} thì có: chính đối tác là người cần đối
+     * chiếu chứng từ chuyển khoản của mình.</p>
+     */
+    public record MyPayoutView(
+            Long id,
+            String currency,
+            /** Tổng gộp trước thuế. */
+            Long totalAmount,
+            BigDecimal withholdingPercent,
+            Long withholdingAmount,
+            /** Số thực nhận = totalAmount − withholdingAmount. */
+            Long netAmount,
+            String status,
+            String proofUrl,
+            String note,
+            LocalDateTime paidAt,
+            LocalDateTime createdAt,
+            int commissionCount
+    ) {
+        public static MyPayoutView of(AffiliatePayout p, int commissionCount) {
+            return new MyPayoutView(p.getId(), p.getCurrency(), p.getTotalAmount(),
+                    p.getWithholdingPercent(), p.getWithholdingAmount(), p.getNetAmount(),
+                    p.getStatus(), p.getProofUrl(), p.getNote(), p.getPaidAt(), p.getCreatedAt(),
+                    commissionCount);
+        }
+    }
+
     public record ClickPoint(LocalDate date, String landing, int count) {
         public static ClickPoint of(AffiliateClickDaily c) {
             return new ClickPoint(c.getClickDate(), c.getLanding(), c.getClickCount());
@@ -124,6 +160,7 @@ public class PartnerAffiliateResponses {
             MySummary summary,
             List<ClickPoint> clicks,
             List<MyReferralView> referrals,
-            List<MyCommissionView> commissions
+            List<MyCommissionView> commissions,
+            List<MyPayoutView> payouts
     ) {}
 }

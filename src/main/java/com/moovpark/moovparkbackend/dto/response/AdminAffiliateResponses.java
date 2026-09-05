@@ -220,6 +220,46 @@ public class AdminAffiliateResponses {
 
     public record AffiliateBalance(String currency, long approvedAmount, int commissionCount) {}
 
+    /**
+     * Kết quả rà soát "vì sao khách này không ra hoa hồng" — xem
+     * AffiliateDiagnosticService.
+     *
+     * {@code blockers} rỗng = không có gì đang chặn ở mức tài khoản; khi đó lý do
+     * (nếu có) nằm ở từng dòng {@code invoices}.
+     */
+    public record AffiliateDiagnosis(
+            Integer partnerId,
+            String partnerName,
+            boolean attributed,
+            Long affiliateId,
+            String affiliateCode,
+            String affiliateName,
+            String affiliateStatus,
+            String attributionSource,
+            LocalDateTime attributedAt,
+            List<String> blockers,
+            List<InvoiceVerdict> invoices
+    ) {
+        public static AffiliateDiagnosis notFound(Integer partnerId) {
+            return new AffiliateDiagnosis(partnerId, null, false, null, null, null, null, null, null,
+                    List.of("Không tìm thấy khách hàng (partner) với ID này."), List.of());
+        }
+    }
+
+    /** Phán quyết cho 1 hoá đơn của khách trong kết quả rà soát. */
+    public record InvoiceVerdict(
+            Integer invoiceId,
+            String orderId,
+            String planName,
+            String purchaseType,
+            String paymentStatus,
+            Long totalAmount,
+            String currency,
+            LocalDateTime paymentDate,
+            boolean commissionCreated,
+            String verdict
+    ) {}
+
     public record AffiliatePayoutView(
             Long id,
             Long affiliateId,

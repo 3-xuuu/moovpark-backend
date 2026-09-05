@@ -9,12 +9,15 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Request DTOs cho Admin Affiliate module (SYSTEM_ADMIN). Mirror pattern của
@@ -54,6 +57,21 @@ public class AdminAffiliateRequests {
 
             /** Tư cách pháp lý — mặc định INDIVIDUAL nếu không truyền. Xem AffiliateEntityKind. */
             AffiliateEntityKind entityKind,
+
+            /**
+             * Mã giới thiệu tự đặt (vanity code), vd "LANANH10". Bỏ trống = hệ
+             * thống sinh hex ngẫu nhiên như cũ.
+             *
+             * <p>WHY chỉ cho đặt LÚC TẠO, không cho sửa? Mã đã phát ra ngoài
+             * (link, banner, video của KOL) — đổi là làm chết mọi thứ đã in ra.</p>
+             *
+             * <p>Mã bị từ chối nếu trùng mã affiliate khác HOẶC trùng promo code:
+             * checkout ưu tiên mã affiliate nên trùng sẽ âm thầm vô hiệu hoá mã
+             * khuyến mãi cùng tên.</p>
+             */
+            @Pattern(regexp = "^[A-Za-z0-9]{4,12}$",
+                    message = "Mã chỉ gồm chữ và số, dài 4–12 ký tự")
+            String code,
 
             @NotBlank String displayName,
             String email,
@@ -244,11 +262,28 @@ public class AdminAffiliateRequests {
             Long referralId
     ) {}
 
-    /** Gộp mọi commission APPROVED cùng affiliate + currency thành 1 payout DRAFT. */
+    /**
+     * Gộp commission APPROVED cùng affiliate + currency thành 1 payout DRAFT.
+     *
+     * <p>{@code commissionIds} bỏ trống = gộp TẤT CẢ (hành vi cũ). Truyền danh
+     * sách = chỉ gộp đúng những dòng đó — cần khi muốn chi trước một phần và giữ
+     * lại dòng đang tranh chấp, thay vì phải huỷ cả payout rồi làm ngoài hệ thống.</p>
+     */
     public record CreatePayoutRequest(
             @NotNull Long affiliateId,
             @NotBlank String currency,
-            String note
+            String note,
+            List<Long> commissionIds
+    ) {}
+
+    /**
+     * Duyệt nhiều dòng hoa hồng trong 1 lần.
+     *
+     * <p>WHY cần? Hoa hồng royalty sinh theo THÁNG cho từng đối tác — cuối kỳ
+     * admin đối mặt với hàng chục dòng HOLD và trước đây phải bấm từng dòng một.</p>
+     */
+    public record BulkApproveRequest(
+            @NotEmpty(message = "Chọn ít nhất 1 dòng để duyệt") List<Long> ids
     ) {}
 
     /** Đánh dấu payout đã chi — bắt buộc chứng từ. */
