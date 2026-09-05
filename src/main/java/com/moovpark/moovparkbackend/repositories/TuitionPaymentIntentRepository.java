@@ -65,4 +65,16 @@ public interface TuitionPaymentIntentRepository extends JpaRepository<TuitionPay
             ORDER BY i.createdAt DESC
             """)
     List<TuitionPaymentIntent> findPendingByParentId(@Param("parentId") Integer parentId);
+
+    /**
+     * Dedupe (Pha 2): intent PENDING còn "dùng được" của 1 nguồn cụ thể — PH
+     * tự bấm trả nhiều lần không tạo link mới liên tục (mỗi lần tạo link mới
+     * là 1 orderCode mới gửi vendor, spam không cần thiết). Mới nhất trước —
+     * nếu nhiều dòng PENDING tồn tại (không nên xảy ra ở luồng bình thường),
+     * lấy dòng gần nhất là lựa chọn an toàn nhất.
+     */
+    Optional<TuitionPaymentIntent> findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+            TuitionPaymentSourceType sourceType, Integer sourceRefId,
+            com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus status,
+            java.time.LocalDateTime now);
 }

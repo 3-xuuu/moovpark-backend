@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
@@ -38,6 +39,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -68,6 +70,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final MoovPassKeyService moovPassKeyService;
     private final RevenueLedgerService revenueLedgerService;
     private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
+    private final TuitionChargeRepository tuitionChargeRepository;
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
     private final NotificationService notificationService;
 
@@ -347,7 +350,19 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional
     public void confirmInvoice(ConfirmInvoiceRequest req, MultipartFile proof, Integer partnerId) {
-        var registration = findOwnedRequest(req.registrationRequestId(), partnerId);
+        // Khoá charge (nếu registration này có 1 khoản TuitionCharge đang DUE
+        // — Pha 2, docs/TUITION_PLAN.md) TRƯỚC KHI khoá registration — PHẢI
+        // đúng thứ tự với luồng cổng (TuitionChargeServiceImpl.applyOnlinePayment:
+        // charge → registration). Đảo thứ tự ở 1 trong 2 luồng sẽ deadlock khi
+        // luồng tay (staff) và luồng cổng (PH tự trả) đụng CÙNG LÚC 1 cặp
+        // (charge, registration) — mỗi bên giữ 1 khoá, chờ khoá còn lại.
+        // Optional.empty() (registration không có charge nào, chiếm đa số ở
+        // luồng cũ) → không khoá gì, chi phí bằng 0.
+        var dueCharge = tuitionChargeRepository
+                .findByRegistrationRequestIdAndStatusForUpdate(req.registrationRequestId(), TuitionChargeStatus.DUE)
+                .orElse(null);
+
+        var registration = findOwnedRequestForUpdate(req.registrationRequestId(), partnerId);
 
         // Bắt buộc chọn tài khoản nhận tiền + đính kèm chứng từ chuyển khoản.
         // WHY server-side (không chỉ FE): confirmInvoice ghi doanh thu vào ledger
@@ -368,7 +383,20 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         InvoiceContent content = new InvoiceContent(req.amount(), req.note(), req.sessions(),
                 req.invoiceRequested(), req.companyName(), req.taxCode(), req.invoiceAddress(), req.invoiceEmail());
-        applyConfirmedPayment(registration, ownerPartnerId, content, PaymentEvidence.manual(proofUrl, bankSnapshot));
+        Invoice invoice = applyConfirmedPayment(registration, ownerPartnerId, content,
+                PaymentEvidence.manual(proofUrl, bankSnapshot));
+
+        // PH có thể đã chờ trả online (charge DUE) nhưng staff xác nhận tay
+        // trước (chuyển khoản trực tiếp, ngoài luồng cổng) — settle charge
+        // luôn kẻo app tiếp tục hiện badge "cần thanh toán" cho khoản đã thu.
+        if (dueCharge != null) {
+            dueCharge.setStatus(TuitionChargeStatus.PAID);
+            dueCharge.setPaidAt(LocalDateTime.now());
+            dueCharge.setInvoiceId(invoice.getId());
+            tuitionChargeRepository.save(dueCharge);
+            log.info("Tuition charge {} settled via manual confirmInvoice (registration={})",
+                    dueCharge.getId(), registration.getId());
+        }
     }
 
     /**
@@ -530,6 +558,44 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
     @Override
     @Transactional(readOnly = true)
+    public RegistrationRequest getOwnedRequest(Integer requestId, Integer partnerId) {
+        return findOwnedRequest(requestId, partnerId);
+    }
+
+    /**
+     * Xem javadoc interface — Pha 2. Khoá registration TRƯỚC (lần chạm DB đầu
+     * tiên tới row này trong transaction của CALLER — TuitionChargeServiceImpl
+     * đã khoá xong charge TRƯỚC KHI gọi vào đây, đúng thứ tự charge→registration
+     * mirror {@code confirmInvoice}).
+     */
+    @Override
+    @Transactional
+    public Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId) {
+        var registration = registrationRepository.findByIdForUpdate(charge.getRegistrationRequestId()).orElse(null);
+        if (registration == null) {
+            log.warn("confirmChargePayment: registration {} không tồn tại (charge={})",
+                    charge.getRegistrationRequestId(), charge.getId());
+            return Optional.empty();
+        }
+        if (registration.getStatus() != RegistrationStatus.PAID) {
+            // Đã CONFIRMED qua luồng khác (staff xác nhận tay trước) hoặc đã
+            // CANCELLED — không áp lại, tránh cấp MoovPass/ghi ledger 2 lần.
+            log.info("confirmChargePayment: registration {} status={} != PAID — bỏ qua (charge={})",
+                    registration.getId(), registration.getStatus(), charge.getId());
+            return Optional.empty();
+        }
+
+        // TuitionCharge chưa có field VAT riêng (v1 không hỗ trợ xuất HĐ VAT
+        // cho luồng tự phục vụ — xem docs/TUITION_PLAN.md schema §4).
+        InvoiceContent content = new InvoiceContent(charge.getTotalAmount(), charge.getNote(), charge.getSessions(),
+                false, null, null, null, null);
+        Invoice invoice = applyConfirmedPayment(registration, charge.getPartnerId(), content,
+                PaymentEvidence.online(provider, transactionId));
+        return Optional.of(invoice);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<PaymentIntentForParentResponse> getPendingPaymentIntentsForParent(Integer parentId) {
         var intents = tuitionPaymentIntentRepository.findPendingByParentId(parentId);
         if (intents.isEmpty()) return List.of();
@@ -590,7 +656,22 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private RegistrationRequest findOwnedRequest(Integer requestId, Integer partnerId) {
         var request = registrationRepository.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Registration request not found."));
+        return assertOwned(request, partnerId);
+    }
 
+    /**
+     * Mirror {@link #findOwnedRequest} nhưng khoá row (PESSIMISTIC_WRITE) —
+     * dùng cho các luồng transition trạng thái cần chống race (confirmInvoice,
+     * xem docs/TUITION_PLAN.md §7.4). PHẢI là lần chạm DB đầu tiên tới row
+     * này trong transaction gọi nó.
+     */
+    private RegistrationRequest findOwnedRequestForUpdate(Integer requestId, Integer partnerId) {
+        var request = registrationRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Registration request not found."));
+        return assertOwned(request, partnerId);
+    }
+
+    private RegistrationRequest assertOwned(RegistrationRequest request, Integer partnerId) {
         // WHY: Cho phép Complex Root quản lý đăng ký của các Zone con.
         boolean isOwner = partnerId.equals(request.getPartnerId());
         boolean isParentOfOwner = partnerRepository.findById(request.getPartnerId())
@@ -664,8 +745,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      * bất kỳ bước nào rollback toàn bộ, tránh state nửa vời (đã confirm nhưng
      * thiếu pass/ledger).
      */
-    private void applyConfirmedPayment(RegistrationRequest registration, Integer partnerId,
-                                        InvoiceContent content, PaymentEvidence evidence) {
+    private Invoice applyConfirmedPayment(RegistrationRequest registration, Integer partnerId,
+                                           InvoiceContent content, PaymentEvidence evidence) {
         Invoice invoice = buildConfirmedInvoice(registration.getId(), partnerId, content, evidence);
         invoiceRepository.save(invoice);
 
@@ -695,6 +776,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         log.info("Invoice confirmed: registration={}, invoice={}, bundledPassIssued={}",
                 registration.getId(), invoice.getId(), issuedPassIds.size());
+        return invoice;
     }
 
     private Invoice buildConfirmedInvoice(Integer registrationRequestId, Integer partnerId,

@@ -1,0 +1,62 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
+import com.moovpark.moovparkbackend.dto.response.TuitionChargeForParentResponse;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.AppIdentityGuard;
+import com.moovpark.moovparkbackend.services.TuitionChargeService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/**
+ * AppTuitionChargeController — phụ huynh tự khởi tạo thanh toán cho khoản
+ * học phí đã có giá (Pha 2, docs/TUITION_PLAN.md). Khác
+ * {@code AppPaymentIntentController} (Pha 0 — chỉ ĐỌC link staff đã tạo tay):
+ * đây là nguồn charge MỚI (từ TuitionPlan) mà chính phụ huynh bấm nút để
+ * sinh payment-intent, amount luôn lấy từ charge phía server.
+ */
+@RestController
+@RequestMapping("/api/app/tuition-charges")
+@RequiredArgsConstructor
+@Tag(name = "App - Tuition Charges", description = "Parent-initiated tuition payment (mobile app, Pha 2)")
+public class AppTuitionChargeController {
+
+    private final TuitionChargeService tuitionChargeService;
+    private final AppIdentityGuard identityGuard;
+
+    @Operation(summary = "Khoản học phí đang chờ trả của tất cả con (parent tự khởi tạo được)")
+    @GetMapping("/for-parent")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<List<TuitionChargeForParentResponse>> listDueForParent(
+            @RequestParam Integer parentId, @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        return ResponseEntity.ok(tuitionChargeService.listDueForParent(parent.getId()));
+    }
+
+    @Operation(summary = "Trạng thái 1 khoản — app poll sau khi mở checkoutUrl (webhook mới là xác nhận thật)")
+    @GetMapping("/{id}/status")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<TuitionChargeForParentResponse> getStatus(
+            @PathVariable Integer id,
+            @RequestParam Integer parentId, @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        return ResponseEntity.ok(tuitionChargeService.getForParent(id, parent.getId()));
+    }
+
+    @Operation(summary = "Tự khởi tạo link thanh toán — amount lấy từ charge, KHÔNG nhận từ request")
+    @PostMapping("/{id}/payment-intent")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<PaymentIntentResponse> createPaymentIntent(
+            @PathVariable Integer id,
+            @RequestParam Integer parentId, @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        return ResponseEntity.ok(tuitionChargeService.createPaymentIntentForParent(id, parent.getId()));
+    }
+}

@@ -10,6 +10,12 @@ package com.moovpark.moovparkbackend.models.enums;
  * - GUEST_ORDER → sourceRefId = guest_orders.id (vé khách vãng lai, xem
  *   GuestOrderServiceImpl.createPaymentIntent).
  *
+ * - TUITION_CHARGE → sourceRefId = tuition_charges.id (Pha 2,
+ *   docs/TUITION_PLAN.md — phụ huynh TỰ khởi tạo thanh toán cho khoản đã có
+ *   giá qua TuitionPlan, khác REGISTRATION vốn staff gõ tay số tiền lúc tạo
+ *   link). REGISTRATION giữ nguyên — có row thật ở prod trước khi
+ *   TuitionPlan/TuitionCharge tồn tại, không đổi ngữ nghĩa dữ liệu cũ.
+ *
  * WHY chưa thêm EVENT_REGISTRATION?
  * -> Chưa có code nào dùng tới — thêm enum value trước khi có
  *    gateway/service thật là dead code không test được (EventRegistration
@@ -17,5 +23,6 @@ package com.moovpark.moovparkbackend.models.enums;
  */
 public enum TuitionPaymentSourceType {
     REGISTRATION,
-    GUEST_ORDER
+    GUEST_ORDER,
+    TUITION_CHARGE
 }

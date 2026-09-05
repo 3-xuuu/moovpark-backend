@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
+import com.moovpark.moovparkbackend.dto.request.GenerateTuitionChargeRequest;
 import com.moovpark.moovparkbackend.dto.request.RegistrationRequest;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
@@ -10,6 +11,7 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
+import com.moovpark.moovparkbackend.services.TuitionChargeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -36,6 +38,7 @@ public class PartnerRegistrationController {
     private final RegistrationService registrationService;
     private final PartnerService partnerService;
     private final CallerContextService callerContextService;
+    private final TuitionChargeService tuitionChargeService;
 
     /**
      * @deprecated Tra ve TOAN BO requests + dropdown data. FE migrate sang
@@ -150,6 +153,18 @@ public class PartnerRegistrationController {
             @AuthenticationPrincipal User user) {
         assertCanSettlePayments(user);
         return ResponseEntity.ok(registrationService.createPaymentIntent(id, request, getPartnerId(user)));
+    }
+
+    @Operation(summary = "Chọn gói học phí cho đơn đã PAID — sinh khoản thu (Pha 2) cho phụ huynh tự trả")
+    @PostMapping("/{id}/tuition-charge")
+    public ResponseEntity<Void> generateTuitionCharge(
+            @PathVariable Integer id,
+            @Valid @RequestBody GenerateTuitionChargeRequest request,
+            @AuthenticationPrincipal User user) {
+        assertCanSettlePayments(user);
+        tuitionChargeService.generateForRegistration(id, getPartnerId(user),
+                request.tuitionPlanId(), request.discountAmount(), request.discountReason());
+        return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
     private Integer getPartnerId(User user) {

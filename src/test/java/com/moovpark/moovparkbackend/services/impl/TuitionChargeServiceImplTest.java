@@ -1,0 +1,319 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
+import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.TuitionPlan;
+import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeType;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
+import com.moovpark.moovparkbackend.services.RegistrationService;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+/**
+ * Trọng tâm: tính amount (override/discount/due date), guard VND, dedupe
+ * intent, và idempotent/lock-order của applyOnlinePayment — xem
+ * docs/TUITION_PLAN.md Pha 2.
+ */
+class TuitionChargeServiceImplTest {
+
+    private TuitionChargeRepository tuitionChargeRepository;
+    private TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
+    private TuitionPlanRepository tuitionPlanRepository;
+    private ClassTuitionPlanRepository classTuitionPlanRepository;
+    private ClassRepository classRepository;
+    private StudentRepository studentRepository;
+    private RegistrationService registrationService;
+    private TuitionPaymentGatewayResolver tuitionGatewayResolver;
+
+    private TuitionChargeServiceImpl service;
+
+    private static final Integer PARTNER_ID = 10;
+
+    @BeforeEach
+    void setUp() {
+        tuitionChargeRepository = mock(TuitionChargeRepository.class);
+        tuitionPaymentIntentRepository = mock(TuitionPaymentIntentRepository.class);
+        tuitionPlanRepository = mock(TuitionPlanRepository.class);
+        classTuitionPlanRepository = mock(ClassTuitionPlanRepository.class);
+        classRepository = mock(ClassRepository.class);
+        studentRepository = mock(StudentRepository.class);
+        registrationService = mock(RegistrationService.class);
+        tuitionGatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+
+        service = new TuitionChargeServiceImpl(
+                tuitionChargeRepository, tuitionPaymentIntentRepository, tuitionPlanRepository,
+                classTuitionPlanRepository, classRepository, studentRepository, registrationService,
+                tuitionGatewayResolver);
+
+        when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    private RegistrationRequest paidRegistration() {
+        return RegistrationRequest.builder()
+                .id(1).studentId(100).parentId(200).classId(20).partnerId(PARTNER_ID)
+                .status(RegistrationStatus.PAID).build();
+    }
+
+    // ── generateForRegistration ─────────────────────────────────────────
+
+    @Test
+    void generateForRegistration_registrationNotPaid_throws() {
+        var reg = RegistrationRequest.builder().id(1).partnerId(PARTNER_ID).status(RegistrationStatus.PENDING).build();
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(reg);
+
+        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null))
+                .isInstanceOf(BusinessException.class);
+        verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    @Test
+    void generateForRegistration_alreadyHasActiveCharge_throws() {
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(paidRegistration());
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(1, TuitionChargeStatus.CANCELLED))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null))
+                .isInstanceOf(BusinessException.class);
+        verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    @Test
+    void generateForRegistration_planFromAnotherPartner_throws() {
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(paidRegistration());
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(any(), any())).thenReturn(false);
+        var plan = TuitionPlan.builder().id(5).partnerId(999).chargeType(TuitionChargeType.ONE_TIME)
+                .price(BigDecimal.TEN).currencyCode("VND").build();
+        when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
+
+        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void generateForRegistration_oneTime_noOverride_usesPlanPrice() {
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(paidRegistration());
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(any(), any())).thenReturn(false);
+        var plan = TuitionPlan.builder().id(5).partnerId(PARTNER_ID).name("Gói A")
+                .chargeType(TuitionChargeType.ONE_TIME).price(BigDecimal.valueOf(2_400_000))
+                .currencyCode("VND").dueDays(7).build();
+        when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
+        var classEntity = ClassEntity.builder().id(20).partnerId(PARTNER_ID).className("Lớp A")
+                .numberOfSessions(8).build();
+        when(classRepository.findById(20)).thenReturn(Optional.of(classEntity));
+        when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.empty());
+
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null);
+
+        assertThat(charge.getTotalAmount()).isEqualByComparingTo("2400000");
+        assertThat(charge.getBaseAmount()).isEqualByComparingTo("2400000");
+        assertThat(charge.getDiscountAmount()).isEqualByComparingTo("0");
+        assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.DUE);
+        assertThat(charge.getDueDate()).isEqualTo(java.time.LocalDate.now().plusDays(7));
+        assertThat(charge.getCurrencyCode()).isEqualTo("VND");
+    }
+
+    @Test
+    void generateForRegistration_override_winsOverPlanPrice() {
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(paidRegistration());
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(any(), any())).thenReturn(false);
+        var plan = TuitionPlan.builder().id(5).partnerId(PARTNER_ID).name("Gói A")
+                .chargeType(TuitionChargeType.PER_SESSION).pricePerSession(BigDecimal.valueOf(300_000))
+                .currencyCode("VND").build();
+        when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
+        var classEntity = ClassEntity.builder().id(20).partnerId(PARTNER_ID).numberOfSessions(8).build();
+        when(classRepository.findById(20)).thenReturn(Optional.of(classEntity));
+        var link = ClassTuitionPlan.builder().classId(20).tuitionPlanId(5)
+                .priceOverride(BigDecimal.valueOf(2_000_000)).build();
+        when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.of(link));
+
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null);
+
+        assertThat(charge.getBaseAmount()).isEqualByComparingTo("2000000"); // override, not 300k*8=2.4M
+    }
+
+    @Test
+    void generateForRegistration_discount_clampedAtZero() {
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(paidRegistration());
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(any(), any())).thenReturn(false);
+        var plan = TuitionPlan.builder().id(5).partnerId(PARTNER_ID).chargeType(TuitionChargeType.ONE_TIME)
+                .price(BigDecimal.valueOf(100_000)).currencyCode("VND").build();
+        when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
+        when(classRepository.findById(20)).thenReturn(Optional.of(ClassEntity.builder().id(20).partnerId(PARTNER_ID).build()));
+        when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.empty());
+
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, BigDecimal.valueOf(500_000), "khuyến mãi lớn");
+
+        assertThat(charge.getTotalAmount()).isEqualByComparingTo("0"); // không âm
+        assertThat(charge.getDiscountAmount()).isEqualByComparingTo("500000");
+    }
+
+    // ── createPaymentIntentForParent ────────────────────────────────────
+
+    private TuitionCharge dueCharge() {
+        return TuitionCharge.builder().id(1).partnerId(PARTNER_ID).parentId(200)
+                .totalAmount(BigDecimal.valueOf(1_000_000)).currencyCode("VND")
+                .status(TuitionChargeStatus.DUE).build();
+    }
+
+    @Test
+    void createPaymentIntentForParent_wrongParent_forbidden() {
+        when(tuitionChargeRepository.findById(1)).thenReturn(Optional.of(dueCharge()));
+
+        assertThatThrownBy(() -> service.createPaymentIntentForParent(1, 999))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    void createPaymentIntentForParent_notDue_throws() {
+        var charge = dueCharge();
+        charge.setStatus(TuitionChargeStatus.PAID);
+        when(tuitionChargeRepository.findById(1)).thenReturn(Optional.of(charge));
+
+        assertThatThrownBy(() -> service.createPaymentIntentForParent(1, 200))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void createPaymentIntentForParent_nonVnd_throws() {
+        var charge = dueCharge();
+        charge.setCurrencyCode("SGD");
+        when(tuitionChargeRepository.findById(1)).thenReturn(Optional.of(charge));
+
+        assertThatThrownBy(() -> service.createPaymentIntentForParent(1, 200))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("VND");
+        verifyNoInteractions(tuitionGatewayResolver);
+    }
+
+    @Test
+    void createPaymentIntentForParent_dedupe_reusesExistingPendingIntent() {
+        when(tuitionChargeRepository.findById(1)).thenReturn(Optional.of(dueCharge()));
+        var existing = TuitionPaymentIntent.builder().id(999L).checkoutUrl("https://pay.example/999").build();
+        when(tuitionPaymentIntentRepository
+                .findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                        eq(TuitionPaymentSourceType.TUITION_CHARGE), eq(1), eq(TuitionPaymentIntentStatus.PENDING), any()))
+                .thenReturn(Optional.of(existing));
+
+        var result = service.createPaymentIntentForParent(1, 200);
+
+        assertThat(result.intentId()).isEqualTo(999L);
+        assertThat(result.checkoutUrl()).isEqualTo("https://pay.example/999");
+        verifyNoInteractions(tuitionGatewayResolver);
+        verify(tuitionPaymentIntentRepository, never()).save(any());
+    }
+
+    @Test
+    void createPaymentIntentForParent_noExisting_createsNewIntentViaGateway() {
+        when(tuitionChargeRepository.findById(1)).thenReturn(Optional.of(dueCharge()));
+        when(tuitionPaymentIntentRepository
+                .findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(any(), any(), any(), any()))
+                .thenReturn(Optional.empty());
+
+        var gateway = mock(TuitionPaymentGateway.class);
+        when(gateway.provider()).thenReturn(TuitionPaymentProvider.PAYOS);
+        when(gateway.createCheckout(any(), any())).thenReturn(
+                new TuitionCheckoutResult("https://pay.example/new", "emv-qr", 1L, "link-1"));
+        when(tuitionGatewayResolver.resolveFor(PARTNER_ID))
+                .thenReturn(new TuitionPaymentGatewayResolver.Resolved(gateway, Map.of()));
+
+        var result = service.createPaymentIntentForParent(1, 200);
+
+        assertThat(result.checkoutUrl()).isEqualTo("https://pay.example/new");
+        verify(tuitionPaymentIntentRepository, times(2)).save(any()); // save id-only, then save with checkoutUrl
+    }
+
+    // ── applyOnlinePayment ───────────────────────────────────────────────
+
+    @Test
+    void applyOnlinePayment_intentAlreadyPaid_idempotentTrue() {
+        var intent = TuitionPaymentIntent.builder().id(1L).status(TuitionPaymentIntentStatus.PAID).build();
+        when(tuitionPaymentIntentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(intent));
+
+        assertThat(service.applyOnlinePayment(1L, 1000L, "tx1", "PAYOS")).isTrue();
+        verifyNoInteractions(tuitionChargeRepository);
+    }
+
+    @Test
+    void applyOnlinePayment_amountMismatch_returnsFalse() {
+        var intent = TuitionPaymentIntent.builder().id(1L).status(TuitionPaymentIntentStatus.PENDING)
+                .amount(BigDecimal.valueOf(1_000_000)).build();
+        when(tuitionPaymentIntentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(intent));
+
+        assertThat(service.applyOnlinePayment(1L, 999_999L, "tx1", "PAYOS")).isFalse();
+        verifyNoInteractions(tuitionChargeRepository);
+    }
+
+    @Test
+    void applyOnlinePayment_chargeNotDue_returnsFalse() {
+        var intent = TuitionPaymentIntent.builder().id(1L).status(TuitionPaymentIntentStatus.PENDING)
+                .amount(BigDecimal.valueOf(1_000_000)).sourceRefId(1).build();
+        when(tuitionPaymentIntentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(intent));
+        var charge = dueCharge();
+        charge.setStatus(TuitionChargeStatus.CANCELLED);
+        when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(charge));
+
+        assertThat(service.applyOnlinePayment(1L, 1_000_000L, "tx1", "PAYOS")).isFalse();
+        verifyNoInteractions(registrationService);
+    }
+
+    @Test
+    void applyOnlinePayment_registrationNoLongerPaid_returnsFalse() {
+        var intent = TuitionPaymentIntent.builder().id(1L).status(TuitionPaymentIntentStatus.PENDING)
+                .amount(BigDecimal.valueOf(1_000_000)).sourceRefId(1).build();
+        when(tuitionPaymentIntentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(intent));
+        when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(dueCharge()));
+        when(registrationService.confirmChargePayment(any(), any(), any())).thenReturn(Optional.empty());
+
+        assertThat(service.applyOnlinePayment(1L, 1_000_000L, "tx1", "PAYOS")).isFalse();
+        verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    @Test
+    void applyOnlinePayment_success_settlesChargeAndIntent() {
+        var intent = TuitionPaymentIntent.builder().id(1L).status(TuitionPaymentIntentStatus.PENDING)
+                .amount(BigDecimal.valueOf(1_000_000)).sourceRefId(1).build();
+        when(tuitionPaymentIntentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(intent));
+        var charge = dueCharge();
+        when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(charge));
+        var invoice = Invoice.builder().id(555).build();
+        when(registrationService.confirmChargePayment(charge, "PAYOS", "tx1")).thenReturn(Optional.of(invoice));
+
+        assertThat(service.applyOnlinePayment(1L, 1_000_000L, "tx1", "PAYOS")).isTrue();
+
+        assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.PAID);
+        assertThat(charge.getInvoiceId()).isEqualTo(555);
+        assertThat(intent.getStatus()).isEqualTo(TuitionPaymentIntentStatus.PAID);
+    }
+}

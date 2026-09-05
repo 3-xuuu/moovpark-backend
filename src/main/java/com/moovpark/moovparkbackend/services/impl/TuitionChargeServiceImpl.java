@@ -1,0 +1,303 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
+import com.moovpark.moovparkbackend.dto.response.TuitionChargeForParentResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
+import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.TuitionPlan;
+import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
+import com.moovpark.moovparkbackend.services.RegistrationService;
+import com.moovpark.moovparkbackend.services.TuitionChargeService;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * TuitionChargeServiceImpl — Pha 2 (docs/TUITION_PLAN.md). Sinh charge từ
+ * TuitionPlan lúc staff duyệt đăng ký + để phụ huynh tự khởi tạo thanh toán.
+ * {@code implements TuitionPaymentApplier} — 1 method
+ * {@code @Transactional applyOnlinePayment} thoả cả 2 interface, mirror
+ * {@code GuestOrderServiceImpl}/{@code RegistrationServiceImpl} (tránh bẫy
+ * Spring self-invocation làm mất {@code @Transactional}).
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPaymentApplier {
+
+    private final TuitionChargeRepository tuitionChargeRepository;
+    private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
+    private final TuitionPlanRepository tuitionPlanRepository;
+    private final ClassTuitionPlanRepository classTuitionPlanRepository;
+    private final ClassRepository classRepository;
+    private final StudentRepository studentRepository;
+    private final RegistrationService registrationService;
+    private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
+
+    @Value("${app.payos-tuition.return-url}")
+    private String payOsReturnUrl;
+
+    @Value("${app.payos-tuition.cancel-url}")
+    private String payOsCancelUrl;
+
+    /**
+     * TTL vận hành cho dedupe — xem {@code TuitionPaymentIntent.expiresAt}
+     * javadoc cho lý do KHÔNG phải hạn thật của vendor.
+     */
+    @Value("${app.tuition-payment.intent-ttl-minutes:30}")
+    private int intentTtlMinutes;
+
+    @Override
+    @Transactional
+    public TuitionCharge generateForRegistration(Integer registrationRequestId, Integer partnerId,
+                                                 Integer tuitionPlanId, BigDecimal discountAmount,
+                                                 String discountReason) {
+        RegistrationRequest registration = registrationService.getOwnedRequest(registrationRequestId, partnerId);
+        if (registration.getStatus() != RegistrationStatus.PAID) {
+            throw new BusinessException("Chỉ sinh khoản thu cho đơn đã duyệt (PAID).");
+        }
+        if (tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(
+                registrationRequestId, TuitionChargeStatus.CANCELLED)) {
+            throw new BusinessException("Đơn này đã có khoản thu học phí — không tạo trùng.");
+        }
+
+        TuitionPlan plan = tuitionPlanRepository.findById(tuitionPlanId)
+                .filter(p -> p.getPartnerId().equals(registration.getPartnerId()))
+                .orElseThrow(() -> new BusinessException("Gói học phí không hợp lệ cho đơn này."));
+
+        ClassEntity classEntity = classRepository.findById(registration.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: #" + registration.getClassId()));
+
+        BigDecimal override = classTuitionPlanRepository
+                .findByClassIdAndTuitionPlanId(classEntity.getId(), tuitionPlanId)
+                .map(ClassTuitionPlan::getPriceOverride)
+                .orElse(null);
+        BigDecimal baseAmount = override != null ? override : plan.resolveAmount(classEntity.getNumberOfSessions());
+        if (baseAmount == null) {
+            throw new BusinessException("Gói học phí chưa đủ thông tin để tính số tiền (thiếu số buổi).");
+        }
+
+        BigDecimal discount = (discountAmount != null && discountAmount.signum() > 0)
+                ? discountAmount : BigDecimal.ZERO;
+        BigDecimal total = baseAmount.subtract(discount);
+        if (total.signum() < 0) {
+            total = BigDecimal.ZERO; // giảm giá không được vượt quá giá gốc
+        }
+
+        LocalDate dueDate = plan.getDueDays() != null ? LocalDate.now().plusDays(plan.getDueDays()) : null;
+        Integer sessions = plan.getSessions() != null ? plan.getSessions() : classEntity.getNumberOfSessions();
+
+        TuitionCharge charge = TuitionCharge.builder()
+                .partnerId(registration.getPartnerId())
+                .registrationRequestId(registration.getId())
+                .studentId(registration.getStudentId())
+                .parentId(registration.getParentId())
+                .classId(registration.getClassId())
+                .tuitionPlanId(tuitionPlanId)
+                .classNameSnapshot(classEntity.getClassName())
+                .planNameSnapshot(plan.getName())
+                .sessions(sessions)
+                .baseAmount(baseAmount)
+                .discountAmount(discount)
+                .discountReason(discountReason)
+                .totalAmount(total)
+                .currencyCode(plan.getCurrencyCode())
+                .dueDate(dueDate)
+                .status(TuitionChargeStatus.DUE)
+                .build();
+        charge = tuitionChargeRepository.save(charge);
+
+        log.info("TuitionCharge generated: id={}, registration={}, plan={}, amount={} {}",
+                charge.getId(), registrationRequestId, tuitionPlanId, total, plan.getCurrencyCode());
+        return charge;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TuitionChargeForParentResponse> listDueForParent(Integer parentId) {
+        return tuitionChargeRepository.findByParentIdAndStatusOrderByCreatedAtDesc(parentId, TuitionChargeStatus.DUE)
+                .stream().map(this::toResponse).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TuitionChargeForParentResponse getForParent(Integer chargeId, Integer parentId) {
+        TuitionCharge charge = findOwnedCharge(chargeId, parentId);
+        return toResponse(charge);
+    }
+
+    @Override
+    @Transactional
+    public PaymentIntentResponse createPaymentIntentForParent(Integer chargeId, Integer parentId) {
+        TuitionCharge charge = findOwnedCharge(chargeId, parentId);
+        if (charge.getStatus() != TuitionChargeStatus.DUE) {
+            throw new BusinessException("Khoản này không còn ở trạng thái chờ trả.");
+        }
+        // Cả PayOS lẫn VNPAY đều chỉ thu VND (xem TuitionCheckoutRequest javadoc +
+        // VnPayTuitionGateway) — chặn NGAY ở đây thay vì để phụ huynh bấm rồi mới
+        // vỡ giữa chừng lúc checkout. TuitionPlanServiceImpl đã chặn tạo plan
+        // non-VND khi center có gateway kết nối, đây là lớp phòng thủ thứ 2 cho
+        // dữ liệu tạo trước khi center kết nối gateway.
+        if (!"VND".equalsIgnoreCase(charge.getCurrencyCode())) {
+            throw new BusinessException("Thanh toán online chỉ hỗ trợ VND.");
+        }
+
+        // Dedupe: đã có intent PENDING chưa hết hạn → trả lại link cũ, không
+        // tạo orderCode mới (PH tự bấm nhiều lần không nên spam link).
+        var existing = tuitionPaymentIntentRepository
+                .findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                        TuitionPaymentSourceType.TUITION_CHARGE, chargeId,
+                        TuitionPaymentIntentStatus.PENDING, LocalDateTime.now());
+        if (existing.isPresent()) {
+            var i = existing.get();
+            log.info("createPaymentIntentForParent: reuse existing PENDING intent={} for charge={}",
+                    i.getId(), chargeId);
+            return new PaymentIntentResponse(i.getId(), i.getCheckoutUrl(), null);
+        }
+
+        var resolved = tuitionGatewayResolver.resolveFor(charge.getPartnerId());
+        TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
+                .sourceType(TuitionPaymentSourceType.TUITION_CHARGE)
+                .sourceRefId(chargeId)
+                .partnerId(charge.getPartnerId())
+                .provider(resolved.gateway().provider())
+                .amount(charge.getTotalAmount())
+                .sessions(charge.getSessions())
+                .expiresAt(LocalDateTime.now().plusMinutes(intentTtlMinutes))
+                .build();
+        intent = tuitionPaymentIntentRepository.save(intent);
+
+        var checkout = resolved.gateway().createCheckout(
+                TuitionCheckoutRequest.builder()
+                        .orderCode(intent.getId())
+                        .amount(charge.getTotalAmount().longValueExact())
+                        .description("Hoc phi")
+                        .returnUrl(payOsReturnUrl)
+                        .cancelUrl(payOsCancelUrl)
+                        .build(),
+                resolved.credentials());
+        intent.setCheckoutUrl(checkout.checkoutUrl());
+        intent.setPaymentLinkId(checkout.paymentLinkId());
+        tuitionPaymentIntentRepository.save(intent);
+
+        log.info("TuitionCharge payment intent created: id={}, charge={}, amount={}",
+                intent.getId(), chargeId, charge.getTotalAmount());
+        return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
+    }
+
+    @Override
+    public TuitionPaymentSourceType sourceType() {
+        return TuitionPaymentSourceType.TUITION_CHARGE;
+    }
+
+    /**
+     * Áp 1 giao dịch cổng ĐÃ VERIFY chữ ký vào đúng charge — mirror
+     * RegistrationServiceImpl/GuestOrderServiceImpl.applyOnlinePayment
+     * (idempotent, amount mismatch → không áp dụng). Khoá charge TRƯỚC khi
+     * gọi vào {@code registrationService.confirmChargePayment} (tự khoá
+     * registration bên trong) — ĐÚNG thứ tự charge→registration mirror
+     * {@code confirmInvoice} (xem TuitionChargeRepository
+     * .findByRegistrationRequestIdAndStatusForUpdate javadoc, tránh deadlock).
+     */
+    @Override
+    @Transactional
+    public boolean applyOnlinePayment(Long intentId, long paidAmount, String transactionId, String provider) {
+        var intentOpt = tuitionPaymentIntentRepository.findByIdForUpdate(intentId);
+        if (intentOpt.isEmpty()) {
+            log.warn("applyOnlinePayment: intent not found id={}", intentId);
+            return false;
+        }
+        var intent = intentOpt.get();
+
+        if (intent.getStatus() == TuitionPaymentIntentStatus.PAID) {
+            log.info("applyOnlinePayment: intent {} đã PAID — idempotent no-op (webhook retry)", intentId);
+            return true;
+        }
+        if (intent.getStatus() == TuitionPaymentIntentStatus.CANCELLED) {
+            log.warn("applyOnlinePayment: intent {} đã CANCELLED — bỏ qua", intentId);
+            return false;
+        }
+        if (intent.getAmount().longValueExact() != paidAmount) {
+            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={}, got={}",
+                    intentId, intent.getAmount(), paidAmount);
+            return false;
+        }
+
+        var chargeOpt = tuitionChargeRepository.findByIdForUpdate(intent.getSourceRefId());
+        if (chargeOpt.isEmpty()) {
+            log.warn("applyOnlinePayment: tuition charge {} không tồn tại (intent={})",
+                    intent.getSourceRefId(), intentId);
+            return false;
+        }
+        var charge = chargeOpt.get();
+        if (charge.getStatus() != TuitionChargeStatus.DUE) {
+            // Đã PAID qua luồng khác (staff xác nhận tay trước) hoặc CANCELLED
+            // — không áp lại, tránh cấp MoovPass/ghi ledger 2 lần.
+            log.info("applyOnlinePayment: charge {} status={} != DUE — bỏ qua", charge.getId(), charge.getStatus());
+            return false;
+        }
+
+        var invoiceOpt = registrationService.confirmChargePayment(charge, provider, transactionId);
+        if (invoiceOpt.isEmpty()) {
+            log.warn("applyOnlinePayment: registration của charge {} không còn PAID — bỏ qua", charge.getId());
+            return false;
+        }
+
+        charge.setStatus(TuitionChargeStatus.PAID);
+        charge.setPaidAt(LocalDateTime.now());
+        charge.setInvoiceId(invoiceOpt.get().getId());
+        tuitionChargeRepository.save(charge);
+
+        intent.setStatus(TuitionPaymentIntentStatus.PAID);
+        intent.setPaidAt(LocalDateTime.now());
+        intent.setPaidTransactionId(transactionId);
+        tuitionPaymentIntentRepository.save(intent);
+
+        log.info("applyOnlinePayment applied: intent={}, charge={}", intentId, charge.getId());
+        return true;
+    }
+
+    private TuitionCharge findOwnedCharge(Integer chargeId, Integer parentId) {
+        TuitionCharge charge = tuitionChargeRepository.findById(chargeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tuition charge not found: #" + chargeId));
+        if (!parentId.equals(charge.getParentId())) {
+            throw new ForbiddenException("Charge is outside the caller's scope.");
+        }
+        return charge;
+    }
+
+    private TuitionChargeForParentResponse toResponse(TuitionCharge charge) {
+        String studentName = studentRepository.findById(charge.getStudentId())
+                .map(Student::getFullName).orElse(null);
+        return new TuitionChargeForParentResponse(
+                charge.getId(), charge.getStudentId(), studentName, charge.getClassNameSnapshot(),
+                charge.getPlanNameSnapshot(), charge.getTotalAmount(), charge.getCurrencyCode(),
+                charge.getDueDate(), charge.getStatus());
+    }
+}

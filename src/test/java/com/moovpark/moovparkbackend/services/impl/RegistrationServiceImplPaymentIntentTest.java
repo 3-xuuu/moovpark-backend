@@ -76,6 +76,7 @@ class RegistrationServiceImplPaymentIntentTest {
                 moovPassKeyService,
                 revenueLedgerService,
                 tuitionPaymentIntentRepository,
+                mock(TuitionChargeRepository.class),
                 tuitionGatewayResolver,
                 mock(NotificationService.class));
 

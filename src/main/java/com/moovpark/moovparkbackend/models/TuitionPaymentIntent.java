@@ -100,6 +100,17 @@ public class TuitionPaymentIntent {
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
+    /**
+     * TTL vận hành cho dedupe (Pha 2, docs/TUITION_PLAN.md §7.3) — KHÔNG phải
+     * hạn thật của link phía vendor (PayOS/VNPAY không trả field này về, xem
+     * TuitionCheckoutResult). Chỉ để "đã có intent PENDING còn dùng được
+     * không" trước khi quyết định trả lại link cũ hay tạo link mới; hết hạn
+     * theo cột này không có nghĩa link vendor đã thật sự chết, chỉ là ngưỡng
+     * an toàn để không phát lại 1 link có thể đã hết hạn phía vendor.
+     */
+    @Column(name = "expires_at")
+    private LocalDateTime expiresAt;
+
     @Column(name = "created_by")
     private Integer createdBy;
 

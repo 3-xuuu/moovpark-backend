@@ -1,14 +1,49 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-/**
- * Scaffolding cho Pha 2 (docs/TUITION_PLAN.md) — chưa có service nào gọi tới
- * repository này ở Pha 1. Đi kèm entity/migration cho review liền mạch,
- * tránh phải quay lại sửa schema khi viết logic sinh charge.
- */
+import java.util.List;
+import java.util.Optional;
+
 @Repository
 public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, Integer> {
+
+    /**
+     * Khoá row TRƯỚC khi webhook đọc/ghi — mirror
+     * TuitionPaymentIntentRepository.findByIdForUpdate. PHẢI là lần chạm DB
+     * đầu tiên tới row này trong transaction.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM TuitionCharge c WHERE c.id = :id")
+    Optional<TuitionCharge> findByIdForUpdate(@Param("id") Integer id);
+
+    /**
+     * Khoá charge DUE của 1 registration (nếu có) — dùng ở đầu
+     * {@code RegistrationServiceImpl.confirmInvoice} (luồng tay) TRƯỚC khi
+     * khoá registration, ĐÚNG THỨ TỰ với luồng cổng
+     * (TuitionChargeServiceImpl.applyOnlinePayment: charge → registration).
+     * Đảo thứ tự ở 1 trong 2 luồng sẽ deadlock khi cả 2 đụng cùng 1 cặp
+     * (charge, registration) cùng lúc — 1 giữ charge chờ registration, 1 giữ
+     * registration chờ charge. Trả Optional.empty() (không lock gì) khi
+     * registration không có charge nào đang DUE — chi phí bằng 0 cho luồng
+     * legacy (staff gõ tay, không qua TuitionPlan).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM TuitionCharge c WHERE c.registrationRequestId = :registrationRequestId AND c.status = :status")
+    Optional<TuitionCharge> findByRegistrationRequestIdAndStatusForUpdate(
+            @Param("registrationRequestId") Integer registrationRequestId,
+            @Param("status") TuitionChargeStatus status);
+
+    /** Chặn tạo trùng khi staff bấm 2 lần — mirror DB partial unique index. */
+    boolean existsByRegistrationRequestIdAndStatusNot(Integer registrationRequestId, TuitionChargeStatus status);
+
+    /** Khoản DUE của các con thuộc 1 phụ huynh — màn "Học phí" trên app. */
+    List<TuitionCharge> findByParentIdAndStatusOrderByCreatedAtDesc(Integer parentId, TuitionChargeStatus status);
 }

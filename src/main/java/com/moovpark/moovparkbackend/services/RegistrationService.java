@@ -6,12 +6,15 @@ import com.moovpark.moovparkbackend.dto.response.PaymentIntentForParentResponse;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.models.Attendance;
+import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.TuitionCharge;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface RegistrationService {
 
@@ -94,6 +97,30 @@ public interface RegistrationService {
      * Chỉ trả khoản CÒN CHỜ trả (PAID/CANCELLED không hiện — đã xong hoặc đã huỷ).
      */
     List<PaymentIntentForParentResponse> getPendingPaymentIntentsForParent(Integer parentId);
+
+    /**
+     * Đơn đăng ký đã duyệt, đọc theo scope của caller (mirror
+     * {@code findOwnedRequest} — root quản được cả zone con). Dùng bởi
+     * {@code TuitionChargeService.generateForRegistration} (Pha 2) để verify
+     * ownership trước khi sinh charge, tránh 2 service tự viết lại cùng 1
+     * đoạn check "root hay đúng chủ zone".
+     */
+    RegistrationRequest getOwnedRequest(Integer requestId, Integer partnerId);
+
+    /**
+     * Xác nhận thanh toán học phí đến từ 1 {@code TuitionCharge} đã verify
+     * (Pha 2) — mirror {@link #applyOnlinePayment} nhưng nguồn evidence là
+     * charge thay vì gõ tay lúc tạo intent. Khoá + transition registration
+     * TRONG method này (không phải trách nhiệm của
+     * {@code TuitionChargeServiceImpl}) — giữ đúng nguyên tắc CHỈ 1 chỗ tạo
+     * Invoice/enroll/ledger/MoovPass.
+     *
+     * @return Invoice vừa tạo nếu áp dụng thành công; {@code Optional.empty()}
+     *         nếu registration không tồn tại hoặc không còn PAID (đã
+     *         CONFIRMED/CANCELLED qua luồng khác) — caller (TuitionChargeServiceImpl)
+     *         tự quyết không settle charge trong trường hợp đó.
+     */
+    Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId);
 
     // ──── Queries ────
     List<RegistrationRequest> getByPartner(Integer partnerId);
