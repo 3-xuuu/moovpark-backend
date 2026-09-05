@@ -25,6 +25,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
+    private final AuditLogFilter auditLogFilter;
     private final TrialReadOnlyFilter trialReadOnlyFilter;
     private final JwtAuthEntryPoint jwtAuthEntryPoint;
     private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
@@ -227,6 +228,7 @@ public class SecurityConfig {
                         .requestMatchers(Endpoints.INVOICE_VIEW_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
                         .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        .requestMatchers(Endpoints.AUDIT_LOG_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.CENTER_ONLY_ROUTES).hasRole("CENTER")
                         .requestMatchers(Endpoints.MOBILE_DEVICE_ROUTES).hasAnyRole("TEACHER", "PARENT")
 
@@ -260,9 +262,12 @@ public class SecurityConfig {
 
                 // 7. JWT filter BEFORE UsernamePasswordAuthenticationFilter
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
-                // 8. Trial read-only lock — chạy SAU jwtAuthFilter (cần Bearer token hợp lệ
+                // 8. Audit log — BỌC NGOÀI TrialReadOnlyFilter để đọc được status code
+                //    SAU KHI filter đó (có thể) trả 423 (xem WHY ở AuditLogFilter).
+                .addFilterAfter(auditLogFilter, JwtAuthenticationFilter.class)
+                // 9. Trial read-only lock — chạy SAU jwtAuthFilter (cần Bearer token hợp lệ
                 //    còn nguyên trong request để tự parse partnerId claim).
-                .addFilterAfter(trialReadOnlyFilter, JwtAuthenticationFilter.class);
+                .addFilterAfter(trialReadOnlyFilter, AuditLogFilter.class);
 
         return http.build();
     }

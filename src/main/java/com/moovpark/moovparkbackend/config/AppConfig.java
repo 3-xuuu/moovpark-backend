@@ -101,6 +101,30 @@ public class AppConfig {
     }
 
     /**
+     * Thread pool riêng cho ghi audit log (AuditLogFilter).
+     *
+     * WHY async?
+     * -> Ghi audit log KHÔNG được làm chậm response thật của request — filter
+     *    submit task rồi trả response ngay, INSERT chạy nền.
+     *
+     * WHY queue lớn (2000) + core/max thấp (2/4)?
+     * -> Audit log là fire-and-forget, mất vài record lúc traffic đỉnh chấp
+     *    nhận được (khác payment — không dùng cho reconciliation tài chính).
+     *    Queue lớn hấp thụ burst thay vì tạo thread mới liên tục; core/max thấp
+     *    vì mỗi task chỉ là 1 INSERT đơn, không cần nhiều luồng song song.
+     */
+    @Bean(name = "auditLogExecutor")
+    public TaskExecutor auditLogExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(2000);
+        executor.setThreadNamePrefix("audit-log-");
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * MAIN app UserDetailsService — CHỈ resolve User (bảng users) theo username.
      *
      * WHY tách investor ra: trước đây bean này lookup users TRƯỚC, nếu miss mới

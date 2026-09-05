@@ -283,6 +283,11 @@ public class Endpoints {
             "/api/partner/revenue", "/api/partner/revenue/**",
     };
 
+    // CENTER/COMPLEX/PARTNER — tự xem audit log (vết thao tác ghi) của tenant mình.
+    public static final String[] AUDIT_LOG_ROUTES = {
+            "/api/partner/audit-logs", "/api/partner/audit-logs/**",
+    };
+
     // CENTER only — onboarding/đào tạo bắt buộc.
     public static final String[] CENTER_ONLY_ROUTES = {
             "/api/me/onboarding", "/api/me/onboarding/**",

@@ -1,0 +1,59 @@
+package com.moovpark.moovparkbackend.models;
+
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.time.LocalDateTime;
+
+/**
+ * AuditLog — vết 1 thao tác ghi (POST/PUT/PATCH/DELETE) trên hệ thống.
+ * Ghi bởi {@link com.moovpark.moovparkbackend.security.AuditLogFilter}, đọc
+ * qua {@link com.moovpark.moovparkbackend.services.AuditLogService}.
+ *
+ * WHY không map entity/action bị tác động (kiểu "Student #42 updated")?
+ * -> Filter chạy ở tầng HTTP, không biết controller bên dưới đụng entity nào.
+ *    Suy ra từ path (vd "/api/students/42") là đủ dùng cho mục đích audit
+ *    ("ai gọi gì, lúc nào, từ đâu") mà không cần match từng controller.
+ */
+@Entity
+@Table(name = "audit_logs")
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class AuditLog {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "occurred_at", nullable = false)
+    @Builder.Default
+    private LocalDateTime occurredAt = LocalDateTime.now();
+
+    @Column(name = "actor_username")
+    private String actorUsername;
+
+    @Column(name = "actor_role")
+    private String actorRole;
+
+    @Column(name = "actor_partner_id")
+    private Integer actorPartnerId;
+
+    /** Root tenant (Center/Complex gốc) — zone con resolve lên cha để query gộp. */
+    @Column(name = "root_partner_id")
+    private Integer rootPartnerId;
+
+    @Column(name = "http_method", nullable = false, length = 10)
+    private String httpMethod;
+
+    @Column(name = "path", nullable = false, length = 500)
+    private String path;
+
+    @Column(name = "status_code", nullable = false)
+    private Integer statusCode;
+
+    @Column(name = "ip_address", length = 64)
+    private String ipAddress;
+}
