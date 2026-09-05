@@ -95,7 +95,11 @@ public class TranslationListener {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onContentSaved(TranslatableContentSavedEvent event) {
         if (event.sourceText() == null || event.sourceText().isBlank()) {
-            log.debug("Skip translate — source text empty for {}#{}", event.entityType(), event.entityId());
+            // Ban goc rong = tenant vua XOA noi dung → khong dich, nhung PHAI don rac:
+            // cot i18n con giu ban dich cu va hang review con tro vao noi dung khong
+            // ton tai. Truoc day chi return → Announcement bar xoa xong van hien mai
+            // vi LocalizationHelper.pick doc i18n truoc raw.
+            clearI18n(event);
             return;
         }
 
@@ -228,6 +232,29 @@ public class TranslationListener {
         // WHY upsert sau applyI18n? Neu applyI18n fail (entity da bi xoa) → khong tao
         // review row "mo coi". Order matter.
         upsertReview(event, fromLang, TranslationStatus.NEEDS_REVIEW, null);
+    }
+
+    /**
+     * Don sach ban dich cua mot field vua bi XOA.
+     *
+     * <p>Hai viec, deu bat buoc:
+     * <ul>
+     *   <li>Ghi i18n = map rong. Khong the de nguyen: {@code LocalizationHelper.pick}
+     *       nay da chan raw rong nen trang public khong con hien ban cu, nhung cot van
+     *       la rac se song lai neu sau nay co ai doc i18n truc tiep.</li>
+     *   <li>Xoa hang {@code translation_reviews}. Khong xoa thi admin thay mot muc cho
+     *       duyet cua noi dung khong con, va nut "dich bo sung" van ban lai event cho no.</li>
+     * </ul>
+     * {@code applyI18n} keo theo xa cache trang public — can, vi trang dang cache ban co text.</p>
+     */
+    private void clearI18n(TranslatableContentSavedEvent event) {
+        applyI18n(event, Map.of());
+        reviewRepository
+                .findByEntityTypeAndEntityIdAndFieldName(
+                        event.entityType(), event.entityId(), event.fieldName())
+                .ifPresent(reviewRepository::delete);
+        log.info("Xoa ban dich {}#{} field={} — noi dung goc da bi xoa",
+                event.entityType(), event.entityId(), event.fieldName());
     }
 
     /**

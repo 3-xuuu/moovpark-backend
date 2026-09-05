@@ -386,9 +386,10 @@ public class PartnerServiceImpl implements PartnerService {
             if (req.address() != null) partner.setAddress(req.address());
             if (req.phone() != null) partner.setPhone(req.phone());
             if (req.introduction() != null) {
-                // Nullable null → khong sua. Empty → user xoa intro → khong can dich.
+                // Nullable null → khong sua. Empty → user xoa intro → van bao listener
+                // (xem translatableChanged) de no don ban dich cu.
                 String prev = partner.getIntroduction();
-                introChanged = !req.introduction().equals(prev) && !req.introduction().isBlank();
+                introChanged = translatableChanged(req.introduction(), prev);
                 partner.setIntroduction(req.introduction());
             }
             if (req.country() != null) partner.setCountry(req.country());
@@ -437,7 +438,7 @@ public class PartnerServiceImpl implements PartnerService {
             // Brand identity
             if (req.slogan() != null) {
                 String prev = setting.getSlogan();
-                sloganChanged = !req.slogan().equals(prev) && !req.slogan().isBlank();
+                sloganChanged = translatableChanged(req.slogan(), prev);
                 setting.setSlogan(req.slogan());
             }
 
@@ -455,12 +456,12 @@ public class PartnerServiceImpl implements PartnerService {
             // Top bar (Pha D) — cung PATCH semantics voi slogan: "" = xoa (an top bar).
             if (req.topBarText() != null) {
                 String prev = setting.getTopBarText();
-                topBarTextChanged = !req.topBarText().equals(prev) && !req.topBarText().isBlank();
+                topBarTextChanged = translatableChanged(req.topBarText(), prev);
                 setting.setTopBarText(req.topBarText());
             }
             if (req.topBarLinkLabel() != null) {
                 String prev = setting.getTopBarLinkLabel();
-                topBarLinkLabelChanged = !req.topBarLinkLabel().equals(prev) && !req.topBarLinkLabel().isBlank();
+                topBarLinkLabelChanged = translatableChanged(req.topBarLinkLabel(), prev);
                 setting.setTopBarLinkLabel(req.topBarLinkLabel());
             }
             if (req.topBarLinkUrl() != null) setting.setTopBarLinkUrl(req.topBarLinkUrl());
@@ -650,6 +651,27 @@ public class PartnerServiceImpl implements PartnerService {
 
     private boolean isNotBlank(String value) {
         return value != null && !value.isBlank();
+    }
+
+    /**
+     * Field translatable co can bao cho pipeline dich khong?
+     *
+     * <p>WHY khong chi so sanh {@code !next.equals(prev)}?
+     *   → Luu lai y nguyen (admin doi mau, khong dong vao text) khong duoc goi Azure.</p>
+     *
+     * <p>WHY BO dieu kien {@code !next.isBlank()} cu?
+     *   → Do chinh la bug "xoa roi van hien": xoa text = blank → bi coi la khong doi →
+     *     khong ban event → cot {@code *_i18n} giu ban dich cu vinh vien, va
+     *     {@code LocalizationHelper.pick} doc i18n nen trang public tiep tuc hien.
+     *     Gio blank VAN ban event; {@code TranslationListener} nhan sourceText rong thi
+     *     khong dich ma don ban dich cu (clearI18n).</p>
+     *
+     * <p>Van chan truong hop CA HAI cung rong — tenant chua bao gio dung field nay thi
+     * moi lan bam Luu khong nen sinh mot lenh don rac vo nghia.</p>
+     */
+    private boolean translatableChanged(String next, String prev) {
+        if (next.equals(prev)) return false;
+        return !(next.isBlank() && (prev == null || prev.isBlank()));
     }
 
     // ──────────────────── Status ────────────────────

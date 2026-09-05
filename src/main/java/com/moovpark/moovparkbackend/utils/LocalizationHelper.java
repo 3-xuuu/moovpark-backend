@@ -34,6 +34,7 @@ public final class LocalizationHelper {
 
     /**
      * Pick translated text theo fallback chain:
+     *   0. sourceText rong             → tra luon rong (noi dung DA BI XOA)
      *   1. i18n.get(targetLang)         → translated text
      *   2. i18n.get(sourceLang)         → khi targetLang chua dich xong (Azure async)
      *   3. sourceText (raw field)       → cuoi cung
@@ -45,6 +46,16 @@ public final class LocalizationHelper {
      */
     public static String pick(Map<String, String> i18n, String sourceText,
                               String targetLang, String sourceLang) {
+        // WHY chan som khi raw rong?
+        //   → Ban dich SINH RA tu raw, nen raw rong nghia la admin vua XOA noi dung do.
+        //     Neu van tra i18n cu thi field khong bao gio xoa duoc: cot i18n giu ban dich
+        //     cu vinh vien va trang public tiep tuc hien no. Loi nay lo ro nhat o
+        //     Announcement bar (top bar) — xoa text ma dai thong bao van nam tren dau trang,
+        //     vi TenantTopBar chi an khi text rong.
+        //   → Khong the sua bang cach "chi khong lay i18n khi tenant vua xoa": response
+        //     public khong biet lich su, no chi thay raw + i18n. Raw la nguon chan ly.
+        if (sourceText == null || sourceText.isBlank()) return sourceText;
+
         String tl = (targetLang == null || targetLang.isBlank()) ? DEFAULT_LANG : targetLang.toLowerCase();
         String sl = (sourceLang == null || sourceLang.isBlank()) ? DEFAULT_LANG : sourceLang.toLowerCase();
 
