@@ -2,7 +2,9 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.TenantStorageObject;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.TenantStorageObjectRepository;
 import com.moovpark.moovparkbackend.services.ChatMembershipService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
@@ -34,13 +36,15 @@ public class UploadController {
     private final FileService fileService;
     private final PlanQuotaValidator planQuotaValidator;
     private final ChatMembershipService chatMembershipService;
+    private final TenantStorageObjectRepository tenantStorageObjectRepository;
 
     @Operation(summary = "Upload general image")
     @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> uploadImage(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
-        assertStorageQuota(user, file.getSize());
+        Integer rootTenantId = assertStorageQuota(user, file.getSize());
         String url = fileService.saveImageFile(file, "uploads", 10 * 1024 * 1024); // 10MB limit
+        trackTenantUpload(rootTenantId, url, file.getSize(), "IMAGE");
         return ResponseEntity.ok(Map.of("url", url));
     }
 
@@ -52,8 +56,9 @@ public class UploadController {
     @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> uploadMedia(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
-        assertStorageQuota(user, file.getSize());
+        Integer rootTenantId = assertStorageQuota(user, file.getSize());
         String url = fileService.saveImageFile(file, "uploads", 50 * 1024 * 1024); // 50MB limit
+        trackTenantUpload(rootTenantId, url, file.getSize(), "MEDIA");
         return ResponseEntity.ok(Map.of("url", url));
     }
 
@@ -61,8 +66,9 @@ public class UploadController {
     @PostMapping(value = "/document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> uploadDocument(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
-        assertStorageQuota(user, file.getSize());
+        Integer rootTenantId = assertStorageQuota(user, file.getSize());
         String url = fileService.saveDocumentFile(file, "uploads", 20 * 1024 * 1024); // 20MB limit
+        trackTenantUpload(rootTenantId, url, file.getSize(), "DOCUMENT");
         return ResponseEntity.ok(Map.of("url", url));
     }
 
@@ -102,19 +108,30 @@ public class UploadController {
         return ResponseEntity.ok(Map.of("url", url, "sizeBytes", file.getSize()));
     }
 
-    private void assertStorageQuota(User user, long incomingBytes) {
+    private Integer assertStorageQuota(User user, long incomingBytes) {
         if (user == null) {
             throw new ForbiddenException("Authentication is required to upload files.");
         }
         // Academy/system assets are owned by the platform, not by a tenant. A
         // SYSTEM_ADMIN therefore has no tenant root to charge storage against.
         if (user.getRoles().contains(UserRole.SYSTEM_ADMIN)) {
-            return;
+            return null;
         }
         Integer rootTenantId = chatMembershipService.rootIdForUser(user.getId());
         if (rootTenantId == null) {
             throw new ForbiddenException("Your account is not assigned to a tenant.");
         }
         planQuotaValidator.assertCanStoreBytes(rootTenantId, incomingBytes, 0L);
+        return rootTenantId;
+    }
+
+    private void trackTenantUpload(Integer rootTenantId, String url, long fileSize, String uploadKind) {
+        if (rootTenantId == null) return;
+        tenantStorageObjectRepository.save(TenantStorageObject.builder()
+                .rootTenantId(rootTenantId)
+                .fileUrl(url)
+                .fileSizeBytes(fileSize)
+                .uploadKind(uploadKind)
+                .build());
     }
 }

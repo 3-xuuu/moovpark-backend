@@ -2,6 +2,8 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.repositories.TenantStorageObjectRepository;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -18,8 +20,11 @@ import java.util.UUID;
  * FileService — Quản lý file upload/delete trên local disk.
  */
 @Service
+@RequiredArgsConstructor
 @Slf4j
 public class FileServiceImpl implements FileService {
+
+    private final TenantStorageObjectRepository tenantStorageObjectRepository;
 
     @Value("${app.upload.base-dir:wwwroot}")
     private String baseDir;
@@ -96,6 +101,7 @@ public class FileServiceImpl implements FileService {
             String sanitized = relativePath.startsWith("/") ? relativePath.substring(1) : relativePath;
             Path path = Paths.get(baseDir, sanitized);
             Files.deleteIfExists(path);
+            tenantStorageObjectRepository.deleteByFileUrl(relativePath);
         } catch (Exception e) {
             log.warn("Could not delete file [{}]: {}", relativePath, e.getMessage());
         }

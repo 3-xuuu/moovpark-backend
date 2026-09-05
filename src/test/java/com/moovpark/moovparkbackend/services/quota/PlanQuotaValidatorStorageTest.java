@@ -21,6 +21,7 @@ class PlanQuotaValidatorStorageTest {
 
     private MessageRepository messageRepository;
     private AttachmentRepository attachmentRepository;
+    private TenantStorageObjectRepository storageObjectRepository;
     private PlanQuotaValidator validator;
 
     @BeforeEach
@@ -29,6 +30,7 @@ class PlanQuotaValidatorStorageTest {
         PlanLimitRepository planLimitRepository = mock(PlanLimitRepository.class);
         messageRepository = mock(MessageRepository.class);
         attachmentRepository = mock(AttachmentRepository.class);
+        storageObjectRepository = mock(TenantStorageObjectRepository.class);
 
         Partner root = Partner.builder().id(42).planName("Trial").build();
         when(partnerRepository.findById(42)).thenReturn(Optional.of(root));
@@ -45,6 +47,7 @@ class PlanQuotaValidatorStorageTest {
                 mock(AcademicProgramRepository.class),
                 messageRepository,
                 attachmentRepository,
+                storageObjectRepository,
                 mock(JobPostRepository.class));
     }
 
@@ -55,10 +58,11 @@ class PlanQuotaValidatorStorageTest {
                 .thenReturn(3 * MB);
         when(attachmentRepository.sumTenantAcademyLessonBytesByRootScope(AttachableType.ACADEMY_LESSON, 42))
                 .thenReturn(4 * MB);
+        when(storageObjectRepository.sumBytesByRootTenantId(42)).thenReturn(5 * MB);
 
         var quota = validator.resolve(QuotaResource.ATTACHMENT_STORAGE_MB, 42);
 
-        assertThat(quota.current()).isEqualTo(9);
+        assertThat(quota.current()).isEqualTo(14);
     }
 
     @Test

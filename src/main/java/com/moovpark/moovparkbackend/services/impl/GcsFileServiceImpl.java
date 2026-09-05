@@ -5,6 +5,7 @@ import com.google.cloud.storage.BlobInfo;
 import com.google.cloud.storage.Storage;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.repositories.TenantStorageObjectRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.coobird.thumbnailator.Thumbnails;
@@ -43,6 +44,7 @@ import java.util.UUID;
 public class GcsFileServiceImpl implements FileService {
 
     private final Storage storage;
+    private final TenantStorageObjectRepository tenantStorageObjectRepository;
 
     @Value("${app.gcs.bucket-name}")
     private String bucket;
@@ -138,6 +140,7 @@ public class GcsFileServiceImpl implements FileService {
             String objectName = url.substring(publicBaseUrl.length());
             if (objectName.startsWith("/")) objectName = objectName.substring(1);
             boolean deleted = storage.delete(BlobId.of(bucket, objectName));
+            tenantStorageObjectRepository.deleteByFileUrl(url);
             log.info("GCS delete [{}]: {}", objectName, deleted ? "ok" : "not found");
         } catch (Exception e) {
             log.warn("Could not delete GCS file [{}]: {}", url, e.getMessage());

@@ -24,6 +24,7 @@ import com.moovpark.moovparkbackend.repositories.AttachmentRepository;
 import com.moovpark.moovparkbackend.services.AcademyAdminService;
 import com.moovpark.moovparkbackend.services.AcademyAudienceResolver;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,6 +65,7 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     private final AttachmentRepository attachmentRepository;
     private final FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
+    private final PlanQuotaValidator quotaValidator;
 
     // ──────────────────────────── COURSE ────────────────────────────
 
@@ -320,13 +322,24 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
         }
         AcademyLesson lesson = requireLesson(lessonId);
 
-        // Dọn file cũ TRƯỚC khi gắn file mới: mỗi bài chỉ giữ 1 file, bản cũ không
-        // còn ai tham chiếu tới nên để lại chỉ tốn dung lượng storage.
-        if (lesson.getAttachmentId() != null) {
-            attachmentRepository.findById(lesson.getAttachmentId()).ifPresent(old -> {
-                fileService.deleteFile(old.getFileUrl());
-                attachmentRepository.delete(old);
-            });
+        AcademyModule module = moduleRepository.findById(lesson.getModuleId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chương của bài học #" + lessonId));
+        AcademyCourse course = requireCourse(module.getCourseId());
+        Attachment oldAttachment = lesson.getAttachmentId() == null
+                ? null
+                : attachmentRepository.findById(lesson.getAttachmentId()).orElse(null);
+
+        // Khoá global (partnerId=null) là tài sản nền tảng. Khi SYSTEM_ADMIN
+        // soạn hộ khoá thuộc tenant, file vẫn phải dùng quota của tenant đó.
+        if (course.getPartnerId() != null) {
+            long replacedBytes = oldAttachment != null && oldAttachment.getFileSize() != null
+                    ? oldAttachment.getFileSize() : 0L;
+            quotaValidator.assertCanStoreBytes(course.getPartnerId(), file.getSize(), replacedBytes);
+        }
+
+        if (oldAttachment != null) {
+            fileService.deleteFile(oldAttachment.getFileUrl());
+            attachmentRepository.delete(oldAttachment);
         }
 
         String fileUrl = fileService.saveFile(file, "academy");

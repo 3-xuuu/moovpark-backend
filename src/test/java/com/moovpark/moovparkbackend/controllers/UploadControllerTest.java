@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.services.ChatMembershipService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
+import com.moovpark.moovparkbackend.repositories.TenantStorageObjectRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
@@ -19,6 +20,7 @@ class UploadControllerTest {
     private FileService fileService;
     private PlanQuotaValidator quotaValidator;
     private ChatMembershipService membershipService;
+    private TenantStorageObjectRepository storageObjectRepository;
     private UploadController controller;
 
     @BeforeEach
@@ -26,7 +28,8 @@ class UploadControllerTest {
         fileService = mock(FileService.class);
         quotaValidator = mock(PlanQuotaValidator.class);
         membershipService = mock(ChatMembershipService.class);
-        controller = new UploadController(fileService, quotaValidator, membershipService);
+        storageObjectRepository = mock(TenantStorageObjectRepository.class);
+        controller = new UploadController(fileService, quotaValidator, membershipService, storageObjectRepository);
     }
 
     @Test
@@ -44,7 +47,7 @@ class UploadControllerTest {
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).containsEntry(
                 "url", "https://cdn.moovpark.com/uploads/academy.png");
-        verifyNoInteractions(membershipService, quotaValidator);
+        verifyNoInteractions(membershipService, quotaValidator, storageObjectRepository);
         verify(fileService).saveImageFile(file, "uploads", 10 * 1024 * 1024L);
     }
 
@@ -64,5 +67,9 @@ class UploadControllerTest {
         verify(membershipService).rootIdForUser(7);
         verify(quotaValidator).assertCanStoreBytes(42, file.getSize(), 0L);
         verify(fileService).saveImageFile(file, "uploads", 10 * 1024 * 1024L);
+        verify(storageObjectRepository).save(argThat(object ->
+                object.getRootTenantId().equals(42)
+                        && object.getFileSizeBytes().equals(file.getSize())
+                        && object.getUploadKind().equals("IMAGE")));
     }
 }

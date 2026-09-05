@@ -48,6 +48,7 @@ public class PlanQuotaValidator {
     private final AcademicProgramRepository programRepository;
     private final MessageRepository messageRepository;
     private final AttachmentRepository attachmentRepository;
+    private final TenantStorageObjectRepository tenantStorageObjectRepository;
     private final JobPostRepository jobPostRepository;
 
     /**
@@ -241,7 +242,8 @@ public class PlanQuotaValidator {
                 AttachableType.LESSON, rootId);
         long academyBytes = attachmentRepository.sumTenantAcademyLessonBytesByRootScope(
                 AttachableType.ACADEMY_LESSON, rootId);
-        return chatBytes + academicBytes + academyBytes;
+        long genericUploadBytes = tenantStorageObjectRepository.sumBytesByRootTenantId(rootId);
+        return chatBytes + academicBytes + academyBytes + genericUploadBytes;
     }
 
     /** Bank-account quota is shared by the root and all direct branches. */
