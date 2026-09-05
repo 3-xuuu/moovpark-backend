@@ -199,14 +199,18 @@ public class AdminPricingController {
                 .planId(planId)
                 .basePriceVnd(request.basePriceVnd())
                 .basePriceSgdCents(request.basePriceSgdCents())
+                .basePriceEurCents(request.basePriceEurCents())
                 .extraPartnerPriceVnd(request.extraPartnerPriceVnd())
                 .extraPartnerPriceSgdCents(request.extraPartnerPriceSgdCents())
+                .extraPartnerPriceEurCents(request.extraPartnerPriceEurCents())
                 .studentBlockPriceVnd(request.studentBlockPriceVnd())
                 .studentBlockPriceSgdCents(request.studentBlockPriceSgdCents())
+                .studentBlockPriceEurCents(request.studentBlockPriceEurCents())
                 .discountPercent(request.effectiveDiscount())
                 .yearlyDiscountPercent(request.effectiveYearlyDiscount())
                 .yearlyPriceVnd(request.yearlyPriceVnd())
                 .yearlyPriceSgdCents(request.yearlyPriceSgdCents())
+                .yearlyPriceEurCents(request.yearlyPriceEurCents())
                 .validFrom(validFrom)
                 .validTo(request.validTo())
                 .note(request.note())
@@ -263,14 +267,14 @@ public class AdminPricingController {
                 && (p.getValidTo() == null || p.getValidTo().isAfter(now));
         return new PricingDetail(
                 p.getId(), p.getPlanId(),
-                p.getBasePriceVnd(), p.getBasePriceSgdCents(),
-                p.getExtraPartnerPriceVnd(), p.getExtraPartnerPriceSgdCents(),
-                p.getStudentBlockPriceVnd(), p.getStudentBlockPriceSgdCents(),
+                p.getBasePriceVnd(), p.getBasePriceSgdCents(), p.getBasePriceEurCents(),
+                p.getExtraPartnerPriceVnd(), p.getExtraPartnerPriceSgdCents(), p.getExtraPartnerPriceEurCents(),
+                p.getStudentBlockPriceVnd(), p.getStudentBlockPriceSgdCents(), p.getStudentBlockPriceEurCents(),
                 p.getDiscountPercent(),
                 p.getYearlyDiscountPercent(),
-                p.getYearlyPriceVnd(), p.getYearlyPriceSgdCents(),
-                p.discountedBaseVnd(), p.discountedBaseSgdCents(),
-                p.discountedYearlyVnd(), p.discountedYearlySgdCents(),
+                p.getYearlyPriceVnd(), p.getYearlyPriceSgdCents(), p.getYearlyPriceEurCents(),
+                p.discountedBaseVnd(), p.discountedBaseSgdCents(), p.discountedBaseEurCents(),
+                p.discountedYearlyVnd(), p.discountedYearlySgdCents(), p.discountedYearlyEurCents(),
                 p.getValidFrom(), p.getValidTo(), p.getNote(),
                 p.getCreatedByUserId(), p.getCreatedAt(),
                 active

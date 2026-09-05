@@ -23,15 +23,20 @@ public class SubscriptionResponses {
             String displayName,
             long priceVnd,
             long priceSgdCents,
+            /** Giá EUR cho khách Eurozone — song song priceSgdCents (USD). Từ 2026-09-05. */
+            long priceEurCents,
             long yearlyPriceVnd,
             long yearlyPriceSgdCents,
+            long yearlyPriceEurCents,
             int yearlySavingsPercent,
             /** Phí cộng thêm cho mỗi trung tâm vượt minCenters (0 cho plan không multi-center). */
             long extraCenterPriceVnd,
             long extraCenterPriceSgdCents,
+            long extraCenterPriceEurCents,
             /** Giá 1 block học viên mua thêm (đã áp promo). 0 = không bán block HS. */
             long studentBlockPriceVnd,
             long studentBlockPriceSgdCents,
+            long studentBlockPriceEurCents,
             /** Số HS mỗi block + mỗi partner gồm sẵn (=500). */
             int studentsPerBlock,
             /** Số trung tâm tối thiểu đã bao gồm trong base price. */
@@ -112,11 +117,14 @@ public class SubscriptionResponses {
             /** Đơn vị giá / partner / period (đã áp discount nếu có). */
             long extraPartnerPriceVndPerPeriod,
             long extraPartnerPriceSgdCentsPerPeriod,
+            /** Giá EUR/partner/period cho Eurozone — song song ...SgdCentsPerPeriod (USD). Từ 2026-09-05. */
+            long extraPartnerPriceEurCentsPerPeriod,
             /** Prorated total — số tiền user thực sự trả. */
             long proratedTotalVnd,
             long proratedTotalSgdCents,
-            String currency,          // "VND" | "SGD"
-            long totalAmount,         // = proratedTotalVnd nếu VND, ngược lại = proratedTotalSgdCents
+            long proratedTotalEurCents,
+            String currency,          // "VND" | "USD" | "EUR" (legacy "SGD" cho invoice cũ)
+            long totalAmount,         // = amount đúng theo currency ở trên
             String currentPlanName
     ) {}
 
@@ -137,8 +145,10 @@ public class SubscriptionResponses {
             /** Đơn giá 1 block / period (đã áp promo). */
             long blockPriceVndPerPeriod,
             long blockPriceSgdCentsPerPeriod,
+            long blockPriceEurCentsPerPeriod,
             long proratedTotalVnd,
             long proratedTotalSgdCents,
+            long proratedTotalEurCents,
             String currency,
             long totalAmount,
             String currentPlanName

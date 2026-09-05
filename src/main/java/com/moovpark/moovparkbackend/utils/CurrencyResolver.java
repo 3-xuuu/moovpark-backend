@@ -174,6 +174,29 @@ public final class CurrencyResolver {
         return countryCode != null && "VN".equalsIgnoreCase(countryCode.trim());
     }
 
+    /** Quick check: country có nằm trong Eurozone (tự dùng EUR) hay không. */
+    public static boolean isEurozone(String countryCode) {
+        return "EUR".equals(fromCountry(countryCode));
+    }
+
+    /**
+     * Currency niêm yết GÓI SaaS (subscription) — CHỈ 3 tầng cố định: VND (VN),
+     * EUR (Eurozone), USD (mọi nước ngoài còn lại). KHÁC {@link #fromCountry}
+     * (currency VẬN HÀNH của trung tâm — 100+ mã, dùng cho học phí/lương/KPI).
+     *
+     * WHY tách riêng khỏi fromCountry() thay vì dùng thẳng?
+     * -> fromCountry() trả >100 currency khác nhau (MXN/THB/PHP/...) — nhưng
+     *    plan_pricing chỉ CÓ 3 cột giá (vnd/eur_cents/sgd_cents=usd). Một Center
+     *    ở Mexico phải rơi vào USD (không có cột MXN riêng) chứ không phải
+     *    "unsupported". Hàm này chốt đúng 3 giá trị hợp lệ cho ngữ cảnh
+     *    subscription, tránh nhầm với danh sách currency vận hành rộng hơn.
+     */
+    public static String resolveSubscriptionCurrency(String countryCode) {
+        if (isVietnam(countryCode)) return "VND";
+        if (isEurozone(countryCode)) return "EUR";
+        return INTERNATIONAL_CURRENCY;
+    }
+
     /**
      * Số đơn vị nhỏ nhất trong 1 đơn vị chính của currency.
      *

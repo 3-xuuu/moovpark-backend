@@ -154,7 +154,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      *         xảy ra, trả tỷ giá về sẽ khiến FE hiện một dòng cảnh báo vô nghĩa.
      */
     private BigDecimal settlementRateFor(String country) {
-        return "VN".equalsIgnoreCase(country) ? null : settlementConverter.currentRate();
+        if (CurrencyResolver.isVietnam(country)) return null;
+        return settlementConverter.currentRate(CurrencyResolver.resolveSubscriptionCurrency(country));
     }
 
     /**
@@ -248,7 +249,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         //    Pro mà top-up → fail rõ ràng thay vì charge 0đ.
         long extraVnd = resolved.pricing().discountedExtraPartnerVnd();
         long extraSgdCents = resolved.pricing().discountedExtraPartnerSgdCents();
-        if (extraVnd == 0 && extraSgdCents == 0) {
+        long extraEurCents = resolved.pricing().discountedExtraPartnerEurCents();
+        if (extraVnd == 0 && extraSgdCents == 0 && extraEurCents == 0) {
             throw new BusinessException(
                     "Gói " + currentType.getDisplayName() + " không hỗ trợ top-up Partner slot. "
                     + "Vui lòng nâng cấp lên Plus.");
@@ -274,10 +276,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         //    Dùng chung PlanPricing.toYearly() để đồng bộ đúng công thức upgrade.
         long cycleExtraVnd = yearly ? resolved.pricing().toYearly(extraVnd) : extraVnd;
         long cycleExtraSgdCents = yearly ? resolved.pricing().toYearly(extraSgdCents) : extraSgdCents;
+        long cycleExtraEurCents = yearly ? resolved.pricing().toYearly(extraEurCents) : extraEurCents;
 
         // Prorate theo phần thời gian còn lại của chu kỳ hiện tại.
         long proratedVnd = cycleExtraVnd * additionalPartners * daysRemaining / totalDays;
         long proratedSgdCents = cycleExtraSgdCents * additionalPartners * daysRemaining / totalDays;
+        long proratedEurCents = cycleExtraEurCents * additionalPartners * daysRemaining / totalDays;
 
         int currentQuota = partner.getPartnerQuota() != null
                 ? partner.getPartnerQuota() : resolved.plan().getMinPartners();
@@ -298,23 +302,35 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         return new TopUpContext(partner, resolved, additionalPartners, currentQuota,
                 currentQuota + additionalPartners, daysRemaining, totalDays,
-                extraVnd, extraSgdCents, proratedVnd, proratedSgdCents);
+                extraVnd, extraSgdCents, extraEurCents, proratedVnd, proratedSgdCents, proratedEurCents);
     }
 
     @Override
     @Transactional(readOnly = true)
     public TopUpPreview previewTopUp(int additionalPartners, Integer partnerId) {
         TopUpContext ctx = buildTopUpContext(additionalPartners, partnerId);
-        boolean isVn = "VN".equalsIgnoreCase(ctx.partner.getCountry());
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(ctx.partner.getCountry());
         return new TopUpPreview(
                 ctx.additionalPartners, ctx.currentQuota, ctx.newQuota,
                 ctx.daysRemaining, ctx.totalDays,
-                ctx.extraVnd, ctx.extraSgdCents,
-                ctx.proratedVnd, ctx.proratedSgdCents,
-                isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY,
-                isVn ? ctx.proratedVnd : ctx.proratedSgdCents,
+                ctx.extraVnd, ctx.extraSgdCents, ctx.extraEurCents,
+                ctx.proratedVnd, ctx.proratedSgdCents, ctx.proratedEurCents,
+                currency,
+                amountFor(currency, ctx.proratedVnd, ctx.proratedSgdCents, ctx.proratedEurCents),
                 ctx.resolved.plan().getDisplayName()
         );
+    }
+
+    /**
+     * Chọn số tiền đúng theo currency đã resolve — thay chuỗi ternary isVn ? ...
+     * giờ đã thành 3 nhánh (VND/EUR/USD) từ khi thêm EUR (2026-09-05).
+     */
+    private static long amountFor(String currency, long vnd, long sgd, long eur) {
+        return switch (currency) {
+            case "VND" -> vnd;
+            case "EUR" -> eur;
+            default -> sgd;
+        };
     }
 
     private InvoiceSubscription buildTopUpInvoice(TopUpContext ctx, String orderId,
@@ -342,11 +358,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .pricingId(ctx.resolved.pricing().getId())
                 .partnerQuota(ctx.newQuota)  // absolute new total — callback set partner.quota = này
                 .extraPartnerPriceVnd("VND".equals(currency) ? ctx.extraVnd : null)
-                // WHY !"VND" thay vì =="USD"? Cột này giữ giá QUỐC TẾ bất kể nhãn tiền tệ
-                // đời nào (legacy "SGD", hiện tại "USD"). So sánh phủ định VND miễn nhiễm
-                // với lần đổi tiền tệ kế tiếp — trước đây hardcode "SGD" nên vừa đổi sang
-                // USD là cột này im lặng ghi null, mất snapshot giá.
-                .extraPartnerPriceSgdCents(!"VND".equals(currency) ? ctx.extraSgdCents : null)
+                .extraPartnerPriceEurCents("EUR".equals(currency) ? ctx.extraEurCents : null)
+                // WHY loại trừ cả VND lẫn EUR thay vì =="USD"? Cột này giữ giá QUỐC TẾ
+                // bất kể nhãn tiền tệ đời nào (legacy "SGD", hiện tại "USD"). So sánh
+                // phủ định VND/EUR miễn nhiễm với lần đổi tiền tệ kế tiếp — trước đây
+                // hardcode "SGD" nên vừa đổi sang USD là cột này im lặng ghi null, mất
+                // snapshot giá. EUR có cột riêng từ 2026-09-05, không rơi vào đây nữa.
+                .extraPartnerPriceSgdCents(!"VND".equals(currency) && !"EUR".equals(currency) ? ctx.extraSgdCents : null)
                 .discountPercent(ctx.resolved.pricing().getDiscountPercent())
                 .build();
     }
@@ -356,8 +374,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             Partner partner, ResolvedPlan resolved,
             int additionalPartners, int currentQuota, int newQuota,
             long daysRemaining, long totalDays,
-            long extraVnd, long extraSgdCents,
-            long proratedVnd, long proratedSgdCents) {}
+            long extraVnd, long extraSgdCents, long extraEurCents,
+            long proratedVnd, long proratedSgdCents, long proratedEurCents) {}
 
     // ===================================================
     // TOP-UP BLOCK HỌC VIÊN (mirror partner-slot top-up)
@@ -367,16 +385,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Transactional(readOnly = true)
     public StudentTopUpPreview previewStudentTopUp(int additionalBlocks, Integer partnerId) {
         StudentTopUpContext ctx = buildStudentTopUpContext(additionalBlocks, partnerId);
-        boolean isVn = "VN".equalsIgnoreCase(ctx.partner.getCountry());
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(ctx.partner.getCountry());
         return new StudentTopUpPreview(
                 ctx.additionalBlocks, PlanPricing.STUDENTS_PER_BLOCK,
                 ctx.currentBlocks, ctx.newBlocks,
                 ctx.currentLimit, ctx.newLimit,
                 ctx.daysRemaining, ctx.totalDays,
-                ctx.blockVnd, ctx.blockSgdCents,
-                ctx.proratedVnd, ctx.proratedSgdCents,
-                isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY,
-                isVn ? ctx.proratedVnd : ctx.proratedSgdCents,
+                ctx.blockVnd, ctx.blockSgdCents, ctx.blockEurCents,
+                ctx.proratedVnd, ctx.proratedSgdCents, ctx.proratedEurCents,
+                currency,
+                amountFor(currency, ctx.proratedVnd, ctx.proratedSgdCents, ctx.proratedEurCents),
                 ctx.resolved.plan().getDisplayName()
         );
     }
@@ -386,9 +404,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     public CheckoutPreparation prepareStudentTopUpCheckout(Partner partner, int additionalBlocks,
                                                            String promoCode, String orderId) {
         StudentTopUpContext ctx = buildStudentTopUpContext(additionalBlocks, partner.getId());
-        boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
-        String currency = isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
-        long baseTotal = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(partner.getCountry());
+        boolean isVn = "VND".equals(currency);
+        long baseTotal = amountFor(currency, ctx.proratedVnd, ctx.proratedSgdCents, ctx.proratedEurCents);
 
         DiscountOutcome discount = applyDiscountIfPresent(
                 promoCode, baseTotal, isVn, null, null, true);
@@ -433,7 +451,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         long blockVnd = resolved.pricing().discountedStudentBlockVnd();
         long blockSgdCents = resolved.pricing().discountedStudentBlockSgdCents();
-        if (blockVnd == 0 && blockSgdCents == 0) {
+        long blockEurCents = resolved.pricing().discountedStudentBlockEurCents();
+        if (blockVnd == 0 && blockSgdCents == 0 && blockEurCents == 0) {
             throw new BusinessException(
                     "Gói " + currentType.getDisplayName() + " không hỗ trợ mua thêm block học viên.");
         }
@@ -445,9 +464,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         long cycleBlockVnd = yearly ? resolved.pricing().toYearly(blockVnd) : blockVnd;
         long cycleBlockSgdCents = yearly ? resolved.pricing().toYearly(blockSgdCents) : blockSgdCents;
+        long cycleBlockEurCents = yearly ? resolved.pricing().toYearly(blockEurCents) : blockEurCents;
 
         long proratedVnd = cycleBlockVnd * additionalBlocks * daysRemaining / totalDays;
         long proratedSgdCents = cycleBlockSgdCents * additionalBlocks * daysRemaining / totalDays;
+        long proratedEurCents = cycleBlockEurCents * additionalBlocks * daysRemaining / totalDays;
 
         int currentBlocks = partner.getExtraStudentBlocks() != null ? partner.getExtraStudentBlocks() : 0;
         int newBlocks = currentBlocks + additionalBlocks;
@@ -464,8 +485,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
 
         return new StudentTopUpContext(partner, resolved, additionalBlocks, currentBlocks, newBlocks,
-                currentLimit, newLimit, daysRemaining, totalDays, blockVnd, blockSgdCents,
-                proratedVnd, proratedSgdCents);
+                currentLimit, newLimit, daysRemaining, totalDays, blockVnd, blockSgdCents, blockEurCents,
+                proratedVnd, proratedSgdCents, proratedEurCents);
     }
 
     private InvoiceSubscription buildStudentTopUpInvoice(StudentTopUpContext ctx, String orderId,
@@ -486,7 +507,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .studentBlocks(ctx.newBlocks)  // absolute new total — callback set partner.extraStudentBlocks = này
                 // Snapshot đơn giá block vào cột extra_partner_price_* (tái dụng, không thêm cột invoice).
                 .extraPartnerPriceVnd("VND".equals(currency) ? ctx.blockVnd : null)
-                .extraPartnerPriceSgdCents(!"VND".equals(currency) ? ctx.blockSgdCents : null)
+                .extraPartnerPriceEurCents("EUR".equals(currency) ? ctx.blockEurCents : null)
+                .extraPartnerPriceSgdCents(!"VND".equals(currency) && !"EUR".equals(currency) ? ctx.blockSgdCents : null)
                 .discountPercent(ctx.resolved.pricing().getDiscountPercent())
                 .build();
     }
@@ -496,8 +518,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             int additionalBlocks, int currentBlocks, int newBlocks,
             int currentLimit, int newLimit,
             long daysRemaining, long totalDays,
-            long blockVnd, long blockSgdCents,
-            long proratedVnd, long proratedSgdCents) {}
+            long blockVnd, long blockSgdCents, long blockEurCents,
+            long proratedVnd, long proratedSgdCents, long proratedEurCents) {}
 
 
     // ===================================================
@@ -525,13 +547,15 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         ResolvedPlan resolved = resolveActivePlan(targetType);
         int effectivePartners = resolvePartnerQuota(resolved, centerCount);
 
-        boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
-        String currency = isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(partner.getCountry());
+        boolean isVn = "VND".equals(currency);
 
         long unitVnd = resolved.pricing().discountedBaseVnd();
         long extraVnd = resolved.pricing().discountedExtraPartnerVnd();
         long unitSgdCents = resolved.pricing().discountedBaseSgdCents();
         long extraSgdCents = resolved.pricing().discountedExtraPartnerSgdCents();
+        long unitEurCents = resolved.pricing().discountedBaseEurCents();
+        long extraEurCents = resolved.pricing().discountedExtraPartnerEurCents();
 
         long totalVnd = calculateTotal(unitVnd, extraVnd, effectivePartners,
                 resolved.plan().getMinPartners(), billingPeriod,
@@ -539,8 +563,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         long totalSgdCents = calculateTotal(unitSgdCents, extraSgdCents, effectivePartners,
                 resolved.plan().getMinPartners(), billingPeriod,
                 resolved.pricing().getYearlyDiscountPercent());
+        long totalEurCents = calculateTotal(unitEurCents, extraEurCents, effectivePartners,
+                resolved.plan().getMinPartners(), billingPeriod,
+                resolved.pricing().getYearlyDiscountPercent());
 
-        long baseTotal = isVn ? totalVnd : totalSgdCents;
+        long baseTotal = amountFor(currency, totalVnd, totalSgdCents, totalEurCents);
 
         // Áp mã giảm giá (nếu user nhập) — server RE-VALIDATE + RE-TÍNH, không tin FE.
         // Mã áp lên giá CUỐI (sau promo gói + yearly) → giảm chồng multiplicative.
@@ -549,7 +576,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 promoCode, baseTotal, isVn, targetType.name(), billingPeriod.name(), false);
         long total = discount != null ? discount.finalAmount() : baseTotal;
 
-        // WHY build invoice với cả 2 currency snapshot?
+        // WHY build invoice với cả 3 currency snapshot?
         // -> Giữ behavior cũ: pricing snapshot lưu full để audit. Currency
         //    chính dùng cho settlement = field `currency`.
         InvoiceSubscription invoice = buildInvoiceSnapshot(
@@ -557,8 +584,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 billingPeriod,
                 isVn ? unitVnd : null,
                 isVn ? extraVnd : null,
-                isVn ? null : unitSgdCents,
-                isVn ? null : extraSgdCents);
+                "EUR".equals(currency) ? unitEurCents : null,
+                "EUR".equals(currency) ? extraEurCents : null,
+                !isVn && !"EUR".equals(currency) ? unitSgdCents : null,
+                !isVn && !"EUR".equals(currency) ? extraSgdCents : null);
 
         // Snapshot mã giảm giá vào invoice (mã + số tiền giảm) cho audit/hoá đơn.
         stampDiscount(invoice, discount);
@@ -594,9 +623,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     public CheckoutPreparation prepareTopUpCheckout(Partner partner, int additionalPartners,
                                                      String promoCode, String orderId) {
         TopUpContext ctx = buildTopUpContext(additionalPartners, partner.getId());
-        boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
-        String currency = isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
-        long baseTotal = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(partner.getCountry());
+        boolean isVn = "VND".equals(currency);
+        long baseTotal = amountFor(currency, ctx.proratedVnd, ctx.proratedSgdCents, ctx.proratedEurCents);
 
         // Mã giảm giá cho top-up: planCode/period không liên quan (isTopup=true).
         DiscountOutcome discount = applyDiscountIfPresent(
@@ -632,8 +661,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Transactional(readOnly = true)
     public PromoValidation previewPromo(Integer partnerId, ValidatePromoRequest request) {
         Partner partner = findPartner(partnerId);
-        boolean isVn = "VN".equalsIgnoreCase(partner.getCountry());
-        String currency = isVn ? "VND" : CurrencyResolver.INTERNATIONAL_CURRENCY;
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(partner.getCountry());
+        boolean isVn = "VND".equals(currency);
         boolean isTopup = "TOP_UP".equalsIgnoreCase(request.effectivePurchaseType());
 
         try {
@@ -644,16 +673,14 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             if (isTopup) {
                 int add = request.additionalPartners() != null ? request.additionalPartners() : 1;
                 TopUpContext ctx = buildTopUpContext(add, partnerId);
-                baseAmount = isVn ? ctx.proratedVnd : ctx.proratedSgdCents;
+                baseAmount = amountFor(currency, ctx.proratedVnd, ctx.proratedSgdCents, ctx.proratedEurCents);
             } else {
                 PlanType targetType = validateUpgrade(partner, request.planName());
                 ResolvedPlan resolved = resolveActivePlan(targetType);
                 int effectivePartners = resolvePartnerQuota(resolved, request.centerCount());
                 BillingPeriod bp = request.effectiveBillingPeriod();
-                long unit = isVn ? resolved.pricing().discountedBaseVnd()
-                                 : resolved.pricing().discountedBaseSgdCents();
-                long extra = isVn ? resolved.pricing().discountedExtraPartnerVnd()
-                                  : resolved.pricing().discountedExtraPartnerSgdCents();
+                long unit = resolved.pricing().discountedBase(currency);
+                long extra = resolved.pricing().discountedExtraPartner(currency);
                 baseAmount = calculateTotal(unit, extra, effectivePartners,
                         resolved.plan().getMinPartners(), bp,
                         resolved.pricing().getYearlyDiscountPercent());
@@ -1068,6 +1095,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                                     boolean isCurrent, boolean canUpgrade) {
         long monthlyVnd = pricing.discountedBaseVnd();
         long monthlySgdCents = pricing.discountedBaseSgdCents();
+        long monthlyEurCents = pricing.discountedBaseEurCents();
         // WHY yearly đọc từ pricing.discountedYearly thay vì BillingPeriod multiplier?
         // -> Admin có thể set yearly_discount_percent khác nhau cho mỗi pricing row
         //    (e.g., Pro save 17%, Plus save 25%, promo Black Friday yearly save 50%).
@@ -1078,13 +1106,17 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 plan.getDisplayName(),
                 monthlyVnd,
                 monthlySgdCents,
+                monthlyEurCents,
                 pricing.discountedYearlyVnd(),
                 pricing.discountedYearlySgdCents(),
+                pricing.discountedYearlyEurCents(),
                 pricing.totalYearlySavingsPercent(),
                 pricing.discountedExtraPartnerVnd(),
                 pricing.discountedExtraPartnerSgdCents(),
+                pricing.discountedExtraPartnerEurCents(),
                 pricing.discountedStudentBlockVnd(),
                 pricing.discountedStudentBlockSgdCents(),
+                pricing.discountedStudentBlockEurCents(),
                 PlanPricing.STUDENTS_PER_BLOCK,
                 plan.getMinPartners(),
                 // WHY plan.getFeatures() thay vi hardcode?
@@ -1168,7 +1200,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private InvoiceSubscription buildInvoiceSnapshot(
             Partner partner, String orderId, String currency, long totalAmount,
             ResolvedPlan resolved, int effectivePartners, BillingPeriod billingPeriod,
-            Long unitVnd, Long extraVnd, Long unitSgdCents, Long extraSgdCents) {
+            Long unitVnd, Long extraVnd, Long unitEurCents, Long extraEurCents,
+            Long unitSgdCents, Long extraSgdCents) {
         return InvoiceSubscription.builder()
                 .partnerId(partner.getId())
                 .orderId(orderId)
@@ -1184,8 +1217,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 .pricingId(resolved.pricing().getId())
                 .unitPriceVnd(unitVnd)
                 .unitPriceSgdCents(unitSgdCents)
+                .unitPriceEurCents(unitEurCents)
                 .extraPartnerPriceVnd(extraVnd)
                 .extraPartnerPriceSgdCents(extraSgdCents)
+                .extraPartnerPriceEurCents(extraEurCents)
                 .partnerQuota(effectivePartners)
                 .discountPercent(resolved.pricing().getDiscountPercent())
                 .build();

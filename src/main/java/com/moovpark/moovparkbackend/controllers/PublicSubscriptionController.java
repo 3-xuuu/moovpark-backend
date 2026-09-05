@@ -83,7 +83,7 @@ public class PublicSubscriptionController {
         if (pricing == null) {
             return new PublicPlanInfo(
                     plan.getCode(), plan.getDisplayName(), plan.getMinPartners(),
-                    0L, 0L, 0L, 0L, 0, 0L, 0L, 0L, 0L,
+                    0L, 0L, 0L, 0L, 0L, 0L, 0, 0L, 0L, 0L, 0L, 0L, 0L,
                     PlanPricing.STUDENTS_PER_BLOCK, BigDecimal.ZERO,
                     features, featuresI18n
             );
@@ -95,13 +95,17 @@ public class PublicSubscriptionController {
                 plan.getMinPartners(),
                 pricing.discountedBaseVnd(),
                 pricing.discountedBaseSgdCents(),
+                pricing.discountedBaseEurCents(),
                 pricing.discountedYearlyVnd(),
                 pricing.discountedYearlySgdCents(),
+                pricing.discountedYearlyEurCents(),
                 pricing.totalYearlySavingsPercent(),
                 pricing.discountedExtraPartnerVnd(),
                 pricing.discountedExtraPartnerSgdCents(),
+                pricing.discountedExtraPartnerEurCents(),
                 pricing.discountedStudentBlockVnd(),
                 pricing.discountedStudentBlockSgdCents(),
+                pricing.discountedStudentBlockEurCents(),
                 PlanPricing.STUDENTS_PER_BLOCK,
                 pricing.getDiscountPercent(),
                 features,
@@ -122,14 +126,19 @@ public class PublicSubscriptionController {
             int minPartners,
             long monthlyPriceVnd,     // Đã áp promo discount
             long monthlyPriceSgdCents,
+            /** Giá EUR cho khách Eurozone — song song monthlyPriceSgdCents (USD). Từ 2026-09-05. */
+            long monthlyPriceEurCents,
             long yearlyPriceVnd,      // Đã áp cả promo + yearly structural discount
             long yearlyPriceSgdCents,
+            long yearlyPriceEurCents,
             int yearlySavingsPercent,
             long extraPartnerPriceVnd,
             long extraPartnerPriceSgdCents,
+            long extraPartnerPriceEurCents,
             /** Giá 1 block học viên (đã áp promo). 0 = gói không bán block HS. */
             long studentBlockPriceVnd,
             long studentBlockPriceSgdCents,
+            long studentBlockPriceEurCents,
             /** Số HS mỗi block + mỗi partner gồm sẵn (=500). */
             int studentsPerBlock,
             BigDecimal promoDiscountPercent,

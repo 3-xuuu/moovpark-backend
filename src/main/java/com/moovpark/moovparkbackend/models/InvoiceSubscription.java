@@ -153,11 +153,18 @@ public class InvoiceSubscription {
     @Column(name = "unit_price_sgd_cents")
     private Long unitPriceSgdCents;
 
+    /** Base price 1 tháng (EUR cents) tại lúc mua — song song unitPriceSgdCents (USD). Từ 2026-09-05. */
+    @Column(name = "unit_price_eur_cents")
+    private Long unitPriceEurCents;
+
     @Column(name = "extra_partner_price_vnd")
     private Long extraPartnerPriceVnd;
 
     @Column(name = "extra_partner_price_sgd_cents")
     private Long extraPartnerPriceSgdCents;
+
+    @Column(name = "extra_partner_price_eur_cents")
+    private Long extraPartnerPriceEurCents;
 
     /** Quota Partner đã mua — để update Partner.partnerQuota khi callback PAID. */
     @Column(name = "partner_quota")

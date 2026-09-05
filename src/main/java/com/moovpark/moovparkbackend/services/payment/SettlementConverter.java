@@ -18,8 +18,10 @@ import java.math.RoundingMode;
  *
  * <h3>WHY tồn tại component này?</h3>
  * Từ 2026-09-03 mọi checkout subscription đều đi qua VNPAY (xem
- * {@link PaymentGatewayResolver#resolveFor}). Giá quốc tế vẫn niêm yết USD ($99/tháng)
- * nhưng cổng chỉ thu được VND → phải có một điểm quy đổi DUY NHẤT, có kiểm soát.
+ * {@link PaymentGatewayResolver#resolveFor}). Giá quốc tế niêm yết USD hoặc, từ
+ * 2026-09-05, EUR cho Eurozone (xem CurrencyResolver.resolveSubscriptionCurrency)
+ * nhưng cổng chỉ thu được VND → phải có một điểm quy đổi DUY NHẤT, có kiểm soát,
+ * với tỷ giá RIÊNG cho từng currency (EUR ≠ USD, không được suy 1 tỷ giá ra tỷ giá kia).
  *
  * <h3>WHY tỷ giá CỐ ĐỊNH trong config, KHÔNG gọi API tỷ giá?</h3>
  * Cùng lý do đã ghi trong javadoc {@code PlanPricing}: tỷ giá biến động từng giờ.
@@ -60,6 +62,14 @@ public class SettlementConverter {
     private BigDecimal usdToVndRate;
 
     /**
+     * Tỷ giá 1 EUR = ? VND, dùng cho đơn khách Eurozone (xem
+     * CurrencyResolver.resolveSubscriptionCurrency). Tách riêng khỏi usdToVndRate
+     * vì EUR/VND ≠ USD/VND — không được suy ra 1 tỷ giá từ tỷ giá kia.
+     */
+    @Value("${app.pricing.eur-to-vnd-rate:28000}")
+    private BigDecimal eurToVndRate;
+
+    /**
      * Quy đổi CheckoutPreparation sang tiền thực thu nếu cần.
      *
      * @return chính prep truyền vào khi đơn đã là VND (không tạo rác); bản mới đã
@@ -73,18 +83,19 @@ public class SettlementConverter {
         }
 
         long settlementAmount = toVnd(prep.amount(), quoted);
+        BigDecimal appliedRate = rateFor(quoted);
         InvoiceSubscription invoice = prep.invoice();
 
         // Giữ lại số tiền NIÊM YẾT trước khi ghi đè — cần cho email, hoá đơn, đối soát.
         invoice.setDisplayCurrency(quoted);
         invoice.setDisplayAmount(invoice.getTotalAmount());
-        invoice.setFxRate(usdToVndRate);
+        invoice.setFxRate(appliedRate);
 
         invoice.setCurrency(SETTLEMENT_CURRENCY);
         invoice.setTotalAmount(BigDecimal.valueOf(settlementAmount));
 
         log.info("Settlement conversion: orderId={}, quoted={} {} -> charged={} VND (rate={})",
-                invoice.getOrderId(), prep.amount(), quoted, settlementAmount, usdToVndRate);
+                invoice.getOrderId(), prep.amount(), quoted, settlementAmount, appliedRate);
 
         return new CheckoutPreparation(invoice, settlementAmount, SETTLEMENT_CURRENCY,
                 prep.description(), prep.metadata());
@@ -101,20 +112,33 @@ public class SettlementConverter {
      * quen thuộc nhất và sai số tối đa 0,5 ₫.</p>
      */
     public long toVnd(long quotedAmountMinor, String quotedCurrency) {
-        if (usdToVndRate == null || usdToVndRate.signum() <= 0) {
-            throw new BusinessException(
-                    "Chưa cấu hình tỷ giá quy đổi (app.pricing.usd-to-vnd-rate) — không thể thu tiền đơn quốc tế.");
-        }
+        BigDecimal rate = rateFor(quotedCurrency);
         int minorUnits = CurrencyResolver.minorUnitsPerMajor(quotedCurrency);
         return BigDecimal.valueOf(quotedAmountMinor)
                 .divide(BigDecimal.valueOf(minorUnits), 6, RoundingMode.HALF_UP)
-                .multiply(usdToVndRate)
+                .multiply(rate)
                 .setScale(0, RoundingMode.HALF_UP)
                 .longValue();
     }
 
-    /** Tỷ giá đang áp dụng — FE cần để hiện "≈ ₫X" trước khi user bấm thanh toán. */
-    public BigDecimal currentRate() {
-        return usdToVndRate;
+    /**
+     * Tỷ giá áp dụng cho 1 currency niêm yết — EUR dùng eurToVndRate, mọi
+     * currency khác (USD, và "SGD" cho invoice cũ) dùng usdToVndRate.
+     */
+    private BigDecimal rateFor(String quotedCurrency) {
+        BigDecimal rate = "EUR".equalsIgnoreCase(quotedCurrency) ? eurToVndRate : usdToVndRate;
+        if (rate == null || rate.signum() <= 0) {
+            throw new BusinessException(
+                    "Chưa cấu hình tỷ giá quy đổi cho " + quotedCurrency + " — không thể thu tiền đơn quốc tế.");
+        }
+        return rate;
+    }
+
+    /**
+     * Tỷ giá đang áp dụng cho 1 currency — FE cần để hiện "≈ ₫X" trước khi user
+     * bấm thanh toán. {@code currency} null hoặc không nhận diện được → coi như USD.
+     */
+    public BigDecimal currentRate(String currency) {
+        return rateFor(currency == null ? "USD" : currency);
     }
 }
