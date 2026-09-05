@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PlanLimit;
 import com.moovpark.moovparkbackend.models.PlanPricing;
+import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.StudentStatus;
@@ -46,6 +47,7 @@ public class PlanQuotaValidator {
     private final ClassRepository classRepository;
     private final AcademicProgramRepository programRepository;
     private final MessageRepository messageRepository;
+    private final AttachmentRepository attachmentRepository;
     private final JobPostRepository jobPostRepository;
 
     /**
@@ -58,6 +60,28 @@ public class PlanQuotaValidator {
         ResolvedQuota q = resolve(resource, callerPartnerId);
         if (q.exceeded()) {
             throw new BusinessException(q.buildMessage());
+        }
+    }
+
+    /**
+     * Kiểm tra chính xác theo byte trước khi upload. {@code replacedBytes} dùng
+     * khi thay file để phần dung lượng cũ không bị tính hai lần.
+     */
+    public void assertCanStoreBytes(Integer callerPartnerId, long incomingBytes, long replacedBytes) {
+        PlanContext ctx = loadContext(callerPartnerId);
+        if (ctx.limit() == null) return; // fail-open giống resolve()
+
+        int limitMb = QuotaResource.ATTACHMENT_STORAGE_MB.limitOf(ctx.limit());
+        if (PlanLimit.isUnlimited(limitMb)) return;
+
+        long currentBytes = currentStorageBytes(ctx.rootId());
+        long retainedBytes = Math.max(0L, currentBytes - Math.max(0L, replacedBytes));
+        long projectedBytes = retainedBytes + Math.max(0L, incomingBytes);
+        long limitBytes = (long) limitMb * 1024L * 1024L;
+        if (projectedBytes > limitBytes) {
+            throw new BusinessException(
+                    "Gói %s chỉ cho phép tối đa %d MB dung lượng lưu trữ. File này sẽ làm tổng dung lượng vượt giới hạn. Vui lòng xoá bớt file hoặc nâng cấp gói."
+                            .formatted(ctx.planDisplayName(), limitMb));
         }
     }
 
@@ -202,12 +226,22 @@ public class PlanQuotaValidator {
             case CLASS -> classRepository.countByRootScope(rootId);
             case PROGRAM -> programRepository.countByRootScope(rootId);
             case BANK_ACCOUNT -> bankAccountUsage(rootId, root);
-            case ATTACHMENT_STORAGE_MB -> messageRepository.sumAttachmentBytesByRootScope(rootId) / 1024 / 1024;
+            case ATTACHMENT_STORAGE_MB -> currentStorageBytes(rootId) / 1024 / 1024;
             // Chỉ đếm PUBLISHED — DRAFT được soạn thoải mái, trần chỉ chặn lúc BẤM ĐĂNG
             // (xem JobPostServiceImpl.publishJobPost).
             case JOB_POST -> jobPostRepository.countInRootScopeByStatus(rootId, JobPostStatus.PUBLISHED);
             case JOB_POST_URGENT -> jobPostRepository.countUrgentInRootScopeByStatus(rootId, JobPostStatus.PUBLISHED);
         };
+    }
+
+    /** Chat và mọi file bài học do tenant sở hữu dùng chung một quỹ dung lượng. */
+    private long currentStorageBytes(Integer rootId) {
+        long chatBytes = messageRepository.sumAttachmentBytesByRootScope(rootId);
+        long academicBytes = attachmentRepository.sumAcademicLessonBytesByRootScope(
+                AttachableType.LESSON, rootId);
+        long academyBytes = attachmentRepository.sumTenantAcademyLessonBytesByRootScope(
+                AttachableType.ACADEMY_LESSON, rootId);
+        return chatBytes + academicBytes + academyBytes;
     }
 
     /** Bank-account quota is shared by the root and all direct branches. */

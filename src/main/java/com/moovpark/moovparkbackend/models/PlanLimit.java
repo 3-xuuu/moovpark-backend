@@ -119,7 +119,7 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowAffiliate = true;
 
-    /** Trần dung lượng đính kèm chat (MB). -1 = unlimited. Xem QuotaResource.ATTACHMENT_STORAGE_MB. */
+    /** Trần dung lượng file chat + file bài học (MB). -1 = unlimited. */
     @Column(name = "max_storage_mb", nullable = false)
     @Builder.Default
     private Integer maxStorageMb = -1;

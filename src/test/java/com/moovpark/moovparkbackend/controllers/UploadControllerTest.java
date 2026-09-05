@@ -5,7 +5,6 @@ import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.services.ChatMembershipService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
-import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
@@ -63,7 +62,7 @@ class UploadControllerTest {
         controller.uploadImage(file, partner);
 
         verify(membershipService).rootIdForUser(7);
-        verify(quotaValidator).assertCanAdd(QuotaResource.ATTACHMENT_STORAGE_MB, 42);
+        verify(quotaValidator).assertCanStoreBytes(42, file.getSize(), 0L);
         verify(fileService).saveImageFile(file, "uploads", 10 * 1024 * 1024L);
     }
 }

@@ -290,11 +290,17 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
         }
         AcademyLesson lesson = requireOwnedLesson(userId, lessonId);
 
-        if (lesson.getAttachmentId() != null) {
-            attachmentRepository.findById(lesson.getAttachmentId()).ifPresent(old -> {
-                fileService.deleteFile(old.getFileUrl());
-                attachmentRepository.delete(old);
-            });
+        Attachment oldAttachment = lesson.getAttachmentId() == null
+                ? null
+                : attachmentRepository.findById(lesson.getAttachmentId()).orElse(null);
+        Partner root = resolveRootTenant(userId);
+        long replacedBytes = oldAttachment != null && oldAttachment.getFileSize() != null
+                ? oldAttachment.getFileSize() : 0L;
+        quotaValidator.assertCanStoreBytes(root.getId(), file.getSize(), replacedBytes);
+
+        if (oldAttachment != null) {
+            fileService.deleteFile(oldAttachment.getFileUrl());
+            attachmentRepository.delete(oldAttachment);
         }
 
         String fileUrl = fileService.saveFile(file, "academy-tenant");

@@ -6,7 +6,6 @@ import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.services.ChatMembershipService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
-import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -40,7 +39,7 @@ public class UploadController {
     @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> uploadImage(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
-        assertStorageQuota(user);
+        assertStorageQuota(user, file.getSize());
         String url = fileService.saveImageFile(file, "uploads", 10 * 1024 * 1024); // 10MB limit
         return ResponseEntity.ok(Map.of("url", url));
     }
@@ -53,7 +52,7 @@ public class UploadController {
     @PostMapping(value = "/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> uploadMedia(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
-        assertStorageQuota(user);
+        assertStorageQuota(user, file.getSize());
         String url = fileService.saveImageFile(file, "uploads", 50 * 1024 * 1024); // 50MB limit
         return ResponseEntity.ok(Map.of("url", url));
     }
@@ -62,7 +61,7 @@ public class UploadController {
     @PostMapping(value = "/document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Map<String, String>> uploadDocument(
             @RequestPart("file") MultipartFile file, @AuthenticationPrincipal User user) {
-        assertStorageQuota(user);
+        assertStorageQuota(user, file.getSize());
         String url = fileService.saveDocumentFile(file, "uploads", 20 * 1024 * 1024); // 20MB limit
         return ResponseEntity.ok(Map.of("url", url));
     }
@@ -86,7 +85,7 @@ public class UploadController {
     public ResponseEntity<Map<String, Object>> uploadChatImage(@RequestPart("file") MultipartFile file,
                                                                @RequestParam(required = false) Integer partnerId,
                                                                @AuthenticationPrincipal User user) {
-        assertStorageQuota(user);
+        assertStorageQuota(user, file.getSize());
         String url = fileService.saveImageFile(file, "chat", 10 * 1024 * 1024); // 10MB limit
         return ResponseEntity.ok(Map.of("url", url, "sizeBytes", file.getSize()));
     }
@@ -98,12 +97,12 @@ public class UploadController {
     public ResponseEntity<Map<String, Object>> uploadChatDocument(@RequestPart("file") MultipartFile file,
                                                                   @RequestParam(required = false) Integer partnerId,
                                                                   @AuthenticationPrincipal User user) {
-        assertStorageQuota(user);
+        assertStorageQuota(user, file.getSize());
         String url = fileService.saveDocumentFile(file, "chat", 20 * 1024 * 1024); // 20MB limit
         return ResponseEntity.ok(Map.of("url", url, "sizeBytes", file.getSize()));
     }
 
-    private void assertStorageQuota(User user) {
+    private void assertStorageQuota(User user, long incomingBytes) {
         if (user == null) {
             throw new ForbiddenException("Authentication is required to upload files.");
         }
@@ -116,6 +115,6 @@ public class UploadController {
         if (rootTenantId == null) {
             throw new ForbiddenException("Your account is not assigned to a tenant.");
         }
-        planQuotaValidator.assertCanAdd(QuotaResource.ATTACHMENT_STORAGE_MB, rootTenantId);
+        planQuotaValidator.assertCanStoreBytes(rootTenantId, incomingBytes, 0L);
     }
 }

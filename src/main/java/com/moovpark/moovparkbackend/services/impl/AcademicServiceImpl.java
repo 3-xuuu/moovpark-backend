@@ -459,7 +459,9 @@ public class AcademicServiceImpl implements AcademicService {
     @Override
     @Transactional
     public AttachmentResponse addLessonAttachment(Integer lessonId, MultipartFile file, String description) {
-        findLessonOrThrow(lessonId);
+        Lesson lesson = findLessonOrThrow(lessonId);
+        Integer partnerId = resolveCoursePartnerId(lesson.getCourseId());
+        quotaValidator.assertCanStoreBytes(partnerId, file.getSize(), 0L);
 
         String fileUrl = fileService.saveFile(file, "lesson/attachments");
         Attachment attachment = Attachment.builder()
@@ -468,6 +470,7 @@ public class AcademicServiceImpl implements AcademicService {
                 .fileUrl(fileUrl)
                 .fileType(file.getContentType())
                 .description(description)
+                .fileSize(file.getSize())
                 .build();
         return toAttachmentResponse(attachmentRepository.save(attachment));
     }

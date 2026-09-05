@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.repositories;
 import com.moovpark.moovparkbackend.models.Attachment;
 import com.moovpark.moovparkbackend.models.enums.AttachableType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
@@ -37,4 +39,33 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Integer>
             Collection<Integer> attachableIds);
 
     void deleteByAttachableTypeAndAttachableId(AttachableType attachableType, Integer attachableId);
+
+    /** File bài học trong Chương trình đào tạo, tính chung root và chi nhánh. */
+    @Query("""
+            SELECT COALESCE(SUM(a.fileSize), 0)
+            FROM Attachment a, Lesson l, Course c
+            WHERE a.attachableType = :type
+              AND a.fileSize IS NOT NULL
+              AND a.attachableId = l.id
+              AND l.courseId = c.id
+              AND (c.partnerId = :rootId
+                   OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+            """)
+    long sumAcademicLessonBytesByRootScope(@Param("type") AttachableType type,
+                                            @Param("rootId") Integer rootId);
+
+    /** Ảnh/video/PDF trong các bài Academy nội bộ của tenant. */
+    @Query("""
+            SELECT COALESCE(SUM(a.fileSize), 0)
+            FROM Attachment a, AcademyLesson l, AcademyModule m, AcademyCourse c
+            WHERE a.attachableType = :type
+              AND a.fileSize IS NOT NULL
+              AND a.attachableId = l.id
+              AND l.moduleId = m.id
+              AND m.courseId = c.id
+              AND (c.partnerId = :rootId
+                   OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :rootId))
+            """)
+    long sumTenantAcademyLessonBytesByRootScope(@Param("type") AttachableType type,
+                                                 @Param("rootId") Integer rootId);
 }
