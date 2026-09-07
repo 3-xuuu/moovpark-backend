@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.payment;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -45,6 +46,15 @@ public class UsdVndMarketRateProvider {
     private volatile RateSnapshot lastGood;
     private volatile Instant retryAfter = Instant.EPOCH;
 
+    /**
+     * WHY cần @Autowired tường minh dù đây là constructor public duy nhất?
+     * -> Class có HAI constructor (cái dưới là bản nhận sẵn dependency, dùng cho test).
+     *    Spring chỉ tự chọn khi class có ĐÚNG MỘT constructor; có từ hai trở lên mà
+     *    không cái nào đánh dấu thì nó quay về tìm constructor rỗng và chết ngay lúc
+     *    khởi động với "No default constructor found" — app không boot được, không
+     *    phải lỗi runtime lẻ tẻ.
+     */
+    @Autowired
     public UsdVndMarketRateProvider(
             @Value("${app.pricing.market-rate.enabled:true}") boolean enabled,
             @Value("${app.pricing.market-rate.api-url:https://openexchangerates.org/api/latest.json}") String apiUrl,
