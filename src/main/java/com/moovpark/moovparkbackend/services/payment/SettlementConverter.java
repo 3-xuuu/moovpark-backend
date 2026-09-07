@@ -23,12 +23,10 @@ import java.math.RoundingMode;
  * nhưng cổng chỉ thu được VND → phải có một điểm quy đổi DUY NHẤT, có kiểm soát,
  * với tỷ giá RIÊNG cho từng currency (EUR ≠ USD, không được suy 1 tỷ giá ra tỷ giá kia).
  *
- * <h3>WHY tỷ giá CỐ ĐỊNH trong config, KHÔNG gọi API tỷ giá?</h3>
- * Cùng lý do đã ghi trong javadoc {@code PlanPricing}: tỷ giá biến động từng giờ.
- * Nếu gọi API, hai user bấm mua cách nhau 1 phút có thể ra hai số tiền khác nhau,
- * và số tiền trên invoice không tái lập được khi đối soát. Tỷ giá cố định do admin
- * đặt qua env → deterministic, kiểm toán được, và đổi tỷ giá là một hành động có
- * chủ đích (deploy) chứ không phải chuyện xảy ra sau lưng.
+ * <h3>Tỷ giá thị trường nhưng vẫn đối soát được</h3>
+ * USD/VND được lấy qua {@link UsdVndMarketRateProvider}, cache theo giờ và có mức
+ * fallback cấu hình sẵn. Tỷ giá dùng tại thời điểm tạo checkout được snapshot vào
+ * {@code invoice.fxRate}; vì vậy biến động sau đó không làm thay đổi hóa đơn cũ.
  *
  * <h3>WHY quy đổi ở tầng PaymentService, KHÔNG ở SubscriptionService?</h3>
  * SubscriptionService là tầng NGHIỆP VỤ: giá, promo, quota — toàn bộ phải tính bằng
@@ -54,12 +52,14 @@ public class SettlementConverter {
     /**
      * Tỷ giá 1 USD = ? VND, dùng cho MỌI đơn quốc tế.
      *
-     * <p>Đặt qua env {@code APP_PRICING_USD_TO_VND_RATE}. Default 26000 là mức an
-     * toàn (cao hơn tỷ giá liên ngân hàng một chút) để không bị lỗ khi tỷ giá trượt
-     * giữa hai lần deploy. Admin nên rà lại mỗi quý.</p>
+     * <p>{@code APP_PRICING_USD_TO_VND_RATE} (mặc định 26000) chỉ còn là fallback
+     * khi live-rate chưa có API key hoặc vendor tạm thời không khả dụng.</p>
      */
-    @Value("${app.pricing.usd-to-vnd-rate:26000}")
-    private BigDecimal usdToVndRate;
+    private final UsdVndMarketRateProvider usdVndMarketRateProvider;
+
+    public SettlementConverter(UsdVndMarketRateProvider usdVndMarketRateProvider) {
+        this.usdVndMarketRateProvider = usdVndMarketRateProvider;
+    }
 
     /**
      * Tỷ giá 1 EUR = ? VND, dùng cho đơn khách Eurozone (xem
@@ -135,7 +135,9 @@ public class SettlementConverter {
      * currency khác (USD, và "SGD" cho invoice cũ) dùng usdToVndRate.
      */
     private BigDecimal rateFor(String quotedCurrency) {
-        BigDecimal rate = "EUR".equalsIgnoreCase(quotedCurrency) ? eurToVndRate : usdToVndRate;
+        BigDecimal rate = "EUR".equalsIgnoreCase(quotedCurrency)
+                ? eurToVndRate
+                : usdVndMarketRateProvider.currentRate();
         if (rate == null || rate.signum() <= 0) {
             throw new BusinessException(
                     "Chưa cấu hình tỷ giá quy đổi cho " + quotedCurrency + " — không thể thu tiền đơn quốc tế.");

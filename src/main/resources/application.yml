@@ -159,12 +159,25 @@ app:
     #   Tu 2026-09-03 moi checkout subscription di qua VNPAY, ma VNPAY chi nhan
     #   vnp_CurrCode = "VND". Gia quoc te van niem yet USD ($99/thang) nen phai
     #   quy doi ngay truoc khi goi cong. Xem SettlementConverter.
-    # WHY co dinh, khong goi API ty gia?
-    #   Ty gia bien dong tung gio -> 2 user bam mua cach nhau 1 phut ra 2 so tien
-    #   khac nhau, va so tien tren invoice khong tai lap duoc khi doi soat.
-    # LUU Y VAN HANH: ra soat lai moi quy. Doi gia tri o day KHONG anh huong don
-    #   da phat hanh (fx_rate da snapshot vao invoice_subscriptions).
+    # Fallback khi API thi truong chua cau hinh/bi loi. Don da phat hanh khong bi
+    # thay doi vi fx_rate duoc snapshot vao invoice_subscriptions.
     usd-to-vnd-rate: ${APP_PRICING_USD_TO_VND_RATE:26000}
+    market-rate:
+      # Open Exchange Rates: rate USD/VND cap nhat theo gio, cache de khong goi
+      # vendor tren tung checkout. De app-id rong = tat live rate va dung fallback.
+      enabled: ${APP_PRICING_MARKET_RATE_ENABLED:true}
+      api-url: ${APP_PRICING_MARKET_RATE_API_URL:https://openexchangerates.org/api/latest.json}
+      app-id: ${OPEN_EXCHANGE_RATES_APP_ID:}
+      cache-seconds: ${APP_PRICING_MARKET_RATE_CACHE_SECONDS:3600}
+      refresh-interval-ms: ${APP_PRICING_MARKET_RATE_REFRESH_INTERVAL_MS:3600000}
+      initial-delay-ms: ${APP_PRICING_MARKET_RATE_INITIAL_DELAY_MS:5000}
+      connect-timeout-ms: ${APP_PRICING_MARKET_RATE_CONNECT_TIMEOUT_MS:2000}
+      read-timeout-ms: ${APP_PRICING_MARKET_RATE_READ_TIMEOUT_MS:3000}
+      # Chan response loi/nham currency truoc khi thu tien that.
+      min-valid-rate: ${APP_PRICING_MARKET_RATE_MIN_VALID:15000}
+      max-valid-rate: ${APP_PRICING_MARKET_RATE_MAX_VALID:40000}
+      # Co the set 0.5-1% neu muon co buffer bien dong/phi chuyen doi.
+      markup-percent: ${APP_PRICING_MARKET_RATE_MARKUP_PERCENT:0}
     # Ty gia rieng cho khach Eurozone (tu 2026-09-05) — EUR != USD, khong duoc
     # suy tu usd-to-vnd-rate. Xem SettlementConverter.rateFor.
     # 30000 la muc tron admin chon (tra Vietcombank 2026-09-05: mua 29.495 /

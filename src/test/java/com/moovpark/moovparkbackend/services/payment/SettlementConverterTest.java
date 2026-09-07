@@ -5,12 +5,13 @@ import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Quy đổi tiền là chỗ sai một lần là mất tiền thật hoặc thu nhầm khách, nên
@@ -24,12 +25,13 @@ class SettlementConverterTest {
     private static final BigDecimal RATE = new BigDecimal("26000");
 
     private SettlementConverter converter;
+    private UsdVndMarketRateProvider rateProvider;
 
     @BeforeEach
     void setUp() {
-        converter = new SettlementConverter();
-        // Field @Value — bơm thẳng vì test không dựng Spring context.
-        ReflectionTestUtils.setField(converter, "usdToVndRate", RATE);
+        rateProvider = mock(UsdVndMarketRateProvider.class);
+        when(rateProvider.currentRate()).thenReturn(RATE);
+        converter = new SettlementConverter(rateProvider);
     }
 
     @Test
@@ -59,7 +61,7 @@ class SettlementConverterTest {
 
     @Test
     void toVnd_throwsWhenRateMissing() {
-        ReflectionTestUtils.setField(converter, "usdToVndRate", null);
+        when(rateProvider.currentRate()).thenReturn(null);
         // Thà chặn hẳn checkout còn hơn tạo đơn với số tiền 0 hoặc sai.
         assertThrows(BusinessException.class, () -> converter.toVnd(9900L, "USD"));
     }
