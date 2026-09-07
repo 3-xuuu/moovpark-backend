@@ -56,6 +56,21 @@ public class TuitionPaymentIntent {
     @Column(nullable = false, precision = 18, scale = 2)
     private BigDecimal amount;
 
+    /**
+     * ISO 4217 của {@link #amount} — snapshot LÚC TẠO LINK (V20260907_01).
+     *
+     * <p><b>WHY không đọc lại từ charge/registration/guest_order lúc đối soát?</b>
+     * Center đổi bảng giá sau khi phụ huynh đã mở link là chuyện bình thường; đọc
+     * ngược thì ta so khớp bằng đồng tiền MỚI trong khi vendor báo về theo đồng tiền
+     * CŨ — số tiền lệch 100 lần mà nhìn như "amount mismatch" vô cớ.</p>
+     *
+     * <p>Mặc định VND cho mọi dữ liệu cũ: trước 2026-09-07 chỉ có PayOS/VNPAY và cả
+     * hai chỉ thu VND.</p>
+     */
+    @Column(name = "currency_code", nullable = false, length = 3)
+    @Builder.Default
+    private String currencyCode = "VND";
+
     /** Số buổi HS thực mua — mirror ConfirmInvoiceRequest.sessions. Null → BE tự resolve theo lớp. */
     private Integer sessions;
 

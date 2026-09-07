@@ -90,7 +90,8 @@ public class TuitionReconciliationJob {
             // vendor trả "không tìm thấy giao dịch" → INVALID → giữ nguyên, an toàn.
             var resolved = gatewayResolver.resolveFor(intent.getPartnerId());
             PaymentVerification v = resolved.gateway()
-                    .queryPaymentLink(orderCode, intent.getCreatedAt(), resolved.credentials());
+                    .queryPaymentLink(orderCode, intent.getPaymentLinkId(), intent.getCreatedAt(),
+                            resolved.credentials());
 
             String providerTag = resolved.gateway().provider().name();
             auditLogger.logIpnInbound(providerTag + "_RECONCILE", orderCode, null, true,

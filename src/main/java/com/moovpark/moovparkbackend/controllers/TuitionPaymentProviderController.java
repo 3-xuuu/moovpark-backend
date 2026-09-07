@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SavePayOsRequest;
+import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SaveStripeRequest;
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SaveVnPayRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses.ProviderStatus;
 import com.moovpark.moovparkbackend.models.User;
@@ -12,6 +13,7 @@ import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplyDispatch
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentProviderService;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
+import com.moovpark.moovparkbackend.services.payment.dto.StripeWebhookPayload;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -90,6 +92,24 @@ public class TuitionPaymentProviderController {
         Integer partnerId = getPartnerId(user);
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
         providerService.saveVnPay(partnerId, request);
+        return ResponseEntity.ok().build();
+    }
+
+    /**
+     * WHY endpoint riêng cho Stripe (thứ ba) thay vì gộp?
+     * -> Cùng lý do đã ghi ở {@link #saveVnPay}: mỗi vendor một tập field bắt buộc
+     *    khác nhau (PayOS 3, VNPAY 2, Stripe 3 với tên hoàn toàn khác). Gộp thành một
+     *    endpoint nhận map sẽ mất Bean Validation và lỗi 400 theo từng field.
+     */
+    @Operation(summary = "Kết nối/cập nhật tài khoản Stripe của trung tâm (cho center ngoài VN)")
+    @PostMapping("/stripe")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
+    public ResponseEntity<Void> saveStripe(
+            @Valid @RequestBody SaveStripeRequest request,
+            @AuthenticationPrincipal User user) {
+        Integer partnerId = getPartnerId(user);
+        delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
+        providerService.saveStripe(partnerId, request);
         return ResponseEntity.ok().build();
     }
 
@@ -223,13 +243,69 @@ public class TuitionPaymentProviderController {
     }
 
     /**
+     * Stripe webhook thu học phí cho center quốc tế.
+     *
+     * <p><b>WHY {@code @RequestBody String} chứ không phải {@code Object} như PayOS?</b>
+     * Stripe ký HMAC trên ĐÚNG chuỗi byte body. Để Spring deserialize thành Map rồi
+     * gateway serialize lại là đổi thứ tự khoá và khoảng trắng — chữ ký sẽ luôn sai,
+     * mọi webhook bị từ chối, dù credential hoàn toàn đúng. Body thô cộng header
+     * {@code Stripe-Signature} được gói vào {@link StripeWebhookPayload}.</p>
+     *
+     * <p><b>WHY {@code Stripe-Signature} là {@code required = false}?</b> Để một request
+     * thiếu header đi vào cùng đường xử lý và trả về INVALID có ghi audit, thay vì bị
+     * Spring chặn bằng 400 trước khi vào controller — 400 đó không để lại dấu vết nào
+     * để điều tra khi center cấu hình sai.</p>
+     *
+     * <p>Ba tính chất còn lại GIỐNG HỆT {@link #payosWebhook}, đọc javadoc ở đó:
+     * {@code partnerId} trên path chỉ để chọn credential (KHÔNG phải rào bảo mật, rào
+     * thật là chữ ký), luôn trả 200 kể cả khi lỗi (tránh retry storm), và định tuyến
+     * nghiệp vụ qua {@code TuitionPaymentApplyDispatcher} vì controller không biết đơn
+     * thuộc nguồn nào.</p>
+     */
+    @Operation(summary = "Stripe webhook (server-to-server) — verify chữ ký rồi tự động xác nhận nghiệp vụ nguồn")
+    @PostMapping("/webhook/stripe/{partnerId}")
+    public ResponseEntity<Map<String, Object>> stripeWebhook(
+            @PathVariable Integer partnerId,
+            @RequestBody String rawBody,
+            @RequestHeader(value = "Stripe-Signature", required = false) String signature,
+            HttpServletRequest httpRequest) {
+        String clientIp = extractClientIp(httpRequest);
+        PaymentVerification result;
+        try {
+            var resolved = gatewayResolver.resolveFor(partnerId);
+            result = resolved.gateway().verifyWebhook(
+                    new StripeWebhookPayload(rawBody, signature), resolved.credentials());
+        } catch (Exception ex) {
+            log.error("Stripe tuition webhook lỗi khi resolve/verify: partnerId={}", partnerId, ex);
+            auditLogger.logIpnInbound("STRIPE_TUITION", null, clientIp, true,
+                    Map.of("partnerId", String.valueOf(partnerId)),
+                    "ERROR", ex.getMessage());
+            return ResponseEntity.ok(Map.of("received", true));
+        }
+
+        log.info("Stripe tuition webhook: partnerId={}, outcome={}, orderId={}, amount={}",
+                partnerId, result.outcome(), result.orderId(), result.paidAmount());
+
+        boolean applied = result.isSuccess() && applyToSource(result, "STRIPE");
+
+        auditLogger.logIpnInbound("STRIPE_TUITION", result.orderId(), clientIp, true,
+                Map.of("partnerId", String.valueOf(partnerId),
+                        "amount", String.valueOf(result.paidAmount()),
+                        "transactionId", String.valueOf(result.transactionId()),
+                        "applied", String.valueOf(applied)),
+                result.outcome().name(), result.message());
+
+        return ResponseEntity.ok(Map.of("received", true));
+    }
+
+    /**
      * orderId = TuitionPaymentIntent.id (String hoá) — xem
      * RegistrationServiceImpl/GuestOrderServiceImpl.createPaymentIntent. Lỗi
      * parse/áp dụng KHÔNG được throw ra ngoài — webhook luôn trả 200 cho
      * vendor (idempotent, tránh retry storm), audit log giữ lại để tự đối
      * soát sau.
      *
-     * @param providerTag nhãn vendor ghi vào lịch sử áp dụng ("PAYOS" | "VNPAY").
+     * @param providerTag nhãn vendor ghi vào lịch sử áp dụng ("PAYOS" | "VNPAY" | "STRIPE").
      *                    Trước đây hardcode "PAYOS" — giữ nguyên sau khi thêm VNPAY
      *                    sẽ ghi sai nguồn tiền trong audit trail của center.
      */

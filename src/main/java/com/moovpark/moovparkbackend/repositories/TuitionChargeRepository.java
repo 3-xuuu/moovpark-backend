@@ -41,6 +41,14 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
             @Param("registrationRequestId") Integer registrationRequestId,
             @Param("status") TuitionChargeStatus status);
 
+    /**
+     * Charge mới nhất của 1 registration, KHÔNG khoá row — chỉ để đọc currency lúc
+     * dựng link thanh toán (xem RegistrationServiceImpl.resolvePaymentCurrency).
+     * Cố ý tách khỏi bản ForUpdate ở trên: lấy khoá bi quan chỉ để đọc 3 ký tự currency
+     * sẽ chặn oan luồng xác nhận tay đang chạy song song.
+     */
+    Optional<TuitionCharge> findFirstByRegistrationRequestIdOrderByCreatedAtDesc(Integer registrationRequestId);
+
     /** Chặn tạo trùng khi staff bấm 2 lần — mirror DB partial unique index. */
     boolean existsByRegistrationRequestIdAndStatusNot(Integer registrationRequestId, TuitionChargeStatus status);
 

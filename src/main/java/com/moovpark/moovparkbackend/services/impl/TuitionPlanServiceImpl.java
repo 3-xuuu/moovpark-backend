@@ -14,6 +14,7 @@ import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
 import com.moovpark.moovparkbackend.services.TuitionPlanService;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +42,7 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
     private final ClassRepository classRepository;
     private final PartnerPaymentProviderRepository paymentProviderRepository;
     private final PartnerRepository partnerRepository;
+    private final TuitionPaymentGatewayResolver gatewayResolver;
 
     @Override
     @Transactional(readOnly = true)
@@ -192,15 +194,14 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
             throw new BusinessException("Vui lòng chọn đơn vị tiền tệ.");
         }
 
-        // Center đã kết nối cổng thu online (PayOS/VNPAY) — cả 2 vendor CHỈ
-        // thu VND (xem TuitionCheckoutRequest javadoc + VnPayTuitionGateway
-        // hardcode vnp_CurrCode=VND). Chặn NGAY LÚC TẠO GÓI thay vì để phụ
-        // huynh bấm nút rồi mới vỡ giữa chừng lúc checkout.
-        if (!"VND".equalsIgnoreCase(req.currencyCode()) && hasOnlinePaymentGateway(partnerId)) {
-            throw new BusinessException(
-                    "Trung tâm đã kết nối cổng thu học phí online (chỉ hỗ trợ VND) — " +
-                            "gói học phí mới phải dùng VND.");
-        }
+        // Center đã kết nối cổng thu online thì đồng tiền của gói phải là thứ CHÍNH
+        // vendor đó thu được — chặn NGAY LÚC TẠO GÓI thay vì để phụ huynh bấm nút rồi
+        // mới vỡ giữa chừng lúc checkout.
+        //
+        // WHY hỏi gateway thay vì so chuỗi "VND" như trước? PayOS/VNPAY chỉ thu VND,
+        // nhưng center quốc tế nối Stripe thì SGD/USD hoàn toàn hợp lệ. Giữ so chuỗi
+        // cứng ở đây sẽ khoá luôn tính năng vừa mở, mà lại không hề an toàn hơn.
+        rejectCurrencyGatewayCannotCollect(partnerId, req.currencyCode());
 
         if (req.chargeType() == TuitionChargeType.ONE_TIME) {
             validatePositive(req.price(), "Giá trọn gói");
@@ -219,15 +220,30 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
     }
 
     /** Mirror TuitionPaymentGatewayResolver.resolveFor fallback (zone → parent), không decrypt credential. */
-    private boolean hasOnlinePaymentGateway(Integer partnerId) {
-        if (paymentProviderRepository.findByPartnerId(partnerId).isPresent()) {
-            return true;
+    /**
+     * Ném lỗi khi center ĐÃ kết nối cổng online mà cổng đó không thu được đồng tiền
+     * của gói đang tạo.
+     *
+     * <p><b>WHY im lặng cho qua khi center CHƯA kết nối cổng nào?</b> Trung tâm thu tay
+     * (chuyển khoản, tiền mặt) có quyền niêm yết bất kỳ đồng tiền nào — chặn ở đây sẽ
+     * cấm oan. Rào thứ hai nằm ở nơi thật sự tạo link thanh toán
+     * ({@code TuitionChargeServiceImpl.createPaymentIntentForParent}), nên gói tạo lúc
+     * chưa có cổng vẫn không thể lọt xuống vendor sai.</p>
+     */
+    private void rejectCurrencyGatewayCannotCollect(Integer partnerId, String currencyCode) {
+        var config = paymentProviderRepository.findByPartnerId(partnerId)
+                .or(() -> partnerRepository.findById(partnerId)
+                        .map(com.moovpark.moovparkbackend.models.Partner::getParentId)
+                        .filter(Objects::nonNull)
+                        .flatMap(paymentProviderRepository::findByPartnerId));
+        if (config.isEmpty()) return;
+
+        var gateway = gatewayResolver.gatewayFor(config.get().getProvider());
+        if (!gateway.supportsCurrency(currencyCode)) {
+            throw new BusinessException("Trung tâm đang kết nối cổng "
+                    + config.get().getProvider() + " — cổng này không thu được "
+                    + currencyCode + ".");
         }
-        return partnerRepository.findById(partnerId)
-                .map(com.moovpark.moovparkbackend.models.Partner::getParentId)
-                .filter(Objects::nonNull)
-                .flatMap(paymentProviderRepository::findByPartnerId)
-                .isPresent();
     }
 
     private TuitionPlanSummary toSummary(TuitionPlan p) {

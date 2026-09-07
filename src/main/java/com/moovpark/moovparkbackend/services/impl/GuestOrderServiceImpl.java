@@ -294,16 +294,19 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         if (order.getStatus() != GuestOrderStatus.PENDING) {
             throw new BusinessException("Chỉ tạo link thanh toán cho đơn đang chờ (PENDING).");
         }
-        if (!"VND".equalsIgnoreCase(order.getCurrencyCode())) {
-            // Cả PayOS lẫn VNPAY đều chỉ thu VND — GuestOrder thì đa currency (SGD default).
-            throw new BusinessException("Thanh toán online chỉ hỗ trợ đơn VND.");
-        }
-
         // WHY resolve gateway TRƯỚC khi dựng intent?
         // -> Cột provider của intent phải ghi ĐÚNG vendor sẽ thu tiền. Trước đây nó
         //    hardcode PAYOS vì chỉ có một vendor; từ khi center chọn được VNPAY, ghi
         //    cứng sẽ khiến audit trail và màn đối soát nói sai nguồn tiền.
         var resolved = tuitionGatewayResolver.resolveFor(order.getPartnerId());
+
+        // GuestOrder vốn đa currency (mặc định SGD). Hỏi chính vendor đang kết nối thay
+        // vì so chuỗi "VND" cứng: center nối Stripe thì bán vé bằng ngoại tệ được, còn
+        // center dùng PayOS/VNPAY vẫn bị chặn đúng như trước.
+        if (!resolved.gateway().supportsCurrency(order.getCurrencyCode())) {
+            throw new BusinessException("Cổng thanh toán của trung tâm không thu được "
+                    + order.getCurrencyCode() + ".");
+        }
 
         TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.GUEST_ORDER)
@@ -311,13 +314,15 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                 .partnerId(order.getPartnerId())
                 .provider(resolved.gateway().provider())
                 .amount(order.getTotalAmount())
+                .currencyCode(order.getCurrencyCode())
                 .build();
         intent = tuitionPaymentIntentRepository.save(intent); // flush id để dùng làm orderCode
 
         var checkout = resolved.gateway().createCheckout(
                 TuitionCheckoutRequest.builder()
                         .orderCode(intent.getId())
-                        .amount(order.getTotalAmount().longValueExact())
+                        .amount(order.getTotalAmount())
+                        .currency(order.getCurrencyCode())
                         .description("Ve MoovPark")
                         .returnUrl(buildPassViewUrl(order))
                         .cancelUrl(buildTicketsUrl(order))
@@ -363,9 +368,14 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
             log.warn("applyOnlinePayment: intent {} đã CANCELLED — bỏ qua", intentId);
             return false;
         }
-        if (intent.getAmount().longValueExact() != paidAmount) {
-            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={}, got={}",
-                    intentId, intent.getAmount(), paidAmount);
+        // So khớp bằng ĐÚNG quy tắc quy đổi của vendor đã tạo đơn (gatewayFor đọc
+        // intent.provider, không resolve lại theo center — xem javadoc gatewayFor).
+        // longValueExact() cũ ném ArithmeticException với mọi số tiền có phần lẻ.
+        long expectedVendorAmount = tuitionGatewayResolver.gatewayFor(intent.getProvider())
+                .toVendorAmount(intent.getAmount(), intent.getCurrencyCode());
+        if (expectedVendorAmount != paidAmount) {
+            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={} ({} {}), got={}",
+                    intentId, expectedVendorAmount, intent.getAmount(), intent.getCurrencyCode(), paidAmount);
             return false;
         }
 

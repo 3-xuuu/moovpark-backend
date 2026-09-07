@@ -49,9 +49,13 @@ public class PayOsGateway implements TuitionPaymentGateway {
     public TuitionCheckoutResult createCheckout(TuitionCheckoutRequest request, Map<String, String> credentials) {
         PayOS client = buildClient(credentials);
 
+        if (!supportsCurrency(request.currency())) {
+            throw new BusinessException("Tài khoản PayOS của trung tâm chỉ thu được VND.");
+        }
+
         CreatePaymentLinkRequest req = CreatePaymentLinkRequest.builder()
                 .orderCode(request.orderCode())
-                .amount(request.amount())
+                .amount(toVendorAmount(request.amount(), request.currency()))
                 .description(safeDescription(request.description()))
                 .returnUrl(request.returnUrl())
                 .cancelUrl(request.cancelUrl())
@@ -130,10 +134,12 @@ public class PayOsGateway implements TuitionPaymentGateway {
      * INVALID (giữ nguyên) — CHỈ PAID mới coi là SUCCESS thật.
      */
     @Override
-    public PaymentVerification queryPaymentLink(String orderCode, java.time.LocalDateTime createdAt,
+    public PaymentVerification queryPaymentLink(String orderCode, String paymentLinkId,
+                                                 java.time.LocalDateTime createdAt,
                                                  Map<String, String> credentials) {
-        // createdAt không dùng: PayOS tra cứu chỉ bằng orderCode. Tham số tồn tại
-        // vì VNPAY cần nó (xem javadoc interface) — bỏ qua ở đây là đúng, không phải sót.
+        // createdAt và paymentLinkId không dùng: PayOS tra cứu chỉ bằng orderCode. Hai
+        // tham số tồn tại vì VNPAY cần createdAt và Stripe cần paymentLinkId (xem javadoc
+        // interface) — bỏ qua ở đây là đúng, không phải sót.
         PayOS client = buildClient(credentials);
         long code;
         try {

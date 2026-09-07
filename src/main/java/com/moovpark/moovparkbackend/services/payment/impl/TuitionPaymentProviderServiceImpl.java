@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.payment.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SavePayOsRequest;
+import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SaveStripeRequest;
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SaveVnPayRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses.ProviderStatus;
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
@@ -79,7 +80,8 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
         String base = backendPublicBaseUrl + "/api/partner/tuition-payment-provider/webhook/";
         return Map.of(
                 TuitionPaymentProvider.PAYOS.name(), base + "payos/" + partnerId,
-                TuitionPaymentProvider.VNPAY.name(), base + "vnpay/" + partnerId);
+                TuitionPaymentProvider.VNPAY.name(), base + "vnpay/" + partnerId,
+                TuitionPaymentProvider.STRIPE.name(), base + "stripe/" + partnerId);
     }
 
     @Override
@@ -88,6 +90,19 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
         upsert(partnerId, TuitionPaymentProvider.PAYOS, request.clientId(), Map.of(
                 PayOsGateway.CredentialKeys.API_KEY, request.apiKey(),
                 PayOsGateway.CredentialKeys.CHECKSUM_KEY, request.checksumKey()));
+    }
+
+    /**
+     * WHY publishableKey đi vào cột client_id chứ không phải secretKey?
+     * -> Cột đó được đọc ngược ra cho FE hiển thị (xem {@link #getStatus}). Đặt secret
+     *    key vào đó là lộ khoá thu tiền của center ngay trên màn hình cấu hình.
+     */
+    @Override
+    @Transactional
+    public void saveStripe(Integer partnerId, SaveStripeRequest request) {
+        upsert(partnerId, TuitionPaymentProvider.STRIPE, request.publishableKey(), Map.of(
+                StripeTuitionGateway.CredentialKeys.SECRET_KEY, request.secretKey(),
+                StripeTuitionGateway.CredentialKeys.WEBHOOK_SECRET, request.webhookSecret()));
     }
 
     @Override

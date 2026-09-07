@@ -60,6 +60,11 @@ class RegistrationServiceImplPaymentIntentTest {
         revenueLedgerService = mock(RevenueLedgerService.class);
         tuitionPaymentIntentRepository = mock(TuitionPaymentIntentRepository.class);
         tuitionGatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+        // applyOnlinePayment quy đổi số tiền qua gateway của CHÍNH đơn (intent.provider).
+        // GOTCHA: phải dựng gateway TRƯỚC rồi mới thenReturn — vndGateway() có when()
+        // bên trong, gọi lồng trong thenReturn là Mockito ném UnfinishedStubbingException.
+        TuitionPaymentGateway defaultGateway = vndGateway();
+        when(tuitionGatewayResolver.gatewayFor(any())).thenReturn(defaultGateway);
         studentClassRepository = mock(StudentClassRepository.class);
 
         service = new RegistrationServiceImpl(
@@ -120,7 +125,7 @@ class RegistrationServiceImplPaymentIntentTest {
                     return i;
                 });
 
-        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        TuitionPaymentGateway gateway = vndGateway();
         Map<String, String> creds = Map.of("clientId", "c");
         when(tuitionGatewayResolver.resolveFor(42)).thenReturn(new Resolved(gateway, creds));
         when(gateway.createCheckout(any(), eq(creds)))
@@ -139,7 +144,9 @@ class RegistrationServiceImplPaymentIntentTest {
                 com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest.class);
         verify(gateway).createCheckout(checkoutReqCaptor.capture(), eq(creds));
         assertThat(checkoutReqCaptor.getValue().orderCode()).isEqualTo(999L);
-        assertThat(checkoutReqCaptor.getValue().amount()).isEqualTo(500_000L);
+        // amount ĐỔI Long -> BigDecimal (2026-09-07) — xem TuitionCheckoutRequest javadoc.
+        assertThat(checkoutReqCaptor.getValue().amount()).isEqualByComparingTo("500000");
+        assertThat(checkoutReqCaptor.getValue().currency()).isEqualTo("VND");
 
         verify(tuitionPaymentIntentRepository, times(2)).save(any(TuitionPaymentIntent.class));
     }
@@ -163,7 +170,7 @@ class RegistrationServiceImplPaymentIntentTest {
                     return intent;
                 });
 
-        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        TuitionPaymentGateway gateway = vndGateway();
         Map<String, String> credentials = Map.of("clientId", "branch-or-root-fallback");
         when(tuitionGatewayResolver.resolveFor(branchId)).thenReturn(new Resolved(gateway, credentials));
         when(gateway.createCheckout(any(), eq(credentials)))
@@ -274,4 +281,17 @@ class RegistrationServiceImplPaymentIntentTest {
         verify(moovPassKeyService).issueBundledForRegistration(registration, 4);
         verify(tuitionPaymentIntentRepository).save(intent);
     }
+
+    /**
+     * Mock gateway GIỮ NGUYÊN luật mặc định của interface: chỉ thu VND, quy đổi nguyên
+     * đồng. Cố ý {@code thenCallRealMethod} thay vì stub cứng true/giá trị — hai hàm đó
+     * chính là luật tiền đang test, stub cứng thì test chỉ còn kiểm tra chính cái stub.
+     */
+    private static TuitionPaymentGateway vndGateway() {
+        TuitionPaymentGateway g = mock(TuitionPaymentGateway.class);
+        when(g.supportsCurrency(any())).thenCallRealMethod();
+        when(g.toVendorAmount(any(), any())).thenCallRealMethod();
+        return g;
+    }
+
 }

@@ -70,6 +70,11 @@ class TuitionChargeServiceImplTest {
         studentRepository = mock(StudentRepository.class);
         registrationService = mock(RegistrationService.class);
         tuitionGatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+        // applyOnlinePayment quy đổi số tiền qua gateway của CHÍNH đơn (intent.provider).
+        // GOTCHA: phải dựng gateway TRƯỚC rồi mới thenReturn — vndGateway() có when()
+        // bên trong, gọi lồng trong thenReturn là Mockito ném UnfinishedStubbingException.
+        TuitionPaymentGateway defaultGateway = vndGateway();
+        when(tuitionGatewayResolver.gatewayFor(any())).thenReturn(defaultGateway);
 
         service = new TuitionChargeServiceImpl(
                 tuitionChargeRepository, tuitionPaymentIntentRepository, tuitionPlanRepository,
@@ -206,15 +211,20 @@ class TuitionChargeServiceImplTest {
     }
 
     @Test
-    void createPaymentIntentForParent_nonVnd_throws() {
+    void createPaymentIntentForParent_currencyGatewayCannotCollect_throws() {
+        // ĐỔI 2026-09-07: guard hỏi vendor thay vì so chuỗi "VND" cứng, nên resolver
+        // được gọi TRƯỚC guard (phải biết vendor mới biết nó thu được gì).
         var charge = dueCharge();
         charge.setCurrencyCode("SGD");
         when(tuitionChargeRepository.findById(1)).thenReturn(Optional.of(charge));
+        TuitionPaymentGateway gateway = vndGateway();
+        when(tuitionGatewayResolver.resolveFor(any()))
+                .thenReturn(new TuitionPaymentGatewayResolver.Resolved(gateway, Map.of()));
 
         assertThatThrownBy(() -> service.createPaymentIntentForParent(1, 200))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("VND");
-        verifyNoInteractions(tuitionGatewayResolver);
+                .hasMessageContaining("SGD");
+        verify(tuitionPaymentIntentRepository, never()).save(any());
     }
 
     @Test
@@ -241,7 +251,7 @@ class TuitionChargeServiceImplTest {
                 .findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(any(), any(), any(), any()))
                 .thenReturn(Optional.empty());
 
-        var gateway = mock(TuitionPaymentGateway.class);
+        var gateway = vndGateway();
         when(gateway.provider()).thenReturn(TuitionPaymentProvider.PAYOS);
         when(gateway.createCheckout(any(), any())).thenReturn(
                 new TuitionCheckoutResult("https://pay.example/new", "emv-qr", 1L, "link-1"));
@@ -316,4 +326,17 @@ class TuitionChargeServiceImplTest {
         assertThat(charge.getInvoiceId()).isEqualTo(555);
         assertThat(intent.getStatus()).isEqualTo(TuitionPaymentIntentStatus.PAID);
     }
+
+    /**
+     * Mock gateway GIỮ NGUYÊN luật mặc định của interface: chỉ thu VND, quy đổi nguyên
+     * đồng. Cố ý {@code thenCallRealMethod} thay vì stub cứng true/giá trị — hai hàm đó
+     * chính là luật tiền đang test, stub cứng thì test chỉ còn kiểm tra chính cái stub.
+     */
+    private static TuitionPaymentGateway vndGateway() {
+        TuitionPaymentGateway g = mock(TuitionPaymentGateway.class);
+        when(g.supportsCurrency(any())).thenCallRealMethod();
+        when(g.toVendorAmount(any(), any())).thenCallRealMethod();
+        return g;
+    }
+
 }

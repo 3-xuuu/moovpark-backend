@@ -120,7 +120,11 @@ public class VnPayTuitionGateway implements TuitionPaymentGateway {
     public TuitionCheckoutResult createCheckout(TuitionCheckoutRequest request, Map<String, String> credentials) {
         Creds creds = readCredentials(credentials);
 
-        if (request.amount() == null || request.amount() <= 0) {
+        if (!supportsCurrency(request.currency())) {
+            throw new BusinessException("Merchant VNPAY của trung tâm chỉ thu được VND.");
+        }
+        long vndAmount = toVendorAmount(request.amount(), request.currency());
+        if (vndAmount <= 0) {
             throw new BusinessException("Số tiền phải > 0");
         }
         if (request.orderCode() == null) {
@@ -134,7 +138,7 @@ public class VnPayTuitionGateway implements TuitionPaymentGateway {
         params.put("vnp_Command", "pay");
         params.put("vnp_TmnCode", creds.tmnCode());
         // VND × 100 — khác PayOS (VND nguyên). Xem javadoc class.
-        params.put("vnp_Amount", String.valueOf(request.amount() * 100L));
+        params.put("vnp_Amount", String.valueOf(vndAmount * 100L));
         params.put("vnp_CurrCode", "VND");
         // orderCode là id số của TuitionPaymentIntent → chuỗi số thuần, thoả yêu cầu
         // "vnp_TxnRef alphanumeric" của VNPAY mà không cần biến đổi gì.
@@ -151,7 +155,7 @@ public class VnPayTuitionGateway implements TuitionPaymentGateway {
         String checkoutUrl = baseUrl + "?" + query;
 
         log.info("VNPAY tuition checkout: orderCode={}, amount={} VND, tmnCode={}",
-                request.orderCode(), request.amount(), creds.tmnCode());
+                request.orderCode(), vndAmount, creds.tmnCode());
 
         // qrCode/paymentLinkId = null: luồng pay của VNPAY không trả 2 thứ này.
         return new TuitionCheckoutResult(checkoutUrl, null, request.orderCode(), null);
@@ -259,7 +263,8 @@ public class VnPayTuitionGateway implements TuitionPaymentGateway {
      * cứng một đơn mà phụ huynh có thể vẫn đang trả dở.</p>
      */
     @Override
-    public PaymentVerification queryPaymentLink(String orderCode, LocalDateTime createdAt,
+    public PaymentVerification queryPaymentLink(String orderCode, String paymentLinkId,
+                                                 LocalDateTime createdAt,
                                                  Map<String, String> credentials) {
         final Creds creds;
         try {

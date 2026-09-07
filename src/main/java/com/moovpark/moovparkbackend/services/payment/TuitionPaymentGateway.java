@@ -1,15 +1,17 @@
 package com.moovpark.moovparkbackend.services.payment;
 
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.services.payment.dto.PaymentVerification;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 /**
  * TuitionPaymentGateway — Strategy interface cho cổng thu HỌC PHÍ mà 1 CENTER
- * tự kết nối tài khoản riêng (PayOS trước, SePay/Casso sau).
+ * tự kết nối tài khoản riêng (PayOS/VNPAY thu VND, Stripe cho center quốc tế).
  *
  * WHY KHÔNG dùng chung {@link PaymentGateway}?
  * -> PaymentGateway là merchant CỦA MOOVPARK cho subscription (VNPAY/Stripe,
@@ -25,15 +27,62 @@ import java.util.Map;
  *
  * WHY credentials là Map<String,String> thay vì type riêng từng provider?
  * -> Giữ interface KHÔNG biết gì về shape credential cụ thể (client_id/api_key
- *    của PayOS khác hẳn SePay). Caller (TuitionPaymentGatewayResolver) chỉ
- *    decrypt JSON rồi đưa nguyên map; từng implementation tự biết field nào
- *    cần đọc bằng key gì.
+ *    của PayOS khác hẳn secret-key/webhook-secret của Stripe). Caller
+ *    (TuitionPaymentGatewayResolver) chỉ decrypt JSON rồi đưa nguyên map; từng
+ *    implementation tự biết field nào cần đọc bằng key gì.
  */
 public interface TuitionPaymentGateway {
 
     TuitionPaymentProvider provider();
 
-    /** @throws com.moovpark.moovparkbackend.exceptions.BusinessException khi credential thiếu/sai hoặc vendor từ chối */
+    /**
+     * Vendor này thu được đồng tiền đó không?
+     *
+     * <p><b>WHY nằm ở gateway chứ không phải một hằng số dùng chung?</b> Trước khi
+     * có Stripe, mọi vendor đều chỉ thu VND nên guard {@code !"VND".equals(...)}
+     * bị viết cứng rải rác ở 3 service (charge/registration/guest-order). Thêm một
+     * vendor đa tiền tệ mà giữ cách đó thì phải sửa đúng cả 3 chỗ và bất kỳ chỗ nào
+     * quên là phụ huynh bấm nút rồi vỡ giữa chừng ở tầng vendor. Hỏi chính gateway
+     * đang được resolve là cách duy nhất không thể quên.</p>
+     *
+     * <p>Mặc định = CHỈ VND (đúng cho PayOS và VNPAY). Vendor đa tiền tệ override.</p>
+     */
+    default boolean supportsCurrency(String currencyCode) {
+        return "VND".equalsIgnoreCase(currencyCode);
+    }
+
+    /**
+     * Quy đổi số tiền (đơn vị CHÍNH, như lưu trong DB) sang con số vendor thật sự
+     * làm việc — và cũng là con số vendor sẽ báo ngược lại ở
+     * {@link PaymentVerification#paidAmount()}.
+     *
+     * <p><b>WHY để gateway tự quy đổi thay vì caller nhân/chia sẵn?</b> Bảng
+     * "currency nào không có phần lẻ" KHÔNG giống nhau giữa các vendor. Ví dụ
+     * {@code CurrencyResolver.minorUnitsPerMajor} (bảng nội bộ, dùng cho lương/
+     * hoa hồng) coi IDR là 0 chữ số thập phân, còn Stripe coi IDR là 2 chữ số.
+     * Dùng chung một bảng cho cả hai mục đích là sai số tiền đúng 100 lần, không
+     * lỗi, không log — chỉ thấy khi tiền đã chạy. Mỗi gateway giữ bảng của vendor
+     * mình là ranh giới đúng.</p>
+     *
+     * <p>Mặc định = VND nguyên đồng (PayOS nhận thẳng; VNPAY nhân thêm 100 ở
+     * tầng riêng của nó vì {@code vnp_Amount} = VND × 100).</p>
+     *
+     * @throws BusinessException khi số tiền có phần lẻ mà đồng tiền không cho phép
+     */
+    default long toVendorAmount(BigDecimal amount, String currencyCode) {
+        if (amount == null) {
+            throw new BusinessException("Thiếu số tiền thanh toán.");
+        }
+        try {
+            // stripTrailingZeros trước: 500000.00 là VND hợp lệ, 500000.50 thì không.
+            return amount.stripTrailingZeros().setScale(0).longValueExact();
+        } catch (ArithmeticException ex) {
+            throw new BusinessException("Số tiền " + amount.toPlainString() + " "
+                    + currencyCode + " không hợp lệ — đồng tiền này không có đơn vị lẻ.");
+        }
+    }
+
+    /** @throws BusinessException khi credential thiếu/sai hoặc vendor từ chối */
     TuitionCheckoutResult createCheckout(TuitionCheckoutRequest request, Map<String, String> credentials);
 
     /**
@@ -41,22 +90,35 @@ public interface TuitionPaymentGateway {
      * có, cross-gateway, xem PaymentVerification javadoc — không cần type
      * riêng cho tuition vì shape outcome giống hệt).
      *
-     * @param rawPayload payload thô từ webhook (JSON string, hoặc đã parse
-     *                    thành Map tuỳ implementation — PayOS SDK nhận Object).
+     * @param rawPayload payload thô từ webhook. Shape tuỳ vendor và do CONTROLLER
+     *                   quyết định — PayOS nhận JSON đã parse (SDK tự làm việc với
+     *                   {@code Object}), VNPAY nhận {@code Map} query param, Stripe
+     *                   BẮT BUỘC nhận {@link com.moovpark.moovparkbackend.services
+     *                   .payment.dto.StripeWebhookPayload} vì chữ ký của Stripe ký
+     *                   trên CHUỖI BYTE GỐC — parse rồi serialize lại là hỏng chữ ký.
      */
     PaymentVerification verifyWebhook(Object rawPayload, Map<String, String> credentials);
 
     /**
-     * Đối soát chủ động theo orderCode — dùng khi webhook miss (mirror TransactionQueryable).
+     * Đối soát chủ động — dùng khi webhook miss (mirror TransactionQueryable).
      *
-     * @param createdAt thời điểm TẠO đơn gốc. PayOS không cần (tra cứu chỉ bằng
-     *                  orderCode), nhưng VNPAY BẮT BUỘC có {@code vnp_TransactionDate}
-     *                  để dựng chuỗi ký lệnh {@code querydr} — thiếu là VNPAY báo
-     *                  "không tìm thấy giao dịch". Tham số nằm ở interface thay vì
-     *                  để implementation tự đọc DB: gateway là adapter, không được
-     *                  phụ thuộc ngược vào tầng persistence (cùng nguyên tắc đã ghi
-     *                  ở {@link TransactionQueryable}).
+     * @param orderCode     mã đơn PHÍA TA ({@code TuitionPaymentIntent.id} dạng chuỗi).
+     *                      PayOS/VNPAY tra cứu bằng chính mã này.
+     * @param paymentLinkId định danh đơn PHÍA VENDOR ({@code TuitionPaymentIntent
+     *                      .paymentLinkId}, lưu lúc tạo checkout). BẮT BUỘC cho Stripe:
+     *                      Checkout Session KHÔNG tra cứu được theo
+     *                      {@code client_reference_id} (Stripe không hỗ trợ filter/search
+     *                      trên trường đó) nên chỉ còn đường {@code Session.retrieve(id)}.
+     *                      PayOS/VNPAY bỏ qua tham số này.
+     * @param createdAt     thời điểm TẠO đơn gốc. PayOS/Stripe không cần, nhưng VNPAY
+     *                      BẮT BUỘC có {@code vnp_TransactionDate} để dựng chuỗi ký lệnh
+     *                      {@code querydr} — thiếu là VNPAY báo "không tìm thấy giao dịch".
+     *
+     * <p>Cả hai tham số định danh nằm ở interface thay vì để implementation tự đọc DB:
+     * gateway là adapter, không được phụ thuộc ngược vào tầng persistence (cùng nguyên
+     * tắc đã ghi ở {@link TransactionQueryable}).</p>
      */
-    PaymentVerification queryPaymentLink(String orderCode, java.time.LocalDateTime createdAt,
+    PaymentVerification queryPaymentLink(String orderCode, String paymentLinkId,
+                                          java.time.LocalDateTime createdAt,
                                           Map<String, String> credentials);
 }

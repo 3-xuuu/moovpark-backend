@@ -15,6 +15,10 @@ import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
+import com.moovpark.moovparkbackend.services.payment.impl.PayOsGateway;
+import com.moovpark.moovparkbackend.services.payment.impl.StripeTuitionGateway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +43,7 @@ class TuitionPlanServiceImplTest {
     private ClassRepository classRepository;
     private PartnerPaymentProviderRepository paymentProviderRepository;
     private PartnerRepository partnerRepository;
+    private TuitionPaymentGatewayResolver gatewayResolver;
 
     private TuitionPlanServiceImpl service;
 
@@ -51,10 +56,15 @@ class TuitionPlanServiceImplTest {
         classRepository = mock(ClassRepository.class);
         paymentProviderRepository = mock(PartnerPaymentProviderRepository.class);
         partnerRepository = mock(PartnerRepository.class);
+        gatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+        // Gateway thật (không mock): supportsCurrency là logic thuần, mock nó đi thì
+        // test chỉ còn kiểm tra chính cái mock chứ không kiểm tra luật thật của vendor.
+        when(gatewayResolver.gatewayFor(TuitionPaymentProvider.PAYOS)).thenReturn(new PayOsGateway());
+        when(gatewayResolver.gatewayFor(TuitionPaymentProvider.STRIPE)).thenReturn(new StripeTuitionGateway());
 
         service = new TuitionPlanServiceImpl(
                 tuitionPlanRepository, classTuitionPlanRepository, classRepository,
-                paymentProviderRepository, partnerRepository);
+                paymentProviderRepository, partnerRepository, gatewayResolver);
 
         when(tuitionPlanRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(paymentProviderRepository.findByPartnerId(any())).thenReturn(Optional.empty());
@@ -123,11 +133,11 @@ class TuitionPlanServiceImplTest {
     @Test
     void save_nonVndCurrency_blockedWhenGatewayConnected() {
         when(paymentProviderRepository.findByPartnerId(PARTNER_ID))
-                .thenReturn(Optional.of(PartnerPaymentProvider.builder().partnerId(PARTNER_ID).build()));
+                .thenReturn(Optional.of(PartnerPaymentProvider.builder().partnerId(PARTNER_ID).provider(TuitionPaymentProvider.PAYOS).build()));
 
         assertThatThrownBy(() -> service.save(oneTimeRequest(null, "SGD"), PARTNER_ID))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("VND");
+                .hasMessageContaining("SGD");
         verify(tuitionPlanRepository, never()).save(any());
     }
 
@@ -145,10 +155,21 @@ class TuitionPlanServiceImplTest {
         when(partnerRepository.findById(PARTNER_ID))
                 .thenReturn(Optional.of(Partner.builder().id(PARTNER_ID).parentId(1).build()));
         when(paymentProviderRepository.findByPartnerId(1))
-                .thenReturn(Optional.of(PartnerPaymentProvider.builder().partnerId(1).build()));
+                .thenReturn(Optional.of(PartnerPaymentProvider.builder().partnerId(1).provider(TuitionPaymentProvider.PAYOS).build()));
 
         assertThatThrownBy(() -> service.save(oneTimeRequest(null, "SGD"), PARTNER_ID))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void save_nonVndCurrency_allowedWhenStripeConnected() {
+        // Đúng lý do tồn tại của cả đợt này: center quốc tế nối Stripe thì gói SGD hợp lệ.
+        when(paymentProviderRepository.findByPartnerId(PARTNER_ID))
+                .thenReturn(Optional.of(PartnerPaymentProvider.builder()
+                        .partnerId(PARTNER_ID).provider(TuitionPaymentProvider.STRIPE).build()));
+
+        var result = service.save(oneTimeRequest(null, "SGD"), PARTNER_ID);
+        assertThat(result.currencyCode()).isEqualTo("SGD");
     }
 
     // ── close ─────────────────────────────────────────────────────────

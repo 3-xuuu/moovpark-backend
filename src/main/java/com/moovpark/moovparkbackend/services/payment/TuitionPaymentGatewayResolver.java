@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.payment.impl.PayOsGateway;
+import com.moovpark.moovparkbackend.services.payment.impl.StripeTuitionGateway;
 import com.moovpark.moovparkbackend.services.payment.impl.VnPayTuitionGateway;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import lombok.extern.slf4j.Slf4j;
@@ -106,9 +107,34 @@ public class TuitionPaymentGatewayResolver {
     }
 
     private String publicIdKeyFor(TuitionPaymentProvider provider) {
-        return provider == TuitionPaymentProvider.VNPAY
-                ? VnPayTuitionGateway.CredentialKeys.TMN_CODE
-                : PayOsGateway.CredentialKeys.CLIENT_ID;
+        return switch (provider) {
+            case VNPAY -> VnPayTuitionGateway.CredentialKeys.TMN_CODE;
+            // Stripe: cột client_id giữ PUBLISHABLE key (pk_live_...) — định danh công
+            // khai, an toàn để lộ, mirror đúng vai trò clientId của PayOS. Secret key
+            // và webhook secret nằm trong blob mã hoá.
+            case STRIPE -> StripeTuitionGateway.CredentialKeys.PUBLISHABLE_KEY;
+            default -> PayOsGateway.CredentialKeys.CLIENT_ID;
+        };
+    }
+
+    /**
+     * Gateway theo enum, KHÔNG chạm DB và KHÔNG cần credential.
+     *
+     * <p><b>WHY cần đường này bên cạnh {@link #resolveFor}?</b> Lúc áp một giao dịch đã
+     * verify vào đơn, service phải quy đổi {@code intent.amount} (đơn vị chính) sang con
+     * số vendor để so khớp với số tiền vendor báo về — quy tắc quy đổi thuộc về gateway
+     * (xem {@code TuitionPaymentGateway.toVendorAmount}). Dùng {@code resolveFor} ở đó
+     * là sai hai lần: tốn một vòng đọc DB, và nếu center vừa đổi vendor thì nó trả về
+     * gateway MỚI trong khi đơn cũ được tạo bởi vendor CŨ — so khớp số tiền bằng quy tắc
+     * của vendor khác là đường thẳng tới "amount mismatch" oan. Ở đây tra đúng
+     * {@code intent.provider} đã ghi trên chính đơn đó.</p>
+     */
+    public TuitionPaymentGateway gatewayFor(TuitionPaymentProvider provider) {
+        TuitionPaymentGateway gateway = gateways.get(provider);
+        if (gateway == null) {
+            throw new BusinessException("Vendor " + provider + " chưa được hỗ trợ.");
+        }
+        return gateway;
     }
 
     private Map<String, String> decryptSensitiveFields(String credentialsEnc) {

@@ -159,15 +159,6 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         if (charge.getStatus() != TuitionChargeStatus.DUE) {
             throw new BusinessException("Khoản này không còn ở trạng thái chờ trả.");
         }
-        // Cả PayOS lẫn VNPAY đều chỉ thu VND (xem TuitionCheckoutRequest javadoc +
-        // VnPayTuitionGateway) — chặn NGAY ở đây thay vì để phụ huynh bấm rồi mới
-        // vỡ giữa chừng lúc checkout. TuitionPlanServiceImpl đã chặn tạo plan
-        // non-VND khi center có gateway kết nối, đây là lớp phòng thủ thứ 2 cho
-        // dữ liệu tạo trước khi center kết nối gateway.
-        if (!"VND".equalsIgnoreCase(charge.getCurrencyCode())) {
-            throw new BusinessException("Thanh toán online chỉ hỗ trợ VND.");
-        }
-
         // Dedupe: đã có intent PENDING chưa hết hạn → trả lại link cũ, không
         // tạo orderCode mới (PH tự bấm nhiều lần không nên spam link).
         var existing = tuitionPaymentIntentRepository
@@ -182,12 +173,21 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         }
 
         var resolved = tuitionGatewayResolver.resolveFor(charge.getPartnerId());
+        // Hỏi CHÍNH vendor đang kết nối thay vì so chuỗi "VND" cứng: center quốc tế nối
+        // Stripe thì SGD/USD hợp lệ, còn center dùng PayOS/VNPAY thì vẫn bị chặn ngay ở
+        // đây — trước khi phụ huynh bấm và vỡ giữa chừng ở tầng vendor.
+        if (!resolved.gateway().supportsCurrency(charge.getCurrencyCode())) {
+            throw new BusinessException("Cổng thanh toán của trung tâm không thu được "
+                    + charge.getCurrencyCode() + ".");
+        }
+
         TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.TUITION_CHARGE)
                 .sourceRefId(chargeId)
                 .partnerId(charge.getPartnerId())
                 .provider(resolved.gateway().provider())
                 .amount(charge.getTotalAmount())
+                .currencyCode(charge.getCurrencyCode())
                 .sessions(charge.getSessions())
                 .expiresAt(LocalDateTime.now().plusMinutes(intentTtlMinutes))
                 .build();
@@ -196,7 +196,8 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         var checkout = resolved.gateway().createCheckout(
                 TuitionCheckoutRequest.builder()
                         .orderCode(intent.getId())
-                        .amount(charge.getTotalAmount().longValueExact())
+                        .amount(charge.getTotalAmount())
+                        .currency(charge.getCurrencyCode())
                         .description("Hoc phi")
                         .returnUrl(payOsReturnUrl)
                         .cancelUrl(payOsCancelUrl)
@@ -243,9 +244,14 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
             log.warn("applyOnlinePayment: intent {} đã CANCELLED — bỏ qua", intentId);
             return false;
         }
-        if (intent.getAmount().longValueExact() != paidAmount) {
-            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={}, got={}",
-                    intentId, intent.getAmount(), paidAmount);
+        // So khớp bằng ĐÚNG quy tắc quy đổi của vendor đã tạo đơn (gatewayFor đọc
+        // intent.provider, không resolve lại theo center — xem javadoc gatewayFor).
+        // longValueExact() cũ ném ArithmeticException với mọi số tiền có phần lẻ.
+        long expectedVendorAmount = tuitionGatewayResolver.gatewayFor(intent.getProvider())
+                .toVendorAmount(intent.getAmount(), intent.getCurrencyCode());
+        if (expectedVendorAmount != paidAmount) {
+            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={} ({} {}), got={}",
+                    intentId, expectedVendorAmount, intent.getAmount(), intent.getCurrencyCode(), paidAmount);
             return false;
         }
 

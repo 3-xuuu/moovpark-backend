@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.payment;
 
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SavePayOsRequest;
+import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SaveStripeRequest;
 import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.SaveVnPayRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses.ProviderStatus;
 
@@ -21,6 +22,12 @@ public interface TuitionPaymentProviderService {
      * mỗi partner chỉ một vendor.
      */
     void saveVnPay(Integer partnerId, SaveVnPayRequest request);
+
+    /**
+     * Upsert cấu hình Stripe của center — dành cho trung tâm ngoài Việt Nam (PayOS và
+     * VNPAY chỉ thu VND). Cùng quy tắc ghi đè như {@link #savePayOs}.
+     */
+    void saveStripe(Integer partnerId, SaveStripeRequest request);
 
     void delete(Integer partnerId);
 }

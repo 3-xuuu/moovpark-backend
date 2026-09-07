@@ -97,6 +97,10 @@ public class Endpoints {
             // tu tinh) — {partnerId} trong path chi de biet dung credential nao,
             // KHONG phai rao chan. Xem TuitionPaymentProviderController.payosWebhook.
             "/api/partner/tuition-payment-provider/webhook/payos/{partnerId}",
+            // Stripe webhook thu hoc phi cua center quoc te — cung nguyen tac: goi
+            // server-to-server khong JWT, rao chan that la chu ky HMAC verify bang
+            // webhook secret RIENG cua center (StripeTuitionGateway.verifyWebhook).
+            "/api/partner/tuition-payment-provider/webhook/stripe/{partnerId}",
             "/api/public/tenants/{slug}/franchise-inquiries",
             // Nộp hồ sơ chuyển sang /api/talent/jobs/{slug}/apply (bắt buộc đăng
             // nhập) — xem TalentSelfController#applyToJob.

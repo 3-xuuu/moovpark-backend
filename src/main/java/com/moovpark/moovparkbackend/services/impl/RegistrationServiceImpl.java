@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
@@ -400,9 +401,39 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     }
 
     /**
-     * Tạo link thanh toán online (PayOS) cho đơn đã PAID — Bước 1 (staff chốt
-     * số tiền bằng tay, xem TuitionPaymentIntent javadoc). id vừa tạo dùng
-     * thẳng làm orderCode gửi cổng — không cần sinh mã riêng.
+     * Đơn tiền tệ cho một link thanh toán tạo từ registration.
+     *
+     * <p><b>WHY phải suy ra thay vì có sẵn một cột?</b> Luồng registration là luồng CŨ:
+     * staff gõ số tiền bằng tay, và cả {@code registration_requests} lẫn {@code invoices}
+     * đều không có cột currency vì trước 2026-09-07 mọi thứ mặc nhiên là VND. Từ khi
+     * center quốc tế nối Stripe, gửi cứng "VND" cho một center Singapore sẽ tạo đơn
+     * 500.000 VND thay vì 500 SGD — sai đúng ba bậc, Stripe vẫn nhận.</p>
+     *
+     * <p>Thứ tự suy ra, từ đáng tin nhất xuống:</p>
+     * <ol>
+     *   <li><b>TuitionCharge gắn với đơn</b> — có currency thật do chính bảng giá sinh ra.</li>
+     *   <li><b>Country của partner</b> — dùng khi staff gõ tay không qua bảng giá.</li>
+     *   <li><b>VND</b> — partner chưa khai country (dữ liệu cũ, gần như chắc chắn là VN).</li>
+     * </ol>
+     *
+     * <p>Kết quả luôn được {@code gateway.supportsCurrency} kiểm lại ở nơi gọi, nên đoán
+     * sai sẽ dừng ở một thông báo rõ ràng cho staff chứ không thu nhầm tiền.</p>
+     */
+    private String resolvePaymentCurrency(Integer registrationRequestId, Integer ownerPartnerId) {
+        return tuitionChargeRepository.findFirstByRegistrationRequestIdOrderByCreatedAtDesc(registrationRequestId)
+                .map(TuitionCharge::getCurrencyCode)
+                .filter(c -> c != null && !c.isBlank())
+                .orElseGet(() -> partnerRepository.findById(ownerPartnerId)
+                        .map(Partner::getCountry)
+                        .filter(c -> c != null && !c.isBlank())
+                        .map(CurrencyResolver::fromCountry)
+                        .orElse("VND"));
+    }
+
+    /**
+     * Tạo link thanh toán online (PayOS/VNPAY/Stripe) cho đơn đã PAID — Bước 1 (staff
+     * chốt số tiền bằng tay, xem TuitionPaymentIntent javadoc). id vừa tạo dùng thẳng
+     * làm orderCode gửi cổng — không cần sinh mã riêng.
      */
     @Override
     @Transactional
@@ -422,12 +453,18 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // tiền (center có thể đã chuyển từ PayOS sang VNPAY) — trước đây hardcode PAYOS.
         var resolved = tuitionGatewayResolver.resolveFor(ownerPartnerId);
 
+        String currency = resolvePaymentCurrency(registrationRequestId, ownerPartnerId);
+        if (!resolved.gateway().supportsCurrency(currency)) {
+            throw new BusinessException("Cổng thanh toán của trung tâm không thu được " + currency + ".");
+        }
+
         TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.REGISTRATION)
                 .sourceRefId(registrationRequestId)
                 .partnerId(ownerPartnerId)
                 .provider(resolved.gateway().provider())
                 .amount(req.amount())
+                .currencyCode(currency)
                 .sessions(req.sessions())
                 .note(req.note())
                 .invoiceRequested(Boolean.TRUE.equals(req.invoiceRequested()))
@@ -441,7 +478,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         var checkout = resolved.gateway().createCheckout(
                 TuitionCheckoutRequest.builder()
                         .orderCode(intent.getId())
-                        .amount(req.amount().longValueExact())
+                        .amount(req.amount())
+                        .currency(currency)
                         .description("Hoc phi")
                         .returnUrl(payOsReturnUrl)
                         .cancelUrl(payOsCancelUrl)
@@ -517,9 +555,14 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
             log.warn("applyOnlinePayment: intent {} đã CANCELLED — bỏ qua", intentId);
             return false;
         }
-        if (intent.getAmount().longValueExact() != paidAmount) {
-            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={}, got={}",
-                    intentId, intent.getAmount(), paidAmount);
+        // So khớp bằng ĐÚNG quy tắc quy đổi của vendor đã tạo đơn (gatewayFor đọc
+        // intent.provider, không resolve lại theo center — xem javadoc gatewayFor).
+        // longValueExact() cũ ném ArithmeticException với mọi số tiền có phần lẻ.
+        long expectedVendorAmount = tuitionGatewayResolver.gatewayFor(intent.getProvider())
+                .toVendorAmount(intent.getAmount(), intent.getCurrencyCode());
+        if (expectedVendorAmount != paidAmount) {
+            log.warn("applyOnlinePayment: amount mismatch intent={}, expected={} ({} {}), got={}",
+                    intentId, expectedVendorAmount, intent.getAmount(), intent.getCurrencyCode(), paidAmount);
             return false;
         }
 

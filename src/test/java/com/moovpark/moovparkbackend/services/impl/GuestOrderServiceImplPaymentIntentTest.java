@@ -69,6 +69,11 @@ class GuestOrderServiceImplPaymentIntentTest {
         emailService = mock(EmailService.class);
         tuitionPaymentIntentRepository = mock(TuitionPaymentIntentRepository.class);
         tuitionGatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+        // applyOnlinePayment quy đổi số tiền qua gateway của CHÍNH đơn (intent.provider).
+        // GOTCHA: phải dựng gateway TRƯỚC rồi mới thenReturn — vndGateway() có when()
+        // bên trong, gọi lồng trong thenReturn là Mockito ném UnfinishedStubbingException.
+        TuitionPaymentGateway defaultGateway = vndGateway();
+        when(tuitionGatewayResolver.gatewayFor(any())).thenReturn(defaultGateway);
 
         service = new GuestOrderServiceImpl(
                 orderRepository,
@@ -116,12 +121,19 @@ class GuestOrderServiceImplPaymentIntentTest {
     }
 
     @Test
-    void createPaymentIntent_rejectsNonVndCurrency() {
+    void createPaymentIntent_rejectsCurrencyGatewayCannotCollect() {
+        // ĐỔI 2026-09-07: guard chuyển từ so chuỗi "VND" cứng sang hỏi chính vendor
+        // (center nối Stripe thì SGD hợp lệ). Vì vậy resolver GIỜ ĐƯỢC gọi trước guard —
+        // không còn verifyNoInteractions, và thông báo nêu đích danh đồng tiền bị từ chối.
         var order = pendingOrder(1, "SGD");
         when(orderRepository.findById(1)).thenReturn(Optional.of(order));
+        TuitionPaymentGateway gateway = vndGateway();
+        when(tuitionGatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, Map.of()));
 
-        assertThatThrownBy(() -> service.createPaymentIntent(1)).isInstanceOf(BusinessException.class);
-        verifyNoInteractions(tuitionGatewayResolver);
+        assertThatThrownBy(() -> service.createPaymentIntent(1))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("SGD");
+        verify(tuitionPaymentIntentRepository, never()).save(any());
     }
 
     @Test
@@ -139,7 +151,7 @@ class GuestOrderServiceImplPaymentIntentTest {
                     return i;
                 });
 
-        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        TuitionPaymentGateway gateway = vndGateway();
         Map<String, String> creds = Map.of("clientId", "c");
         when(tuitionGatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, creds));
         when(gateway.createCheckout(any(), eq(creds)))
@@ -154,7 +166,11 @@ class GuestOrderServiceImplPaymentIntentTest {
                 com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest.class);
         verify(gateway).createCheckout(captor.capture(), eq(creds));
         assertThat(captor.getValue().orderCode()).isEqualTo(555L);
-        assertThat(captor.getValue().amount()).isEqualTo(200_000L);
+        // amount ĐỔI Long -> BigDecimal (2026-09-07): gateway tự quy đổi sang đơn vị
+        // vendor, caller không nhân/chia nữa. currency phải đi kèm, nếu không Stripe
+        // không biết 200000 là VND hay cent.
+        assertThat(captor.getValue().amount()).isEqualByComparingTo("200000");
+        assertThat(captor.getValue().currency()).isEqualTo("VND");
     }
 
     /**
@@ -178,7 +194,7 @@ class GuestOrderServiceImplPaymentIntentTest {
         partner.setSlug("hcm1");
         when(partnerRepository.findById(1)).thenReturn(Optional.of(partner));
 
-        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        TuitionPaymentGateway gateway = vndGateway();
         when(tuitionGatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, Map.of()));
         when(gateway.createCheckout(any(), any()))
                 .thenReturn(new TuitionCheckoutResult("https://payos/x", "qr", 555L, "link-1"));
@@ -247,7 +263,7 @@ class GuestOrderServiceImplPaymentIntentTest {
                 });
         when(partnerRepository.findById(1)).thenReturn(Optional.of(partner));
 
-        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        TuitionPaymentGateway gateway = vndGateway();
         when(tuitionGatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, Map.of()));
         when(gateway.createCheckout(any(), any()))
                 .thenReturn(new TuitionCheckoutResult("https://payos/x", "qr", 555L, "link-1"));
@@ -404,4 +420,17 @@ class GuestOrderServiceImplPaymentIntentTest {
                         && "PAYOS".equals(invoice.getPaymentProvider())
                         && "FT001".equals(invoice.getPaymentReference())));
     }
+
+    /**
+     * Mock gateway GIỮ NGUYÊN luật mặc định của interface: chỉ thu VND, quy đổi nguyên
+     * đồng. Cố ý {@code thenCallRealMethod} thay vì stub cứng true/giá trị — hai hàm đó
+     * chính là luật tiền đang test, stub cứng thì test chỉ còn kiểm tra chính cái stub.
+     */
+    private static TuitionPaymentGateway vndGateway() {
+        TuitionPaymentGateway g = mock(TuitionPaymentGateway.class);
+        when(g.supportsCurrency(any())).thenCallRealMethod();
+        when(g.toVendorAmount(any(), any())).thenCallRealMethod();
+        return g;
+    }
+
 }
