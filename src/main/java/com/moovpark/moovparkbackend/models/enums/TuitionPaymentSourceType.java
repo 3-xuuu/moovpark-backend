@@ -16,12 +16,16 @@ package com.moovpark.moovparkbackend.models.enums;
  *   link). REGISTRATION giữ nguyên — có row thật ở prod trước khi
  *   TuitionPlan/TuitionCharge tồn tại, không đổi ngữ nghĩa dữ liệu cũ.
  *
- * - MOOVPASS_TOPUP → sourceRefId = moov_pass_keys.id (Pha 3 — phụ huynh TỰ nạp
- *   thêm buổi vào thẻ Session Pass đang có. Trước đó {@code topUpSessions} chỉ
+ * - MOOVPASS_TOPUP → sourceRefId = moov_pass_topup_requests.id (Pha 3 — phụ
+ *   huynh XIN nạp thêm buổi vào thẻ Session Pass đang có, staff DUYỆT (chốt số
+ *   buổi + giảm giá nếu có) mới mở đường trả tiền. KHÔNG phải
+ *   moov_pass_keys.id — request là nơi chốt giá lúc staff duyệt, key chỉ là
+ *   nơi cộng buổi sau khi đã trả xong. Trước đó {@code topUpSessions} chỉ
  *   staff bấm được và số tiền gõ tay; giá giờ lấy từ
- *   {@code center_key_configs.price_per_session} nên phụ huynh tự mua được).
- *   Số buổi mua nằm ở {@code TuitionPaymentIntent.sessions} — KHÔNG suy lại từ
- *   số tiền lúc webhook về, vì giá có thể đã đổi giữa lúc tạo link và lúc trả.
+ *   {@code center_key_configs.price_per_session} nên phụ huynh xin được, staff
+ *   không phải gõ tay số tiền nữa — nhưng vẫn phải duyệt trước khi thu tiền.
+ *   Số buổi CỘNG VÀO THẺ lấy từ {@code MoovPassTopUpRequest.approvedSessions}
+ *   (chốt lúc duyệt), KHÔNG suy lại từ số tiền lúc webhook về.
  *
  * WHY chưa thêm EVENT_REGISTRATION?
  * -> Chưa có code nào dùng tới — thêm enum value trước khi có

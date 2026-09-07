@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.AppMoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpQuote;
+import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpRequestSummary;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.AppIdentityGuard;
@@ -15,23 +16,23 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 /**
- * Phu huynh tu nap them buoi vao the Session Pass (Pha 3).
- *
- * <p>Truoc day {@code topUpSessions} chi staff bam duoc va so tien go tay. Gia da
- * co san o {@code center_key_configs.price_per_session} nen phu huynh tu mua duoc —
- * mon re nhat cua Pha 3 vi khong can bang gia moi, khong can migration.</p>
+ * Phụ huynh XIN nạp thêm buổi vào thẻ Session Pass, chờ staff duyệt mới trả
+ * tiền được (Pha 3). Không tự ý nạp — xem javadoc MoovPassTopUpServiceImpl
+ * cho lý do đổi hướng khỏi bản tự phục vụ ban đầu.
  */
 @RestController
 @RequestMapping("/api/app/moovpass")
 @RequiredArgsConstructor
-@Tag(name = "App - MoovPass Top-up", description = "Parent self-service session top-up (Pha 3)")
+@Tag(name = "App - MoovPass Top-up", description = "Parent requests session top-up, staff must approve (Pha 3)")
 public class AppMoovPassTopUpController {
 
     private final MoovPassTopUpService topUpService;
     private final AppIdentityGuard identityGuard;
 
-    @Operation(summary = "Bao gia nap them buoi cho 1 the — available=false kem ly do neu khong mua duoc")
+    @Operation(summary = "Báo giá THAM KHẢO — available=false kèm lý do nếu không xin được")
     @GetMapping("/cards/{keyId}/top-up-quote")
     @PreAuthorize("hasRole('PARENT')")
     public ResponseEntity<TopUpQuote> quote(
@@ -42,20 +43,41 @@ public class AppMoovPassTopUpController {
         return ResponseEntity.ok(topUpService.quote(keyId, parent.getId()));
     }
 
-    /**
-     * WHY khong nhan so tien tu client? — So tien luon do server nhan tu don gia trong
-     * bang gia cua trung tam. Nhan so tien tu app la mo duong mua 10 buoi gia 1 dong.
-     * Mirror dung {@code AppTuitionChargeController.createPaymentIntent}.
-     */
-    @Operation(summary = "Sinh link thanh toan de nap them buoi — amount do server tinh")
-    @PostMapping("/cards/{keyId}/top-up-intent")
+    @Operation(summary = "Xin nạp thêm buổi — tạo yêu cầu PENDING, KHÔNG trả tiền ngay")
+    @PostMapping("/cards/{keyId}/top-up-requests")
     @PreAuthorize("hasRole('PARENT')")
-    public ResponseEntity<PaymentIntentResponse> createTopUpIntent(
+    public ResponseEntity<TopUpRequestSummary> requestTopUp(
             @PathVariable Integer keyId,
             @Valid @RequestBody AppMoovPassTopUpRequest request,
             @AuthenticationPrincipal User user) {
         var parent = identityGuard.requireParent(user, request.parentId());
         return ResponseEntity.ok(
-                topUpService.createTopUpIntent(keyId, parent.getId(), request.additionalSessions()));
+                topUpService.requestTopUp(keyId, parent.getId(), request.requestedSessions()));
+    }
+
+    @Operation(summary = "Lịch sử yêu cầu nạp buổi của phụ huynh")
+    @GetMapping("/top-up-requests")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<List<TopUpRequestSummary>> listForParent(
+            @RequestParam Integer parentId,
+            @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        return ResponseEntity.ok(topUpService.listForParent(parent.getId()));
+    }
+
+    /**
+     * WHY chỉ nhận requestId, không nhận số buổi/số tiền? — Giá và số buổi đã CHỐT
+     * lúc staff duyệt (nằm trên chính request). Nhận lại từ client là mở đường sửa
+     * một con số đã được cam kết.
+     */
+    @Operation(summary = "Sinh link thanh toán cho yêu cầu ĐÃ ĐƯỢC DUYỆT")
+    @PostMapping("/top-up-requests/{requestId}/payment-intent")
+    @PreAuthorize("hasRole('PARENT')")
+    public ResponseEntity<PaymentIntentResponse> createPaymentIntent(
+            @PathVariable Integer requestId,
+            @RequestParam Integer parentId,
+            @AuthenticationPrincipal User user) {
+        var parent = identityGuard.requireParent(user, parentId);
+        return ResponseEntity.ok(topUpService.createPaymentIntent(requestId, parent.getId()));
     }
 }

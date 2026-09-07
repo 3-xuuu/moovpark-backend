@@ -359,6 +359,9 @@ public class Endpoints {
      */
     public static final String[] MOOVPASS_ADMIN_ROUTES = {
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
+            // Duyệt/từ chối yêu cầu nạp buổi của phụ huynh (Pha 3, docs/TUITION_PLAN.md)
+            // — cùng nhóm quyền vì cũng chạm thẻ và tiền của trung tâm.
+            "/api/partner/moovpass-topup-requests", "/api/partner/moovpass-topup-requests/**",
             "/api/reception/moovpass", "/api/reception/moovpass/**",
             "/api/moovpass/keys", "/api/moovpass/keys/**",
             "/api/moovpass/scan-history", "/api/moovpass/scan-history/**",

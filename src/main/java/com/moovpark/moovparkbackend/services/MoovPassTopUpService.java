@@ -1,21 +1,46 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.ApproveRequest;
+import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.RejectRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpQuote;
+import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpRequestSummary;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 
+import java.util.List;
+
 /**
- * Phu huynh tu nap them buoi vao the Session Pass (docs/TUITION_PLAN.md Pha 3).
- * Xem javadoc {@code MoovPassTopUpServiceImpl} de biet vi sao tach khoi
- * MoovPassKeyService (do la cac thao tac cua STAFF).
+ * Phụ huynh XIN nạp thêm buổi vào thẻ Session Pass, staff DUYỆT mới cho trả
+ * tiền (docs/TUITION_PLAN.md Pha 3). Xem javadoc {@code MoovPassTopUpServiceImpl}
+ * để biết vì sao tách khỏi MoovPassKeyService (đó là thao tác của STAFF).
  */
 public interface MoovPassTopUpService {
 
-    /** Co mua them buoi duoc khong + don gia. Khong nem loi khi khong mua duoc. */
+    /** Báo giá THAM KHẢO — không nhất thiết khớp giá staff chốt lúc duyệt. */
     TopUpQuote quote(Integer keyId, Integer parentId);
 
+    /** Phụ huynh tạo yêu cầu — vào PENDING, chưa có giá nào chốt. */
+    TopUpRequestSummary requestTopUp(Integer keyId, Integer parentId, int requestedSessions);
+
+    /** Lịch sử yêu cầu của 1 phụ huynh — màn app. */
+    List<TopUpRequestSummary> listForParent(Integer parentId);
+
     /**
-     * Sinh link thanh toan cho {@code additionalSessions} buoi.
-     * So tien luon do server nhan tu don gia — KHONG nhan tu client.
+     * Sinh link thanh toán cho request ĐÃ APPROVED.
+     * @throws com.moovpark.moovparkbackend.exceptions.BusinessException khi request
+     *         chưa được duyệt hoặc đã ở trạng thái khác
      */
-    PaymentIntentResponse createTopUpIntent(Integer keyId, Integer parentId, int additionalSessions);
+    PaymentIntentResponse createPaymentIntent(Integer requestId, Integer parentId);
+
+    /** Hàng chờ duyệt của 1 center — tab admin. */
+    List<TopUpRequestSummary> listPendingForPartner(Integer partnerId);
+
+    /**
+     * Staff chốt số buổi + giá, mở đường cho phụ huynh trả tiền.
+     * PENDING → APPROVED. Không cộng buổi ngay — chỉ cộng sau khi cổng xác
+     * nhận đã thu tiền (xem {@code applyOnlinePayment}).
+     */
+    TopUpRequestSummary approve(Integer requestId, Integer partnerId, Integer staffUserId, ApproveRequest request);
+
+    /** PENDING → REJECTED. Phụ huynh xin lại được (tạo request mới). */
+    TopUpRequestSummary reject(Integer requestId, Integer partnerId, RejectRequest request);
 }

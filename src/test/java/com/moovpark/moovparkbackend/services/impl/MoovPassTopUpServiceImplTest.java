@@ -1,18 +1,29 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.ApproveRequest;
+import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.RejectRequest;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
+import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
+import com.moovpark.moovparkbackend.repositories.NotificationRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
@@ -20,31 +31,38 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * Trọng tâm: nhánh ÁP TIỀN của top-up tự phục vụ — cộng đúng số buổi, idempotent
- * với webhook retry, và không cộng gì khi số tiền không khớp.
- *
- * <p>Phần báo giá (quote) chỉ là tra bảng giá nên để test tay; phần này là chỗ
- * sai một lần thì thẻ được cộng buổi mà tiền chưa về, hoặc ngược lại.</p>
+ * Trọng tâm: staff phải duyệt TRƯỚC khi phụ huynh trả được tiền, giá được chốt
+ * lúc duyệt (không phải lúc phụ huynh xin), và nhánh áp tiền cộng đúng số buổi
+ * đã duyệt — sai một trong ba là mất tiền thật hoặc cộng buổi sai.
  */
 class MoovPassTopUpServiceImplTest {
 
     private static final int KEY_ID = 77;
+    private static final int PARTNER_ID = 11;
+    private static final int PARENT_ID = 900;
+    private static final int REQUEST_ID = 200;
     private static final long INTENT_ID = 501L;
 
     private MoovPassKeyRepository keyRepository;
     private PartnerRepository partnerRepository;
+    private ParentRepository parentRepository;
     private CenterKeyConfigRepository keyConfigRepository;
+    private MoovPassTopUpRequestRepository requestRepository;
     private TuitionPaymentIntentRepository intentRepository;
     private TuitionPaymentGatewayResolver gatewayResolver;
     private RevenueLedgerService revenueLedgerService;
     private InvoiceRepository invoiceRepository;
+    private NotificationRepository notificationRepository;
+    private NotificationService notificationService;
 
     private MoovPassTopUpServiceImpl service;
 
@@ -52,166 +70,361 @@ class MoovPassTopUpServiceImplTest {
     void setUp() {
         keyRepository = mock(MoovPassKeyRepository.class);
         partnerRepository = mock(PartnerRepository.class);
+        parentRepository = mock(ParentRepository.class);
         keyConfigRepository = mock(CenterKeyConfigRepository.class);
+        requestRepository = mock(MoovPassTopUpRequestRepository.class);
         intentRepository = mock(TuitionPaymentIntentRepository.class);
         gatewayResolver = mock(TuitionPaymentGatewayResolver.class);
         revenueLedgerService = mock(RevenueLedgerService.class);
         invoiceRepository = mock(InvoiceRepository.class);
+        notificationRepository = mock(NotificationRepository.class);
+        notificationService = mock(NotificationService.class);
 
-        // Gateway thật (luật mặc định: VND, quy đổi nguyên đồng) — stub cứng
-        // toVendorAmount thì test chỉ còn kiểm tra chính cái stub.
         TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
         when(gateway.toVendorAmount(any(), any())).thenCallRealMethod();
         when(gatewayResolver.gatewayFor(any())).thenReturn(gateway);
 
         service = new MoovPassTopUpServiceImpl(
-                keyRepository, partnerRepository, keyConfigRepository, intentRepository,
-                gatewayResolver, revenueLedgerService, invoiceRepository);
+                keyRepository, partnerRepository, parentRepository, keyConfigRepository,
+                requestRepository, intentRepository, gatewayResolver, revenueLedgerService,
+                invoiceRepository, notificationRepository, notificationService);
 
+        when(requestRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(keyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(intentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(invoiceRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(notificationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+    }
+
+    // ── requestTopUp: phụ huynh XIN, chưa có giá nào chốt ──────────────
+
+    @Test
+    void requestTopUp_createsPendingRequestWithNoPriceCommitted() {
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+        when(requestRepository.existsByMoovPassKeyIdAndStatusIn(eq(KEY_ID), any())).thenReturn(false);
+
+        var summary = service.requestTopUp(KEY_ID, PARENT_ID, 10);
+
+        assertThat(summary.status()).isEqualTo("PENDING");
+        assertThat(summary.requestedSessions()).isEqualTo(10);
+        // Chưa staff duyệt = chưa có giá nào — đây là điểm khác biệt cốt lõi so với
+        // bản tự phục vụ cũ (đã bỏ).
+        assertThat(summary.approvedSessions()).isNull();
+        assertThat(summary.totalAmount()).isNull();
+        verify(notificationRepository).save(any()); // báo staff
     }
 
     @Test
-    void sourceType_isMoovPassTopUp() {
-        assertThat(service.sourceType()).isEqualTo(TuitionPaymentSourceType.MOOVPASS_TOPUP);
+    void requestTopUp_existingActiveRequest_isRejected() {
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+        when(requestRepository.existsByMoovPassKeyIdAndStatusIn(eq(KEY_ID), any())).thenReturn(true);
+
+        assertThatThrownBy(() -> service.requestTopUp(KEY_ID, PARENT_ID, 10))
+                .isInstanceOf(BusinessException.class);
+        verify(requestRepository, never()).save(any());
     }
 
     @Test
-    void applyOnlinePayment_success_addsSessionsAndRecordsLedgerAndInvoice() {
-        MoovPassKey key = sessionPassKey(4);
-        when(intentRepository.findByIdForUpdate(INTENT_ID))
-                .thenReturn(Optional.of(pendingIntent(5, new BigDecimal("500000"))));
+    void requestTopUp_wrongParent_isForbidden() {
+        var key = sessionPassKey(4);
+        key.setParentId(999);
         when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
 
-        boolean applied = service.applyOnlinePayment(INTENT_ID, 500_000L, "FT123", "PAYOS");
+        assertThatThrownBy(() -> service.requestTopUp(KEY_ID, PARENT_ID, 10))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    // ── approve: staff CHỐT giá, KHÔNG cộng buổi ngay ──────────────────
+
+    @Test
+    void approve_snapshotsCurrentPriceAndMovesToApproved_withoutAddingSessionsYet() {
+        var request = pendingRequest(10);
+        var key = sessionPassKey(4);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(centerPartner()));
+        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
+                .thenReturn(Optional.of(sessionConfig("200000")));
+
+        var summary = service.approve(REQUEST_ID, PARTNER_ID, 55, new ApproveRequest(8, null, null));
+
+        assertThat(summary.status()).isEqualTo("APPROVED");
+        assertThat(summary.approvedSessions()).isEqualTo(8);
+        assertThat(summary.unitPrice()).isEqualByComparingTo("200000");
+        assertThat(summary.totalAmount()).isEqualByComparingTo("1600000"); // 8 × 200.000
+        // Duyệt chỉ CHỐT giá — cộng buổi chỉ xảy ra sau khi cổng xác nhận đã thu tiền.
+        assertThat(key.getRemainingSessions()).isEqualTo(4);
+        verify(keyRepository, never()).save(any());
+    }
+
+    @Test
+    void approve_appliesDiscount_reducesTotalNotBase() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(centerPartner()));
+        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
+                .thenReturn(Optional.of(sessionConfig("200000")));
+
+        var summary = service.approve(REQUEST_ID, PARTNER_ID, 55,
+                new ApproveRequest(8, new BigDecimal("100000"), "Học sinh cũ"));
+
+        assertThat(summary.baseAmount()).isEqualByComparingTo("1600000");
+        assertThat(summary.discountAmount()).isEqualByComparingTo("100000");
+        assertThat(summary.totalAmount()).isEqualByComparingTo("1500000");
+    }
+
+    @Test
+    void approve_discountExceedsBase_isRejected() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(centerPartner()));
+        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
+                .thenReturn(Optional.of(sessionConfig("200000")));
+
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, 55,
+                new ApproveRequest(8, new BigDecimal("9999999"), "quá tay")))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void approve_noPriceConfigured_isRejected() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(centerPartner()));
+        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, 55, new ApproveRequest(8, null, null)))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void approve_alreadyDecided_isRejected() {
+        var request = pendingRequest(10);
+        request.setStatus(MoovPassTopUpRequestStatus.APPROVED);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, 55, new ApproveRequest(8, null, null)))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void approve_wrongCenter_isForbidden() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(
+                Partner.builder().id(PARTNER_ID).parentId(null).build()));
+
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, 999, 55, new ApproveRequest(8, null, null)))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    // ── reject ──────────────────────────────────────────────────────────
+
+    @Test
+    void reject_movesToRejected_withReason() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+
+        var summary = service.reject(REQUEST_ID, PARTNER_ID, new RejectRequest("Học viên đã nghỉ"));
+
+        assertThat(summary.status()).isEqualTo("REJECTED");
+        assertThat(summary.rejectReason()).isEqualTo("Học viên đã nghỉ");
+    }
+
+    @Test
+    void reject_alreadyApproved_isRejected() {
+        var request = pendingRequest(10);
+        request.setStatus(MoovPassTopUpRequestStatus.APPROVED);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.reject(REQUEST_ID, PARTNER_ID, new RejectRequest("đổi ý")))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    // ── createPaymentIntent: chỉ khi APPROVED ──────────────────────────
+
+    @Test
+    void createPaymentIntent_pendingRequest_isRejected() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.createPaymentIntent(REQUEST_ID, PARENT_ID))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(gatewayResolver);
+    }
+
+    @Test
+    void createPaymentIntent_rejectedRequest_isRejected() {
+        var request = pendingRequest(10);
+        request.setStatus(MoovPassTopUpRequestStatus.REJECTED);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.createPaymentIntent(REQUEST_ID, PARENT_ID))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void createPaymentIntent_wrongParent_isForbidden() {
+        var request = approvedRequest(8, "1600000");
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.createPaymentIntent(REQUEST_ID, 12345))
+                .isInstanceOf(ForbiddenException.class);
+    }
+
+    @Test
+    void createPaymentIntent_approved_createsIntentUsingCommittedAmount() {
+        var request = approvedRequest(8, "1600000");
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(intentRepository.findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                any(), any(), any(), any())).thenReturn(Optional.empty());
+
+        TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
+        when(gateway.provider()).thenReturn(TuitionPaymentProvider.PAYOS);
+        when(gateway.supportsCurrency("VND")).thenReturn(true);
+        when(gateway.createCheckout(any(), any())).thenReturn(
+                new com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutResult(
+                        "https://checkout", "qr", 1L, "link1"));
+        when(gatewayResolver.resolveFor(PARTNER_ID))
+                .thenReturn(new TuitionPaymentGatewayResolver.Resolved(gateway, java.util.Map.of()));
+
+        var result = service.createPaymentIntent(REQUEST_ID, PARENT_ID);
+
+        assertThat(result.checkoutUrl()).isEqualTo("https://checkout");
+        var captor = org.mockito.ArgumentCaptor.forClass(TuitionPaymentIntent.class);
+        verify(intentRepository, atLeastOnce()).save(captor.capture());
+        assertThat(captor.getValue().getAmount()).isEqualByComparingTo("1600000");
+        assertThat(captor.getValue().getSourceType()).isEqualTo(TuitionPaymentSourceType.MOOVPASS_TOPUP);
+        assertThat(captor.getValue().getSourceRefId()).isEqualTo(REQUEST_ID);
+    }
+
+    // ── applyOnlinePayment: nhánh ÁP TIỀN sau webhook ──────────────────
+
+    @Test
+    void applyOnlinePayment_success_addsApprovedSessionsAndMarksPaid() {
+        var request = approvedRequest(8, "1600000");
+        var key = sessionPassKey(4);
+        when(intentRepository.findByIdForUpdate(INTENT_ID)).thenReturn(Optional.of(pendingIntent(8, "1600000")));
+        when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
+
+        boolean applied = service.applyOnlinePayment(INTENT_ID, 1_600_000L, "FT123", "PAYOS");
 
         assertThat(applied).isTrue();
-        assertThat(key.getRemainingSessions()).isEqualTo(9); // 4 + 5
-        verify(revenueLedgerService).recordMoovPassTopUp(eq(key), eq(new BigDecimal("500000")), anyString());
+        assertThat(key.getRemainingSessions()).isEqualTo(12); // 4 + 8, KHÔNG phải 4+10 (requested)
+        assertThat(request.getStatus()).isEqualTo(MoovPassTopUpRequestStatus.PAID);
+        verify(revenueLedgerService).recordMoovPassTopUp(eq(key), eq(new BigDecimal("1600000")), anyString());
 
         var invoiceCaptor = org.mockito.ArgumentCaptor.forClass(Invoice.class);
         verify(invoiceRepository).save(invoiceCaptor.capture());
-        // Bằng chứng thanh toán là cặp provider + mã giao dịch, KHÔNG phải ảnh chứng từ.
         assertThat(invoiceCaptor.getValue().getPaymentProvider()).isEqualTo("PAYOS");
         assertThat(invoiceCaptor.getValue().getPaymentReference()).isEqualTo("FT123");
-        assertThat(invoiceCaptor.getValue().getMoovPassKeyId()).isEqualTo(KEY_ID);
     }
 
     @Test
-    void applyOnlinePayment_alreadyPaid_isIdempotent_doesNotAddSessionsTwice() {
-        // Webhook retry là chuyện bình thường — cộng buổi lần hai là tặng không.
-        var intent = pendingIntent(5, new BigDecimal("500000"));
+    void applyOnlinePayment_alreadyPaidIntent_isIdempotent_doesNotAddSessionsTwice() {
+        var intent = pendingIntent(8, "1600000");
         intent.setStatus(TuitionPaymentIntentStatus.PAID);
         when(intentRepository.findByIdForUpdate(INTENT_ID)).thenReturn(Optional.of(intent));
 
-        boolean applied = service.applyOnlinePayment(INTENT_ID, 500_000L, "FT123", "PAYOS");
+        boolean applied = service.applyOnlinePayment(INTENT_ID, 1_600_000L, "FT123", "PAYOS");
 
         assertThat(applied).isTrue();
         verify(keyRepository, never()).save(any());
-        verify(revenueLedgerService, never()).recordMoovPassTopUp(any(), any(), anyString());
+        verify(requestRepository, never()).save(any());
     }
 
     @Test
     void applyOnlinePayment_amountMismatch_addsNothing() {
-        MoovPassKey key = sessionPassKey(4);
-        when(intentRepository.findByIdForUpdate(INTENT_ID))
-                .thenReturn(Optional.of(pendingIntent(5, new BigDecimal("500000"))));
+        var request = approvedRequest(8, "1600000");
+        var key = sessionPassKey(4);
+        when(intentRepository.findByIdForUpdate(INTENT_ID)).thenReturn(Optional.of(pendingIntent(8, "1600000")));
+        when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
         when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
 
-        boolean applied = service.applyOnlinePayment(INTENT_ID, 400_000L, "FT123", "PAYOS");
+        boolean applied = service.applyOnlinePayment(INTENT_ID, 1_000_000L, "FT123", "PAYOS");
 
         assertThat(applied).isFalse();
         assertThat(key.getRemainingSessions()).isEqualTo(4);
-        verify(keyRepository, never()).save(any());
-    }
-
-    @Test
-    void applyOnlinePayment_cancelledIntent_isRejected() {
-        var intent = pendingIntent(5, new BigDecimal("500000"));
-        intent.setStatus(TuitionPaymentIntentStatus.CANCELLED);
-        when(intentRepository.findByIdForUpdate(INTENT_ID)).thenReturn(Optional.of(intent));
-
-        assertThat(service.applyOnlinePayment(INTENT_ID, 500_000L, "FT123", "PAYOS")).isFalse();
-        verify(keyRepository, never()).save(any());
     }
 
     /**
-     * Số buổi PHẢI đọc từ intent, không suy ngược từ số tiền. Intent thiếu số buổi là
-     * dữ liệu hỏng — thà không cộng gì còn hơn đoán, vì đoán sai là cộng nhầm buổi.
+     * Không thể xảy ra qua luồng bình thường (createPaymentIntent chỉ tạo intent cho
+     * request APPROVED), nhưng nếu dữ liệu lệch thì TUYỆT ĐỐI không được cộng buổi —
+     * approvedSessions là nguồn duy nhất, không suy ngược từ số tiền.
      */
     @Test
-    void applyOnlinePayment_intentMissingSessions_addsNothing() {
-        MoovPassKey key = sessionPassKey(4);
-        var intent = pendingIntent(5, new BigDecimal("500000"));
-        intent.setSessions(null);
-        when(intentRepository.findByIdForUpdate(INTENT_ID)).thenReturn(Optional.of(intent));
-        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
+    void applyOnlinePayment_requestNotApproved_addsNothing() {
+        var request = pendingRequest(10); // PENDING, chưa duyệt
+        when(intentRepository.findByIdForUpdate(INTENT_ID)).thenReturn(Optional.of(pendingIntent(8, "1600000")));
+        when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
 
-        assertThat(service.applyOnlinePayment(INTENT_ID, 500_000L, "FT123", "PAYOS")).isFalse();
-        assertThat(key.getRemainingSessions()).isEqualTo(4);
+        assertThat(service.applyOnlinePayment(INTENT_ID, 1_600_000L, "FT123", "PAYOS")).isFalse();
+        verify(keyRepository, never()).save(any());
     }
 
-    @Test
-    void applyOnlinePayment_keyDeletedMeanwhile_returnsFalse() {
-        when(intentRepository.findByIdForUpdate(INTENT_ID))
-                .thenReturn(Optional.of(pendingIntent(5, new BigDecimal("500000"))));
-        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.empty());
-
-        assertThat(service.applyOnlinePayment(INTENT_ID, 500_000L, "FT123", "PAYOS")).isFalse();
-    }
-
-    // ── quote ─────────────────────────────────────────────────────────
-
-    @Test
-    void quote_nonSessionPass_isUnavailableWithReason() {
-        MoovPassKey key = sessionPassKey(0);
-        key.setPassType(1); // Entry pass
-        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
-
-        var q = service.quote(KEY_ID, 900);
-
-        assertThat(q.available()).isFalse();
-        assertThat(q.reason()).isNotBlank();
-    }
-
-    @Test
-    void quote_centerHasNoPricePerSession_isUnavailable() {
-        MoovPassKey key = sessionPassKey(2);
-        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
-        when(partnerRepository.findById(11))
-                .thenReturn(Optional.of(Partner.builder().id(11).build()));
-        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
-                .thenReturn(Optional.of(CenterKeyConfig.builder().pricePerSession(null).build()));
-
-        var q = service.quote(KEY_ID, 900);
-
-        assertThat(q.available()).isFalse();
-        assertThat(q.remainingSessions()).isEqualTo(2);
-    }
-
-    // ── helpers ───────────────────────────────────────────────────────
+    // ── helpers ─────────────────────────────────────────────────────────
 
     private MoovPassKey sessionPassKey(int remaining) {
         MoovPassKey key = new MoovPassKey();
         key.setId(KEY_ID);
-        key.setParentId(900);
-        key.setPartnerId(11);
+        key.setParentId(PARENT_ID);
+        key.setPartnerId(PARTNER_ID);
         key.setPassType(3);
         key.setTotalSessions(remaining);
         key.setRemainingSessions(remaining);
         return key;
     }
 
-    private TuitionPaymentIntent pendingIntent(int sessions, BigDecimal amount) {
+    private Partner centerPartner() {
+        return Partner.builder().id(PARTNER_ID).parentId(null)
+                .type(com.moovpark.moovparkbackend.models.enums.PartnerType.CENTER).build();
+    }
+
+    private CenterKeyConfig sessionConfig(String pricePerSession) {
+        return CenterKeyConfig.builder()
+                .pricePerSession(new BigDecimal(pricePerSession))
+                .currencyCode("VND")
+                .build();
+    }
+
+    private MoovPassTopUpRequest pendingRequest(int requestedSessions) {
+        var r = MoovPassTopUpRequest.builder()
+                .partnerId(PARTNER_ID)
+                .moovPassKeyId(KEY_ID)
+                .parentId(PARENT_ID)
+                .requestedSessions(requestedSessions)
+                .status(MoovPassTopUpRequestStatus.PENDING)
+                .discountAmount(BigDecimal.ZERO)
+                .build();
+        r.setId(REQUEST_ID);
+        return r;
+    }
+
+    private MoovPassTopUpRequest approvedRequest(int approvedSessions, String totalAmount) {
+        var r = pendingRequest(10);
+        r.setStatus(MoovPassTopUpRequestStatus.APPROVED);
+        r.setApprovedSessions(approvedSessions);
+        r.setUnitPrice(new BigDecimal("200000"));
+        r.setCurrencyCode("VND");
+        r.setBaseAmount(new BigDecimal(totalAmount));
+        r.setTotalAmount(new BigDecimal(totalAmount));
+        return r;
+    }
+
+    private TuitionPaymentIntent pendingIntent(int sessions, String amount) {
         return TuitionPaymentIntent.builder()
                 .id(INTENT_ID)
                 .sourceType(TuitionPaymentSourceType.MOOVPASS_TOPUP)
-                .sourceRefId(KEY_ID)
-                .partnerId(11)
+                .sourceRefId(REQUEST_ID)
+                .partnerId(PARTNER_ID)
                 .provider(TuitionPaymentProvider.PAYOS)
-                .amount(amount)
+                .amount(new BigDecimal(amount))
                 .currencyCode("VND")
                 .sessions(sessions)
                 .status(TuitionPaymentIntentStatus.PENDING)

@@ -1,6 +1,9 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.ApproveRequest;
+import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.RejectRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpQuote;
+import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpRequestSummary;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
@@ -8,17 +11,24 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
+import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
+import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
+import com.moovpark.moovparkbackend.repositories.NotificationRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.MoovPassTopUpService;
+import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
@@ -31,36 +41,51 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
- * Phụ huynh tự nạp thêm buổi vào thẻ Session Pass (docs/TUITION_PLAN.md Pha 3).
+ * Phụ huynh XIN nạp thêm buổi vào thẻ Session Pass, staff DUYỆT (chốt số buổi
+ * + giá, có thể giảm giá) mới mở đường trả tiền (docs/TUITION_PLAN.md Pha 3).
  *
- * <p><b>WHY service riêng thay vì thêm method vào {@code MoovPassKeyServiceImpl}?</b>
- * Class đó đã hơn 700 dòng và mọi thứ trong nó đều là thao tác của STAFF, có
- * {@code DelegationGuard} + {@code PlanQuotaValidator} ở đầu mỗi method. Luồng này
- * ngược lại: người bấm là phụ huynh, không có quyền quản trị nào, và tiền đi qua
- * cổng thanh toán chứ không phải staff xác nhận tay. Trộn vào sẽ phải đọc kỹ từng
- * guard để biết cái nào áp cho ai.</p>
+ * <p><b>WHY bắt buộc duyệt, không cho phụ huynh tự trả ngay?</b> Chốt đổi
+ * hướng của user sau khi bản đầu (tự phục vụ hoàn toàn) đã code xong nhưng
+ * chưa push: trung tâm cần TƯ VẤN trước khi bán thêm buổi — có thể đổi số
+ * buổi, áp giảm giá, hoặc từ chối nếu học viên không còn học. Bỏ hẳn đường tự
+ * phục vụ cũ, không giữ lại làm lựa chọn song song.</p>
  *
- * <p><b>Vì sao đây là món rẻ nhất của Pha 3:</b> giá đã có sẵn ở
- * {@code center_key_configs.price_per_session} — không cần bảng giá mới, không cần
- * migration. Chỉ thiếu đúng một đường cho phụ huynh bấm.</p>
+ * <p><b>WHY service riêng thay vì thêm vào {@code MoovPassKeyServiceImpl}?</b>
+ * Class đó hơn 700 dòng và mọi method đều là thao tác của STAFF, mở đầu bằng
+ * {@code DelegationGuard} + {@code PlanQuotaValidator}. Luồng XIN của phụ
+ * huynh không có quyền quản trị nào; luồng DUYỆT của staff thì có, nhưng gắn
+ * chung với luồng thu tiền qua cổng — trộn cả ba vào 1 class sẽ phải đọc kỹ
+ * từng guard để biết cái nào áp cho ai.</p>
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPaymentApplier {
 
-    /** passType 3 = Session Pass — hằng số này đã dùng sẵn ở MoovPassKeyServiceImpl. */
+    /** passType 3 = Session Pass — hằng số đã dùng sẵn ở MoovPassKeyServiceImpl. */
     private static final int SESSION_PASS_TYPE = 3;
+
+    /** Request đang PENDING hoặc APPROVED coi là "đang sống" — mirror partial unique index DB. */
+    private static final List<MoovPassTopUpRequestStatus> ACTIVE_STATUSES =
+            List.of(MoovPassTopUpRequestStatus.PENDING, MoovPassTopUpRequestStatus.APPROVED);
 
     private final MoovPassKeyRepository keyRepository;
     private final PartnerRepository partnerRepository;
+    private final ParentRepository parentRepository;
     private final CenterKeyConfigRepository keyConfigRepository;
+    private final MoovPassTopUpRequestRepository requestRepository;
     private final TuitionPaymentIntentRepository intentRepository;
     private final TuitionPaymentGatewayResolver gatewayResolver;
     private final RevenueLedgerService revenueLedgerService;
     private final InvoiceRepository invoiceRepository;
+    private final NotificationRepository notificationRepository;
+    private final NotificationService notificationService;
 
     @Value("${app.payos-tuition.return-url}")
     private String returnUrl;
@@ -72,14 +97,13 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     private int intentTtlMinutes;
 
     // ──────────────────────────────────────────────────────────────────────────
-    // BÁO GIÁ
+    // BÁO GIÁ THAM KHẢO
     // ──────────────────────────────────────────────────────────────────────────
 
     /**
      * <p><b>WHY trả {@code available=false} kèm lý do thay vì ném lỗi?</b> Đây là câu
-     * hỏi "có mua được không", và câu trả lời "không" là kết quả hợp lệ. Ném lỗi sẽ
-     * bắt app phải bắt exception cho một luồng bình thường, và thường dẫn tới việc ẩn
-     * nút mà không nói vì sao.</p>
+     * hỏi "có xin được không", và câu trả lời "không" là kết quả hợp lệ. Ném lỗi sẽ
+     * bắt app phải bắt exception cho một luồng bình thường.</p>
      */
     @Override
     @Transactional(readOnly = true)
@@ -105,59 +129,91 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     }
 
     // ──────────────────────────────────────────────────────────────────────────
-    // TẠO LINK THANH TOÁN
+    // PHỤ HUYNH: XIN NẠP BUỔI
+    // ──────────────────────────────────────────────────────────────────────────
+
+    @Override
+    @Transactional
+    public TopUpRequestSummary requestTopUp(Integer keyId, Integer parentId, int requestedSessions) {
+        MoovPassKey key = findOwnedKey(keyId, parentId);
+        if (key.getPassType() != SESSION_PASS_TYPE) {
+            throw new BusinessException("Chỉ thẻ theo buổi mới nạp thêm được.");
+        }
+        if (key.getRevokedAt() != null) {
+            throw new BusinessException("Thẻ đã bị thu hồi.");
+        }
+        // Mirror partial unique index DB — trả lỗi rõ ràng trước khi đụng constraint.
+        if (requestRepository.existsByMoovPassKeyIdAndStatusIn(keyId, ACTIVE_STATUSES)) {
+            throw new BusinessException(
+                    "Thẻ này đang có một yêu cầu nạp buổi chưa xử lý xong — vui lòng chờ trung tâm phản hồi.");
+        }
+
+        MoovPassTopUpRequest request = requestRepository.save(MoovPassTopUpRequest.builder()
+                .partnerId(key.getPartnerId())
+                .moovPassKeyId(keyId)
+                .parentId(parentId)
+                .studentId(key.getStudentId())
+                .requestedSessions(requestedSessions)
+                .status(MoovPassTopUpRequestStatus.PENDING)
+                .requestedAt(LocalDateTime.now())
+                .build());
+
+        notifyStaffAboutRequest(key, request);
+
+        log.info("MoovPass top-up requested: id={}, key={}, parent={}, requestedSessions={}",
+                request.getId(), keyId, parentId, requestedSessions);
+        return toSummary(request, key);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TopUpRequestSummary> listForParent(Integer parentId) {
+        var requests = requestRepository.findByParentIdOrderByRequestedAtDesc(parentId);
+        return mapWithKeys(requests);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // PHỤ HUYNH: TRẢ TIỀN CHO REQUEST ĐÃ DUYỆT
     // ──────────────────────────────────────────────────────────────────────────
 
     /**
-     * <p><b>WHY lưu {@code sessions} lên intent thay vì suy lại từ số tiền lúc webhook
-     * về?</b> Giá mỗi buổi có thể đổi giữa lúc phụ huynh mở link và lúc tiền về. Chia
-     * ngược số tiền cho đơn giá MỚI sẽ ra số buổi khác thứ họ đã mua. Số buổi là thứ
-     * cần chốt tại thời điểm giao dịch, giống cách charge chốt totalAmount.</p>
-     *
      * <p><b>WHY dedupe theo intent PENDING chưa hết hạn?</b> Mirror
      * {@code TuitionChargeServiceImpl.createPaymentIntentForParent}: phụ huynh bấm
      * nhiều lần không nên sinh ra một loạt link song song mà bất kỳ cái nào cũng thu
-     * được tiền. Ở đây dedupe phải tính CẢ số buổi — mua 5 buổi rồi đổi ý mua 10 là
-     * hai đơn khác nhau, trả lại link cũ sẽ thu sai.</p>
+     * được tiền.</p>
      */
     @Override
     @Transactional
-    public PaymentIntentResponse createTopUpIntent(Integer keyId, Integer parentId, int additionalSessions) {
-        MoovPassKey key = findOwnedKey(keyId, parentId);
-
-        TopUpQuote q = quote(keyId, parentId);
-        if (!q.available()) {
-            throw new BusinessException(q.reason());
+    public PaymentIntentResponse createPaymentIntent(Integer requestId, Integer parentId) {
+        MoovPassTopUpRequest request = findOwnedRequestForParent(requestId, parentId);
+        if (request.getStatus() != MoovPassTopUpRequestStatus.APPROVED) {
+            throw new BusinessException("Yêu cầu này chưa được duyệt hoặc đã xử lý xong.");
         }
 
         var existing = intentRepository
                 .findFirstBySourceTypeAndSourceRefIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
-                        TuitionPaymentSourceType.MOOVPASS_TOPUP, keyId,
+                        TuitionPaymentSourceType.MOOVPASS_TOPUP, requestId,
                         TuitionPaymentIntentStatus.PENDING, LocalDateTime.now());
-        if (existing.isPresent() && existing.get().getSessions() != null
-                && existing.get().getSessions() == additionalSessions) {
+        if (existing.isPresent()) {
             var i = existing.get();
-            log.info("createTopUpIntent: reuse PENDING intent={} for key={} ({} buổi)",
-                    i.getId(), keyId, additionalSessions);
+            log.info("createPaymentIntent: reuse PENDING intent={} for topup request={}", i.getId(), requestId);
             return new PaymentIntentResponse(i.getId(), i.getCheckoutUrl(), null);
         }
 
-        BigDecimal total = q.pricePerSession().multiply(BigDecimal.valueOf(additionalSessions));
-
-        var resolved = gatewayResolver.resolveFor(key.getPartnerId());
-        if (!resolved.gateway().supportsCurrency(q.currencyCode())) {
+        var resolved = gatewayResolver.resolveFor(request.getPartnerId());
+        if (!resolved.gateway().supportsCurrency(request.getCurrencyCode())) {
             throw new BusinessException("Cổng thanh toán của trung tâm không thu được "
-                    + q.currencyCode() + ".");
+                    + request.getCurrencyCode() + ".");
         }
 
         TuitionPaymentIntent intent = TuitionPaymentIntent.builder()
                 .sourceType(TuitionPaymentSourceType.MOOVPASS_TOPUP)
-                .sourceRefId(keyId)
-                .partnerId(key.getPartnerId())
+                .sourceRefId(requestId)
+                .partnerId(request.getPartnerId())
                 .provider(resolved.gateway().provider())
-                .amount(total)
-                .currencyCode(q.currencyCode())
-                .sessions(additionalSessions)
+                .amount(request.getTotalAmount())
+                .currencyCode(request.getCurrencyCode())
+                .sessions(request.getApprovedSessions())
                 .expiresAt(LocalDateTime.now().plusMinutes(intentTtlMinutes))
                 .build();
         intent = intentRepository.save(intent);
@@ -165,8 +221,8 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         var checkout = resolved.gateway().createCheckout(
                 TuitionCheckoutRequest.builder()
                         .orderCode(intent.getId())
-                        .amount(total)
-                        .currency(q.currencyCode())
+                        .amount(request.getTotalAmount())
+                        .currency(request.getCurrencyCode())
                         .description("Nap buoi")
                         .returnUrl(returnUrl)
                         .cancelUrl(cancelUrl)
@@ -177,13 +233,98 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         intent.setPaymentLinkId(checkout.paymentLinkId());
         intentRepository.save(intent);
 
-        log.info("MoovPass top-up intent created: id={}, key={}, sessions={}, amount={} {}",
-                intent.getId(), keyId, additionalSessions, total, q.currencyCode());
+        log.info("MoovPass top-up payment intent created: id={}, request={}, sessions={}, amount={} {}",
+                intent.getId(), requestId, request.getApprovedSessions(),
+                request.getTotalAmount(), request.getCurrencyCode());
         return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
     }
 
     // ──────────────────────────────────────────────────────────────────────────
-    // ÁP GIAO DỊCH ĐÃ VERIFY
+    // STAFF: DUYỆT / TỪ CHỐI
+    // ──────────────────────────────────────────────────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TopUpRequestSummary> listPendingForPartner(Integer partnerId) {
+        var requests = requestRepository.findByPartnerIdAndStatusOrderByRequestedAtAsc(
+                partnerId, MoovPassTopUpRequestStatus.PENDING);
+        return mapWithKeys(requests);
+    }
+
+    /**
+     * <p><b>WHY re-resolve bảng giá ngay lúc duyệt, không dùng giá đã hiện lúc phụ
+     * huynh xin?</b> Đây là thời điểm CAM KẾT thật — mirror đúng cách
+     * {@code TuitionChargeServiceImpl.generateForRegistration} snapshot giá lúc
+     * staff bấm, không phải lúc đơn được tạo. Bảng giá có thể đã đổi giữa hai mốc.</p>
+     */
+    @Override
+    @Transactional
+    public TopUpRequestSummary approve(Integer requestId, Integer partnerId, Integer staffUserId,
+                                        ApproveRequest req) {
+        MoovPassTopUpRequest request = findOwnedRequestForStaff(requestId, partnerId);
+        if (request.getStatus() != MoovPassTopUpRequestStatus.PENDING) {
+            throw new BusinessException("Yêu cầu này đã được xử lý.");
+        }
+
+        MoovPassKey key = keyRepository.findById(request.getMoovPassKeyId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "MoovPass key not found: #" + request.getMoovPassKeyId()));
+        CenterKeyConfig cfg = resolveConfig(key);
+        if (cfg == null || cfg.getPricePerSession() == null || cfg.getPricePerSession().signum() <= 0) {
+            throw new BusinessException("Trung tâm chưa niêm yết giá mỗi buổi — không duyệt được.");
+        }
+
+        BigDecimal unitPrice = cfg.getPricePerSession();
+        BigDecimal baseAmount = unitPrice.multiply(BigDecimal.valueOf(req.approvedSessions()));
+        BigDecimal discount = req.discountAmount() != null ? req.discountAmount() : BigDecimal.ZERO;
+        if (discount.compareTo(baseAmount) > 0) {
+            throw new BusinessException("Số tiền giảm không được vượt quá giá gốc.");
+        }
+        BigDecimal total = baseAmount.subtract(discount);
+
+        request.setApprovedSessions(req.approvedSessions());
+        request.setUnitPrice(unitPrice);
+        request.setCurrencyCode(cfg.getCurrencyCode());
+        request.setBaseAmount(baseAmount);
+        request.setDiscountAmount(discount);
+        request.setDiscountReason(req.discountReason());
+        request.setTotalAmount(total);
+        request.setStatus(MoovPassTopUpRequestStatus.APPROVED);
+        request.setApprovedAt(LocalDateTime.now());
+        request.setApprovedBy(staffUserId);
+        requestRepository.save(request);
+
+        notifyParentAboutDecision(request,
+                "Yêu cầu nạp buổi đã được duyệt",
+                "Nạp %d buổi — %s. Mở app để thanh toán."
+                        .formatted(req.approvedSessions(), formatMoney(total, cfg.getCurrencyCode())));
+
+        log.info("MoovPass top-up approved: id={}, key={}, approvedSessions={}, total={} {}",
+                requestId, key.getId(), req.approvedSessions(), total, cfg.getCurrencyCode());
+        return toSummary(request, key);
+    }
+
+    @Override
+    @Transactional
+    public TopUpRequestSummary reject(Integer requestId, Integer partnerId, RejectRequest req) {
+        MoovPassTopUpRequest request = findOwnedRequestForStaff(requestId, partnerId);
+        if (request.getStatus() != MoovPassTopUpRequestStatus.PENDING) {
+            throw new BusinessException("Yêu cầu này đã được xử lý.");
+        }
+
+        request.setStatus(MoovPassTopUpRequestStatus.REJECTED);
+        request.setRejectReason(req.reason());
+        requestRepository.save(request);
+
+        notifyParentAboutDecision(request, "Yêu cầu nạp buổi bị từ chối", req.reason());
+
+        log.info("MoovPass top-up rejected: id={}, reason={}", requestId, req.reason());
+        var key = keyRepository.findById(request.getMoovPassKeyId()).orElse(null);
+        return toSummary(request, key);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // ÁP GIAO DỊCH ĐÃ VERIFY (webhook)
     // ──────────────────────────────────────────────────────────────────────────
 
     @Override
@@ -195,10 +336,10 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
      * Cộng buổi vào thẻ sau khi cổng xác nhận đã thu tiền — mirror đúng phần "có thu
      * tiền" của {@code MoovPassKeyServiceImpl.topUpSessions} (cộng buổi + ghi ledger +
      * ghi invoice), chỉ khác bằng chứng thanh toán là mã giao dịch cổng thay vì ảnh
-     * chứng từ do staff tải lên.
+     * chứng từ staff tải lên.
      *
-     * <p>Khoá intent TRƯỚC rồi mới khoá thẻ — cùng thứ tự với mọi applier khác, để
-     * hai webhook về cùng lúc không khoá chéo nhau.</p>
+     * <p>Khoá intent TRƯỚC rồi mới khoá request — cùng thứ tự với mọi applier khác,
+     * để hai webhook về cùng lúc không khoá chéo nhau.</p>
      */
     @Override
     @Transactional
@@ -227,27 +368,47 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
             return false;
         }
 
-        var key = keyRepository.findById(intent.getSourceRefId()).orElse(null);
-        if (key == null) {
-            log.warn("applyOnlinePayment: MoovPass key {} không tồn tại (intent={})",
+        var requestOpt = requestRepository.findByIdForUpdate(intent.getSourceRefId());
+        if (requestOpt.isEmpty()) {
+            log.warn("applyOnlinePayment: topup request {} không tồn tại (intent={})",
                     intent.getSourceRefId(), intentId);
             return false;
         }
+        var request = requestOpt.get();
 
-        // Số buổi lấy từ intent (chốt lúc tạo link), KHÔNG chia ngược từ số tiền —
-        // xem javadoc createTopUpIntent.
-        int sessions = intent.getSessions() != null ? intent.getSessions() : 0;
+        if (request.getStatus() == MoovPassTopUpRequestStatus.PAID) {
+            // Phòng hờ lệch trạng thái giữa intent và request — không nên xảy ra vì
+            // intent.status PAID đã chặn ở trên, nhưng idempotent vẫn đúng phải là true.
+            log.info("applyOnlinePayment: request {} đã PAID — idempotent no-op", request.getId());
+            return true;
+        }
+        if (request.getStatus() != MoovPassTopUpRequestStatus.APPROVED) {
+            log.error("applyOnlinePayment: request {} không ở trạng thái APPROVED (status={}) — không cộng buổi",
+                    request.getId(), request.getStatus());
+            return false;
+        }
+
+        var key = keyRepository.findById(request.getMoovPassKeyId()).orElse(null);
+        if (key == null) {
+            log.warn("applyOnlinePayment: MoovPass key {} không tồn tại (request={})",
+                    request.getMoovPassKeyId(), request.getId());
+            return false;
+        }
+
+        // Số buổi lấy từ request (chốt lúc staff duyệt), KHÔNG chia ngược từ số
+        // tiền — xem javadoc TuitionPaymentSourceType.MOOVPASS_TOPUP.
+        int sessions = request.getApprovedSessions() != null ? request.getApprovedSessions() : 0;
         if (sessions <= 0) {
-            log.error("applyOnlinePayment: intent {} thiếu số buổi — không cộng gì vào thẻ {}",
-                    intentId, key.getId());
+            log.error("applyOnlinePayment: request {} thiếu approvedSessions — không cộng gì vào thẻ {}",
+                    request.getId(), key.getId());
             return false;
         }
 
         key.addSessions(sessions);
         keyRepository.save(key);
 
-        String note = "Phụ huynh tự nạp %d buổi qua %s (mã GD: %s)"
-                .formatted(sessions, provider, transactionId);
+        String note = "Phụ huynh nạp %d buổi qua %s (mã GD: %s) — yêu cầu #%d"
+                .formatted(sessions, provider, transactionId, request.getId());
         revenueLedgerService.recordMoovPassTopUp(key, intent.getAmount(), note);
 
         invoiceRepository.save(Invoice.builder()
@@ -266,13 +427,17 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                 .invoiceRequested(false)
                 .build());
 
+        request.setStatus(MoovPassTopUpRequestStatus.PAID);
+        request.setPaidAt(LocalDateTime.now());
+        requestRepository.save(request);
+
         intent.setStatus(TuitionPaymentIntentStatus.PAID);
         intent.setPaidAt(LocalDateTime.now());
         intent.setPaidTransactionId(transactionId);
         intentRepository.save(intent);
 
-        log.info("MoovPass top-up applied: intent={}, key={}, +{} buổi (còn lại {}), amount={} {}",
-                intentId, key.getId(), sessions, key.getRemainingSessions(),
+        log.info("MoovPass top-up applied: intent={}, request={}, key={}, +{} buổi (còn lại {}), amount={} {}",
+                intentId, request.getId(), key.getId(), sessions, key.getRemainingSessions(),
                 intent.getAmount(), intent.getCurrencyCode());
         return true;
     }
@@ -294,6 +459,33 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         return key;
     }
 
+    private MoovPassTopUpRequest findOwnedRequestForParent(Integer requestId, Integer parentId) {
+        MoovPassTopUpRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Top-up request not found: #" + requestId));
+        if (!Objects.equals(request.getParentId(), parentId)) {
+            throw new ForbiddenException("Parents may only pay for their own top-up requests.");
+        }
+        return request;
+    }
+
+    /**
+     * Staff sở hữu request khi partnerId khớp trực tiếp, HOẶC staff đang là Complex
+     * cha của zone sở hữu request — mirror đúng "owned" check ở
+     * {@code MoovPassKeyServiceImpl.topUpSessions}.
+     */
+    private MoovPassTopUpRequest findOwnedRequestForStaff(Integer requestId, Integer partnerId) {
+        MoovPassTopUpRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Top-up request not found: #" + requestId));
+        boolean owned = request.getPartnerId() != null && (
+                request.getPartnerId().equals(partnerId)
+                || partnerRepository.findById(request.getPartnerId())
+                        .map(p -> partnerId.equals(p.getParentId())).orElse(false));
+        if (!owned) {
+            throw new ForbiddenException("You are not authorized to act on this top-up request.");
+        }
+        return request;
+    }
+
     /**
      * Bảng giá MoovPass gắn với CENTER, không phải partner sở hữu thẻ — mirror đúng
      * cách {@code MoovPassKeyServiceImpl} tra cứu ({@code partner.resolveCenterId()}
@@ -308,5 +500,81 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         return keyConfigRepository
                 .findByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, SESSION_PASS_TYPE)
                 .orElse(null);
+    }
+
+    /**
+     * Thông báo cho STAFF khi có yêu cầu mới — bell trong admin, mirror đúng
+     * {@code RegistrationServiceImpl.sendNotificationToPartner} (audience theo
+     * partnerId + type, không nhắm 1 user cụ thể).
+     */
+    private void notifyStaffAboutRequest(MoovPassKey key, MoovPassTopUpRequest request) {
+        notificationRepository.save(Notification.builder()
+                .partnerId(key.getPartnerId())
+                .title("Yêu cầu nạp buổi mới")
+                .message("Thẻ #%s xin nạp thêm %d buổi".formatted(key.getKeyCode(), request.getRequestedSessions()))
+                .type("moovpass_topup")
+                .createdAt(LocalDateTime.now())
+                .build());
+    }
+
+    /**
+     * Thông báo TARGETED cho phụ huynh (duyệt/từ chối) — mirror
+     * {@code RegistrationServiceImpl.notifyParentAboutApproval}: nhắm đúng 1 user qua
+     * {@code notificationService.notifyParentUser}, khác broadcast theo audience ở
+     * {@link #notifyStaffAboutRequest}. Nuốt mọi lỗi — quyết định duyệt/từ chối đã ghi
+     * xong, một cái push hỏng không được phép rollback nó.
+     */
+    private void notifyParentAboutDecision(MoovPassTopUpRequest request, String title, String message) {
+        try {
+            if (request.getParentId() == null) return;
+            var parent = parentRepository.findById(request.getParentId()).orElse(null);
+            if (parent == null || parent.getUserId() == null) return;
+
+            Integer rootTenantId = partnerRepository.findById(request.getPartnerId())
+                    .map(Partner::resolveTenantRootId)
+                    .orElse(null);
+            if (rootTenantId == null) return;
+
+            notificationService.notifyParentUser(rootTenantId, parent.getUserId(), title, message, null);
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo top-up cho request {}: {}", request.getId(), ex.getMessage());
+        }
+    }
+
+    private static String formatMoney(BigDecimal amount, String currencyCode) {
+        if (amount == null) return "";
+        if (currencyCode == null || "VND".equalsIgnoreCase(currencyCode)) {
+            return java.text.NumberFormat.getInstance(new java.util.Locale("vi", "VN"))
+                    .format(amount.setScale(0, java.math.RoundingMode.HALF_UP)) + "đ";
+        }
+        return amount.stripTrailingZeros().toPlainString() + " " + currencyCode.toUpperCase();
+    }
+
+    private List<TopUpRequestSummary> mapWithKeys(List<MoovPassTopUpRequest> requests) {
+        if (requests.isEmpty()) return List.of();
+        var keyIds = requests.stream().map(MoovPassTopUpRequest::getMoovPassKeyId).distinct().toList();
+        Map<Integer, MoovPassKey> keysById = new HashMap<>();
+        keyRepository.findAllById(keyIds).forEach(k -> keysById.put(k.getId(), k));
+        return requests.stream().map(r -> toSummary(r, keysById.get(r.getMoovPassKeyId()))).toList();
+    }
+
+    private TopUpRequestSummary toSummary(MoovPassTopUpRequest r, MoovPassKey key) {
+        return new TopUpRequestSummary(
+                r.getId(),
+                r.getMoovPassKeyId(),
+                key != null ? key.getKeyCode() : null,
+                key != null && key.getStudent() != null ? key.getStudent().getFullName() : null,
+                r.getRequestedSessions(),
+                r.getApprovedSessions(),
+                r.getUnitPrice(),
+                r.getCurrencyCode(),
+                r.getBaseAmount(),
+                r.getDiscountAmount(),
+                r.getDiscountReason(),
+                r.getTotalAmount(),
+                r.getStatus() != null ? r.getStatus().name() : null,
+                r.getRejectReason(),
+                r.getRequestedAt(),
+                r.getApprovedAt());
     }
 }
