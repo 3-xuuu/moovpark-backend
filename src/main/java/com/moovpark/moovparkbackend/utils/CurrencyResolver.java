@@ -180,20 +180,19 @@ public final class CurrencyResolver {
     }
 
     /**
-     * Currency niêm yết GÓI SaaS (subscription) — CHỈ 3 tầng cố định: VND (VN),
-     * EUR (Eurozone), USD (mọi nước ngoài còn lại). KHÁC {@link #fromCountry}
+     * Currency niêm yết GÓI SaaS (subscription) — CHỈ 2 tầng cố định: VND (VN),
+     * USD (mọi nước ngoài còn lại). KHÁC {@link #fromCountry}
      * (currency VẬN HÀNH của trung tâm — 100+ mã, dùng cho học phí/lương/KPI).
      *
      * WHY tách riêng khỏi fromCountry() thay vì dùng thẳng?
      * -> fromCountry() trả >100 currency khác nhau (MXN/THB/PHP/...) — nhưng
-     *    plan_pricing chỉ CÓ 3 cột giá (vnd/eur_cents/sgd_cents=usd). Một Center
+     *    plan_pricing có cột giá quốc tế sgd_cents (hiện niêm yết USD). Một Center
      *    ở Mexico phải rơi vào USD (không có cột MXN riêng) chứ không phải
-     *    "unsupported". Hàm này chốt đúng 3 giá trị hợp lệ cho ngữ cảnh
+     *    "unsupported". Hàm này chốt đúng 2 giá trị hợp lệ cho ngữ cảnh
      *    subscription, tránh nhầm với danh sách currency vận hành rộng hơn.
      */
     public static String resolveSubscriptionCurrency(String countryCode) {
         if (isVietnam(countryCode)) return "VND";
-        if (isEurozone(countryCode)) return "EUR";
         return INTERNATIONAL_CURRENCY;
     }
 

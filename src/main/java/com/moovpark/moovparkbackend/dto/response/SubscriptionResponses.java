@@ -103,12 +103,12 @@ public class SubscriptionResponses {
     /**
      * Preview giá top-up — read-only, show user trước khi confirm.
      *
-     * WHY embed cả 3 currency (VND/USD/EUR) thay vì derive từ country?
+     * WHY vẫn embed đủ VND/USD/EUR dù pricing mới chỉ dùng VND/USD?
      * -> Country đã biết từ Partner entity. Trả cả 3 giúp FE display đúng cột
      *    tương ứng theo locale/tenant. Field `currency` + `totalAmount` mới là
      *    số THỰC SỰ user trả, resolve qua
-     *    CurrencyResolver.resolveSubscriptionCurrency (VN → VND, Eurozone →
-     *    EUR, còn lại → USD) — các field proratedTotal* và extraPartnerPrice*
+     *    CurrencyResolver.resolveSubscriptionCurrency (VN → VND, còn lại →
+     *    USD) — các field proratedTotal* và extraPartnerPrice*
      *    còn lại chỉ để FE hiển thị breakdown, không phải nguồn chân lý số tiền thu.
      */
     public record TopUpPreview(

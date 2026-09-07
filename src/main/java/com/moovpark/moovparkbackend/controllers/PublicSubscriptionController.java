@@ -32,7 +32,7 @@ import java.util.Map;
  * -> Currency được lưu trữ trong DB (basePriceVnd/SgdCents/EurCents). Convert
  *    runtime cần exchange rate API → biến động, không deterministic. FE đơn
  *    giản pick currency theo COUNTRY (không phải locale ngôn ngữ) qua
- *    resolveSubscriptionCurrency: VN → VND, Eurozone → EUR, còn lại → USD.
+ *    resolveSubscriptionCurrency: VN → VND, mọi quốc gia còn lại → USD.
  */
 @RestController
 @RequestMapping("/api/public/subscription")

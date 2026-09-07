@@ -68,6 +68,14 @@ class CountryMapParityTest {
         assertEquals("Europe/Zagreb", TimeZoneResolver.fromCountry("HR").getId());
     }
 
+    @Test
+    void subscriptionPricingUsesVndForVietnamAndUsdEverywhereElse() {
+        assertEquals("VND", CurrencyResolver.resolveSubscriptionCurrency("VN"));
+        assertEquals("USD", CurrencyResolver.resolveSubscriptionCurrency("FR"));
+        assertEquals("USD", CurrencyResolver.resolveSubscriptionCurrency("US"));
+        assertEquals("USD", CurrencyResolver.resolveSubscriptionCurrency(null));
+    }
+
     /**
      * Currency 0 chữ số thập phân phải được khai trong {@code minorUnitsPerMajor},
      * nếu không số tiền sai đúng 100 lần. ISK là nước mới nhất rơi vào nhóm này.
