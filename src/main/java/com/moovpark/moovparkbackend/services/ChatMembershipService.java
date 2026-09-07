@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.enums.UserRole;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
@@ -12,6 +13,7 @@ import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -47,6 +49,7 @@ public class ChatMembershipService {
     public static final String CLASS_ROOM_PREFIX = "class_";
     public static final String DEPT_ROOM_PREFIX = "dept_";
     public static final String DESK_ROOM_PREFIX = "desk_";
+    public static final String HQ_ROOM_PREFIX = "hq_";
 
     /** Phòng ban trực hàng đợi "Nhà trường". */
     public static final StaffRole FRONT_DESK_ROLE = StaffRole.RECEPTION;
@@ -59,6 +62,7 @@ public class ChatMembershipService {
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
     private final MessageRepository messageRepository;
+    private final UserRepository userRepository;
 
     // ═══════════════════════ Nhận diện room ═══════════════════════
 
@@ -74,9 +78,13 @@ public class ChatMembershipService {
         return room != null && room.startsWith(DESK_ROOM_PREFIX);
     }
 
+    public boolean isHqRoom(String room) {
+        return room != null && room.startsWith(HQ_ROOM_PREFIX);
+    }
+
     /** Room nhóm lưu {@code messages.room_name} và {@code receiver_id = null}. Còn lại là 1-1. */
     public boolean isGroupRoom(String room) {
-        return isClassRoom(room) || isDeptRoom(room) || isDeskRoom(room);
+        return isClassRoom(room) || isDeptRoom(room) || isDeskRoom(room) || isHqRoom(room);
     }
 
     public static String deptRoom(Integer partnerId, StaffRole role) {
@@ -85,6 +93,20 @@ public class ChatMembershipService {
 
     public static String deskRoom(Integer rootId, Integer userId) {
         return DESK_ROOM_PREFIX + rootId + "_" + userId;
+    }
+
+    public static String hqRoom(Integer rootId) {
+        return HQ_ROOM_PREFIX + rootId;
+    }
+
+    /** Parse rootId từ room "hq_<rootId>". Null nếu sai format. */
+    public Integer parseHqRootId(String room) {
+        if (!isHqRoom(room)) return null;
+        try {
+            return Integer.parseInt(room.substring(HQ_ROOM_PREFIX.length()));
+        } catch (NumberFormatException | IndexOutOfBoundsException e) {
+            return null;
+        }
     }
 
     /** Parse classId từ room "class_<id>". Null nếu sai format. */
@@ -148,6 +170,10 @@ public class ChatMembershipService {
             DeskRoom d = parseDeskRoom(room);
             return d != null && isDeskMember(userId, d);
         }
+        if (isHqRoom(room)) {
+            Integer rootId = parseHqRootId(room);
+            return rootId != null && isHqMember(userId, rootId);
+        }
         return false;
     }
 
@@ -196,6 +222,39 @@ public class ChatMembershipService {
             return s.getRole() == FRONT_DESK_ROLE && nodeInRootScope(s.getPartnerId(), room.rootId());
         }
         return ownsNodeOrChild(userId, room.rootId());
+    }
+
+    /**
+     * Nhân sự của tenant (chủ CENTER/COMPLEX, chủ PARTNER/ZONE con, staff), HOẶC
+     * quản trị viên MoovPark.
+     *
+     * <p>WHY loại phụ huynh và giáo viên: kênh này là đường dây vận hành giữa trung
+     * tâm và nhà cung cấp phần mềm. Khách hàng cuối hỏi trung tâm qua
+     * {@code desk_}, không hỏi thẳng MoovPark — mở cho họ là biến hàng đợi B2B
+     * thành hàng đợi B2C mà không ai bố trí người trực.</p>
+     *
+     * <p>Thứ tự kiểm CỐ Ý: staff trước, rồi chủ node, rồi SYSTEM_ADMIN. Người kiêm
+     * nhiệm chỉ cần khớp một nhánh; SYSTEM_ADMIN xét cuối vì đó là truy vấn duy
+     * nhất phải đụng bảng user_roles.</p>
+     */
+    public boolean isHqMember(Integer userId, Integer rootId) {
+        if (userId == null || rootId == null) return false;
+
+        Optional<Staff> staff = staffRepository.findByUserId(userId);
+        if (staff.isPresent() && rootId.equals(rootOf(staff.get().getPartnerId()))) return true;
+
+        Optional<Partner> owner = partnerRepository.findByUserId(userId);
+        if (owner.isPresent() && rootId.equals(owner.get().resolveTenantRootId())) return true;
+
+        return isSystemAdmin(userId);
+    }
+
+    /** Quản trị viên MoovPark — phía TRẢ LỜI mọi hàng đợi {@code hq_}. */
+    public boolean isSystemAdmin(Integer userId) {
+        if (userId == null) return false;
+        return userRepository.findById(userId)
+                .map(u -> u.getRoles() != null && u.getRoles().contains(UserRole.SYSTEM_ADMIN))
+                .orElse(false);
     }
 
     /** {@code nodeId} chính là root, hoặc là chi nhánh con trực tiếp của root. */
@@ -333,7 +392,45 @@ public class ChatMembershipService {
             ids.addAll(ownerUserIdsOf(d.rootId()));
             return List.copyOf(ids);
         }
+        if (isHqRoom(room)) {
+            Integer rootId = parseHqRootId(room);
+            return rootId != null ? hqMemberUserIds(rootId) : List.of();
+        }
         return List.of();
+    }
+
+    /**
+     * Phủ đúng tập mà {@link #isHqMember} cho vào: staff + chủ node trong phạm vi
+     * root, cộng toàn bộ quản trị viên MoovPark.
+     */
+    public List<Integer> hqMemberUserIds(Integer rootId) {
+        if (rootId == null) return List.of();
+        LinkedHashSet<Integer> ids = new LinkedHashSet<>();
+        for (Integer nodeId : rootScopeNodeIds(rootId)) {
+            staffRepository.findActiveWithUserByPartnerId(nodeId).stream()
+                    .map(Staff::getUserId)
+                    .filter(Objects::nonNull)
+                    .forEach(ids::add);
+            partnerRepository.findById(nodeId).ifPresent(node -> {
+                if (node.getUserId() != null) ids.add(node.getUserId());
+            });
+        }
+        ids.addAll(systemAdminUserIds());
+        return List.copyOf(ids);
+    }
+
+    /** userId mọi SYSTEM_ADMIN — phía trực hàng đợi {@code hq_}. */
+    public List<Integer> systemAdminUserIds() {
+        return userRepository.findByRole(UserRole.SYSTEM_ADMIN).stream()
+                .map(u -> u.getId())
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
+    /** Room {@code hq_} đã có ít nhất một tin — hộp thư của quản trị viên MoovPark. */
+    public List<String> openHqRooms() {
+        return messageRepository.findDistinctRoomNamesByPrefix(HQ_ROOM_PREFIX);
     }
 
     /** Root + mọi chi nhánh con trực tiếp — cùng phạm vi mà {@link #nodeInRootScope} chấp nhận. */
@@ -380,6 +477,8 @@ public class ChatMembershipService {
             if (s.getRole() == FRONT_DESK_ROLE) {
                 rooms.addAll(openDeskRooms(rootOf(s.getPartnerId())));
             }
+            Integer staffRoot = rootOf(s.getPartnerId());
+            if (staffRoot != null) rooms.add(hqRoom(staffRoot));
             return rooms;
         }
 
@@ -390,6 +489,15 @@ public class ChatMembershipService {
                 rooms.add(deptRoom(nodeId, role));
             }
             rooms.addAll(openDeskRooms(rootOf(nodeId)));
+            Integer ownerRoot = owner.get().resolveTenantRootId();
+            if (ownerRoot != null) rooms.add(hqRoom(ownerRoot));
+            return rooms;
+        }
+
+        // Quản trị viên MoovPark không có hồ sơ tenant nào — room của họ là mọi hàng
+        // đợi hỗ trợ đang mở. Chỉ liệt kê room ĐÃ có tin, như openDeskRooms.
+        if (isSystemAdmin(userId)) {
+            rooms.addAll(openHqRooms());
             return rooms;
         }
 
@@ -452,7 +560,10 @@ public class ChatMembershipService {
         DeptRoom dept = parseDeptRoom(room);
         if (dept != null) return dept.partnerId();
         DeskRoom desk = parseDeskRoom(room);
-        return desk != null ? desk.rootId() : null;
+        if (desk != null) return desk.rootId();
+        // hq_: partner_id của tin = tenant hỏi, KỂ CẢ khi người gửi là SYSTEM_ADMIN
+        // (họ không thuộc partner nào; cột messages.partner_id là NOT NULL).
+        return parseHqRootId(room);
     }
 
     /** Direct chat is allowed within one school, with parent/teacher pairs requiring a shared class. */

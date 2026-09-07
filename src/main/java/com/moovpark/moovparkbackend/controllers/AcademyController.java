@@ -171,8 +171,9 @@ public class AcademyController {
     @GetMapping("/help")
     public ResponseEntity<List<AcademyHelpResponse>> help(
             @RequestParam String path,
-            @RequestParam(required = false) String lang) {
-        return ResponseEntity.ok(academyHelpService.findRelevant(path, lang));
+            @RequestParam(required = false) String lang,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(academyHelpService.findRelevant(path, lang, user.getId()));
     }
 
 }

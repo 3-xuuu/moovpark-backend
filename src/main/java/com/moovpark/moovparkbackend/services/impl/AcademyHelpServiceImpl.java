@@ -7,7 +7,9 @@ import com.moovpark.moovparkbackend.models.AcademyModule;
 import com.moovpark.moovparkbackend.repositories.AcademyCourseRepository;
 import com.moovpark.moovparkbackend.repositories.AcademyLessonRepository;
 import com.moovpark.moovparkbackend.repositories.AcademyModuleRepository;
+import com.moovpark.moovparkbackend.services.AcademyAudienceResolver;
 import com.moovpark.moovparkbackend.services.AcademyHelpService;
+import com.moovpark.moovparkbackend.services.AcademyLessonAccessResolver;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -36,10 +38,12 @@ public class AcademyHelpServiceImpl implements AcademyHelpService {
     private final AcademyLessonRepository lessonRepository;
     private final AcademyModuleRepository moduleRepository;
     private final AcademyCourseRepository courseRepository;
+    private final AcademyAudienceResolver audienceResolver;
+    private final AcademyLessonAccessResolver lessonAccessResolver;
 
     @Override
     @Transactional(readOnly = true)
-    public List<AcademyHelpResponse> findRelevant(String path, String lang) {
+    public List<AcademyHelpResponse> findRelevant(String path, String lang, Integer userId) {
         String normalizedPath = normalize(path);
         if (normalizedPath.isBlank()) return List.of();
 
@@ -50,6 +54,8 @@ public class AcademyHelpServiceImpl implements AcademyHelpService {
                 .toList();
         if (candidates.isEmpty()) return List.of();
 
+        AcademyAudienceResolver.LearnerAudience audience = audienceResolver.resolve(userId);
+
         List<Integer> moduleIds = candidates.stream().map(AcademyLesson::getModuleId).distinct().toList();
         Map<Integer, AcademyModule> modulesById = moduleRepository.findAllById(moduleIds).stream()
                 .collect(Collectors.toMap(AcademyModule::getId, m -> m));
@@ -59,8 +65,11 @@ public class AcademyHelpServiceImpl implements AcademyHelpService {
         // WHY lọc is_published + partner_id IS NULL Ở ĐÂY (không đẩy xuống query bài):
         //   Query gốc quét lesson trước courseId chưa biết; tách 2 bước tránh join
         //   3 bảng chỉ để lọc, và bộ dữ liệu (bài có practicePath) luôn nhỏ.
+        // WHY lọc thêm canAccess ở đây: xem javadoc findRelevant — gợi ý bài mà
+        //   người dùng không có quyền mở sẽ dẫn thẳng tới trang 404.
         Map<Integer, AcademyCourse> coursesById = courseRepository.findAllById(courseIds).stream()
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()) && c.getPartnerId() == null)
+                .filter(c -> audienceResolver.canAccess(c, audience))
                 .collect(Collectors.toMap(AcademyCourse::getId, c -> c));
 
         return candidates.stream()
@@ -68,6 +77,9 @@ public class AcademyHelpServiceImpl implements AcademyHelpService {
                     AcademyModule module = modulesById.get(l.getModuleId());
                     AcademyCourse course = module == null ? null : coursesById.get(module.getCourseId());
                     if (course == null) return null;
+                    // Rào cấp BÀI (policy theo loại cây / gói / capability) độc lập với
+                    // rào cấp KHOÁ — khoá mở không có nghĩa là mọi bài trong đó đều mở.
+                    if (!lessonAccessResolver.canAccess(l, audience)) return null;
                     return new AcademyHelpResponse(
                             course.getSlug(),
                             LocalizationHelper.pick(course.getTitleI18n(), course.getTitle(), lang, course.getSourceLang()),

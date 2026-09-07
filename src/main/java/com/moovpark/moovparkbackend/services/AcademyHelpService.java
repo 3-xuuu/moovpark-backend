@@ -16,9 +16,14 @@ import java.util.List;
 public interface AcademyHelpService {
 
     /**
-     * @param path đường dẫn dashboard hiện tại, vd "/admin/classes/42/edit".
-     *             Khớp mọi bài có {@code practicePath} là tiền tố của path này,
-     *             ưu tiên tiền tố DÀI nhất (cụ thể nhất) trước.
+     * @param path   đường dẫn dashboard hiện tại, vd "/admin/classes/42/edit".
+     *               Khớp mọi bài có {@code practicePath} là tiền tố của path này,
+     *               ưu tiên tiền tố DÀI nhất (cụ thể nhất) trước.
+     * @param userId người đang hỏi — CHỈ trả bài mà chính họ mở được.
+     *               WHY bắt buộc: widget gợi ý mà không lọc quyền sẽ liệt kê khoá
+     *               dành cho vai trò khác, người dùng bấm vào là ăn 404 từ
+     *               {@code getLesson} (khoá ROLE_LOCKED trả 404 cố ý để không lộ
+     *               danh mục). Gợi ý dẫn tới ngõ cụt còn tệ hơn không gợi ý.
      */
-    List<AcademyHelpResponse> findRelevant(String path, String lang);
+    List<AcademyHelpResponse> findRelevant(String path, String lang, Integer userId);
 }
