@@ -16,6 +16,13 @@ package com.moovpark.moovparkbackend.models.enums;
  *   link). REGISTRATION giữ nguyên — có row thật ở prod trước khi
  *   TuitionPlan/TuitionCharge tồn tại, không đổi ngữ nghĩa dữ liệu cũ.
  *
+ * - MOOVPASS_TOPUP → sourceRefId = moov_pass_keys.id (Pha 3 — phụ huynh TỰ nạp
+ *   thêm buổi vào thẻ Session Pass đang có. Trước đó {@code topUpSessions} chỉ
+ *   staff bấm được và số tiền gõ tay; giá giờ lấy từ
+ *   {@code center_key_configs.price_per_session} nên phụ huynh tự mua được).
+ *   Số buổi mua nằm ở {@code TuitionPaymentIntent.sessions} — KHÔNG suy lại từ
+ *   số tiền lúc webhook về, vì giá có thể đã đổi giữa lúc tạo link và lúc trả.
+ *
  * WHY chưa thêm EVENT_REGISTRATION?
  * -> Chưa có code nào dùng tới — thêm enum value trước khi có
  *    gateway/service thật là dead code không test được (EventRegistration
@@ -24,5 +31,6 @@ package com.moovpark.moovparkbackend.models.enums;
 public enum TuitionPaymentSourceType {
     REGISTRATION,
     GUEST_ORDER,
-    TUITION_CHARGE
+    TUITION_CHARGE,
+    MOOVPASS_TOPUP
 }
