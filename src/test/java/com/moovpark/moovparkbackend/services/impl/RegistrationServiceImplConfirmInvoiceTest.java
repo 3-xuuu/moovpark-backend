@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.TuitionCharge;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
@@ -72,7 +73,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 mock(TuitionPaymentIntentRepository.class),
                 tuitionChargeRepository,
                 mock(TuitionPaymentGatewayResolver.class),
-                mock(NotificationService.class));
+                mock(NotificationService.class),
+                mock(BankAccountService.class));
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));

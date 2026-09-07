@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
@@ -83,7 +84,8 @@ class RegistrationServiceImplPaymentIntentTest {
                 tuitionPaymentIntentRepository,
                 mock(TuitionChargeRepository.class),
                 tuitionGatewayResolver,
-                mock(NotificationService.class));
+                mock(NotificationService.class),
+                mock(BankAccountService.class));
 
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
     }
