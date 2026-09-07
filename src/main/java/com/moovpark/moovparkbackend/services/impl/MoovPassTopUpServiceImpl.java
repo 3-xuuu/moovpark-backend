@@ -30,6 +30,7 @@ import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.MoovPassTopUpService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
+import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
@@ -66,7 +67,8 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPaymentApplier {
+public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPaymentApplier,
+        ManualPaymentApplier {
 
     /** passType 3 = Session Pass — hằng số đã dùng sẵn ở MoovPassKeyServiceImpl. */
     private static final int SESSION_PASS_TYPE = 3;
@@ -439,6 +441,81 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         log.info("MoovPass top-up applied: intent={}, request={}, key={}, +{} buổi (còn lại {}), amount={} {}",
                 intentId, request.getId(), key.getId(), sessions, key.getRemainingSessions(),
                 intent.getAmount(), intent.getCurrencyCode());
+        return true;
+    }
+
+    /**
+     * Mirror {@link #applyOnlinePayment} cho luồng chuyển khoản tay — staff đã tự đối
+     * chiếu ảnh chứng từ với sao kê ngân hàng ({@code ManualPaymentProofServiceImpl
+     * .confirm} gọi vào đây SAU KHI đã khoá proof), nên không có "amount mismatch" nào
+     * để kiểm — bằng chứng chính là con mắt của staff, không phải webhook từ vendor.
+     *
+     * <p>Khoá request TRỰC TIẾP (không có intent nào để khoá trước) — vẫn đúng nguyên
+     * tắc "khoá là lần chạm DB đầu tiên tới row trong transaction".</p>
+     */
+    @Override
+    @Transactional
+    public boolean applyManualPayment(Integer requestId, com.moovpark.moovparkbackend.models.ManualPaymentProof proof) {
+        var requestOpt = requestRepository.findByIdForUpdate(requestId);
+        if (requestOpt.isEmpty()) {
+            log.warn("applyManualPayment: topup request {} không tồn tại", requestId);
+            return false;
+        }
+        var request = requestOpt.get();
+
+        if (request.getStatus() == MoovPassTopUpRequestStatus.PAID) {
+            log.info("applyManualPayment: request {} đã PAID — idempotent no-op", request.getId());
+            return true;
+        }
+        if (request.getStatus() != MoovPassTopUpRequestStatus.APPROVED) {
+            log.error("applyManualPayment: request {} không ở trạng thái APPROVED (status={}) — không cộng buổi",
+                    request.getId(), request.getStatus());
+            return false;
+        }
+
+        var key = keyRepository.findById(request.getMoovPassKeyId()).orElse(null);
+        if (key == null) {
+            log.warn("applyManualPayment: MoovPass key {} không tồn tại (request={})",
+                    request.getMoovPassKeyId(), request.getId());
+            return false;
+        }
+
+        int sessions = request.getApprovedSessions() != null ? request.getApprovedSessions() : 0;
+        if (sessions <= 0) {
+            log.error("applyManualPayment: request {} thiếu approvedSessions — không cộng gì vào thẻ {}",
+                    request.getId(), key.getId());
+            return false;
+        }
+
+        key.addSessions(sessions);
+        keyRepository.save(key);
+
+        String note = "Phụ huynh chuyển khoản tay nạp %d buổi (yêu cầu #%d, staff xác nhận ảnh chứng từ)"
+                .formatted(sessions, request.getId());
+        revenueLedgerService.recordMoovPassTopUp(key, request.getTotalAmount(), note);
+
+        invoiceRepository.save(Invoice.builder()
+                .moovPassKeyId(key.getId())
+                .partnerId(key.getPartnerId())
+                .amount(request.getTotalAmount())
+                .note(note)
+                .status(InvoiceStatus.CONFIRMED)
+                .confirmedAt(LocalDateTime.now())
+                .createdAt(LocalDateTime.now())
+                // Bằng chứng thanh toán là ảnh chứng từ + STK snapshot — 2 nhánh loại
+                // trừ nhau với provider/reference, mirror RegistrationServiceImpl
+                // .PaymentEvidence.manual (KHÔNG set paymentProvider/paymentReference).
+                .paymentProofUrl(proof.getProofUrl())
+                .bankInfoSnapshot(proof.getBankAccountSnapshot())
+                .invoiceRequested(false)
+                .build());
+
+        request.setStatus(MoovPassTopUpRequestStatus.PAID);
+        request.setPaidAt(LocalDateTime.now());
+        requestRepository.save(request);
+
+        log.info("MoovPass top-up applied (manual): proof={}, request={}, key={}, +{} buổi (còn lại {})",
+                proof.getId(), request.getId(), key.getId(), sessions, key.getRemainingSessions());
         return true;
     }
 

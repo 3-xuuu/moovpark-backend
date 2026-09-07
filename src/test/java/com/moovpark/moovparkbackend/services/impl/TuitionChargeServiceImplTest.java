@@ -316,6 +316,60 @@ class TuitionChargeServiceImplTest {
         verify(tuitionChargeRepository, never()).save(any());
     }
 
+    // ── applyManualPayment (chuyển khoản tay) ─────────────────────────────
+
+    @Test
+    void applyManualPayment_chargeNotFound_returnsFalse() {
+        when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.empty());
+        var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
+                .id(9).proofUrl("url").build();
+
+        assertThat(service.applyManualPayment(1, proof)).isFalse();
+    }
+
+    @Test
+    void applyManualPayment_chargeNotDue_returnsFalse() {
+        var charge = dueCharge();
+        charge.setStatus(TuitionChargeStatus.CANCELLED);
+        when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(charge));
+        var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
+                .id(9).proofUrl("url").build();
+
+        assertThat(service.applyManualPayment(1, proof)).isFalse();
+        verifyNoInteractions(registrationService);
+    }
+
+    @Test
+    void applyManualPayment_registrationNoLongerPaid_returnsFalse() {
+        when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(dueCharge()));
+        when(registrationService.confirmChargePaymentManual(any(), any(), any())).thenReturn(Optional.empty());
+        var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
+                .id(9).proofUrl("url").build();
+
+        assertThat(service.applyManualPayment(1, proof)).isFalse();
+        verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    @Test
+    void applyManualPayment_success_settlesChargeUsingManualEvidence() {
+        var charge = dueCharge();
+        when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(charge));
+        var invoice = Invoice.builder().id(777).build();
+        var bankSnapshot = new com.moovpark.moovparkbackend.models.BankAccount(
+                "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436");
+        var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
+                .id(9).proofUrl("https://cdn/proof.jpg").bankAccountSnapshot(bankSnapshot).build();
+        when(registrationService.confirmChargePaymentManual(charge, "https://cdn/proof.jpg", bankSnapshot))
+                .thenReturn(Optional.of(invoice));
+
+        assertThat(service.applyManualPayment(1, proof)).isTrue();
+
+        assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.PAID);
+        assertThat(charge.getInvoiceId()).isEqualTo(777);
+        // KHÔNG được gọi nhánh online — 2 luồng loại trừ nhau.
+        verify(registrationService, never()).confirmChargePayment(any(), any(), any());
+    }
+
     @Test
     void applyOnlinePayment_success_settlesChargeAndIntent() {
         var intent = TuitionPaymentIntent.builder().id(1L).status(TuitionPaymentIntentStatus.PENDING)

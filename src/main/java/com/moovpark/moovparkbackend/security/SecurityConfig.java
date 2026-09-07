@@ -219,6 +219,8 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
                         .requestMatchers(Endpoints.TENANT_CONTENT_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX")
+                        .requestMatchers(Endpoints.MANUAL_PAYMENT_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         .requestMatchers(Endpoints.REGISTRATION_RECEPTION_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES")
                         .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)

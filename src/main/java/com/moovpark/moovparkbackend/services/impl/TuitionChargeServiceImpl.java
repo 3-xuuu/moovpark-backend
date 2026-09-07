@@ -24,6 +24,7 @@ import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.TuitionChargeService;
+import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest;
@@ -53,7 +54,8 @@ import com.moovpark.moovparkbackend.models.Partner;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPaymentApplier {
+public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPaymentApplier,
+        ManualPaymentApplier {
 
     private final TuitionChargeRepository tuitionChargeRepository;
     private final TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
@@ -349,6 +351,46 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         tuitionPaymentIntentRepository.save(intent);
 
         log.info("applyOnlinePayment applied: intent={}, charge={}", intentId, charge.getId());
+        return true;
+    }
+
+    /**
+     * Mirror {@link #applyOnlinePayment} cho luồng chuyển khoản tay — staff đã tự
+     * đối chiếu ảnh chứng từ với sao kê ngân hàng ({@code ManualPaymentProofServiceImpl
+     * .confirm} gọi vào đây SAU KHI đã khoá proof), nên không có "amount mismatch" nào
+     * để kiểm — bằng chứng chính là con mắt của staff, không phải một vendor trả về.
+     */
+    @Override
+    @Transactional
+    public boolean applyManualPayment(Integer chargeId, com.moovpark.moovparkbackend.models.ManualPaymentProof proof) {
+        var chargeOpt = tuitionChargeRepository.findByIdForUpdate(chargeId);
+        if (chargeOpt.isEmpty()) {
+            log.warn("applyManualPayment: tuition charge {} không tồn tại", chargeId);
+            return false;
+        }
+        var charge = chargeOpt.get();
+        if (charge.getStatus() != TuitionChargeStatus.DUE) {
+            // Có thể đã PAID qua cổng trong lúc ảnh còn chờ duyệt (race hiếm) hoặc đã
+            // CANCELLED — không áp lại, tránh cấp MoovPass/ghi ledger 2 lần. Caller
+            // (ManualPaymentProofServiceImpl.confirm) phải hiểu false ở đây là "không
+            // xác nhận được nữa", KHÔNG được tự ý đánh dấu proof là CONFIRMED.
+            log.info("applyManualPayment: charge {} status={} != DUE — bỏ qua", charge.getId(), charge.getStatus());
+            return false;
+        }
+
+        var invoiceOpt = registrationService.confirmChargePaymentManual(
+                charge, proof.getProofUrl(), proof.getBankAccountSnapshot());
+        if (invoiceOpt.isEmpty()) {
+            log.warn("applyManualPayment: registration của charge {} không còn PAID — bỏ qua", charge.getId());
+            return false;
+        }
+
+        charge.setStatus(TuitionChargeStatus.PAID);
+        charge.setPaidAt(LocalDateTime.now());
+        charge.setInvoiceId(invoiceOpt.get().getId());
+        tuitionChargeRepository.save(charge);
+
+        log.info("applyManualPayment applied: proof={}, charge={}", proof.getId(), charge.getId());
         return true;
     }
 

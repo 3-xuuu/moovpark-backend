@@ -305,6 +305,59 @@ class MoovPassTopUpServiceImplTest {
 
     // ── applyOnlinePayment: nhánh ÁP TIỀN sau webhook ──────────────────
 
+    // ── applyManualPayment (chuyển khoản tay) ─────────────────────────────
+
+    @Test
+    void applyManualPayment_requestNotApproved_returnsFalse() {
+        var request = pendingRequest(10); // PENDING, chưa duyệt — chưa có giá nào chốt
+        when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
+        var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
+                .id(9).proofUrl("url").build();
+
+        assertThat(service.applyManualPayment(REQUEST_ID, proof)).isFalse();
+        verify(keyRepository, never()).save(any());
+    }
+
+    @Test
+    void applyManualPayment_alreadyPaid_isIdempotent() {
+        var request = approvedRequest(8, "1600000");
+        request.setStatus(MoovPassTopUpRequestStatus.PAID);
+        when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
+        var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
+                .id(9).proofUrl("url").build();
+
+        assertThat(service.applyManualPayment(REQUEST_ID, proof)).isTrue();
+        verify(keyRepository, never()).save(any());
+    }
+
+    @Test
+    void applyManualPayment_success_addsApprovedSessionsUsingProofEvidence() {
+        var request = approvedRequest(8, "1600000");
+        var key = sessionPassKey(4);
+        when(requestRepository.findByIdForUpdate(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(key));
+        var bankSnapshot = new com.moovpark.moovparkbackend.models.BankAccount(
+                "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436");
+        var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
+                .id(9).proofUrl("https://cdn/proof.jpg").bankAccountSnapshot(bankSnapshot).build();
+
+        assertThat(service.applyManualPayment(REQUEST_ID, proof)).isTrue();
+
+        // Cộng đúng approvedSessions (8), KHÔNG phải requestedSessions (10) —
+        // cùng bất biến đã khoá ở applyOnlinePayment.
+        assertThat(key.getRemainingSessions()).isEqualTo(12);
+        assertThat(request.getStatus()).isEqualTo(MoovPassTopUpRequestStatus.PAID);
+        verify(revenueLedgerService).recordMoovPassTopUp(eq(key), eq(new BigDecimal("1600000")), anyString());
+
+        var invoiceCaptor = org.mockito.ArgumentCaptor.forClass(Invoice.class);
+        verify(invoiceRepository).save(invoiceCaptor.capture());
+        // Bằng chứng là ảnh + STK snapshot — KHÔNG phải provider/reference (2 nhánh
+        // loại trừ nhau, mirror RegistrationServiceImpl.PaymentEvidence).
+        assertThat(invoiceCaptor.getValue().getPaymentProofUrl()).isEqualTo("https://cdn/proof.jpg");
+        assertThat(invoiceCaptor.getValue().getBankInfoSnapshot()).isEqualTo(bankSnapshot);
+        assertThat(invoiceCaptor.getValue().getPaymentProvider()).isNull();
+    }
+
     @Test
     void applyOnlinePayment_success_addsApprovedSessionsAndMarksPaid() {
         var request = approvedRequest(8, "1600000");

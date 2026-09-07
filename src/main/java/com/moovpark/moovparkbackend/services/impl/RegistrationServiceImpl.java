@@ -669,6 +669,30 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional
     public Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId) {
+        return confirmChargePaymentWithEvidence(charge, PaymentEvidence.online(provider, transactionId));
+    }
+
+    /**
+     * Mirror {@link #confirmChargePayment} nhưng cho luồng CHUYỂN KHOẢN TAY — staff
+     * đã xem ảnh chứng từ + đối chiếu sao kê trước khi bấm xác nhận
+     * ({@code ManualPaymentProofServiceImpl.confirm}), không có provider/mã giao dịch
+     * cổng nào để ghi. Dùng lại {@link PaymentEvidence#manual} — cùng 2 nhánh loại
+     * trừ nhau đã áp cho {@code confirmInvoice} (đăng ký cũ, staff xác nhận trực tiếp).
+     */
+    @Override
+    @Transactional
+    public Optional<Invoice> confirmChargePaymentManual(TuitionCharge charge, String proofUrl,
+                                                          BankAccount bankSnapshot) {
+        return confirmChargePaymentWithEvidence(charge, PaymentEvidence.manual(proofUrl, bankSnapshot));
+    }
+
+    /**
+     * Xem javadoc interface — Pha 2. Khoá registration TRƯỚC (lần chạm DB đầu
+     * tiên tới row này trong transaction của CALLER — TuitionChargeServiceImpl
+     * đã khoá xong charge TRƯỚC KHI gọi vào đây, đúng thứ tự charge→registration
+     * mirror {@code confirmInvoice}).
+     */
+    private Optional<Invoice> confirmChargePaymentWithEvidence(TuitionCharge charge, PaymentEvidence evidence) {
         var registration = registrationRepository.findByIdForUpdate(charge.getRegistrationRequestId()).orElse(null);
         if (registration == null) {
             log.warn("confirmChargePayment: registration {} không tồn tại (charge={})",
@@ -687,8 +711,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // cho luồng tự phục vụ — xem docs/TUITION_PLAN.md schema §4).
         InvoiceContent content = new InvoiceContent(charge.getTotalAmount(), charge.getNote(), charge.getSessions(),
                 false, null, null, null, null);
-        Invoice invoice = applyConfirmedPayment(registration, charge.getPartnerId(), content,
-                PaymentEvidence.online(provider, transactionId));
+        Invoice invoice = applyConfirmedPayment(registration, charge.getPartnerId(), content, evidence);
         return Optional.of(invoice);
     }
 

@@ -198,6 +198,16 @@ public class Endpoints {
             "/api/admin/franchise-inquiries", "/api/admin/franchise-inquiries/**",
     };
 
+    /**
+     * Chuyển khoản tay + upload ảnh khi trung tâm CHƯA connect cổng thanh toán
+     * (docs/TUITION_PLAN.md — fallback cho TUITION_CHARGE và MOOVPASS_TOPUP).
+     * RECEPTION duyệt ở quầy, ACCOUNTANT đối chiếu sổ sách — cả hai đều là việc
+     * bình thường của họ, không group nào có sẵn khớp đúng 2 role này.
+     */
+    public static final String[] MANUAL_PAYMENT_ROUTES = {
+            "/api/partner/manual-payment-proofs", "/api/partner/manual-payment-proofs/**",
+    };
+
     /** Admissions lifecycle, not an HR/Accountant/Academic catch-all API. */
     public static final String[] REGISTRATION_RECEPTION_ROUTES = {
             "/api/partner/registrations", "/api/partner/registrations/**",

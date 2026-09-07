@@ -1,0 +1,332 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
+import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.BankAccount;
+import com.moovpark.moovparkbackend.models.ManualPaymentProof;
+import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
+import com.moovpark.moovparkbackend.models.Notification;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.enums.ManualPaymentProofStatus;
+import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
+import com.moovpark.moovparkbackend.repositories.ManualPaymentProofRepository;
+import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
+import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
+import com.moovpark.moovparkbackend.repositories.NotificationRepository;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
+import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.ManualPaymentProofService;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplyDispatcher;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Chuyển khoản tay + upload ảnh khi trung tâm CHƯA connect cổng thanh toán —
+ * xem javadoc {@code ManualPaymentApplier} cho lý do tách hẳn khỏi
+ * {@code TuitionPaymentIntent}/{@code TuitionPaymentGatewayResolver}.
+ *
+ * <p><b>WHY service riêng đọc trực tiếp {@code TuitionChargeRepository} +
+ * {@code MoovPassTopUpRequestRepository} thay vì 1 abstraction "nguồn" chung?</b>
+ * Khác với việc ÁP tiền (đã có {@link ManualPaymentApplier} tổng quát hoá tốt),
+ * việc XÁC ĐỊNH "nguồn này còn hợp lệ để nộp ảnh không, số tiền bao nhiêu, thuộc
+ * center nào" cần đọc field RIÊNG của từng loại (charge.status vs request.status
+ * là 2 enum khác nhau, không gộp về 1 interface mà không mất type-safety). Đây là
+ * đánh đổi chấp nhận được — mirror chính xác cách
+ * {@code RegistrationServiceImpl.resolvePaymentBankPartnerId} cũng đọc trực tiếp
+ * theo từng nguồn cụ thể chứ không trừu tượng hoá quá sớm.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class ManualPaymentProofServiceImpl implements ManualPaymentProofService {
+
+    private final ManualPaymentProofRepository proofRepository;
+    private final TuitionChargeRepository tuitionChargeRepository;
+    private final MoovPassTopUpRequestRepository topUpRequestRepository;
+    private final MoovPassKeyRepository keyRepository;
+    private final PartnerRepository partnerRepository;
+    private final ParentRepository parentRepository;
+    private final BankAccountService bankAccountService;
+    private final FileService fileService;
+    private final NotificationRepository notificationRepository;
+    private final NotificationService notificationService;
+    private final ManualPaymentApplyDispatcher applyDispatcher;
+
+    /** Kết quả tra cứu 1 nguồn — gói lại để các method dùng chung không phải switch lặp lại. */
+    private record SourceInfo(Integer partnerId, Integer parentId, BigDecimal amount,
+                               String currencyCode, String label, boolean eligible, String ineligibleReason) {}
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // DANH SÁCH STK
+    // ──────────────────────────────────────────────────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<BankAccountDetail> listBankAccounts(TuitionPaymentSourceType sourceType, Integer sourceRefId,
+                                                     Integer parentId) {
+        SourceInfo info = resolveSource(sourceType, sourceRefId, parentId);
+        return bankAccountService.listActiveForPayment(info.partnerId());
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // PHỤ HUYNH: NỘP ẢNH
+    // ──────────────────────────────────────────────────────────────────────────
+
+    @Override
+    @Transactional
+    public ProofSummary submit(TuitionPaymentSourceType sourceType, Integer sourceRefId, Integer parentId,
+                               Integer bankAccountIndex, String note, MultipartFile proofImage) {
+        if (proofImage == null || proofImage.isEmpty()) {
+            throw new BusinessException("Vui lòng đính kèm ảnh chuyển khoản.");
+        }
+        SourceInfo info = resolveSource(sourceType, sourceRefId, parentId);
+        if (!info.eligible()) {
+            throw new BusinessException(info.ineligibleReason());
+        }
+        // Mirror partial unique index DB — trả lỗi rõ ràng trước khi đụng constraint.
+        if (proofRepository.existsBySourceTypeAndSourceRefIdAndStatus(
+                sourceType, sourceRefId, ManualPaymentProofStatus.PENDING)) {
+            throw new BusinessException(
+                    "Khoản này đang có một ảnh chuyển khoản chờ duyệt — vui lòng chờ trung tâm xác nhận.");
+        }
+
+        BankAccount snapshot = snapshotBankAccount(info.partnerId(), bankAccountIndex);
+        String proofUrl = fileService.saveFile(proofImage, "partner/ManualPaymentProof");
+
+        ManualPaymentProof proof = proofRepository.save(ManualPaymentProof.builder()
+                .sourceType(sourceType)
+                .sourceRefId(sourceRefId)
+                .partnerId(info.partnerId())
+                .parentId(parentId)
+                .amount(info.amount())
+                .currencyCode(info.currencyCode())
+                .bankAccountSnapshot(snapshot)
+                .proofUrl(proofUrl)
+                .note(note != null && !note.isBlank() ? note.trim() : null)
+                .status(ManualPaymentProofStatus.PENDING)
+                .submittedAt(LocalDateTime.now())
+                .build());
+
+        notifyStaffAboutProof(info);
+
+        log.info("Manual payment proof submitted: id={}, sourceType={}, sourceRefId={}, amount={} {}",
+                proof.getId(), sourceType, sourceRefId, info.amount(), info.currencyCode());
+        return toSummary(proof, info.label());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProofSummary> listForParent(Integer parentId) {
+        return proofRepository.findByParentIdOrderBySubmittedAtDesc(parentId).stream()
+                .map(p -> toSummary(p, labelFor(p)))
+                .toList();
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // STAFF: DUYỆT / TỪ CHỐI
+    // ──────────────────────────────────────────────────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ProofSummary> listPendingForPartner(Integer partnerId) {
+        return proofRepository.findByPartnerIdAndStatusOrderBySubmittedAtAsc(partnerId, ManualPaymentProofStatus.PENDING)
+                .stream()
+                .map(p -> toSummary(p, labelFor(p)))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public ProofSummary confirm(Integer proofId, Integer partnerId, Integer staffUserId) {
+        ManualPaymentProof proof = findOwnedProofForStaff(proofId, partnerId);
+        if (proof.getStatus() != ManualPaymentProofStatus.PENDING) {
+            throw new BusinessException("Ảnh chuyển khoản này đã được xử lý.");
+        }
+
+        boolean applied = applyDispatcher.apply(proof);
+        if (!applied) {
+            // Đã PAID/CANCELLED qua đường khác trong lúc ảnh còn chờ duyệt (race hiếm —
+            // vd trung tâm vừa connect gateway, phụ huynh trả online trước khi staff kịp
+            // xem ảnh). KHÔNG được tự ý đánh dấu CONFIRMED khi side-effect không chạy —
+            // proof sẽ trơ ở PENDING mãi, staff phải tự nhận ra và reject với lý do rõ.
+            throw new BusinessException(
+                    "Khoản này không còn ở trạng thái chờ trả — có thể đã được xử lý qua đường khác. "
+                            + "Vui lòng từ chối ảnh này với lý do phù hợp.");
+        }
+
+        proof.setStatus(ManualPaymentProofStatus.CONFIRMED);
+        proof.setReviewedAt(LocalDateTime.now());
+        proof.setReviewedBy(staffUserId);
+        proofRepository.save(proof);
+
+        notifyParentAboutDecision(proof, "Đã xác nhận chuyển khoản",
+                "Trung tâm đã nhận được khoản chuyển khoản của bạn.");
+
+        log.info("Manual payment proof confirmed: id={}, sourceType={}, sourceRefId={}",
+                proofId, proof.getSourceType(), proof.getSourceRefId());
+        return toSummary(proof, labelFor(proof));
+    }
+
+    @Override
+    @Transactional
+    public ProofSummary reject(Integer proofId, Integer partnerId, String reason) {
+        ManualPaymentProof proof = findOwnedProofForStaff(proofId, partnerId);
+        if (proof.getStatus() != ManualPaymentProofStatus.PENDING) {
+            throw new BusinessException("Ảnh chuyển khoản này đã được xử lý.");
+        }
+
+        proof.setStatus(ManualPaymentProofStatus.REJECTED);
+        proof.setRejectReason(reason);
+        proof.setReviewedAt(LocalDateTime.now());
+        proof.setReviewedBy(partnerId);
+        proofRepository.save(proof);
+
+        notifyParentAboutDecision(proof, "Ảnh chuyển khoản bị từ chối", reason);
+
+        log.info("Manual payment proof rejected: id={}, reason={}", proofId, reason);
+        return toSummary(proof, labelFor(proof));
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // HELPERS — resolve nguồn
+    // ──────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Đọc trạng thái/số tiền/center TRỰC TIẾP từ nguồn — KHÔNG có bảng trung gian nào
+     * để tin, vì đây chính là chỗ chống phụ huynh tự gửi số tiền tuỳ ý.
+     */
+    private SourceInfo resolveSource(TuitionPaymentSourceType sourceType, Integer sourceRefId, Integer parentId) {
+        return switch (sourceType) {
+            case TUITION_CHARGE -> resolveTuitionCharge(sourceRefId, parentId);
+            case MOOVPASS_TOPUP -> resolveTopUpRequest(sourceRefId, parentId);
+            default -> throw new BusinessException(
+                    "Nguồn " + sourceType + " chưa hỗ trợ chuyển khoản tay.");
+        };
+    }
+
+    private SourceInfo resolveTuitionCharge(Integer chargeId, Integer parentId) {
+        TuitionCharge charge = tuitionChargeRepository.findById(chargeId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tuition charge not found: #" + chargeId));
+        if (!Objects.equals(charge.getParentId(), parentId)) {
+            throw new ForbiddenException("Parents may only pay for their own tuition charges.");
+        }
+        boolean eligible = charge.getStatus() == TuitionChargeStatus.DUE;
+        String label = "Học phí" + (charge.getClassNameSnapshot() != null
+                ? " — " + charge.getClassNameSnapshot() : "");
+        return new SourceInfo(charge.getPartnerId(), parentId, charge.getTotalAmount(), charge.getCurrencyCode(),
+                label, eligible, eligible ? null : "Khoản này không còn ở trạng thái chờ trả.");
+    }
+
+    private SourceInfo resolveTopUpRequest(Integer requestId, Integer parentId) {
+        MoovPassTopUpRequest request = topUpRequestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Top-up request not found: #" + requestId));
+        if (!Objects.equals(request.getParentId(), parentId)) {
+            throw new ForbiddenException("Parents may only pay for their own top-up requests.");
+        }
+        // Chỉ nộp ảnh được SAU KHI staff đã duyệt số buổi + giá — trước đó chưa có số
+        // tiền nào được chốt để đối chiếu, mirror đúng điều kiện createPaymentIntent
+        // (đường cổng) đã áp.
+        boolean eligible = request.getStatus() == MoovPassTopUpRequestStatus.APPROVED;
+        MoovPassKey key = keyRepository.findById(request.getMoovPassKeyId()).orElse(null);
+        String label = "Nạp " + request.getApprovedSessions() + " buổi"
+                + (key != null ? " — thẻ #" + key.getKeyCode() : "");
+        return new SourceInfo(request.getPartnerId(), parentId, request.getTotalAmount(), request.getCurrencyCode(),
+                label, eligible, eligible ? null : "Yêu cầu này chưa được duyệt hoặc đã xử lý xong.");
+    }
+
+    /** Nhãn hiển thị cho 1 proof đã có sẵn (list/history) — mirror resolveSource nhưng không throw. */
+    private String labelFor(ManualPaymentProof proof) {
+        try {
+            return resolveSource(proof.getSourceType(), proof.getSourceRefId(), proof.getParentId()).label();
+        } catch (Exception ex) {
+            // Nguồn có thể đã bị xoá/đổi chủ — không để 1 dòng lỗi làm vỡ cả danh sách.
+            return proof.getSourceType().name();
+        }
+    }
+
+    private BankAccount snapshotBankAccount(Integer partnerId, Integer bankAccountIndex) {
+        if (bankAccountIndex == null) return null;
+        var banks = bankAccountService.listActiveForPayment(partnerId);
+        if (bankAccountIndex < 0 || bankAccountIndex >= banks.size()) {
+            throw new BusinessException("STK không hợp lệ.");
+        }
+        var d = banks.get(bankAccountIndex);
+        return new BankAccount(d.bankAccountNumber(), d.bankName(), d.accountHolder(), d.qrCodeUrl(),
+                d.active(), d.bankBin());
+    }
+
+    private ManualPaymentProof findOwnedProofForStaff(Integer proofId, Integer partnerId) {
+        ManualPaymentProof proof = proofRepository.findByIdForUpdate(proofId)
+                .orElseThrow(() -> new ResourceNotFoundException("Manual payment proof not found: #" + proofId));
+        boolean owned = proof.getPartnerId() != null && (
+                proof.getPartnerId().equals(partnerId)
+                || partnerRepository.findById(proof.getPartnerId())
+                        .map(p -> partnerId.equals(p.getParentId())).orElse(false));
+        if (!owned) {
+            throw new ForbiddenException("You are not authorized to act on this payment proof.");
+        }
+        return proof;
+    }
+
+    private void notifyStaffAboutProof(SourceInfo info) {
+        notificationRepository.save(Notification.builder()
+                .partnerId(info.partnerId())
+                .title("Ảnh chuyển khoản mới")
+                .message("%s — chờ xác nhận đã nhận tiền".formatted(info.label()))
+                .type("manual_payment_proof")
+                .createdAt(LocalDateTime.now())
+                .build());
+    }
+
+    private void notifyParentAboutDecision(ManualPaymentProof proof, String title, String message) {
+        try {
+            if (proof.getParentId() == null) return;
+            var parent = parentRepository.findById(proof.getParentId()).orElse(null);
+            if (parent == null || parent.getUserId() == null) return;
+
+            Integer rootTenantId = partnerRepository.findById(proof.getPartnerId())
+                    .map(Partner::resolveTenantRootId)
+                    .orElse(null);
+            if (rootTenantId == null) return;
+
+            notificationService.notifyParentUser(rootTenantId, parent.getUserId(), title, message, null);
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo manual-payment cho proof {}: {}", proof.getId(), ex.getMessage());
+        }
+    }
+
+    private ProofSummary toSummary(ManualPaymentProof p, String label) {
+        return new ProofSummary(
+                p.getId(),
+                p.getSourceType() != null ? p.getSourceType().name() : null,
+                p.getSourceRefId(),
+                label,
+                p.getAmount(),
+                p.getCurrencyCode(),
+                p.getProofUrl(),
+                p.getNote(),
+                p.getStatus() != null ? p.getStatus().name() : null,
+                p.getRejectReason(),
+                p.getSubmittedAt(),
+                p.getReviewedAt());
+    }
+}

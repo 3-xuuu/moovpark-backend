@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.PaymentIntentForParentResponse;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.models.Attendance;
+import com.moovpark.moovparkbackend.models.BankAccount;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
@@ -121,6 +122,9 @@ public interface RegistrationService {
      *         tự quyết không settle charge trong trường hợp đó.
      */
     Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId);
+
+    /** Mirror {@link #confirmChargePayment} cho luồng chuyển khoản tay — xem impl. */
+    Optional<Invoice> confirmChargePaymentManual(TuitionCharge charge, String proofUrl, BankAccount bankSnapshot);
 
     // ──── Queries ────
     List<RegistrationRequest> getByPartner(Integer partnerId);
