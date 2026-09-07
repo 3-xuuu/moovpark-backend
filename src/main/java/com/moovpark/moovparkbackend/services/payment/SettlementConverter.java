@@ -62,37 +62,67 @@ public class SettlementConverter {
     }
 
     /**
-     * Tỷ giá 1 EUR = ? VND, dùng cho đơn khách Eurozone (xem
-     * CurrencyResolver.resolveSubscriptionCurrency). Tách riêng khỏi usdToVndRate
-     * vì EUR/VND ≠ USD/VND — không được suy ra 1 tỷ giá từ tỷ giá kia.
+     * Ngưỡng lệch tối đa giữa tỷ giá KHÁCH ĐÃ THẤY và tỷ giá hiện tại mà hệ thống
+     * vẫn chấp nhận thu theo giá đã báo.
      *
-     * <p>Default 30000 là mức tròn admin chọn, lấy từ tỷ giá THẬT Vietcombank ngày 2026-09-05 (mua
-     * 29.495 / bán 31.050₫/EUR, trung bình ~30.273₫) — KHÔNG phải suy từ
-     * usdToVndRate. 2 hằng số usd/eur-to-vnd-rate PHẢI cùng nguồn thị trường
-     * tại 1 thời điểm để tỷ lệ giữa chúng phản ánh đúng EUR/USD thật (30000/26000
-     * ≈ 1,154 USD/EUR — khớp mặt bằng EUR luôn mạnh hơn USD). Đổi 1 trong 2 số
-     * mà không rà lại số kia sẽ làm khách Eurozone và khách USD trả 2 mức giá
-     * trị VND thực khác nhau cho CÙNG 1 gói niêm yết cùng USD-cents gốc — xem
-     * migration V20260905_06 (backfill giá EUR list dùng đúng tỷ lệ 2 số này).</p>
+     * <p>Chặn hai phía cùng lúc. Phía khách: lệch trong ngưỡng thì thu ĐÚNG số đã
+     * hiện trên màn xác nhận, không âm thầm đổi số. Phía ta: client là thứ không
+     * tin được — không có trần này thì ai đó sửa request gửi {@code quotedFxRate=1}
+     * là mua gói $99 với giá 1₫.</p>
+     *
+     * <p>2% đủ rộng cho biến động USD/VND trong một phiên mua hàng (thực tế dưới
+     * 0,5%/ngày) và đủ hẹp để mọi mức chênh đáng ngờ đều bị chặn.</p>
      */
-    @Value("${app.pricing.eur-to-vnd-rate:30000}")
-    private BigDecimal eurToVndRate;
+    @Value("${app.pricing.fx-quote-tolerance-percent:2}")
+    private BigDecimal fxQuoteTolerancePercent;
+
+    /**
+     * Quy đổi CheckoutPreparation sang tiền thực thu nếu cần, dùng tỷ giá HIỆN TẠI.
+     *
+     * <p>Chỉ dùng cho luồng không có giá niêm yết nào đã hiện cho khách trước đó.
+     * Mọi checkout bắt nguồn từ một màn hình có hiện "≈ ₫X" PHẢI đi qua
+     * {@link #toSettlement(CheckoutPreparation, BigDecimal)} — xem javadoc ở đó.</p>
+     */
+    public CheckoutPreparation toSettlement(CheckoutPreparation prep) {
+        return toSettlement(prep, null);
+    }
 
     /**
      * Quy đổi CheckoutPreparation sang tiền thực thu nếu cần.
      *
+     * <h3>WHY cần {@code quotedFxRate} thay vì cứ lấy tỷ giá hiện tại?</h3>
+     * Tỷ giá USD/VND là tỷ giá THỊ TRƯỜNG có cache theo giờ
+     * ({@link UsdVndMarketRateProvider}), nên nó ĐỔI được giữa hai lời gọi:
+     * <ol>
+     *   <li>FE dựng màn xác nhận, gọi {@link #currentRate(String)} qua
+     *       {@code SubscriptionResponses.settlementRate} và hiện cho khách
+     *       "Bạn sẽ được tính phí ₫2.574.000 (≈ $99, tỷ giá 26.000)".</li>
+     *   <li>Khách bấm Thanh toán — có thể vài phút sau, có thể qua ranh giới cache.
+     *       Nếu ở đây lại hỏi tỷ giá lần nữa thì số tiền thật sự trừ KHÁC số vừa
+     *       hiện, mà khách không hề được báo.</li>
+     * </ol>
+     * Snapshot {@code invoice.fxRate} KHÔNG giải quyết chuyện này: nó chỉ giữ lại
+     * tỷ giá đã dùng để đối soát hoá đơn ĐÃ phát hành, tức là ghi lại sau khi số
+     * tiền đã bị đổi. Muốn khách trả đúng số đã thấy thì FE phải gửi kèm chính tỷ
+     * giá nó đã hiển thị, và đó là tham số này.
+     *
+     * @param quotedFxRate tỷ giá FE đã hiển thị cho khách. Null = client cũ chưa
+     *                     gửi, hoặc luồng không hiện giá trước — rơi về tỷ giá hiện
+     *                     tại (hành vi cũ). Lệch quá {@link #fxQuoteTolerancePercent}
+     *                     thì TỪ CHỐI, không tự ý thu theo số nào cả.
      * @return chính prep truyền vào khi đơn đã là VND (không tạo rác); bản mới đã
      *         quy đổi khi đơn là ngoại tệ. Invoice bên trong bị MUTATE tại chỗ —
      *         cố ý, vì caller sẽ save đúng instance đó ngay sau đây.
+     * @throws BusinessException khi tỷ giá khách thấy đã lệch quá ngưỡng
      */
-    public CheckoutPreparation toSettlement(CheckoutPreparation prep) {
+    public CheckoutPreparation toSettlement(CheckoutPreparation prep, BigDecimal quotedFxRate) {
         String quoted = prep.currency();
         if (quoted == null || SETTLEMENT_CURRENCY.equalsIgnoreCase(quoted)) {
             return prep;
         }
 
-        long settlementAmount = toVnd(prep.amount(), quoted);
-        BigDecimal appliedRate = rateFor(quoted);
+        BigDecimal appliedRate = resolveApplicableRate(quoted, quotedFxRate);
+        long settlementAmount = toVnd(prep.amount(), quoted, appliedRate);
         InvoiceSubscription invoice = prep.invoice();
 
         // Giữ lại số tiền NIÊM YẾT trước khi ghi đè — cần cho email, hoá đơn, đối soát.
@@ -121,7 +151,19 @@ public class SettlementConverter {
      * quen thuộc nhất và sai số tối đa 0,5 ₫.</p>
      */
     public long toVnd(long quotedAmountMinor, String quotedCurrency) {
-        BigDecimal rate = rateFor(quotedCurrency);
+        return toVnd(quotedAmountMinor, quotedCurrency, rateFor(quotedCurrency));
+    }
+
+    /**
+     * Bản nhận tỷ giá TƯỜNG MINH.
+     *
+     * <p><b>WHY tách ra?</b> {@code toSettlement} phải dùng CÙNG MỘT con số cho cả
+     * số tiền thu lẫn {@code invoice.fxRate}. Nếu để mỗi bên tự gọi
+     * {@code rateFor()} thì hai lời gọi có thể rơi vào hai bên ranh giới cache và
+     * hoá đơn sẽ ghi một tỷ giá không khớp với số tiền ngay trên chính nó — sai
+     * lệch nhỏ nhưng làm hỏng đối soát và không cách nào giải thích với khách.</p>
+     */
+    public long toVnd(long quotedAmountMinor, String quotedCurrency, BigDecimal rate) {
         int minorUnits = CurrencyResolver.minorUnitsPerMajor(quotedCurrency);
         return BigDecimal.valueOf(quotedAmountMinor)
                 .divide(BigDecimal.valueOf(minorUnits), 6, RoundingMode.HALF_UP)
@@ -131,13 +173,15 @@ public class SettlementConverter {
     }
 
     /**
-     * Tỷ giá áp dụng cho 1 currency niêm yết — EUR dùng eurToVndRate, mọi
-     * currency khác (USD, và "SGD" cho invoice cũ) dùng usdToVndRate.
+     * Tỷ giá áp dụng cho 1 currency niêm yết.
+     *
+     * <p>Chỉ còn MỘT nhánh: mọi currency niêm yết đều là USD (và nhãn "SGD" trên
+     * hoá đơn cũ, cùng một đồng tiền). Tầng giá EUR đã bị bỏ — xem
+     * {@code CurrencyResolver.resolveSubscriptionCurrency}, hàm đó không còn trả
+     * EUR nên không đơn mới nào tới được đây với currency đó.</p>
      */
     private BigDecimal rateFor(String quotedCurrency) {
-        BigDecimal rate = "EUR".equalsIgnoreCase(quotedCurrency)
-                ? eurToVndRate
-                : usdVndMarketRateProvider.currentRate();
+        BigDecimal rate = usdVndMarketRateProvider.currentRate();
         if (rate == null || rate.signum() <= 0) {
             throw new BusinessException(
                     "Chưa cấu hình tỷ giá quy đổi cho " + quotedCurrency + " — không thể thu tiền đơn quốc tế.");
@@ -148,8 +192,43 @@ public class SettlementConverter {
     /**
      * Tỷ giá đang áp dụng cho 1 currency — FE cần để hiện "≈ ₫X" trước khi user
      * bấm thanh toán. {@code currency} null hoặc không nhận diện được → coi như USD.
+     *
+     * <p>Con số FE nhận ở đây chính là con số nó phải gửi ngược lại làm
+     * {@code quotedFxRate} lúc checkout — xem
+     * {@link #toSettlement(CheckoutPreparation, BigDecimal)}.</p>
      */
     public BigDecimal currentRate(String currency) {
         return rateFor(currency == null ? "USD" : currency);
+    }
+
+    /**
+     * Chọn tỷ giá thật sự dùng để thu tiền: ưu tiên tỷ giá KHÁCH ĐÃ THẤY, miễn là
+     * nó chưa lệch quá ngưỡng so với thị trường hiện tại.
+     *
+     * <p><b>WHY thu theo tỷ giá cũ chứ không phải tỷ giá mới nhất?</b> Khách chỉ
+     * đồng ý với con số họ nhìn thấy. Trong ngưỡng vài phần trăm, chênh lệch nhỏ
+     * hơn nhiều so với thiệt hại của việc trừ một số tiền khác số đã báo.</p>
+     *
+     * <p><b>WHY từ chối thay vì im lặng dùng tỷ giá mới khi lệch quá ngưỡng?</b>
+     * Lệch lớn nghĩa là hoặc thị trường vừa biến động mạnh, hoặc request bị sửa.
+     * Cả hai trường hợp đều KHÔNG được tự quyết hộ khách: bắt tải lại trang để họ
+     * nhìn thấy giá mới rồi tự bấm đồng ý lần nữa.</p>
+     */
+    private BigDecimal resolveApplicableRate(String quotedCurrency, BigDecimal quotedFxRate) {
+        BigDecimal current = rateFor(quotedCurrency);
+        if (quotedFxRate == null || quotedFxRate.signum() <= 0) {
+            return current;
+        }
+
+        BigDecimal drift = quotedFxRate.subtract(current).abs()
+                .divide(current, 6, RoundingMode.HALF_UP)
+                .movePointRight(2);
+        if (drift.compareTo(fxQuoteTolerancePercent) > 0) {
+            log.warn("Từ chối checkout vì tỷ giá lệch: quoted={}, current={}, drift={}%, tolerance={}%",
+                    quotedFxRate, current, drift, fxQuoteTolerancePercent);
+            throw new BusinessException(
+                    "Tỷ giá quy đổi vừa thay đổi — vui lòng tải lại trang để xem số tiền mới.");
+        }
+        return quotedFxRate;
     }
 }

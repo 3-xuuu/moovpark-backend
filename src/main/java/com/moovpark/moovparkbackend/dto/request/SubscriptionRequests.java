@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 
 /**
  * Request DTOs cho Subscription module.
@@ -72,7 +73,20 @@ public class SubscriptionRequests {
             @Valid InvoiceInfo invoice,
             // Mã giảm giá (optional). Null/blank = không áp. Server re-validate + re-tính.
             @Size(max = 40)
-            String promoCode
+            String promoCode,
+            /**
+             * Tỷ giá quy đổi mà FE ĐÃ HIỂN THỊ cho khách ở màn xác nhận (giá trị lấy từ
+             * {@code SubscriptionResponses.settlementRate}).
+             *
+             * <p>Gửi lên để khách bị trừ ĐÚNG số tiền đã thấy: tỷ giá USD/VND là tỷ giá
+             * thị trường có cache theo giờ, nên nó đổi được giữa lúc khách xem giá và lúc
+             * khách bấm Thanh toán. Lệch quá ngưỡng cho phép thì server TỪ CHỐI và yêu
+             * cầu tải lại trang — xem {@code SettlementConverter.toSettlement}.</p>
+             *
+             * <p>Null với khách VN (không có quy đổi nào) và với client cũ chưa gửi field
+             * này — khi đó server rơi về tỷ giá hiện tại như trước.</p>
+             */
+            BigDecimal quotedFxRate
     ) {
         public BillingPeriod effectiveBillingPeriod() {
             return billingPeriod != null ? billingPeriod : BillingPeriod.MONTHLY;

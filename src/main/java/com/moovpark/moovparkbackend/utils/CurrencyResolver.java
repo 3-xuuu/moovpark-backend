@@ -174,11 +174,6 @@ public final class CurrencyResolver {
         return countryCode != null && "VN".equalsIgnoreCase(countryCode.trim());
     }
 
-    /** Quick check: country có nằm trong Eurozone (tự dùng EUR) hay không. */
-    public static boolean isEurozone(String countryCode) {
-        return "EUR".equals(fromCountry(countryCode));
-    }
-
     /**
      * Currency niêm yết GÓI SaaS (subscription) — CHỈ 2 tầng cố định: VND (VN),
      * USD (mọi nước ngoài còn lại). KHÁC {@link #fromCountry}

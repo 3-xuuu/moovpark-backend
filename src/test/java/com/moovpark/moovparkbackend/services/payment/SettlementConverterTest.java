@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.util.Map;
@@ -23,6 +24,7 @@ import static org.mockito.Mockito.when;
 class SettlementConverterTest {
 
     private static final BigDecimal RATE = new BigDecimal("26000");
+    private static final BigDecimal TOLERANCE_PERCENT = new BigDecimal("2");
 
     private SettlementConverter converter;
     private UsdVndMarketRateProvider rateProvider;
@@ -32,6 +34,9 @@ class SettlementConverterTest {
         rateProvider = mock(UsdVndMarketRateProvider.class);
         when(rateProvider.currentRate()).thenReturn(RATE);
         converter = new SettlementConverter(rateProvider);
+        // Field @Value — bơm thẳng vì test không dựng Spring context. Bỏ dòng này thì
+        // ngưỡng là null và mọi test có quotedFxRate ném NPE thay vì kiểm tra được gì.
+        ReflectionTestUtils.setField(converter, "fxQuoteTolerancePercent", TOLERANCE_PERCENT);
     }
 
     @Test
@@ -109,6 +114,94 @@ class SettlementConverterTest {
 
         assertEquals("MoovPark Professional - Monthly", result.description());
         assertEquals(prep.metadata(), result.metadata());
+    }
+
+    // ── quotedFxRate: khách phải trả ĐÚNG số tiền đã thấy ──────────────
+
+    /**
+     * Kịch bản thật đang hở trước khi có tham số này: khách mở màn xác nhận lúc tỷ giá
+     * 26.000 (thấy ₫2.574.000), cache hết hạn, thị trường lên 26.500, khách bấm Thanh
+     * toán. Không có quotedFxRate thì bị trừ ₫2.623.500 — khác số đã báo, không ai nói gì.
+     */
+    @Test
+    void toSettlement_chargesTheRateCustomerActuallySaw_notTheLatestOne() {
+        when(rateProvider.currentRate()).thenReturn(new BigDecimal("26500"));
+        CheckoutPreparation prep = prep("USD", 9900L);
+
+        CheckoutPreparation result = converter.toSettlement(prep, RATE);
+
+        assertEquals(2_574_000L, result.amount());
+        assertEquals(0, RATE.compareTo(prep.invoice().getFxRate()));
+    }
+
+    /** fxRate ghi trên hoá đơn phải là ĐÚNG tỷ giá đã dùng để tính số tiền trên chính nó. */
+    @Test
+    void toSettlement_invoiceFxRateMatchesTheAmountCharged() {
+        when(rateProvider.currentRate()).thenReturn(new BigDecimal("26400"));
+        CheckoutPreparation prep = prep("USD", 9900L);
+
+        CheckoutPreparation result = converter.toSettlement(prep, new BigDecimal("26100"));
+
+        InvoiceSubscription invoice = prep.invoice();
+        assertEquals(0, new BigDecimal("26100").compareTo(invoice.getFxRate()));
+        assertEquals(result.amount(), invoice.getTotalAmount().longValue());
+        assertEquals(2_583_900L, result.amount()); // 99 × 26.100
+    }
+
+    @Test
+    void toSettlement_nullQuotedRate_fallsBackToCurrentRate() {
+        // Client cũ chưa gửi field này — vẫn phải chạy, chỉ là không được bảo vệ.
+        CheckoutPreparation result = converter.toSettlement(prep("USD", 9900L), null);
+
+        assertEquals(2_574_000L, result.amount());
+    }
+
+    @Test
+    void toSettlement_driftWithinTolerance_isAccepted() {
+        when(rateProvider.currentRate()).thenReturn(new BigDecimal("26000"));
+        // 26.500 lệch ~1,92% so với 26.000 — dưới ngưỡng 2%.
+        CheckoutPreparation result = converter.toSettlement(prep("USD", 9900L), new BigDecimal("26500"));
+
+        assertEquals(2_623_500L, result.amount());
+    }
+
+    @Test
+    void toSettlement_driftBeyondTolerance_rejectsInsteadOfSilentlyRepricing() {
+        when(rateProvider.currentRate()).thenReturn(new BigDecimal("26000"));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> converter.toSettlement(prep("USD", 9900L), new BigDecimal("27000")));
+        assertTrue(ex.getMessage().contains("tải lại"));
+    }
+
+    /**
+     * quotedFxRate đến từ client nên phải coi là dữ liệu không tin được: không có trần
+     * thì sửa request thành rate=1 là mua gói $99 với giá 99 ₫.
+     */
+    @Test
+    void toSettlement_absurdlyLowClientRate_isRejected() {
+        assertThrows(BusinessException.class,
+                () -> converter.toSettlement(prep("USD", 9900L), BigDecimal.ONE));
+    }
+
+    @Test
+    void toSettlement_nonPositiveQuotedRate_isIgnoredNotTrusted() {
+        // 0 hoặc âm là dữ liệu rác, KHÔNG được coi là "tỷ giá khách thấy" —
+        // rơi về tỷ giá hiện tại thay vì chia cho 0 hay thu 0 đồng.
+        assertEquals(2_574_000L, converter.toSettlement(prep("USD", 9900L), BigDecimal.ZERO).amount());
+        assertEquals(2_574_000L,
+                converter.toSettlement(prep("USD", 9900L), new BigDecimal("-26000")).amount());
+    }
+
+    @Test
+    void toSettlement_vndOrder_ignoresQuotedRateEntirely() {
+        // Đơn VN không có quy đổi nào — quotedFxRate rác cũng không được ảnh hưởng gì.
+        CheckoutPreparation prep = prep("VND", 2_400_000L);
+
+        CheckoutPreparation result = converter.toSettlement(prep, BigDecimal.ONE);
+
+        assertSame(prep, result);
+        assertEquals(2_400_000L, result.amount());
     }
 
     private CheckoutPreparation prep(String currency, long amount) {

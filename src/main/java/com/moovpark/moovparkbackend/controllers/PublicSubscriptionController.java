@@ -29,7 +29,7 @@ import java.util.Map;
  *    3. Read-only, cache-friendly (có thể CDN cache layer sau này)
  *
  * WHY return 3 currency thay vì để FE convert?
- * -> Currency được lưu trữ trong DB (basePriceVnd/SgdCents/EurCents). Convert
+ * -> Currency được lưu trữ trong DB (basePriceVnd/SgdCents). Convert
  *    runtime cần exchange rate API → biến động, không deterministic. FE đơn
  *    giản pick currency theo COUNTRY (không phải locale ngôn ngữ) qua
  *    resolveSubscriptionCurrency: VN → VND, mọi quốc gia còn lại → USD.
@@ -84,7 +84,8 @@ public class PublicSubscriptionController {
         if (pricing == null) {
             return new PublicPlanInfo(
                     plan.getCode(), plan.getDisplayName(), plan.getMinPartners(),
-                    0L, 0L, 0L, 0L, 0L, 0L, 0, 0L, 0L, 0L, 0L, 0L, 0L,
+                    // monthly vnd/usd, yearly vnd/usd, yearlySavings%, extra vnd/usd, block vnd/usd
+                    0L, 0L, 0L, 0L, 0, 0L, 0L, 0L, 0L,
                     PlanPricing.STUDENTS_PER_BLOCK, BigDecimal.ZERO,
                     features, featuresI18n
             );
@@ -96,17 +97,13 @@ public class PublicSubscriptionController {
                 plan.getMinPartners(),
                 pricing.discountedBaseVnd(),
                 pricing.discountedBaseSgdCents(),
-                pricing.discountedBaseEurCents(),
                 pricing.discountedYearlyVnd(),
                 pricing.discountedYearlySgdCents(),
-                pricing.discountedYearlyEurCents(),
                 pricing.totalYearlySavingsPercent(),
                 pricing.discountedExtraPartnerVnd(),
                 pricing.discountedExtraPartnerSgdCents(),
-                pricing.discountedExtraPartnerEurCents(),
                 pricing.discountedStudentBlockVnd(),
                 pricing.discountedStudentBlockSgdCents(),
-                pricing.discountedStudentBlockEurCents(),
                 PlanPricing.STUDENTS_PER_BLOCK,
                 pricing.getDiscountPercent(),
                 features,
@@ -127,19 +124,14 @@ public class PublicSubscriptionController {
             int minPartners,
             long monthlyPriceVnd,     // Đã áp promo discount
             long monthlyPriceSgdCents,
-            /** Giá EUR cho khách Eurozone — song song monthlyPriceSgdCents (USD). Từ 2026-09-05. */
-            long monthlyPriceEurCents,
             long yearlyPriceVnd,      // Đã áp cả promo + yearly structural discount
             long yearlyPriceSgdCents,
-            long yearlyPriceEurCents,
             int yearlySavingsPercent,
             long extraPartnerPriceVnd,
             long extraPartnerPriceSgdCents,
-            long extraPartnerPriceEurCents,
             /** Giá 1 block học viên (đã áp promo). 0 = gói không bán block HS. */
             long studentBlockPriceVnd,
             long studentBlockPriceSgdCents,
-            long studentBlockPriceEurCents,
             /** Số HS mỗi block + mỗi partner gồm sẵn (=500). */
             int studentsPerBlock,
             BigDecimal promoDiscountPercent,

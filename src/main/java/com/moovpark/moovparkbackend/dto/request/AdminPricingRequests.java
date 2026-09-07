@@ -34,9 +34,6 @@ public class AdminPricingRequests {
             @PositiveOrZero(message = "basePriceSgdCents phải >= 0")
             long basePriceSgdCents,
 
-            /** Giá EUR cho khách Eurozone — song song basePriceSgdCents (USD). Từ 2026-09-05. */
-            @PositiveOrZero(message = "basePriceEurCents phải >= 0")
-            long basePriceEurCents,
 
             @PositiveOrZero
             long extraPartnerPriceVnd,
@@ -45,7 +42,6 @@ public class AdminPricingRequests {
             long extraPartnerPriceSgdCents,
 
             @PositiveOrZero
-            long extraPartnerPriceEurCents,
 
             /** Giá 1 block 500 HS mua thêm (LIST, trước promo). 0 = gói không bán block HS. */
             @PositiveOrZero
@@ -55,7 +51,6 @@ public class AdminPricingRequests {
             long studentBlockPriceSgdCents,
 
             @PositiveOrZero
-            long studentBlockPriceEurCents,
 
             @DecimalMin(value = "0.00", message = "discountPercent phải >= 0")
             @DecimalMax(value = "100.00", message = "discountPercent phải <= 100")
@@ -83,8 +78,6 @@ public class AdminPricingRequests {
             @PositiveOrZero(message = "yearlyPriceSgdCents phải >= 0")
             Long yearlyPriceSgdCents,
 
-            @PositiveOrZero(message = "yearlyPriceEurCents phải >= 0")
-            Long yearlyPriceEurCents,
 
             LocalDateTime validFrom,
             LocalDateTime validTo,

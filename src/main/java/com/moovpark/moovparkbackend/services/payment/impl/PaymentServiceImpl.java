@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 import java.util.UUID;
+import java.math.BigDecimal;
 
 /**
  * Orchestrator: SubscriptionService (business) × PaymentGateway (adapter).
@@ -59,6 +60,7 @@ public class PaymentServiceImpl implements PaymentService {
                                                     Integer centerCount,
                                                     InvoiceInfo invoiceInfo,
                                                     String promoCode,
+                                                    BigDecimal quotedFxRate,
                                                     String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
@@ -71,7 +73,9 @@ public class PaymentServiceImpl implements PaymentService {
         // Step 1b: quy đổi giá NIÊM YẾT (USD) sang tiền THỰC THU của cổng (VND).
         // No-op với đơn VN. Phải chạy TRƯỚC khi save vì nó ghi đè total_amount/currency
         // trên chính invoice sắp được persist — xem SettlementConverter javadoc.
-        prep = settlementConverter.toSettlement(prep);
+        // quotedFxRate = tỷ giá khách đã thấy; thiếu nó thì số tiền trừ có thể khác số
+        // đã hiện khi cache tỷ giá hết hạn giữa lúc xem và lúc bấm trả.
+        prep = settlementConverter.toSettlement(prep, quotedFxRate);
 
         // Step 2: persist invoice TRƯỚC khi gọi gateway
         // WHY save trước gateway call?
@@ -98,14 +102,15 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners,
-                                            String promoCode, String clientIp) {
+                                            String promoCode, BigDecimal quotedFxRate,
+                                            String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
         String orderId = generateOrderId("TOP", partnerId);
 
         CheckoutPreparation prep = subscriptionService.prepareTopUpCheckout(
                 partner, additionalPartners, promoCode, orderId);
-        prep = settlementConverter.toSettlement(prep);
+        prep = settlementConverter.toSettlement(prep, quotedFxRate);
 
         invoiceRepository.save(prep.invoice());
 
@@ -123,14 +128,15 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public CheckoutResult initStudentTopUpCheckout(Integer partnerId, int additionalBlocks,
-                                                   String promoCode, String clientIp) {
+                                                   String promoCode, BigDecimal quotedFxRate,
+                                                   String clientIp) {
         Partner partner = loadPartner(partnerId);
         PaymentGateway gateway = gatewayResolver.resolveFor(partner);
         String orderId = generateOrderId("STU", partnerId);
 
         CheckoutPreparation prep = subscriptionService.prepareStudentTopUpCheckout(
                 partner, additionalBlocks, promoCode, orderId);
-        prep = settlementConverter.toSettlement(prep);
+        prep = settlementConverter.toSettlement(prep, quotedFxRate);
 
         invoiceRepository.save(prep.invoice());
 

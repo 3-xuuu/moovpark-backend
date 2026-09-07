@@ -37,28 +37,21 @@ public class AdminPricingResponses {
             Integer planId,
             long basePriceVnd,
             long basePriceSgdCents,
-            /** Giá EUR cho khách Eurozone — song song basePriceSgdCents (USD). Từ 2026-09-05. */
-            long basePriceEurCents,
             long extraPartnerPriceVnd,
             long extraPartnerPriceSgdCents,
-            long extraPartnerPriceEurCents,
             long studentBlockPriceVnd,
             long studentBlockPriceSgdCents,
-            long studentBlockPriceEurCents,
             BigDecimal discountPercent,
             BigDecimal yearlyDiscountPercent,
             // Giá năm LIST explicit (trước promo). null = suy theo yearlyDiscountPercent.
             Long yearlyPriceVnd,
             Long yearlyPriceSgdCents,
-            Long yearlyPriceEurCents,
             // Snapshot sau discount để admin verify "giá khách thấy bao nhiêu"
             long discountedBaseVnd,
             long discountedBaseSgdCents,
-            long discountedBaseEurCents,
             // Yearly totals đã apply cả promo + yearly structural discount
             long discountedYearlyVnd,
             long discountedYearlySgdCents,
-            long discountedYearlyEurCents,
             LocalDateTime validFrom,
             LocalDateTime validTo,
             String note,

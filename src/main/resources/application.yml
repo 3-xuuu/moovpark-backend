@@ -178,12 +178,6 @@ app:
       max-valid-rate: ${APP_PRICING_MARKET_RATE_MAX_VALID:40000}
       # Co the set 0.5-1% neu muon co buffer bien dong/phi chuyen doi.
       markup-percent: ${APP_PRICING_MARKET_RATE_MARKUP_PERCENT:0}
-    # Ty gia rieng cho khach Eurozone (tu 2026-09-05) — EUR != USD, khong duoc
-    # suy tu usd-to-vnd-rate. Xem SettlementConverter.rateFor.
-    # 30000 la muc tron admin chon (tra Vietcombank 2026-09-05: mua 29.495 /
-    # ban 31.050, trung binh ~30.273 — 30000 nam giua, de nho) — RA SOAT LAI
-    # MOI QUY nhu usd-to-vnd-rate.
-    eur-to-vnd-rate: ${APP_PRICING_EUR_TO_VND_RATE:30000}
 
   vnpay:
     # ──────────────────────────────────────────────────────────────────────

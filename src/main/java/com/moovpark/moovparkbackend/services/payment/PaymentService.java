@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutR
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 
 import java.util.Map;
+import java.math.BigDecimal;
 
 /**
  * PaymentService — orchestrator THỐNG NHẤT cho mọi flow thanh toán.
@@ -33,22 +34,28 @@ public interface PaymentService {
     /**
      * Tạo checkout cho UPGRADE plan. Gateway tự chọn theo partner.country.
      *
-     * @param clientIp IP của user (cho VNPAY; Stripe ignore) — controller trích từ HttpServletRequest
+     * @param clientIp     IP của user (cho VNPAY; Stripe ignore) — controller trích từ HttpServletRequest
+     * @param quotedFxRate tỷ giá FE đã hiển thị cho khách ở màn xác nhận. Bắt buộc phải
+     *                     chuyển tiếp xuống {@code SettlementConverter.toSettlement} để
+     *                     khách trả ĐÚNG số tiền đã thấy — xem javadoc hàm đó. Null =
+     *                     client cũ, rơi về tỷ giá hiện tại.
      */
     CheckoutResult initSubscriptionCheckout(Integer partnerId, String planName,
                                              BillingPeriod billingPeriod,
                                              Integer centerCount,
                                              InvoiceInfo invoiceInfo,
                                              String promoCode,
+                                             BigDecimal quotedFxRate,
                                              String clientIp);
 
     /** Tạo checkout TOP-UP Partner slot (proration). Gateway theo country. */
     CheckoutResult initTopUpCheckout(Integer partnerId, int additionalPartners,
-                                     String promoCode, String clientIp);
+                                     String promoCode, BigDecimal quotedFxRate, String clientIp);
 
     /** Tạo checkout TOP-UP block học viên (mỗi block 500 HS, proration). */
     CheckoutResult initStudentTopUpCheckout(Integer partnerId, int additionalBlocks,
-                                            String promoCode, String clientIp);
+                                            String promoCode, BigDecimal quotedFxRate,
+                                            String clientIp);
 
     /**
      * Xử lý callback/IPN từ gateway.

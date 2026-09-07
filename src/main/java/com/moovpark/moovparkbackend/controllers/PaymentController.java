@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.math.BigDecimal;
 
 /**
  * PaymentController — endpoint THỐNG NHẤT cho mọi gateway.
@@ -75,7 +76,7 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.initSubscriptionCheckout(
                 partnerId, request.planName(), request.effectiveBillingPeriod(),
                 request.centerCount(), request.invoice(), request.promoCode(),
-                extractClientIp(httpRequest)));
+                request.quotedFxRate(), extractClientIp(httpRequest)));
     }
 
     @Operation(summary = "Init checkout for top-up Partner slots (prorated)")
@@ -83,11 +84,13 @@ public class PaymentController {
     public ResponseEntity<CheckoutResult> checkoutTopUp(
             @RequestParam int additionalPartners,
             @RequestParam(required = false) String promoCode,
+            @RequestParam(required = false) BigDecimal quotedFxRate,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
         return ResponseEntity.ok(paymentService.initTopUpCheckout(
-                partnerId, additionalPartners, promoCode, extractClientIp(httpRequest)));
+                partnerId, additionalPartners, promoCode, quotedFxRate,
+                extractClientIp(httpRequest)));
     }
 
     @Operation(summary = "Init checkout for top-up student blocks (500 students each, prorated)")
@@ -95,11 +98,13 @@ public class PaymentController {
     public ResponseEntity<CheckoutResult> checkoutStudentTopUp(
             @RequestParam int additionalBlocks,
             @RequestParam(required = false) String promoCode,
+            @RequestParam(required = false) BigDecimal quotedFxRate,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
         return ResponseEntity.ok(paymentService.initStudentTopUpCheckout(
-                partnerId, additionalBlocks, promoCode, extractClientIp(httpRequest)));
+                partnerId, additionalBlocks, promoCode, quotedFxRate,
+                extractClientIp(httpRequest)));
     }
 
     // ──────────────────────────────────────────────────────────────────────────

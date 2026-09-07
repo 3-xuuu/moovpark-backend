@@ -23,20 +23,15 @@ public class SubscriptionResponses {
             String displayName,
             long priceVnd,
             long priceSgdCents,
-            /** Giá EUR cho khách Eurozone — song song priceSgdCents (USD). Từ 2026-09-05. */
-            long priceEurCents,
             long yearlyPriceVnd,
             long yearlyPriceSgdCents,
-            long yearlyPriceEurCents,
             int yearlySavingsPercent,
             /** Phí cộng thêm cho mỗi trung tâm vượt minCenters (0 cho plan không multi-center). */
             long extraCenterPriceVnd,
             long extraCenterPriceSgdCents,
-            long extraCenterPriceEurCents,
             /** Giá 1 block học viên mua thêm (đã áp promo). 0 = không bán block HS. */
             long studentBlockPriceVnd,
             long studentBlockPriceSgdCents,
-            long studentBlockPriceEurCents,
             /** Số HS mỗi block + mỗi partner gồm sẵn (=500). */
             int studentsPerBlock,
             /** Số trung tâm tối thiểu đã bao gồm trong base price. */
@@ -103,13 +98,14 @@ public class SubscriptionResponses {
     /**
      * Preview giá top-up — read-only, show user trước khi confirm.
      *
-     * WHY vẫn embed đủ VND/USD/EUR dù pricing mới chỉ dùng VND/USD?
-     * -> Country đã biết từ Partner entity. Trả cả 3 giúp FE display đúng cột
-     *    tương ứng theo locale/tenant. Field `currency` + `totalAmount` mới là
-     *    số THỰC SỰ user trả, resolve qua
-     *    CurrencyResolver.resolveSubscriptionCurrency (VN → VND, còn lại →
-     *    USD) — các field proratedTotal* và extraPartnerPrice*
-     *    còn lại chỉ để FE hiển thị breakdown, không phải nguồn chân lý số tiền thu.
+     * WHY vẫn embed cả VND lẫn USD thay vì chỉ trả đúng một cột theo country?
+     * -> Country đã biết từ Partner entity, nhưng trả cả hai giúp FE hiển thị
+     *    breakdown mà không phải đoán. Field `currency` + `totalAmount` mới là số
+     *    THỰC SỰ user trả, resolve qua CurrencyResolver.resolveSubscriptionCurrency
+     *    (VN → VND, còn lại → USD) — các field proratedTotal* và extraPartnerPrice*
+     *    chỉ để hiển thị, không phải nguồn chân lý số tiền thu.
+     *
+     * <p>Tầng giá EUR đã bỏ 2026-09-07: cột DB còn nhưng không luồng nào đọc.</p>
      */
     public record TopUpPreview(
             int additionalPartners,
@@ -120,13 +116,10 @@ public class SubscriptionResponses {
             /** Đơn vị giá / partner / period (đã áp discount nếu có). */
             long extraPartnerPriceVndPerPeriod,
             long extraPartnerPriceSgdCentsPerPeriod,
-            /** Giá EUR/partner/period cho Eurozone — song song ...SgdCentsPerPeriod (USD). Từ 2026-09-05. */
-            long extraPartnerPriceEurCentsPerPeriod,
             /** Prorated total — số tiền user thực sự trả. */
             long proratedTotalVnd,
             long proratedTotalSgdCents,
-            long proratedTotalEurCents,
-            String currency,          // "VND" | "USD" | "EUR" (legacy "SGD" cho invoice cũ)
+            String currency,          // "VND" | "USD" (legacy "SGD"/"EUR" cho invoice cũ)
             long totalAmount,         // = amount đúng theo currency ở trên
             String currentPlanName
     ) {}
@@ -148,10 +141,8 @@ public class SubscriptionResponses {
             /** Đơn giá 1 block / period (đã áp promo). */
             long blockPriceVndPerPeriod,
             long blockPriceSgdCentsPerPeriod,
-            long blockPriceEurCentsPerPeriod,
             long proratedTotalVnd,
             long proratedTotalSgdCents,
-            long proratedTotalEurCents,
             String currency,
             long totalAmount,
             String currentPlanName

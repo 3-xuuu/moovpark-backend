@@ -46,18 +46,10 @@ public class PlanPricing {
     @Builder.Default
     private Long basePriceVnd = 0L;
 
-    /** Monthly base price cho user country=INTERNATIONAL (ngoài Eurozone) — đơn vị USD cents (tên cột "sgd" là legacy). */
+    /** Monthly base price cho MỌI user ngoài Việt Nam — đơn vị USD cents (tên cột "sgd" là legacy). */
     @Column(name = "base_price_sgd_cents", nullable = false)
     @Builder.Default
     private Long basePriceSgdCents = 0L;
-
-    /**
-     * Monthly base price cho user Eurozone — đơn vị EUR cents.
-     * Tầng giá thứ 3 (bên cạnh VND/USD) từ 2026-09-05 — xem migration V20260905_05.
-     */
-    @Column(name = "base_price_eur_cents", nullable = false)
-    @Builder.Default
-    private Long basePriceEurCents = 0L;
 
     /** Phí cộng thêm mỗi Partner vượt minPartners (VND). 0 cho plan single-tenant. */
     @Column(name = "extra_partner_price_vnd", nullable = false)
@@ -67,10 +59,6 @@ public class PlanPricing {
     @Column(name = "extra_partner_price_sgd_cents", nullable = false)
     @Builder.Default
     private Long extraPartnerPriceSgdCents = 0L;
-
-    @Column(name = "extra_partner_price_eur_cents", nullable = false)
-    @Builder.Default
-    private Long extraPartnerPriceEurCents = 0L;
 
     /**
      * Promo discount 0-100%. 0 = giá gốc, 30 = giảm 30%.
@@ -119,9 +107,6 @@ public class PlanPricing {
     @Column(name = "yearly_price_sgd_cents")
     private Long yearlyPriceSgdCents;
 
-    @Column(name = "yearly_price_eur_cents")
-    private Long yearlyPriceEurCents;
-
     /** Số học viên mỗi block mua thêm + mỗi partner gồm sẵn. Business constant. */
     public static final int STUDENTS_PER_BLOCK = 500;
 
@@ -140,10 +125,6 @@ public class PlanPricing {
     @Column(name = "student_block_price_sgd_cents", nullable = false)
     @Builder.Default
     private Long studentBlockPriceSgdCents = 0L;
-
-    @Column(name = "student_block_price_eur_cents", nullable = false)
-    @Builder.Default
-    private Long studentBlockPriceEurCents = 0L;
 
     @Column(name = "note", length = 255)
     private String note;
@@ -166,9 +147,6 @@ public class PlanPricing {
         return applyDiscount(basePriceSgdCents);
     }
 
-    public long discountedBaseEurCents() {
-        return applyDiscount(basePriceEurCents);
-    }
 
     public long discountedExtraPartnerVnd() {
         return applyDiscount(extraPartnerPriceVnd);
@@ -178,9 +156,6 @@ public class PlanPricing {
         return applyDiscount(extraPartnerPriceSgdCents);
     }
 
-    public long discountedExtraPartnerEurCents() {
-        return applyDiscount(extraPartnerPriceEurCents);
-    }
 
     public long discountedStudentBlockVnd() {
         return applyDiscount(studentBlockPriceVnd);
@@ -190,9 +165,6 @@ public class PlanPricing {
         return applyDiscount(studentBlockPriceSgdCents);
     }
 
-    public long discountedStudentBlockEurCents() {
-        return applyDiscount(studentBlockPriceEurCents);
-    }
 
     /**
      * Accessor tổng quát theo currency ISO — dùng ở SubscriptionServiceImpl thay
@@ -203,7 +175,6 @@ public class PlanPricing {
     public long discountedBase(String currency) {
         return switch (currency) {
             case "VND" -> discountedBaseVnd();
-            case "EUR" -> discountedBaseEurCents();
             default -> discountedBaseSgdCents();
         };
     }
@@ -211,7 +182,6 @@ public class PlanPricing {
     public long discountedExtraPartner(String currency) {
         return switch (currency) {
             case "VND" -> discountedExtraPartnerVnd();
-            case "EUR" -> discountedExtraPartnerEurCents();
             default -> discountedExtraPartnerSgdCents();
         };
     }
@@ -219,7 +189,6 @@ public class PlanPricing {
     public long discountedStudentBlock(String currency) {
         return switch (currency) {
             case "VND" -> discountedStudentBlockVnd();
-            case "EUR" -> discountedStudentBlockEurCents();
             default -> discountedStudentBlockSgdCents();
         };
     }
@@ -227,7 +196,6 @@ public class PlanPricing {
     public long discountedYearly(String currency) {
         return switch (currency) {
             case "VND" -> discountedYearlyVnd();
-            case "EUR" -> discountedYearlyEurCents();
             default -> discountedYearlySgdCents();
         };
     }
@@ -264,10 +232,6 @@ public class PlanPricing {
         return computeYearly(basePriceSgdCents);
     }
 
-    public long discountedYearlyEurCents() {
-        if (yearlyPriceEurCents != null && yearlyPriceEurCents > 0) return applyDiscount(yearlyPriceEurCents);
-        return computeYearly(basePriceEurCents);
-    }
 
     /**
      * % tổng tiết kiệm so với mua 12 tháng monthly liên tiếp.
