@@ -1,0 +1,136 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.dto.response.AppClassResponses.ClassPlanPrice;
+import com.moovpark.moovparkbackend.dto.response.AppClassResponses.OpenClass;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
+import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.TuitionPlan;
+import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
+import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.services.AppClassBrowseService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Danh sách lớp đang mở cho phụ huynh tự chọn (docs/TUITION_PLAN.md Pha 3).
+ *
+ * <p><b>WHY service riêng thay vì thêm method vào ClassServiceImpl?</b> ClassService
+ * phục vụ staff: đầy đủ mọi lớp trong quyền quản lý, kể cả lớp đã đóng, kèm dữ liệu
+ * vận hành. Ở đây là màn bán hàng cho phụ huynh — phạm vi hẹp hơn hẳn (chỉ lớp mở,
+ * chỉ trong tenant của chính con họ) và cần giá. Trộn hai mục đích vào một service
+ * là đường ngắn nhất tới việc lộ nhầm lớp của trung tâm khác ra app.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AppClassBrowseServiceImpl implements AppClassBrowseService {
+
+    private final StudentRepository studentRepository;
+    private final ClassRepository classRepository;
+    private final ClassTuitionPlanRepository classTuitionPlanRepository;
+    private final StudentClassRepository studentClassRepository;
+    private final RegistrationRequestRepository registrationRepository;
+
+    /**
+     * <p><b>WHY lọc theo {@code student.rootTenantId} chứ không theo partner của phụ
+     * huynh?</b> Học viên mới là thứ neo vào một cây tenant (xem
+     * {@code RegistrationServiceImpl.registerClass} — nó chặn đúng bằng điều kiện này
+     * lúc ghi). Lấy phạm vi ở đây khác với lúc ghi thì app sẽ hiện những lớp mà bấm
+     * vào là bị server từ chối.</p>
+     *
+     * <p><b>WHY vẫn trả lớp đã đăng ký thay vì lọc bỏ?</b> Ẩn đi thì phụ huynh tìm
+     * mãi không thấy lớp mình vừa đăng ký và tưởng thao tác trước bị mất. Trả kèm cờ
+     * {@code alreadyApplied} để app hiện rõ "Đã đăng ký".</p>
+     *
+     * <p><b>WHY vẫn trả lớp đã kín chỗ?</b> Cùng lý do — biết lớp tồn tại nhưng hết
+     * chỗ là thông tin hữu ích. Chặn thật nằm ở server lúc đăng ký.</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<OpenClass> listOpenClassesForStudent(Integer studentId) {
+        Student student = studentRepository.findById(studentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found: #" + studentId));
+        if (student.getRootTenantId() == null) {
+            // Học viên chưa gắn cây tenant nào — không có lớp nào hợp lệ để hiện.
+            return List.of();
+        }
+
+        List<ClassEntity> classes = classRepository.findByPartnerId(student.getRootTenantId()).stream()
+                .filter(c -> c.getClosedAt() == null)
+                .toList();
+        if (classes.isEmpty()) {
+            return List.of();
+        }
+
+        List<Integer> classIds = classes.stream().map(ClassEntity::getId).toList();
+
+        // Đếm sĩ số 1 lần cho tất cả lớp — vòng lặp gọi countActiveByClassId từng lớp
+        // là N+1 ngay trên màn đầu tiên phụ huynh mở.
+        Map<Integer, Long> enrolledByClass = new HashMap<>();
+        for (Object[] row : studentClassRepository.countActiveGroupedByClassIdIn(classIds)) {
+            enrolledByClass.put((Integer) row[0], ((Number) row[1]).longValue());
+        }
+
+        Set<Integer> appliedClassIds = registrationRepository.findByStudentId(studentId).stream()
+                .map(r -> r.getClassId())
+                .collect(Collectors.toSet());
+
+        return classes.stream()
+                .map(c -> toOpenClass(c, enrolledByClass.getOrDefault(c.getId(), 0L),
+                        appliedClassIds.contains(c.getId())))
+                .toList();
+    }
+
+    private OpenClass toOpenClass(ClassEntity c, long enrolled, boolean alreadyApplied) {
+        boolean full = c.getCapacity() != null && c.getCapacity() > 0 && enrolled >= c.getCapacity();
+        return new OpenClass(
+                c.getId(),
+                c.getClassName(),
+                c.getNote(),
+                c.getTeacher() != null ? c.getTeacher().getFullName() : null,
+                c.getNumberOfSessions(),
+                c.getCapacity(),
+                enrolled,
+                full,
+                alreadyApplied,
+                resolvePlans(c));
+    }
+
+    /**
+     * Giá hiển thị phải khớp CHÍNH XÁC công thức lúc sinh khoản thu
+     * ({@code TuitionChargeServiceImpl.generateForRegistration}): override của lớp
+     * thắng, không thì {@code plan.resolveAmount(class.numberOfSessions)}. Lệch công
+     * thức giữa hai chỗ là báo giá một đằng thu một nẻo.
+     */
+    private List<ClassPlanPrice> resolvePlans(ClassEntity c) {
+        return classTuitionPlanRepository.findActiveByClassId(c.getId()).stream()
+                .map(ctp -> toPlanPrice(ctp, c))
+                .toList();
+    }
+
+    private ClassPlanPrice toPlanPrice(ClassTuitionPlan ctp, ClassEntity c) {
+        TuitionPlan plan = ctp.getTuitionPlan();
+        var amount = ctp.getPriceOverride() != null
+                ? ctp.getPriceOverride()
+                : plan.resolveAmount(c.getNumberOfSessions());
+        return new ClassPlanPrice(
+                plan.getId(),
+                plan.getName(),
+                plan.getChargeType() != null ? plan.getChargeType().name() : null,
+                amount,
+                plan.getCurrencyCode());
+    }
+}

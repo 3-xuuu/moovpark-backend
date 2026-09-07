@@ -37,6 +37,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.models.Partner;
 
 /**
  * TuitionChargeServiceImpl — Pha 2 (docs/TUITION_PLAN.md). Sinh charge từ
@@ -59,6 +63,9 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final StudentRepository studentRepository;
     private final RegistrationService registrationService;
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
+    private final ParentRepository parentRepository;
+    private final PartnerRepository partnerRepository;
+    private final NotificationService notificationService;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -132,6 +139,8 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                 .status(TuitionChargeStatus.DUE)
                 .build();
         charge = tuitionChargeRepository.save(charge);
+
+        notifyParentAboutCharge(charge);
 
         log.info("TuitionCharge generated: id={}, registration={}, plan={}, amount={} {}",
                 charge.getId(), registrationRequestId, tuitionPlanId, total, plan.getCurrencyCode());
@@ -210,6 +219,60 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         log.info("TuitionCharge payment intent created: id={}, charge={}, amount={}",
                 intent.getId(), chargeId, charge.getTotalAmount());
         return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
+    }
+
+    /**
+     * Báo phụ huynh có khoản học phí mới kèm số tiền — mảnh cuối của vòng tự phục vụ
+     * (docs/TUITION_PLAN.md Pha 3).
+     *
+     * <p><b>WHY báo ở đây chứ không phải lúc duyệt đơn?</b> Lúc duyệt chưa có số tiền
+     * nào cả: staff còn phải chọn gói học phí ở bước riêng sau đó. Đây là thời điểm
+     * đầu tiên tồn tại một con số để nói với phụ huynh.</p>
+     *
+     * <p><b>WHY nuốt mọi lỗi?</b> Khoản thu đã ghi xong và đúng. Để một lỗi gửi thông
+     * báo (phụ huynh chưa có tài khoản app, OneSignal lỗi mạng) làm rollback cả
+     * transaction là đánh đổi sai hoàn toàn — mất bản ghi tiền để đổi lấy một cái
+     * push.</p>
+     *
+     * <p><b>WHY không dùng {@code longValueExact()} để format?</b> Cùng bài học ở
+     * {@code RegistrationServiceImpl.formatMoney}: nó ném với mọi số tiền có phần lẻ,
+     * và center quốc tế nối Stripe hoàn toàn có gói 120.50 SGD.</p>
+     */
+    private void notifyParentAboutCharge(TuitionCharge charge) {
+        try {
+            if (charge.getParentId() == null) return;
+            var parent = parentRepository.findById(charge.getParentId()).orElse(null);
+            if (parent == null || parent.getUserId() == null) return;
+
+            Integer rootTenantId = partnerRepository.findById(charge.getPartnerId())
+                    .map(Partner::resolveTenantRootId)
+                    .orElse(null);
+            if (rootTenantId == null) return;
+
+            notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
+                    "Học phí cần thanh toán",
+                    "Lớp %s — %s. Mở app để thanh toán."
+                            .formatted(nz(charge.getClassNameSnapshot()),
+                                    formatMoney(charge.getTotalAmount(), charge.getCurrencyCode())),
+                    null);
+        } catch (Exception ex) {
+            log.warn("Không gửi được thông báo học phí cho charge {}: {}",
+                    charge.getId(), ex.getMessage());
+        }
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
+    }
+
+    /** Mirror RegistrationServiceImpl.formatMoney — xem javadoc ở đó. */
+    private static String formatMoney(BigDecimal amount, String currencyCode) {
+        if (amount == null) return "";
+        if (currencyCode == null || "VND".equalsIgnoreCase(currencyCode)) {
+            return java.text.NumberFormat.getInstance(new java.util.Locale("vi", "VN"))
+                    .format(amount.setScale(0, java.math.RoundingMode.HALF_UP)) + "đ";
+        }
+        return amount.stripTrailingZeros().toPlainString() + " " + currencyCode.toUpperCase();
     }
 
     @Override

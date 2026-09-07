@@ -285,14 +285,50 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         return saved;
     }
 
-    /** Partner duyệt đơn — PENDING → PAID. State transition in entity. */
+    /**
+     * Partner duyệt đơn — PENDING → PAID. State transition in entity.
+     *
+     * <p><b>WHY báo cho phụ huynh ở đây?</b> Từ Pha 3 phụ huynh TỰ đăng ký được, nên
+     * họ là người đang chờ kết quả. Trước đây mọi đơn đều do staff nhập hộ nên không
+     * ai cần biết. Thiếu bước này thì đơn tự đăng ký rơi vào im lặng và phụ huynh
+     * phải tự mở app đoán xem đã được duyệt chưa.</p>
+     *
+     * <p>Chưa nói số tiền ở đây vì lúc duyệt CHƯA có khoản thu — staff còn phải chọn
+     * gói học phí ở bước sau. Thông báo kèm số tiền nằm ở
+     * {@code TuitionChargeServiceImpl.generateForRegistration}.</p>
+     */
     @Override
     @Transactional
     public void approve(Integer requestId, Integer partnerId) {
         var request = findOwnedRequest(requestId, partnerId);
         request.approve(); // Rich Domain: entity enforces PENDING guard
         registrationRepository.save(request);
+        notifyParentAboutApproval(request);
         log.info("Registration approved: id={}", requestId);
+    }
+
+    /**
+     * Báo phụ huynh đơn đã được duyệt. Im lặng bỏ qua khi thiếu dữ kiện (đơn do staff
+     * nhập hộ không gắn phụ huynh, phụ huynh chưa có tài khoản app) — không được để
+     * việc gửi thông báo làm hỏng lệnh duyệt đơn.
+     */
+    private void notifyParentAboutApproval(RegistrationRequest registration) {
+        if (registration.getParentId() == null) return;
+        var parent = parentRepository.findById(registration.getParentId()).orElse(null);
+        if (parent == null || parent.getUserId() == null) return;
+
+        Integer rootTenantId = partnerRepository.findById(registration.getPartnerId())
+                .map(Partner::resolveTenantRootId)
+                .orElse(null);
+        if (rootTenantId == null) return;
+
+        String className = registration.getClassEntity() != null
+                ? registration.getClassEntity().getClassName() : "";
+        notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
+                "Đơn đăng ký đã được duyệt",
+                "Lớp %s đã nhận đăng ký. Trung tâm sẽ gửi học phí ngay sau đây."
+                        .formatted(className),
+                null);
     }
 
     /** Partner từ chối — PENDING → CANCELLED. */
@@ -493,7 +529,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         log.info("Payment intent created: id={}, registration={}, amount={}",
                 intent.getId(), registrationRequestId, req.amount());
 
-        notifyParentAboutPaymentLink(registration, ownerPartnerId, req.amount());
+        notifyParentAboutPaymentLink(registration, ownerPartnerId, req.amount(), currency);
 
         return new PaymentIntentResponse(intent.getId(), checkout.checkoutUrl(), checkout.qrCode());
     }
@@ -504,8 +540,30 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      * khoản...). Xem NotificationService.notifyParentUser javadoc cho lý do
      * cần method riêng thay vì tái dùng NotificationService.send.
      */
+    /**
+     * Số tiền cho nội dung thông báo.
+     *
+     * <p><b>WHY không dùng {@code longValueExact()} như trước?</b> Nó ném
+     * {@code ArithmeticException} với mọi số tiền có phần lẻ, mà hàm này chạy TRONG
+     * transaction của {@code createPaymentIntent} — SAU khi link đã được tạo ở phía
+     * vendor. Một center Singapore với gói 120.50 SGD sẽ làm cả transaction rollback,
+     * mất bản ghi intent trong khi link ngoài kia vẫn sống. Định dạng thông báo
+     * KHÔNG BAO GIỜ được phép làm hỏng nghiệp vụ tiền.</p>
+     *
+     * <p>VND giữ nguyên hậu tố quen thuộc; đồng tiền khác ghi rõ mã để không ai đọc
+     * nhầm 120,50 SGD thành 120.500 đồng.</p>
+     */
+    private String formatMoney(BigDecimal amount, String currencyCode) {
+        if (amount == null) return "";
+        if (currencyCode == null || "VND".equalsIgnoreCase(currencyCode)) {
+            return java.text.NumberFormat.getInstance(new java.util.Locale("vi", "VN"))
+                    .format(amount.setScale(0, java.math.RoundingMode.HALF_UP)) + "đ";
+        }
+        return amount.stripTrailingZeros().toPlainString() + " " + currencyCode.toUpperCase();
+    }
+
     private void notifyParentAboutPaymentLink(RegistrationRequest registration, Integer ownerPartnerId,
-                                              BigDecimal amount) {
+                                              BigDecimal amount, String currencyCode) {
         if (registration.getParentId() == null) return;
         var parent = parentRepository.findById(registration.getParentId()).orElse(null);
         if (parent == null || parent.getUserId() == null) return;
@@ -517,13 +575,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         String className = registration.getClassEntity() != null
                 ? registration.getClassEntity().getClassName() : "";
-        String amountText = java.text.NumberFormat
-                .getInstance(new java.util.Locale("vi", "VN"))
-                .format(amount.longValueExact()) + "đ";
-
         notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
                 "Học phí cần thanh toán",
-                "Lớp %s — %s. Mở app để thanh toán.".formatted(className, amountText),
+                "Lớp %s — %s. Mở app để thanh toán."
+                        .formatted(className, formatMoney(amount, currencyCode)),
                 null);
     }
 

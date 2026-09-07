@@ -76,10 +76,16 @@ class TuitionChargeServiceImplTest {
         TuitionPaymentGateway defaultGateway = vndGateway();
         when(tuitionGatewayResolver.gatewayFor(any())).thenReturn(defaultGateway);
 
+        // 3 dep cuối chỉ phục vụ gửi thông báo cho phụ huynh (Pha 3) — mock rỗng là đủ,
+        // notifyParentAboutCharge tự thoát sớm khi không tra được parent/tenant và nuốt
+        // mọi lỗi, nên không test nào ở đây phụ thuộc vào chúng.
         service = new TuitionChargeServiceImpl(
                 tuitionChargeRepository, tuitionPaymentIntentRepository, tuitionPlanRepository,
                 classTuitionPlanRepository, classRepository, studentRepository, registrationService,
-                tuitionGatewayResolver);
+                tuitionGatewayResolver,
+                mock(com.moovpark.moovparkbackend.repositories.ParentRepository.class),
+                mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class),
+                mock(com.moovpark.moovparkbackend.services.NotificationService.class));
 
         when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
