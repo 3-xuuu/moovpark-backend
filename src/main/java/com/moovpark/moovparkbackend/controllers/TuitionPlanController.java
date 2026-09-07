@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.AttachPlanToClassRequest;
 import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.SaveTuitionPlanRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.ClassTuitionPlanSummary;
+import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.TuitionPlanDefaults;
 import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.TuitionPlanSummary;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
@@ -52,6 +53,13 @@ public class TuitionPlanController {
     public ResponseEntity<List<TuitionPlanSummary>> listActive(
             @RequestParam(required = false) Integer zoneId, @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(tuitionPlanService.listActive(zoneScopeResolver.resolveForRead(user, zoneId)));
+    }
+
+    @Operation(summary = "Giá trị mặc định cho form tạo gói (đồng tiền theo country của center)")
+    @GetMapping("/defaults")
+    public ResponseEntity<TuitionPlanDefaults> getDefaults(
+            @RequestParam(required = false) Integer zoneId, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(tuitionPlanService.getDefaults(zoneScopeResolver.resolveForRead(user, zoneId)));
     }
 
     @Operation(summary = "Lịch sử mọi version giá (active + đã đóng)")

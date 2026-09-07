@@ -17,6 +17,13 @@ public interface TuitionPlanService {
     /** Gói ĐANG áp dụng của center — dropdown gắn vào lớp / picker duyệt đăng ký. */
     List<TuitionPlanSummary> listActive(Integer partnerId);
 
+    /**
+     * Đồng tiền gợi ý cho form tạo gói, suy từ country của center.
+     * Xem javadoc {@code TuitionPlanResponses.TuitionPlanDefaults}.
+     */
+    com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.TuitionPlanDefaults
+            getDefaults(Integer partnerId);
+
     /** Mọi version (active lẫn đã đóng) — audit giá đã từng đổi. */
     List<TuitionPlanSummary> listHistory(Integer partnerId);
 

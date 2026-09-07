@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services.impl;
 import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.AttachPlanToClassRequest;
 import com.moovpark.moovparkbackend.dto.request.TuitionPlanRequests.SaveTuitionPlanRequest;
 import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.ClassTuitionPlanSummary;
+import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.TuitionPlanDefaults;
 import com.moovpark.moovparkbackend.dto.response.TuitionPlanResponses.TuitionPlanSummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -26,6 +27,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+import com.moovpark.moovparkbackend.models.Partner;
 
 /**
  * TuitionPlanServiceImpl — versioning "close old + create new" mirror
@@ -217,6 +220,43 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
         if (value == null || value.signum() <= 0) {
             throw new BusinessException(fieldName + " phải lớn hơn 0.");
         }
+    }
+
+    /**
+     * Đồng tiền gợi ý cho form tạo gói.
+     *
+     * <p><b>WHY dùng {@code CurrencyResolver.fromCountry} chứ không phải
+     * {@code resolveSubscriptionCurrency}?</b> Hai hàm này trả về hai thứ khác hẳn
+     * nhau và rất dễ nhầm. {@code resolveSubscriptionCurrency} chỉ có VND|USD — đó là
+     * tiền MOOVPARK thu của center khi bán gói SaaS. Học phí là tiền CENTER thu của
+     * phụ huynh, phải là nội tệ nơi họ vận hành, nên dùng bảng rộng (100+ mã) giống
+     * lương/hoa hồng/ledger.</p>
+     *
+     * <p><b>WHY fallback zone → root?</b> Chi nhánh thường không khai country riêng.
+     * Mirror đúng fallback đã có ở {@code hasOnlinePaymentGateway} và
+     * {@code TuitionPaymentGatewayResolver.resolveFor}.</p>
+     *
+     * <p><b>WHY country trống thì trả VND chứ không phải mặc định của
+     * CurrencyResolver (SGD)?</b> Cột country mới có sau này, mọi dòng dữ liệu cũ đều
+     * để trống và toàn bộ là trung tâm Việt Nam. Trả SGD cho nhóm đó là gợi ý sai cho
+     * đúng nhóm đông nhất.</p>
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public TuitionPlanDefaults getDefaults(Integer partnerId) {
+        String country = partnerRepository.findById(partnerId)
+                .map(Partner::getCountry)
+                .filter(c -> c != null && !c.isBlank())
+                .orElseGet(() -> partnerRepository.findById(partnerId)
+                        .map(Partner::getParentId)
+                        .filter(Objects::nonNull)
+                        .flatMap(partnerRepository::findById)
+                        .map(Partner::getCountry)
+                        .filter(c -> c != null && !c.isBlank())
+                        .orElse(null));
+
+        String currency = (country == null) ? "VND" : CurrencyResolver.fromCountry(country);
+        return new TuitionPlanDefaults(country, currency);
     }
 
     /** Mirror TuitionPaymentGatewayResolver.resolveFor fallback (zone → parent), không decrypt credential. */
