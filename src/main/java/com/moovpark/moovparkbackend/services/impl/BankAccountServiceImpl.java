@@ -66,26 +66,26 @@ public class BankAccountServiceImpl implements BankAccountService {
     @Override
     @Transactional(readOnly = true)
     public List<BankAccountDetail> listActiveForPayment(Integer partnerId) {
-        // 1) Thu STK active cua chinh caller truoc (zone tu thu). Index giu nguyen
-        //    vi tri trong list goc (toDetailList gan i) de snapshot khop, chi loc active.
-        var own = findPartner(partnerId);
-        var ownActive = toDetailList(own.getBankAccounts()).stream()
+        // Chu STK va danh sach STK PHAI resolve bang cung 1 quy tac — xem
+        // resolvePaymentBankOwnerId. Index giu nguyen vi tri trong list goc
+        // (toDetailList gan i truoc khi loc) de snapshot theo index khop.
+        var owner = findPartner(resolvePaymentBankOwnerId(partnerId));
+        return toDetailList(owner.getBankAccounts()).stream()
                 .filter(BankAccountDetail::active)
                 .toList();
-        if (!ownActive.isEmpty()) {
-            return ownActive;
-        }
+    }
 
-        // 2) Fallback: zone chua co STK rieng → dung STK root. Root caller khong co
-        //    parentId → rootId = chinh no → khong lap vo ich.
-        Integer rootId = own.getParentId() != null ? own.getParentId() : own.getId();
-        if (rootId.equals(partnerId)) {
-            return ownActive; // da la root, khong con cap tren → tra rong
+    @Override
+    @Transactional(readOnly = true)
+    public Integer resolvePaymentBankOwnerId(Integer partnerId) {
+        var own = findPartner(partnerId);
+        boolean hasOwnActive = own.getBankAccounts() != null
+                && own.getBankAccounts().stream().anyMatch(BankAccount::active);
+        if (hasOwnActive) {
+            return partnerId; // zone tu thu bang STK rieng
         }
-        var root = findPartner(rootId);
-        return toDetailList(root.getBankAccounts()).stream()
-                .filter(BankAccountDetail::active)
-                .toList();
+        // Zone chua co STK rieng → tien ve STK root. Root khong co parentId → chinh no.
+        return own.getParentId() != null ? own.getParentId() : partnerId;
     }
 
     @Override

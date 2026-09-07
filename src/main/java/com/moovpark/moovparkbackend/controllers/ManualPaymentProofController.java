@@ -47,7 +47,7 @@ public class ManualPaymentProofController {
             @PathVariable Integer id,
             @RequestParam String reason,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(proofService.reject(id, getPartnerId(user), reason));
+        return ResponseEntity.ok(proofService.reject(id, getPartnerId(user), user.getId(), reason));
     }
 
     private Integer getPartnerId(User user) {

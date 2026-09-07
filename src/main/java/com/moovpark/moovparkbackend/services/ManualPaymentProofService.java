@@ -33,5 +33,5 @@ public interface ManualPaymentProofService {
     ProofSummary confirm(Integer proofId, Integer partnerId, Integer staffUserId);
 
     /** Staff từ chối — phụ huynh nộp lại được. */
-    ProofSummary reject(Integer proofId, Integer partnerId, String reason);
+    ProofSummary reject(Integer proofId, Integer partnerId, Integer staffUserId, String reason);
 }

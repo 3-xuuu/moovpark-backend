@@ -29,9 +29,13 @@ public interface ManualPaymentProofRepository extends JpaRepository<ManualPaymen
     boolean existsBySourceTypeAndSourceRefIdAndStatus(
             TuitionPaymentSourceType sourceType, Integer sourceRefId, ManualPaymentProofStatus status);
 
-    /** Hàng chờ duyệt của 1 center — tab admin. */
-    List<ManualPaymentProof> findByPartnerIdAndStatusOrderBySubmittedAtAsc(
-            Integer partnerId, ManualPaymentProofStatus status);
+    /**
+     * Hàng chờ duyệt — lọc theo CHỦ TÀI KHOẢN nhận tiền, KHÔNG phải partner của nguồn.
+     * Zone chưa khai STK riêng thì tiền vào STK root → proof rơi vào hàng chờ của root,
+     * vì chỉ root xem được sao kê tài khoản đó (xem V20260907_04).
+     */
+    List<ManualPaymentProof> findByBankOwnerPartnerIdAndStatusOrderBySubmittedAtAsc(
+            Integer bankOwnerPartnerId, ManualPaymentProofStatus status);
 
     /** Lịch sử nộp của 1 phụ huynh — màn app. */
     List<ManualPaymentProof> findByParentIdOrderBySubmittedAtDesc(Integer parentId);

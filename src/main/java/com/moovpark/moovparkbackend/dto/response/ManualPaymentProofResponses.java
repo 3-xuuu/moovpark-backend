@@ -17,6 +17,10 @@ public class ManualPaymentProofResponses {
      *                     lại đúng màn nào sau khi xử lý xong
      * @param sourceLabel  mô tả ngắn để staff không phải bấm vào mới biết là khoản gì
      *                     (vd "Học phí lớp Toán 6A" / "Nạp 8 buổi — thẻ #ABC123")
+     * @param bankName          ngân hàng của STK phụ huynh đã chuyển vào — staff phải biết
+     *                          mở sao kê tài khoản NÀO ra đối chiếu trước khi bấm duyệt
+     * @param bankAccountNumber số tài khoản nhận tiền (snapshot lúc nộp, không đổi kể cả
+     *                          sau này trung tâm sửa STK)
      */
     public record ProofSummary(
             Integer id,
@@ -29,6 +33,8 @@ public class ManualPaymentProofResponses {
             String note,
             String status,
             String rejectReason,
+            String bankName,
+            String bankAccountNumber,
             LocalDateTime submittedAt,
             LocalDateTime reviewedAt
     ) {}

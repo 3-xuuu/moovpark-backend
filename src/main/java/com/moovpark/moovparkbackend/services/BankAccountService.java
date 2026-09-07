@@ -22,6 +22,18 @@ public interface BankAccountService {
      */
     List<BankAccountResponses.BankAccountDetail> listActiveForPayment(Integer partnerId);
 
+    /**
+     * Partner THỰC SỰ sở hữu tài khoản nhận tiền khi {@code partnerId} thu học phí:
+     * zone đã khai STK active riêng → chính nó; chưa có → root (parentId).
+     *
+     * <p>WHY tách ra thành method công khai thay vì để mỗi caller tự suy: kết quả này
+     * quyết định TIỀN VỀ TÀI KHOẢN AI, nên chỗ nào cần biết chủ tài khoản (duyệt ảnh
+     * chuyển khoản tay) phải dùng đúng cùng một quy tắc với chỗ hiển thị STK cho phụ
+     * huynh ({@link #listActiveForPayment}). Hai bản sao của quy tắc này lệch nhau là
+     * định tuyến duyệt tiền sai người.</p>
+     */
+    Integer resolvePaymentBankOwnerId(Integer partnerId);
+
     BankAccountResponses.BankAccountDetail getBankAccount(Integer partnerId, int index);
 
     void saveBankAccount(SaveBankAccountRequest request, MultipartFile qrImage, Integer partnerId);

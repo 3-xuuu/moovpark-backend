@@ -39,8 +39,17 @@ public class ManualPaymentProof extends BaseEntity {
     @Column(name = "source_ref_id", nullable = false)
     private Integer sourceRefId;
 
+    /** Partner của NGUỒN (charge/top-up) — có thể là zone. Dùng để hiển thị/đối soát. */
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
+
+    /**
+     * Partner SỞ HỮU tài khoản nhận tiền — người duy nhất xem được sao kê, nên là
+     * người duyệt. Bằng {@link #partnerId} khi zone tự thu bằng STK riêng; bằng root
+     * khi zone chưa khai STK (fallback). Xem V20260907_04.
+     */
+    @Column(name = "bank_owner_partner_id")
+    private Integer bankOwnerPartnerId;
 
     @Column(name = "parent_id")
     private Integer parentId;

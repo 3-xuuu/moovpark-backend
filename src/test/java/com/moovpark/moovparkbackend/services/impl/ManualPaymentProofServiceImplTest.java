@@ -84,6 +84,8 @@ class ManualPaymentProofServiceImplTest {
         when(proofRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(fileService.saveFile(any(), any())).thenReturn("https://cdn/proof.jpg");
         when(notificationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        // Mặc định: center tự thu bằng STK của chính nó (không fallback root).
+        when(bankAccountService.resolvePaymentBankOwnerId(PARTNER_ID)).thenReturn(PARTNER_ID);
     }
 
     // ── submit: số tiền luôn đọc từ nguồn ───────────────────────────────
@@ -99,6 +101,36 @@ class ManualPaymentProofServiceImplTest {
         assertThat(summary.amount()).isEqualByComparingTo("1000000");
         assertThat(summary.currencyCode()).isEqualTo("VND");
         assertThat(summary.status()).isEqualTo("PENDING");
+    }
+
+    /**
+     * REGRESSION: BankAccountDetail.index là vị trí trong MẢNG GỐC, không phải trong
+     * list đã lọc active. Center có STK[0] tắt + STK[1] bật → list trả 1 phần tử mang
+     * index=1; tra theo vị trí list sẽ IndexOutOfBounds.
+     */
+    @Test
+    void submit_bankAccountIndex_matchesOriginalArrayPositionNotListPosition() {
+        when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
+        when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(
+                new BankAccountDetail(1, "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436")));
+
+        var summary = service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
+                1, null, file());
+
+        assertThat(summary.status()).isEqualTo("PENDING");
+        var saved = org.mockito.ArgumentCaptor.forClass(ManualPaymentProof.class);
+        verify(proofRepository).save(saved.capture());
+        assertThat(saved.getValue().getBankAccountSnapshot().bankAccountNumber()).isEqualTo("0123456789");
+    }
+
+    @Test
+    void submit_unknownBankAccountIndex_isRejected() {
+        when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
+        when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(bank()));
+
+        assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
+                9, null, file()))
+                .isInstanceOf(BusinessException.class);
     }
 
     @Test
@@ -165,6 +197,53 @@ class ManualPaymentProofServiceImplTest {
         verify(proofRepository, never()).save(any());
     }
 
+    // ── định tuyến duyệt theo CHỦ TÀI KHOẢN nhận tiền (V20260907_04) ───
+
+    /**
+     * Zone chưa khai STK riêng → tiền vào STK của root → proof phải rơi vào hàng chờ
+     * của ROOT, vì chỉ root xem được sao kê tài khoản đó.
+     */
+    @Test
+    void submit_zoneWithoutOwnBank_routesApprovalToRootNotZone() {
+        int rootId = 10;
+        when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
+        when(bankAccountService.resolvePaymentBankOwnerId(PARTNER_ID)).thenReturn(rootId);
+
+        service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID, null, null, file());
+
+        var saved = org.mockito.ArgumentCaptor.forClass(ManualPaymentProof.class);
+        verify(proofRepository).save(saved.capture());
+        assertThat(saved.getValue().getPartnerId()).isEqualTo(PARTNER_ID);
+        assertThat(saved.getValue().getBankOwnerPartnerId()).isEqualTo(rootId);
+    }
+
+    @Test
+    void confirm_byZoneWhoseMoneyWentToRootBank_isForbidden() {
+        int rootId = 10;
+        var proof = pendingProof();
+        proof.setBankOwnerPartnerId(rootId); // tiền vào STK root
+        when(proofRepository.findByIdForUpdate(PROOF_ID)).thenReturn(Optional.of(proof));
+        when(partnerRepository.findById(rootId)).thenReturn(Optional.of(
+                Partner.builder().id(rootId).parentId(null).build()));
+
+        // Staff zone (partnerId=PARTNER_ID) không xem được sao kê tài khoản root.
+        assertThatThrownBy(() -> service.confirm(PROOF_ID, PARTNER_ID, 55))
+                .isInstanceOf(ForbiddenException.class);
+        verifyNoInteractions(applyDispatcher);
+    }
+
+    @Test
+    void confirm_byRootOfBankOwningZone_isAllowed() {
+        int rootId = 10;
+        var proof = pendingProof(); // bankOwner = PARTNER_ID (zone tự thu)
+        when(proofRepository.findByIdForUpdate(PROOF_ID)).thenReturn(Optional.of(proof));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(
+                Partner.builder().id(PARTNER_ID).parentId(rootId).build()));
+        when(applyDispatcher.apply(proof)).thenReturn(true);
+
+        assertThat(service.confirm(PROOF_ID, rootId, 55).status()).isEqualTo("CONFIRMED");
+    }
+
     // ── confirm: KHÔNG tự ý CONFIRMED khi dispatcher áp thất bại ────────
 
     @Test
@@ -219,10 +298,12 @@ class ManualPaymentProofServiceImplTest {
         var proof = pendingProof();
         when(proofRepository.findByIdForUpdate(PROOF_ID)).thenReturn(Optional.of(proof));
 
-        var summary = service.reject(PROOF_ID, PARTNER_ID, "Ảnh mờ, không đọc được số tiền");
+        var summary = service.reject(PROOF_ID, PARTNER_ID, 55, "Ảnh mờ, không đọc được số tiền");
 
         assertThat(summary.status()).isEqualTo("REJECTED");
         assertThat(summary.rejectReason()).isEqualTo("Ảnh mờ, không đọc được số tiền");
+        // reviewed_by phải là USER id của staff, không phải partnerId (cột user id).
+        assertThat(proof.getReviewedBy()).isEqualTo(55);
         verifyNoInteractions(applyDispatcher);
     }
 
@@ -250,6 +331,7 @@ class ManualPaymentProofServiceImplTest {
                 .amount(BigDecimal.valueOf(1_000_000))
                 .currencyCode("VND")
                 .proofUrl("https://cdn/proof.jpg")
+                .bankOwnerPartnerId(PARTNER_ID)
                 .status(ManualPaymentProofStatus.PENDING)
                 .build();
         p.setId(PROOF_ID);

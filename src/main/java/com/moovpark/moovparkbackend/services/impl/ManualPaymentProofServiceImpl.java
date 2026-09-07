@@ -109,6 +109,9 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                     "Khoản này đang có một ảnh chuyển khoản chờ duyệt — vui lòng chờ trung tâm xác nhận.");
         }
 
+        // Chủ STK quyết định AI DUYỆT — resolve trước khi snapshot để cả hai đọc cùng
+        // một danh sách (zone tự thu → zone; zone chưa khai STK → root).
+        Integer bankOwnerId = bankAccountService.resolvePaymentBankOwnerId(info.partnerId());
         BankAccount snapshot = snapshotBankAccount(info.partnerId(), bankAccountIndex);
         String proofUrl = fileService.saveFile(proofImage, "partner/ManualPaymentProof");
 
@@ -116,6 +119,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 .sourceType(sourceType)
                 .sourceRefId(sourceRefId)
                 .partnerId(info.partnerId())
+                .bankOwnerPartnerId(bankOwnerId)
                 .parentId(parentId)
                 .amount(info.amount())
                 .currencyCode(info.currencyCode())
@@ -126,7 +130,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 .submittedAt(LocalDateTime.now())
                 .build());
 
-        notifyStaffAboutProof(info);
+        notifyStaffAboutProof(bankOwnerId, info.label());
 
         log.info("Manual payment proof submitted: id={}, sourceType={}, sourceRefId={}, amount={} {}",
                 proof.getId(), sourceType, sourceRefId, info.amount(), info.currencyCode());
@@ -148,7 +152,8 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     @Override
     @Transactional(readOnly = true)
     public List<ProofSummary> listPendingForPartner(Integer partnerId) {
-        return proofRepository.findByPartnerIdAndStatusOrderBySubmittedAtAsc(partnerId, ManualPaymentProofStatus.PENDING)
+        return proofRepository.findByBankOwnerPartnerIdAndStatusOrderBySubmittedAtAsc(
+                        partnerId, ManualPaymentProofStatus.PENDING)
                 .stream()
                 .map(p -> toSummary(p, labelFor(p)))
                 .toList();
@@ -188,7 +193,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
 
     @Override
     @Transactional
-    public ProofSummary reject(Integer proofId, Integer partnerId, String reason) {
+    public ProofSummary reject(Integer proofId, Integer partnerId, Integer staffUserId, String reason) {
         ManualPaymentProof proof = findOwnedProofForStaff(proofId, partnerId);
         if (proof.getStatus() != ManualPaymentProofStatus.PENDING) {
             throw new BusinessException("Ảnh chuyển khoản này đã được xử lý.");
@@ -197,7 +202,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         proof.setStatus(ManualPaymentProofStatus.REJECTED);
         proof.setRejectReason(reason);
         proof.setReviewedAt(LocalDateTime.now());
-        proof.setReviewedBy(partnerId);
+        proof.setReviewedBy(staffUserId);
         proofRepository.save(proof);
 
         notifyParentAboutDecision(proof, "Ảnh chuyển khoản bị từ chối", reason);
@@ -263,35 +268,59 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         }
     }
 
+    /**
+     * GOTCHA: {@code BankAccountDetail.index} là VỊ TRÍ TRONG MẢNG GỐC trên Partner,
+     * KHÔNG phải vị trí trong list đã lọc active. Center có STK[0] tắt + STK[1] bật thì
+     * listActiveForPayment trả về đúng 1 phần tử mang {@code index=1} — tra bằng
+     * {@code banks.get(1)} sẽ IndexOutOfBounds, còn {@code banks.get(0)} thì đúng phần
+     * tử nhưng chỉ do may. Phải match theo field index, không theo vị trí list.
+     */
     private BankAccount snapshotBankAccount(Integer partnerId, Integer bankAccountIndex) {
         if (bankAccountIndex == null) return null;
         var banks = bankAccountService.listActiveForPayment(partnerId);
-        if (bankAccountIndex < 0 || bankAccountIndex >= banks.size()) {
-            throw new BusinessException("STK không hợp lệ.");
-        }
-        var d = banks.get(bankAccountIndex);
+        var d = banks.stream()
+                .filter(b -> b.index() == bankAccountIndex)
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
         return new BankAccount(d.bankAccountNumber(), d.bankName(), d.accountHolder(), d.qrCodeUrl(),
                 d.active(), d.bankBin());
     }
 
+    /**
+     * Chỉ CHỦ TÀI KHOẢN nhận tiền (hoặc root của chính chủ tài khoản đó) được duyệt.
+     *
+     * <p><b>WHY không phải partner của nguồn?</b> Zone chưa khai STK riêng thì phụ huynh
+     * chuyển tiền vào STK của ROOT. Cho staff zone bấm "đã nhận tiền" là để họ xác nhận
+     * một khoản vào tài khoản mà họ không có sao kê để đối chiếu — duyệt nhầm thì charge
+     * thành PAID (hoặc buổi được cộng) trong khi trung tâm chưa nhận đồng nào. Zone tự
+     * thu bằng STK riêng thì bankOwnerPartnerId chính là zone, zone vẫn tự duyệt bình
+     * thường.</p>
+     *
+     * <p>Root vẫn duyệt được proof của zone con (nhánh {@code parentId}) — root là bên
+     * chịu trách nhiệm cuối, mirror bank-account pending approval.</p>
+     */
     private ManualPaymentProof findOwnedProofForStaff(Integer proofId, Integer partnerId) {
         ManualPaymentProof proof = proofRepository.findByIdForUpdate(proofId)
                 .orElseThrow(() -> new ResourceNotFoundException("Manual payment proof not found: #" + proofId));
-        boolean owned = proof.getPartnerId() != null && (
-                proof.getPartnerId().equals(partnerId)
-                || partnerRepository.findById(proof.getPartnerId())
+        // Dòng cũ (trước V20260907_04) không có bankOwnerPartnerId → rơi về partnerId.
+        Integer bankOwnerId = proof.getBankOwnerPartnerId() != null
+                ? proof.getBankOwnerPartnerId() : proof.getPartnerId();
+        boolean owned = bankOwnerId != null && (
+                bankOwnerId.equals(partnerId)
+                || partnerRepository.findById(bankOwnerId)
                         .map(p -> partnerId.equals(p.getParentId())).orElse(false));
         if (!owned) {
-            throw new ForbiddenException("You are not authorized to act on this payment proof.");
+            throw new ForbiddenException("Only the owner of the receiving bank account may review this payment proof.");
         }
         return proof;
     }
 
-    private void notifyStaffAboutProof(SourceInfo info) {
+    /** Báo cho CHỦ STK (người xem được sao kê), không phải partner của nguồn. */
+    private void notifyStaffAboutProof(Integer bankOwnerPartnerId, String label) {
         notificationRepository.save(Notification.builder()
-                .partnerId(info.partnerId())
+                .partnerId(bankOwnerPartnerId)
                 .title("Ảnh chuyển khoản mới")
-                .message("%s — chờ xác nhận đã nhận tiền".formatted(info.label()))
+                .message("%s — chờ xác nhận đã nhận tiền".formatted(label))
                 .type("manual_payment_proof")
                 .createdAt(LocalDateTime.now())
                 .build());
@@ -326,6 +355,8 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 p.getNote(),
                 p.getStatus() != null ? p.getStatus().name() : null,
                 p.getRejectReason(),
+                p.getBankAccountSnapshot() != null ? p.getBankAccountSnapshot().bankName() : null,
+                p.getBankAccountSnapshot() != null ? p.getBankAccountSnapshot().bankAccountNumber() : null,
                 p.getSubmittedAt(),
                 p.getReviewedAt());
     }
