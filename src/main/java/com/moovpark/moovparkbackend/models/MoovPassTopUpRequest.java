@@ -66,6 +66,7 @@ public class MoovPassTopUpRequest extends BaseEntity {
     @Column(name = "total_amount", precision = 18, scale = 2)
     private BigDecimal totalAmount;
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
     private MoovPassTopUpRequestStatus status = MoovPassTopUpRequestStatus.PENDING;
