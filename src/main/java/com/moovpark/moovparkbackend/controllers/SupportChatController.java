@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.repositories.ChatRoomReadRepository;
 import com.moovpark.moovparkbackend.repositories.MessageRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.ChatMembershipService;
+import com.moovpark.moovparkbackend.services.ChatUserNameResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -44,30 +45,31 @@ public class SupportChatController {
     private final MessageRepository messageRepository;
     private final ChatRoomReadRepository chatRoomReadRepository;
     private final PartnerRepository partnerRepository;
+    private final ChatUserNameResolver nameResolver;
 
     /**
      * [WEB] Room hỗ trợ của người đang đăng nhập + số tin chưa đọc.
      *
-     * <p>WHY server trả tên room chứ không để FE ghép {@code "hq_" + partnerId}:
-     * FE chỉ cầm partnerId của NODE đang đăng nhập (có thể là chi nhánh/zone), còn
-     * room neo ở ROOT. Ghép ở client là tạo ra một room thứ hai cho cùng một
-     * trung tâm, và guard sẽ chặn đúng người dùng thật.</p>
+     * <p>WHY server trả tên room chứ không để FE ghép: tên room chứa nodeId suy từ
+     * HỒ SƠ nhân sự (chi nhánh của staff, hoặc chính partner của chủ node), không
+     * phải partnerId mà JWT tiện tay mang theo. Ghép ở client là tạo ra room thứ hai
+     * cho cùng một người, và guard sẽ chặn đúng người dùng thật.</p>
      */
     @Operation(summary = "[WEB] Room hỗ trợ MoovPark của tôi")
     @GetMapping("/my-room")
     public ResponseEntity<?> myRoom(@AuthenticationPrincipal User principal) {
         if (principal == null) throw new ForbiddenException("Authentication required.");
 
-        Integer rootId = membership.rootIdForUser(principal.getId());
-        if (rootId == null || !membership.isHqMember(principal.getId(), rootId)) {
-            // Phụ huynh / giáo viên không có kênh này (xem isHqMember). Trả 200 với
-            // room=null để FE ẩn tab, thay vì 403 buộc FE bắt lỗi cho một trạng thái
-            // hoàn toàn bình thường.
+        Integer nodeId = membership.hqNodeIdOf(principal.getId());
+        if (nodeId == null) {
+            // Phụ huynh / giáo viên / SYSTEM_ADMIN không có kênh này để HỎI (admin là phía
+            // trả lời). Trả 200 với room rỗng để FE ẩn tab, thay vì 403 buộc FE bắt lỗi
+            // cho một trạng thái hoàn toàn bình thường.
             return ResponseEntity.ok(Map.of(
                     "room", "", "eligible", false, "unread", 0, "userId", principal.getId()));
         }
 
-        String room = ChatMembershipService.hqRoom(rootId);
+        String room = ChatMembershipService.hqRoom(nodeId, principal.getId());
         Map<String, Object> body = new HashMap<>();
         body.put("room", room);
         body.put("eligible", true);
@@ -96,15 +98,18 @@ public class SupportChatController {
 
         List<Map<String, Object>> rows = new ArrayList<>();
         for (String room : membership.openHqRooms()) {
-            Integer rootId = membership.parseHqRootId(room);
-            if (rootId == null) continue;
+            ChatMembershipService.HqRoom hq = membership.parseHqRoom(room);
+            if (hq == null) continue;
             Message last = messageRepository.findFirstByRoomNameOrderBySentAtDesc(room).orElse(null);
 
             Map<String, Object> row = new HashMap<>();
             row.put("room", room);
-            row.put("rootId", rootId);
-            row.put("tenantName", partnerRepository.findById(rootId)
-                    .map(Partner::getName).orElse("#" + rootId));
+            row.put("nodeId", hq.nodeId());
+            // Tên ĐƠN VỊ là nhãn chính, tên NGƯỜI HỎI là nhãn phụ: hai luồng của
+            // hai người cùng một chi nhánh chỉ phân biệt được bằng tên người.
+            row.put("tenantName", partnerRepository.findById(hq.nodeId())
+                    .map(Partner::getName).orElse("#" + hq.nodeId()));
+            row.put("askerName", nameResolver.resolve(hq.askerUserId()));
             row.put("lastMessage", last == null ? "" : last.getMessageText());
             row.put("lastSentAt", last == null ? null : last.getSentAt());
             row.put("unread", unreadOf(principal.getId(), room));

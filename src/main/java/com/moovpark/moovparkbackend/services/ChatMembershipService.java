@@ -36,7 +36,15 @@ import java.util.Optional;
  *       phòng ở node đó, cộng chủ trường. Ai cũng gửi được.</li>
  *   <li>{@code desk_<rootId>_<userId>} — hàng đợi "Nhà trường": một phụ huynh hoặc
  *       giáo viên nhắn tới trường, mọi lễ tân của trường nhìn thấy và trả lời.</li>
+ *   <li>{@code hq_<nodeId>_<userId>} — hàng đợi hỗ trợ MoovPark: một nhân sự của
+ *       trung tâm nhắn tới quản trị viên MoovPark.</li>
  * </ul>
+ *
+ * <p>WHY {@code hq_} neo theo TẪM NGƯỜI HỎI chứ không theo tenant: một luồng chung cho
+ * cả cây tenant trộn câu hỏi của trụ sở với câu hỏi của từng chi nhánh vào một chỗ —
+ * người hỏi đọc được việc của đơn vị khác, và admin không biết mình đang trả lời ai.
+ * {@code nodeId} nằm sẵn trong tên room để inbox gọi đúng tên đơn vị mà không phải dò
+ * lại hồ sơ người gửi.</p>
  *
  * <p>WHY {@code desk_} là room nhóm chứ không phải 1-1: phụ huynh không biết lễ tân
  * nào đang trực, và lễ tân nghỉ phép thì tin nhắn không được rơi vào hố đen. Hàng
@@ -95,16 +103,18 @@ public class ChatMembershipService {
         return DESK_ROOM_PREFIX + rootId + "_" + userId;
     }
 
-    public static String hqRoom(Integer rootId) {
-        return HQ_ROOM_PREFIX + rootId;
+    public static String hqRoom(Integer nodeId, Integer userId) {
+        return HQ_ROOM_PREFIX + nodeId + "_" + userId;
     }
 
-    /** Parse rootId từ room "hq_<rootId>". Null nếu sai format. */
-    public Integer parseHqRootId(String room) {
+    /** {@code hq_<nodeId>_<userId>}. Null nếu sai format. */
+    public HqRoom parseHqRoom(String room) {
         if (!isHqRoom(room)) return null;
+        String[] parts = room.split("_", 3);
+        if (parts.length != 3) return null;
         try {
-            return Integer.parseInt(room.substring(HQ_ROOM_PREFIX.length()));
-        } catch (NumberFormatException | IndexOutOfBoundsException e) {
+            return new HqRoom(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+        } catch (NumberFormatException e) {
             return null;
         }
     }
@@ -147,6 +157,8 @@ public class ChatMembershipService {
 
     public record DeskRoom(Integer rootId, Integer askerUserId) {}
 
+    public record HqRoom(Integer nodeId, Integer askerUserId) {}
+
     // ═══════════════════════ Quyền ═══════════════════════
 
     /**
@@ -171,8 +183,8 @@ public class ChatMembershipService {
             return d != null && isDeskMember(userId, d);
         }
         if (isHqRoom(room)) {
-            Integer rootId = parseHqRootId(room);
-            return rootId != null && isHqMember(userId, rootId);
+            HqRoom h = parseHqRoom(room);
+            return h != null && isHqMember(userId, h);
         }
         return false;
     }
@@ -225,28 +237,50 @@ public class ChatMembershipService {
     }
 
     /**
-     * Nhân sự của tenant (chủ CENTER/COMPLEX, chủ PARTNER/ZONE con, staff), HOẶC
-     * quản trị viên MoovPark.
+     * ChÍNH người hỏi, HOẶC quản trị viên MoovPark.
+     *
+     * <p>WHY chủ trung tâm KHÔNG đọc được luồng của nhân viên mình (khác
+     * {@code desk_}, nơi chủ trường vào được mọi hàng đợi): {@code desk_} là hội
+     * thoại NHÂN DANH trường với khách của họ, chủ trường chịu trách nhiệm về nó.
+     * {@code hq_} thì ngược chiều — người của trung tâm hỏi nhà cung cấp, và câu
+     * hỏi đó có thể là về chính cấp trên.</p>
+     *
+     * <p>Vẫn kiểm {@link #hqEligible} chứ không chỉ so userId: người mất hồ sơ
+     * nhân sự (nghỉ việc) không được tiếp tục dùng kênh B2B của trung tâm cũ.</p>
+     */
+    public boolean isHqMember(Integer userId, HqRoom room) {
+        if (userId == null || room == null) return false;
+        if (userId.equals(room.askerUserId())) return hqEligible(userId);
+        return isSystemAdmin(userId);
+    }
+
+    /**
+     * Ai được mở kênh hỗ trợ: nhân sự của tenant (chủ CENTER/COMPLEX, chủ
+     * PARTNER/ZONE con, staff).
      *
      * <p>WHY loại phụ huynh và giáo viên: kênh này là đường dây vận hành giữa trung
      * tâm và nhà cung cấp phần mềm. Khách hàng cuối hỏi trung tâm qua
      * {@code desk_}, không hỏi thẳng MoovPark — mở cho họ là biến hàng đợi B2B
      * thành hàng đợi B2C mà không ai bố trí người trực.</p>
-     *
-     * <p>Thứ tự kiểm CỐ Ý: staff trước, rồi chủ node, rồi SYSTEM_ADMIN. Người kiêm
-     * nhiệm chỉ cần khớp một nhánh; SYSTEM_ADMIN xét cuối vì đó là truy vấn duy
-     * nhất phải đụng bảng user_roles.</p>
      */
-    public boolean isHqMember(Integer userId, Integer rootId) {
-        if (userId == null || rootId == null) return false;
+    public boolean hqEligible(Integer userId) {
+        return hqNodeIdOf(userId) != null;
+    }
+
+    /**
+     * Node mà người này đại diện khi nhắn cho MoovPark — chi nhánh của staff, hoặc
+     * chính partner của chủ node. Null với phụ huynh / giáo viên.
+     *
+     * <p>Suy từ HỒ SƠ chứ không nhận từ client: nodeId nằm trong tên room nên nó quyết
+     * định cả nhãn hiển thị lẫn {@code messages.partner_id} của mọi tin trong room.</p>
+     */
+    public Integer hqNodeIdOf(Integer userId) {
+        if (userId == null) return null;
 
         Optional<Staff> staff = staffRepository.findByUserId(userId);
-        if (staff.isPresent() && rootId.equals(rootOf(staff.get().getPartnerId()))) return true;
+        if (staff.isPresent() && staff.get().getPartnerId() != null) return staff.get().getPartnerId();
 
-        Optional<Partner> owner = partnerRepository.findByUserId(userId);
-        if (owner.isPresent() && rootId.equals(owner.get().resolveTenantRootId())) return true;
-
-        return isSystemAdmin(userId);
+        return partnerRepository.findByUserId(userId).map(Partner::getId).orElse(null);
     }
 
     /** Quản trị viên MoovPark — phía TRẢ LỜI mọi hàng đợi {@code hq_}. */
@@ -393,30 +427,14 @@ public class ChatMembershipService {
             return List.copyOf(ids);
         }
         if (isHqRoom(room)) {
-            Integer rootId = parseHqRootId(room);
-            return rootId != null ? hqMemberUserIds(rootId) : List.of();
+            HqRoom h = parseHqRoom(room);
+            if (h == null) return List.of();
+            LinkedHashSet<Integer> ids = new LinkedHashSet<>();
+            ids.add(h.askerUserId());
+            ids.addAll(systemAdminUserIds());
+            return List.copyOf(ids);
         }
         return List.of();
-    }
-
-    /**
-     * Phủ đúng tập mà {@link #isHqMember} cho vào: staff + chủ node trong phạm vi
-     * root, cộng toàn bộ quản trị viên MoovPark.
-     */
-    public List<Integer> hqMemberUserIds(Integer rootId) {
-        if (rootId == null) return List.of();
-        LinkedHashSet<Integer> ids = new LinkedHashSet<>();
-        for (Integer nodeId : rootScopeNodeIds(rootId)) {
-            staffRepository.findActiveWithUserByPartnerId(nodeId).stream()
-                    .map(Staff::getUserId)
-                    .filter(Objects::nonNull)
-                    .forEach(ids::add);
-            partnerRepository.findById(nodeId).ifPresent(node -> {
-                if (node.getUserId() != null) ids.add(node.getUserId());
-            });
-        }
-        ids.addAll(systemAdminUserIds());
-        return List.copyOf(ids);
     }
 
     /** userId mọi SYSTEM_ADMIN — phía trực hàng đợi {@code hq_}. */
@@ -477,8 +495,7 @@ public class ChatMembershipService {
             if (s.getRole() == FRONT_DESK_ROLE) {
                 rooms.addAll(openDeskRooms(rootOf(s.getPartnerId())));
             }
-            Integer staffRoot = rootOf(s.getPartnerId());
-            if (staffRoot != null) rooms.add(hqRoom(staffRoot));
+            if (s.getPartnerId() != null) rooms.add(hqRoom(s.getPartnerId(), userId));
             return rooms;
         }
 
@@ -489,8 +506,7 @@ public class ChatMembershipService {
                 rooms.add(deptRoom(nodeId, role));
             }
             rooms.addAll(openDeskRooms(rootOf(nodeId)));
-            Integer ownerRoot = owner.get().resolveTenantRootId();
-            if (ownerRoot != null) rooms.add(hqRoom(ownerRoot));
+            rooms.add(hqRoom(nodeId, userId));
             return rooms;
         }
 
@@ -561,9 +577,10 @@ public class ChatMembershipService {
         if (dept != null) return dept.partnerId();
         DeskRoom desk = parseDeskRoom(room);
         if (desk != null) return desk.rootId();
-        // hq_: partner_id của tin = tenant hỏi, KỂ CẢ khi người gửi là SYSTEM_ADMIN
-        // (họ không thuộc partner nào; cột messages.partner_id là NOT NULL).
-        return parseHqRootId(room);
+        // hq_: partner_id của tin = node của người hỏi, KỂ CẢ khi người gửi là
+        // SYSTEM_ADMIN (họ không thuộc partner nào; messages.partner_id là NOT NULL).
+        HqRoom hq = parseHqRoom(room);
+        return hq != null ? hq.nodeId() : null;
     }
 
     /** Direct chat is allowed within one school, with parent/teacher pairs requiring a shared class. */
