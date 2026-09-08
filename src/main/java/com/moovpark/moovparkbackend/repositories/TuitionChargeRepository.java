@@ -54,4 +54,20 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
 
     /** Khoản DUE của các con thuộc 1 phụ huynh — màn "Học phí" trên app. */
     List<TuitionCharge> findByParentIdAndStatusOrderByCreatedAtDesc(Integer parentId, TuitionChargeStatus status);
+
+    /** Khoan hoc phi DA THU trong mot khoang — nguon tinh hoa hong tai tuc theo ky luong. */
+    List<TuitionCharge> findByPartnerIdInAndStatusAndPaidAtBetween(
+            List<Integer> partnerIds, TuitionChargeStatus status,
+            java.time.LocalDateTime from, java.time.LocalDateTime to);
+
+    /**
+     * Lan dong tien GAN NHAT TRUOC mot moc, cua cung hoc sinh trong cung cay tenant.
+     *
+     * <p>Dung de tra loi hai cau cung luc: "hoc sinh nay da tung hoc chua?" (co ket qua
+     * = tai tuc, khong = tuyen sinh moi) va "lop cu la lop nao?" (de biet giao vien nao
+     * duoc huong hoa hong).</p>
+     */
+    Optional<TuitionCharge> findFirstByStudentIdAndPartnerIdInAndStatusAndPaidAtBeforeOrderByPaidAtDesc(
+            Integer studentId, List<Integer> partnerIds, TuitionChargeStatus status,
+            java.time.LocalDateTime before);
 }

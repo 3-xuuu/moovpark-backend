@@ -53,5 +53,15 @@ public interface PayrollItemRepository extends JpaRepository<PayrollItem, Intege
             @Param("subjectId") Integer subjectId,
             @Param("statuses") Collection<PayrollPeriodStatus> statuses);
 
+    /**
+     * Da co dong luong sinh tu dung su kien nguon nay chua.
+     *
+     * <p>Chan tra hoa hong hai lan khi ky luong duoc generate lai (thao tac idempotent
+     * theo thiet ke). Index {@code ux_payroll_item_source} chan o tang DB; kiem tra o
+     * day de khong insert-roi-catch.</p>
+     */
+    boolean existsByItemTypeAndSourceTypeAndSourceRefId(
+            PayrollItemType itemType, String sourceType, Long sourceRefId);
+
     void deleteByPeriodId(Integer periodId);
 }

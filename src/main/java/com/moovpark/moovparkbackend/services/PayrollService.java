@@ -38,6 +38,12 @@ public interface PayrollService {
 
     List<PeriodSummary> listPeriods(User caller);
 
+    /** % hoa hồng tái tục đang áp dụng cho cả cây tenant (0 = tắt). */
+    java.math.BigDecimal renewalCommissionPercent(User caller);
+
+    /** Đặt % hoa hồng tái tục. Chỉ ảnh hưởng kỳ sinh SAU đó — dòng cũ giữ snapshot riêng. */
+    java.math.BigDecimal setRenewalCommissionPercent(User caller, java.math.BigDecimal percent);
+
     /** Tạo kỳ (nếu chưa có) + sinh dòng BASE cho mọi staff active có hợp đồng — idempotent. */
     PeriodDetail generatePeriod(User caller, GeneratePeriodRequest request);
 

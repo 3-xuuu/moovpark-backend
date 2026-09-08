@@ -43,6 +43,11 @@ public class PayrollRequests {
             String note
     ) {}
 
+    /** Đặt % hoa hồng tái tục cho cả cây tenant. 0 = tắt. */
+    public record SetRenewalCommissionRequest(
+            @NotNull BigDecimal percent
+    ) {}
+
     public record BranchProposalRequest(
             @NotNull Integer staffId,
             @NotBlank String period,

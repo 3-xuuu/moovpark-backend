@@ -37,6 +37,11 @@ public interface MoovPassTopUpRequestRepository extends JpaRepository<MoovPassTo
     /** Lịch sử xin nạp buổi của 1 phụ huynh — màn app. */
     List<MoovPassTopUpRequest> findByParentIdOrderByRequestedAtDesc(Integer parentId);
 
+    /** Lan nap buoi DA THU TIEN trong mot khoang — nguon tinh hoa hong tai tuc. */
+    List<MoovPassTopUpRequest> findByPartnerIdInAndStatusAndPaidAtBetween(
+            List<Integer> partnerIds, MoovPassTopUpRequestStatus status,
+            java.time.LocalDateTime from, java.time.LocalDateTime to);
+
     /** Hàng chờ duyệt của 1 center — tab admin. */
     List<MoovPassTopUpRequest> findByPartnerIdAndStatusOrderByRequestedAtAsc(
             Integer partnerId, MoovPassTopUpRequestStatus status);

@@ -40,6 +40,7 @@ import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.PayrollService;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
+import com.moovpark.moovparkbackend.services.RenewalCommissionService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import com.moovpark.moovparkbackend.utils.PayrollI18n;
@@ -82,6 +83,7 @@ public class PayrollServiceImpl implements PayrollService {
     private final PdfRenderSupport pdfRenderSupport;
     private final BranchPayrollProposalRepository proposalRepository;
     private final DelegationGuard delegationGuard;
+    private final RenewalCommissionService renewalCommissionService;
 
     @Override
     @Transactional
@@ -348,6 +350,31 @@ public class PayrollServiceImpl implements PayrollService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public BigDecimal renewalCommissionPercent(User caller) {
+        CallerContext ctx = requireManager(caller);
+        return partnerRepository.findById(ctx.rootId())
+                .map(Partner::getRenewalCommissionPercent)
+                .orElse(BigDecimal.ZERO);
+    }
+
+    @Override
+    @Transactional
+    public BigDecimal setRenewalCommissionPercent(User caller, BigDecimal percent) {
+        CallerContext ctx = requireManager(caller);
+        if (percent == null || percent.signum() < 0 || percent.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new BusinessException("Tỉ lệ hoa hồng phải nằm trong khoảng 0-100.");
+        }
+        Partner root = partnerRepository.findById(ctx.rootId())
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + ctx.rootId()));
+        // Chi doi chinh sach cho cac ky sinh SAU DAY: dong da ghi giu nguyen
+        // rule_percent snapshot cua no, nen ky cu khong bi tinh lai.
+        root.setRenewalCommissionPercent(percent);
+        partnerRepository.save(root);
+        return percent;
+    }
+
+    @Override
     @Transactional
     public PeriodDetail generatePeriod(User caller, GeneratePeriodRequest request) {
         CallerContext ctx = requireManager(caller);
@@ -391,6 +418,11 @@ public class PayrollServiceImpl implements PayrollService {
                             .createdBy(caller.getId())
                             .build()));
         }
+
+        // Hoa hồng tái tục tính Ở ĐÂY chứ không phải lúc phụ huynh trả tiền — xem
+        // RenewalCommissionService để biết vì sao. Chạy TRƯỚC recomputeTotals để
+        // tổng của kỳ bao gồm luôn các dòng vừa sinh.
+        renewalCommissionService.accrueFor(payrollPeriod);
 
         recomputeTotals(payrollPeriod);
         return buildPeriodDetail(payrollPeriod);

@@ -13,6 +13,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.Nationalized;
 import org.hibernate.type.SqlTypes;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -147,6 +148,19 @@ public class Partner extends BaseEntity {
     @Column(name = "source_lang", length = 8)
     @Builder.Default
     private String sourceLang = "vi";
+
+    /**
+     * % hoa hong tra cho giao vien khi hoc sinh cua ho tai tuc (0 = tat).
+     *
+     * <p>Chi co nghia o partner GOC — chinh sach cua ca cay tenant, khong phai
+     * dieu khoan rieng tung nguoi. Xem V20260908_02__renewal_commission.sql.</p>
+     *
+     * <p>Doi so nay KHONG lam sai cac ky luong da chot: dong luong da snapshot
+     * {@code rule_percent} tai thoi diem ghi.</p>
+     */
+    @Column(name = "renewal_commission_percent", nullable = false, precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal renewalCommissionPercent = BigDecimal.ZERO;
 
     /**
      * Ngon ngu ma noi dung cua tenant nay duoc phep dich sang (opt-in).

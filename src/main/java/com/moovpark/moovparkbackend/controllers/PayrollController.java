@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.AddItemRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.GeneratePeriodRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetRenewalCommissionRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
@@ -64,6 +65,20 @@ public class PayrollController {
     }
 
     // --- Kỳ lương ---
+
+    @Operation(summary = "[MANAGER] % hoa hồng tái tục đang áp dụng")
+    @GetMapping("/renewal-commission")
+    public ResponseEntity<java.math.BigDecimal> renewalCommissionPercent(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.renewalCommissionPercent(user));
+    }
+
+    @Operation(summary = "[MANAGER] Đặt % hoa hồng tái tục cho giáo viên")
+    @PutMapping("/renewal-commission")
+    public ResponseEntity<java.math.BigDecimal> setRenewalCommissionPercent(
+            @AuthenticationPrincipal User user,
+            @Valid @RequestBody SetRenewalCommissionRequest request) {
+        return ResponseEntity.ok(service.setRenewalCommissionPercent(user, request.percent()));
+    }
 
     @Operation(summary = "[MANAGER] Danh sách kỳ lương")
     @GetMapping("/periods")
