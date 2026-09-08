@@ -241,9 +241,15 @@ public class SecurityConfig {
                         //   thứ tự, "/api/app/**" sẽ nuốt "/api/app/chat/**" nếu để sau.
                         //   Chỉ an toàn mở rộng audience vì ChatController.assertSelf() đã
                         //   ràng mọi userId/senderId vào principal (trước đó là IDOR).
+                        //   SYSTEM_ADMIN co trong danh sach vi ho tra loi hang doi ho tro
+                        //   `hq_<rootId>` qua chinh cac endpoint room nhom nay. Khong noi
+                        //   them quyen doc chat cua truong: ChatMembershipService chi cho
+                        //   admin vao room hq_ (class_/dept_/desk_ deu doi ho so
+                        //   Staff/Partner/Parent/Teacher ma tai khoan admin khong co).
                         .requestMatchers(Endpoints.CHAT_ROUTES)
                         .hasAnyRole("TEACHER", "PARENT", "CENTER", "COMPLEX", "PARTNER",
-                                    "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT")
+                                    "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT",
+                                    "SYSTEM_ADMIN")
                         // App mobile: /api/app/** còn lại chỉ TEACHER + PARENT.
                         .requestMatchers(Endpoints.MOBILE_APP_ROUTES).hasAnyRole("TEACHER", "PARENT")
                         // Quét cổng read-only (dashboard + lookup): staff group + GATE_SCANNER.
