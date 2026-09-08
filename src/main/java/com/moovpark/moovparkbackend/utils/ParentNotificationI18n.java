@@ -1,0 +1,226 @@
+package com.moovpark.moovparkbackend.utils;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.NumberFormat;
+import java.util.EnumMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Catalog dịch cho các thông báo đẩy GỬI THẲNG TỚI PHỤ HUYNH (duyệt đơn, học phí
+ * cần trả, nạp buổi, xác nhận chuyển khoản).
+ *
+ * <p>Cùng phong cách {@link PayrollI18n} / {@code SchoolReportI18n}: bảng hằng Java,
+ * key type-safe qua enum, greppable, KHÔNG dùng MessageSource — thông báo được bắn từ
+ * service (đôi khi trong listener/job) nên không có request scope để lấy locale, và
+ * nội dung còn được PERSIST vào bảng notification nên phải chốt ngôn ngữ ngay lúc gửi.</p>
+ *
+ * <p><b>WHY phải có file này:</b> bảy chuỗi thông báo trước đây viết cứng tiếng Việt
+ * ngay trong service. Từ khi luồng tự phục vụ mở cho phụ huynh và center quốc tế nối
+ * được Stripe, phụ huynh Singapore/Pháp nhận push tiếng Việt — họ không đọc được, và
+ * không có cách nào sửa ngoài đổi code.</p>
+ *
+ * <p>Ngôn ngữ lấy theo TENANT (xem {@code TenantLanguageService.uiLangFor}), không
+ * theo từng phụ huynh: hệ chưa lưu ngôn ngữ ưa dùng của phụ huynh. Khi nào có cột đó
+ * thì chỉ cần đổi chỗ truyền {@code lang} vào đây, catalog không phải sửa.</p>
+ */
+public final class ParentNotificationI18n {
+
+    private ParentNotificationI18n() {}
+
+    /**
+     * Fallback khi lang không có bảng dịch — cùng lý do như {@link PayrollI18n}: rơi về
+     * tiếng Anh tệ ít hơn rơi về tiếng Việt cho người không nói tiếng Việt.
+     */
+    private static final String FALLBACK = "en";
+
+    public enum Key {
+        /** Staff duyệt đơn đăng ký. */
+        REG_APPROVED_TITLE, REG_APPROVED_BODY,
+        /** Có khoản học phí chờ trả (đơn đăng ký hoặc phiếu thu). {0}=lớp, {1}=số tiền. */
+        TUITION_DUE_TITLE, TUITION_DUE_BODY,
+        /** Staff duyệt yêu cầu nạp buổi. {0}=số buổi, {1}=số tiền. */
+        TOPUP_APPROVED_TITLE, TOPUP_APPROVED_BODY,
+        TOPUP_REJECTED_TITLE,
+        /** Staff đối chiếu ảnh chuyển khoản. */
+        TRANSFER_CONFIRMED_TITLE, TRANSFER_CONFIRMED_BODY,
+        TRANSFER_REJECTED_TITLE
+    }
+
+    private static final Map<Key, String> VI = new EnumMap<>(Key.class);
+    private static final Map<Key, String> EN = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ZH = new EnumMap<>(Key.class);
+    private static final Map<Key, String> TH = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ID = new EnumMap<>(Key.class);
+    private static final Map<Key, String> MS = new EnumMap<>(Key.class);
+    private static final Map<Key, String> FR = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ES = new EnumMap<>(Key.class);
+
+    private static final Map<String, Map<Key, String>> BY_LANG = Map.of(
+            "vi", VI, "en", EN, "zh", ZH, "th", TH,
+            "id", ID, "ms", MS, "fr", FR, "es", ES);
+
+    private static void reg(Key k, String vi, String en, String zh, String th,
+                            String id, String ms, String fr, String es) {
+        VI.put(k, vi); EN.put(k, en); ZH.put(k, zh); TH.put(k, th);
+        ID.put(k, id); MS.put(k, ms); FR.put(k, fr); ES.put(k, es);
+    }
+
+    static {
+        reg(Key.REG_APPROVED_TITLE,
+                "Đơn đăng ký đã được duyệt",
+                "Registration approved",
+                "报名已通过",
+                "ใบสมัครได้รับการอนุมัติแล้ว",
+                "Pendaftaran disetujui",
+                "Pendaftaran diluluskan",
+                "Inscription validée",
+                "Inscripción aprobada");
+        reg(Key.REG_APPROVED_BODY,
+                "Lớp %s đã nhận đăng ký. Trung tâm sẽ gửi học phí ngay sau đây.",
+                "Class %s has accepted the registration. The centre will send the tuition shortly.",
+                "%s 班已接受报名，中心稍后会发送学费信息。",
+                "ชั้นเรียน %s รับสมัครแล้ว ทางศูนย์จะแจ้งค่าเล่าเรียนให้ทราบเร็ว ๆ นี้",
+                "Kelas %s telah menerima pendaftaran. Pusat akan mengirim biaya segera.",
+                "Kelas %s telah menerima pendaftaran. Pusat akan menghantar yuran sebentar lagi.",
+                "La classe %s a accepté l'inscription. Le centre enverra les frais sous peu.",
+                "La clase %s ha aceptado la inscripción. El centro enviará la matrícula en breve.");
+
+        reg(Key.TUITION_DUE_TITLE,
+                "Học phí cần thanh toán",
+                "Tuition payment due",
+                "待缴学费",
+                "ค่าเล่าเรียนที่ต้องชำระ",
+                "Biaya perlu dibayar",
+                "Yuran perlu dibayar",
+                "Frais de scolarité à régler",
+                "Matrícula pendiente de pago");
+        reg(Key.TUITION_DUE_BODY,
+                "Lớp %s — %s. Mở app để thanh toán.",
+                "Class %s — %s. Open the app to pay.",
+                "%s 班 — %s。请打开应用付款。",
+                "ชั้นเรียน %s — %s เปิดแอปเพื่อชำระเงิน",
+                "Kelas %s — %s. Buka aplikasi untuk membayar.",
+                "Kelas %s — %s. Buka aplikasi untuk membayar.",
+                "Classe %s — %s. Ouvrez l'application pour payer.",
+                "Clase %s — %s. Abre la aplicación para pagar.");
+
+        reg(Key.TOPUP_APPROVED_TITLE,
+                "Yêu cầu nạp buổi đã được duyệt",
+                "Session top-up approved",
+                "课时充值已通过",
+                "คำขอเติมคาบเรียนได้รับการอนุมัติ",
+                "Permintaan tambah sesi disetujui",
+                "Permohonan tambah sesi diluluskan",
+                "Recharge de séances validée",
+                "Recarga de sesiones aprobada");
+        reg(Key.TOPUP_APPROVED_BODY,
+                "Nạp %d buổi — %s. Mở app để thanh toán.",
+                "Top up %d sessions — %s. Open the app to pay.",
+                "充值 %d 个课时 — %s。请打开应用付款。",
+                "เติม %d คาบ — %s เปิดแอปเพื่อชำระเงิน",
+                "Tambah %d sesi — %s. Buka aplikasi untuk membayar.",
+                "Tambah %d sesi — %s. Buka aplikasi untuk membayar.",
+                "Recharge de %d séances — %s. Ouvrez l'application pour payer.",
+                "Recarga de %d sesiones — %s. Abre la aplicación para pagar.");
+        reg(Key.TOPUP_REJECTED_TITLE,
+                "Yêu cầu nạp buổi bị từ chối",
+                "Session top-up declined",
+                "课时充值被拒绝",
+                "คำขอเติมคาบเรียนถูกปฏิเสธ",
+                "Permintaan tambah sesi ditolak",
+                "Permohonan tambah sesi ditolak",
+                "Recharge de séances refusée",
+                "Recarga de sesiones rechazada");
+
+        reg(Key.TRANSFER_CONFIRMED_TITLE,
+                "Đã xác nhận chuyển khoản",
+                "Bank transfer confirmed",
+                "已确认转账",
+                "ยืนยันการโอนเงินแล้ว",
+                "Transfer bank dikonfirmasi",
+                "Pemindahan bank disahkan",
+                "Virement confirmé",
+                "Transferencia confirmada");
+        reg(Key.TRANSFER_CONFIRMED_BODY,
+                "Trung tâm đã nhận được khoản chuyển khoản của bạn.",
+                "The centre has received your transfer.",
+                "中心已收到您的转账。",
+                "ทางศูนย์ได้รับเงินโอนของคุณแล้ว",
+                "Pusat telah menerima transfer Anda.",
+                "Pusat telah menerima pemindahan anda.",
+                "Le centre a bien reçu votre virement.",
+                "El centro ha recibido tu transferencia.");
+        reg(Key.TRANSFER_REJECTED_TITLE,
+                "Ảnh chuyển khoản bị từ chối",
+                "Transfer receipt declined",
+                "转账凭证被拒绝",
+                "หลักฐานการโอนถูกปฏิเสธ",
+                "Bukti transfer ditolak",
+                "Bukti pemindahan ditolak",
+                "Justificatif de virement refusé",
+                "Comprobante de transferencia rechazado");
+    }
+
+    /** Chuỗi thuần, không tham số. */
+    public static String t(String lang, Key key) {
+        Map<Key, String> table = BY_LANG.get(normalize(lang));
+        if (table == null) table = BY_LANG.get(FALLBACK);
+        String value = table.get(key);
+        // Thiếu bản dịch của MỘT key (soạn sót) không được làm rỗng cả thông báo.
+        return value != null ? value : BY_LANG.get(FALLBACK).get(key);
+    }
+
+    /** Chuỗi có tham số — template dùng cú pháp {@code String.format}. */
+    public static String t(String lang, Key key, Object... args) {
+        return String.format(t(lang, key), args);
+    }
+
+    /**
+     * Số tiền hiển thị cho phụ huynh.
+     *
+     * <p>WHY nằm ở đây chứ không phải trong service: trước đây có HAI bản
+     * {@code formatMoney} riêng ({@code RegistrationServiceImpl},
+     * {@code TuitionChargeServiceImpl}) và chúng đã lệch nhau — bản của
+     * Registration làm tròn về số nguyên nên gói 120.50 SGD của center quốc tế bị
+     * hiển thị sai. Một chỗ duy nhất thì không lệch được nữa.</p>
+     *
+     * <p><b>Không dùng {@code longValueExact()}:</b> hàm này chạy TRONG transaction
+     * tạo payment intent, SAU khi link đã được tạo ở phía vendor. Một
+     * {@code ArithmeticException} vì gói 120.50 SGD sẽ rollback cả transaction, mất bản
+     * ghi intent trong khi link ngoài kia vẫn sống. Định dạng một dòng thông báo không
+     * bao giờ được phép làm hỏng nghiệp vụ tiền.</p>
+     *
+     * <p>VND không có phần lẻ nên làm tròn về đơn vị và gắn hậu tố "đ" quen mắt;
+     * mọi đồng tiền khác giữ nguyên phần lẻ và hiển thị mã ISO — an toàn cho cả
+     * đồng tiền chưa từng gặp.</p>
+     */
+    public static String formatMoney(BigDecimal amount, String currencyCode, String lang) {
+        if (amount == null) return "";
+        Locale locale = localeOf(lang);
+        if (currencyCode == null || "VND".equalsIgnoreCase(currencyCode)) {
+            return NumberFormat.getInstance(locale)
+                    .format(amount.setScale(0, RoundingMode.HALF_UP)) + "đ";
+        }
+        return NumberFormat.getInstance(locale).format(amount.stripTrailingZeros())
+                + " " + currencyCode.toUpperCase();
+    }
+
+    private static Locale localeOf(String lang) {
+        return switch (normalize(lang)) {
+            case "vi" -> Locale.forLanguageTag("vi-VN");
+            case "zh" -> Locale.forLanguageTag("zh-CN");
+            case "th" -> Locale.forLanguageTag("th-TH");
+            case "id" -> Locale.forLanguageTag("id-ID");
+            case "ms" -> Locale.forLanguageTag("ms-MY");
+            case "fr" -> Locale.forLanguageTag("fr-FR");
+            case "es" -> Locale.forLanguageTag("es-ES");
+            default -> Locale.US;
+        };
+    }
+
+    private static String normalize(String lang) {
+        return lang == null ? FALLBACK : lang.trim().toLowerCase();
+    }
+}

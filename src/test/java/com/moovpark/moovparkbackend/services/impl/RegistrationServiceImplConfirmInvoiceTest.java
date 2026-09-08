@@ -74,6 +74,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 tuitionChargeRepository,
                 mock(TuitionPaymentGatewayResolver.class),
                 mock(NotificationService.class),
+                mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 mock(BankAccountService.class));
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");

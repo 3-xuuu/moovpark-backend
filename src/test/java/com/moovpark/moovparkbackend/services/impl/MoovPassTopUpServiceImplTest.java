@@ -87,7 +87,8 @@ class MoovPassTopUpServiceImplTest {
         service = new MoovPassTopUpServiceImpl(
                 keyRepository, partnerRepository, parentRepository, keyConfigRepository,
                 requestRepository, intentRepository, gatewayResolver, revenueLedgerService,
-                invoiceRepository, notificationRepository, notificationService);
+                invoiceRepository, notificationRepository, notificationService,
+                mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class));
 
         when(requestRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(keyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));

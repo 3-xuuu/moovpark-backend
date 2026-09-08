@@ -29,6 +29,8 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.MoovPassTopUpService;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.TenantLanguageService;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
@@ -88,6 +90,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     private final InvoiceRepository invoiceRepository;
     private final NotificationRepository notificationRepository;
     private final NotificationService notificationService;
+    private final TenantLanguageService tenantLanguageService;
 
     @Value("${app.payos-tuition.return-url}")
     private String returnUrl;
@@ -296,10 +299,10 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         request.setApprovedBy(staffUserId);
         requestRepository.save(request);
 
-        notifyParentAboutDecision(request,
-                "Yêu cầu nạp buổi đã được duyệt",
-                "Nạp %d buổi — %s. Mở app để thanh toán."
-                        .formatted(req.approvedSessions(), formatMoney(total, cfg.getCurrencyCode())));
+        notifyParentAboutDecision(request, ParentNotificationI18n.Key.TOPUP_APPROVED_TITLE,
+                (lang) -> ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.TOPUP_APPROVED_BODY,
+                        req.approvedSessions(),
+                        ParentNotificationI18n.formatMoney(total, cfg.getCurrencyCode(), lang)));
 
         log.info("MoovPass top-up approved: id={}, key={}, approvedSessions={}, total={} {}",
                 requestId, key.getId(), req.approvedSessions(), total, cfg.getCurrencyCode());
@@ -318,7 +321,9 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         request.setRejectReason(req.reason());
         requestRepository.save(request);
 
-        notifyParentAboutDecision(request, "Yêu cầu nạp buổi bị từ chối", req.reason());
+        // Lý do từ chối là chữ staff tự gõ — không dịch được, giữ nguyên.
+        notifyParentAboutDecision(request, ParentNotificationI18n.Key.TOPUP_REJECTED_TITLE,
+                (lang) -> req.reason());
 
         log.info("MoovPass top-up rejected: id={}, reason={}", requestId, req.reason());
         var key = keyRepository.findById(request.getMoovPassKeyId()).orElse(null);
@@ -601,7 +606,9 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
      * {@link #notifyStaffAboutRequest}. Nuốt mọi lỗi — quyết định duyệt/từ chối đã ghi
      * xong, một cái push hỏng không được phép rollback nó.
      */
-    private void notifyParentAboutDecision(MoovPassTopUpRequest request, String title, String message) {
+    private void notifyParentAboutDecision(MoovPassTopUpRequest request,
+                                           ParentNotificationI18n.Key titleKey,
+                                           java.util.function.Function<String, String> bodyFor) {
         try {
             if (request.getParentId() == null) return;
             var parent = parentRepository.findById(request.getParentId()).orElse(null);
@@ -612,20 +619,16 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                     .orElse(null);
             if (rootTenantId == null) return;
 
-            notificationService.notifyParentUser(rootTenantId, parent.getUserId(), title, message, null);
+            // Ngôn ngữ chỉ biết được sau khi có rootTenantId, mà nội dung lại thuộc về
+            // call-site — nên call-site đưa vào một hàm dựng chuỗi theo lang.
+            String lang = tenantLanguageService.uiLangFor(rootTenantId);
+            notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
+                    ParentNotificationI18n.t(lang, titleKey), bodyFor.apply(lang), null);
         } catch (Exception ex) {
             log.warn("Không gửi được thông báo top-up cho request {}: {}", request.getId(), ex.getMessage());
         }
     }
 
-    private static String formatMoney(BigDecimal amount, String currencyCode) {
-        if (amount == null) return "";
-        if (currencyCode == null || "VND".equalsIgnoreCase(currencyCode)) {
-            return java.text.NumberFormat.getInstance(new java.util.Locale("vi", "VN"))
-                    .format(amount.setScale(0, java.math.RoundingMode.HALF_UP)) + "đ";
-        }
-        return amount.stripTrailingZeros().toPlainString() + " " + currencyCode.toUpperCase();
-    }
 
     private List<TopUpRequestSummary> mapWithKeys(List<MoovPassTopUpRequest> requests) {
         if (requests.isEmpty()) return List.of();

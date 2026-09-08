@@ -85,7 +85,8 @@ class TuitionChargeServiceImplTest {
                 tuitionGatewayResolver,
                 mock(com.moovpark.moovparkbackend.repositories.ParentRepository.class),
                 mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class),
-                mock(com.moovpark.moovparkbackend.services.NotificationService.class));
+                mock(com.moovpark.moovparkbackend.services.NotificationService.class),
+                mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class));
 
         when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));

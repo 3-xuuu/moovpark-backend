@@ -41,6 +41,8 @@ import java.util.List;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.TenantLanguageService;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import com.moovpark.moovparkbackend.models.Partner;
 
 /**
@@ -68,6 +70,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final ParentRepository parentRepository;
     private final PartnerRepository partnerRepository;
     private final NotificationService notificationService;
+    private final TenantLanguageService tenantLanguageService;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -251,11 +254,13 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                     .orElse(null);
             if (rootTenantId == null) return;
 
+            String lang = tenantLanguageService.uiLangFor(rootTenantId);
             notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
-                    "Học phí cần thanh toán",
-                    "Lớp %s — %s. Mở app để thanh toán."
-                            .formatted(nz(charge.getClassNameSnapshot()),
-                                    formatMoney(charge.getTotalAmount(), charge.getCurrencyCode())),
+                    ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.TUITION_DUE_TITLE),
+                    ParentNotificationI18n.t(lang, ParentNotificationI18n.Key.TUITION_DUE_BODY,
+                            nz(charge.getClassNameSnapshot()),
+                            ParentNotificationI18n.formatMoney(
+                                    charge.getTotalAmount(), charge.getCurrencyCode(), lang)),
                     null);
         } catch (Exception ex) {
             log.warn("Không gửi được thông báo học phí cho charge {}: {}",
@@ -267,15 +272,6 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         return s == null ? "" : s;
     }
 
-    /** Mirror RegistrationServiceImpl.formatMoney — xem javadoc ở đó. */
-    private static String formatMoney(BigDecimal amount, String currencyCode) {
-        if (amount == null) return "";
-        if (currencyCode == null || "VND".equalsIgnoreCase(currencyCode)) {
-            return java.text.NumberFormat.getInstance(new java.util.Locale("vi", "VN"))
-                    .format(amount.setScale(0, java.math.RoundingMode.HALF_UP)) + "đ";
-        }
-        return amount.stripTrailingZeros().toPlainString() + " " + currencyCode.toUpperCase();
-    }
 
     @Override
     public TuitionPaymentSourceType sourceType() {

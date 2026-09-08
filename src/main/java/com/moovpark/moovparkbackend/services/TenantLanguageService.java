@@ -84,6 +84,27 @@ public class TenantLanguageService {
                 .toList();
     }
 
+    /**
+     * Ngon ngu de NOI VOI nguoi dung cua tenant nay — thong bao day, email he thong.
+     *
+     * <p>WHY dung sourceLang cua ROOT chu khong tu derive lai tu country: sourceLang da
+     * duoc chot theo country ngay luc tao account (PartnerServiceImpl) va la thu tenant
+     * co the sua; derive lai o day tao ra duong thu hai co the lech voi duong thu nhat —
+     * dung kieu lech ma {@link LanguageResolver} sinh ra de tranh. Chi khi sourceLang
+     * trong (du lieu cu) moi rot ve country.</p>
+     *
+     * <p>Day KHONG phai ngon ngu cua tung nguoi nhan: he chua luu ngon ngu ua dung cua
+     * phu huynh. Khi co cot do, doi call-site sang doc no; catalog khong phai sua.</p>
+     */
+    @Transactional(readOnly = true)
+    public String uiLangFor(Integer partnerId) {
+        Partner root = resolveRoot(partnerId);
+        if (root != null && (root.getSourceLang() == null || root.getSourceLang().isBlank())) {
+            return LanguageResolver.fromCountry(root.getCountry());
+        }
+        return sourceLangOf(root);
+    }
+
     /** Tenant co bat cong duyet ban dich khong (mac dinh false → giu hanh vi cu). */
     @Transactional(readOnly = true)
     public boolean requiresApproval(Integer partnerId) {

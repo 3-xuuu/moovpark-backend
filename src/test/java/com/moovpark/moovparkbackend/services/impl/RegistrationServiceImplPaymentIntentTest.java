@@ -85,6 +85,7 @@ class RegistrationServiceImplPaymentIntentTest {
                 mock(TuitionChargeRepository.class),
                 tuitionGatewayResolver,
                 mock(NotificationService.class),
+                mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
                 mock(BankAccountService.class));
 
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));

@@ -27,6 +27,8 @@ import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.ManualPaymentProofService;
 import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.TenantLanguageService;
+import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplyDispatcher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -69,6 +71,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     private final FileService fileService;
     private final NotificationRepository notificationRepository;
     private final NotificationService notificationService;
+    private final TenantLanguageService tenantLanguageService;
     private final ManualPaymentApplyDispatcher applyDispatcher;
 
     /** Kết quả tra cứu 1 nguồn — gói lại để các method dùng chung không phải switch lặp lại. */
@@ -183,8 +186,9 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         proof.setReviewedBy(staffUserId);
         proofRepository.save(proof);
 
-        notifyParentAboutDecision(proof, "Đã xác nhận chuyển khoản",
-                "Trung tâm đã nhận được khoản chuyển khoản của bạn.");
+        notifyParentAboutDecision(proof, ParentNotificationI18n.Key.TRANSFER_CONFIRMED_TITLE,
+                (lang) -> ParentNotificationI18n.t(
+                        lang, ParentNotificationI18n.Key.TRANSFER_CONFIRMED_BODY));
 
         log.info("Manual payment proof confirmed: id={}, sourceType={}, sourceRefId={}",
                 proofId, proof.getSourceType(), proof.getSourceRefId());
@@ -205,7 +209,9 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         proof.setReviewedBy(staffUserId);
         proofRepository.save(proof);
 
-        notifyParentAboutDecision(proof, "Ảnh chuyển khoản bị từ chối", reason);
+        // Lý do từ chối là chữ staff tự gõ — không dịch được, giữ nguyên.
+        notifyParentAboutDecision(proof, ParentNotificationI18n.Key.TRANSFER_REJECTED_TITLE,
+                (lang) -> reason);
 
         log.info("Manual payment proof rejected: id={}, reason={}", proofId, reason);
         return toSummary(proof, labelFor(proof));
@@ -326,7 +332,9 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 .build());
     }
 
-    private void notifyParentAboutDecision(ManualPaymentProof proof, String title, String message) {
+    private void notifyParentAboutDecision(ManualPaymentProof proof,
+                                           ParentNotificationI18n.Key titleKey,
+                                           java.util.function.Function<String, String> bodyFor) {
         try {
             if (proof.getParentId() == null) return;
             var parent = parentRepository.findById(proof.getParentId()).orElse(null);
@@ -337,7 +345,10 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                     .orElse(null);
             if (rootTenantId == null) return;
 
-            notificationService.notifyParentUser(rootTenantId, parent.getUserId(), title, message, null);
+            // Xem WHY o ban MoovPassTopUpServiceImpl: lang chi biet duoc sau rootTenantId.
+            String lang = tenantLanguageService.uiLangFor(rootTenantId);
+            notificationService.notifyParentUser(rootTenantId, parent.getUserId(),
+                    ParentNotificationI18n.t(lang, titleKey), bodyFor.apply(lang), null);
         } catch (Exception ex) {
             log.warn("Không gửi được thông báo manual-payment cho proof {}: {}", proof.getId(), ex.getMessage());
         }

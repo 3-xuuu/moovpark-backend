@@ -79,7 +79,7 @@ class ManualPaymentProofServiceImplTest {
         service = new ManualPaymentProofServiceImpl(
                 proofRepository, tuitionChargeRepository, topUpRequestRepository, keyRepository,
                 partnerRepository, parentRepository, bankAccountService, fileService,
-                notificationRepository, notificationService, applyDispatcher);
+                notificationRepository, notificationService, mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class), applyDispatcher);
 
         when(proofRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(fileService.saveFile(any(), any())).thenReturn("https://cdn/proof.jpg");
