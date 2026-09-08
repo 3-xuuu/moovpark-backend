@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.StaffRow;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchProposalView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollStaff;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -19,18 +20,21 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PayrollItem;
 import com.moovpark.moovparkbackend.models.PayrollPeriod;
 import com.moovpark.moovparkbackend.models.Staff;
+import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.StaffCompensation;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.BranchPayrollProposal;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
 import com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus;
+import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PayrollItemRepository;
 import com.moovpark.moovparkbackend.repositories.PayrollPeriodRepository;
 import com.moovpark.moovparkbackend.repositories.StaffCompensationRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.BranchPayrollProposalRepository;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
@@ -49,11 +53,15 @@ import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.time.LocalDateTime;
 
 /**
@@ -68,6 +76,7 @@ public class PayrollServiceImpl implements PayrollService {
     private final PayrollPeriodRepository periodRepository;
     private final PayrollItemRepository itemRepository;
     private final StaffRepository staffRepository;
+    private final TeacherRepository teacherRepository;
     private final PartnerRepository partnerRepository;
     private final CallerContextService callerContextService;
     private final PdfRenderSupport pdfRenderSupport;
@@ -121,8 +130,11 @@ public class PayrollServiceImpl implements PayrollService {
             PayrollPeriod period = periodRepository.findByPartnerIdAndPeriod(ctx.rootId(), proposal.getPeriod())
                     .orElseThrow(() -> new BusinessException("Generate the payroll period before approving this proposal."));
             if (period.getStatus() != PayrollPeriodStatus.DRAFT) throw new BusinessException("Payroll period is no longer DRAFT.");
+            // Đề xuất từ chi nhánh chỉ nhắm nhân sự (branchPayrollStaff chỉ liệt kê Staff) —
+            // ghi trường minh thay vì dựa vào default của builder.
             itemRepository.save(PayrollItem.builder().periodId(period.getId()).partnerId(ctx.rootId())
-                    .staffId(proposal.getStaffId()).itemType(proposal.getItemType()).amount(proposal.getAmount())
+                    .staffId(proposal.getStaffId()).subjectType(PayrollSubjectType.STAFF)
+                    .itemType(proposal.getItemType()).amount(proposal.getAmount())
                     .currency(period.getCurrency()).label(proposal.getLabel()).note(proposal.getNote())
                     .sourceType("BRANCH_PROPOSAL").sourceRefId(proposal.getId().longValue()).createdBy(caller.getId()).build());
             recomputeTotals(period);
@@ -158,19 +170,125 @@ public class PayrollServiceImpl implements PayrollService {
         return ctx;
     }
 
+    // ─────────────────────── Chủ thể nhận lương (Staff | Teacher) ───────────────────────
+
+    /**
+     * Nhân sự và giáo viên gộp về một hình dạng để phần còn lại của bảng lương
+     * không phải rẽ nhánh ở mọi bước.
+     *
+     * <p>WHY tồn tại lớp này thay vì cho payroll biết hai entity: {@code Staff}
+     * neo vào {@code partner_id} (có thể là chi nhánh) còn {@code Teacher} neo
+     * vào {@code root_tenant_id} — hai cách xác định tenant khác nhau. Trộn hai
+     * quy tắc đó vào từng phương thức nghiệp vụ là cách chắc chắn nhất để một
+     * nhánh nào đó quên kiểm tra tenant.</p>
+     *
+     * @param rootId chỉ có nghĩa với TEACHER; STAFF xác định phạm vi qua
+     *               {@code staffRepository.findByIdAndRootScopeWithUser}.
+     */
+    private record Subject(PayrollSubjectType type, Integer id, String name, String position,
+                           String email, String phone, Integer rootId, boolean active) {}
+
+    /**
+     * Trạng thái kỳ mà người nhận lương được phép xem phiếu của chính mình.
+     *
+     * <p>WHY không có DRAFT/LOCKED: DRAFT là số đang nhập dở, LOCKED là số chờ
+     * chủ trường duyệt chi. Cho xem sớm nghĩa là nhân sự đọc được con số có thể
+     * còn đổi — mọi khiếu nại sau đó đều dựa trên chứng từ chưa có hiệu lực.</p>
+     */
+    private static final Set<PayrollPeriodStatus> SELF_VISIBLE_STATUSES =
+            EnumSet.of(PayrollPeriodStatus.APPROVED, PayrollPeriodStatus.PAID);
+
+    private static Subject toSubject(Staff s) {
+        return new Subject(PayrollSubjectType.STAFF, s.getId(), s.getFullName(), s.getPosition(),
+                s.getEmail(), s.getPhone(), null, s.isActive());
+    }
+
+    private static Subject toSubject(Teacher t) {
+        // Giáo viên không có cột "chức danh"; chuyên môn là thứ gần nghĩa nhất và
+        // là thứ người nhận phiếu mong thấy ở ô đó.
+        return new Subject(PayrollSubjectType.TEACHER, t.getId(), t.getFullName(), t.getAreaOfExpertise(),
+                t.getEmail(), t.getPhoneNumber(), t.getRootTenantId(), t.isActive());
+    }
+
+    /** null = STAFF — giữ tương thích với client phát hành trước khi có giáo viên. */
+    private static PayrollSubjectType subjectTypeOrStaff(PayrollSubjectType type) {
+        return type == null ? PayrollSubjectType.STAFF : type;
+    }
+
+    /** Chủ thể phải nằm trong cây tenant của {@code rootId}, nếu không coi như không tồn tại. */
+    private Subject requireSubject(PayrollSubjectType type, Integer id, Integer rootId) {
+        if (subjectTypeOrStaff(type) == PayrollSubjectType.TEACHER) {
+            return teacherRepository.findByIdAndRootTenantId(id, rootId)
+                    .map(PayrollServiceImpl::toSubject)
+                    .orElseThrow(() -> new ResourceNotFoundException("Teacher not found: " + id));
+        }
+        return staffRepository.findByIdAndRootScopeWithUser(id, rootId)
+                .map(PayrollServiceImpl::toSubject)
+                .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + id));
+    }
+
+    /**
+     * Chủ thể ứng với tài khoản đang đăng nhập.
+     *
+     * <p>WHY thử Staff trước: một người vừa có hồ sơ nhân sự vừa có hồ sơ giáo
+     * viên thì hợp đồng lương của họ được ký ở hồ sơ nhân sự (đó là nơi trung
+     * tâm quản lý lương). Thứ tự cố định để phiếu lương không đổi chủ thể giữa
+     * hai lần gọi.</p>
+     */
+    private Subject resolveSelf(User caller) {
+        Optional<Subject> asStaff = staffRepository.findByUserId(caller.getId()).map(PayrollServiceImpl::toSubject);
+        if (asStaff.isPresent()) return asStaff.get();
+        return teacherRepository.findByUserId(caller.getId())
+                .filter(t -> t.getRootTenantId() != null)
+                .map(PayrollServiceImpl::toSubject)
+                .orElseThrow(() -> new ForbiddenException(
+                        "Chỉ nhân sự hoặc giáo viên thuộc một trung tâm mới xem được phiếu lương của mình."));
+    }
+
+    /** Chủ thể có thuộc cây tenant đã trả lương kỳ này không. */
+    private boolean belongsToRoot(Subject subject, Integer rootId) {
+        if (subject.type() == PayrollSubjectType.TEACHER) {
+            return rootId.equals(subject.rootId());
+        }
+        return staffRepository.findByIdAndRootScopeWithUser(subject.id(), rootId).isPresent();
+    }
+
+    /** Mọi chủ thể ĐANG HOẠT ĐỘNG của một root — nguồn sinh dòng BASE khi tạo kỳ. */
+    private List<Subject> activeSubjects(Integer rootId) {
+        return allSubjects(rootId).stream().filter(Subject::active).toList();
+    }
+
+    /**
+     * Mọi chủ thể của root, KỂ CẢ người đã nghỉ — dùng cho mọi chỗ TRA TÊN.
+     *
+     * <p>WHY không dùng chung danh sách active: nghỉ việc không xóa tiền đã ghi. Bảng
+     * lương tháng trước và hợp đồng đã đóng vẫn phải hiện đúng tên người nhận; lọc
+     * active ở đây sẽ biến họ thành "(đã xoá)" ngay ngày họ rời trung tâm.</p>
+     */
+    private List<Subject> allSubjects(Integer rootId) {
+        List<Subject> subjects = new ArrayList<>();
+        staffRepository.findWithUserByPartnerId(rootId).stream()
+                .map(PayrollServiceImpl::toSubject)
+                .forEach(subjects::add);
+        teacherRepository.findByRootTenantId(rootId).stream()
+                .map(PayrollServiceImpl::toSubject)
+                .forEach(subjects::add);
+        return subjects;
+    }
+
     // ─────────────────────────── Hợp đồng lương ───────────────────────────
 
     @Override
     @Transactional
     public CompensationView setCompensation(User caller, SetCompensationRequest request) {
         CallerContext ctx = requireManager(caller);
-        Staff staff = staffRepository.findByIdAndRootScopeWithUser(request.staffId(), ctx.rootId())
-                .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + request.staffId()));
+        PayrollSubjectType type = subjectTypeOrStaff(request.subjectType());
+        Subject subject = requireSubject(type, request.staffId(), ctx.rootId());
 
         LocalDate from = parseDateOrToday(request.effectiveFrom());
         // Đóng hợp đồng đang mở (nếu có) tại đúng ngày hợp đồng mới bắt đầu —
         // KHÔNG update baseAmount của dòng cũ, chỉ set effectiveTo.
-        compensationRepository.findByStaffIdAndEffectiveToIsNull(staff.getId())
+        compensationRepository.findBySubjectTypeAndStaffIdAndEffectiveToIsNull(type, subject.id())
                 .ifPresent(open -> {
                     open.setEffectiveTo(from);
                     compensationRepository.save(open);
@@ -179,7 +297,8 @@ public class PayrollServiceImpl implements PayrollService {
         String currency = CurrencyResolver.fromCountry(resolvePartnerCountry(ctx.rootId()));
         StaffCompensation created = compensationRepository.save(StaffCompensation.builder()
                 .partnerId(ctx.rootId())
-                .staffId(staff.getId())
+                .staffId(subject.id())
+                .subjectType(type)
                 .effectiveFrom(from)
                 .baseAmount(request.baseAmount())
                 .currency(currency)
@@ -187,17 +306,17 @@ public class PayrollServiceImpl implements PayrollService {
                 .createdBy(caller.getId())
                 .build());
 
-        return toCompensationView(created, staff.getFullName());
+        return toCompensationView(created, subject.name());
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<CompensationView> compensationHistory(User caller, Integer staffId) {
+    public List<CompensationView> compensationHistory(User caller, Integer staffId, PayrollSubjectType subjectType) {
         CallerContext ctx = requireManager(caller);
-        Staff staff = staffRepository.findByIdAndRootScopeWithUser(staffId, ctx.rootId())
-                .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + staffId));
-        return compensationRepository.findByStaffIdOrderByEffectiveFromDesc(staffId).stream()
-                .map(c -> toCompensationView(c, staff.getFullName()))
+        PayrollSubjectType type = subjectTypeOrStaff(subjectType);
+        Subject subject = requireSubject(type, staffId, ctx.rootId());
+        return compensationRepository.findBySubjectTypeAndStaffIdOrderByEffectiveFromDesc(type, staffId).stream()
+                .map(c -> toCompensationView(c, subject.name()))
                 .toList();
     }
 
@@ -205,12 +324,15 @@ public class PayrollServiceImpl implements PayrollService {
     @Transactional(readOnly = true)
     public List<CompensationView> currentCompensations(User caller) {
         CallerContext ctx = requireManager(caller);
-        Map<Integer, Staff> staffById = staffRepository.findWithUserByPartnerId(ctx.rootId()).stream()
-                .collect(LinkedHashMap::new, (m, s) -> m.put(s.getId(), s), Map::putAll);
+        // Tên tra theo (subjectType, id): staff #5 và teacher #5 là hai người khác nhau.
+        Map<SubjectKey, String> nameByKey = new LinkedHashMap<>();
+        for (Subject subject : allSubjects(ctx.rootId())) {
+            nameByKey.put(new SubjectKey(subject.type(), subject.id()), subject.name());
+        }
         return compensationRepository.findByPartnerIdOrderByEffectiveFromDesc(ctx.rootId()).stream()
                 .filter(c -> c.getEffectiveTo() == null)
-                .map(c -> toCompensationView(c, staffById.containsKey(c.getStaffId())
-                        ? staffById.get(c.getStaffId()).getFullName() : null))
+                .map(c -> toCompensationView(c,
+                        nameByKey.get(new SubjectKey(c.getSubjectType(), c.getStaffId()))))
                 .toList();
     }
 
@@ -245,23 +367,21 @@ public class PayrollServiceImpl implements PayrollService {
 
         // asOf = ngày cuối tháng của kỳ — hợp đồng hiệu lực tại mốc đó mới được tính.
         LocalDate asOf = YearMonth.from(period).atEndOfMonth();
-        List<Staff> activeStaff = staffRepository.findWithUserByPartnerId(ctx.rootId()).stream()
-                .filter(Staff::isActive)
-                .toList();
-
-        for (Staff staff : activeStaff) {
+        for (Subject subject : activeSubjects(ctx.rootId())) {
             // Idempotent: chỉ tạo BASE khi kỳ này chưa có (ux_payroll_item_base chặn ở DB,
             // check ở đây để tránh insert-rồi-catch không cần thiết).
             boolean hasBase = itemRepository
-                    .findByPeriodIdAndStaffIdAndItemType(payrollPeriod.getId(), staff.getId(), PayrollItemType.BASE)
+                    .findByPeriodIdAndSubjectTypeAndStaffIdAndItemType(
+                            payrollPeriod.getId(), subject.type(), subject.id(), PayrollItemType.BASE)
                     .isPresent();
             if (hasBase) continue;
 
-            compensationRepository.findEffectiveAt(staff.getId(), asOf).ifPresent(comp ->
+            compensationRepository.findEffectiveAt(subject.type(), subject.id(), asOf).ifPresent(comp ->
                     itemRepository.save(PayrollItem.builder()
                             .periodId(payrollPeriod.getId())
                             .partnerId(ctx.rootId())
-                            .staffId(staff.getId())
+                            .staffId(subject.id())
+                            .subjectType(subject.type())
                             .itemType(PayrollItemType.BASE)
                             // Không gán label cố định: BASE luôn hiển thị qua PayrollI18n theo
                             // lang người xem (PDF), gán tay ở đây sẽ đóng băng thành 1 ngôn ngữ.
@@ -295,13 +415,14 @@ public class PayrollServiceImpl implements PayrollService {
         if (request.itemType() == PayrollItemType.BASE) {
             throw new BusinessException("Dòng BASE sinh tự động khi tạo kỳ, không thêm tay được.");
         }
-        Staff staff = staffRepository.findByIdAndRootScopeWithUser(request.staffId(), period.getPartnerId())
-                .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + request.staffId()));
+        Subject subject = requireSubject(
+                subjectTypeOrStaff(request.subjectType()), request.staffId(), period.getPartnerId());
 
         PayrollItem saved = itemRepository.save(PayrollItem.builder()
                 .periodId(period.getId())
                 .partnerId(period.getPartnerId())
-                .staffId(staff.getId())
+                .staffId(subject.id())
+                .subjectType(subject.type())
                 .itemType(request.itemType())
                 .label(request.label())
                 .amount(request.amount())
@@ -311,7 +432,7 @@ public class PayrollServiceImpl implements PayrollService {
                 .build());
 
         recomputeTotals(period);
-        return toItemView(saved, staff.getFullName());
+        return toItemView(saved, subject.name());
     }
 
     @Override
@@ -382,28 +503,50 @@ public class PayrollServiceImpl implements PayrollService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<MyPeriod> myPeriods(User caller) {
+        Subject self = resolveSelf(caller);
+        return itemRepository.findVisiblePeriodsForSubject(self.type(), self.id(), SELF_VISIBLE_STATUSES).stream()
+                // Người từng làm ở trung tâm khác vẫn còn dòng lương cũ mang id đó; chỉ trả
+                // về kỳ của cây tenant mà họ đang thuộc.
+                .filter(period -> belongsToRoot(self, period.getPartnerId()))
+                .map(period -> new MyPeriod(period.getId(), period.getPeriod(), period.getStatus(),
+                        period.getCurrency(), buildPayslip(period, self).net()))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Payslip myPayslip(User caller, Integer periodId) {
-        Staff self = staffRepository.findByUserId(caller.getId())
-                .orElseThrow(() -> new ForbiddenException("Chỉ nhân sự có tài khoản mới xem được phiếu lương của mình."));
+        Subject self = resolveSelf(caller);
         PayrollPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payroll period not found: " + periodId));
+        // WHY hai chặn này: periodId là số tăng dần toàn hệ thống nên đoán được. Thiếu
+        // check tenant thì một nhân sự đọc được tên/địa chỉ/logo trung tâm khác qua chính
+        // phiếu lương rỗng của mình; thiếu check trạng thái thì họ đọc được số đang sửa dở.
+        if (!belongsToRoot(self, period.getPartnerId())) {
+            throw new ForbiddenException("Kỳ lương không thuộc trung tâm của bạn.");
+        }
+        if (!SELF_VISIBLE_STATUSES.contains(period.getStatus())) {
+            throw new ForbiddenException("Kỳ lương chưa được duyệt chi — chưa xem được phiếu.");
+        }
         return buildPayslip(period, self);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Payslip staffPayslip(User caller, Integer periodId, Integer staffId) {
+    public Payslip staffPayslip(User caller, Integer periodId, Integer staffId, PayrollSubjectType subjectType) {
         requireManager(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
-        Staff staff = staffRepository.findByIdAndRootScopeWithUser(staffId, period.getPartnerId())
-                .orElseThrow(() -> new ResourceNotFoundException("Staff not found: " + staffId));
-        return buildPayslip(period, staff);
+        Subject subject = requireSubject(subjectTypeOrStaff(subjectType), staffId, period.getPartnerId());
+        return buildPayslip(period, subject);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] payslipPdf(User caller, Integer periodId, Integer staffId, String lang) {
-        Payslip slip = staffId != null ? staffPayslip(caller, periodId, staffId) : myPayslip(caller, periodId);
+    public byte[] payslipPdf(User caller, Integer periodId, Integer staffId, PayrollSubjectType subjectType, String lang) {
+        Payslip slip = staffId != null
+                ? staffPayslip(caller, periodId, staffId, subjectType)
+                : myPayslip(caller, periodId);
         String html = renderPayslipHtml(slip, lang);
         return pdfRenderSupport.toPdf(html, "payslip", periodId);
     }
@@ -450,14 +593,21 @@ public class PayrollServiceImpl implements PayrollService {
 
     private PeriodDetail buildPeriodDetail(PayrollPeriod period) {
         List<PayrollItem> items = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId());
-        Map<Integer, Staff> staffById = staffRepository.findWithUserByPartnerId(period.getPartnerId()).stream()
-                .collect(LinkedHashMap::new, (m, s) -> m.put(s.getId(), s), Map::putAll);
+        Map<SubjectKey, Subject> subjectByKey = new LinkedHashMap<>();
+        for (Subject subject : allSubjects(period.getPartnerId())) {
+            subjectByKey.put(new SubjectKey(subject.type(), subject.id()), subject);
+        }
 
-        Map<Integer, RowAccumulator> accumulators = new LinkedHashMap<>();
+        Map<SubjectKey, RowAccumulator> accumulators = new LinkedHashMap<>();
         for (PayrollItem item : items) {
-            RowAccumulator acc = accumulators.computeIfAbsent(item.getStaffId(), id -> new RowAccumulator(
-                    id, staffById.containsKey(id) ? staffById.get(id).getFullName() : "(đã xoá)",
-                    staffById.containsKey(id) ? staffById.get(id).getPosition() : null));
+            SubjectKey key = new SubjectKey(item.getSubjectType(), item.getStaffId());
+            RowAccumulator acc = accumulators.computeIfAbsent(key, k -> {
+                Subject subject = subjectByKey.get(k);
+                // Nghỉ việc giữa kỳ vẫn phải hiện trên bảng — tiền đã ghi thì không được biến mất.
+                return new RowAccumulator(k.id(), k.type(),
+                        subject != null ? subject.name() : "(đã xoá)",
+                        subject != null ? subject.position() : null);
+            });
             acc.add(item.getItemType(), item.getAmount());
         }
 
@@ -469,9 +619,10 @@ public class PayrollServiceImpl implements PayrollService {
         return new PeriodDetail(toPeriodSummary(period), rows);
     }
 
-    private Payslip buildPayslip(PayrollPeriod period, Staff staff) {
-        List<PayrollItem> items = itemRepository.findByPeriodIdAndStaffIdOrderByItemTypeAsc(period.getId(), staff.getId());
-        List<ItemView> views = items.stream().map(i -> toItemView(i, staff.getFullName())).toList();
+    private Payslip buildPayslip(PayrollPeriod period, Subject subject) {
+        List<PayrollItem> items = itemRepository.findByPeriodIdAndSubjectTypeAndStaffIdOrderByItemTypeAsc(
+                period.getId(), subject.type(), subject.id());
+        List<ItemView> views = items.stream().map(i -> toItemView(i, subject.name())).toList();
 
         // Tách gross/deduction ngay tại nguồn: PDF lẫn UI đều cần cùng 3 con số này,
         // để mỗi bên tự cộng lại là mở đường cho hai chỗ hiển thị lệch nhau.
@@ -487,13 +638,13 @@ public class PayrollServiceImpl implements PayrollService {
 
         Partner center = partnerRepository.findById(period.getPartnerId()).orElse(null);
         return new Payslip(
-                staff.getFullName(), staff.getPosition(), period.getPeriod(), period.getCurrency(),
+                subject.name(), subject.position(), period.getPeriod(), period.getCurrency(),
                 views, gross.subtract(deduction),
                 center != null ? center.getName() : null,
                 center != null ? center.getAddress() : null,
                 center != null ? center.getPhone() : null,
                 center != null ? center.getAvatarUrl() : null,
-                staff.getEmail(), staff.getPhone(),
+                subject.email(), subject.phone(),
                 period.getStatus(), gross, deduction);
     }
 
@@ -695,14 +846,17 @@ public class PayrollServiceImpl implements PayrollService {
         return partnerRepository.findById(rootPartnerId).map(Partner::getCountry).orElse(null);
     }
 
+    /** Khoá nhận diện một người: id đơn lẻ không đủ vì staff và teacher đánh số độc lập. */
+    private record SubjectKey(PayrollSubjectType type, Integer id) {}
+
     private static CompensationView toCompensationView(StaffCompensation c, String staffName) {
-        return new CompensationView(c.getId(), c.getStaffId(), staffName, c.getEffectiveFrom(), c.getEffectiveTo(),
-                c.getBaseAmount(), c.getCurrency(), c.getNote());
+        return new CompensationView(c.getId(), c.getStaffId(), c.getSubjectType(), staffName,
+                c.getEffectiveFrom(), c.getEffectiveTo(), c.getBaseAmount(), c.getCurrency(), c.getNote());
     }
 
     private static ItemView toItemView(PayrollItem item, String staffName) {
-        return new ItemView(item.getId(), item.getStaffId(), staffName, item.getItemType(), item.getLabel(),
-                item.getAmount(), item.getNote());
+        return new ItemView(item.getId(), item.getStaffId(), item.getSubjectType(), staffName,
+                item.getItemType(), item.getLabel(), item.getAmount(), item.getNote());
     }
 
     private static PeriodSummary toPeriodSummary(PayrollPeriod p) {
@@ -730,6 +884,7 @@ public class PayrollServiceImpl implements PayrollService {
     /** Gộp các PayrollItem của một staff thành 1 StaffRow — dựng dần vì record không mutable. */
     private static final class RowAccumulator {
         private final Integer staffId;
+        private final PayrollSubjectType subjectType;
         private final String staffName;
         private final String position;
         private BigDecimal base = BigDecimal.ZERO;
@@ -739,8 +894,9 @@ public class PayrollServiceImpl implements PayrollService {
         private BigDecimal deduction = BigDecimal.ZERO;
         private BigDecimal adjustment = BigDecimal.ZERO;
 
-        RowAccumulator(Integer staffId, String staffName, String position) {
+        RowAccumulator(Integer staffId, PayrollSubjectType subjectType, String staffName, String position) {
             this.staffId = staffId;
+            this.subjectType = subjectType;
             this.staffName = staffName;
             this.position = position;
         }
@@ -758,7 +914,7 @@ public class PayrollServiceImpl implements PayrollService {
 
         StaffRow build() {
             BigDecimal net = base.add(allowance).add(commission).add(bonus).add(adjustment).subtract(deduction);
-            return new StaffRow(staffId, staffName, position, base, allowance, commission, bonus, deduction, adjustment, net);
+            return new StaffRow(staffId, subjectType, staffName, position, base, allowance, commission, bonus, deduction, adjustment, net);
         }
     }
 }

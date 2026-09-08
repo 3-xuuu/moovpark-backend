@@ -2,23 +2,56 @@ package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.PayrollItem;
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
+import com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus;
+import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * WHY mọi truy vấn theo người đều mang {@code subjectType}: {@code staffId} chỉ
+ * duy nhất TRONG một bảng — staff #5 và teacher #5 cùng tồn tại. Bỏ subjectType
+ * ra khỏi điều kiện là trộn lương của hai người khác nhau.
+ */
 @Repository
 public interface PayrollItemRepository extends JpaRepository<PayrollItem, Integer> {
 
     List<PayrollItem> findByPeriodIdOrderByStaffIdAscItemTypeAsc(Integer periodId);
 
-    List<PayrollItem> findByPeriodIdAndStaffIdOrderByItemTypeAsc(Integer periodId, Integer staffId);
+    List<PayrollItem> findByPeriodIdAndSubjectTypeAndStaffIdOrderByItemTypeAsc(
+            Integer periodId, PayrollSubjectType subjectType, Integer staffId);
 
-    Optional<PayrollItem> findByPeriodIdAndStaffIdAndItemType(Integer periodId, Integer staffId, PayrollItemType itemType);
+    Optional<PayrollItem> findByPeriodIdAndSubjectTypeAndStaffIdAndItemType(
+            Integer periodId, PayrollSubjectType subjectType, Integer staffId, PayrollItemType itemType);
 
-    /** Payslip của chính staff, xuyên suốt các kỳ đã PAID/APPROVED — dùng cho [STAFF] xem lương mình. */
-    List<PayrollItem> findByStaffIdOrderByPeriodIdDesc(Integer staffId);
+    /**
+     * Các kỳ mà chính chủ thể này có dòng lương, lọc theo trạng thái kỳ.
+     *
+     * <p>WHY join sang PayrollPeriod ngay trong query thay vì lọc ở service:
+     * người xem chỉ được thấy kỳ đã chốt (APPROVED/PAID). Trả về id kỳ DRAFT rồi
+     * mới lọc ở tầng trên nghĩa là số đang sửa dở đã kịp ra khỏi repository —
+     * chỉ cần một lời gọi quên lọc là lộ.</p>
+     */
+    @Query("""
+            SELECT p FROM PayrollPeriod p
+            WHERE p.status IN :statuses
+              AND EXISTS (
+                  SELECT 1 FROM PayrollItem i
+                  WHERE i.periodId = p.id
+                    AND i.subjectType = :subjectType
+                    AND i.staffId = :subjectId
+              )
+            ORDER BY p.period DESC
+            """)
+    List<com.moovpark.moovparkbackend.models.PayrollPeriod> findVisiblePeriodsForSubject(
+            @Param("subjectType") PayrollSubjectType subjectType,
+            @Param("subjectId") Integer subjectId,
+            @Param("statuses") Collection<PayrollPeriodStatus> statuses);
 
     void deleteByPeriodId(Integer periodId);
 }

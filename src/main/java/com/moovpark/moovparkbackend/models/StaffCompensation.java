@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -31,8 +32,15 @@ public class StaffCompensation {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
+    /** Id chủ thể — {@code staffs} hay {@code teachers} tuỳ {@link #subjectType}. */
     @Column(name = "staff_id", nullable = false)
     private Integer staffId;
+
+    /** Mặc định STAFF: dòng cũ trong DB đều là nhân sự (xem V20260908_01). */
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subject_type", nullable = false, length = 10)
+    private PayrollSubjectType subjectType = PayrollSubjectType.STAFF;
 
     @Column(name = "effective_from", nullable = false)
     private LocalDate effectiveFrom;

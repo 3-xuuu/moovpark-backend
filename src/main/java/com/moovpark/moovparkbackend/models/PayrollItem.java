@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.models;
 
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
+import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -31,8 +32,18 @@ public class PayrollItem {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
+    /** Id của chủ thể nhận lương — trỏ tới {@code staffs} hay {@code teachers} tuỳ {@link #subjectType}. */
     @Column(name = "staff_id", nullable = false)
     private Integer staffId;
+
+    /**
+     * Chủ thể nhận lương. Mặc định STAFF để dòng cũ (toàn nhân sự) và mọi lời
+     * gọi builder chưa khai báo đều giữ nguyên hành vi trước khi có giáo viên.
+     */
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subject_type", nullable = false, length = 10)
+    private PayrollSubjectType subjectType = PayrollSubjectType.STAFF;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "item_type", nullable = false, length = 20)

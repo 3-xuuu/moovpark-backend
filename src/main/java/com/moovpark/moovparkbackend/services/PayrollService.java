@@ -8,10 +8,12 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationVi
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchProposalView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollStaff;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 
 import java.util.List;
 
@@ -27,7 +29,7 @@ public interface PayrollService {
 
     CompensationView setCompensation(User caller, SetCompensationRequest request);
 
-    List<CompensationView> compensationHistory(User caller, Integer staffId);
+    List<CompensationView> compensationHistory(User caller, Integer staffId, PayrollSubjectType subjectType);
 
     /** Hợp đồng đang áp dụng của mọi staff trong tầm nhìn của caller. */
     List<CompensationView> currentCompensations(User caller);
@@ -53,11 +55,20 @@ public interface PayrollService {
 
     // --- Payslip ---
 
+    /**
+     * Các kỳ mà chính người đang đăng nhập được xem phiếu (đã duyệt chi trở đi).
+     *
+     * <p>WHY cần endpoint riêng thay vì dùng {@link #listPeriods}: danh sách kỳ của
+     * quản lý mang tổng chi toàn trung tâm. Không có đường này thì người nhận lương
+     * không biết periodId nào tồn tại để mà gọi phiếu của mình.</p>
+     */
+    List<MyPeriod> myPeriods(User caller);
+
     Payslip myPayslip(User caller, Integer periodId);
 
-    Payslip staffPayslip(User caller, Integer periodId, Integer staffId);
+    Payslip staffPayslip(User caller, Integer periodId, Integer staffId, PayrollSubjectType subjectType);
 
-    byte[] payslipPdf(User caller, Integer periodId, Integer staffId, String lang);
+    byte[] payslipPdf(User caller, Integer periodId, Integer staffId, PayrollSubjectType subjectType, String lang);
 
     BranchProposalView submitBranchProposal(User caller, BranchProposalRequest request);
     List<BranchProposalView> myBranchProposals(User caller);

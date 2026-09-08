@@ -255,6 +255,21 @@ public class Endpoints {
             "/api/partner/payroll", "/api/partner/payroll/**",
     };
 
+    /**
+     * Phiếu lương của CHÍNH người đang đăng nhập — nhân sự HOẶC giáo viên.
+     *
+     * <p>WHY tách khỏi nhóm payroll chung: phần còn lại của {@code /api/partner/payroll/**}
+     * nằm trong STAFF_ONLY_ROUTES — token TEACHER bị chặn ngay tầng security, mà giáo
+     * viên thì phải nhận được phiếu lương của mình. Mở riêng prefix {@code /me/**}
+     * thay vì nới cả nhóm: không có endpoint quản trị nào lọt theo.</p>
+     *
+     * <p>PHẢI đăng ký TRƯỚC STAFF_ONLY_ROUTES trong SecurityConfig — requestMatchers
+     * xét theo thứ tự, để sau sẽ bị {@code /api/partner/payroll/**} nuốt.</p>
+     */
+    public static final String[] PAYROLL_SELF_ROUTES = {
+            "/api/partner/payroll/me", "/api/partner/payroll/me/**",
+    };
+
     /** Phễu tuyển sinh là nghiệp vụ của SALES và chủ trường, không phải mọi staff. */
     public static final String[] LEAD_ROUTES = {
             "/api/partner/leads", "/api/partner/leads/**",

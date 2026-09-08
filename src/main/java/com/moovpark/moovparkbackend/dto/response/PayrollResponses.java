@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
 import com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus;
+import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -15,6 +16,7 @@ public class PayrollResponses {
     public record CompensationView(
             Integer id,
             Integer staffId,
+            PayrollSubjectType subjectType,
             String staffName,
             LocalDate effectiveFrom,
             LocalDate effectiveTo,
@@ -37,6 +39,7 @@ public class PayrollResponses {
     public record ItemView(
             Integer id,
             Integer staffId,
+            PayrollSubjectType subjectType,
             String staffName,
             PayrollItemType itemType,
             String label,
@@ -55,6 +58,7 @@ public class PayrollResponses {
     /** Dòng gộp theo staff cho bảng chính của kỳ lương — không phải mọi item riêng lẻ. */
     public record StaffRow(
             Integer staffId,
+            PayrollSubjectType subjectType,
             String staffName,
             String position,
             BigDecimal base,
@@ -69,6 +73,21 @@ public class PayrollResponses {
     public record PeriodDetail(
             PeriodSummary period,
             List<StaffRow> rows
+    ) {}
+
+    /**
+     * Một kỳ lương mà chính người đang đăng nhập được xem phiếu.
+     *
+     * <p>WHY không tái dùng {@link PeriodSummary}: bản tóm tắt của quản lý mang tổng
+     * chi toàn trung tâm ({@code totalNet}, {@code staffCount}) — số không ai ngoài chủ
+     * trường/kế toán được biết. Ở đây chỉ có số của riêng người xem.</p>
+     */
+    public record MyPeriod(
+            Integer periodId,
+            LocalDate period,
+            PayrollPeriodStatus status,
+            String currency,
+            BigDecimal net
     ) {}
 
     /**

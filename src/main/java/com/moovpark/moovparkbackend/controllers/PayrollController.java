@@ -8,10 +8,12 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationVi
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.Payslip;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchProposalView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.BranchPayrollStaff;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import com.moovpark.moovparkbackend.services.PayrollService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -53,11 +55,12 @@ public class PayrollController {
         return ResponseEntity.ok(service.currentCompensations(user));
     }
 
-    @Operation(summary = "[MANAGER] Lịch sử hợp đồng lương của 1 staff")
+    @Operation(summary = "[MANAGER] Lịch sử hợp đồng lương của 1 nhân sự/giáo viên")
     @GetMapping("/compensations/{staffId}/history")
     public ResponseEntity<List<CompensationView>> compensationHistory(
-            @AuthenticationPrincipal User user, @PathVariable Integer staffId) {
-        return ResponseEntity.ok(service.compensationHistory(user, staffId));
+            @AuthenticationPrincipal User user, @PathVariable Integer staffId,
+            @RequestParam(required = false) PayrollSubjectType subjectType) {
+        return ResponseEntity.ok(service.compensationHistory(user, staffId, subjectType));
     }
 
     // --- Kỳ lương ---
@@ -119,36 +122,66 @@ public class PayrollController {
         return ResponseEntity.ok(service.markPaid(user, periodId));
     }
 
-    // --- Payslip ---
+    // --- Payslip: tự phục vụ (/me/**) ---
+    //
+    // WHY tách hẳn prefix "/me" thay vì để chung dưới /periods/**: nhóm này mở thêm cho
+    // ROLE_TEACHER ở SecurityConfig, còn phần còn lại của payroll vẫn chỉ dành cho
+    // STAFF_ROLES. Ranh giới quyền diễn đạt được bằng path — không phải bằng thứ tự
+    // matcher trùng nhau, thứ đã gây lỗi ở những nhóm route khác.
 
-    @Operation(summary = "[STAFF] Phiếu lương của tôi trong 1 kỳ")
+    @Operation(summary = "[SELF] Các kỳ lương tôi xem được phiếu")
+    @GetMapping("/me/periods")
+    public ResponseEntity<List<MyPeriod>> myPeriods(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.myPeriods(user));
+    }
+
+    @Operation(summary = "[SELF] Phiếu lương của tôi trong 1 kỳ")
+    @GetMapping("/me/periods/{periodId}/payslip")
+    public ResponseEntity<Payslip> mySelfPayslip(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return ResponseEntity.ok(service.myPayslip(user, periodId));
+    }
+
+    @Operation(summary = "[SELF] Phiếu lương của tôi — PDF")
+    @GetMapping(value = "/me/periods/{periodId}/payslip.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> mySelfPayslipPdf(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId,
+            @RequestParam(required = false) String lang) {
+        return payslipPdfResponse(service.payslipPdf(user, periodId, null, null, lang), periodId);
+    }
+
+    // --- Payslip: quản lý ---
+
+    @Operation(summary = "[STAFF] Phiếu lương của tôi trong 1 kỳ (đường cũ, giữ cho client đã phát hành)")
     @GetMapping("/periods/{periodId}/payslip/me")
     public ResponseEntity<Payslip> myPayslip(
             @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
         return ResponseEntity.ok(service.myPayslip(user, periodId));
     }
 
-    @Operation(summary = "[MANAGER] Phiếu lương của 1 staff trong 1 kỳ")
+    @Operation(summary = "[MANAGER] Phiếu lương của 1 nhân sự/giáo viên trong 1 kỳ")
     @GetMapping("/periods/{periodId}/payslip/{staffId}")
     public ResponseEntity<Payslip> staffPayslip(
-            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer staffId) {
-        return ResponseEntity.ok(service.staffPayslip(user, periodId, staffId));
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer staffId,
+            @RequestParam(required = false) PayrollSubjectType subjectType) {
+        return ResponseEntity.ok(service.staffPayslip(user, periodId, staffId, subjectType));
     }
 
-    @Operation(summary = "[STAFF] Phiếu lương của tôi — PDF")
+    @Operation(summary = "[STAFF] Phiếu lương của tôi — PDF (đường cũ)")
     @GetMapping(value = "/periods/{periodId}/payslip/me.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> myPayslipPdf(
             @AuthenticationPrincipal User user, @PathVariable Integer periodId,
             @RequestParam(required = false) String lang) {
-        return payslipPdfResponse(service.payslipPdf(user, periodId, null, lang), periodId);
+        return payslipPdfResponse(service.payslipPdf(user, periodId, null, null, lang), periodId);
     }
 
-    @Operation(summary = "[MANAGER] Phiếu lương của 1 staff — PDF")
+    @Operation(summary = "[MANAGER] Phiếu lương của 1 nhân sự/giáo viên — PDF")
     @GetMapping(value = "/periods/{periodId}/payslip/{staffId}.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> staffPayslipPdf(
             @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer staffId,
+            @RequestParam(required = false) PayrollSubjectType subjectType,
             @RequestParam(required = false) String lang) {
-        return payslipPdfResponse(service.payslipPdf(user, periodId, staffId, lang), periodId);
+        return payslipPdfResponse(service.payslipPdf(user, periodId, staffId, subjectType, lang), periodId);
     }
 
     private ResponseEntity<byte[]> payslipPdfResponse(byte[] pdf, Integer periodId) {

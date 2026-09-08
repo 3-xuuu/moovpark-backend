@@ -260,6 +260,13 @@ public class SecurityConfig {
                         // SALES/ACADEMIC/ACCOUNTANT/HR dù họ thuộc STAFF_ROLES chung.
                         .requestMatchers(Endpoints.MOOVPASS_ADMIN_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION")
+                        // Phiếu lương của chính mình: staff + giáo viên. PHẢI đứng TRƯỚC
+                        // STAFF_ONLY_ROUTES — "/api/partner/payroll/**" ở đó sẽ nuốt nếu để sau
+                        // → giáo viên 403. Ai xem được phiếu nào vẫn do PayrollService quyết
+                        // định (chủ thể = tài khoản đang đăng nhập, kỳ phải đã duyệt chi).
+                        .requestMatchers(Endpoints.PAYROLL_SELF_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC",
+                                    "ACCOUNTANT", "HR", "TEACHER")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.
                         .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
 
