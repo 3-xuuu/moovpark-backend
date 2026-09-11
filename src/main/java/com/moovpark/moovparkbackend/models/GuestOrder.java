@@ -45,10 +45,12 @@ public class GuestOrder extends BaseEntity {
     @Column(name = "guest_name", nullable = false)
     private String guestName;
 
-    @Column(name = "guest_phone", nullable = false, length = 50)
+    @Column(columnDefinition = "TEXT", name = "guest_phone", nullable = false)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String guestPhone;
 
-    @Column(name = "guest_email", length = 100)
+    @Column(columnDefinition = "TEXT", name = "guest_email")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String guestEmail;
 
     // â”€â”€â”€â”€ Order details â”€â”€â”€â”€
@@ -115,10 +117,12 @@ public class GuestOrder extends BaseEntity {
     private String taxCode;
 
     @Nationalized
-    @Column(name = "invoice_address", length = 500)
+    @Column(columnDefinition = "TEXT", name = "invoice_address")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String invoiceAddress;
 
-    @Column(name = "invoice_email", length = 255)
+    @Column(columnDefinition = "TEXT", name = "invoice_email")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String invoiceEmail;
 
     /** Ke toan da xuat hoa don VAT that cho yeu cau nay chua (thu cong, ngoai he thong). */

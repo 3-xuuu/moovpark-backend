@@ -94,11 +94,13 @@ public class Invoice {
     @Column(name = "tax_code")
     private String taxCode;
 
-    @Column(name = "invoice_address")
+    @Column(columnDefinition = "TEXT", name = "invoice_address")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String invoiceAddress;
 
     /** Email kế toán nhận HĐ VAT — có thể khác email phụ huynh. */
-    @Column(name = "invoice_email")
+    @Column(columnDefinition = "TEXT", name = "invoice_email")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String invoiceEmail;
 
     /** NONE | PENDING | ISSUED | FAILED — mirrors subscription invoice workflow. */

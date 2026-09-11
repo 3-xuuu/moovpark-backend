@@ -170,10 +170,12 @@ public class EventRegistration extends BaseEntity {
     private String taxCode;
 
     @Nationalized
-    @Column(name = "invoice_address", length = 500)
+    @Column(columnDefinition = "TEXT", name = "invoice_address")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String invoiceAddress;
 
-    @Column(name = "invoice_email", length = 255)
+    @Column(columnDefinition = "TEXT", name = "invoice_email")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String invoiceEmail;
 
     /** Ke toan da xuat hoa don VAT that cho yeu cau nay chua (thu cong, ngoai he thong). */

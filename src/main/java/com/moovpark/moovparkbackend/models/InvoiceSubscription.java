@@ -34,7 +34,8 @@ public class InvoiceSubscription {
     @Column(name = "order_id", nullable = false, length = 50)
     private String orderId;
 
-    @Column(nullable = false, length = 100)
+    @Column(columnDefinition = "TEXT", nullable = false)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
     @Column(name = "total_amount", nullable = false, precision = 18, scale = 0)
@@ -98,6 +99,7 @@ public class InvoiceSubscription {
     private LocalDateTime createdAt;
 
     @Column(name = "billing_address", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String billingAddress;
 
     private String country;
@@ -111,10 +113,12 @@ public class InvoiceSubscription {
 
     private String username;
 
-    @Column(length = 200)
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String address;
 
-    @Column(name = "phone_number", length = 15)
+    @Column(columnDefinition = "TEXT", name = "phone_number")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phoneNumber;
 
     @Column(name = "plan_name")
@@ -254,7 +258,8 @@ public class InvoiceSubscription {
     private String taxCode;
 
     /** Email ke toan nhan hoa don VAT — co the khac buyer email. */
-    @Column(name = "invoice_email", length = 100)
+    @Column(columnDefinition = "TEXT", name = "invoice_email")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String invoiceEmail;
 
     /**

@@ -109,6 +109,12 @@ public class PiiIndexBackfill implements ApplicationRunner {
         encryptPlaintext("teachers", List.of("phone_number", "address"));
         encryptPlaintext("parents", List.of("address"));
         encryptPlaintext("students", List.of("cccd"));
+        // V20260911_06: khach mua ve + thong tin xuat hoa don.
+        encryptPlaintext("guest_orders", List.of("guest_phone", "guest_email", "invoice_address", "invoice_email"));
+        encryptPlaintext("invoices", List.of("invoice_address", "invoice_email"));
+        encryptPlaintext("event_registrations", List.of("invoice_address", "invoice_email"));
+        encryptPlaintext("tuition_payment_intents", List.of("invoice_address", "invoice_email"));
+        encryptPlaintext("invoice_subscriptions", List.of("email", "address", "phone_number", "billing_address", "invoice_email"));
     }
 
     /** Ciphertext = Base64(IV 12 + tag 16 + data) → luôn ≥ 40 ký tự Base64 thuần. */
