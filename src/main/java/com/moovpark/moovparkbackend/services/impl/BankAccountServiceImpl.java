@@ -209,8 +209,77 @@ public class BankAccountServiceImpl implements BankAccountService {
                 .filter(p -> p.getPendingBankAccountsSubmittedAt() != null)
                 .map(p -> new com.moovpark.moovparkbackend.dto.response.BankAccountResponses.PendingBankAccountChange(
                         p.getId(), p.getName(), toDetailList(p.getPendingBankAccounts()),
-                        p.getPendingBankAccountsSubmittedAt()))
+                        p.getPendingBankAccountsSubmittedAt(),
+                        diffBankAccounts(p.getBankAccounts(), p.getPendingBankAccounts())))
                 .toList();
+    }
+
+    /**
+     * Diff approved → pending theo từng tài khoản.
+     *
+     * <p>Ghép cặp: ưu tiên cùng số tài khoản; còn lại ghép theo vị trí (pending vốn được
+     * dựng từ approved bằng set/add/remove nên vị trí thường giữ nguyên); dư bên pending
+     * = ADDED, dư bên approved = REMOVED. Không hoàn hảo khi vừa đổi số vừa xoá dòng khác,
+     * nhưng đủ để root nhìn thấy "đổi gì" thay vì chỉ "1 tài khoản".</p>
+     */
+    private List<com.moovpark.moovparkbackend.dto.response.BankAccountResponses.AccountChange> diffBankAccounts(
+            List<BankAccount> approved, List<BankAccount> pending) {
+        List<BankAccount> before = approved == null ? List.of() : approved;
+        List<BankAccount> after = pending == null ? List.of() : pending;
+        boolean[] usedBefore = new boolean[before.size()];
+        Integer[] matchOfAfter = new Integer[after.size()];
+
+        for (int j = 0; j < after.size(); j++) {
+            String num = after.get(j).bankAccountNumber();
+            for (int i = 0; i < before.size(); i++) {
+                if (!usedBefore[i] && Objects.equals(before.get(i).bankAccountNumber(), num)) {
+                    usedBefore[i] = true; matchOfAfter[j] = i; break;
+                }
+            }
+        }
+        for (int j = 0; j < after.size(); j++) {
+            if (matchOfAfter[j] != null) continue;
+            if (j < before.size() && !usedBefore[j]) { usedBefore[j] = true; matchOfAfter[j] = j; }
+        }
+
+        List<com.moovpark.moovparkbackend.dto.response.BankAccountResponses.AccountChange> out = new ArrayList<>();
+        for (int j = 0; j < after.size(); j++) {
+            BankAccount a = after.get(j);
+            if (matchOfAfter[j] == null) {
+                out.add(new com.moovpark.moovparkbackend.dto.response.BankAccountResponses.AccountChange(
+                        "ADDED", toDetail(a, j), List.of()));
+                continue;
+            }
+            BankAccount b = before.get(matchOfAfter[j]);
+            List<com.moovpark.moovparkbackend.dto.response.BankAccountResponses.FieldChange> fields = new ArrayList<>();
+            addFieldChange(fields, "bankName", b.bankName(), a.bankName());
+            addFieldChange(fields, "bankAccountNumber", b.bankAccountNumber(), a.bankAccountNumber());
+            addFieldChange(fields, "accountHolder", b.accountHolder(), a.accountHolder());
+            addFieldChange(fields, "active", String.valueOf(b.active()), String.valueOf(a.active()));
+            addFieldChange(fields, "bankBin", b.bankBin(), a.bankBin());
+            if (!Objects.equals(b.qrCodeUrl(), a.qrCodeUrl())) {
+                fields.add(new com.moovpark.moovparkbackend.dto.response.BankAccountResponses.FieldChange(
+                        "qrCodeUrl", b.qrCodeUrl() == null ? null : "•", a.qrCodeUrl() == null ? null : "•"));
+            }
+            if (!fields.isEmpty()) {
+                out.add(new com.moovpark.moovparkbackend.dto.response.BankAccountResponses.AccountChange(
+                        "MODIFIED", toDetail(a, j), fields));
+            }
+        }
+        for (int i = 0; i < before.size(); i++) {
+            if (!usedBefore[i]) {
+                out.add(new com.moovpark.moovparkbackend.dto.response.BankAccountResponses.AccountChange(
+                        "REMOVED", toDetail(before.get(i), i), List.of()));
+            }
+        }
+        return out;
+    }
+
+    private static void addFieldChange(
+            List<com.moovpark.moovparkbackend.dto.response.BankAccountResponses.FieldChange> fields,
+            String name, String before, String after) {
+        if (Objects.equals(before, after)) return;
+        fields.add(new com.moovpark.moovparkbackend.dto.response.BankAccountResponses.FieldChange(name, before, after));
     }
 
     @Override
