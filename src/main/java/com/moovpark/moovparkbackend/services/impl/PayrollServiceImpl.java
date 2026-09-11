@@ -238,13 +238,17 @@ public class PayrollServiceImpl implements PayrollService {
      * hai lần gọi.</p>
      */
     private Subject resolveSelf(User caller) {
+        return findSelf(caller).orElseThrow(() -> new ForbiddenException(
+                "Chỉ nhân sự hoặc giáo viên thuộc một trung tâm mới xem được phiếu lương của mình."));
+    }
+
+    /** Empty khi tài khoản không phải nhân sự/giáo viên (vd chủ trường) — KHÔNG phải lỗi. */
+    private Optional<Subject> findSelf(User caller) {
         Optional<Subject> asStaff = staffRepository.findByUserId(caller.getId()).map(PayrollServiceImpl::toSubject);
-        if (asStaff.isPresent()) return asStaff.get();
+        if (asStaff.isPresent()) return asStaff;
         return teacherRepository.findByUserId(caller.getId())
                 .filter(t -> t.getRootTenantId() != null)
-                .map(PayrollServiceImpl::toSubject)
-                .orElseThrow(() -> new ForbiddenException(
-                        "Chỉ nhân sự hoặc giáo viên thuộc một trung tâm mới xem được phiếu lương của mình."));
+                .map(PayrollServiceImpl::toSubject);
     }
 
     /** Chủ thể có thuộc cây tenant đã trả lương kỳ này không. */
@@ -292,8 +296,16 @@ public class PayrollServiceImpl implements PayrollService {
         // KHÔNG update baseAmount của dòng cũ, chỉ set effectiveTo.
         compensationRepository.findBySubjectTypeAndStaffIdAndEffectiveToIsNull(type, subject.id())
                 .ifPresent(open -> {
+                    if (from.isBefore(open.getEffectiveFrom())) {
+                        throw new BusinessException("Ngày hiệu lực mới (" + from
+                                + ") không được sớm hơn hợp đồng đang áp dụng (" + open.getEffectiveFrom() + ").");
+                    }
                     open.setEffectiveTo(from);
-                    compensationRepository.save(open);
+                    // WHY saveAndFlush: id của bảng là IDENTITY nên dòng mới bên dưới INSERT
+                    // NGAY khi persist, còn UPDATE này Hibernate hoãn tới lúc commit. Không
+                    // flush → hai dòng cùng effective_to IS NULL → vỡ ux_staff_comp_open →
+                    // ký lại lương cho người đã có hợp đồng luôn thất bại.
+                    compensationRepository.saveAndFlush(open);
                 });
 
         String currency = CurrencyResolver.fromCountry(resolvePartnerCountry(ctx.rootId()));
@@ -395,15 +407,30 @@ public class PayrollServiceImpl implements PayrollService {
         // asOf = ngày cuối tháng của kỳ — hợp đồng hiệu lực tại mốc đó mới được tính.
         LocalDate asOf = YearMonth.from(period).atEndOfMonth();
         for (Subject subject : activeSubjects(ctx.rootId())) {
-            // Idempotent: chỉ tạo BASE khi kỳ này chưa có (ux_payroll_item_base chặn ở DB,
-            // check ở đây để tránh insert-rồi-catch không cần thiết).
-            boolean hasBase = itemRepository
+            Optional<PayrollItem> existingBase = itemRepository
                     .findByPeriodIdAndSubjectTypeAndStaffIdAndItemType(
-                            payrollPeriod.getId(), subject.type(), subject.id(), PayrollItemType.BASE)
-                    .isPresent();
-            if (hasBase) continue;
+                            payrollPeriod.getId(), subject.type(), subject.id(), PayrollItemType.BASE);
+            Optional<StaffCompensation> effective =
+                    compensationRepository.findEffectiveAt(subject.type(), subject.id(), asOf);
 
-            compensationRepository.findEffectiveAt(subject.type(), subject.id(), asOf).ifPresent(comp ->
+            // Kỳ còn DRAFT thì BASE phải BÁM hợp đồng hiện hành: ký lại lương sau khi đã
+            // tạo kỳ rồi bấm "tạo kỳ" lần nữa = đồng bộ. Trước đây có BASE là bỏ qua →
+            // kỳ DRAFT đóng băng mức cũ, người dùng không có cách nào sửa.
+            if (existingBase.isPresent()) {
+                PayrollItem base = existingBase.get();
+                if (effective.isEmpty()) {
+                    itemRepository.delete(base);
+                } else if (base.getAmount().compareTo(effective.get().getBaseAmount()) != 0
+                        || !base.getCurrency().equals(effective.get().getCurrency())) {
+                    base.setAmount(effective.get().getBaseAmount());
+                    base.setBaseAmount(effective.get().getBaseAmount());
+                    base.setCurrency(effective.get().getCurrency());
+                    itemRepository.save(base);
+                }
+                continue;
+            }
+
+            effective.ifPresent(comp ->
                     itemRepository.save(PayrollItem.builder()
                             .periodId(payrollPeriod.getId())
                             .partnerId(ctx.rootId())
@@ -536,7 +563,11 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional(readOnly = true)
     public List<MyPeriod> myPeriods(User caller) {
-        Subject self = resolveSelf(caller);
+        // Chủ trường không có hồ sơ nhân sự → danh sách rỗng, không 403: màn "Phiếu lương
+        // của tôi" nằm trong menu chung, trả lỗi là biến trang thành toast đỏ vô nghĩa.
+        Optional<Subject> maybeSelf = findSelf(caller);
+        if (maybeSelf.isEmpty()) return List.of();
+        Subject self = maybeSelf.get();
         return itemRepository.findVisiblePeriodsForSubject(self.type(), self.id(), SELF_VISIBLE_STATUSES).stream()
                 // Người từng làm ở trung tâm khác vẫn còn dòng lương cũ mang id đó; chỉ trả
                 // về kỳ của cây tenant mà họ đang thuộc.

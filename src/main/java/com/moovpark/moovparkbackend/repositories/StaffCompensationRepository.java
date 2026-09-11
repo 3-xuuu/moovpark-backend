@@ -18,13 +18,19 @@ public interface StaffCompensationRepository extends JpaRepository<StaffCompensa
     Optional<StaffCompensation> findBySubjectTypeAndStaffIdAndEffectiveToIsNull(
             PayrollSubjectType subjectType, Integer staffId);
 
-    /** Hợp đồng có hiệu lực tại {@code asOf} — dùng khi generate kỳ lương tháng cũ (backfill). */
+    /**
+     * Hợp đồng có hiệu lực tại {@code asOf} — dùng khi generate kỳ lương tháng cũ (backfill).
+     *
+     * <p>effectiveTo là mốc ĐÓNG (exclusive): hợp đồng cũ đóng ngày X thì hợp đồng mới
+     * mở đúng ngày X. Dùng {@code >=} sẽ khớp cả hai tại asOf = X → Optional ném
+     * IncorrectResultSize.</p>
+     */
     @Query("""
             SELECT c FROM StaffCompensation c
             WHERE c.subjectType = :subjectType
               AND c.staffId = :staffId
               AND c.effectiveFrom <= :asOf
-              AND (c.effectiveTo IS NULL OR c.effectiveTo >= :asOf)
+              AND (c.effectiveTo IS NULL OR c.effectiveTo > :asOf)
             """)
     Optional<StaffCompensation> findEffectiveAt(@Param("subjectType") PayrollSubjectType subjectType,
                                                 @Param("staffId") Integer staffId,
