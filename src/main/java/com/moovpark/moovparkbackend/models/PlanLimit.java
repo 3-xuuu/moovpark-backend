@@ -114,6 +114,11 @@ public class PlanLimit {
     @Builder.Default
     private Boolean allowCustomDomain = true;
 
+    /** Bảng lương nhân sự/giáo viên (ghi). Đọc/xuất không gate. Xem PlanFeature.PAYROLL. */
+    @Column(name = "allow_payroll", nullable = false)
+    @Builder.Default
+    private Boolean allowPayroll = true;
+
     /** Được KIẾM hoa hồng affiliate khi giới thiệu khách mới. Xem PlanFeature.AFFILIATE. */
     @Column(name = "allow_affiliate", nullable = false)
     @Builder.Default

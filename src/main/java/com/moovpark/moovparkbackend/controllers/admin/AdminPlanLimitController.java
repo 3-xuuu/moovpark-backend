@@ -120,6 +120,7 @@ public class AdminPlanLimitController {
         if (request.allowLiveSessions() != null) limit.setAllowLiveSessions(request.allowLiveSessions());
         if (request.allowCustomDomain() != null) limit.setAllowCustomDomain(request.allowCustomDomain());
         if (request.allowAffiliate() != null) limit.setAllowAffiliate(request.allowAffiliate());
+        if (request.allowPayroll() != null) limit.setAllowPayroll(request.allowPayroll());
         limit.setUpdatedAt(LocalDateTime.now());
 
         PlanLimit saved = planLimitRepository.save(limit);

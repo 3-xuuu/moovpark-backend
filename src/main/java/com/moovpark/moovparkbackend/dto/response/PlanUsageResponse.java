@@ -34,7 +34,8 @@ public record PlanUsageResponse(
         boolean allowAdvancedReports,
         boolean allowLiveSessions,
         boolean allowCustomDomain,
-        boolean allowAffiliate
+        boolean allowAffiliate,
+        boolean allowPayroll
 ) {
     /**
      * @param limit     tran cua goi (-1 = unlimited).
@@ -70,7 +71,8 @@ public record PlanUsageResponse(
                 s.feature(PlanFeature.ADVANCED_REPORTS),
                 s.feature(PlanFeature.LIVE_SESSIONS),
                 s.feature(PlanFeature.CUSTOM_DOMAIN),
-                s.feature(PlanFeature.AFFILIATE)
+                s.feature(PlanFeature.AFFILIATE),
+                s.feature(PlanFeature.PAYROLL)
         );
     }
 }

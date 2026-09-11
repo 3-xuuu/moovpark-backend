@@ -126,6 +126,7 @@ public class PayrollServiceImpl implements PayrollService {
     private final PayrollDeductionRuleRepository ruleRepository;
     private final PayrollAuditRepository auditRepository;
     private final ClassScheduleRepository classScheduleRepository;
+    private final com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator quotaValidator;
 
     @Override
     @Transactional
@@ -329,7 +330,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public CompensationView setCompensation(User caller, SetCompensationRequest request) {
-        CallerContext ctx = requireManager(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         PayrollSubjectType type = subjectTypeOrStaff(request.subjectType());
         Subject subject = requireSubject(type, request.staffId(), ctx.rootId());
 
@@ -443,7 +444,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public BigDecimal setRenewalCommissionPercent(User caller, BigDecimal percent) {
-        CallerContext ctx = requireManager(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         if (percent == null || percent.signum() < 0 || percent.compareTo(BigDecimal.valueOf(100)) > 0) {
             throw new BusinessException("Tỉ lệ hoa hồng phải nằm trong khoảng 0-100.");
         }
@@ -459,7 +460,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail generatePeriod(User caller, GeneratePeriodRequest request) {
-        CallerContext ctx = requireManager(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         LocalDate period = parsePeriod(request.period());
 
         PayrollPeriod payrollPeriod = periodRepository.findByPartnerIdAndPeriod(ctx.rootId(), period)
@@ -644,7 +645,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail recordPayout(User caller, Integer periodId, PayoutRequest request) {
-        requireManager(caller);
+        requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
             throw new BusinessException("Chỉ ghi nhận chi trả khi kỳ đã được duyệt (APPROVED).");
@@ -679,7 +680,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public DeductionRuleView createDeductionRule(User caller, DeductionRuleRequest request) {
-        CallerContext ctx = requireManager(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         validateRule(request);
         PayrollDeductionRule saved = ruleRepository.save(PayrollDeductionRule.builder()
                 .partnerId(ctx.rootId()).label(request.label().trim()).percent(request.percent())
@@ -692,7 +693,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public DeductionRuleView updateDeductionRule(User caller, Integer ruleId, DeductionRuleRequest request) {
-        CallerContext ctx = requireManager(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         validateRule(request);
         PayrollDeductionRule rule = ruleRepository.findByIdAndPartnerId(ruleId, ctx.rootId())
                 .orElseThrow(() -> new ResourceNotFoundException("Deduction rule not found: " + ruleId));
@@ -788,7 +789,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public ItemView updateItem(User caller, Integer periodId, Integer itemId, UpdateItemRequest request) {
-        requireManager(caller);
+        requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
             throw new BusinessException("Kỳ lương đã khoá — không sửa được dòng đã ghi, chỉ thêm ADJUSTMENT đối ứng.");
@@ -822,7 +823,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public BulkImportResult importItems(User caller, Integer periodId, MultipartFile file, boolean commit) {
-        requireManager(caller);
+        requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
             throw new BusinessException("Kỳ lương đã khoá — chỉ nhập hàng loạt khi còn nháp.");
@@ -1018,7 +1019,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public ItemView addItem(User caller, Integer periodId, AddItemRequest request) {
-        requireManager(caller);
+        requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT && request.itemType() != PayrollItemType.ADJUSTMENT) {
             throw new BusinessException("Kỳ lương đã khoá — chỉ thêm được dòng ADJUSTMENT.");
@@ -1051,7 +1052,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public void removeItem(User caller, Integer periodId, Integer itemId) {
-        requireManager(caller);
+        requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
             throw new BusinessException("Kỳ lương đã khoá — không xoá được dòng đã ghi, chỉ thêm ADJUSTMENT đối ứng.");
@@ -1071,7 +1072,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail lockPeriod(User caller, Integer periodId) {
-        requireManager(caller);
+        requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
             throw new BusinessException("Kỳ lương không ở trạng thái DRAFT.");
@@ -1250,6 +1251,17 @@ public class PayrollServiceImpl implements PayrollService {
         if (!ctx.isRootOwner()) {
             throw new ForbiddenException("Chỉ chủ trường mới duyệt chi / xác nhận đã chi bảng lương.");
         }
+        return ctx;
+    }
+
+    /**
+     * Quản lý + gói phải có PAYROLL. Chỉ gọi ở thao tác GHI: tenant Trial vẫn đọc/xuất
+     * được bảng đã tạo, nhưng không tạo kỳ mới / ký lương / sửa dòng cho tới khi nâng gói.
+     */
+    private CallerContext requireManagerWithPlan(User caller) {
+        CallerContext ctx = requireManager(caller);
+        quotaValidator.assertFeatureAllowed(
+                com.moovpark.moovparkbackend.services.quota.PlanFeature.PAYROLL, ctx.rootId());
         return ctx;
     }
 

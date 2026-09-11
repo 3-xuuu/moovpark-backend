@@ -26,7 +26,9 @@ public enum PlanFeature {
     LIVE_SESSIONS("Gọi video & phòng học trực tuyến", PlanLimit::getAllowLiveSessions),
     CUSTOM_DOMAIN("Website + tên miền riêng", PlanLimit::getAllowCustomDomain),
     /** Được KIẾM hoa hồng khi giới thiệu khách mua gói. KHÔNG chặn việc "được giới thiệu". */
-    AFFILIATE("Chương trình đối tác giới thiệu (Affiliate)", PlanLimit::getAllowAffiliate);
+    AFFILIATE("Chương trình đối tác giới thiệu (Affiliate)", PlanLimit::getAllowAffiliate),
+    /** Bảng lương: gate thao tác ghi; đọc/xuất luôn mở. */
+    PAYROLL("Bảng lương", PlanLimit::getAllowPayroll);
 
     private final String label;
     private final Function<PlanLimit, Boolean> extractor;
