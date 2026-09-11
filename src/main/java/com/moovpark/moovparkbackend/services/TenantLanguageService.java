@@ -50,11 +50,20 @@ public class TenantLanguageService {
         Partner root = resolveRoot(partnerId);
         String sourceLang = sourceLangOf(root);
 
-        List<String> configured = (root != null && root.getTranslationLangs() != null
-                && !root.getTranslationLangs().isEmpty())
-                ? root.getTranslationLangs()
-                // NULL = tenant chua tung cau hinh → thua ke danh sach toan cuc.
-                : LanguageResolver.contentTranslationLangs();
+        List<String> configured;
+        if (partnerId == null) {
+            // Khong co partner = noi dung HE THONG (subscription_plan features, ...) hien
+            // tren moovpark.com cho MOI khach → phai co du ngon ngu giao dien (8 lang),
+            // khong phai danh sach mac dinh cua tenant (6 lang). Truoc day fr/es khach
+            // thay bullet pricing tieng Viet tho vi features_i18n khong bao gio co 2 lang do.
+            configured = LanguageResolver.supportedLangs();
+        } else if (root != null && root.getTranslationLangs() != null
+                && !root.getTranslationLangs().isEmpty()) {
+            configured = root.getTranslationLangs();
+        } else {
+            // NULL = tenant chua tung cau hinh → thua ke danh sach toan cuc.
+            configured = LanguageResolver.contentTranslationLangs();
+        }
 
         Set<String> supported = Set.copyOf(LanguageResolver.supportedLangs());
         // LinkedHashSet: giu thu tu tenant chon, dedupe, va cho phep them source lang vao dau.
