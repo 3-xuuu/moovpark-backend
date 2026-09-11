@@ -165,6 +165,13 @@ public interface NotificationService {
                           String title, String message, String url);
 
     /**
+     * Thông báo NHẮM ĐÍCH 1 giáo viên — mirror {@link #notifyParentUser} với audience
+     * "teacher" (push tới cả app native lẫn teacher-web). Dùng cho phiếu lương giáo viên.
+     */
+    void notifyTeacherUser(Integer rootTenantId, Integer recipientUserId,
+                           String title, String message, String url);
+
+    /**
      * Thông báo lịch họp lớp tới phụ huynh của lớp: persist bell (type=parent,
      * classId → audience filter cho đúng PH lớp) + STOMP realtime + OneSignal
      * push (đánh thức app đóng). Dùng cho 2 mốc:

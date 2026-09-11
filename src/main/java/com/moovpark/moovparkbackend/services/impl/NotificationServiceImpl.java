@@ -823,6 +823,66 @@ public class NotificationServiceImpl implements NotificationService {
         });
     }
 
+    @Override
+    public void notifyTeacherUser(Integer rootTenantId, Integer recipientUserId,
+                                  String title, String message, String url) {
+        if (rootTenantId == null || recipientUserId == null || title == null || message == null) return;
+        runAfterCommit(() -> {
+            try {
+                Notification notif = Notification.builder()
+                        .partnerId(rootTenantId)
+                        .title(title)
+                        .message(message)
+                        .url(url)
+                        .type("teacher")
+                        .recipientUserId(recipientUserId)
+                        .build();
+                Notification saved = newTransaction().<Notification>execute(
+                        status -> notificationRepository.save(notif));
+                if (saved == null) return;
+                broadcastInApp(saved, "teacher", rootTenantId);
+                postTeacherPush(title, message, url == null ? "" : url, recipientUserId);
+            } catch (Exception ex) {
+                log.error("Teacher notice thất bại (rootTenantId={}, recipientUserId={}): {}",
+                        rootTenantId, recipientUserId, ex.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Push tới 1 giáo viên cụ thể — CẢ HAI app như {@link #dispatchPush} đã ghi: native
+     * (Flutter, app 608ba0bc, có android_channel_id) + teacher-web (app riêng, không
+     * gửi native fields kẻo 400).
+     */
+    private void postTeacherPush(String title, String message, String url, Integer recipientUserId) {
+        List<PushTarget> targets = List.of(
+                new PushTarget(oneSignalAppId, oneSignalRestKey, true),
+                new PushTarget(oneSignalAppIdTeacher, oneSignalRestKeyTeacher, false));
+        for (PushTarget target : targets) {
+            if (target.appId() == null || target.appId().isBlank()
+                    || target.restKey() == null || target.restKey().isBlank()) continue;
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("app_id", target.appId());
+            payload.put("headings", Map.of("en", title));
+            payload.put("contents", Map.of("en", message));
+            payload.put("data", Map.of("url", url));
+            if (target.nativeFields()) {
+                if (oneSignalAndroidChannelId != null && !oneSignalAndroidChannelId.isBlank()) {
+                    payload.put("android_channel_id", oneSignalAndroidChannelId);
+                }
+                payload.put("ios_sound", "default");
+                payload.put("content_available", true);
+            }
+            payload.put("include_external_user_ids", List.of(String.valueOf(recipientUserId)));
+            payload.put("channel_for_external_user_ids", "push");
+            try {
+                postOneSignal(target, payload, "teacher");
+            } catch (Exception ex) {
+                log.error("OneSignal teacher push failed (user={}): {}", recipientUserId, ex.getMessage());
+            }
+        }
+    }
+
     /**
      * Web/native push tới 1 phụ huynh cụ thể — app family (KHÔNG phải app
      * school như {@link #postStaffPush}). Nhắm theo external_id (= users.id),

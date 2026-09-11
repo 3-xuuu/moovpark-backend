@@ -5,6 +5,10 @@ import com.moovpark.moovparkbackend.dto.request.PayrollRequests.GeneratePeriodRe
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetRenewalCommissionRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.UpdateItemRequest;
+import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollOverview;
+import org.springframework.web.multipart.MultipartFile;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
@@ -106,6 +110,47 @@ public class PayrollController {
             @AuthenticationPrincipal User user, @PathVariable Integer periodId,
             @Valid @RequestBody AddItemRequest request) {
         return ResponseEntity.ok(service.addItem(user, periodId, request));
+    }
+
+    @Operation(summary = "[MANAGER] Sửa dòng nhập tay (chỉ khi kỳ còn DRAFT)")
+    @PatchMapping("/periods/{periodId}/items/{itemId}")
+    public ResponseEntity<ItemView> updateItem(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @PathVariable Integer itemId,
+            @RequestBody UpdateItemRequest request) {
+        return ResponseEntity.ok(service.updateItem(user, periodId, itemId, request));
+    }
+
+    @Operation(summary = "[MANAGER] Nhập hàng loạt phụ cấp/thưởng/trừ từ xlsx — ?commit=false để preview")
+    @PostMapping(value = "/periods/{periodId}/items/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<BulkImportResult> importItems(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId,
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(defaultValue = "false") boolean commit) {
+        return ResponseEntity.ok(service.importItems(user, periodId, file, commit));
+    }
+
+    @Operation(summary = "[MANAGER] File mẫu nhập hàng loạt")
+    @GetMapping(value = "/items/import-template.xlsx")
+    public ResponseEntity<byte[]> importTemplate() {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"payroll-items-template.xlsx\"")
+                .body(service.importTemplateXlsx());
+    }
+
+    @Operation(summary = "[MANAGER] Xuất bảng lương kỳ ra xlsx")
+    @GetMapping(value = "/periods/{periodId}/export.xlsx")
+    public ResponseEntity<byte[]> exportPeriod(@AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"payroll-" + periodId + ".xlsx\"")
+                .body(service.exportPeriodXlsx(user, periodId));
+    }
+
+    @Operation(summary = "[MANAGER] Card dashboard: kỳ tháng này + việc đang chờ")
+    @GetMapping("/overview")
+    public ResponseEntity<PayrollOverview> overview(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.overview(user));
     }
 
     @Operation(summary = "[MANAGER] Xoá dòng lương (chỉ khi kỳ còn DRAFT)")

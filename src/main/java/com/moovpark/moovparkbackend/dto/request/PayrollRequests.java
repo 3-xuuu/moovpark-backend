@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 public class PayrollRequests {
 
@@ -24,6 +25,22 @@ public class PayrollRequests {
             @NotNull @Positive BigDecimal baseAmount,
             /** Ngày bắt đầu áp dụng; mặc định hôm nay nếu null. */
             String effectiveFrom,
+            String note,
+            /** Phụ cấp/khấu trừ cố định sinh tự động mỗi kỳ. null/rỗng = không có. */
+            List<AllowanceLine> allowances
+    ) {}
+
+    /** Một dòng phụ cấp (ALLOWANCE) hoặc khấu trừ (DEDUCTION) cố định gắn hợp đồng. */
+    public record AllowanceLine(
+            @NotNull PayrollItemType itemType,
+            @NotBlank String label,
+            @NotNull @Positive BigDecimal amount
+    ) {}
+
+    /** Sửa 1 dòng nhập tay khi kỳ còn DRAFT. Trường null = giữ nguyên. */
+    public record UpdateItemRequest(
+            BigDecimal amount,
+            String label,
             String note
     ) {}
 

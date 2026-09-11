@@ -19,7 +19,16 @@ public enum StaffNotice {
     LEAD_ASSIGNED,
 
     /** Lead từ form/fanpage rơi vào phễu, chưa ai nhận. */
-    LEAD_UNCLAIMED;
+    LEAD_UNCLAIMED,
+
+    /** Kỳ lương đã chi — phiếu lương của người nhận đã sẵn sàng. subject = "MM/yyyy". */
+    PAYSLIP_READY,
+
+    /** Kế toán đã khoá kỳ, chờ chủ trường duyệt chi. subject = "MM/yyyy". */
+    PAYROLL_LOCKED,
+
+    /** Chủ trường đã duyệt chi, kế toán có thể chuyển tiền. subject = "MM/yyyy". */
+    PAYROLL_APPROVED;
 
     /** Tiêu đề theo ngôn ngữ nguồn của tenant. Ngôn ngữ lạ → tiếng Anh. */
     public String title(String lang) {
@@ -39,6 +48,36 @@ public enum StaffNotice {
                 case "ms" -> "Prospek baharu belum ada penyelia";
                 case "zh" -> "有新的意向客户尚未分配";
                 default -> "New lead waiting to be claimed";
+            };
+            case PAYSLIP_READY -> switch (safe(lang)) {
+                case "vi" -> "Phiếu lương của bạn đã có";
+                case "th" -> "สลิปเงินเดือนของคุณพร้อมแล้ว";
+                case "id" -> "Slip gaji Anda sudah tersedia";
+                case "ms" -> "Slip gaji anda sudah tersedia";
+                case "zh" -> "您的工资单已生成";
+                case "fr" -> "Votre bulletin de paie est disponible";
+                case "es" -> "Tu recibo de nómina está disponible";
+                default -> "Your payslip is ready";
+            };
+            case PAYROLL_LOCKED -> switch (safe(lang)) {
+                case "vi" -> "Kỳ lương đã khoá, chờ bạn duyệt chi";
+                case "th" -> "งวดเงินเดือนถูกล็อกแล้ว รอการอนุมัติจ่าย";
+                case "id" -> "Periode gaji dikunci, menunggu persetujuan Anda";
+                case "ms" -> "Tempoh gaji dikunci, menunggu kelulusan anda";
+                case "zh" -> "薪资周期已锁定，等待您审批";
+                case "fr" -> "Période de paie verrouillée, en attente de votre approbation";
+                case "es" -> "Periodo de nómina bloqueado, pendiente de tu aprobación";
+                default -> "Payroll period locked, awaiting your approval";
+            };
+            case PAYROLL_APPROVED -> switch (safe(lang)) {
+                case "vi" -> "Kỳ lương đã được duyệt chi";
+                case "th" -> "งวดเงินเดือนได้รับอนุมัติจ่ายแล้ว";
+                case "id" -> "Periode gaji telah disetujui untuk dibayar";
+                case "ms" -> "Tempoh gaji telah diluluskan untuk bayaran";
+                case "zh" -> "薪资周期已审批，可以发放";
+                case "fr" -> "Période de paie approuvée pour paiement";
+                case "es" -> "Periodo de nómina aprobado para pago";
+                default -> "Payroll period approved for payout";
             };
         };
     }

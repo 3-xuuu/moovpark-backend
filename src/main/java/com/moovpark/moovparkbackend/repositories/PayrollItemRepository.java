@@ -60,6 +60,8 @@ public interface PayrollItemRepository extends JpaRepository<PayrollItem, Intege
      * theo thiet ke). Index {@code ux_payroll_item_source} chan o tang DB; kiem tra o
      * day de khong insert-roi-catch.</p>
      */
+    List<PayrollItem> findByPeriodIdAndAllowanceIdIsNotNull(Integer periodId);
+
     boolean existsByItemTypeAndSourceTypeAndSourceRefId(
             PayrollItemType itemType, String sourceType, Long sourceRefId);
 

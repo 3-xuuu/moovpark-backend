@@ -58,6 +58,10 @@ public class PayrollItem {
     @Column(nullable = false, length = 10)
     private String currency;
 
+    /** Nguồn phụ cấp cố định (compensation_allowances.id) — null = nhập tay/nguồn khác. */
+    @Column(name = "allowance_id")
+    private Integer allowanceId;
+
     /** Nguồn tự động (P2). NULL = nhập tay. */
     @Column(name = "source_type", length = 40)
     private String sourceType;

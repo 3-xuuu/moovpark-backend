@@ -6,6 +6,10 @@ import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationR
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollOverview;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.UpdateItemRequest;
+import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
+import org.springframework.web.multipart.MultipartFile;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
@@ -50,6 +54,24 @@ public interface PayrollService {
     PeriodDetail periodDetail(User caller, Integer periodId);
 
     ItemView addItem(User caller, Integer periodId, AddItemRequest request);
+
+    /** Sửa dòng nhập tay — chỉ khi kỳ DRAFT, không đụng BASE/dòng sinh tự động. */
+    ItemView updateItem(User caller, Integer periodId, Integer itemId, UpdateItemRequest request);
+
+    /**
+     * Nhập hàng loạt phụ cấp/thưởng/trừ từ Excel (Tên | Loại | Số tiền | Nhãn | Ghi chú).
+     * {@code commit=false} chỉ preview. Khớp người theo tên (không phân biệt hoa/thường).
+     */
+    BulkImportResult importItems(User caller, Integer periodId, MultipartFile file, boolean commit);
+
+    /** File mẫu cho importItems. */
+    byte[] importTemplateXlsx();
+
+    /** Bảng lương kỳ dạng xlsx cho kế toán (1 dòng/người, cột theo loại + thực nhận). */
+    byte[] exportPeriodXlsx(User caller, Integer periodId);
+
+    /** Card dashboard: kỳ tháng hiện tại + việc đang chờ. */
+    PayrollOverview overview(User caller);
 
     void removeItem(User caller, Integer periodId, Integer itemId);
 

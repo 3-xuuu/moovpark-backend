@@ -22,7 +22,15 @@ public class PayrollResponses {
             LocalDate effectiveTo,
             BigDecimal baseAmount,
             String currency,
-            String note
+            String note,
+            List<AllowanceView> allowances
+    ) {}
+
+    public record AllowanceView(
+            Integer id,
+            PayrollItemType itemType,
+            String label,
+            BigDecimal amount
     ) {}
 
     public record PeriodSummary(
@@ -33,7 +41,27 @@ public class PayrollResponses {
             BigDecimal totalGross,
             BigDecimal totalDeduction,
             BigDecimal totalNet,
-            int staffCount
+            int staffCount,
+            // --- Timeline: ai làm bước nào, lúc nào (null = chưa tới bước đó) ---
+            LocalDateTime lockedAt,
+            String lockedByName,
+            LocalDateTime approvedAt,
+            String approvedByName,
+            LocalDateTime paidAt,
+            String paidByName
+    ) {}
+
+    /**
+     * Card "Lương tháng này" trên dashboard chủ trường / kế toán.
+     *
+     * <p>{@code currentPeriod} null = tháng này chưa tạo kỳ. {@code subjectsWithoutContract}
+     * = số nhân sự/GV đang hoạt động mà chưa ký lương — họ sẽ KHÔNG có dòng BASE.</p>
+     */
+    public record PayrollOverview(
+            PeriodSummary currentPeriod,
+            int pendingProposals,
+            int activeContracts,
+            int subjectsWithoutContract
     ) {}
 
     public record ItemView(
@@ -44,7 +72,9 @@ public class PayrollResponses {
             PayrollItemType itemType,
             String label,
             BigDecimal amount,
-            String note
+            String note,
+            /** false = dòng sinh tự động (BASE / phụ cấp cố định / hoa hồng) — sửa ở nguồn, không sửa dòng. */
+            boolean editable
     ) {}
 
     public record BranchProposalView(
@@ -72,7 +102,9 @@ public class PayrollResponses {
 
     public record PeriodDetail(
             PeriodSummary period,
-            List<StaffRow> rows
+            List<StaffRow> rows,
+            /** Cảnh báo lúc sinh kỳ (vd hợp đồng lệch tiền tệ bị bỏ qua). Rỗng khi không có. */
+            List<String> warnings
     ) {}
 
     /**

@@ -4,6 +4,27 @@ import com.moovpark.moovparkbackend.dto.request.PayrollRequests.AddItemRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.GeneratePeriodRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.AllowanceLine;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.UpdateItemRequest;
+import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.AllowanceView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollOverview;
+import com.moovpark.moovparkbackend.models.CompensationAllowance;
+import com.moovpark.moovparkbackend.repositories.CompensationAllowanceRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.services.NotificationService;
+import com.moovpark.moovparkbackend.services.StaffNotice;
+import com.moovpark.moovparkbackend.utils.ExcelImportSupport;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Objects;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.CompensationView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.ItemView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
@@ -84,6 +105,9 @@ public class PayrollServiceImpl implements PayrollService {
     private final BranchPayrollProposalRepository proposalRepository;
     private final DelegationGuard delegationGuard;
     private final RenewalCommissionService renewalCommissionService;
+    private final CompensationAllowanceRepository allowanceRepository;
+    private final UserRepository userRepository;
+    private final NotificationService notificationService;
 
     @Override
     @Transactional
@@ -320,7 +344,20 @@ public class PayrollServiceImpl implements PayrollService {
                 .createdBy(caller.getId())
                 .build());
 
-        return toCompensationView(created, subject.name());
+        List<CompensationAllowance> lines = new ArrayList<>();
+        for (AllowanceLine line : request.allowances() == null ? List.<AllowanceLine>of() : request.allowances()) {
+            if (line.itemType() != PayrollItemType.ALLOWANCE && line.itemType() != PayrollItemType.DEDUCTION) {
+                throw new BusinessException("Dòng cố định chỉ nhận ALLOWANCE hoặc DEDUCTION.");
+            }
+            lines.add(allowanceRepository.save(CompensationAllowance.builder()
+                    .compensationId(created.getId())
+                    .itemType(line.itemType())
+                    .label(line.label().trim())
+                    .amount(line.amount())
+                    .build()));
+        }
+
+        return toCompensationView(created, subject.name(), lines);
     }
 
     @Override
@@ -329,8 +366,11 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = requireManager(caller);
         PayrollSubjectType type = subjectTypeOrStaff(subjectType);
         Subject subject = requireSubject(type, staffId, ctx.rootId());
-        return compensationRepository.findBySubjectTypeAndStaffIdOrderByEffectiveFromDesc(type, staffId).stream()
-                .map(c -> toCompensationView(c, subject.name()))
+        List<StaffCompensation> comps =
+                compensationRepository.findBySubjectTypeAndStaffIdOrderByEffectiveFromDesc(type, staffId);
+        Map<Integer, List<CompensationAllowance>> allowances = allowancesByCompensation(comps);
+        return comps.stream()
+                .map(c -> toCompensationView(c, subject.name(), allowances.getOrDefault(c.getId(), List.of())))
                 .toList();
     }
 
@@ -343,10 +383,14 @@ public class PayrollServiceImpl implements PayrollService {
         for (Subject subject : allSubjects(ctx.rootId())) {
             nameByKey.put(new SubjectKey(subject.type(), subject.id()), subject.name());
         }
-        return compensationRepository.findByPartnerIdOrderByEffectiveFromDesc(ctx.rootId()).stream()
+        List<StaffCompensation> open = compensationRepository.findByPartnerIdOrderByEffectiveFromDesc(ctx.rootId()).stream()
                 .filter(c -> c.getEffectiveTo() == null)
+                .toList();
+        Map<Integer, List<CompensationAllowance>> allowances = allowancesByCompensation(open);
+        return open.stream()
                 .map(c -> toCompensationView(c,
-                        nameByKey.get(new SubjectKey(c.getSubjectType(), c.getStaffId()))))
+                        nameByKey.get(new SubjectKey(c.getSubjectType(), c.getStaffId())),
+                        allowances.getOrDefault(c.getId(), List.of())))
                 .toList();
     }
 
@@ -357,7 +401,7 @@ public class PayrollServiceImpl implements PayrollService {
     public List<PeriodSummary> listPeriods(User caller) {
         CallerContext ctx = requireManager(caller);
         return periodRepository.findByPartnerIdOrderByPeriodDesc(ctx.rootId()).stream()
-                .map(PayrollServiceImpl::toPeriodSummary)
+                .map(this::toPeriodSummary)
                 .toList();
     }
 
@@ -406,12 +450,55 @@ public class PayrollServiceImpl implements PayrollService {
 
         // asOf = ngày cuối tháng của kỳ — hợp đồng hiệu lực tại mốc đó mới được tính.
         LocalDate asOf = YearMonth.from(period).atEndOfMonth();
+        List<String> warnings = new ArrayList<>();
+        // Dòng phụ cấp cố định đã có trong kỳ, theo allowance_id — để đồng bộ/xoá khi hợp đồng đổi.
+        Map<Integer, PayrollItem> recurringByAllowance = new HashMap<>();
+        for (PayrollItem i : itemRepository.findByPeriodIdAndAllowanceIdIsNotNull(payrollPeriod.getId())) {
+            recurringByAllowance.put(i.getAllowanceId(), i);
+        }
         for (Subject subject : activeSubjects(ctx.rootId())) {
             Optional<PayrollItem> existingBase = itemRepository
                     .findByPeriodIdAndSubjectTypeAndStaffIdAndItemType(
                             payrollPeriod.getId(), subject.type(), subject.id(), PayrollItemType.BASE);
             Optional<StaffCompensation> effective =
                     compensationRepository.findEffectiveAt(subject.type(), subject.id(), asOf);
+
+            // Hợp đồng ký bằng tiền tệ khác kỳ (partner đổi country giữa chừng): KHÔNG cộng
+            // lẫn, KHÔNG tự quy đổi tỷ giá — bỏ qua + cảnh báo để người dùng ký lại.
+            if (effective.isPresent() && !payrollPeriod.getCurrency().equals(effective.get().getCurrency())) {
+                warnings.add(subject.name() + ": hợp đồng " + effective.get().getCurrency()
+                        + " ≠ kỳ lương " + payrollPeriod.getCurrency() + " — bỏ qua, cần ký lại hợp đồng.");
+                effective = Optional.empty();
+            }
+
+            // Phụ cấp/khấu trừ cố định của hợp đồng hiệu lực → 1 dòng/kỳ, bám hợp đồng khi DRAFT.
+            Set<Integer> wantedAllowanceIds = new java.util.HashSet<>();
+            if (effective.isPresent()) {
+                for (CompensationAllowance a : allowanceRepository.findByCompensationIdOrderByIdAsc(effective.get().getId())) {
+                    wantedAllowanceIds.add(a.getId());
+                    PayrollItem existing = recurringByAllowance.remove(a.getId());
+                    if (existing == null) {
+                        itemRepository.save(PayrollItem.builder()
+                                .periodId(payrollPeriod.getId())
+                                .partnerId(ctx.rootId())
+                                .staffId(subject.id())
+                                .subjectType(subject.type())
+                                .itemType(a.getItemType())
+                                .label(a.getLabel())
+                                .amount(a.getAmount())
+                                .currency(payrollPeriod.getCurrency())
+                                .allowanceId(a.getId())
+                                .sourceType("COMPENSATION")
+                                .createdBy(caller.getId())
+                                .build());
+                    } else if (existing.getAmount().compareTo(a.getAmount()) != 0
+                            || !Objects.equals(existing.getLabel(), a.getLabel())) {
+                        existing.setAmount(a.getAmount());
+                        existing.setLabel(a.getLabel());
+                        itemRepository.save(existing);
+                    }
+                }
+            }
 
             // Kỳ còn DRAFT thì BASE phải BÁM hợp đồng hiện hành: ký lại lương sau khi đã
             // tạo kỳ rồi bấm "tạo kỳ" lần nữa = đồng bộ. Trước đây có BASE là bỏ qua →
@@ -446,13 +533,234 @@ public class PayrollServiceImpl implements PayrollService {
                             .build()));
         }
 
+        // Dòng cố định còn lại = hợp đồng cũ đã đóng / người đã nghỉ → không còn căn cứ.
+        recurringByAllowance.values().forEach(itemRepository::delete);
+
         // Hoa hồng tái tục tính Ở ĐÂY chứ không phải lúc phụ huynh trả tiền — xem
         // RenewalCommissionService để biết vì sao. Chạy TRƯỚC recomputeTotals để
         // tổng của kỳ bao gồm luôn các dòng vừa sinh.
         renewalCommissionService.accrueFor(payrollPeriod);
 
         recomputeTotals(payrollPeriod);
-        return buildPeriodDetail(payrollPeriod);
+        return buildPeriodDetail(payrollPeriod, warnings);
+    }
+
+    @Override
+    @Transactional
+    public ItemView updateItem(User caller, Integer periodId, Integer itemId, UpdateItemRequest request) {
+        requireManager(caller);
+        PayrollPeriod period = findOwnedPeriod(caller, periodId);
+        if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
+            throw new BusinessException("Kỳ lương đã khoá — không sửa được dòng đã ghi, chỉ thêm ADJUSTMENT đối ứng.");
+        }
+        PayrollItem item = itemRepository.findById(itemId)
+                .filter(i -> i.getPeriodId().equals(period.getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Payroll item not found: " + itemId));
+        if (item.getItemType() == PayrollItemType.BASE || item.getAllowanceId() != null || item.getSourceRefId() != null) {
+            throw new BusinessException("Dòng sinh tự động — sửa hợp đồng lương thay vì sửa dòng.");
+        }
+        if (request.amount() != null) {
+            if (request.amount().signum() == 0) throw new BusinessException("Số tiền phải khác 0.");
+            item.setAmount(request.amount());
+        }
+        if (request.label() != null) item.setLabel(request.label().isBlank() ? null : request.label().trim());
+        if (request.note() != null) item.setNote(request.note().isBlank() ? null : request.note().trim());
+        itemRepository.save(item);
+        recomputeTotals(period);
+        Subject subject = requireSubject(item.getSubjectType(), item.getStaffId(), period.getPartnerId());
+        return toItemView(item, subject.name());
+    }
+
+    // ─────────────────────────── Import / Export Excel ───────────────────────────
+
+    /** Cột theo thứ tự cố định: Tên | Loại | Số tiền | Nhãn | Ghi chú. Header bỏ qua. */
+    private static final int COL_NAME = 0, COL_TYPE = 1, COL_AMOUNT = 2, COL_LABEL = 3, COL_NOTE = 4;
+
+    @Override
+    @Transactional
+    public BulkImportResult importItems(User caller, Integer periodId, MultipartFile file, boolean commit) {
+        requireManager(caller);
+        PayrollPeriod period = findOwnedPeriod(caller, periodId);
+        if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
+            throw new BusinessException("Kỳ lương đã khoá — chỉ nhập hàng loạt khi còn nháp.");
+        }
+        ExcelImportSupport.validateXlsx(file, "File trống.", "Chỉ nhận file .xlsx.");
+
+        // Khớp tên: chuẩn hoá (bỏ dấu, thường hoá) để "Nguyễn Văn A" khớp "nguyen van a".
+        // Trùng tên giữa nhân sự và giáo viên → dòng lỗi, bắt người dùng ghi rõ "(GV)".
+        Map<String, List<Subject>> byName = new HashMap<>();
+        for (Subject s : activeSubjects(period.getPartnerId())) {
+            byName.computeIfAbsent(ExcelImportSupport.normalize(s.name()), k -> new ArrayList<>()).add(s);
+        }
+
+        List<BulkImportResult.RowResult> rows = new ArrayList<>();
+        List<PayrollItem> toSave = new ArrayList<>();
+        int errors = 0;
+        try (Workbook wb = ExcelImportSupport.openWorkbook(file, "File không đúng định dạng xlsx.", "Không đọc được file.")) {
+            Sheet sheet = wb.getSheetAt(0);
+            DataFormatter fmt = new DataFormatter();
+            List<Integer> cols = List.of(COL_NAME, COL_TYPE, COL_AMOUNT, COL_LABEL, COL_NOTE);
+            for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+                Row row = sheet.getRow(r);
+                if (row == null || ExcelImportSupport.isBlankRow(row, cols, fmt)) continue;
+                String name = ExcelImportSupport.cell(row, COL_NAME, fmt);
+                String typeRaw = ExcelImportSupport.cell(row, COL_TYPE, fmt);
+                String amountRaw = ExcelImportSupport.cell(row, COL_AMOUNT, fmt);
+                String label = ExcelImportSupport.cell(row, COL_LABEL, fmt);
+                String note = ExcelImportSupport.cell(row, COL_NOTE, fmt);
+                int rowNo = r + 1;
+
+                PayrollItemType type = parseItemType(typeRaw);
+                if (type == null || type == PayrollItemType.BASE) {
+                    rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", name, typeRaw,
+                            BulkImportResult.RowStatus.ERROR, "Loại không hợp lệ (ALLOWANCE/COMMISSION/BONUS/DEDUCTION/ADJUSTMENT)."));
+                    errors++;
+                    continue;
+                }
+                BigDecimal amount;
+                try {
+                    amount = new BigDecimal(amountRaw.replace(",", "").replace(" ", "").trim());
+                } catch (NumberFormatException e) {
+                    amount = null;
+                }
+                if (amount == null || amount.signum() == 0) {
+                    rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", name, typeRaw,
+                            BulkImportResult.RowStatus.ERROR, "Số tiền không hợp lệ: " + amountRaw));
+                    errors++;
+                    continue;
+                }
+                List<Subject> matches = byName.getOrDefault(ExcelImportSupport.normalize(name), List.of());
+                if (matches.size() != 1) {
+                    rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", name, typeRaw,
+                            BulkImportResult.RowStatus.ERROR,
+                            matches.isEmpty() ? "Không tìm thấy nhân sự/giáo viên đang hoạt động tên này."
+                                              : "Trùng tên giữa nhiều người — nhập tay dòng này."));
+                    errors++;
+                    continue;
+                }
+                Subject subject = matches.get(0);
+                toSave.add(PayrollItem.builder()
+                        .periodId(period.getId())
+                        .partnerId(period.getPartnerId())
+                        .staffId(subject.id())
+                        .subjectType(subject.type())
+                        .itemType(type)
+                        .label(label.isBlank() ? null : label.trim())
+                        .amount(type == PayrollItemType.DEDUCTION ? amount.abs() : amount)
+                        .currency(period.getCurrency())
+                        .note(note.isBlank() ? null : note.trim())
+                        .createdBy(caller.getId())
+                        .build());
+                rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", subject.name(), type.name(),
+                        BulkImportResult.RowStatus.CREATE, null));
+            }
+        } catch (IOException e) {
+            throw new BusinessException("Không đọc được file: " + e.getMessage());
+        }
+
+        if (commit && !toSave.isEmpty()) {
+            itemRepository.saveAll(toSave);
+            recomputeTotals(period);
+        }
+        return new BulkImportResult(commit, rows.size(), toSave.size(), 0, 0, errors,
+                List.of(new BulkImportResult.KindCount("ITEM", toSave.size())), rows);
+    }
+
+    /** Nhận cả mã enum lẫn nhãn tiếng Việt/Anh phổ biến. */
+    private static PayrollItemType parseItemType(String raw) {
+        if (raw == null) return null;
+        String s = ExcelImportSupport.normalize(raw);
+        return switch (s) {
+            case "allowance", "phu cap", "phụ cấp" -> PayrollItemType.ALLOWANCE;
+            case "commission", "hoa hong" -> PayrollItemType.COMMISSION;
+            case "bonus", "thuong" -> PayrollItemType.BONUS;
+            case "deduction", "khau tru", "tru" -> PayrollItemType.DEDUCTION;
+            case "adjustment", "dieu chinh" -> PayrollItemType.ADJUSTMENT;
+            default -> {
+                try { yield PayrollItemType.valueOf(raw.trim().toUpperCase(Locale.ROOT)); }
+                catch (IllegalArgumentException e) { yield null; }
+            }
+        };
+    }
+
+    @Override
+    public byte[] importTemplateXlsx() {
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("Items");
+            String[] headers = {"Name / Tên", "Type (ALLOWANCE|COMMISSION|BONUS|DEDUCTION|ADJUSTMENT)",
+                    "Amount / Số tiền", "Label / Nhãn", "Note / Ghi chú"};
+            Row h = sheet.createRow(0);
+            for (int i = 0; i < headers.length; i++) h.createCell(i).setCellValue(headers[i]);
+            Row ex = sheet.createRow(1);
+            ex.createCell(0).setCellValue("Nguyen Van A");
+            ex.createCell(1).setCellValue("ALLOWANCE");
+            ex.createCell(2).setCellValue(500000);
+            ex.createCell(3).setCellValue("Phụ cấp xăng xe");
+            ex.createCell(4).setCellValue("");
+            for (int i = 0; i < headers.length; i++) sheet.autoSizeColumn(i);
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new BusinessException("Không tạo được file mẫu: " + e.getMessage());
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] exportPeriodXlsx(User caller, Integer periodId) {
+        requireManager(caller);
+        PayrollPeriod period = findOwnedPeriod(caller, periodId);
+        PeriodDetail detail = buildPeriodDetail(period);
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = wb.createSheet("Payroll " + YearMonth.from(period.getPeriod()));
+            String[] headers = {"Name", "Type", "Position", "Base", "Allowance", "Commission", "Bonus",
+                    "Deduction", "Adjustment", "Net", "Currency"};
+            Row h = sheet.createRow(0);
+            for (int i = 0; i < headers.length; i++) h.createCell(i).setCellValue(headers[i]);
+            int r = 1;
+            for (StaffRow row : detail.rows()) {
+                Row x = sheet.createRow(r++);
+                x.createCell(0).setCellValue(row.staffName() == null ? "" : row.staffName());
+                x.createCell(1).setCellValue(row.subjectType().name());
+                x.createCell(2).setCellValue(row.position() == null ? "" : row.position());
+                x.createCell(3).setCellValue(row.base().doubleValue());
+                x.createCell(4).setCellValue(row.allowance().doubleValue());
+                x.createCell(5).setCellValue(row.commission().doubleValue());
+                x.createCell(6).setCellValue(row.bonus().doubleValue());
+                x.createCell(7).setCellValue(row.deduction().doubleValue());
+                x.createCell(8).setCellValue(row.adjustment().doubleValue());
+                x.createCell(9).setCellValue(row.net().doubleValue());
+                x.createCell(10).setCellValue(period.getCurrency());
+            }
+            Row total = sheet.createRow(r + 1);
+            total.createCell(0).setCellValue("TOTAL");
+            total.createCell(9).setCellValue(period.getTotalNet().doubleValue());
+            total.createCell(10).setCellValue(period.getCurrency());
+            for (int i = 0; i < headers.length; i++) sheet.autoSizeColumn(i);
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new BusinessException("Không tạo được file Excel: " + e.getMessage());
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayrollOverview overview(User caller) {
+        CallerContext ctx = requireManager(caller);
+        LocalDate thisMonth = YearMonth.now().atDay(1);
+        PeriodSummary current = periodRepository.findByPartnerIdAndPeriod(ctx.rootId(), thisMonth)
+                .map(this::toPeriodSummary).orElse(null);
+        int pending = proposalRepository.findByRootPartnerIdAndStatusOrderByCreatedAtAsc(ctx.rootId(), "PENDING").size();
+        List<StaffCompensation> open = compensationRepository.findByPartnerIdOrderByEffectiveFromDesc(ctx.rootId()).stream()
+                .filter(c -> c.getEffectiveTo() == null).toList();
+        Set<SubjectKey> contracted = new java.util.HashSet<>();
+        open.forEach(c -> contracted.add(new SubjectKey(c.getSubjectType(), c.getStaffId())));
+        int without = 0;
+        for (Subject s : activeSubjects(ctx.rootId())) {
+            if (!contracted.contains(new SubjectKey(s.type(), s.id()))) without++;
+        }
+        return new PayrollOverview(current, pending, open.size(), without);
     }
 
     @Override
@@ -525,13 +833,18 @@ public class PayrollServiceImpl implements PayrollService {
         period.setLockedAt(java.time.LocalDateTime.now());
         period.setLockedBy(caller.getId());
         periodRepository.save(period);
+        // Chủ trường là người duyệt chi — nhắc ngay, kẻo kỳ nằm chờ tới khi kế toán gọi điện.
+        partnerRepository.findById(period.getPartnerId()).map(Partner::getUserId)
+                .filter(uid -> !uid.equals(caller.getId()))
+                .ifPresent(uid -> notificationService.notifyStaffUser(period.getPartnerId(), uid,
+                        StaffNotice.PAYROLL_LOCKED, periodLabel(period), "/admin/payroll"));
         return buildPeriodDetail(period);
     }
 
     @Override
     @Transactional
     public PeriodDetail approvePeriod(User caller, Integer periodId) {
-        requireManager(caller);
+        requireRootOwner(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.LOCKED) {
             throw new BusinessException("Chỉ duyệt được kỳ đã khoá (LOCKED).");
@@ -540,13 +853,16 @@ public class PayrollServiceImpl implements PayrollService {
         period.setApprovedAt(java.time.LocalDateTime.now());
         period.setApprovedBy(caller.getId());
         periodRepository.save(period);
+        // Kế toán chuyển tiền — báo họ biết đã được phép chi.
+        notificationService.notifyStaffRole(period.getPartnerId(), StaffRole.ACCOUNTANT,
+                StaffNotice.PAYROLL_APPROVED, periodLabel(period), "/admin/payroll");
         return buildPeriodDetail(period);
     }
 
     @Override
     @Transactional
     public PeriodDetail markPaid(User caller, Integer periodId) {
-        requireManager(caller);
+        requireRootOwner(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
             throw new BusinessException("Chỉ chi được kỳ đã duyệt (APPROVED).");
@@ -555,7 +871,38 @@ public class PayrollServiceImpl implements PayrollService {
         period.setPaidAt(java.time.LocalDateTime.now());
         period.setPaidBy(caller.getId());
         periodRepository.save(period);
+        notifyPayslipReady(period);
         return buildPeriodDetail(period);
+    }
+
+    /**
+     * PAID → từng người có dòng lương trong kỳ nhận "phiếu lương đã có". Nhân sự qua
+     * kênh staff (school-web), giáo viên qua kênh teacher (app + teacher-web).
+     * Chạy after-commit bên trong NotificationService nên lỗi push không kéo kỳ về APPROVED.
+     */
+    private void notifyPayslipReady(PayrollPeriod period) {
+        String lang = partnerRepository.findById(period.getPartnerId())
+                .map(Partner::getSourceLang).filter(l -> l != null && !l.isBlank()).orElse("en");
+        Set<SubjectKey> seen = new java.util.HashSet<>();
+        for (PayrollItem item : itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId())) {
+            if (!seen.add(new SubjectKey(item.getSubjectType(), item.getStaffId()))) continue;
+            if (item.getSubjectType() == PayrollSubjectType.TEACHER) {
+                teacherRepository.findById(item.getStaffId()).map(Teacher::getUserId)
+                        .ifPresent(uid -> notificationService.notifyTeacherUser(period.getPartnerId(), uid,
+                                StaffNotice.PAYSLIP_READY.title(lang), periodLabel(period),
+                                "/payslip/" + period.getId()));
+            } else {
+                staffRepository.findById(item.getStaffId()).map(Staff::getUserId)
+                        .ifPresent(uid -> notificationService.notifyStaffUser(period.getPartnerId(), uid,
+                                StaffNotice.PAYSLIP_READY, periodLabel(period), "/admin/my-payslip"));
+            }
+        }
+    }
+
+    /** "09/2026" — subject của thông báo, không dịch. */
+    private static String periodLabel(PayrollPeriod period) {
+        YearMonth ym = YearMonth.from(period.getPeriod());
+        return String.format("%02d/%d", ym.getMonthValue(), ym.getYear());
     }
 
     // ─────────────────────────── Payslip ───────────────────────────
@@ -626,6 +973,18 @@ public class PayrollServiceImpl implements PayrollService {
         return ctx;
     }
 
+    /**
+     * Chỉ chủ trường (root owner). Tách bạch người LẬP (kế toán khoá kỳ) và người DUYỆT
+     * CHI / xác nhận đã chi — kế toán không được tự duyệt số mình lập.
+     */
+    private CallerContext requireRootOwner(User caller) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        if (!ctx.isRootOwner()) {
+            throw new ForbiddenException("Chỉ chủ trường mới duyệt chi / xác nhận đã chi bảng lương.");
+        }
+        return ctx;
+    }
+
     private PayrollPeriod findOwnedPeriod(User caller, Integer periodId) {
         CallerContext ctx = callerContextService.resolve(caller);
         PayrollPeriod period = periodRepository.findById(periodId)
@@ -655,6 +1014,10 @@ public class PayrollServiceImpl implements PayrollService {
     }
 
     private PeriodDetail buildPeriodDetail(PayrollPeriod period) {
+        return buildPeriodDetail(period, List.of());
+    }
+
+    private PeriodDetail buildPeriodDetail(PayrollPeriod period, List<String> warnings) {
         List<PayrollItem> items = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId());
         Map<SubjectKey, Subject> subjectByKey = new LinkedHashMap<>();
         for (Subject subject : allSubjects(period.getPartnerId())) {
@@ -679,7 +1042,7 @@ public class PayrollServiceImpl implements PayrollService {
                 .sorted(Comparator.comparing(StaffRow::staffName, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
 
-        return new PeriodDetail(toPeriodSummary(period), rows);
+        return new PeriodDetail(toPeriodSummary(period), rows, warnings);
     }
 
     private Payslip buildPayslip(PayrollPeriod period, Subject subject) {
@@ -912,19 +1275,45 @@ public class PayrollServiceImpl implements PayrollService {
     /** Khoá nhận diện một người: id đơn lẻ không đủ vì staff và teacher đánh số độc lập. */
     private record SubjectKey(PayrollSubjectType type, Integer id) {}
 
-    private static CompensationView toCompensationView(StaffCompensation c, String staffName) {
+    private static CompensationView toCompensationView(StaffCompensation c, String staffName,
+                                                       List<CompensationAllowance> allowances) {
         return new CompensationView(c.getId(), c.getStaffId(), c.getSubjectType(), staffName,
-                c.getEffectiveFrom(), c.getEffectiveTo(), c.getBaseAmount(), c.getCurrency(), c.getNote());
+                c.getEffectiveFrom(), c.getEffectiveTo(), c.getBaseAmount(), c.getCurrency(), c.getNote(),
+                allowances.stream()
+                        .map(a -> new AllowanceView(a.getId(), a.getItemType(), a.getLabel(), a.getAmount()))
+                        .toList());
+    }
+
+    private Map<Integer, List<CompensationAllowance>> allowancesByCompensation(List<StaffCompensation> comps) {
+        if (comps.isEmpty()) return Map.of();
+        Map<Integer, List<CompensationAllowance>> out = new HashMap<>();
+        for (CompensationAllowance a : allowanceRepository.findByCompensationIdInOrderByIdAsc(
+                comps.stream().map(StaffCompensation::getId).toList())) {
+            out.computeIfAbsent(a.getCompensationId(), k -> new ArrayList<>()).add(a);
+        }
+        return out;
+    }
+
+    /** Tên người thao tác cho timeline; user đã xoá → "#id" thay vì null để UI không trống. */
+    private String userName(Integer userId) {
+        if (userId == null) return null;
+        return userRepository.findById(userId)
+                .map(u -> u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName() : u.getUsername())
+                .orElse("#" + userId);
     }
 
     private static ItemView toItemView(PayrollItem item, String staffName) {
         return new ItemView(item.getId(), item.getStaffId(), item.getSubjectType(), staffName,
-                item.getItemType(), item.getLabel(), item.getAmount(), item.getNote());
+                item.getItemType(), item.getLabel(), item.getAmount(), item.getNote(),
+                item.getItemType() != PayrollItemType.BASE && item.getAllowanceId() == null && item.getSourceRefId() == null);
     }
 
-    private static PeriodSummary toPeriodSummary(PayrollPeriod p) {
+    private PeriodSummary toPeriodSummary(PayrollPeriod p) {
         return new PeriodSummary(p.getId(), p.getPeriod(), p.getStatus(), p.getCurrency(),
-                p.getTotalGross(), p.getTotalDeduction(), p.getTotalNet(), p.getStaffCount());
+                p.getTotalGross(), p.getTotalDeduction(), p.getTotalNet(), p.getStaffCount(),
+                p.getLockedAt(), userName(p.getLockedBy()),
+                p.getApprovedAt(), userName(p.getApprovedBy()),
+                p.getPaidAt(), userName(p.getPaidBy()));
     }
 
     private static LocalDate parsePeriod(String period) {
