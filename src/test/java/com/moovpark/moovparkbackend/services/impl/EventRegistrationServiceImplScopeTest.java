@@ -50,6 +50,7 @@ class EventRegistrationServiceImplScopeTest {
     @Mock QRCodeService qrCodeService;
     @Mock EmailService emailService;
     @Mock TenantPublicUrlResolver tenantPublicUrlResolver;
+    @Mock com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
 
     @InjectMocks EventRegistrationServiceImpl service;
 
@@ -60,14 +61,15 @@ class EventRegistrationServiceImplScopeTest {
         when(callerContextService.resolve(caller)).thenReturn(rootContext());
         when(partnerScopeResolver.resolve(1)).thenReturn(List.of(1, 2));
         when(partnerScopeResolver.resolve(2)).thenReturn(List.of(2));
-        when(registrationRepository.pageByPartnerScope(List.of(2), "", "", page))
+        when(phoneBlindIndex.searchTerms("")).thenReturn(com.moovpark.moovparkbackend.utils.PhoneBlindIndex.SearchTerms.NONE);
+        when(registrationRepository.pageByPartnerScope(List.of(2), "", "", "", "", "", page))
                 .thenReturn(Page.empty(page));
 
         Page<EventRegistration> result = service.pagePartnerRegistrations(
                 caller, 2, "", "", page);
 
         assertThat(result).isEmpty();
-        verify(registrationRepository).pageByPartnerScope(List.of(2), "", "", page);
+        verify(registrationRepository).pageByPartnerScope(List.of(2), "", "", "", "", "", page);
     }
 
     @Test
@@ -80,7 +82,7 @@ class EventRegistrationServiceImplScopeTest {
                 caller, 99, "", "", PageRequest.of(0, 25)))
                 .isInstanceOf(ForbiddenException.class);
 
-        verify(registrationRepository, never()).pageByPartnerScope(any(), any(), any(), any());
+        verify(registrationRepository, never()).pageByPartnerScope(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test

@@ -49,11 +49,22 @@ public class Lead {
     @Column(name = "parent_name", nullable = false)
     private String parentName;
 
-    @Column(name = "parent_phone", length = 50)
+    /** Mã hoá at rest — dedupe lead (findSiblingLeads) đi qua {@link #parentPhoneHash}. */
+    @Column(name = "parent_phone", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String parentPhone;
 
-    @Column(name = "parent_email", length = 100)
+    /** HMAC-SHA256(chữ số SĐT) — NULL = row cũ chưa backfill. */
+    @Column(name = "parent_phone_hash", length = 64)
+    private String parentPhoneHash;
+
+    /** Mã hoá at rest — dedupe lead đi qua {@link #parentEmailHash} (lowercase). */
+    @Column(name = "parent_email", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String parentEmail;
+
+    @Column(name = "parent_email_hash", length = 64)
+    private String parentEmailHash;
 
     @Nationalized
     @Column(name = "child_name")
@@ -119,10 +130,19 @@ public class Lead {
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
         this.updatedAt = LocalDateTime.now();
+        syncContactIndex();
     }
 
     @PreUpdate
     protected void onUpdate() {
         this.updatedAt = LocalDateTime.now();
+        syncContactIndex();
+    }
+
+    private void syncContactIndex() {
+        var phoneIndex = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.instance();
+        if (phoneIndex != null) this.parentPhoneHash = phoneIndex.hash(parentPhone);
+        var idIndex = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (idIndex != null) this.parentEmailHash = idIndex.hash(parentEmail);
     }
 }

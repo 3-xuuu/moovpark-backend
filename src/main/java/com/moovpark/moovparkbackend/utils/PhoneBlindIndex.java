@@ -87,6 +87,14 @@ public class PhoneBlindIndex {
         return digest(digits);
     }
 
+    /** Như {@link #hash} nhưng qua INSTANCE và trả "" thay vì null — cho default method trong repository. */
+    public static String hashOrEmpty(String phone) {
+        PhoneBlindIndex i = INSTANCE;
+        if (i == null || phone == null) return "";
+        String h = i.hash(phone);
+        return h == null ? "" : h;
+    }
+
     /** 4 số cuối (hoặc ít hơn nếu số ngắn) — null nếu không có chữ số nào. */
     public static String tail(String phone) {
         String digits = normalize(phone);

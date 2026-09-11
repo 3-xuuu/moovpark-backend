@@ -154,27 +154,47 @@ public interface LeadRepository extends JpaRepository<Lead, Integer> {
             WHERE (l.assignedPartnerId = :partnerId
                    OR l.assignedPartnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId))
               AND l.id <> :excludeLeadId
-              AND ((:email <> '' AND LOWER(l.parentEmail) = LOWER(:email))
-                OR (:phone <> '' AND l.parentPhone = :phone))
+              AND ((:emailHash <> '' AND (l.parentEmailHash = :emailHash OR LOWER(l.parentEmail) = LOWER(:email)))
+                OR (:phoneHash <> '' AND (l.parentPhoneHash = :phoneHash OR l.parentPhone = :phone)))
             ORDER BY l.createdAt DESC
             """)
-    List<Lead> findSiblingLeads(@Param("partnerId") Integer partnerId,
-                                @Param("excludeLeadId") Integer excludeLeadId,
-                                @Param("email") String email,
-                                @Param("phone") String phone);
+    List<Lead> findSiblingLeadsByHash(@Param("partnerId") Integer partnerId,
+                                      @Param("excludeLeadId") Integer excludeLeadId,
+                                      @Param("email") String email,
+                                      @Param("emailHash") String emailHash,
+                                      @Param("phone") String phone,
+                                      @Param("phoneHash") String phoneHash);
+
+    /**
+     * parentEmail/parentPhone da MA HOA -> so qua hash (ve plain giu cho row cu chua
+     * backfill, xem UserRepository). Giu chu ky cu cho caller.
+     */
+    default List<Lead> findSiblingLeads(Integer partnerId, Integer excludeLeadId, String email, String phone) {
+        return findSiblingLeadsByHash(partnerId, excludeLeadId,
+                email == null ? "" : email, com.moovpark.moovparkbackend.utils.IdentityBlindIndex.searchHashOrEmpty(email),
+                phone == null ? "" : phone, com.moovpark.moovparkbackend.utils.PhoneBlindIndex.hashOrEmpty(phone));
+    }
 
     @Query("""
             SELECT l FROM Lead l
             WHERE l.assignedPartnerId = :partnerId
               AND l.id <> :excludeLeadId
-              AND ((:email <> '' AND LOWER(l.parentEmail) = LOWER(:email))
-                OR (:phone <> '' AND l.parentPhone = :phone))
+              AND ((:emailHash <> '' AND (l.parentEmailHash = :emailHash OR LOWER(l.parentEmail) = LOWER(:email)))
+                OR (:phoneHash <> '' AND (l.parentPhoneHash = :phoneHash OR l.parentPhone = :phone)))
             ORDER BY l.createdAt DESC
             """)
-    List<Lead> findSiblingLeadsAtNode(@Param("partnerId") Integer partnerId,
-                                      @Param("excludeLeadId") Integer excludeLeadId,
-                                      @Param("email") String email,
-                                      @Param("phone") String phone);
+    List<Lead> findSiblingLeadsAtNodeByHash(@Param("partnerId") Integer partnerId,
+                                            @Param("excludeLeadId") Integer excludeLeadId,
+                                            @Param("email") String email,
+                                            @Param("emailHash") String emailHash,
+                                            @Param("phone") String phone,
+                                            @Param("phoneHash") String phoneHash);
+
+    default List<Lead> findSiblingLeadsAtNode(Integer partnerId, Integer excludeLeadId, String email, String phone) {
+        return findSiblingLeadsAtNodeByHash(partnerId, excludeLeadId,
+                email == null ? "" : email, com.moovpark.moovparkbackend.utils.IdentityBlindIndex.searchHashOrEmpty(email),
+                phone == null ? "" : phone, com.moovpark.moovparkbackend.utils.PhoneBlindIndex.hashOrEmpty(phone));
+    }
 
     /** Đếm theo stage cho 1 SALES — nguồn convert-rate KPI (Phase 3). */
     long countByAssignedStaffIdAndStage(Integer assignedStaffId, LeadStage stage);

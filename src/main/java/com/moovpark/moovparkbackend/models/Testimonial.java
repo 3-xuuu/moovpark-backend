@@ -90,6 +90,7 @@ public class Testimonial extends BaseEntity {
      * Email cua khach (chi luu khi source=CUSTOMER) â€” dung de admin lien lac
      * verify hoac thong bao khi review duoc duyet. KHONG hien public.
      */
-    @Column(name = "customer_email", columnDefinition = "VARCHAR(255)")
+    @Column(name = "customer_email", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String customerEmail;
 }

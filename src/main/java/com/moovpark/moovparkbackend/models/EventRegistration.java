@@ -48,11 +48,26 @@ public class EventRegistration extends BaseEntity {
     private String customerName;
 
     /** SDT la kenh lien lac chinh o thi truong VN. */
-    @Column(name = "customer_phone", nullable = false, length = 50)
+    /** Mã hoá at rest — search đi qua {@link #customerPhoneHash}/{@link #customerPhoneTail}. */
+    @Column(name = "customer_phone", nullable = false, columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String customerPhone;
 
-    @Column(name = "customer_email", length = 255)
+    /** HMAC-SHA256(chữ số SĐT) — khớp chính xác. NULL = row cũ chưa backfill. */
+    @Column(name = "customer_phone_hash", length = 64)
+    private String customerPhoneHash;
+
+    /** 4 số cuối plaintext — khớp đuôi số. */
+    @Column(name = "customer_phone_tail", length = 8)
+    private String customerPhoneTail;
+
+    /** Mã hoá at rest — search khớp email chính xác qua {@link #customerEmailHash}. */
+    @Column(name = "customer_email", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String customerEmail;
+
+    @Column(name = "customer_email_hash", length = 64)
+    private String customerEmailHash;
 
     /**
      * So nguoi tham gia (vd phu huynh dan 2 con). Default 1.
@@ -195,4 +210,17 @@ public class EventRegistration extends BaseEntity {
         int done = checkedInCount == null ? 0 : checkedInCount;
         return Math.max(0, total - done);
     }
+
+    @PrePersist
+    @PreUpdate
+    void syncContactIndex() {
+        var phoneIndex = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.instance();
+        if (phoneIndex != null) {
+            this.customerPhoneHash = phoneIndex.hash(customerPhone);
+            this.customerPhoneTail = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.tail(customerPhone);
+        }
+        var idIndex = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (idIndex != null) this.customerEmailHash = idIndex.hash(customerEmail);
+    }
+
 }

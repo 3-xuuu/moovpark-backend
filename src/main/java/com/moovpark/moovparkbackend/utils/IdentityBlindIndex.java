@@ -91,6 +91,12 @@ public class IdentityBlindIndex {
         return h == null ? "" : h;
     }
 
+    /** Như {@link #hashOf} nhưng trả "" thay vì null — cho tham số JPQL so {@code <> ''}. */
+    public static String searchHashOrEmpty(String value) {
+        String h = hashOf(value);
+        return h == null ? "" : h;
+    }
+
     /** trim + lowercase; null/rỗng → null. */
     public static String normalize(String value) {
         if (value == null) return null;

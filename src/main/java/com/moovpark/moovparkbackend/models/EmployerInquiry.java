@@ -23,14 +23,16 @@ public class EmployerInquiry extends BaseEntity {
     @Column(nullable = false, length = 150)
     private String name;
 
-    @Column(nullable = false, length = 255)
+    @Column(nullable = false, columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
     @Nationalized
     @Column(name = "center_name", nullable = false, length = 200)
     private String centerName;
 
-    @Column(length = 50)
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phone;
 
     @Enumerated(EnumType.STRING)

@@ -28,6 +28,9 @@ import java.util.function.Function;
  *       hoá phone/address cùng row (không có hash riêng, dùng email_hash làm mốc
  *       "đã xử lý"). success_managers + staffs fallback không có tra cứu → mã hoá
  *       lười qua converter khi ghi lại, không backfill.</li>
+ *   <li>V20260911_04: leads.parent_phone/parent_email, event_registrations.
+ *       customer_phone(+tail)/customer_email. franchise/employer_inquiries,
+ *       testimonials: mã hoá lười.</li>
  * </ul>
  *
  * <p>WHY chạy ở boot bằng JDBC thay vì để converter "mã hoá lười" như các cột PII
@@ -78,6 +81,19 @@ public class PiiIndexBackfill implements ApplicationRunner {
         backfillWithSiblings("talent_otp_codes", "email", "email_hash", List.of());
         backfillWithSiblings("meeting_bookings", "email", "email_hash", List.of("phone"));
         backfillWithSiblings("partners", "email", "email_hash", List.of("phone", "address"));
+        // V20260911_04: form public. leads/event_registrations moi cot co hash rieng.
+        backfill("leads", "parent_phone", "parent_phone_hash",
+                "UPDATE leads SET parent_phone = ?, parent_phone_hash = ? WHERE id = ?",
+                v -> new Object[]{phoneBlindIndex.hash(v)});
+        backfill("leads", "parent_email", "parent_email_hash",
+                "UPDATE leads SET parent_email = ?, parent_email_hash = ? WHERE id = ?",
+                v -> new Object[]{identityBlindIndex.hash(v)});
+        backfill("event_registrations", "customer_phone", "customer_phone_hash",
+                "UPDATE event_registrations SET customer_phone = ?, customer_phone_hash = ?, customer_phone_tail = ? WHERE id = ?",
+                v -> new Object[]{phoneBlindIndex.hash(v), PhoneBlindIndex.tail(v)});
+        backfill("event_registrations", "customer_email", "customer_email_hash",
+                "UPDATE event_registrations SET customer_email = ?, customer_email_hash = ? WHERE id = ?",
+                v -> new Object[]{identityBlindIndex.hash(v)});
     }
 
     /**

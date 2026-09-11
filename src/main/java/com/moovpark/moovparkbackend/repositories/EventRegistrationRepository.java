@@ -62,14 +62,18 @@ public interface EventRegistrationRepository extends JpaRepository<EventRegistra
               AND (:status = '' OR r.status = :status)
               AND (:search = '' OR
                    LOWER(r.customerName)  LIKE LOWER(CONCAT('%', :search, '%')) OR
-                   LOWER(r.customerPhone) LIKE LOWER(CONCAT('%', :search, '%')) OR
-                   LOWER(r.customerEmail) LIKE LOWER(CONCAT('%', :search, '%')))
+                   (:phoneHash <> '' AND r.customerPhoneHash = :phoneHash) OR
+                   (:phoneTail <> '' AND r.customerPhoneTail LIKE CONCAT('%', :phoneTail)) OR
+                   (:emailHash <> '' AND r.customerEmailHash = :emailHash))
             ORDER BY r.createdAt DESC
             """)
     Page<EventRegistration> pageByPartnerScope(
             @Param("partnerIds") List<Integer> partnerIds,
             @Param("status") String status,
             @Param("search") String search,
+            @Param("phoneHash") String phoneHash,
+            @Param("phoneTail") String phoneTail,
+            @Param("emailHash") String emailHash,
             Pageable pageable);
 
     /**

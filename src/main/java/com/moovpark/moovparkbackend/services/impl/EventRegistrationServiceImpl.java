@@ -57,6 +57,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
      * subdomain do resolver quyet, CUNG quy tac voi link ve khach vang lai.
      */
     private final TenantPublicUrlResolver tenantPublicUrlResolver;
+    private final com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
 
     @Override
     @Transactional
@@ -119,7 +120,10 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         List<Integer> scope = resolveRequestedScope(caller, partnerId);
         String normalizedStatus = (status == null) ? "" : status.trim();
         String normalizedSearch = (search == null) ? "" : search.trim();
-        return registrationRepository.pageByPartnerScope(scope, normalizedStatus, normalizedSearch, pageable);
+        var phoneTerms = phoneBlindIndex.searchTerms(normalizedSearch);
+        return registrationRepository.pageByPartnerScope(scope, normalizedStatus, normalizedSearch,
+                phoneTerms.phoneHash(), phoneTerms.phoneTail(),
+                com.moovpark.moovparkbackend.utils.IdentityBlindIndex.searchHash(normalizedSearch), pageable);
     }
 
     @Override
