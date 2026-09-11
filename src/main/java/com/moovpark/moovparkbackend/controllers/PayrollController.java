@@ -216,14 +216,14 @@ public class PayrollController {
         return ResponseEntity.ok(service.lockPeriod(user, periodId));
     }
 
-    @Operation(summary = "[OWNER] Duyệt chi (LOCKED → APPROVED)")
+    @Operation(summary = "[MANAGER] Duyệt chi (LOCKED → APPROVED)")
     @PostMapping("/periods/{periodId}/approve")
     public ResponseEntity<PeriodDetail> approvePeriod(
             @AuthenticationPrincipal User user, @PathVariable Integer periodId) {
         return ResponseEntity.ok(service.approvePeriod(user, periodId));
     }
 
-    @Operation(summary = "[OWNER] Đánh dấu đã chi (APPROVED → PAID)")
+    @Operation(summary = "[MANAGER] Đánh dấu đã chi (APPROVED → PAID)")
     @PostMapping("/periods/{periodId}/mark-paid")
     public ResponseEntity<PeriodDetail> markPaid(
             @AuthenticationPrincipal User user, @PathVariable Integer periodId) {

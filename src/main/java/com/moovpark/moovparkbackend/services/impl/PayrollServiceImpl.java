@@ -1094,7 +1094,8 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail approvePeriod(User caller, Integer periodId) {
-        requireRootOwner(caller);
+        // Chủ trường HOẶC kế toán root — user chốt 2026-09-11: kế toán được duyệt + xác nhận chi.
+        requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.LOCKED) {
             throw new BusinessException("Chỉ duyệt được kỳ đã khoá (LOCKED).");
@@ -1113,7 +1114,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail markPaid(User caller, Integer periodId) {
-        requireRootOwner(caller);
+        requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
             throw new BusinessException("Chỉ chi được kỳ đã duyệt (APPROVED).");
@@ -1238,18 +1239,6 @@ public class PayrollServiceImpl implements PayrollService {
         boolean allowed = ctx.isRootOwner() || (ctx.isRootNode() && ctx.role() == StaffRole.ACCOUNTANT);
         if (!allowed) {
             throw new ForbiddenException("Chỉ chủ trường hoặc kế toán mới quản lý bảng lương.");
-        }
-        return ctx;
-    }
-
-    /**
-     * Chỉ chủ trường (root owner). Tách bạch người LẬP (kế toán khoá kỳ) và người DUYỆT
-     * CHI / xác nhận đã chi — kế toán không được tự duyệt số mình lập.
-     */
-    private CallerContext requireRootOwner(User caller) {
-        CallerContext ctx = callerContextService.resolve(caller);
-        if (!ctx.isRootOwner()) {
-            throw new ForbiddenException("Chỉ chủ trường mới duyệt chi / xác nhận đã chi bảng lương.");
         }
         return ctx;
     }
