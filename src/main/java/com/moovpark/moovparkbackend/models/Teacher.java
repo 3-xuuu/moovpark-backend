@@ -59,7 +59,24 @@ public class Teacher extends BaseEntity {
     @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;
 
+    /**
+     * Mã hoá at rest. findByEmail + search đi qua {@link #emailHash} (exact-match,
+     * lowercase), xem {@link com.moovpark.moovparkbackend.utils.IdentityBlindIndex}.
+     */
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
+
+    /** HMAC-SHA256(lowercase email) — NULL = row cũ chưa backfill. */
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
+
+    @PrePersist
+    @PreUpdate
+    void syncEmailIndex() {
+        var index = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (index == null) return; // context chưa lên — backfill runner sẽ vá.
+        this.emailHash = index.hash(email);
+    }
 
     @Column(name = "date_of_birth")
     private LocalDate dateOfBirth;

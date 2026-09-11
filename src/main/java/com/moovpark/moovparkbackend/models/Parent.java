@@ -48,20 +48,26 @@ public class Parent extends BaseEntity {
     private String phoneTail;
 
     /**
-     * WHY KHÔNG mã hoá email?
-     * -> Dùng để đăng nhập + dedupe import (exact-match/UNIQUE ở User/Parent/Teacher/
-     *    Partner/Staff...) và LIKE search. Cần blind index cho cả cụm bảng + đổi
-     *    luồng login — việc riêng, chưa làm.
+     * Mã hoá at rest. findByEmail + search đi qua {@link #emailHash} (exact-match,
+     * lowercase) — search một phần email không còn, gõ đủ email hoặc tìm theo tên.
      */
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
+
+    /** HMAC-SHA256(lowercase email) — NULL = row cũ chưa backfill. */
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
 
     @PrePersist
     @PreUpdate
-    void syncPhoneIndex() {
-        var index = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.instance();
-        if (index == null) return; // context chưa lên — backfill runner sẽ vá sau.
-        this.phoneHash = index.hash(phone);
-        this.phoneTail = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.tail(phone);
+    void syncBlindIndexes() {
+        var phoneIndex = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.instance();
+        if (phoneIndex != null) { // context chưa lên — backfill runner sẽ vá sau.
+            this.phoneHash = phoneIndex.hash(phone);
+            this.phoneTail = com.moovpark.moovparkbackend.utils.PhoneBlindIndex.tail(phone);
+        }
+        var idIndex = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (idIndex != null) this.emailHash = idIndex.hash(email);
     }
 
     /** Mã hoá at rest (AES-256-GCM) — địa chỉ không dùng cho tra cứu/search ở đâu. */

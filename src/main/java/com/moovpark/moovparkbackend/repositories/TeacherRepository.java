@@ -35,7 +35,14 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
     @EntityGraph(attributePaths = {"certificates"})
     Optional<Teacher> findWithCertificatesById(Integer id);
 
-    Optional<Teacher> findByEmail(String email);
+    /** Email da ma hoa -> tra qua emailHash; ve plain cho row cu chua backfill (xem UserRepository). */
+    @Query("SELECT t FROM Teacher t WHERE t.emailHash = :hash OR t.email = :plain")
+    Optional<Teacher> findByEmailHashOrPlain(@Param("hash") String hash, @Param("plain") String plain);
+
+    default Optional<Teacher> findByEmail(String email) {
+        if (email == null) return Optional.empty();
+        return findByEmailHashOrPlain(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email), email);
+    }
 
     /**
      * WHY: System Admin xem toan bo teachers cross-tenant.
@@ -119,12 +126,13 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
             WHERE t.rootTenantId = :rootTenantId
               AND (:search = '' OR
                    LOWER(t.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
-                   LOWER(t.email)    LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   (:emailHash <> '' AND t.emailHash = :emailHash) OR
                    LOWER(t.degree)   LIKE LOWER(CONCAT('%', :search, '%')))
             """)
     Page<Integer> pageTeacherIds(
             @Param("rootTenantId") Integer rootTenantId,
             @Param("search") String search,
+            @Param("emailHash") String emailHash,
             Pageable pageable);
 
     @EntityGraph(attributePaths = {"certificates", "rootTenant"})
@@ -144,11 +152,12 @@ public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
             )
               AND (:search = '' OR
                    LOWER(t.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
-                   LOWER(t.email)    LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   (:emailHash <> '' AND t.emailHash = :emailHash) OR
                    LOWER(t.degree)   LIKE LOWER(CONCAT('%', :search, '%')))
             """)
     Page<Integer> pageAssignedToZoneIds(
             @Param("zoneId") Integer zoneId,
             @Param("search") String search,
+            @Param("emailHash") String emailHash,
             Pageable pageable);
 }

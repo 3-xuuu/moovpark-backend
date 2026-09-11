@@ -22,14 +22,39 @@ import java.util.stream.Collectors;
 @AllArgsConstructor
 public class User extends BaseEntity implements UserDetails {
 
-    @Column(unique = true, nullable = false)
+    /**
+     * Mã hoá at rest (AES-256-GCM). username = email ở hầu hết tài khoản nên
+     * phải mã hoá cùng email. Login/tra cứu đi qua {@link #usernameHash} —
+     * {@code UserRepository.findByUsername} là default method tự hash, call site
+     * không đổi. UNIQUE cũ trên cột này giờ vô hiệu (ciphertext random) — dedupe
+     * dựa vào existsBy* + hash, xem {@link com.moovpark.moovparkbackend.utils.IdentityBlindIndex}.
+     */
+    @Column(nullable = false)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String username;
+
+    /** HMAC-SHA256(lowercase username) — NULL = row cũ chưa backfill. */
+    @Column(name = "username_hash", length = 64)
+    private String usernameHash;
 
     @Column(nullable = false)
     private String password;
 
-    @Column(unique = true)
+    /** Mã hoá at rest — tra cứu qua {@link #emailHash}. */
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
+
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
+
+    @PrePersist
+    @PreUpdate
+    void syncIdentityIndex() {
+        var index = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (index == null) return; // context chưa lên — backfill runner sẽ vá.
+        this.usernameHash = index.hash(username);
+        this.emailHash = index.hash(email);
+    }
 
     @Column(name = "full_name", columnDefinition = "VARCHAR(255)")
     private String fullName;

@@ -82,9 +82,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         Page<Integer> idPage;
         if (partner.getParentId() != null) {
             // Zone caller — scope theo assignment (page bang query rieng).
-            idPage = teacherRepository.pageAssignedToZoneIds(partner.getId(), normalizedSearch, pageable);
+            idPage = teacherRepository.pageAssignedToZoneIds(partner.getId(), normalizedSearch, com.moovpark.moovparkbackend.utils.IdentityBlindIndex.searchHash(normalizedSearch), pageable);
         } else {
-            idPage = teacherRepository.pageTeacherIds(effectiveRoot, normalizedSearch, pageable);
+            idPage = teacherRepository.pageTeacherIds(effectiveRoot, normalizedSearch, com.moovpark.moovparkbackend.utils.IdentityBlindIndex.searchHash(normalizedSearch), pageable);
         }
         if (idPage.isEmpty()) return new PageImpl<>(List.of(), pageable, idPage.getTotalElements());
 

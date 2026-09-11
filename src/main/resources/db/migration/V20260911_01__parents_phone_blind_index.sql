@@ -2,7 +2,7 @@
 -- van tra cuu HS theo SDT duoc. Xem PhoneBlindIndex.java.
 --   phone_hash = HMAC-SHA256(chu so cua phone) -> khop chinh xac
 --   phone_tail = 4 so cuoi plaintext          -> khop duoi so
--- Khong backfill o day (can khoa HMAC, SQL khong co) -> ParentPhoneIndexBackfill
+-- Khong backfill o day (can khoa HMAC, SQL khong co) -> PiiIndexBackfill
 -- chay luc boot, dien row co phone_hash IS NULL va ma hoa luon cot phone.
 ALTER TABLE parents ADD COLUMN IF NOT EXISTS phone_hash VARCHAR(64);
 ALTER TABLE parents ADD COLUMN IF NOT EXISTS phone_tail VARCHAR(8);

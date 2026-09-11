@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.utils.IdentityBlindIndex;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,13 +15,54 @@ import java.util.Optional;
 @Repository
 public interface UserRepository extends JpaRepository<User, Integer> {
 
-    Optional<User> findByUsername(String username);
+    // ------------------------------------------------------------------
+    // username / email da MA HOA (random IV) -> khong so sanh thang cot duoc.
+    // Cac method duoi giu NGUYEN ten + chu ky cu (17+ call site khong doi) nhung
+    // la default method: tu hash qua IdentityBlindIndex roi goi query hash.
+    //
+    // WHY dual-path "hash = :h OR cot = :plain"? Row CU chua backfill (hash NULL,
+    // cot con plaintext) van phai login duoc -> ve plain khop. Sau backfill cot
+    // la ciphertext nen ve plain khong bao gio khop, vo hai. Chong lockout toan
+    // he thong neu backfill loi giua chung tren prod.
+    // ------------------------------------------------------------------
 
-    Optional<User> findByEmail(String email);
+    @Query("SELECT u FROM User u WHERE u.usernameHash = :hash OR u.username = :plain")
+    Optional<User> findByUsernameHashOrPlain(@Param("hash") String hash, @Param("plain") String plain);
 
-    boolean existsByUsername(String username);
+    @Query("SELECT u FROM User u WHERE u.emailHash = :hash OR u.email = :plain")
+    Optional<User> findByEmailHashOrPlain(@Param("hash") String hash, @Param("plain") String plain);
 
-    boolean existsByEmail(String email);
+    @Query("SELECT COUNT(u) > 0 FROM User u WHERE u.usernameHash = :hash OR u.username = :plain")
+    boolean existsByUsernameHashOrPlain(@Param("hash") String hash, @Param("plain") String plain);
+
+    @Query("SELECT COUNT(u) > 0 FROM User u WHERE u.emailHash = :hash OR u.email = :plain")
+    boolean existsByEmailHashOrPlain(@Param("hash") String hash, @Param("plain") String plain);
+
+    @Query("""
+            SELECT u FROM User u
+            WHERE u.usernameHash IN :hashes OR u.emailHash IN :hashes
+               OR u.username IN :plains OR u.email IN :plains
+            """)
+    List<User> findByIdentityHashInOrPlainIn(@Param("hashes") Collection<String> hashes,
+                                             @Param("plains") Collection<String> plains);
+
+    default Optional<User> findByUsername(String username) {
+        if (username == null) return Optional.empty();
+        return findByUsernameHashOrPlain(IdentityBlindIndex.hashOf(username), username);
+    }
+
+    default Optional<User> findByEmail(String email) {
+        if (email == null) return Optional.empty();
+        return findByEmailHashOrPlain(IdentityBlindIndex.hashOf(email), email);
+    }
+
+    default boolean existsByUsername(String username) {
+        return username != null && existsByUsernameHashOrPlain(IdentityBlindIndex.hashOf(username), username);
+    }
+
+    default boolean existsByEmail(String email) {
+        return email != null && existsByEmailHashOrPlain(IdentityBlindIndex.hashOf(email), email);
+    }
 
     /**
      * Bulk exists-check cho import Excel: thay vi 2 query/dong (existsByUsername +
@@ -28,7 +70,14 @@ public interface UserRepository extends JpaRepository<User, Integer> {
      * trung khop danh sach email trong file. Ca 2 tham so cung truyen 1 collection
      * (username == email == emailKey o luong tao PH qua import).
      */
-    List<User> findByUsernameInOrEmailIn(Collection<String> usernames, Collection<String> emails);
+    default List<User> findByUsernameInOrEmailIn(Collection<String> usernames, Collection<String> emails) {
+        java.util.Set<String> plains = new java.util.HashSet<>();
+        if (usernames != null) plains.addAll(usernames);
+        if (emails != null) plains.addAll(emails);
+        plains.remove(null);
+        if (plains.isEmpty()) return List.of();
+        return findByIdentityHashInOrPlainIn(IdentityBlindIndex.hashAll(plains), plains);
+    }
 
     /**
      * List user theo 1 role cụ thể (vd SYSTEM_ACCOUNTANT) — phục vụ trang quản lý

@@ -111,6 +111,7 @@ public class StudentServiceImpl implements StudentService {
         var phoneTerms = phoneBlindIndex.searchTerms(normalized);
         return parentRepository
                 .searchByPartnerId(context.partnerId(), normalized, phoneTerms.phoneHash(), phoneTerms.phoneTail(),
+                        com.moovpark.moovparkbackend.utils.IdentityBlindIndex.searchHash(normalized),
                         org.springframework.data.domain.PageRequest.of(0, safeLimit))
                 .stream()
                 .map(p -> new StudentResponse.ParentSummary(p.getId(), p.getFullName(), p.getPhone(), p.getEmail()))

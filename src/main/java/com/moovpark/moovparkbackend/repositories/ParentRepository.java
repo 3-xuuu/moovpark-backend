@@ -20,7 +20,15 @@ public interface ParentRepository extends JpaRepository<Parent, Integer> {
     @EntityGraph(attributePaths = {"partner"})
     Optional<Parent> findWithPartnerByUserId(Integer userId);
 
-    Optional<Parent> findByEmail(String email);
+    /** Email da ma hoa -> tra qua emailHash; ve plain cho row cu chua backfill (xem UserRepository). */
+    @org.springframework.data.jpa.repository.Query("SELECT p FROM Parent p WHERE p.emailHash = :hash OR p.email = :plain")
+    Optional<Parent> findByEmailHashOrPlain(@org.springframework.data.repository.query.Param("hash") String hash,
+                                            @org.springframework.data.repository.query.Param("plain") String plain);
+
+    default Optional<Parent> findByEmail(String email) {
+        if (email == null) return Optional.empty();
+        return findByEmailHashOrPlain(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email), email);
+    }
 
     @org.springframework.data.jpa.repository.Query("SELECT p FROM Parent p WHERE p.partnerId = :partnerId OR p.partnerId IN (SELECT sub.id FROM Partner sub WHERE sub.parentId = :partnerId)")
     List<Parent> findByPartnerId(@org.springframework.data.repository.query.Param("partnerId") Integer partnerId);
@@ -43,12 +51,13 @@ public interface ParentRepository extends JpaRepository<Parent, Integer> {
                    LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
                    (:phoneHash <> '' AND p.phoneHash = :phoneHash) OR
                    (:phoneTail <> '' AND p.phoneTail LIKE CONCAT('%', :phoneTail)) OR
-                   LOWER(p.email)    LIKE LOWER(CONCAT('%', :search, '%')))
+                   (:emailHash <> '' AND p.emailHash = :emailHash))
             ORDER BY p.fullName ASC
             """)
     List<Parent> searchByPartnerId(@Param("partnerId") Integer partnerId,
                                    @Param("search") String search,
                                    @Param("phoneHash") String phoneHash,
                                    @Param("phoneTail") String phoneTail,
+                                   @Param("emailHash") String emailHash,
                                    Pageable pageable);
 }

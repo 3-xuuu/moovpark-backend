@@ -136,7 +136,8 @@ public class SchoolChatService {
 
         var phoneTerms = phoneBlindIndex.searchTerms(q);
         List<Parent> parents = parentRepository.searchByPartnerId(
-                ctx.rootId(), q, phoneTerms.phoneHash(), phoneTerms.phoneTail(), PageRequest.of(0, CONTACT_LIMIT));
+                ctx.rootId(), q, phoneTerms.phoneHash(), phoneTerms.phoneTail(),
+                com.moovpark.moovparkbackend.utils.IdentityBlindIndex.searchHash(q), PageRequest.of(0, CONTACT_LIMIT));
 
         return parents.stream()
                 .map(p -> ParentContact.builder()

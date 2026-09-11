@@ -82,8 +82,13 @@ public interface StaffRepository extends JpaRepository<Staff, Integer> {
     Optional<Staff> findByUserId(@Param("userId") Integer userId);
 
     /** WHY: Staff không còn field email → tìm qua User.email (SSoT). */
-    @Query("SELECT s FROM Staff s JOIN s.user u WHERE u.email = :email AND s.isActive = true")
-    Optional<Staff> findByEmail(@Param("email") String email);
+    @Query("SELECT s FROM Staff s JOIN s.user u WHERE (u.emailHash = :hash OR u.email = :plain) AND s.isActive = true")
+    Optional<Staff> findByEmailHashOrPlain(@Param("hash") String hash, @Param("plain") String plain);
+
+    default Optional<Staff> findByEmail(String email) {
+        if (email == null) return Optional.empty();
+        return findByEmailHashOrPlain(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email), email);
+    }
 
     // --- Existence checks ---
 
