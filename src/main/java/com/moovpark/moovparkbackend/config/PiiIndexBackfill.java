@@ -94,6 +94,66 @@ public class PiiIndexBackfill implements ApplicationRunner {
         backfill("event_registrations", "customer_email", "customer_email_hash",
                 "UPDATE event_registrations SET customer_email = ?, customer_email_hash = ? WHERE id = ?",
                 v -> new Object[]{identityBlindIndex.hash(v)});
+
+        // Cột mã hoá KHÔNG có hash marker (không tra cứu): dò row còn plaintext rồi mã hoá.
+        // Sau lần đầu, filter SQL trả 0 row → rẻ.
+        encryptPlaintext("affiliate_accounts", List.of("bank_name", "bank_account_no", "bank_account_holder", "bank_branch"));
+        encryptPlaintext("affiliate_payouts", List.of("bank_info_snapshot"));
+        encryptPlaintext("investments", List.of("bank_account_info"));
+        encryptPlaintext("success_managers", List.of("email", "phone"));
+        encryptPlaintext("staffs", List.of("email", "phone"));
+        encryptPlaintext("franchise_inquiries", List.of("phone", "email"));
+        encryptPlaintext("employer_inquiries", List.of("email", "phone"));
+        encryptPlaintext("testimonials", List.of("customer_email"));
+        encryptPlaintext("users", List.of("phone_number"));
+        encryptPlaintext("teachers", List.of("phone_number", "address"));
+        encryptPlaintext("parents", List.of("address"));
+        encryptPlaintext("students", List.of("cccd"));
+    }
+
+    /** Ciphertext = Base64(IV 12 + tag 16 + data) → luôn ≥ 40 ký tự Base64 thuần. */
+    private static final String CIPHERTEXT_RE = "^[A-Za-z0-9+/]{40,}={0,2}$";
+
+    /**
+     * Mã hoá các cột plaintext còn sót ở bảng không có hash marker. Dò bằng regex
+     * Base64 trong SQL để chỉ kéo row còn plaintext; trong Java xác nhận lại bằng
+     * decrypt (phòng plaintext tình cờ trông như Base64 — vd token dài).
+     */
+    private void encryptPlaintext(String table, List<String> columns) {
+        if (!piiCipher.isConfigured()) return; // dev không khoá → giữ plaintext như converter.
+        try {
+            String anyPlain = columns.stream()
+                    .map(c -> "(" + c + " IS NOT NULL AND " + c + " <> '' AND " + c + " !~ '" + CIPHERTEXT_RE + "')")
+                    .reduce((a, b) -> a + " OR " + b).orElseThrow();
+            String setCols = columns.stream().map(c -> c + " = ?").reduce((a, b) -> a + ", " + b).orElseThrow();
+            int total = 0;
+            while (true) {
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT id, " + String.join(", ", columns) + " FROM " + table +
+                        " WHERE " + anyPlain + " ORDER BY id LIMIT " + BATCH);
+                if (rows.isEmpty()) break;
+                List<Object[]> params = rows.stream().map(r -> {
+                    Object[] p = new Object[columns.size() + 1];
+                    for (int i = 0; i < columns.size(); i++) {
+                        String v = (String) r.get(columns.get(i));
+                        p[i] = (v == null || v.isBlank() || isCiphertext(v)) ? v : piiCipher.encrypt(v);
+                    }
+                    p[p.length - 1] = ((Number) r.get("id")).intValue();
+                    return p;
+                }).toList();
+                jdbc.batchUpdate("UPDATE " + table + " SET " + setCols + " WHERE id = ?", params);
+                total += rows.size();
+                if (rows.size() < BATCH) break;
+            }
+            if (total > 0) log.info("PII encrypt-plaintext backfill {} {}: {} row", table, columns, total);
+        } catch (Exception e) {
+            log.error("PII encrypt-plaintext backfill {} lỗi — bỏ qua, converter sẽ mã hoá lười khi ghi lại.", table, e);
+        }
+    }
+
+    private boolean isCiphertext(String v) {
+        if (!v.matches(CIPHERTEXT_RE)) return false;
+        try { piiCipher.decrypt(v); return true; } catch (Exception e) { return false; }
     }
 
     /**

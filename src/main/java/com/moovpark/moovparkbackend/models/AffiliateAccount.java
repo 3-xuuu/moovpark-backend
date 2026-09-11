@@ -121,16 +121,22 @@ public class AffiliateAccount {
     private String repTitle;
 
     // ===================== Ngân hàng — cột thật, chi vào ĐÚNG 1 tài khoản =====================
-    @Column(name = "bank_name", length = 255)
+    // STK cá nhân KOL = PII tài chính — mã hoá at rest, không có query nào tra cứu
+    // (payout đọc qua entity rồi snapshot). TEXT vì ciphertext dài hơn plaintext.
+    @Column(name = "bank_name", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String bankName;
 
-    @Column(name = "bank_account_no", length = 50)
+    @Column(name = "bank_account_no", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String bankAccountNo;
 
-    @Column(name = "bank_account_holder", length = 255)
+    @Column(name = "bank_account_holder", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String bankAccountHolder;
 
-    @Column(name = "bank_branch", length = 255)
+    @Column(name = "bank_branch", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String bankBranch;
 
     /** SWIFT/BIC — KOL quốc tế (SG/MY...) chuyển khoản không có sẽ không chuyển được. */

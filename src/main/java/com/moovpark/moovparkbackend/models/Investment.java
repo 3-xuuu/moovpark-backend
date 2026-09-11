@@ -124,7 +124,9 @@ public class Investment {
     @Column(name = "business_license_no", length = 64)
     private String businessLicenseNo;
 
+    /** STK investor — PII tài chính, mã hoá at rest; không có query tra cứu. */
     @Column(name = "bank_account_info", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String bankAccountInfo;
 
     @Column(name = "active_branch_count")

@@ -52,7 +52,9 @@ public class AffiliatePayout {
     @Builder.Default
     private String status = "DRAFT"; // DRAFT | PAID
 
+    /** Snapshot STK KOL lúc chi — mã hoá at rest như cột gốc trên AffiliateAccount. */
     @Column(name = "bank_info_snapshot", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String bankInfoSnapshot;
 
     @Column(name = "proof_url", length = 500)
