@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.dto.response;
 
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
+import com.moovpark.moovparkbackend.models.enums.PayrollPayType;
 import com.moovpark.moovparkbackend.models.enums.PayrollPeriodStatus;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 
@@ -23,7 +24,29 @@ public class PayrollResponses {
             BigDecimal baseAmount,
             String currency,
             String note,
-            List<AllowanceView> allowances
+            List<AllowanceView> allowances,
+            PayrollPayType payType
+    ) {}
+
+    public record DeductionRuleView(
+            Integer id,
+            String label,
+            BigDecimal percent,
+            BigDecimal capAmount,
+            String appliesTo,
+            boolean active
+    ) {}
+
+    /** Mẫu gợi ý theo quốc gia — chỉ là gợi ý, tenant sửa số trước khi lưu. */
+    public record DeductionRuleSuggestion(String label, BigDecimal percent, String appliesTo) {}
+
+    public record AuditView(
+            Integer id,
+            String action,
+            String detail,
+            Integer itemId,
+            String userName,
+            LocalDateTime createdAt
     ) {}
 
     public record AllowanceView(
@@ -97,7 +120,9 @@ public class PayrollResponses {
             BigDecimal bonus,
             BigDecimal deduction,
             BigDecimal adjustment,
-            BigDecimal net
+            BigDecimal net,
+            /** Đã chuyển tiền cho người này (payroll_payouts). null = chưa. */
+            LocalDateTime paidAt
     ) {}
 
     public record PeriodDetail(

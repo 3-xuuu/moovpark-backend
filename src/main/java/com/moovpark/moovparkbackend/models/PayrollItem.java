@@ -62,6 +62,10 @@ public class PayrollItem {
     @Column(name = "allowance_id")
     private Integer allowanceId;
 
+    /** Nguồn quy tắc khấu trừ (payroll_deduction_rules.id) — null = không phải dòng theo quy tắc. */
+    @Column(name = "rule_id")
+    private Integer ruleId;
+
     /** Nguồn tự động (P2). NULL = nhập tay. */
     @Column(name = "source_type", length = 40)
     private String sourceType;

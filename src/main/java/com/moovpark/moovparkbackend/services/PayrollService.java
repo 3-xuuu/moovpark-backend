@@ -10,6 +10,11 @@ import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollOvervie
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.UpdateItemRequest;
 import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
 import org.springframework.web.multipart.MultipartFile;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.DeductionRuleRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.PayoutRequest;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.DeductionRuleView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.DeductionRuleSuggestion;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.AuditView;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodDetail;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PeriodSummary;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.MyPeriod;
@@ -72,6 +77,20 @@ public interface PayrollService {
 
     /** Card dashboard: kỳ tháng hiện tại + việc đang chờ. */
     PayrollOverview overview(User caller);
+
+    // --- Chi trả từng người (kỳ APPROVED) ---
+    PeriodDetail recordPayout(User caller, Integer periodId, PayoutRequest request);
+
+    // --- Quy tắc khấu trừ ---
+    List<DeductionRuleView> listDeductionRules(User caller);
+    DeductionRuleView createDeductionRule(User caller, DeductionRuleRequest request);
+    DeductionRuleView updateDeductionRule(User caller, Integer ruleId, DeductionRuleRequest request);
+    void deleteDeductionRule(User caller, Integer ruleId);
+    /** Gợi ý theo country của tenant (VN/SG/MY/TH/ID). Không lưu gì. */
+    List<DeductionRuleSuggestion> suggestDeductionRules(User caller);
+
+    // --- Audit ---
+    List<AuditView> periodAudit(User caller, Integer periodId);
 
     void removeItem(User caller, Integer periodId, Integer itemId);
 

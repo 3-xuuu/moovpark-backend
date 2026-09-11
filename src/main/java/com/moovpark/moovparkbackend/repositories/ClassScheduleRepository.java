@@ -95,6 +95,16 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
             @Param("from") LocalDate from,
             @Param("to") LocalDate to);
 
+    /** Số buổi GV dạy trong khoảng (bỏ CANCELLED) — nguồn tính lương theo buổi. */
+    @Query("""
+            SELECT COUNT(s) FROM ClassSchedule s
+            WHERE s.teacherId = :teacherId
+              AND s.date >= :from AND s.date <= :to
+              AND s.status <> com.moovpark.moovparkbackend.models.enums.ScheduleStatus.CANCELLED
+            """)
+    long countTaughtSessions(@Param("teacherId") Integer teacherId,
+                             @Param("from") LocalDate from, @Param("to") LocalDate to);
+
     interface TeacherScheduleCount {
         Integer getTeacherId();
         long getTotal();

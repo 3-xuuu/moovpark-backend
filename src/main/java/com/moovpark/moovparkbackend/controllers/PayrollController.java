@@ -6,6 +6,11 @@ import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetCompensationR
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.SetRenewalCommissionRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.BranchProposalRequest;
 import com.moovpark.moovparkbackend.dto.request.PayrollRequests.UpdateItemRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.DeductionRuleRequest;
+import com.moovpark.moovparkbackend.dto.request.PayrollRequests.PayoutRequest;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.DeductionRuleView;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.DeductionRuleSuggestion;
+import com.moovpark.moovparkbackend.dto.response.PayrollResponses.AuditView;
 import com.moovpark.moovparkbackend.dto.response.BulkImportResult;
 import com.moovpark.moovparkbackend.dto.response.PayrollResponses.PayrollOverview;
 import org.springframework.web.multipart.MultipartFile;
@@ -145,6 +150,49 @@ public class PayrollController {
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"payroll-" + periodId + ".xlsx\"")
                 .body(service.exportPeriodXlsx(user, periodId));
+    }
+
+    @Operation(summary = "[MANAGER] Ghi nhận đã chuyển tiền cho 1 người (kỳ APPROVED)")
+    @PostMapping("/periods/{periodId}/payouts")
+    public ResponseEntity<PeriodDetail> recordPayout(
+            @AuthenticationPrincipal User user, @PathVariable Integer periodId, @Valid @RequestBody PayoutRequest request) {
+        return ResponseEntity.ok(service.recordPayout(user, periodId, request));
+    }
+
+    @Operation(summary = "[MANAGER] Lịch sử thao tác của kỳ")
+    @GetMapping("/periods/{periodId}/audit")
+    public ResponseEntity<List<AuditView>> periodAudit(@AuthenticationPrincipal User user, @PathVariable Integer periodId) {
+        return ResponseEntity.ok(service.periodAudit(user, periodId));
+    }
+
+    @Operation(summary = "[MANAGER] Quy tắc khấu trừ % lương cứng")
+    @GetMapping("/deduction-rules")
+    public ResponseEntity<List<DeductionRuleView>> listDeductionRules(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.listDeductionRules(user));
+    }
+
+    @Operation(summary = "[MANAGER] Gợi ý quy tắc theo quốc gia tenant")
+    @GetMapping("/deduction-rules/suggestions")
+    public ResponseEntity<List<DeductionRuleSuggestion>> suggestDeductionRules(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(service.suggestDeductionRules(user));
+    }
+
+    @PostMapping("/deduction-rules")
+    public ResponseEntity<DeductionRuleView> createDeductionRule(
+            @AuthenticationPrincipal User user, @Valid @RequestBody DeductionRuleRequest request) {
+        return ResponseEntity.ok(service.createDeductionRule(user, request));
+    }
+
+    @PutMapping("/deduction-rules/{ruleId}")
+    public ResponseEntity<DeductionRuleView> updateDeductionRule(
+            @AuthenticationPrincipal User user, @PathVariable Integer ruleId, @Valid @RequestBody DeductionRuleRequest request) {
+        return ResponseEntity.ok(service.updateDeductionRule(user, ruleId, request));
+    }
+
+    @DeleteMapping("/deduction-rules/{ruleId}")
+    public ResponseEntity<Void> deleteDeductionRule(@AuthenticationPrincipal User user, @PathVariable Integer ruleId) {
+        service.deleteDeductionRule(user, ruleId);
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "[MANAGER] Card dashboard: kỳ tháng này + việc đang chờ")

@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import com.moovpark.moovparkbackend.models.enums.PayrollItemType;
+import com.moovpark.moovparkbackend.models.enums.PayrollPayType;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -23,6 +24,8 @@ public class PayrollRequests {
             @NotNull Integer staffId,
             PayrollSubjectType subjectType,
             @NotNull @Positive BigDecimal baseAmount,
+            /** null = MONTHLY. PER_SESSION chỉ cho giáo viên: baseAmount = đơn giá/buổi. */
+            PayrollPayType payType,
             /** Ngày bắt đầu áp dụng; mặc định hôm nay nếu null. */
             String effectiveFrom,
             String note,
@@ -35,6 +38,22 @@ public class PayrollRequests {
             @NotNull PayrollItemType itemType,
             @NotBlank String label,
             @NotNull @Positive BigDecimal amount
+    ) {}
+
+    /** Quy tắc khấu trừ % lương cứng (tạo/sửa). appliesTo: STAFF | TEACHER | ALL. */
+    public record DeductionRuleRequest(
+            @NotBlank String label,
+            @NotNull BigDecimal percent,
+            BigDecimal capAmount,
+            String appliesTo,
+            Boolean active
+    ) {}
+
+    /** Ghi nhận đã chuyển tiền cho 1 người trong kỳ APPROVED. */
+    public record PayoutRequest(
+            @NotNull Integer staffId,
+            PayrollSubjectType subjectType,
+            String note
     ) {}
 
     /** Sửa 1 dòng nhập tay khi kỳ còn DRAFT. Trường null = giữ nguyên. */

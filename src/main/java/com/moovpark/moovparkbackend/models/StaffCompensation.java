@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.PayrollPayType;
 import com.moovpark.moovparkbackend.models.enums.PayrollSubjectType;
 import jakarta.persistence.*;
 import lombok.*;
@@ -51,6 +52,12 @@ public class StaffCompensation {
 
     @Column(name = "base_amount", nullable = false, precision = 14, scale = 2)
     private BigDecimal baseAmount;
+
+    /** MONTHLY: baseAmount = lương tháng. PER_SESSION: baseAmount = đơn giá/buổi (GV). */
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pay_type", nullable = false, length = 20)
+    private PayrollPayType payType = PayrollPayType.MONTHLY;
 
     @Column(nullable = false, length = 10)
     private String currency;
