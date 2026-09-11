@@ -400,6 +400,10 @@ app:
     # Tách khỏi token-key: leak 1 khoá không kéo theo lộ khoá còn lại. Sinh 1 lần:
     # `openssl rand -base64 32`. Đổi khoá làm mọi PII đã mã hoá cũ không đọc lại được.
     pii-key: ${APP_CRYPTO_PII_KEY:}
+    # Khoá HMAC-SHA256 cho blind index SĐT phụ huynh (parents.phone_hash — xem
+    # PhoneBlindIndex). Thiếu → dùng tạm pii-key; thiếu cả 2 → SHA-256 không khoá
+    # (chỉ dev). Đổi khoá → phải xoá phone_hash toàn bảng để backfill tính lại.
+    pii-index-key: ${APP_CRYPTO_PII_INDEX_KEY:}
 
 onesignal:
   # App FAMILY (origin family.moovpark.com). type=parent route vào đây.

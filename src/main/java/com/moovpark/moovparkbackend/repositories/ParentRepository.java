@@ -41,11 +41,14 @@ public interface ParentRepository extends JpaRepository<Parent, Integer> {
                    OR p.partnerId IN (SELECT sub.id FROM Partner sub WHERE sub.parentId = :partnerId))
               AND (:search = '' OR
                    LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
-                   LOWER(p.phone)    LIKE LOWER(CONCAT('%', :search, '%')) OR
+                   (:phoneHash <> '' AND p.phoneHash = :phoneHash) OR
+                   (:phoneTail <> '' AND p.phoneTail LIKE CONCAT('%', :phoneTail)) OR
                    LOWER(p.email)    LIKE LOWER(CONCAT('%', :search, '%')))
             ORDER BY p.fullName ASC
             """)
     List<Parent> searchByPartnerId(@Param("partnerId") Integer partnerId,
                                    @Param("search") String search,
+                                   @Param("phoneHash") String phoneHash,
+                                   @Param("phoneTail") String phoneTail,
                                    Pageable pageable);
 }

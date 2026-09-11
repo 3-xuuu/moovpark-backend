@@ -39,6 +39,7 @@ public class SchoolChatService {
     private final ChatRoomReadRepository chatRoomReadRepository;
     private final PartnerRepository partnerRepository;
     private final ParentRepository parentRepository;
+    private final com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
 
     /** Trần kết quả danh bạ — dropdown, không phải trang duyệt. */
     private static final int CONTACT_LIMIT = 20;
@@ -133,8 +134,9 @@ public class SchoolChatService {
         Integer callerUserId = user.getId();
         String q = query != null ? query.trim() : "";
 
+        var phoneTerms = phoneBlindIndex.searchTerms(q);
         List<Parent> parents = parentRepository.searchByPartnerId(
-                ctx.rootId(), q, PageRequest.of(0, CONTACT_LIMIT));
+                ctx.rootId(), q, phoneTerms.phoneHash(), phoneTerms.phoneTail(), PageRequest.of(0, CONTACT_LIMIT));
 
         return parents.stream()
                 .map(p -> ParentContact.builder()

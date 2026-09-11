@@ -42,6 +42,7 @@ class StudentServiceImplAccessTest {
     @Mock ObjectMapper objectMapper;
     @Mock PlanQuotaValidator quotaValidator;
     @Mock DelegationGuard delegationGuard;
+    @Mock com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
 
     @InjectMocks StudentServiceImpl studentService;
 
@@ -49,7 +50,8 @@ class StudentServiceImplAccessTest {
     void salesStaffAtBranchCanPageStudentsWithoutOwnerDelegation() {
         var pageable = PageRequest.of(0, 25);
         when(partnerRepository.findById(22)).thenReturn(Optional.of(branch()));
-        when(studentRepository.pageStudentIdsInZoneScope(22, "", pageable))
+        when(phoneBlindIndex.searchTerms("")).thenReturn(com.moovpark.moovparkbackend.utils.PhoneBlindIndex.SearchTerms.NONE);
+        when(studentRepository.pageStudentIdsInZoneScope(22, "", "", "", pageable))
                 .thenReturn(Page.empty(pageable));
 
         studentService.pageStudents(new StudentAccessContext(22, false), "", pageable);
@@ -61,7 +63,8 @@ class StudentServiceImplAccessTest {
     void branchOwnerStillRequiresManageStudentsDelegation() {
         var pageable = PageRequest.of(0, 25);
         when(partnerRepository.findById(22)).thenReturn(Optional.of(branch()));
-        when(studentRepository.pageStudentIdsInZoneScope(eq(22), eq(""), any()))
+        when(phoneBlindIndex.searchTerms("")).thenReturn(com.moovpark.moovparkbackend.utils.PhoneBlindIndex.SearchTerms.NONE);
+        when(studentRepository.pageStudentIdsInZoneScope(eq(22), eq(""), eq(""), eq(""), any()))
                 .thenReturn(Page.empty(pageable));
 
         studentService.pageStudents(new StudentAccessContext(22, true), "", pageable);

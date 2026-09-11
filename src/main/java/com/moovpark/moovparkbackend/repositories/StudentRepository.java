@@ -132,10 +132,13 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
               AND (:search = '' OR
                    LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
-                   LOWER(p.phone)    LIKE LOWER(CONCAT('%', :search, '%')))
+                   (:phoneHash <> '' AND p.phoneHash = :phoneHash) OR
+                   (:phoneTail <> '' AND p.phoneTail LIKE CONCAT('%', :phoneTail)))
             """)
     Page<Integer> pageStudentIdsInZoneScope(@Param("zoneId") Integer zoneId,
                                             @Param("search") String search,
+            @Param("phoneHash") String phoneHash,
+            @Param("phoneTail") String phoneTail,
                                             Pageable pageable);
 
     /** READ detail trong zone scope (nhà + khách) — zone xem được HS đang ở zone. */
@@ -226,11 +229,14 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
               AND (:search = '' OR
                    LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
-                   LOWER(p.phone)    LIKE LOWER(CONCAT('%', :search, '%')))
+                   (:phoneHash <> '' AND p.phoneHash = :phoneHash) OR
+                   (:phoneTail <> '' AND p.phoneTail LIKE CONCAT('%', :phoneTail)))
             """)
     Page<Integer> pageStudentIds(
             @Param("rootTenantId") Integer rootTenantId,
             @Param("search") String search,
+            @Param("phoneHash") String phoneHash,
+            @Param("phoneTail") String phoneTail,
             Pageable pageable);
 
     /**
@@ -246,11 +252,14 @@ public interface StudentRepository extends JpaRepository<Student, Integer> {
               AND (:search = '' OR
                    LOWER(s.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
                    LOWER(p.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR
-                   LOWER(p.phone)    LIKE LOWER(CONCAT('%', :search, '%')))
+                   (:phoneHash <> '' AND p.phoneHash = :phoneHash) OR
+                   (:phoneTail <> '' AND p.phoneTail LIKE CONCAT('%', :phoneTail)))
             """)
     Page<Integer> pageStudentIdsInZone(
             @Param("zoneId") Integer zoneId,
             @Param("search") String search,
+            @Param("phoneHash") String phoneHash,
+            @Param("phoneTail") String phoneTail,
             Pageable pageable);
 
     @Query("""

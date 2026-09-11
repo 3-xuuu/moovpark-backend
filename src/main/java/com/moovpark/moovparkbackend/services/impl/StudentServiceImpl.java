@@ -44,6 +44,7 @@ public class StudentServiceImpl implements StudentService {
 
     private final StudentRepository studentRepository;
     private final ParentRepository parentRepository;
+    private final com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
     private final ClassRepository classRepository;
     private final StudentClassRepository studentClassRepository;
     private final UserRepository userRepository;
@@ -107,8 +108,10 @@ public class StudentServiceImpl implements StudentService {
     public List<StudentResponse.ParentSummary> searchParents(StudentAccessContext context, String search, int limit) {
         String normalized = (search == null) ? "" : search.trim();
         int safeLimit = Math.min(Math.max(limit, 1), 50); // chan abuse: cap 50 ket qua.
+        var phoneTerms = phoneBlindIndex.searchTerms(normalized);
         return parentRepository
-                .searchByPartnerId(context.partnerId(), normalized, org.springframework.data.domain.PageRequest.of(0, safeLimit))
+                .searchByPartnerId(context.partnerId(), normalized, phoneTerms.phoneHash(), phoneTerms.phoneTail(),
+                        org.springframework.data.domain.PageRequest.of(0, safeLimit))
                 .stream()
                 .map(p -> new StudentResponse.ParentSummary(p.getId(), p.getFullName(), p.getPhone(), p.getEmail()))
                 .toList();
@@ -158,9 +161,12 @@ public class StudentServiceImpl implements StudentService {
         var scope = resolveScope(context.partnerId());
         assertStudentDelegation(scope, context);
         // Zone: HS nhà + khách (pageStudentIdsInZoneScope). Root: toan pool.
+        var phoneTerms = phoneBlindIndex.searchTerms(normalizedSearch);
         Page<Integer> idPage = scope.isZone()
-                ? studentRepository.pageStudentIdsInZoneScope(scope.zoneId(), normalizedSearch, pageable)
-                : studentRepository.pageStudentIds(scope.rootTenantId(), normalizedSearch, pageable);
+                ? studentRepository.pageStudentIdsInZoneScope(scope.zoneId(), normalizedSearch,
+                        phoneTerms.phoneHash(), phoneTerms.phoneTail(), pageable)
+                : studentRepository.pageStudentIds(scope.rootTenantId(), normalizedSearch,
+                        phoneTerms.phoneHash(), phoneTerms.phoneTail(), pageable);
         if (idPage.isEmpty()) {
             return new PageImpl<>(java.util.List.of(), pageable, idPage.getTotalElements());
         }
