@@ -20,10 +20,14 @@ public interface UserRepository extends JpaRepository<User, Integer> {
     // Cac method duoi giu NGUYEN ten + chu ky cu (17+ call site khong doi) nhung
     // la default method: tu hash qua IdentityBlindIndex roi goi query hash.
     //
-    // WHY dual-path "hash = :h OR cot = :plain"? Row CU chua backfill (hash NULL,
-    // cot con plaintext) van phai login duoc -> ve plain khop. Sau backfill cot
-    // la ciphertext nen ve plain khong bao gio khop, vo hai. Chong lockout toan
-    // he thong neu backfill loi giua chung tren prod.
+    // Ve "OR cot = :plain" (dinh la du phong cho row chua backfill) THUC TE VO HIEU:
+    // Hibernate ap AttributeConverter len ca THAM SO JPQL khi so voi thuoc tinh co
+    // @Convert -> :plain bi ma hoa (IV ngau nhien) truoc khi so sanh, khong bao gio
+    // khop. Su co prod 2026-09-11: deploy dau chua set pii-index-key -> hash SHA-256
+    // khong khoa, sau set khoa -> HMAC lech -> login chet, ve plain khong cuu.
+    // Bao ve thuc su nam o PiiIndexBackfill: boot nao cung lay mau kiem tra hash,
+    // lech khoa thi tinh lai toan bang. Giu ve plain vi vo hai (va dung o dev khi
+    // chua co khoa: converter fail-open tra plaintext).
     // ------------------------------------------------------------------
 
     @Query("SELECT u FROM User u WHERE u.usernameHash = :hash OR u.username = :plain")

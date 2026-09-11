@@ -75,12 +75,12 @@ public class PiiIndexBackfill implements ApplicationRunner {
                 "UPDATE teachers SET email = ?, email_hash = ? WHERE id = ?",
                 v -> new Object[]{identityBlindIndex.hash(v)});
         // Portal / đối tác: email có hash, các cột PII khác cùng row mã hoá kèm.
-        backfillWithSiblings("investments", "email", "email_hash", List.of("phone", "address"));
-        backfillWithSiblings("affiliate_accounts", "email", "email_hash", List.of("phone", "address_line"));
-        backfillWithSiblings("talent_profiles", "email", "email_hash", List.of("phone"));
-        backfillWithSiblings("talent_otp_codes", "email", "email_hash", List.of());
-        backfillWithSiblings("meeting_bookings", "email", "email_hash", List.of("phone"));
-        backfillWithSiblings("partners", "email", "email_hash", List.of("phone", "address"));
+        for (String table : List.of("investments", "affiliate_accounts", "talent_profiles", "talent_otp_codes",
+                "meeting_bookings", "partners")) {
+            backfill(table, "email", "email_hash",
+                    "UPDATE " + table + " SET email = ?, email_hash = ? WHERE id = ?",
+                    v -> new Object[]{identityBlindIndex.hash(v)});
+        }
         // V20260911_04: form public. leads/event_registrations moi cot co hash rieng.
         backfill("leads", "parent_phone", "parent_phone_hash",
                 "UPDATE leads SET parent_phone = ?, parent_phone_hash = ? WHERE id = ?",
@@ -97,9 +97,12 @@ public class PiiIndexBackfill implements ApplicationRunner {
 
         // Cột mã hoá KHÔNG có hash marker (không tra cứu): dò row còn plaintext rồi mã hoá.
         // Sau lần đầu, filter SQL trả 0 row → rẻ.
-        encryptPlaintext("affiliate_accounts", List.of("bank_name", "bank_account_no", "bank_account_holder", "bank_branch"));
+        encryptPlaintext("affiliate_accounts", List.of("phone", "address_line", "bank_name", "bank_account_no", "bank_account_holder", "bank_branch"));
         encryptPlaintext("affiliate_payouts", List.of("bank_info_snapshot"));
-        encryptPlaintext("investments", List.of("bank_account_info"));
+        encryptPlaintext("investments", List.of("phone", "address", "bank_account_info"));
+        encryptPlaintext("talent_profiles", List.of("phone"));
+        encryptPlaintext("meeting_bookings", List.of("phone"));
+        encryptPlaintext("partners", List.of("phone", "address"));
         encryptPlaintext("success_managers", List.of("email", "phone"));
         encryptPlaintext("staffs", List.of("email", "phone"));
         encryptPlaintext("franchise_inquiries", List.of("phone", "email"));
@@ -163,87 +166,79 @@ public class PiiIndexBackfill implements ApplicationRunner {
     }
 
     /**
-     * Mã hoá {@code column} + điền {@code hashColumn}, đồng thời mã hoá các cột
-     * {@code siblings} (không có hash riêng) của cùng row. Sibling NULL/rỗng giữ nguyên.
-     */
-    private void backfillWithSiblings(String table, String column, String hashColumn, List<String> siblings) {
-        try {
-            String selectCols = siblings.isEmpty() ? "" : ", " + String.join(", ", siblings);
-            String setSiblings = siblings.stream().map(c -> ", " + c + " = ?").reduce("", String::concat);
-            String updateSql = "UPDATE " + table + " SET " + column + " = ?, " + hashColumn + " = ?" + setSiblings + " WHERE id = ?";
-            int total = 0;
-            while (true) {
-                List<Map<String, Object>> rows = jdbc.queryForList(
-                        "SELECT id, " + column + " AS v" + selectCols + " FROM " + table +
-                        " WHERE " + hashColumn + " IS NULL AND " + column + " IS NOT NULL AND " + column + " <> '' " +
-                        "ORDER BY id LIMIT " + BATCH);
-                if (rows.isEmpty()) break;
-
-                List<Object[]> params = rows.stream().map(r -> {
-                    String plain = (String) r.get("v");
-                    Object[] p = new Object[3 + siblings.size()];
-                    p[0] = piiCipher.isConfigured() ? piiCipher.encrypt(plain) : plain;
-                    p[1] = identityBlindIndex.hash(plain);
-                    for (int i = 0; i < siblings.size(); i++) {
-                        String sv = (String) r.get(siblings.get(i));
-                        p[2 + i] = (sv == null || sv.isBlank() || !piiCipher.isConfigured()) ? sv : piiCipher.encrypt(sv);
-                    }
-                    p[p.length - 1] = ((Number) r.get("id")).intValue();
-                    return p;
-                }).toList();
-
-                jdbc.batchUpdate(updateSql, params);
-                total += rows.size();
-                if (rows.size() < BATCH) break;
-            }
-            if (total > 0) {
-                log.info("PII blind index backfill {}.{} (+{}): {} row ({})", table, column, siblings, total,
-                        piiCipher.isConfigured() ? "đã mã hoá" : "GIỮ plaintext — pii-key chưa cấu hình");
-            }
-        } catch (Exception e) {
-            log.error("PII blind index backfill {}.{} lỗi — bỏ qua, app vẫn boot; row cũ khớp qua vế plain dự phòng.",
-                    table, column, e);
-        }
-    }
-
-    /**
      * @param indexValues plaintext → các giá trị index (theo thứ tự "?" sau cột gốc,
      *                    trước id trong {@code updateSql})
      */
     private void backfill(String table, String column, String hashColumn, String updateSql,
                           Function<String, Object[]> indexValues) {
         try {
-            int total = 0;
-            while (true) {
-                List<Map<String, Object>> rows = jdbc.queryForList(
-                        "SELECT id, " + column + " AS v FROM " + table +
-                        " WHERE " + hashColumn + " IS NULL AND " + column + " IS NOT NULL AND " + column + " <> '' " +
-                        "ORDER BY id LIMIT " + BATCH);
-                if (rows.isEmpty()) break;
-
-                List<Object[]> params = rows.stream().map(r -> {
-                    Integer id = ((Number) r.get("id")).intValue();
-                    String plain = (String) r.get("v");
-                    String stored = piiCipher.isConfigured() ? piiCipher.encrypt(plain) : plain;
-                    Object[] idx = indexValues.apply(plain);
-                    Object[] p = new Object[idx.length + 2];
-                    p[0] = stored;
-                    System.arraycopy(idx, 0, p, 1, idx.length);
-                    p[p.length - 1] = id;
-                    return p;
-                }).toList();
-
-                jdbc.batchUpdate(updateSql, params);
-                total += rows.size();
-                if (rows.size() < BATCH) break;
+            // (1) Row chưa có hash.
+            int total = processRows(table, column, hashColumn + " IS NULL", updateSql, indexValues);
+            // (2) Hash có sẵn nhưng tính bằng KHOÁ KHÁC (deploy lần đầu chưa set pii-index-key →
+            //     SHA-256 không khoá; hoặc xoay khoá). Lookup giờ tính HMAC khoá mới → không khớp
+            //     → login/tra cứu chết. Lấy mẫu so sánh, lệch thì tính lại TOÀN bảng — đồng thời
+            //     mã hoá cột nếu còn plaintext (cùng nguyên nhân: boot đầu chưa có pii-key).
+            if (hashesStale(table, column, hashColumn, indexValues)) {
+                log.warn("PII blind index {}.{}: hash không khớp khoá hiện tại → tính lại toàn bảng", table, hashColumn);
+                total += processRows(table, column, "TRUE", updateSql, indexValues);
             }
             if (total > 0) {
                 log.info("PII blind index backfill {}.{}: {} row ({})", table, column, total,
                         piiCipher.isConfigured() ? "đã mã hoá" : "GIỮ plaintext — pii-key chưa cấu hình");
             }
         } catch (Exception e) {
-            log.error("PII blind index backfill {}.{} lỗi — bỏ qua, app vẫn boot; row cũ khớp qua vế plain dự phòng.",
-                    table, column, e);
+            log.error("PII blind index backfill {}.{} lỗi — bỏ qua, app vẫn boot. LƯU Ý: row chưa backfill KHÔNG "
+                    + "login/tra cứu được (vế :plain trong JPQL bị converter mã hoá nên vô hiệu).", table, column, e);
         }
+    }
+
+    /** Duyệt theo id tăng dần (không dựa vào điều kiện tự thu hẹp) — dùng được cho cả pass "TRUE". */
+    private int processRows(String table, String column, String condition, String updateSql,
+                            Function<String, Object[]> indexValues) {
+        int total = 0;
+        int lastId = 0;
+        while (true) {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT id, " + column + " AS v FROM " + table +
+                    " WHERE " + condition + " AND " + column + " IS NOT NULL AND " + column + " <> '' AND id > " + lastId +
+                    " ORDER BY id LIMIT " + BATCH);
+            if (rows.isEmpty()) break;
+
+            List<Object[]> params = rows.stream().map(r -> {
+                Integer id = ((Number) r.get("id")).intValue();
+                String raw = (String) r.get("v");
+                boolean enc = isCiphertext(raw);
+                String plain = enc ? piiCipher.decrypt(raw) : raw;
+                String stored = enc ? raw : (piiCipher.isConfigured() ? piiCipher.encrypt(plain) : plain);
+                Object[] idx = indexValues.apply(plain);
+                Object[] p = new Object[idx.length + 2];
+                p[0] = stored;
+                System.arraycopy(idx, 0, p, 1, idx.length);
+                p[p.length - 1] = id;
+                return p;
+            }).toList();
+
+            jdbc.batchUpdate(updateSql, params);
+            total += rows.size();
+            lastId = ((Number) rows.get(rows.size() - 1).get("id")).intValue();
+            if (rows.size() < BATCH) break;
+        }
+        return total;
+    }
+
+    /** Lấy 20 row có hash, tính lại bằng khoá hiện tại; lệch bất kỳ row nào → stale. */
+    private boolean hashesStale(String table, String column, String hashColumn,
+                                Function<String, Object[]> indexValues) {
+        List<Map<String, Object>> sample = jdbc.queryForList(
+                "SELECT " + column + " AS v, " + hashColumn + " AS h FROM " + table +
+                " WHERE " + hashColumn + " IS NOT NULL AND " + column + " IS NOT NULL AND " + column + " <> ''" +
+                " ORDER BY id LIMIT 20");
+        for (Map<String, Object> r : sample) {
+            String raw = (String) r.get("v");
+            String plain = isCiphertext(raw) ? piiCipher.decrypt(raw) : raw;
+            Object expected = indexValues.apply(plain)[0];
+            if (expected != null && !expected.equals(r.get("h"))) return true;
+        }
+        return false;
     }
 }
