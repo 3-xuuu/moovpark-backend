@@ -85,6 +85,15 @@ class SchoolReportPdfServiceTest {
         assertThat(text).contains("Chưa có nhân viên tư vấn nào");
     }
 
+    @Test
+    void render_supportsFrenchAndSpanishRegionalLocales() throws Exception {
+        String french = extractText(service.render(sampleData(), "fr-FR"));
+        assertThat(french).contains("RAPPORT MENSUEL", "TAUX DE CONVERSION", "Points d’attention");
+
+        String spanish = extractText(service.render(sampleData(), "es_MX"));
+        assertThat(spanish).contains("INFORME MENSUAL", "TASA DE CONVERSIÓN", "Requiere atención");
+    }
+
     // ──────────────────────── fixtures ────────────────────────
 
     /** pdfbox 2.x: {@code PDDocument.load(byte[])}. Bản 3 đổi sang {@code Loader.loadPDF}. */

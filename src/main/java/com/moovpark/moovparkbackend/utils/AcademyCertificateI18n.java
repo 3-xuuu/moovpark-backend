@@ -16,14 +16,7 @@ public final class AcademyCertificateI18n {
 
     private AcademyCertificateI18n() {}
 
-    /**
-     * Fallback khi lang khong co bang dich trong catalog nay.
-     *
-     * <p>WHY "en" chu khong phai "vi"? Catalog nay chi phu 6 ngon ngu dau. Mo them
-     * ngon ngu giao dien (fr/es) ma chua kip soan bang dich thi user Phap/Tay Ban Nha
-     * nhan tieng Viet — te hon nhieu so voi tieng Anh. Voi 6 ngon ngu cu khong doi gi
-     * vi chung deu co bang rieng, khong bao gio roi vao fallback.</p>
-     */
+    /** Fallback cho mã ngôn ngữ không được sản phẩm hỗ trợ. */
     private static final String FALLBACK = "en";
 
     public enum Key {
@@ -36,9 +29,11 @@ public final class AcademyCertificateI18n {
     private static final Map<Key, String> TH = new EnumMap<>(Key.class);
     private static final Map<Key, String> ID = new EnumMap<>(Key.class);
     private static final Map<Key, String> MS = new EnumMap<>(Key.class);
+    private static final Map<Key, String> FR = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ES = new EnumMap<>(Key.class);
 
     private static final Map<String, Map<Key, String>> BY_LANG = Map.of(
-            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS);
+            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS, "fr", FR, "es", ES);
 
     private static void reg(Key k, String vi, String en, String zh, String th, String id, String ms) {
         VI.put(k, vi); EN.put(k, en); ZH.put(k, zh); TH.put(k, th); ID.put(k, id); MS.put(k, ms);
@@ -51,6 +46,27 @@ public final class AcademyCertificateI18n {
         reg(Key.DATE_PREFIX, "Ngày cấp:", "Issued on:", "颁发日期：", "วันที่ออก:", "Tanggal terbit:", "Tarikh dikeluarkan:");
         reg(Key.SCORE_PREFIX, " · Điểm bài thi cuối khoá: ", " · Final exam score: ", " · 结业考试成绩：", " · คะแนนสอบปลายหลักสูตร: ", " · Nilai ujian akhir: ", " · Markah peperiksaan akhir: ");
         reg(Key.CERT_NO_PREFIX, "Mã chứng chỉ:", "Certificate No.:", "证书编号：", "เลขที่ประกาศนียบัตร:", "No. Sertifikat:", "No. Sijil:");
+
+        regFrEs(Key.HEADING, "CERTIFICAT DE RÉUSSITE", "CERTIFICADO DE FINALIZACIÓN");
+        regFrEs(Key.SUB, "Certifie que", "Se certifica que");
+        regFrEs(Key.COURSE_PREFIX, "a terminé la formation", "ha completado el curso");
+        regFrEs(Key.DATE_PREFIX, "Date de délivrance :", "Fecha de expedición:");
+        regFrEs(Key.SCORE_PREFIX, " · Note à l’examen final : ", " · Nota del examen final: ");
+        regFrEs(Key.CERT_NO_PREFIX, "N° du certificat :", "N.º de certificado:");
+        verifyComplete();
+    }
+
+    private static void regFrEs(Key key, String fr, String es) {
+        FR.put(key, fr);
+        ES.put(key, es);
+    }
+
+    private static void verifyComplete() {
+        BY_LANG.forEach((lang, table) -> {
+            if (table.size() != Key.values().length) {
+                throw new IllegalStateException("Academy certificate translations incomplete for " + lang);
+            }
+        });
     }
 
     /** Lấy text dịch theo lang. Fallback: bảng(lang) → bảng(FALLBACK). */
@@ -62,7 +78,9 @@ public final class AcademyCertificateI18n {
 
     private static String normalize(String lang) {
         if (lang == null) return FALLBACK;
-        String l = lang.trim().toLowerCase();
+        String l = lang.trim().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        int separator = l.indexOf('-');
+        if (separator > 0) l = l.substring(0, separator);
         return BY_LANG.containsKey(l) ? l : FALLBACK;
     }
 }

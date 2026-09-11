@@ -65,10 +65,10 @@ public class SchoolReportPdfService {
     ) {}
 
     public byte[] render(MonthlyReportData d) {
-        return render(d, null);
+        return render(d, "vi");
     }
 
-    /** @param lang mã ngôn ngữ (vi/en/zh/th/id/ms) — theo locale người xem bấm xuất; null → vi. */
+    /** @param lang mã ngôn ngữ (vi/en/zh/th/id/ms/fr/es) — theo locale người xem bấm xuất. */
     public byte[] render(MonthlyReportData d, String lang) {
         return pdf.toPdf(buildHtml(d, lang), "school monthly report", null);
     }

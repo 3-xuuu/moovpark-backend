@@ -15,14 +15,7 @@ public final class PayrollI18n {
 
     private PayrollI18n() {}
 
-    /**
-     * Fallback khi lang khong co bang dich trong catalog nay.
-     *
-     * <p>WHY "en" chu khong phai "vi"? Catalog nay chi phu 6 ngon ngu dau. Mo them
-     * ngon ngu giao dien (fr/es) ma chua kip soan bang dich thi user Phap/Tay Ban Nha
-     * nhan tieng Viet — te hon nhieu so voi tieng Anh. Voi 6 ngon ngu cu khong doi gi
-     * vi chung deu co bang rieng, khong bao gio roi vao fallback.</p>
-     */
+    /** Fallback cho mã ngôn ngữ không được sản phẩm hỗ trợ. */
     private static final String FALLBACK = "en";
 
     public enum Key {
@@ -41,9 +34,11 @@ public final class PayrollI18n {
     private static final Map<Key, String> TH = new EnumMap<>(Key.class);
     private static final Map<Key, String> ID = new EnumMap<>(Key.class);
     private static final Map<Key, String> MS = new EnumMap<>(Key.class);
+    private static final Map<Key, String> FR = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ES = new EnumMap<>(Key.class);
 
     private static final Map<String, Map<Key, String>> BY_LANG = Map.of(
-            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS);
+            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS, "fr", FR, "es", ES);
 
     private static void reg(Key k, String vi, String en, String zh, String th, String id, String ms) {
         VI.put(k, vi); EN.put(k, en); ZH.put(k, zh); TH.put(k, th); ID.put(k, id); MS.put(k, ms);
@@ -94,6 +89,56 @@ public final class PayrollI18n {
                 "Slip gaji ini dibuat otomatis oleh sistem MoovPark — tidak perlu stempel.",
                 "Penyata gaji ini dijana secara automatik oleh sistem MoovPark — tiada cap diperlukan.");
         reg(Key.PHONE_PREFIX, "ĐT:", "Tel:", "电话：", "โทร:", "Tel:", "Tel:");
+
+        regFrEs(Key.BANNER, "BULLETIN DE PAIE", "NÓMINA");
+        regFrEs(Key.PERIOD_PREFIX, "Période", "Período");
+        regFrEs(Key.SEC_STAFF_INFO, "Informations du salarié", "Información del empleado");
+        regFrEs(Key.LBL_FULL_NAME, "Nom complet", "Nombre completo");
+        regFrEs(Key.LBL_POSITION, "Poste", "Cargo");
+        regFrEs(Key.LBL_EMAIL, "E-mail", "Correo electrónico");
+        regFrEs(Key.LBL_PHONE, "Téléphone", "Teléfono");
+        regFrEs(Key.SEC_ITEMS, "Détail des éléments", "Detalle de conceptos");
+        regFrEs(Key.COL_ITEM, "Élément", "Concepto");
+        regFrEs(Key.COL_TYPE, "Type", "Tipo");
+        regFrEs(Key.COL_NOTE, "Note", "Nota");
+        regFrEs(Key.COL_AMOUNT, "Montant", "Importe");
+        regFrEs(Key.GRP_EARNINGS, "Rémunération", "Devengos");
+        regFrEs(Key.GRP_DEDUCTIONS, "Retenues", "Deducciones");
+        regFrEs(Key.TOTAL_EARNINGS, "Total rémunération", "Total devengado");
+        regFrEs(Key.TOTAL_DEDUCTIONS, "Total retenues", "Total deducciones");
+        regFrEs(Key.NET_PAY, "NET À PAYER", "NETO A PAGAR");
+        regFrEs(Key.EMPTY_GROUP, "Aucun élément.", "No hay conceptos.");
+        regFrEs(Key.ITEM_BASE, "Salaire de base", "Salario base");
+        regFrEs(Key.ITEM_ALLOWANCE, "Indemnité", "Complemento");
+        regFrEs(Key.ITEM_COMMISSION, "Commission", "Comisión");
+        regFrEs(Key.ITEM_BONUS, "Prime", "Bonificación");
+        regFrEs(Key.ITEM_DEDUCTION, "Retenue", "Deducción");
+        regFrEs(Key.ITEM_ADJUSTMENT, "Ajustement", "Ajuste");
+        regFrEs(Key.STATUS_DRAFT, "Brouillon", "Borrador");
+        regFrEs(Key.STATUS_LOCKED, "Verrouillé", "Bloqueado");
+        regFrEs(Key.STATUS_APPROVED, "Approuvé", "Aprobado");
+        regFrEs(Key.STATUS_PAID, "Payé", "Pagado");
+        regFrEs(Key.SIGN_PREPARER, "Établi par", "Elaborado por");
+        regFrEs(Key.SIGN_RECEIVER, "Reçu par", "Recibido por");
+        regFrEs(Key.SIGN_HINT, "(Signature et nom complet)", "(Firma y nombre completo)");
+        regFrEs(Key.FOOTER,
+                "Ce bulletin de paie est généré automatiquement par MoovPark — aucun cachet requis.",
+                "Esta nómina ha sido generada automáticamente por MoovPark; no requiere sello.");
+        regFrEs(Key.PHONE_PREFIX, "Tél. :", "Tel.:");
+        verifyComplete();
+    }
+
+    private static void regFrEs(Key key, String fr, String es) {
+        FR.put(key, fr);
+        ES.put(key, es);
+    }
+
+    private static void verifyComplete() {
+        BY_LANG.forEach((lang, table) -> {
+            if (table.size() != Key.values().length) {
+                throw new IllegalStateException("Payroll translations incomplete for " + lang);
+            }
+        });
     }
 
     /** Lấy text dịch theo lang. Fallback: bảng(lang) → bảng(FALLBACK). */
@@ -126,7 +171,9 @@ public final class PayrollI18n {
 
     private static String normalize(String lang) {
         if (lang == null) return FALLBACK;
-        String l = lang.trim().toLowerCase();
+        String l = lang.trim().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        int separator = l.indexOf('-');
+        if (separator > 0) l = l.substring(0, separator);
         return BY_LANG.containsKey(l) ? l : FALLBACK;
     }
 }

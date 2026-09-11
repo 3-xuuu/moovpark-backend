@@ -18,14 +18,7 @@ public final class SchoolReportI18n {
 
     private SchoolReportI18n() {}
 
-    /**
-     * Fallback khi lang khong co bang dich trong catalog nay.
-     *
-     * <p>WHY "en" chu khong phai "vi"? Catalog nay chi phu 6 ngon ngu dau. Mo them
-     * ngon ngu giao dien (fr/es) ma chua kip soan bang dich thi user Phap/Tay Ban Nha
-     * nhan tieng Viet — te hon nhieu so voi tieng Anh. Voi 6 ngon ngu cu khong doi gi
-     * vi chung deu co bang rieng, khong bao gio roi vao fallback.</p>
-     */
+    /** Fallback cho mã ngôn ngữ không được sản phẩm hỗ trợ. */
     private static final String FALLBACK = "en";
 
     public enum Key {
@@ -45,9 +38,11 @@ public final class SchoolReportI18n {
     private static final Map<Key, String> TH = new EnumMap<>(Key.class);
     private static final Map<Key, String> ID = new EnumMap<>(Key.class);
     private static final Map<Key, String> MS = new EnumMap<>(Key.class);
+    private static final Map<Key, String> FR = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ES = new EnumMap<>(Key.class);
 
     private static final Map<String, Map<Key, String>> BY_LANG = Map.of(
-            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS);
+            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS, "fr", FR, "es", ES);
 
     private static void reg(Key k, String vi, String en, String zh, String th, String id, String ms) {
         VI.put(k, vi); EN.put(k, en); ZH.put(k, zh); TH.put(k, th); ID.put(k, id); MS.put(k, ms);
@@ -94,6 +89,54 @@ public final class SchoolReportI18n {
         reg(Key.METRIC_WON, "Số lead chốt", "Leads won", "成交线索数", "จำนวนลีดที่ปิด", "Jumlah prospek berhasil", "Bilangan prospek berjaya");
         reg(Key.FOOTER, "Sinh tự động bởi MoovPark · {0}", "Generated automatically by MoovPark · {0}", "由 MoovPark 自动生成 · {0}", "สร้างอัตโนมัติโดย MoovPark · {0}", "Dibuat otomatis oleh MoovPark · {0}", "Dijana automatik oleh MoovPark · {0}");
         reg(Key.MIN_SUFFIX, "phút", "min", "分钟", "นาที", "mnt", "min");
+
+        regFrEs(Key.BANNER, "RAPPORT MENSUEL", "INFORME MENSUAL");
+        regFrEs(Key.PERIOD, "Période", "Período");
+        regFrEs(Key.LBL_CONVERT_RATE, "Taux de conversion", "Tasa de conversión");
+        regFrEs(Key.LBL_REVENUE, "Chiffre d’affaires", "Ingresos");
+        regFrEs(Key.LBL_RESPONSE, "Délai de réponse moyen", "Respuesta media");
+        regFrEs(Key.LBL_ACTIVITY, "Activités de suivi", "Actividades de seguimiento");
+        regFrEs(Key.HINT_CONVERT, "{0}/{1} prospects conclus", "{0}/{1} prospectos cerrados");
+        regFrEs(Key.HINT_REVENUE, "issus des prospects conclus sur la période", "de prospectos cerrados en el período");
+        regFrEs(Key.HINT_RESPONSE, "de l’arrivée du prospect au premier contact", "desde la llegada del prospecto hasta el primer contacto");
+        regFrEs(Key.HINT_ACTIVITY, "appels / messages / rendez-vous enregistrés", "llamadas / mensajes / reuniones registradas");
+        regFrEs(Key.SEC_ATTENTION, "Points d’attention", "Requiere atención");
+        regFrEs(Key.SLA_NOTE, "Seuil de réponse de l’établissement : {0}", "Umbral de respuesta del centro: {0}");
+        regFrEs(Key.ALERT_LEAD_LATE, "Prospects contactés en retard", "Prospectos contactados tarde");
+        regFrEs(Key.ALERT_MSG_LATE, "Messages répondus en retard", "Mensajes respondidos tarde");
+        regFrEs(Key.ALERT_AWAITING, "Parents en attente d’une réponse", "Familias en espera de respuesta");
+        regFrEs(Key.SEC_TARGETS, "Objectifs", "Objetivos");
+        regFrEs(Key.COL_ACTUAL, "Réalisé", "Real");
+        regFrEs(Key.COL_TARGET, "Objectif", "Objetivo");
+        regFrEs(Key.COL_PROGRESS, "Progression", "Progreso");
+        regFrEs(Key.BAR_NOT_SET, "non défini", "sin definir");
+        regFrEs(Key.SEC_SALES, "Classement des conseillers", "Clasificación de asesores");
+        regFrEs(Key.SALES_EMPTY, "Aucun conseiller commercial sur cette période.", "No hay asesores comerciales en este período.");
+        regFrEs(Key.COL_STAFF, "Collaborateur", "Empleado");
+        regFrEs(Key.COL_WON, "Conclus", "Cerrados");
+        regFrEs(Key.COL_CONVERT, "Conversion", "Conversión");
+        regFrEs(Key.COL_RESPONSE, "Réponse", "Respuesta");
+        regFrEs(Key.COL_SLA_LATE, "Hors SLA", "Fuera de SLA");
+        regFrEs(Key.SEC_TREND, "Chiffre d’affaires des {0} derniers mois", "Ingresos de los últimos {0} meses");
+        regFrEs(Key.COL_MONTH, "Mois", "Mes");
+        regFrEs(Key.COL_LEAD, "Prospects", "Prospectos");
+        regFrEs(Key.METRIC_WON, "Prospects conclus", "Prospectos cerrados");
+        regFrEs(Key.FOOTER, "Généré automatiquement par MoovPark · {0}", "Generado automáticamente por MoovPark · {0}");
+        regFrEs(Key.MIN_SUFFIX, "min", "min");
+        verifyComplete();
+    }
+
+    private static void regFrEs(Key key, String fr, String es) {
+        FR.put(key, fr);
+        ES.put(key, es);
+    }
+
+    private static void verifyComplete() {
+        BY_LANG.forEach((lang, table) -> {
+            if (table.size() != Key.values().length) {
+                throw new IllegalStateException("School report translations incomplete for " + lang);
+            }
+        });
     }
 
     /** Lấy text dịch theo lang. Fallback: bảng(lang) → bảng(FALLBACK). */
@@ -106,7 +149,9 @@ public final class SchoolReportI18n {
 
     private static String normalize(String lang) {
         if (lang == null) return FALLBACK;
-        String l = lang.trim().toLowerCase();
+        String l = lang.trim().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        int separator = l.indexOf('-');
+        if (separator > 0) l = l.substring(0, separator);
         return BY_LANG.containsKey(l) ? l : FALLBACK;
     }
 }

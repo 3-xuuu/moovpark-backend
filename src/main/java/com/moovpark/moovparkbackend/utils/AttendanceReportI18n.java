@@ -14,14 +14,7 @@ public final class AttendanceReportI18n {
 
     private AttendanceReportI18n() {}
 
-    /**
-     * Fallback khi lang khong co bang dich trong catalog nay.
-     *
-     * <p>WHY "en" chu khong phai "vi"? Catalog nay chi phu 6 ngon ngu dau. Mo them
-     * ngon ngu giao dien (fr/es) ma chua kip soan bang dich thi user Phap/Tay Ban Nha
-     * nhan tieng Viet — te hon nhieu so voi tieng Anh. Voi 6 ngon ngu cu khong doi gi
-     * vi chung deu co bang rieng, khong bao gio roi vao fallback.</p>
-     */
+    /** Fallback cho mã ngôn ngữ không được sản phẩm hỗ trợ. */
     private static final String FALLBACK = "en";
 
     public enum Key {
@@ -41,9 +34,11 @@ public final class AttendanceReportI18n {
     private static final Map<Key, String> TH = new EnumMap<>(Key.class);
     private static final Map<Key, String> ID = new EnumMap<>(Key.class);
     private static final Map<Key, String> MS = new EnumMap<>(Key.class);
+    private static final Map<Key, String> FR = new EnumMap<>(Key.class);
+    private static final Map<Key, String> ES = new EnumMap<>(Key.class);
 
     private static final Map<String, Map<Key, String>> BY_LANG = Map.of(
-            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS);
+            "vi", VI, "en", EN, "zh", ZH, "th", TH, "id", ID, "ms", MS, "fr", FR, "es", ES);
 
     private static void reg(Key k, String vi, String en, String zh, String th, String id, String ms) {
         VI.put(k, vi); EN.put(k, en); ZH.put(k, zh); TH.put(k, th); ID.put(k, id); MS.put(k, ms);
@@ -91,6 +86,49 @@ public final class AttendanceReportI18n {
         reg(Key.COL_BRANCH, "Chi nhánh", "Branch", "分支", "สาขา", "Cabang", "Cawangan");
         reg(Key.COL_SESSIONS, "Buổi", "Sessions", "课时", "คาบเรียน", "Sesi", "Sesi");
         reg(Key.COL_NOT_RECORDED, "Chưa điểm danh", "Not recorded", "未记录", "ยังไม่บันทึก", "Belum tercatat", "Belum direkodkan");
+
+        regFrEs(Key.TITLE, "Rapport de présence", "Informe de asistencia");
+        regFrEs(Key.SEC_OVERVIEW, "Vue d’ensemble", "Resumen");
+        regFrEs(Key.KPI_ATTENDANCE_RATE, "Taux de présence", "Tasa de asistencia");
+        regFrEs(Key.KPI_SESSIONS_RECORDED, "Séances enregistrées", "Sesiones registradas");
+        regFrEs(Key.KPI_TEACHER_CHECKIN, "Enseignant enregistré", "Docente registrado");
+        regFrEs(Key.KPI_SLOTS_NOT_RECORDED, "Présences non enregistrées", "Asistencias no registradas");
+        regFrEs(Key.COL_METRIC, "Indicateur", "Indicador");
+        regFrEs(Key.COL_SLOT_COUNT, "Nombre", "Cantidad");
+        regFrEs(Key.ROW_PRESENT, "Présent", "Presente");
+        regFrEs(Key.ROW_LATE, "En retard", "Tarde");
+        regFrEs(Key.ROW_ABSENT, "Absent sans justification", "Ausente sin justificar");
+        regFrEs(Key.ROW_LEAVE_APPROVED, "Absence justifiée", "Ausencia justificada");
+        regFrEs(Key.ROW_LEAVE_REQUESTED, "Demande d’absence en attente", "Solicitud de ausencia pendiente");
+        regFrEs(Key.ROW_NOT_RECORDED, "Non enregistré", "No registrado");
+        regFrEs(Key.ROW_TOTAL_SLOTS, "Total des présences", "Total de asistencias");
+        regFrEs(Key.SEC_ATTENTION, "Élèves à surveiller (≥ {0} absences consécutives)",
+                "Estudiantes que requieren atención (≥ {0} ausencias consecutivas)");
+        regFrEs(Key.ATTENTION_EMPTY, "Aucun élève n’atteint le seuil d’alerte.",
+                "Ningún estudiante alcanza el umbral de alerta.");
+        regFrEs(Key.COL_STUDENT, "Élève", "Estudiante");
+        regFrEs(Key.COL_CLASS, "Classe", "Clase");
+        regFrEs(Key.COL_ABSENT_STREAK, "Absences consécutives", "Ausencias consecutivas");
+        regFrEs(Key.COL_RATE, "Taux", "Tasa");
+        regFrEs(Key.SEC_BY_CLASS, "Par classe", "Por clase");
+        regFrEs(Key.BY_CLASS_EMPTY, "Aucune séance sur cette période.", "No hay sesiones en este período.");
+        regFrEs(Key.COL_BRANCH, "Site", "Sede");
+        regFrEs(Key.COL_SESSIONS, "Séances", "Sesiones");
+        regFrEs(Key.COL_NOT_RECORDED, "Non enregistré", "No registrado");
+        verifyComplete();
+    }
+
+    private static void regFrEs(Key key, String fr, String es) {
+        FR.put(key, fr);
+        ES.put(key, es);
+    }
+
+    private static void verifyComplete() {
+        BY_LANG.forEach((lang, table) -> {
+            if (table.size() != Key.values().length) {
+                throw new IllegalStateException("Attendance report translations incomplete for " + lang);
+            }
+        });
     }
 
     /** Lấy text dịch theo lang. Fallback: bảng(lang) → bảng(FALLBACK). */
@@ -103,7 +141,9 @@ public final class AttendanceReportI18n {
 
     private static String normalize(String lang) {
         if (lang == null) return FALLBACK;
-        String l = lang.trim().toLowerCase();
+        String l = lang.trim().toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+        int separator = l.indexOf('-');
+        if (separator > 0) l = l.substring(0, separator);
         return BY_LANG.containsKey(l) ? l : FALLBACK;
     }
 }
