@@ -16,12 +16,26 @@ import java.util.Optional;
 @Repository
 public interface PartnerRepository extends JpaRepository<Partner, Integer> {
 
-    Optional<Partner> findByEmail(String email);
+    // Email da MA HOA (random IV) -> khong so sanh thang cot duoc. Giu NGUYEN ten
+    // method cu (default method tu hash) de call site khong doi; dual-path
+    // "hash = :h OR cot = :plain" cho row cu chua backfill (xem UserRepository).
+    @org.springframework.data.jpa.repository.Query("SELECT p FROM Partner p WHERE (p.emailHash = :hash OR p.email = :plain)")
+    Optional<Partner> findByEmailHashOrPlain(@org.springframework.data.repository.query.Param("hash") String hash, @org.springframework.data.repository.query.Param("plain") String plain);
+
+    default Optional<Partner> findByEmail(String email) {
+        if (email == null) return Optional.empty();
+        return findByEmailHashOrPlain(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email), email);
+    }
 
     /** Mọi tenant ROOT (Center/Complex gốc, không phải zone con) — cho AttachmentRetentionJob quét theo plan. */
     java.util.List<Partner> findByParentIdIsNull();
 
-    boolean existsByEmail(String email);
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(p) > 0 FROM Partner p WHERE (p.emailHash = :hash OR p.email = :plain)")
+    boolean existsByEmailHashOrPlain(@org.springframework.data.repository.query.Param("hash") String hash, @org.springframework.data.repository.query.Param("plain") String plain);
+
+    default boolean existsByEmail(String email) {
+        return email != null && existsByEmailHashOrPlain(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email), email);
+    }
 
     // ──────────────────── Public Tenant (Subdomain) Queries ────────────────────
 
@@ -72,7 +86,12 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
      */
     long countByParentId(Integer parentId);
 
-    boolean existsByEmailAndIdNot(String email, Integer id);
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(p) > 0 FROM Partner p WHERE (p.emailHash = :hash OR p.email = :plain) AND p.id <> :id")
+    boolean existsByEmailHashOrPlainAndIdNot(@org.springframework.data.repository.query.Param("hash") String hash, @org.springframework.data.repository.query.Param("plain") String plain, @org.springframework.data.repository.query.Param("id") Integer id);
+
+    default boolean existsByEmailAndIdNot(String email, Integer id) {
+        return email != null && existsByEmailHashOrPlainAndIdNot(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email), email, id);
+    }
 
     // ──────────────────── System Admin Queries ────────────────────
 

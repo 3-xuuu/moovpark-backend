@@ -29,8 +29,15 @@ public interface AffiliateAccountRepository extends JpaRepository<AffiliateAccou
      *    → fail oan. Chính lỗi này đã xảy ra ở portal investor (xem
      *    PortalAuthController.login). Khớp với UNIQUE index trên LOWER(email).
      */
-    @Query("SELECT a FROM AffiliateAccount a WHERE LOWER(a.email) = LOWER(:email)")
-    Optional<AffiliateAccount> findByEmailIgnoreCase(@Param("email") String email);
+    // Email da MA HOA -> so qua emailHash (hash da lowercase nen van ignore-case);
+    // ve plain cho row cu chua backfill (xem UserRepository).
+    @Query("SELECT a FROM AffiliateAccount a WHERE a.emailHash = :hash OR LOWER(a.email) = LOWER(:plain)")
+    Optional<AffiliateAccount> findByEmailHashOrPlain(@Param("hash") String hash, @Param("plain") String plain);
+
+    default Optional<AffiliateAccount> findByEmailIgnoreCase(String email) {
+        if (email == null) return Optional.empty();
+        return findByEmailHashOrPlain(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email), email);
+    }
 
     List<AffiliateAccount> findAllByStatusOrderByCreatedAtDesc(String status);
 

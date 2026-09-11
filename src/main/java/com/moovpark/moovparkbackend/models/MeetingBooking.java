@@ -37,10 +37,16 @@ public class MeetingBooking {
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 
-    @Column(nullable = false, length = 255)
+    @Column(columnDefinition = "TEXT", nullable = false)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
-    @Column(length = 50)
+    /** HMAC-SHA256(lowercase email) — tra cứu exact-match, NULL = row cũ chưa backfill. */
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
+
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phone;
 
     @Column(name = "scheduled_at", nullable = false)
@@ -78,10 +84,18 @@ public class MeetingBooking {
     @PrePersist
     void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();
+        syncEmailIndex();
     }
 
     @PreUpdate
     void onUpdate() {
         updatedAt = LocalDateTime.now();
+        syncEmailIndex();
+    }
+
+    private void syncEmailIndex() {
+        var index = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (index == null) return; // context chưa lên — PiiIndexBackfill sẽ vá.
+        this.emailHash = index.hash(email);
     }
 }

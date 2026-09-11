@@ -63,6 +63,7 @@ public class Teacher extends BaseEntity {
      * Mã hoá at rest. findByEmail + search đi qua {@link #emailHash} (exact-match,
      * lowercase), xem {@link com.moovpark.moovparkbackend.utils.IdentityBlindIndex}.
      */
+    @Column(columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
@@ -85,10 +86,11 @@ public class Teacher extends BaseEntity {
     private String gender;
 
     /** Mã hoá at rest (AES-256-GCM) — không dùng cho tra cứu/search ở đâu. */
-    @Column(name = "phone_number")
+    @Column(columnDefinition = "TEXT", name = "phone_number")
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phoneNumber;
 
+    @Column(columnDefinition = "TEXT")
     @Nationalized
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String address;

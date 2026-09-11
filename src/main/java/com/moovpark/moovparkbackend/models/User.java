@@ -29,7 +29,7 @@ public class User extends BaseEntity implements UserDetails {
      * không đổi. UNIQUE cũ trên cột này giờ vô hiệu (ciphertext random) — dedupe
      * dựa vào existsBy* + hash, xem {@link com.moovpark.moovparkbackend.utils.IdentityBlindIndex}.
      */
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT", nullable = false)
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String username;
 
@@ -41,6 +41,7 @@ public class User extends BaseEntity implements UserDetails {
     private String password;
 
     /** Mã hoá at rest — tra cứu qua {@link #emailHash}. */
+    @Column(columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
@@ -63,7 +64,7 @@ public class User extends BaseEntity implements UserDetails {
      * Mã hoá at rest (AES-256-GCM, xem PiiCipher) — không dùng cho tra cứu
      * exact-match ở đâu trong codebase, an toàn để mã hoá.
      */
-    @Column(name = "phone_number")
+    @Column(columnDefinition = "TEXT", name = "phone_number")
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phoneNumber;
 

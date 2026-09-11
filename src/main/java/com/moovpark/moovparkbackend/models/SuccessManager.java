@@ -22,10 +22,12 @@ public class SuccessManager {
     @Column(nullable = false, length = 150)
     private String name;
 
-    @Column(nullable = false, length = 150)
+    @Column(columnDefinition = "TEXT", nullable = false)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
-    @Column(length = 50)
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phone;
 
     @Column(name = "avatar_url", columnDefinition = "TEXT")

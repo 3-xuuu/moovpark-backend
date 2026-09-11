@@ -36,6 +36,7 @@ public class Parent extends BaseEntity {
      * builder/setter/import — đều đi qua callback nên không cần sửa từng writer).
      * Xem {@link com.moovpark.moovparkbackend.utils.PhoneBlindIndex}.
      */
+    @Column(columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phone;
 
@@ -51,6 +52,7 @@ public class Parent extends BaseEntity {
      * Mã hoá at rest. findByEmail + search đi qua {@link #emailHash} (exact-match,
      * lowercase) — search một phần email không còn, gõ đủ email hoặc tìm theo tên.
      */
+    @Column(columnDefinition = "TEXT")
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
@@ -71,6 +73,7 @@ public class Parent extends BaseEntity {
     }
 
     /** Mã hoá at rest (AES-256-GCM) — địa chỉ không dùng cho tra cứu/search ở đâu. */
+    @Column(columnDefinition = "TEXT")
     @Nationalized
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String address;

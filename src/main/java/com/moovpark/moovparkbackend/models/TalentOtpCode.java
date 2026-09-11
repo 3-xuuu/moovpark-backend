@@ -20,8 +20,13 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class TalentOtpCode extends BaseEntity {
 
-    @Column(nullable = false, length = 255)
+    @Column(columnDefinition = "TEXT", nullable = false)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
+
+    /** HMAC-SHA256(lowercase email) — tra cứu exact-match, NULL = row cũ chưa backfill. */
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
 
     @Column(nullable = false, length = 6)
     private String code;
@@ -35,4 +40,13 @@ public class TalentOtpCode extends BaseEntity {
     @Column(name = "attempt_count", nullable = false)
     @Builder.Default
     private Integer attemptCount = 0;
+
+    @PrePersist
+    @PreUpdate
+    void syncEmailIndex() {
+        var index = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (index == null) return; // context chưa lên — PiiIndexBackfill sẽ vá.
+        this.emailHash = index.hash(email);
+    }
+
 }

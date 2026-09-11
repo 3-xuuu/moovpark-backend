@@ -47,10 +47,16 @@ public class AffiliateAccount {
     @Column(name = "display_name", nullable = false, length = 255)
     private String displayName;
 
-    @Column(name = "email", length = 100)
+    @Column(columnDefinition = "TEXT", name = "email")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
-    @Column(name = "phone", length = 15)
+    /** HMAC-SHA256(lowercase email) — tra cứu exact-match, NULL = row cũ chưa backfill. */
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
+
+    @Column(columnDefinition = "TEXT", name = "phone")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phone;
 
     @Column(name = "tax_id", length = 20)
@@ -68,7 +74,8 @@ public class AffiliateAccount {
     private AffiliateEntityKind entityKind = AffiliateEntityKind.INDIVIDUAL;
 
     // ===================== Địa chỉ (chung cho cả 2 tư cách) =====================
-    @Column(name = "address_line", length = 255)
+    @Column(columnDefinition = "TEXT", name = "address_line")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String addressLine;
 
     @Column(name = "ward", length = 100)
@@ -252,4 +259,13 @@ public class AffiliateAccount {
     public boolean isDiscountWindowOpenAt(LocalDateTime now) {
         return discountValidTo == null || discountValidTo.isAfter(now);
     }
+
+    @PrePersist
+    @PreUpdate
+    void syncEmailIndex() {
+        var index = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (index == null) return; // context chưa lên — PiiIndexBackfill sẽ vá.
+        this.emailHash = index.hash(email);
+    }
+
 }

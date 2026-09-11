@@ -9,5 +9,14 @@ import java.util.Optional;
 @Repository
 public interface TalentProfileRepository extends JpaRepository<TalentProfile, Integer> {
 
-    Optional<TalentProfile> findByEmail(String email);
+    // Email da MA HOA (random IV) -> khong so sanh thang cot duoc. Giu NGUYEN ten
+    // method cu (default method tu hash) de call site khong doi; dual-path
+    // "hash = :h OR cot = :plain" cho row cu chua backfill (xem UserRepository).
+    @org.springframework.data.jpa.repository.Query("SELECT t FROM TalentProfile t WHERE (t.emailHash = :hash OR t.email = :plain)")
+    Optional<TalentProfile> findByEmailHashOrPlain(@org.springframework.data.repository.query.Param("hash") String hash, @org.springframework.data.repository.query.Param("plain") String plain);
+
+    default Optional<TalentProfile> findByEmail(String email) {
+        if (email == null) return Optional.empty();
+        return findByEmailHashOrPlain(com.moovpark.moovparkbackend.utils.IdentityBlindIndex.hashOf(email), email);
+    }
 }

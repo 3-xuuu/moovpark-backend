@@ -29,10 +29,16 @@ public class Investment {
     @Column(nullable = false, columnDefinition = "VARCHAR(100)")
     private String fullName;
 
-    @Column(nullable = false)
+    @Column(columnDefinition = "TEXT", nullable = false)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
 
-    @Column(nullable = false)
+    /** HMAC-SHA256(lowercase email) — tra cứu exact-match, NULL = row cũ chưa backfill. */
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
+
+    @Column(columnDefinition = "TEXT", nullable = false)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phone;
 
     @Column(nullable = false)
@@ -68,7 +74,8 @@ public class Investment {
     @Column(name = "floor_area", length = 50, columnDefinition = "VARCHAR(500)")
     private String floorArea;
 
-    @Column(length = 500, columnDefinition = "VARCHAR(500)")
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String address;
 
     @Column(name = "premises_images", columnDefinition = "TEXT")
@@ -209,4 +216,13 @@ public class Investment {
     @OneToMany(mappedBy = "investment", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @Builder.Default
     private List<InvestmentDocumentAcceptance> documentAcceptances = new ArrayList<>();
+
+    @PrePersist
+    @PreUpdate
+    void syncEmailIndex() {
+        var index = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (index == null) return; // context chưa lên — PiiIndexBackfill sẽ vá.
+        this.emailHash = index.hash(email);
+    }
+
 }

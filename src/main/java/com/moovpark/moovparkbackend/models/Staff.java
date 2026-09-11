@@ -55,10 +55,12 @@ public class Staff extends BaseEntity {
     @Column(name = "full_name", length = 150)
     private String fullNameFallback;
 
-    @Column(name = "email", length = 255)
+    @Column(columnDefinition = "TEXT", name = "email")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String emailFallback;
 
-    @Column(name = "phone", length = 30)
+    @Column(columnDefinition = "TEXT", name = "phone")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phoneFallback;
 
     // --- Relationships ---

@@ -86,10 +86,22 @@ public class Partner extends BaseEntity {
     @Column(name = "domain_verify_token", length = 64)
     private String domainVerifyToken;
 
-    @Column(columnDefinition = "VARCHAR(255)")
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String address;
+
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phone;
+
+    /** Mã hoá at rest — findByEmail/existsByEmail đi qua {@link #emailHash}. */
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
+
+    /** HMAC-SHA256(lowercase email) — tra cứu exact-match, NULL = row cũ chưa backfill. */
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
 
     // ── Geo (branch map) ──
     // WHY tach lat/lng khoi address: address la text marketing (admin nhap tu do),
@@ -440,4 +452,13 @@ public class Partner extends BaseEntity {
     @OneToMany(mappedBy = "rootTenant", fetch = FetchType.LAZY)
     @Builder.Default
     private List<ReportTemplate> reportTemplates = new ArrayList<>();
+
+    @PrePersist
+    @PreUpdate
+    void syncEmailIndex() {
+        var index = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (index == null) return; // context chưa lên — PiiIndexBackfill sẽ vá.
+        this.emailHash = index.hash(email);
+    }
+
 }

@@ -26,14 +26,20 @@ import org.hibernate.annotations.Nationalized;
 @AllArgsConstructor
 public class TalentProfile extends BaseEntity {
 
-    @Column(nullable = false, unique = true, length = 255)
+    @Column(columnDefinition = "TEXT", nullable = false, unique = true)
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String email;
+
+    /** HMAC-SHA256(lowercase email) — tra cứu exact-match, NULL = row cũ chưa backfill. */
+    @Column(name = "email_hash", length = 64)
+    private String emailHash;
 
     @Nationalized
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 
-    @Column(length = 30)
+    @Column(columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String phone;
 
     @Nationalized
@@ -90,4 +96,13 @@ public class TalentProfile extends BaseEntity {
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
     }
+
+    @PrePersist
+    @PreUpdate
+    void syncEmailIndex() {
+        var index = com.moovpark.moovparkbackend.utils.IdentityBlindIndex.instance();
+        if (index == null) return; // context chưa lên — PiiIndexBackfill sẽ vá.
+        this.emailHash = index.hash(email);
+    }
+
 }

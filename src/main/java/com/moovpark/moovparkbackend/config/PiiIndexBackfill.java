@@ -23,6 +23,11 @@ import java.util.function.Function;
  *   <li>users.username → username_hash ; users.email → email_hash</li>
  *   <li>parents.email  → email_hash</li>
  *   <li>teachers.email → email_hash</li>
+ *   <li>V20260911_03: investments / affiliate_accounts / talent_profiles /
+ *       talent_otp_codes / meeting_bookings / partners: email → email_hash, kèm mã
+ *       hoá phone/address cùng row (không có hash riêng, dùng email_hash làm mốc
+ *       "đã xử lý"). success_managers + staffs fallback không có tra cứu → mã hoá
+ *       lười qua converter khi ghi lại, không backfill.</li>
  * </ul>
  *
  * <p>WHY chạy ở boot bằng JDBC thay vì để converter "mã hoá lười" như các cột PII
@@ -66,6 +71,57 @@ public class PiiIndexBackfill implements ApplicationRunner {
         backfill("teachers", "email", "email_hash",
                 "UPDATE teachers SET email = ?, email_hash = ? WHERE id = ?",
                 v -> new Object[]{identityBlindIndex.hash(v)});
+        // Portal / đối tác: email có hash, các cột PII khác cùng row mã hoá kèm.
+        backfillWithSiblings("investments", "email", "email_hash", List.of("phone", "address"));
+        backfillWithSiblings("affiliate_accounts", "email", "email_hash", List.of("phone", "address_line"));
+        backfillWithSiblings("talent_profiles", "email", "email_hash", List.of("phone"));
+        backfillWithSiblings("talent_otp_codes", "email", "email_hash", List.of());
+        backfillWithSiblings("meeting_bookings", "email", "email_hash", List.of("phone"));
+        backfillWithSiblings("partners", "email", "email_hash", List.of("phone", "address"));
+    }
+
+    /**
+     * Mã hoá {@code column} + điền {@code hashColumn}, đồng thời mã hoá các cột
+     * {@code siblings} (không có hash riêng) của cùng row. Sibling NULL/rỗng giữ nguyên.
+     */
+    private void backfillWithSiblings(String table, String column, String hashColumn, List<String> siblings) {
+        try {
+            String selectCols = siblings.isEmpty() ? "" : ", " + String.join(", ", siblings);
+            String setSiblings = siblings.stream().map(c -> ", " + c + " = ?").reduce("", String::concat);
+            String updateSql = "UPDATE " + table + " SET " + column + " = ?, " + hashColumn + " = ?" + setSiblings + " WHERE id = ?";
+            int total = 0;
+            while (true) {
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT id, " + column + " AS v" + selectCols + " FROM " + table +
+                        " WHERE " + hashColumn + " IS NULL AND " + column + " IS NOT NULL AND " + column + " <> '' " +
+                        "ORDER BY id LIMIT " + BATCH);
+                if (rows.isEmpty()) break;
+
+                List<Object[]> params = rows.stream().map(r -> {
+                    String plain = (String) r.get("v");
+                    Object[] p = new Object[3 + siblings.size()];
+                    p[0] = piiCipher.isConfigured() ? piiCipher.encrypt(plain) : plain;
+                    p[1] = identityBlindIndex.hash(plain);
+                    for (int i = 0; i < siblings.size(); i++) {
+                        String sv = (String) r.get(siblings.get(i));
+                        p[2 + i] = (sv == null || sv.isBlank() || !piiCipher.isConfigured()) ? sv : piiCipher.encrypt(sv);
+                    }
+                    p[p.length - 1] = ((Number) r.get("id")).intValue();
+                    return p;
+                }).toList();
+
+                jdbc.batchUpdate(updateSql, params);
+                total += rows.size();
+                if (rows.size() < BATCH) break;
+            }
+            if (total > 0) {
+                log.info("PII blind index backfill {}.{} (+{}): {} row ({})", table, column, siblings, total,
+                        piiCipher.isConfigured() ? "đã mã hoá" : "GIỮ plaintext — pii-key chưa cấu hình");
+            }
+        } catch (Exception e) {
+            log.error("PII blind index backfill {}.{} lỗi — bỏ qua, app vẫn boot; row cũ khớp qua vế plain dự phòng.",
+                    table, column, e);
+        }
     }
 
     /**
