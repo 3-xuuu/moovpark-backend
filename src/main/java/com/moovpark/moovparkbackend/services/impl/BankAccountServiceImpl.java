@@ -25,6 +25,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.time.LocalDateTime;
 
 /**
@@ -125,16 +127,13 @@ public class BankAccountServiceImpl implements BankAccountService {
             quotaValidator.assertCanAdd(QuotaResource.BANK_ACCOUNT, partnerId);
         }
 
+        List<String> staleQrUrls = new ArrayList<>();
         if (isUpdate) {
             var old = banks.get(request.index());
-            // WHY: Delete old QR file if a new one is uploaded
-            if (!requiresApproval && qrUrl != null && old.qrCodeUrl() != null) {
-                fileService.deleteFile(old.qrCodeUrl());
-            }
-            if (requiresApproval && qrUrl != null && old.qrCodeUrl() != null
-                    && !containsQrUrl(partner.getBankAccounts(), old.qrCodeUrl())) {
-                fileService.deleteFile(old.qrCodeUrl());
-            }
+            // QR cũ chỉ là "ứng viên" xoá: quyết định thật ở deleteQrFilesAfterCommit —
+            // sau khi DB đã ghi và không còn partner nào (root/chi nhánh, approved/pending)
+            // tham chiếu. Xoá thẳng ở đây từng làm mất QR đang dùng ở nơi khác.
+            if (qrUrl != null && old.qrCodeUrl() != null) staleQrUrls.add(old.qrCodeUrl());
             // Keep old QR if no new upload
             if (qrUrl == null) qrUrl = old.qrCodeUrl();
         }
@@ -168,6 +167,7 @@ public class BankAccountServiceImpl implements BankAccountService {
             partner.setBankAccounts(banks);
         }
         partnerRepository.save(partner);
+        deleteQrFilesAfterCommit(staleQrUrls);
 
         log.info("Bank account saved for partner={}, isUpdate={}", partnerId, isUpdate);
     }
@@ -185,11 +185,8 @@ public class BankAccountServiceImpl implements BankAccountService {
         guardIndex(banks, index);
 
         var removed = banks.remove(index);
-
-        // WHY: Delete physical QR file to avoid orphan files
-        if (!requiresApproval && removed.qrCodeUrl() != null) {
-            fileService.deleteFile(removed.qrCodeUrl());
-        }
+        List<String> staleQrUrls = new ArrayList<>();
+        if (!requiresApproval && removed.qrCodeUrl() != null) staleQrUrls.add(removed.qrCodeUrl());
 
         if (requiresApproval) {
             partner.setPendingBankAccounts(banks);
@@ -198,6 +195,7 @@ public class BankAccountServiceImpl implements BankAccountService {
             partner.setBankAccounts(banks);
         }
         partnerRepository.save(partner);
+        deleteQrFilesAfterCommit(staleQrUrls);
 
         log.info("Bank account deleted: partner={}, index={}", partnerId, index);
     }
@@ -221,10 +219,11 @@ public class BankAccountServiceImpl implements BankAccountService {
         Partner branch = findChild(rootPartnerId, branchId);
         if (branch.getPendingBankAccountsSubmittedAt() == null) throw new BusinessException("No pending bank account change.");
         assertProjectedQuota(branch, branch.getPendingBankAccounts());
-        deleteQrFilesMissingFrom(branch.getBankAccounts(), branch.getPendingBankAccounts());
+        List<String> stale = qrUrlsMissingFrom(branch.getBankAccounts(), branch.getPendingBankAccounts());
         branch.setBankAccounts(new ArrayList<>(branch.getPendingBankAccounts()));
         clearPending(branch);
         partnerRepository.save(branch);
+        deleteQrFilesAfterCommit(stale);
     }
 
     @Override
@@ -232,9 +231,10 @@ public class BankAccountServiceImpl implements BankAccountService {
     public void rejectPendingChange(Integer rootPartnerId, Integer branchId) {
         Partner branch = findChild(rootPartnerId, branchId);
         if (branch.getPendingBankAccountsSubmittedAt() == null) throw new BusinessException("No pending bank account change.");
-        deleteQrFilesMissingFrom(branch.getPendingBankAccounts(), branch.getBankAccounts());
+        List<String> stale = qrUrlsMissingFrom(branch.getPendingBankAccounts(), branch.getBankAccounts());
         clearPending(branch);
         partnerRepository.save(branch);
+        deleteQrFilesAfterCommit(stale);
     }
 
     // ──────────────────── Private helpers ────────────────────
@@ -257,22 +257,54 @@ public class BankAccountServiceImpl implements BankAccountService {
         branch.setPendingBankAccountsSubmittedAt(null);
     }
 
-    /** Delete QR files owned only by the discarded/replaced list. */
-    private void deleteQrFilesMissingFrom(List<BankAccount> source, List<BankAccount> retained) {
+    /** QR URL có trong {@code source} nhưng không còn trong {@code retained}. */
+    private static List<String> qrUrlsMissingFrom(List<BankAccount> source, List<BankAccount> retained) {
         Set<String> retainedUrls = (retained == null ? List.<BankAccount>of() : retained).stream()
                 .map(BankAccount::qrCodeUrl)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        (source == null ? List.<BankAccount>of() : source).stream()
+        return (source == null ? List.<BankAccount>of() : source).stream()
                 .map(BankAccount::qrCodeUrl)
                 .filter(Objects::nonNull)
                 .filter(url -> !retainedUrls.contains(url))
                 .distinct()
-                .forEach(fileService::deleteFile);
+                .toList();
     }
 
-    private boolean containsQrUrl(List<BankAccount> banks, String url) {
-        return banks != null && banks.stream().anyMatch(bank -> Objects.equals(bank.qrCodeUrl(), url));
+    /**
+     * Xoá file QR SAU KHI transaction commit, và CHỈ khi không còn partner nào (cây nào,
+     * cột approved hay pending) tham chiếu URL đó.
+     *
+     * <p>WHY hai điều kiện: (1) xoá trước commit → save fail/rollback là DB vẫn trỏ tới
+     * file đã mất; (2) cùng 1 URL có thể nằm ở root lẫn chi nhánh hoặc ở cả approved lẫn
+     * pending — xoá theo góc nhìn 1 partner là làm vỡ QR của partner kia. Sự cố
+     * 2026-09-11: QR family-web/chi nhánh 404 NoSuchKey trong khi admin root còn thấy
+     * nhờ cache immutable.</p>
+     */
+    private void deleteQrFilesAfterCommit(List<String> urls) {
+        if (urls == null || urls.isEmpty()) return;
+        List<String> snapshot = List.copyOf(urls);
+        Runnable task = () -> {
+            for (String url : snapshot) {
+                try {
+                    if (partnerRepository.countReferencingQrUrl("%" + url + "%") > 0) {
+                        log.info("QR file still referenced, keep: {}", url);
+                        continue;
+                    }
+                    fileService.deleteFile(url);
+                } catch (RuntimeException ex) {
+                    log.warn("Could not clean QR file {}: {}", url, ex.getMessage());
+                }
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() { task.run(); }
+            });
+        } else {
+            task.run();
+        }
     }
 
     /** Management UI of a branch edits its latest proposal; payment reads active accounts separately. */

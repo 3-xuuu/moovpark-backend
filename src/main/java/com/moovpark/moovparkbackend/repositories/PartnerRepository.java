@@ -59,6 +59,18 @@ public interface PartnerRepository extends JpaRepository<Partner, Integer> {
     /** Siblings = cùng parent, loại trừ chính mình. */
     List<Partner> findByParentIdAndIdNot(Integer parentId, Integer excludeId);
 
+    /**
+     * Số partner (bất kỳ cây nào) còn trỏ tới 1 URL ảnh QR trong bank_accounts HOẶC
+     * pending_bank_accounts. Dùng trước khi xoá file trên storage — xoá 1 file đang được
+     * nơi khác tham chiếu là mất QR của họ mà không ai biết (đã xảy ra 2026-09-11).
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM partners
+            WHERE (bank_accounts IS NOT NULL AND bank_accounts LIKE :pattern)
+               OR (pending_bank_accounts IS NOT NULL AND pending_bank_accounts LIKE :pattern)
+            """, nativeQuery = true)
+    long countReferencingQrUrl(@Param("pattern") String pattern);
+
     @Query("SELECT p.id FROM Partner p WHERE p.parentId = :parentId")
     List<Integer> findIdsByParentId(@Param("parentId") Integer parentId);
 
