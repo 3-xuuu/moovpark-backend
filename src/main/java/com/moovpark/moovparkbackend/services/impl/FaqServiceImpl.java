@@ -22,6 +22,8 @@ public class FaqServiceImpl implements FaqService {
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantService tenantService;
+    /** B9: FAQ đổi → ai-service bỏ cache tenant block (fire-and-forget). */
+    private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -66,6 +68,7 @@ public class FaqServiceImpl implements FaqService {
         String srcLang = resolveSourceLang(saved.getPartnerId());
         publishTranslate(saved.getId(), "question", saved.getQuestion(), srcLang, saved.getPartnerId());
         publishTranslate(saved.getId(), "answer", saved.getAnswer(), srcLang, saved.getPartnerId());
+        aiServiceClient.invalidateCacheAsync(saved.getPartnerId());
         return saved;
     }
 
@@ -94,6 +97,7 @@ public class FaqServiceImpl implements FaqService {
         String srcLang = resolveSourceLang(saved.getPartnerId());
         if (questionChanged) publishTranslate(saved.getId(), "question", saved.getQuestion(), srcLang, saved.getPartnerId());
         if (answerChanged) publishTranslate(saved.getId(), "answer", saved.getAnswer(), srcLang, saved.getPartnerId());
+        aiServiceClient.invalidateCacheAsync(saved.getPartnerId());
         return saved;
     }
 
@@ -105,6 +109,7 @@ public class FaqServiceImpl implements FaqService {
                 .orElseThrow(() -> new RuntimeException("FAQ not found"));
         tenantService.assertCanManageTenantPage(existing.getPartnerId());
         faqRepository.delete(existing);
+        aiServiceClient.invalidateCacheAsync(existing.getPartnerId());
     }
 
     private String resolveSourceLang(Integer partnerId) {

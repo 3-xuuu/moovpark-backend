@@ -75,6 +75,9 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-db:5432/moovpark-db
       - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
       - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      # moovpark-ai-service chay o compose project rieng (~/moovpark-ai) nhung join network
+      # moovpark_default -> goi noi bo theo container name, khong qua Caddy/internet.
+      - APP_AI_SERVICE_URL=http://moovpark-ai-service:8090
       # WHY JAVA_TOOL_OPTIONS:
       #   - JVM tu dong nhan biet container memory limit (UseContainerSupport mac
       #     dinh on tu JDK 10+), nhung mac dinh dung 25% RAM container cho heap.

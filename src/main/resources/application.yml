@@ -336,6 +336,8 @@ app:
   # /api/public/ai-context/{partnerId}. Rỗng = không bắt buộc (dev/chưa cấu hình). s
   ai:
     service-key: ${APP_AI_SERVICE_KEY:}
+    # moovpark-ai-service (chat/KB/settings). Prod cùng docker network → http://moovpark-ai-service:8090
+    base-url: ${APP_AI_SERVICE_URL:http://localhost:8090}
 
   # ──────────────────────────────────────────────────────────────────────
   # Google Cloud Storage — luu file (anh/video/tai lieu). Phuc vu qua Cloudflare CDN.

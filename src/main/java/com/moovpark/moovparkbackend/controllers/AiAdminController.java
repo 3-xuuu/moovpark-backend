@@ -1,0 +1,112 @@
+package com.moovpark.moovparkbackend.controllers;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.AiServiceClient;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.Map;
+
+/**
+ * AiAdminController — tenant quản trị Moov AI qua BE proxy (plan AI_SERVICE §8 B6).
+ *
+ * WHY partnerId LUÔN = rootId của caller (không nhận từ client)?
+ *   → KB/settings/chat AI khoá theo ROOT (zone kế thừa root — plan B5). Ép từ CallerContext
+ *     → chi nhánh/zone thấy cùng KB với root, không tamper được sang tenant khác.
+ *
+ * Quyền: chủ trường (root/branch owner) quản KB + settings; SALES/lễ tân xem lịch sử chat.
+ * Route /api/ai/** rơi vào nhóm authenticated chung; kiểm role ở đây.
+ */
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/ai")
+@Tag(name = "AI Admin", description = "Tenant-side management of Moov AI (proxied to moovpark-ai-service)")
+public class AiAdminController {
+
+    private final AiServiceClient ai;
+    private final CallerContextService callerContextService;
+
+    private CallerContext ctx(User user) {
+        return callerContextService.resolve(user);
+    }
+
+    private CallerContext requireOwner(User user) {
+        CallerContext ctx = ctx(user);
+        if (!ctx.isOwner()) throw new ForbiddenException("Only the school owner can manage the AI assistant.");
+        return ctx;
+    }
+
+    // ── KB ──────────────────────────────────────────────────────────────
+
+    @Operation(summary = "[OWNER] Tài liệu KB của trường (root)")
+    @GetMapping("/kb/documents")
+    public ResponseEntity<JsonNode> listDocs(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ai.listKbDocuments(requireOwner(user).rootId()));
+    }
+
+    @Operation(summary = "[OWNER] Upload tài liệu KB (pdf/docx/txt/md ≤ 20MB) → ai-service index")
+    @PostMapping(value = "/kb/documents", consumes = "multipart/form-data")
+    public ResponseEntity<JsonNode> uploadDoc(@AuthenticationPrincipal User user,
+                                              @RequestPart("file") MultipartFile file,
+                                              @RequestPart(value = "title", required = false) String title) {
+        CallerContext ctx = requireOwner(user);
+        return ResponseEntity.accepted().body(ai.uploadKbDocument(ctx.rootId(), title, user.getUsername(), file));
+    }
+
+    @Operation(summary = "[OWNER] Xoá tài liệu KB")
+    @DeleteMapping("/kb/documents/{id}")
+    public ResponseEntity<Void> deleteDoc(@AuthenticationPrincipal User user, @PathVariable String id) {
+        ai.deleteKbDocument(requireOwner(user).rootId(), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    // ── Settings ────────────────────────────────────────────────────────
+
+    @Operation(summary = "[OWNER] Cấu hình trợ lý AI (tone, hướng dẫn thêm, scarcity, handoff keywords)")
+    @GetMapping("/settings")
+    public ResponseEntity<JsonNode> getSettings(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ai.getSettings(requireOwner(user).rootId()));
+    }
+
+    @Operation(summary = "[OWNER] Lưu cấu hình trợ lý AI")
+    @PutMapping("/settings")
+    public ResponseEntity<JsonNode> putSettings(@AuthenticationPrincipal User user, @RequestBody Map<String, Object> body) {
+        CallerContext ctx = requireOwner(user);
+        JsonNode saved = ai.putSettings(ctx.rootId(), body);
+        ai.invalidateCacheAsync(ctx.rootId());
+        return ResponseEntity.ok(saved);
+    }
+
+    // ── Chats ───────────────────────────────────────────────────────────
+
+    @Operation(summary = "[STAFF] Danh sách hội thoại AI của trường. sandbox=true → chat thử của admin")
+    @GetMapping("/chats")
+    public ResponseEntity<JsonNode> chats(@AuthenticationPrincipal User user,
+                                          @RequestParam(defaultValue = "false") boolean sandbox) {
+        CallerContext ctx = ctx(user);
+        if (sandbox && !ctx.isOwner()) throw new ForbiddenException("Sandbox history is owner-only.");
+        return ResponseEntity.ok(ai.listChats(ctx.rootId(), sandbox));
+    }
+
+    @Operation(summary = "[STAFF] Tin nhắn 1 hội thoại AI")
+    @GetMapping("/chats/{chatId}/messages")
+    public ResponseEntity<JsonNode> messages(@AuthenticationPrincipal User user, @PathVariable String chatId) {
+        return ResponseEntity.ok(ai.chatMessages(ctx(user).rootId(), chatId));
+    }
+
+    @Operation(summary = "[OWNER] Bỏ cache dữ liệu tenant ở ai-service (sau khi sửa FAQ/giá…)")
+    @PostMapping("/cache/invalidate")
+    public ResponseEntity<Void> invalidate(@AuthenticationPrincipal User user) {
+        ai.invalidateCacheAsync(requireOwner(user).rootId());
+        return ResponseEntity.accepted().build();
+    }
+}

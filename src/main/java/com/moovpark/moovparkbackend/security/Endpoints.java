@@ -146,7 +146,9 @@ public class Endpoints {
             "/api/partner/affiliate/**",
             // Soạn nội dung academy.moovpark.com. Bản đọc của người học nằm ở
             // /api/academy/** (authenticated) và /api/public/academy/** (permitAll).
-            "/api/academy/admin/**"
+            "/api/academy/admin/**",
+            // Global KB cho Moov AI (partner_id 0) — MoovPark soạn chính sách chuỗi.
+            "/api/system/ai/**"
     };
 
     // Center or Partner

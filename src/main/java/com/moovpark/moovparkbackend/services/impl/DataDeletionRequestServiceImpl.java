@@ -29,6 +29,8 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
     private final DataDeletionRequestRepository requestRepository;
     private final ParentRepository parentRepository;
     private final StudentRepository studentRepository;
+    /** B7 (plan AI_SERVICE): xoá luôn lịch sử chat Moov AI của phụ huynh (customer_id = parent.id). */
+    private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
 
     @Override
     @Transactional
@@ -109,6 +111,10 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
         request.setResolvedByUserId(adminUserId);
         request.setResolutionNote(note);
         DataDeletionRequest saved = requestRepository.save(request);
+
+        // Chat AI (family-web) lưu ở ai-service theo (partner_id root, customer_id = parent.id).
+        // Fire-and-forget + log; không chặn flow duyệt xoá của BE.
+        aiServiceClient.deleteCustomerChatsAsync(request.getRootTenantId(), request.getRequestedByParentId());
 
         log.info("DataDeletionRequest {} COMPLETED: studentId={} anonymized by adminUserId={}",
                 requestId, student.getId(), adminUserId);

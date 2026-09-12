@@ -1,0 +1,134 @@
+package com.moovpark.moovparkbackend.services;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * AiServiceClient — BE gọi moovpark-ai-service (plan AI_SERVICE §8 B6/B8/B9, §7).
+ *
+ * WHY BE làm proxy cho admin (thay vì FE gọi thẳng ai-service)?
+ *   → BE đã có JWT + role + CallerContext; ai-service KHÔNG có JWT (plan §12). BE ép
+ *     partnerId = root rồi gọi ai-service bằng service-key → không chia sẻ JWT secret,
+ *     không IDOR (client không tự chọn partnerId).
+ *
+ * Mọi lỗi mạng → BusinessException 503 kèm message ngắn (FE hiện toast), không nuốt im.
+ */
+@Slf4j
+@Service
+public class AiServiceClient {
+
+    private final RestClient rest;
+    private final String serviceKey;
+
+    public AiServiceClient(@Value("${app.ai.base-url}") String baseUrl,
+                           @Value("${app.ai.service-key:}") String serviceKey) {
+        this.rest = RestClient.builder().baseUrl(baseUrl).build();
+        this.serviceKey = serviceKey == null ? "" : serviceKey;
+    }
+
+    private RestClient.RequestHeadersSpec<?> auth(RestClient.RequestHeadersSpec<?> spec) {
+        return serviceKey.isBlank() ? spec : spec.header("X-AI-Service-Key", serviceKey);
+    }
+
+    private JsonNode call(RestClient.RequestHeadersSpec<?> spec, String what) {
+        try {
+            return auth(spec)
+                    .retrieve()
+                    .onStatus(HttpStatusCode::isError, (req, res) -> {
+                        throw new BusinessException("AI service " + what + " failed: " + res.getStatusCode());
+                    })
+                    .body(JsonNode.class);
+        } catch (RestClientException e) {
+            log.warn("AI service {} unreachable: {}", what, e.getMessage());
+            throw new BusinessException("AI service unavailable. Please try again later.");
+        }
+    }
+
+    // ── KB ──────────────────────────────────────────────────────────────
+
+    public JsonNode listKbDocuments(Integer partnerId) {
+        return call(rest.get().uri("/api/kb/documents?partnerId={p}", partnerId), "kb list");
+    }
+
+    public JsonNode uploadKbDocument(Integer partnerId, String title, String createdBy, MultipartFile file) {
+        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+        form.add("partnerId", String.valueOf(partnerId));
+        if (title != null && !title.isBlank()) form.add("title", title);
+        if (createdBy != null) form.add("createdBy", createdBy);
+        try {
+            ByteArrayResource res = new ByteArrayResource(file.getBytes()) {
+                @Override
+                public String getFilename() {
+                    return file.getOriginalFilename();
+                }
+            };
+            form.add("file", res);
+        } catch (IOException e) {
+            throw new BusinessException("Cannot read uploaded file.");
+        }
+        return call(rest.post().uri("/api/kb/documents").contentType(MediaType.MULTIPART_FORM_DATA).body(form), "kb upload");
+    }
+
+    public void deleteKbDocument(Integer partnerId, String docId) {
+        call(rest.delete().uri("/api/kb/documents/{id}?partnerId={p}", docId, partnerId), "kb delete");
+    }
+
+    // ── Settings ────────────────────────────────────────────────────────
+
+    public JsonNode getSettings(Integer partnerId) {
+        return call(rest.get().uri("/api/settings/{p}", partnerId), "settings get");
+    }
+
+    public JsonNode putSettings(Integer partnerId, Map<String, Object> body) {
+        return call(rest.put().uri("/api/settings/{p}", partnerId).contentType(MediaType.APPLICATION_JSON).body(body), "settings put");
+    }
+
+    // ── Chats ───────────────────────────────────────────────────────────
+
+    public JsonNode listChats(Integer partnerId, boolean sandbox) {
+        return call(rest.get().uri("/api/conversation/partner/{p}/chats?sandbox={s}", partnerId, sandbox), "chat list");
+    }
+
+    public JsonNode chatMessages(Integer partnerId, String chatId) {
+        return call(rest.get().uri("/api/conversation/partner/{p}/chats/{c}/messages", partnerId, chatId), "chat messages");
+    }
+
+    /** B7 — quyền xoá dữ liệu: xoá chat của customer. Fire-and-forget. */
+    public void deleteCustomerChatsAsync(Integer partnerId, Integer customerId) {
+        CompletableFuture.runAsync(() -> {
+            try {
+                auth(rest.delete().uri("/api/conversation/partner/{p}/user/{c}", partnerId, customerId))
+                        .retrieve().toBodilessEntity();
+            } catch (Exception e) {
+                log.warn("AI chat delete failed for partner {} customer {}: {}", partnerId, customerId, e.getMessage());
+            }
+        });
+    }
+
+    /** B9 — center sửa FAQ/pricing/suggested/profile → ai-service bỏ cache tenant. Fire-and-forget. */
+    public void invalidateCacheAsync(Integer partnerId) {
+        if (partnerId == null) return;
+        CompletableFuture.runAsync(() -> {
+            try {
+                auth(rest.post().uri("/api/cache/invalidate/{p}", partnerId)).retrieve().toBodilessEntity();
+            } catch (Exception e) {
+                log.debug("AI cache invalidate skipped for {}: {}", partnerId, e.getMessage());
+            }
+        });
+    }
+}

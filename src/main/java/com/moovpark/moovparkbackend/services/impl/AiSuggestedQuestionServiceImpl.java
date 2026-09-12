@@ -32,6 +32,8 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantService tenantService;
+    /** B9: câu gợi ý đổi → ai-service bỏ cache tenant block. */
+    private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -72,6 +74,7 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
         }
         AiSuggestedQuestion saved = repository.save(question);
         publishTranslate(saved.getId(), saved.getQuestion(), saved.getPartnerId());
+        aiServiceClient.invalidateCacheAsync(saved.getPartnerId());
         return saved;
     }
 
@@ -93,6 +96,7 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
 
         AiSuggestedQuestion saved = repository.save(existing);
         if (questionChanged) publishTranslate(saved.getId(), saved.getQuestion(), saved.getPartnerId());
+        aiServiceClient.invalidateCacheAsync(saved.getPartnerId());
         return saved;
     }
 
@@ -103,6 +107,7 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Suggested question not found"));
         tenantService.assertCanManageTenantPage(existing.getPartnerId());
         repository.delete(existing);
+        aiServiceClient.invalidateCacheAsync(existing.getPartnerId());
     }
 
     private String resolveSourceLang(Integer partnerId) {
