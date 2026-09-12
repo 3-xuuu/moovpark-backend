@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.controllers.portal;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.dto.request.portal.UpdateProfileRequest;
 import com.moovpark.moovparkbackend.dto.response.portal.InvestorProfileFullResponse;
 import com.moovpark.moovparkbackend.dto.response.portal.ProfileStatusResponse;
@@ -19,7 +21,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/portal/profile")
@@ -31,6 +33,7 @@ public class PortalProfileController {
     private final com.moovpark.moovparkbackend.repositories.InvestmentStageLogRepository stageLogRepository;
     private final com.moovpark.moovparkbackend.services.FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
+    private final ObjectMapper objectMapper;
 
     private Investment getCurrentInvestor() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -39,22 +42,79 @@ public class PortalProfileController {
                 .orElseThrow(() -> new RuntimeException("Investor not found"));
     }
 
-    /**
-     * Bộ tối thiểu để admin có thể liên hệ + đánh giá sơ bộ hồ sơ (chốt cùng người dùng:
-     * KHÔNG chặn cả các field pháp lý/mặt bằng — điền sau, tránh nản nhà đầu tư ngay bước đầu).
-     * Trước đây submit-review không check gì, cho phép gửi hồ sơ hoàn toàn trắng.
-     */
+    /** Hồ sơ gửi duyệt phải đủ dữ liệu chung và dữ liệu riêng của từng product line. */
+    private static final Set<String> CAPITAL_SOURCES = Set.of("self", "loan", "mixed", "investor");
+
     private List<String> requiredFieldsMissing(Investment investor) {
         List<String> missing = new ArrayList<>();
-        if (isBlank(investor.getFullName())) missing.add("fullName");
-        if (isBlank(investor.getPhone())) missing.add("phone");
-        if (isBlank(investor.getAvailableCapital())) missing.add("availableCapital");
-        if (isBlank(investor.getCapitalSource())) missing.add("capitalSource");
+
+        requireText(missing, "fullName", investor.getFullName());
+        String phone = normalized(investor.getPhone());
+        if (phone == null || !phone.replaceAll("[\\s().-]", "").matches("^\\+?[0-9]{8,15}$")) {
+            missing.add("phone");
+        }
+        requireText(missing, "proposedLocation", investor.getProposedLocation());
+        requireText(missing, "legalEntityName", investor.getLegalEntityName());
+        requireText(missing, "taxCode", investor.getTaxCode());
+        requireText(missing, "legalRepresentative", investor.getLegalRepresentative());
+        requireText(missing, "availableCapital", investor.getAvailableCapital());
+
+        String capitalSource = normalized(investor.getCapitalSource());
+        if (capitalSource == null || !CAPITAL_SOURCES.contains(capitalSource.toLowerCase())) {
+            missing.add("capitalSource");
+        }
+
+        if ("MOOVOS_FRANCHISE".equalsIgnoreCase(investor.getProductLine())) {
+            requireText(missing, "businessLicenseNo", investor.getBusinessLicenseNo());
+            requireText(missing, "bankAccountInfo", investor.getBankAccountInfo());
+            if (investor.getActiveBranchCount() == null || investor.getActiveBranchCount() < 0) {
+                missing.add("activeBranchCount");
+            }
+            requireList(missing, "trainingPrograms", investor.getTrainingPrograms());
+            requireList(missing, "expansionRoadmap", investor.getExpansionRoadmap());
+        } else {
+            String premisesStatus = normalized(investor.getPremisesStatus());
+            if (!"HAS_SITE".equalsIgnoreCase(premisesStatus) && !"SEEKING_SITE".equalsIgnoreCase(premisesStatus)) {
+                missing.add("premisesStatus");
+            } else if ("HAS_SITE".equalsIgnoreCase(premisesStatus)) {
+                requireText(missing, "floorArea", investor.getFloorArea());
+                requireText(missing, "address", investor.getAddress());
+                requireList(missing, "premisesImages", investor.getPremisesImages());
+            } else {
+                requireList(missing, "desiredAreas", investor.getDesiredAreas());
+            }
+        }
         return missing;
     }
 
-    private boolean isBlank(String s) {
-        return s == null || s.isBlank();
+    private void requireText(List<String> missing, String field, String value) {
+        if (normalized(value) == null) missing.add(field);
+    }
+
+    private void requireList(List<String> missing, String field, String value) {
+        String normalized = normalized(value);
+        if (normalized == null || !hasListItems(normalized)) {
+            missing.add(field);
+        }
+    }
+
+    private boolean hasListItems(String value) {
+        if (!value.startsWith("[")) {
+            return java.util.Arrays.stream(value.split(",")).anyMatch(item -> !item.isBlank());
+        }
+        try {
+            JsonNode node = objectMapper.readTree(value);
+            return node.isArray() && !node.isEmpty();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** Registration seeds TBD placeholders; they are not valid review data. */
+    private String normalized(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() || "TBD".equalsIgnoreCase(trimmed) ? null : trimmed;
     }
 
     @GetMapping
