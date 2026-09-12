@@ -17,6 +17,7 @@ import com.moovpark.moovparkbackend.models.Lesson;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Testimonial;
 import com.moovpark.moovparkbackend.repositories.LessonRepository;
+import com.moovpark.moovparkbackend.repositories.TestimonialRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.AiContextService;
 import com.moovpark.moovparkbackend.services.AiSuggestedQuestionService;
@@ -27,7 +28,6 @@ import com.moovpark.moovparkbackend.services.KeyConfigService;
 import com.moovpark.moovparkbackend.services.ReviewService;
 import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.services.TenantService;
-import com.moovpark.moovparkbackend.services.TestimonialService;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
@@ -69,7 +69,11 @@ public class AiContextServiceImpl implements AiContextService {
     private final EventService eventService;
     private final ClassService classService;
     private final ScheduleService scheduleService;
-    private final TestimonialService testimonialService;
+    /**
+     * Đọc repo trực tiếp (không qua TestimonialService.getAdminTestimonials): method đó gate
+     * assertCanManageTenantPage → cần JWT, mà ai-context là server-to-server không auth → 400.
+     */
+    private final TestimonialRepository testimonialRepository;
     private final AiSuggestedQuestionService aiSuggestedQuestionService;
 
     /** Base domain build subdomain URL: {slug}.{base-domain}. Blank khi chưa cấu hình env. */
@@ -95,7 +99,7 @@ public class AiContextServiceImpl implements AiContextService {
         List<Faq> faqs = faqService.getPublicFaqs(partnerId, resolvedLang);
         List<KeyConfigSummary> pricing = keyConfigService.listByPartnerId(partnerId);
         ReviewList reviews = reviewService.forPartner(partnerId);
-        List<Testimonial> testimonials = testimonialService.getAdminTestimonials(partnerId);
+        List<Testimonial> testimonials = testimonialRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
         List<String> suggestedQuestions = aiSuggestedQuestionService.getPublic(partnerId, resolvedLang).stream()
                 .map(com.moovpark.moovparkbackend.models.AiSuggestedQuestion::getQuestion)
                 .toList();
@@ -185,7 +189,7 @@ public class AiContextServiceImpl implements AiContextService {
         String resolvedLang = resolveLang(partner, lang);
         ReviewList reviews = reviewService.forPartner(partnerId);
         // getAdminTestimonials = TẤT CẢ (kể cả pending isActive=false), raw chưa localize.
-        List<Testimonial> testimonials = testimonialService.getAdminTestimonials(partnerId);
+        List<Testimonial> testimonials = testimonialRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
         return new AiContextSlice<>(partnerId, resolvedLang,
                 mapReviews(reviews, testimonials, resolvedLang, partner.getSourceLang()));
     }
