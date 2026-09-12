@@ -1,5 +1,8 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiHandoffRequest;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadRequest;
+import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadResponse;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.AssignRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.LeadRequests.ConvertRequest;
@@ -733,6 +736,93 @@ public class LeadServiceImpl implements LeadService {
         recordEvent(lead, null, LeadStage.NEW, null);
 
         notifyUnassignedAtNode(lead);
+    }
+
+    // ─────────────────────── AI intake (moovpark-ai-service) ───────────────────────
+
+    /** Trùng SĐT trong cửa sổ này = cùng phụ huynh đang chat lại → gộp, không đẻ lead. */
+    private static final int AI_DEDUPE_DAYS = 7;
+
+    @Override
+    @Transactional
+    public AiLeadResponse submitFromAi(AiLeadRequest request) {
+        Partner partner = partnerRepository.findById(request.partnerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + request.partnerId()));
+        Integer nodeId = partner.getId();
+
+        String intent = request.intent() == null || request.intent().isBlank() ? "WARM" : request.intent().trim().toUpperCase();
+        StringBuilder note = new StringBuilder("[AI · ").append(intent).append("] ").append(request.summary().trim());
+        if (request.childAge() != null) note.append("\nChild age: ").append(request.childAge());
+        if (request.area() != null && !request.area().isBlank()) note.append("\nArea: ").append(request.area().trim());
+        note.append("\nChat: ").append(request.chatId());
+
+        // Dedupe theo SĐT (blind index) tại node, cửa sổ 7 ngày.
+        LocalDateTime since = LocalDateTime.now().minusDays(AI_DEDUPE_DAYS);
+        Lead existing = leadRepository.findSiblingLeadsAtNode(nodeId, -1, null, request.parentPhone()).stream()
+                .filter(l -> l.getCreatedAt() != null && l.getCreatedAt().isAfter(since))
+                .findFirst()
+                .orElse(null);
+        if (existing != null) {
+            existing.setNote(existing.getNote() == null || existing.getNote().isBlank()
+                    ? note.toString()
+                    : existing.getNote() + "\n---\n" + note);
+            if (existing.getInterests() == null || existing.getInterests().isBlank()) {
+                existing.setInterests(request.interests());
+            }
+            if (existing.getPreferredVisitDate() == null && request.preferredVisitDate() != null) {
+                existing.setPreferredVisitDate(request.preferredVisitDate());
+            }
+            existing.setLastActivityAt(LocalDateTime.now());
+            leadRepository.save(existing);
+            activityRepository.save(LeadActivity.builder()
+                    .leadId(existing.getId())
+                    .type(LeadActivityType.NOTE)
+                    .content("AI chat (" + intent + "): " + request.summary().trim())
+                    .occurredAt(LocalDateTime.now())
+                    .build());
+            return new AiLeadResponse(existing.getId(), true);
+        }
+
+        String parentName = request.parentName() == null || request.parentName().isBlank()
+                ? ("vi".equalsIgnoreCase(partner.getSourceLang()) ? "Khách chat AI" : "AI chat visitor")
+                : request.parentName().trim();
+        Lead lead = Lead.builder()
+                .partnerId(nodeId)
+                .sourcePartnerId(nodeId)
+                .assignedPartnerId(nodeId)
+                .parentName(parentName)
+                .parentPhone(request.parentPhone().trim())
+                .source(LeadSource.AI_CHAT)
+                .stage(LeadStage.NEW)
+                .note(note.toString())
+                .interests(request.interests())
+                .preferredVisitDate(request.preferredVisitDate())
+                .lastActivityAt(LocalDateTime.now())
+                .build();
+        leadRepository.save(lead);
+        recordEvent(lead, null, LeadStage.NEW, null);
+        notifyUnassignedAtNode(lead);
+        return new AiLeadResponse(lead.getId(), false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void requestAiHandoff(AiHandoffRequest request) {
+        Partner partner = partnerRepository.findById(request.partnerId())
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + request.partnerId()));
+        Integer nodeId = partner.getId();
+        Integer rootId = rootOf(nodeId);
+        String subject = request.reason().trim();
+
+        staffRepository.findActiveWithUserByPartnerId(nodeId).stream()
+                .filter(st -> st.getRole() == StaffRole.SALES && st.getUserId() != null)
+                .map(Staff::getUserId)
+                .distinct()
+                .forEach(userId -> notificationService.notifyStaffUser(
+                        rootId, userId, StaffNotice.AI_HANDOFF, subject, "/pipeline"));
+        if (partner.getUserId() != null) {
+            notificationService.notifyStaffUser(rootId, partner.getUserId(), StaffNotice.AI_HANDOFF, subject, "/pipeline");
+        }
     }
 
     // ─────────────────────── Webhook intake (fanpage / Zalo) ───────────────────────

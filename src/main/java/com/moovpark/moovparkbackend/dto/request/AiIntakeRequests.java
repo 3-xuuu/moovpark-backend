@@ -1,0 +1,42 @@
+package com.moovpark.moovparkbackend.dto.request;
+
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+/**
+ * Payload moovpark-ai-service gửi sang (server-to-server, gate {@code X-AI-Service-Key}).
+ * Trần {@code @Size} khớp cột {@code leads} — xem {@link LeadRequests}.
+ */
+public class AiIntakeRequests {
+
+    /**
+     * Tool {@code create_lead}: có SĐT là bàn giao ngay, tên phụ huynh tuỳ chọn
+     * (thiếu → BE điền "Khách chat AI"). Không nhận tên/ngày sinh trẻ — chỉ tuổi.
+     */
+    public record AiLeadRequest(
+            @NotNull Integer partnerId,
+            @NotBlank String chatId,
+            @Size(max = 255) String parentName,
+            @NotBlank @Size(max = 50) String parentPhone,
+            @Min(0) @Max(30) Integer childAge,
+            @Size(max = 255) String interests,
+            @Size(max = 255) String area,
+            @Size(max = 50) String preferredVisitDate,
+            /** Tóm tắt hội thoại 3–5 dòng do LLM sinh — vào {@code note}. */
+            @NotBlank @Size(max = 2_000) String summary,
+            /** HOT | WARM | COLD — LLM đánh giá; prefix note để SALES ưu tiên. */
+            @Size(max = 10) String intent
+    ) {}
+
+    public record AiLeadResponse(Integer leadId, boolean updated) {}
+
+    /** Tool {@code request_handoff}: khách đòi gặp người / AI bí 2 lần / khiếu nại. */
+    public record AiHandoffRequest(
+            @NotNull Integer partnerId,
+            @NotBlank String chatId,
+            @NotBlank @Size(max = 500) String reason
+    ) {}
+}

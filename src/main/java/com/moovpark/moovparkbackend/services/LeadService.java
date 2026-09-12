@@ -80,6 +80,16 @@ public interface LeadService {
     /** Intake public (form/fanpage/Zalo) theo slug tenant — không auth. */
     void submitPublic(String slug, PublicLeadRequest request);
 
+    /**
+     * Intake từ moovpark-ai-service (tool {@code create_lead}). Trùng SĐT tại node trong
+     * 7 ngày → CẬP NHẬT lead cũ (append note, mốc hoạt động) thay vì đẻ lead mới.
+     */
+    com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadResponse submitFromAi(
+            com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadRequest request);
+
+    /** Khách chat AI cần người thật → notif SALES + chủ node. Không tạo lead. */
+    void requestAiHandoff(com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiHandoffRequest request);
+
     /** Webhook intake đã bật chưa + đường dẫn để dán vào fanpage/Zalo. Không lộ token. */
     IntakeTokenStatus getIntakeToken(User user);
 

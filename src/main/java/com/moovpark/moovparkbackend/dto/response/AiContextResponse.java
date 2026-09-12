@@ -48,7 +48,15 @@ public record AiContextResponse(
      */
     public record Profile(Integer partnerId, String name, String introduction,
                           String phone, String email, String address, String lang,
-                          String slug, String subdomain, String customDomain) {}
+                          String slug, String subdomain, String customDomain,
+                          /** Root của cây (zone → root). ai-service khoá KB/settings/quota theo root. */
+                          Integer rootTenantId,
+                          /** IANA timezone theo country partner — "hôm nay" cho AI. */
+                          String timezone,
+                          /** Center bật/tắt AI. Gate theo gói (plan_limits) sẽ nối sau khi chốt §14 câu 6. */
+                          boolean aiEnabled,
+                          /** Trần lượt chat/tháng theo root; -1 = không giới hạn. */
+                          int aiMonthlyTurns) {}
 
     public record Program(Integer id, String name, String description, List<Course> courses) {}
 
@@ -92,11 +100,12 @@ public record AiContextResponse(
                         String location, BigDecimal price, boolean full) {}
 
     /**
-     * 1 lớp đang mở nhận HS (đã lọc lớp đóng). `open` luôn true ở slice public
-     * nhưng giữ field cho ngữ nghĩa rõ ràng phía consumer.
+     * 1 lớp đang mở nhận HS (đã lọc lớp đóng). `enrolledCount` = sĩ số hiện tại;
+     * `open` = còn chỗ (capacity null → coi như còn). AI CHỈ được nói "còn N chỗ" từ số này.
      */
     public record ClassInfo(String className, String teacherName,
-                            Integer capacity, Integer numberOfSessions, boolean open) {}
+                            Integer capacity, Integer numberOfSessions, boolean open,
+                            Integer enrolledCount) {}
 
     /** 1 buổi trong lịch học (không kèm PII học sinh). */
     public record ScheduleItem(LocalDate date, LocalTime startTime, LocalTime endTime,

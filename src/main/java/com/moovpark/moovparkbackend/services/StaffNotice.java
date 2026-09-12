@@ -21,6 +21,9 @@ public enum StaffNotice {
     /** Lead từ form/fanpage rơi vào phễu, chưa ai nhận. */
     LEAD_UNCLAIMED,
 
+    /** Khách chat AI cần người thật tư vấn (đòi gặp nhân viên / AI không trả lời được). subject = lý do. */
+    AI_HANDOFF,
+
     /** Kỳ lương đã chi — phiếu lương của người nhận đã sẵn sàng. subject = "MM/yyyy". */
     PAYSLIP_READY,
 
@@ -48,6 +51,14 @@ public enum StaffNotice {
                 case "ms" -> "Prospek baharu belum ada penyelia";
                 case "zh" -> "有新的意向客户尚未分配";
                 default -> "New lead waiting to be claimed";
+            };
+            case AI_HANDOFF -> switch (safe(lang)) {
+                case "vi" -> "Khách chat AI cần tư vấn trực tiếp";
+                case "th" -> "ลูกค้าจากแชท AI ต้องการคุยกับเจ้าหน้าที่";
+                case "id" -> "Pengunjung chat AI ingin bicara dengan staf";
+                case "ms" -> "Pelawat sembang AI mahu bercakap dengan kakitangan";
+                case "zh" -> "AI 聊天访客需要人工咨询";
+                default -> "AI chat visitor needs a human";
             };
             case PAYSLIP_READY -> switch (safe(lang)) {
                 case "vi" -> "Phiếu lương của bạn đã có";

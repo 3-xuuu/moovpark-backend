@@ -9,5 +9,6 @@ public enum LeadSource {
     HOTLINE,    // Gọi điện tới trường
     WALK_IN,    // Đến trực tiếp
     MANUAL,     // Nhân viên nhập tay
+    AI_CHAT,    // Trợ lý AI trên widget chat (moovpark-ai-service create_lead)
     OTHER
 }

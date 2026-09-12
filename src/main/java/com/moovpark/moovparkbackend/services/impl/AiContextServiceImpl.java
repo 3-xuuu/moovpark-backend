@@ -128,7 +128,11 @@ public class AiContextServiceImpl implements AiContextService {
         AiContextResponse.Profile profile = new AiContextResponse.Profile(
                 partner.getId(), partner.getName(), partner.getIntroduction(),
                 partner.getPhone(), partner.getEmail(), partner.getAddress(), resolvedLang,
-                partner.getSlug(), buildSubdomain(partner.getSlug()), activeCustomDomain(partner));
+                partner.getSlug(), buildSubdomain(partner.getSlug()), activeCustomDomain(partner),
+                partner.getParentId() != null ? partner.getParentId() : partner.getId(),
+                TimeZoneResolver.fromCountry(partner.getCountry()).getId(),
+                // TODO gate theo gói (plan_limits.allow_ai_chat / ai_monthly_turns) — chờ chốt plan §14 câu 6.
+                true, -1);
         return new AiContextSlice<>(partnerId, resolvedLang, profile);
     }
 
@@ -211,7 +215,9 @@ public class AiContextServiceImpl implements AiContextService {
                 .getContent().stream()
                 .filter(c -> c.closedAt() == null)
                 .map(c -> new AiContextResponse.ClassInfo(
-                        c.className(), c.teacherName(), c.capacity(), c.numberOfSessions(), true))
+                        c.className(), c.teacherName(), c.capacity(), c.numberOfSessions(),
+                        c.capacity() == null || c.capacity() <= 0 || c.studentCount() < c.capacity(),
+                        c.studentCount()))
                 .toList();
         return new AiContextSlice<>(partnerId, resolvedLang, classes);
     }
