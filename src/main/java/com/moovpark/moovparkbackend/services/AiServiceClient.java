@@ -110,6 +110,16 @@ public class AiServiceClient {
         return call(rest.post().uri("/api/evaluation/report-draft").contentType(MediaType.APPLICATION_JSON).body(body), "report draft");
     }
 
+    // ── Usage (plan §16.7) ───────────────────────────────────────────────
+
+    public JsonNode usageForRoot(Integer rootId, String from, String to) {
+        return call(rest.get().uri("/api/usage/{r}?from={f}&to={t}", rootId, from == null ? "" : from, to == null ? "" : to), "usage");
+    }
+
+    public JsonNode usageAllRoots(String from, String to) {
+        return call(rest.get().uri("/api/usage?from={f}&to={t}", from == null ? "" : from, to == null ? "" : to), "usage all");
+    }
+
     // ── Chats ───────────────────────────────────────────────────────────
 
     public JsonNode listChats(Integer partnerId, boolean sandbox) {

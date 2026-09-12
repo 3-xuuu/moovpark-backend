@@ -40,6 +40,13 @@ public class SystemAiController {
         return ResponseEntity.accepted().body(ai.uploadKbDocument(GLOBAL, title, user.getUsername(), file));
     }
 
+    @Operation(summary = "[SYSTEM_ADMIN] Usage Moov AI theo từng trường (cost/lượt/lead)")
+    @GetMapping("/usage")
+    public ResponseEntity<JsonNode> usage(@RequestParam(required = false) String from,
+                                          @RequestParam(required = false) String to) {
+        return ResponseEntity.ok(ai.usageAllRoots(from, to));
+    }
+
     @Operation(summary = "[SYSTEM_ADMIN] Xoá tài liệu KB toàn hệ thống")
     @DeleteMapping("/kb/documents/{id}")
     public ResponseEntity<Void> delete(@PathVariable String id) {

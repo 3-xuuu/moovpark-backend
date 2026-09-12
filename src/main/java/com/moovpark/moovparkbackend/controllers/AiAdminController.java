@@ -103,6 +103,14 @@ public class AiAdminController {
         return ResponseEntity.ok(ai.chatMessages(ctx(user).rootId(), chatId));
     }
 
+    @Operation(summary = "[OWNER] Thống kê Moov AI: lượt/ngày, token, cost, lead, CSAT, câu chưa trả lời được")
+    @GetMapping("/usage")
+    public ResponseEntity<JsonNode> usage(@AuthenticationPrincipal User user,
+                                          @RequestParam(required = false) String from,
+                                          @RequestParam(required = false) String to) {
+        return ResponseEntity.ok(ai.usageForRoot(requireOwner(user).rootId(), from, to));
+    }
+
     @Operation(summary = "[OWNER] Bỏ cache dữ liệu tenant ở ai-service (sau khi sửa FAQ/giá…)")
     @PostMapping("/cache/invalidate")
     public ResponseEntity<Void> invalidate(@AuthenticationPrincipal User user) {
