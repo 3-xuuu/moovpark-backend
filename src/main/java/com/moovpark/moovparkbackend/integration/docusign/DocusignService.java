@@ -115,6 +115,14 @@ public class DocusignService {
     }
 
     private String createEnvelope(Investment i, String token) {
+        // DocuSign can treat two recipient records that use the same mailbox as the
+        // same signing person. In that case the embedded investor session can expose
+        // both SignHere tabs and let the investor sign the Licensor block as well.
+        // Two-party execution must always use two distinct recipient identities.
+        if (i.getEmail().trim().equalsIgnoreCase(moovparkSignerEmail.trim())) {
+            throw new IllegalStateException("Investor and MoovPark signer must use different email addresses");
+        }
+
         byte[] pdf;
         try (InputStream in = getClass().getResourceAsStream("/documents/Master_Licensing_Agreement.pdf")) {
             if (in == null) throw new IllegalStateException("Contract template missing"); pdf = in.readAllBytes();
@@ -128,10 +136,13 @@ public class DocusignService {
         body.put("recipients", Map.of("signers", List.of(investor, moovpark)));
         body.put("status", "sent");
         if (!webhookUrl.isBlank()) body.put("eventNotification", Map.of(
-                "url", webhookUrl, "loggingEnabled", "true", "requireAcknowledgment", "true",
-                "envelopeEvents", List.of(
-                        Map.of("envelopeEventStatusCode", "sent"), Map.of("envelopeEventStatusCode", "declined"),
-                        Map.of("envelopeEventStatusCode", "voided"), Map.of("envelopeEventStatusCode", "completed"))));
+                "url", webhookUrl,
+                "loggingEnabled", "true",
+                "requireAcknowledgment", "true",
+                "deliveryMode", "SIM",
+                "includeHMAC", "true",
+                "events", List.of("envelope-sent", "envelope-declined", "envelope-voided", "envelope-completed"),
+                "eventData", Map.of("version", "restv2.1", "format", "json", "includeData", List.of())));
         JsonNode response = http.post().uri(api("/envelopes")).contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).body(body).retrieve().body(JsonNode.class);
         String id = response == null ? null : response.path("envelopeId").asText(null);
@@ -142,7 +153,20 @@ public class DocusignService {
         Map<String, Object> signer = new LinkedHashMap<>();
         signer.put("recipientId", recipientId); signer.put("routingOrder", order); signer.put("name", name); signer.put("email", email);
         if (clientUserId != null) signer.put("clientUserId", clientUserId);
-        signer.put("tabs", Map.of("signHereTabs", List.of(Map.of("anchorString", "Signature:", "anchorOccurrence", occurrence, "anchorUnits", "pixels", "anchorXOffset", "10", "anchorYOffset", "0"))));
+        // The PDF has two "Signature:" labels. Select exactly one occurrence for
+        // each recipient, then place a smaller signature on the line after the
+        // printed label instead of covering it.
+        signer.put("tabs", Map.of("signHereTabs", List.of(Map.of(
+                "documentId", "1",
+                "anchorString", "Signature:",
+                "anchorOccurrence", occurrence,
+                "anchorCaseSensitive", "true",
+                "anchorMatchWholeWord", "true",
+                "anchorIgnoreIfNotPresent", "false",
+                "anchorUnits", "pixels",
+                "anchorXOffset", "75",
+                "anchorYOffset", "0",
+                "scaleValue", "0.6"))));
         return signer;
     }
 
