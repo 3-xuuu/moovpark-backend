@@ -16,6 +16,9 @@ import java.util.List;
 @Repository
 public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog, Integer> {
 
+    /** Số lượt quét của 1 nhóm thẻ trong khoảng NGÀY LOCAL (báo cáo AI). */
+    long countByMoovPassKeyIdInAndScannedDateBetween(java.util.List<Integer> keyIds, java.time.LocalDate from, java.time.LocalDate to);
+
     // WHY: Quy về PartnerId duy nhất (Aggregate Root).
     boolean existsByMoovPassKeyIdAndPartnerIdAndScannedDate(
             Integer moovPassKeyId, Integer partnerId, LocalDate scannedDate);

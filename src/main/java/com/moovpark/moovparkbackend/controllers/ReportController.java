@@ -114,6 +114,22 @@ public class ReportController {
     }
 
     // [D] GET report mở cho parent (family-web đọc). Soạn/sửa/xoá: GV (teacher-web) + staff. KHÔNG cho PARENT.
+    /**
+     * Nháp nhận xét bằng Moov AI (plan AI_SERVICE §7.2). Không lưu gì — GV sửa rồi POST/PUT như
+     * thường, kèm {@code aiDraftComment} để BE đo tỷ lệ sửa. Lỗi ai-service → 400 BusinessException
+     * (message ngắn), form không vỡ.
+     */
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] AI draft of the report comment (nothing is saved)")
+    @PostMapping("/api/reports/ai-draft")
+    public ResponseEntity<AiDraftResponse> aiDraft(
+            @Valid @RequestBody AiDraftRequest request,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(reportService.generateAiDraft(request, rootTenantId, resolveBranchId(user)));
+    }
+
     @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] Create a report with optional file upload")
     @PostMapping(value = "/api/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

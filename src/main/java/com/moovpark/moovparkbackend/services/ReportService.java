@@ -47,4 +47,9 @@ public interface ReportService {
     ReportDetail updateReport(Integer id, UpdateReportRequest request, MultipartFile file, Integer partnerId);
 
     void deleteReport(Integer id);
+
+    /** Nháp nhận xét AI (plan AI_SERVICE §7.2) — không lưu gì, GV sửa rồi lưu qua create/update. */
+    com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftResponse generateAiDraft(
+            com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftRequest request,
+            Integer rootTenantId, Integer branchId);
 }

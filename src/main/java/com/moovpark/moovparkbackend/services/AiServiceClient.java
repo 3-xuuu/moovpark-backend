@@ -37,7 +37,12 @@ public class AiServiceClient {
 
     public AiServiceClient(@Value("${app.ai.base-url}") String baseUrl,
                            @Value("${app.ai.service-key:}") String serviceKey) {
-        this.rest = RestClient.builder().baseUrl(baseUrl).build();
+        // Timeout tường minh: mặc định RestClient KHÔNG timeout → 1 lần LLM treo là giữ thread mãi.
+        // read 45s đủ cho report-draft (thinking + retry 1 lần); các call khác trả trong <1s.
+        var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(java.time.Duration.ofSeconds(5));
+        factory.setReadTimeout(java.time.Duration.ofSeconds(45));
+        this.rest = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
         this.serviceKey = serviceKey == null ? "" : serviceKey;
     }
 
@@ -96,6 +101,13 @@ public class AiServiceClient {
 
     public JsonNode putSettings(Integer partnerId, Map<String, Object> body) {
         return call(rest.put().uri("/api/settings/{p}", partnerId).contentType(MediaType.APPLICATION_JSON).body(body), "settings put");
+    }
+
+    // ── Evaluation (plan §7) ─────────────────────────────────────────────
+
+    /** Nháp nhận xét báo cáo. Timeout dài hơn (LLM thinking) — 30s theo plan B4. */
+    public JsonNode reportDraft(Map<String, Object> body) {
+        return call(rest.post().uri("/api/evaluation/report-draft").contentType(MediaType.APPLICATION_JSON).body(body), "report draft");
     }
 
     // ── Chats ───────────────────────────────────────────────────────────

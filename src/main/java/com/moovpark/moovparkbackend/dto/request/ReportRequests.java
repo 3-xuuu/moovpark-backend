@@ -99,7 +99,9 @@ public class ReportRequests {
             String term,
             String comment,
             List<ReportDetailInfo> results,
-            LocalDate sessionDate
+            LocalDate sessionDate,
+            /** Nháp comment Moov AI đã sinh (nguyên văn) — để BE đo GV sửa bao nhiêu. Null = không dùng AI. */
+            String aiDraftComment
     ) {}
 
     public record UpdateReportRequest(
@@ -109,6 +111,31 @@ public class ReportRequests {
             String term,
             String comment,
             List<ReportDetailInfo> results,
-            LocalDate sessionDate
+            LocalDate sessionDate,
+            String aiDraftComment
     ) {}
+
+    /** Xin nháp AI cho report đang soạn (plan AI_SERVICE §7). results = giá trị GV đã chấm trên form. */
+    public record AiDraftRequest(
+            @NotNull Integer studentId,
+            @NotNull Integer classId,
+            Integer reportTemplateId,
+            String level,
+            String term,
+            List<ReportDetailInfo> results,
+            @jakarta.validation.constraints.Size(max = 2000) String teacherNotes,
+            /** vi/en/… — null → sourceLang của tenant. */
+            String lang
+    ) {}
+
+    public record AiDraftResponse(
+            String comment,
+            List<String> strengths,
+            List<String> improvements,
+            List<String> nextSteps,
+            List<SectionScore> sectionScores
+    ) {}
+
+    /** Điểm 0–1 theo section — BE tính, FE vẽ radar. */
+    public record SectionScore(String section, double score) {}
 }

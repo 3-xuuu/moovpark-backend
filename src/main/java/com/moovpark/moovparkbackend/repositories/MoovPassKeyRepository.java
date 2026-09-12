@@ -16,6 +16,9 @@ import java.util.Optional;
 @Repository
 public interface MoovPassKeyRepository extends JpaRepository<MoovPassKey, Integer> {
 
+    /** Mọi thẻ của 1 HS (đếm scan cho báo cáo AI — plan AI_SERVICE §7). */
+    List<MoovPassKey> findByStudentId(Integer studentId);
+
     // ════════════════════════ SERVER-SIDE LIST (paginated) ════════════════════════
     //
     // WHY native + repeat "isExpired": status (unused/used/expired/revoked) la GIA TRI

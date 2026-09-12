@@ -95,6 +95,15 @@ public class Report extends BaseEntity {
     @Column(name = "session_date")
     private LocalDate sessionDate;
 
+    /** GV lưu report từ nháp Moov AI (plan AI_SERVICE §7.2). */
+    @Column(name = "ai_draft_used", nullable = false)
+    @Builder.Default
+    private boolean aiDraftUsed = false;
+
+    /** Levenshtein(nháp AI, bản lưu) / max(len): 0 = duyệt mù, 1 = viết lại hết. NULL = không dùng AI. */
+    @Column(name = "ai_draft_edit_ratio", precision = 5, scale = 4)
+    private java.math.BigDecimal aiDraftEditRatio;
+
     /**
      * Káº¿t quáº£ Ä‘Ã¡nh giÃ¡ theo tá»«ng tiÃªu chÃ­ (Template metrics).
      */

@@ -1,5 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftResponse;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportRequest;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportRequest;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
@@ -39,6 +41,12 @@ public class ReportServiceImpl implements ReportService {
     private final StudentClassRepository studentClassRepository;
     private final PartnerRepository partnerRepository;
     private final ReportTemplateRepository reportTemplateRepository;
+    // Moov AI Phase 3 (plan AI_SERVICE §7.2): nháp nhận xét.
+    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
+    private final com.moovpark.moovparkbackend.repositories.AttendanceRepository attendanceRepository;
+    private final com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository moovPassKeyRepository;
+    private final com.moovpark.moovparkbackend.repositories.MoovPassScanLogRepository moovPassScanLogRepository;
+    private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
 
     // WHY giu ten bien `partnerId` trong signature:
     //   Controller (web + mobile) van gui param "partnerId" — value sau V20260514
@@ -152,6 +160,7 @@ public class ReportServiceImpl implements ReportService {
                 .results(request.results() != null ? request.results() : List.of())
                 .sessionDate(session ? request.sessionDate() : null)
                 .build();
+        applyAiDraftAudit(report, request.aiDraftComment(), request.comment());
 
         if (file != null && !file.isEmpty()) {
             report.setFileUrl(fileService.saveFile(file, "reports"));
@@ -175,6 +184,7 @@ public class ReportServiceImpl implements ReportService {
         if (request.term() != null) report.setTerm(request.term());
         if (request.comment() != null) report.setComment(request.comment());
         if (request.results() != null) report.setResults(request.results());
+        if (request.aiDraftComment() != null) applyAiDraftAudit(report, request.aiDraftComment(), report.getComment());
         // WHY check != null thay vi overwrite truc tiep: PATCH-style partial update —
         // client khong gui sessionDate → giu nguyen gia tri cu. Muon clear → gui
         // explicit null se bi bo qua o day; neu can clear, them flag rieng.
@@ -199,6 +209,113 @@ public class ReportServiceImpl implements ReportService {
     }
 
     /** Whitelist TERM|SESSION; null/không hợp lệ → TERM (mặc định). */
+    /** GV lưu từ nháp AI → ghi cờ + tỷ lệ sửa (plan §7.2). Không có nháp → không đụng. */
+    private void applyAiDraftAudit(Report report, String aiDraft, String savedComment) {
+        if (aiDraft == null || aiDraft.isBlank()) return;
+        report.setAiDraftUsed(true);
+        report.setAiDraftEditRatio(ReportAiDraftSupport.editRatio(aiDraft, savedComment));
+    }
+
+    /**
+     * Nháp AI: gom criteria đã chấm + điểm section (BE tính) + điểm danh + MoovPass → ai-service
+     * → thay {{child}} bằng tên thật. KHÔNG lưu report; GV sửa rồi lưu qua create/update.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public AiDraftResponse generateAiDraft(AiDraftRequest request, Integer rootTenantId, Integer branchId) {
+        studentScopeGuard.assertInScope(request.studentId(), rootTenantId, branchId);
+        var student = studentRepository.findById(request.studentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + request.studentId()));
+        var clazz = classRepository.findById(request.classId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
+        var template = request.reportTemplateId() == null ? null
+                : reportTemplateRepository.findWithSectionsByIdAndRootTenantId(request.reportTemplateId(), rootTenantId)
+                        .orElseThrow(() -> new ForbiddenException("Report template is outside your tenant scope."));
+
+        var rows = ReportAiDraftSupport.flatten(template, request.results());
+        var scores = ReportAiDraftSupport.sectionScores(rows);
+
+        // Điểm danh toàn bộ lịch sử HS (Attendance không có classId trực tiếp) — đủ cho ngữ cảnh.
+        long present = 0, absent = 0, late = 0;
+        for (var c : attendanceRepository.aggregateByStudentIds(List.of(request.studentId()))) {
+            switch (c.getStatus()) {
+                case PRESENT -> present += c.getTotal();
+                case LATE -> late += c.getTotal();
+                case ABSENT, LEAVE_REQUESTED, LEAVE_APPROVED -> absent += c.getTotal();
+            }
+        }
+        var attendance = new java.util.LinkedHashMap<String, Object>();
+        attendance.put("present", present);
+        attendance.put("absent", absent);
+        attendance.put("late", late);
+        attendance.put("total", present + absent + late);
+
+        // MoovPass: số lượt quét 60 ngày gần nhất.
+        var keyIds = moovPassKeyRepository.findByStudentId(request.studentId()).stream().map(k -> k.getId()).toList();
+        long scans = keyIds.isEmpty() ? 0
+                : moovPassScanLogRepository.countByMoovPassKeyIdInAndScannedDateBetween(
+                        keyIds, java.time.LocalDate.now().minusDays(60), java.time.LocalDate.now());
+
+        // Report gần nhất của HS → AI nói tiến bộ so với kỳ trước.
+        String previous = reportRepository.findByStudentIdAndRootTenantId(request.studentId(), rootTenantId).stream()
+                .filter(r -> r.getComment() != null && !r.getComment().isBlank())
+                .max(java.util.Comparator.comparing(Report::getCreatedAt,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .map(r -> r.getComment().length() > 600 ? r.getComment().substring(0, 600) : r.getComment())
+                .orElse(null);
+
+        String lang = request.lang() != null && !request.lang().isBlank() ? request.lang()
+                : partnerRepository.findById(rootTenantId).map(p -> p.getSourceLang()).orElse("vi");
+        Integer age = student.getDateOfBirth() == null ? null
+                : java.time.Period.between(student.getDateOfBirth(), java.time.LocalDate.now()).getYears();
+
+        // LinkedHashMap (không Map.of) vì cần value null (age/level/term có thể null).
+        var studentNode = new java.util.LinkedHashMap<String, Object>();
+        studentNode.put("placeholder", "{{child}}");
+        studentNode.put("age", age);
+        studentNode.put("gender", student.getGender() == null ? null : student.getGender().name().substring(0, 1));
+        var course = new java.util.LinkedHashMap<String, Object>();
+        course.put("title", template != null ? template.getTitle() : clazz.getClassName());
+        course.put("level", request.level() != null ? request.level() : (template != null ? template.getLevel() : null));
+        course.put("term", request.term() != null ? request.term() : (template != null ? template.getTerm() : null));
+
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("lang", lang);
+        body.put("student", studentNode);
+        body.put("course", course);
+        body.put("criteria", rows.stream().map(r -> {
+            var m = new java.util.LinkedHashMap<String, Object>();
+            m.put("section", r.section());
+            m.put("label", r.label());
+            m.put("type", r.type() == null ? "TEXT" : r.type());
+            m.put("value", r.value());
+            m.put("max", r.max());
+            return m;
+        }).toList());
+        body.put("section_scores", scores.stream()
+                .map(sc -> java.util.Map.<String, Object>of("section", sc.section(), "score", sc.score())).toList());
+        body.put("attendance", attendance);
+        body.put("moovpass", java.util.Map.of("scans", scans, "period_days", 60));
+        body.put("teacher_notes", request.teacherNotes());
+        body.put("previous_report_summary", previous);
+
+        var json = aiServiceClient.reportDraft(body);
+        String childName = student.getFullName() == null ? "" : student.getFullName();
+        java.util.function.Function<String, String> fill = t -> t == null ? null : t.replace("{{child}}", childName);
+        java.util.function.Function<String, List<String>> list = k -> {
+            var n = json.get(k);
+            if (n == null || !n.isArray()) return List.of();
+            var out = new java.util.ArrayList<String>();
+            n.forEach(x -> out.add(fill.apply(x.asText())));
+            return out;
+        };
+        return new AiDraftResponse(
+                fill.apply(json.path("comment").asText("")),
+                list.apply("strengths"), list.apply("improvements"), list.apply("next_steps"),
+                scores.stream().map(sc -> new com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore(
+                        sc.section(), sc.score())).toList());
+    }
+
     private String normalizePeriod(String v) {
         if (v == null) return "TERM";
         String up = v.trim().toUpperCase();
