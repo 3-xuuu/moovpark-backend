@@ -144,10 +144,14 @@ public class DocusignService {
             if (in == null) throw new IllegalStateException("Contract template missing"); pdf = in.readAllBytes();
         } catch (Exception e) { throw new IllegalStateException("Cannot load contract template", e); }
 
-        Map<String, Object> investor = signer("1", "1", i.getFullName(), i.getEmail(),
-                "investment-" + i.getId(), template.investorY());
+        String investorName = firstNonBlank(i.getLegalRepresentative(), i.getFullName());
+        String investorTitle = "vi".equalsIgnoreCase(template.language())
+                ? "Đại diện pháp luật"
+                : "Authorized Representative";
+        Map<String, Object> investor = signer("1", "1", investorName, i.getEmail(),
+                "investment-" + i.getId(), template.investorY(), investorTitle, true);
         Map<String, Object> moovpark = signer("2", "2", moovparkSignerName, moovparkSignerEmail,
-                null, template.licensorY());
+                null, template.licensorY(), null, false);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("emailSubject", "MoovPark agreement for signature");
         body.put("documents", List.of(Map.of("documentBase64", Base64.getEncoder().encodeToString(pdf), "name", "MoovPark Agreement", "fileExtension", "pdf", "documentId", "1")));
@@ -168,20 +172,42 @@ public class DocusignService {
     }
 
     private Map<String, Object> signer(String recipientId, String order, String name, String email,
-                                       String clientUserId, int yPosition) {
+                                       String clientUserId, int yPosition, String title, boolean includeIdentityTabs) {
         Map<String, Object> signer = new LinkedHashMap<>();
         signer.put("recipientId", recipientId); signer.put("routingOrder", order); signer.put("name", name); signer.put("email", email);
         if (clientUserId != null) signer.put("clientUserId", clientUserId);
         // Each recipient owns exactly one tab at a fixed position on the signature
         // page. Text anchors are intentionally avoided because repeated/partially
         // extracted PDF text can make DocuSign place a recipient's tab twice.
-        signer.put("tabs", Map.of("signHereTabs", List.of(Map.of(
+        Map<String, Object> tabs = new LinkedHashMap<>();
+        tabs.put("signHereTabs", List.of(Map.of(
                 "documentId", "1",
                 "pageNumber", "3",
                 "xPosition", "120",
                 "yPosition", String.valueOf(yPosition),
-                "scaleValue", "0.6"))));
+                "scaleValue", "0.6")));
+        if (includeIdentityTabs) {
+            tabs.put("fullNameTabs", List.of(positionedTab(yPosition + 20)));
+            Map<String, Object> titleTab = new LinkedHashMap<>(positionedTab(yPosition + 40));
+            titleTab.put("tabLabel", "Investor title");
+            titleTab.put("value", title);
+            titleTab.put("required", "true");
+            titleTab.put("locked", "false");
+            titleTab.put("width", "190");
+            tabs.put("textTabs", List.of(titleTab));
+        }
+        tabs.put("dateSignedTabs", List.of(positionedTab(yPosition + 60)));
+        signer.put("tabs", tabs);
         return signer;
+    }
+
+    private Map<String, Object> positionedTab(int yPosition) {
+        return Map.of(
+                "documentId", "1",
+                "pageNumber", "3",
+                "xPosition", "120",
+                "yPosition", String.valueOf(yPosition),
+                "fontSize", "Size10");
     }
 
     private ContractTemplate contractTemplate(Investment i, String requestedLocale) {
@@ -196,15 +222,15 @@ public class DocusignService {
 
         if (vietnamese) {
             return franchise
-                    ? new ContractTemplate(path, 112, 202)
-                    : new ContractTemplate(path, 112, 232);
+                    ? new ContractTemplate(path, language, 112, 202)
+                    : new ContractTemplate(path, language, 112, 232);
         }
         return franchise
-                ? new ContractTemplate(path, 157, 247)
-                : new ContractTemplate(path, 67, 172);
+                ? new ContractTemplate(path, language, 157, 247)
+                : new ContractTemplate(path, language, 67, 172);
     }
 
-    private record ContractTemplate(String resourcePath, int licensorY, int investorY) {}
+    private record ContractTemplate(String resourcePath, String language, int licensorY, int investorY) {}
 
     private Status result(Investment i, String signingUrl) {
         return new Status(enabled, configured(), i.getDocusignEnvelopeId(), i.getDocusignStatus(), signingUrl,
@@ -247,7 +273,8 @@ public class DocusignService {
 
     private String createRecipientView(Investment i, String envelopeId, String token) {
         Map<String, Object> body = Map.of("returnUrl", returnUrl, "authenticationMethod", "none", "email", i.getEmail(),
-                "userName", i.getFullName(), "clientUserId", "investment-" + i.getId());
+                "userName", firstNonBlank(i.getLegalRepresentative(), i.getFullName()),
+                "clientUserId", "investment-" + i.getId());
         JsonNode response = http.post().uri(api("/envelopes/" + envelopeId + "/views/recipient"))
                 .contentType(MediaType.APPLICATION_JSON).header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                 .body(body).retrieve().body(JsonNode.class);
@@ -287,6 +314,7 @@ public class DocusignService {
 
     private boolean configured() { return enabled && notBlank(integrationKey, userId, accountId, privateKeyPem, moovparkSignerName, moovparkSignerEmail, webhookUrl, webhookHmacSecret); }
     private boolean notBlank(String... values) { return Arrays.stream(values).allMatch(v -> v != null && !v.isBlank()); }
+    private String firstNonBlank(String preferred, String fallback) { return preferred != null && !preferred.isBlank() ? preferred.trim() : fallback; }
     private void requireConfigured() { if (!configured()) throw new IllegalStateException("DocuSign integration is not configured"); }
     private boolean terminal(String status) { return "declined".equalsIgnoreCase(status) || "voided".equalsIgnoreCase(status); }
     private String api(String path) { return apiBaseUrl.replaceAll("/$", "") + "/v2.1/accounts/" + accountId + path; }
