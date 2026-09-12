@@ -200,6 +200,9 @@ public class Investment {
     @Column(name = "docusign_sent_at")
     private LocalDateTime docusignSentAt;
 
+    @Column(name = "docusign_investor_signed_at")
+    private LocalDateTime docusignInvestorSignedAt;
+
     @Column(name = "docusign_completed_at")
     private LocalDateTime docusignCompletedAt;
 

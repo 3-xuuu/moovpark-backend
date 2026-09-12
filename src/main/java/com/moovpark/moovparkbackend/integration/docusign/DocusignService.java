@@ -50,7 +50,7 @@ public class DocusignService {
     private RestClient http;
 
     public record Status(boolean enabled, boolean configured, String envelopeId, String status, String signingUrl,
-                         LocalDateTime sentAt, LocalDateTime completedAt) {}
+                         LocalDateTime sentAt, LocalDateTime investorSignedAt, LocalDateTime completedAt) {}
 
     @PostConstruct
     void init() {
@@ -60,9 +60,16 @@ public class DocusignService {
         if (enabled && !configured()) log.warn("DocuSign enabled but required credentials are missing");
     }
 
+    @Transactional
     public Status status(Investment i) {
-        return new Status(enabled, configured(), i.getDocusignEnvelopeId(), i.getDocusignStatus(), null,
-                i.getDocusignSentAt(), i.getDocusignCompletedAt());
+        if (configured() && i.getDocusignEnvelopeId() != null && !i.getDocusignEnvelopeId().isBlank()) {
+            try {
+                syncEnvelope(i, accessToken());
+            } catch (RuntimeException e) {
+                log.warn("Could not refresh DocuSign envelope {}: {}", i.getDocusignEnvelopeId(), e.getMessage());
+            }
+        }
+        return result(i, null);
     }
 
     @Transactional
@@ -70,13 +77,15 @@ public class DocusignService {
         requireConfigured();
         String token = accessToken();
         String envelopeId = i.getDocusignEnvelopeId();
+        if (envelopeId != null && !envelopeId.isBlank()) syncEnvelope(i, token);
         if (envelopeId == null || envelopeId.isBlank() || terminal(i.getDocusignStatus())) {
             envelopeId = createEnvelope(i, token, locale);
             i.setDocusignEnvelopeId(envelopeId); i.setDocusignStatus("sent"); i.setDocusignSentAt(LocalDateTime.now());
-            i.setDocusignCompletedAt(null); investmentRepository.save(i);
+            i.setDocusignInvestorSignedAt(null); i.setDocusignCompletedAt(null); investmentRepository.save(i);
         }
+        if (i.getDocusignInvestorSignedAt() != null || i.getDocusignCompletedAt() != null) return result(i, null);
         String url = createRecipientView(i, envelopeId, token);
-        return new Status(true, true, envelopeId, i.getDocusignStatus(), url, i.getDocusignSentAt(), i.getDocusignCompletedAt());
+        return result(i, url);
     }
 
     public byte[] download(Investment i) {
@@ -103,12 +112,18 @@ public class DocusignService {
     }
 
     private void complete(Investment i) {
-        if (i.getDocusignCompletedAt() != null) return; // idempotent Connect retries
-        i.setDocusignCompletedAt(LocalDateTime.now());
+        boolean firstCompletion = i.getDocusignCompletedAt() == null;
+        LocalDateTime now = firstCompletion ? LocalDateTime.now() : i.getDocusignCompletedAt();
+        if (i.getDocusignInvestorSignedAt() == null) i.setDocusignInvestorSignedAt(now);
+        if (firstCompletion) i.setDocusignCompletedAt(now);
+        // Recipient #2 is the authorised MoovPark signer. A completed envelope
+        // therefore is also the authoritative MoovPark countersign milestone.
+        if (i.getCountersignedAt() == null) i.setCountersignedAt(now);
+        if (!firstCompletion) return; // idempotent Connect/status retries
         InvestmentDocumentAcceptance a = acceptanceRepository
                 .findByInvestmentIdAndDocumentCodeIgnoreCase(i.getId(), "CONTRACT").orElseGet(InvestmentDocumentAcceptance::new);
         a.setInvestmentId(i.getId()); a.setDocumentCode("CONTRACT"); a.setViewed(true); a.setAccepted(true);
-        a.setAcceptedAt(LocalDateTime.now()); acceptanceRepository.save(a);
+        a.setAcceptedAt(now); acceptanceRepository.save(a);
         if (i.getCurrentStage() < 5) i.setCurrentStage(5);
         journeyRepository.findByInvestmentId(i.getId()).ifPresent(j -> { if (j.getCurrentStage() < 5) { j.setCurrentStage(5); journeyRepository.save(j); } });
         events.publish(i.getId(), PortalNotificationType.CONTRACT_SIGNED);
@@ -163,7 +178,7 @@ public class DocusignService {
         signer.put("tabs", Map.of("signHereTabs", List.of(Map.of(
                 "documentId", "1",
                 "pageNumber", "3",
-                "xPosition", "135",
+                "xPosition", "120",
                 "yPosition", String.valueOf(yPosition),
                 "scaleValue", "0.6"))));
         return signer;
@@ -181,15 +196,54 @@ public class DocusignService {
 
         if (vietnamese) {
             return franchise
-                    ? new ContractTemplate(path, 118, 208)
-                    : new ContractTemplate(path, 118, 238);
+                    ? new ContractTemplate(path, 112, 202)
+                    : new ContractTemplate(path, 112, 232);
         }
         return franchise
-                ? new ContractTemplate(path, 163, 253)
-                : new ContractTemplate(path, 73, 178);
+                ? new ContractTemplate(path, 157, 247)
+                : new ContractTemplate(path, 67, 172);
     }
 
     private record ContractTemplate(String resourcePath, int licensorY, int investorY) {}
+
+    private Status result(Investment i, String signingUrl) {
+        return new Status(enabled, configured(), i.getDocusignEnvelopeId(), i.getDocusignStatus(), signingUrl,
+                i.getDocusignSentAt(), i.getDocusignInvestorSignedAt(), i.getDocusignCompletedAt());
+    }
+
+    private void syncEnvelope(Investment i, String token) {
+        String envelopeId = i.getDocusignEnvelopeId();
+        JsonNode envelope = http.get().uri(api("/envelopes/" + envelopeId))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).retrieve().body(JsonNode.class);
+        String envelopeStatus = envelope == null ? null : envelope.path("status").asText(null);
+        if (envelopeStatus != null && !envelopeStatus.isBlank()) i.setDocusignStatus(envelopeStatus.toLowerCase(Locale.ROOT));
+
+        JsonNode recipients = http.get().uri(api("/envelopes/" + envelopeId + "/recipients"))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).retrieve().body(JsonNode.class);
+        if (recipients != null) {
+            for (JsonNode signer : recipients.path("signers")) {
+                if ("1".equals(signer.path("recipientId").asText())
+                        && "completed".equalsIgnoreCase(signer.path("status").asText())) {
+                    LocalDateTime signedAt = parseDocusignDateTime(signer.path("signedDateTime").asText(null));
+                    if (i.getDocusignInvestorSignedAt() == null) {
+                        i.setDocusignInvestorSignedAt(signedAt != null ? signedAt : LocalDateTime.now());
+                    }
+                    break;
+                }
+            }
+        }
+        if ("completed".equalsIgnoreCase(envelopeStatus)) complete(i);
+        investmentRepository.save(i);
+    }
+
+    private LocalDateTime parseDocusignDateTime(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime();
+        } catch (RuntimeException ignored) {
+            try { return LocalDateTime.parse(value); } catch (RuntimeException invalid) { return null; }
+        }
+    }
 
     private String createRecipientView(Investment i, String envelopeId, String token) {
         Map<String, Object> body = Map.of("returnUrl", returnUrl, "authenticationMethod", "none", "email", i.getEmail(),
