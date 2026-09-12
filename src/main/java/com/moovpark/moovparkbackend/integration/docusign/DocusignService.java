@@ -185,18 +185,20 @@ public class DocusignService {
                 "pageNumber", "3",
                 "xPosition", "120",
                 "yPosition", String.valueOf(yPosition),
-                "scaleValue", "0.6")));
+                "scaleValue", "0.5")));
         if (includeIdentityTabs) {
-            tabs.put("fullNameTabs", List.of(positionedTab(yPosition + 20)));
-            Map<String, Object> titleTab = new LinkedHashMap<>(positionedTab(yPosition + 40));
+            tabs.put("fullNameTabs", List.of(positionedTab(yPosition + 18)));
+            Map<String, Object> titleTab = new LinkedHashMap<>(positionedTab(yPosition + 38));
             titleTab.put("tabLabel", "Investor title");
             titleTab.put("value", title);
             titleTab.put("required", "true");
-            titleTab.put("locked", "false");
-            titleTab.put("width", "190");
+            titleTab.put("locked", "true");
+            titleTab.put("width", "150");
             tabs.put("textTabs", List.of(titleTab));
         }
-        tabs.put("dateSignedTabs", List.of(positionedTab(yPosition + 60)));
+        Map<String, Object> dateTab = new LinkedHashMap<>(positionedTab(yPosition + 56));
+        dateTab.put("dateFormat", "dd/MM/yyyy");
+        tabs.put("dateSignedTabs", List.of(dateTab));
         signer.put("tabs", tabs);
         return signer;
     }
@@ -207,7 +209,8 @@ public class DocusignService {
                 "pageNumber", "3",
                 "xPosition", "120",
                 "yPosition", String.valueOf(yPosition),
-                "fontSize", "Size10");
+                "font", "Arial",
+                "fontSize", "Size8");
     }
 
     private ContractTemplate contractTemplate(Investment i, String requestedLocale) {
