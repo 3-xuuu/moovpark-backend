@@ -165,17 +165,6 @@ public class PortalContractController {
         upload.setStatus("PENDING_REVIEW");
         physicalUploadRepository.save(upload);
         
-        InvestmentJourney journey = journeyRepository.findByInvestmentId(investmentId).orElse(null);
-        if (journey != null && journey.getCurrentStage() == 5) {
-            journey.setCurrentStage(6);
-            journey.setCompleted(true);
-            journeyRepository.save(journey);
-            
-            investor.setCurrentStage(6);
-            investor.setJourneyCompleted(true);
-            investmentRepository.save(investor);
-        }
-
         eventPublisher.publishEvent(new PortalNotificationEvent(investmentId, PortalNotificationType.PHYSICAL_CONTRACT_UPLOADED));
 
         return ResponseEntity.ok(Map.of("success", true, "message", "Physical contract uploaded successfully"));

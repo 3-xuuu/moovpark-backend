@@ -1,11 +1,9 @@
 package com.moovpark.moovparkbackend.controllers.admin;
 
 import com.moovpark.moovparkbackend.models.Investment;
-import com.moovpark.moovparkbackend.models.InvestmentJourney;
 import com.moovpark.moovparkbackend.models.InvestmentPayment;
 import com.moovpark.moovparkbackend.models.PhysicalContractUpload;
 import com.moovpark.moovparkbackend.models.User;
-import com.moovpark.moovparkbackend.repositories.InvestmentJourneyRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentPaymentRepository;
 import com.moovpark.moovparkbackend.repositories.InvestmentRepository;
 import com.moovpark.moovparkbackend.repositories.PhysicalContractUploadRepository;
@@ -42,7 +40,6 @@ public class AdminInvestmentFinanceController {
 
     private final InvestmentRepository investmentRepository;
     private final InvestmentPaymentRepository paymentRepository;
-    private final InvestmentJourneyRepository journeyRepository;
     private final PhysicalContractUploadRepository physicalUploadRepository;
     private final FileService fileService;
     private final ApplicationEventPublisher eventPublisher;
@@ -184,17 +181,6 @@ public class AdminInvestmentFinanceController {
         upload.setUpdatedAt(LocalDateTime.now());
         upload.setStatus("PENDING_REVIEW");
         physicalUploadRepository.save(upload);
-
-        InvestmentJourney journey = journeyRepository.findByInvestmentId(id).orElse(null);
-        if (journey != null && journey.getCurrentStage() == 5) {
-            journey.setCurrentStage(6);
-            journey.setCompleted(true);
-            journeyRepository.save(journey);
-
-            investment.setCurrentStage(6);
-            investment.setJourneyCompleted(true);
-            investmentRepository.save(investment);
-        }
 
         eventPublisher.publishEvent(new PortalNotificationEvent(id, PortalNotificationType.PHYSICAL_CONTRACT_UPLOADED));
 
