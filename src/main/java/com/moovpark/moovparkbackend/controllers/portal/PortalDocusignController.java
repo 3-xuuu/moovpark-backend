@@ -16,7 +16,10 @@ public class PortalDocusignController {
     private final InvestmentRepository investments;
 
     @GetMapping("/status") public DocusignService.Status status() { return service.status(current()); }
-    @PostMapping("/start") public DocusignService.Status start() { return service.start(current()); }
+    @PostMapping("/start")
+    public DocusignService.Status start(@RequestParam(value = "locale", defaultValue = "en") String locale) {
+        return service.start(current(), locale);
+    }
 
     @GetMapping("/download")
     public ResponseEntity<byte[]> download() {

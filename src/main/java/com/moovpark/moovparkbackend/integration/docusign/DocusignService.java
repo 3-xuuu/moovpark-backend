@@ -66,12 +66,12 @@ public class DocusignService {
     }
 
     @Transactional
-    public Status start(Investment i) {
+    public Status start(Investment i, String locale) {
         requireConfigured();
         String token = accessToken();
         String envelopeId = i.getDocusignEnvelopeId();
         if (envelopeId == null || envelopeId.isBlank() || terminal(i.getDocusignStatus())) {
-            envelopeId = createEnvelope(i, token);
+            envelopeId = createEnvelope(i, token, locale);
             i.setDocusignEnvelopeId(envelopeId); i.setDocusignStatus("sent"); i.setDocusignSentAt(LocalDateTime.now());
             i.setDocusignCompletedAt(null); investmentRepository.save(i);
         }
@@ -114,7 +114,7 @@ public class DocusignService {
         events.publish(i.getId(), PortalNotificationType.CONTRACT_SIGNED);
     }
 
-    private String createEnvelope(Investment i, String token) {
+    private String createEnvelope(Investment i, String token, String locale) {
         // DocuSign can treat two recipient records that use the same mailbox as the
         // same signing person. In that case the embedded investor session can expose
         // both SignHere tabs and let the investor sign the Licensor block as well.
@@ -123,13 +123,16 @@ public class DocusignService {
             throw new IllegalStateException("Investor and MoovPark signer must use different email addresses");
         }
 
+        ContractTemplate template = contractTemplate(i, locale);
         byte[] pdf;
-        try (InputStream in = getClass().getResourceAsStream("/documents/Master_Licensing_Agreement.pdf")) {
+        try (InputStream in = getClass().getResourceAsStream(template.resourcePath())) {
             if (in == null) throw new IllegalStateException("Contract template missing"); pdf = in.readAllBytes();
         } catch (Exception e) { throw new IllegalStateException("Cannot load contract template", e); }
 
-        Map<String, Object> investor = signer("1", "1", i.getFullName(), i.getEmail(), "investment-" + i.getId(), "2");
-        Map<String, Object> moovpark = signer("2", "2", moovparkSignerName, moovparkSignerEmail, null, "1");
+        Map<String, Object> investor = signer("1", "1", i.getFullName(), i.getEmail(),
+                "investment-" + i.getId(), template.investorY());
+        Map<String, Object> moovpark = signer("2", "2", moovparkSignerName, moovparkSignerEmail,
+                null, template.licensorY());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("emailSubject", "MoovPark agreement for signature");
         body.put("documents", List.of(Map.of("documentBase64", Base64.getEncoder().encodeToString(pdf), "name", "MoovPark Agreement", "fileExtension", "pdf", "documentId", "1")));
@@ -149,26 +152,44 @@ public class DocusignService {
         if (id == null) throw new IllegalStateException("DocuSign did not return envelopeId"); return id;
     }
 
-    private Map<String, Object> signer(String recipientId, String order, String name, String email, String clientUserId, String occurrence) {
+    private Map<String, Object> signer(String recipientId, String order, String name, String email,
+                                       String clientUserId, int yPosition) {
         Map<String, Object> signer = new LinkedHashMap<>();
         signer.put("recipientId", recipientId); signer.put("routingOrder", order); signer.put("name", name); signer.put("email", email);
         if (clientUserId != null) signer.put("clientUserId", clientUserId);
-        // The PDF has two "Signature:" labels. Select exactly one occurrence for
-        // each recipient, then place a smaller signature on the line after the
-        // printed label instead of covering it.
+        // Each recipient owns exactly one tab at a fixed position on the signature
+        // page. Text anchors are intentionally avoided because repeated/partially
+        // extracted PDF text can make DocuSign place a recipient's tab twice.
         signer.put("tabs", Map.of("signHereTabs", List.of(Map.of(
                 "documentId", "1",
-                "anchorString", "Signature:",
-                "anchorOccurrence", occurrence,
-                "anchorCaseSensitive", "true",
-                "anchorMatchWholeWord", "true",
-                "anchorIgnoreIfNotPresent", "false",
-                "anchorUnits", "pixels",
-                "anchorXOffset", "75",
-                "anchorYOffset", "0",
+                "pageNumber", "3",
+                "xPosition", "135",
+                "yPosition", String.valueOf(yPosition),
                 "scaleValue", "0.6"))));
         return signer;
     }
+
+    private ContractTemplate contractTemplate(Investment i, String requestedLocale) {
+        String locale = requestedLocale == null ? "" : requestedLocale.trim();
+        boolean vietnamese = "vi".equalsIgnoreCase(locale)
+                || (locale.isBlank() && "VN".equalsIgnoreCase(i.getCountry()));
+        boolean franchise = "MOOVOS_FRANCHISE".equalsIgnoreCase(i.getProductLine());
+
+        String language = vietnamese ? "vi" : "en";
+        String family = franchise ? "franchise" : "licensing";
+        String path = "/documents/" + family + "_agreement_" + language + ".pdf";
+
+        if (vietnamese) {
+            return franchise
+                    ? new ContractTemplate(path, 118, 208)
+                    : new ContractTemplate(path, 118, 238);
+        }
+        return franchise
+                ? new ContractTemplate(path, 163, 253)
+                : new ContractTemplate(path, 73, 178);
+    }
+
+    private record ContractTemplate(String resourcePath, int licensorY, int investorY) {}
 
     private String createRecipientView(Investment i, String envelopeId, String token) {
         Map<String, Object> body = Map.of("returnUrl", returnUrl, "authenticationMethod", "none", "email", i.getEmail(),
