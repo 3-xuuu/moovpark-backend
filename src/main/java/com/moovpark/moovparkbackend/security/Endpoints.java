@@ -219,6 +219,11 @@ public class Endpoints {
             "/api/partner/finance-settings",
     };
 
+    /** Hub Thu tiền (đợt C): khoản phải thu + giao dịch — cùng nhóm role với hàng chờ chuyển khoản. */
+    public static final String[] COLLECTION_ROUTES = {
+            "/api/partner/collection/**",
+    };
+
     /** Admissions lifecycle, not an HR/Accountant/Academic catch-all API. */
     public static final String[] REGISTRATION_RECEPTION_ROUTES = {
             "/api/partner/registrations", "/api/partner/registrations/**",

@@ -49,6 +49,12 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
      */
     Optional<TuitionCharge> findFirstByRegistrationRequestIdOrderByCreatedAtDesc(Integer registrationRequestId);
 
+    /** Đợt C hub Thu tiền: khoản phải thu của 1 scope (partner + zone con hoặc 1 zone). */
+    List<TuitionCharge> findByPartnerIdInOrderByCreatedAtDesc(java.util.Collection<Integer> partnerIds);
+
+    List<TuitionCharge> findByPartnerIdInAndStatusOrderByCreatedAtDesc(
+            java.util.Collection<Integer> partnerIds, TuitionChargeStatus status);
+
     /** Chặn tạo trùng khi staff bấm 2 lần — mirror DB partial unique index. */
     boolean existsByRegistrationRequestIdAndStatusNot(Integer registrationRequestId, TuitionChargeStatus status);
 

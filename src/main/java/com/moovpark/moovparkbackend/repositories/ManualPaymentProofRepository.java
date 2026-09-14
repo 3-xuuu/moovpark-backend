@@ -34,6 +34,14 @@ public interface ManualPaymentProofRepository extends JpaRepository<ManualPaymen
      * Zone chưa khai STK riêng thì tiền vào STK root → proof rơi vào hàng chờ của root,
      * vì chỉ root xem được sao kê tài khoản đó (xem V20260907_04).
      */
+    /** Đợt C màn Giao dịch: theo partner NGUỒN (khác hàng chờ duyệt theo chủ STK). */
+    List<ManualPaymentProof> findByPartnerIdInOrderBySubmittedAtDesc(java.util.Collection<Integer> partnerIds);
+
+    /** Cờ "đang có ảnh chờ duyệt" cho nhiều khoản cùng lúc. */
+    List<ManualPaymentProof> findBySourceTypeAndSourceRefIdInAndStatus(
+            TuitionPaymentSourceType sourceType, java.util.Collection<Integer> sourceRefIds,
+            ManualPaymentProofStatus status);
+
     /** Đợt B: scope = chủ STK ∈ (partner + zone con) — root thấy cả proof zone tự thu. */
     List<ManualPaymentProof> findByBankOwnerPartnerIdInOrderBySubmittedAtDesc(java.util.Collection<Integer> owners);
 

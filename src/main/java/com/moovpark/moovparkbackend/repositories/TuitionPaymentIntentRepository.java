@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,6 +15,14 @@ import java.util.Optional;
 
 @Repository
 public interface TuitionPaymentIntentRepository extends JpaRepository<TuitionPaymentIntent, Long> {
+
+    /** Đợt C hub Thu tiền: mọi link online của 1 scope — màn Giao dịch. */
+    List<TuitionPaymentIntent> findByPartnerIdInOrderByCreatedAtDesc(java.util.Collection<Integer> partnerIds);
+
+    /** Cờ "đang có link chưa hết hạn" cho nhiều khoản cùng lúc (tránh N+1 ở màn Khoản phải thu). */
+    List<TuitionPaymentIntent> findBySourceTypeAndSourceRefIdInAndStatus(
+            TuitionPaymentSourceType sourceType, java.util.Collection<Integer> sourceRefIds,
+            TuitionPaymentIntentStatus status);
 
     List<TuitionPaymentIntent> findBySourceTypeAndSourceRefIdOrderByCreatedAtDesc(
             TuitionPaymentSourceType sourceType, Integer sourceRefId);
