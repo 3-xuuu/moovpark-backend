@@ -16,6 +16,9 @@ import java.util.List;
 @Repository
 public interface MoovPassScanLogRepository extends JpaRepository<MoovPassScanLog, Integer> {
 
+    /** Thẻ đã quét lần nào chưa — Migration Center không rollback thẻ đã dùng. */
+    boolean existsByMoovPassKeyId(Integer moovPassKeyId);
+
     /** Số lượt quét của 1 nhóm thẻ trong khoảng NGÀY LOCAL (báo cáo AI). */
     long countByMoovPassKeyIdInAndScannedDateBetween(java.util.List<Integer> keyIds, java.time.LocalDate from, java.time.LocalDate to);
 

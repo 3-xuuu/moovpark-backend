@@ -103,6 +103,12 @@ public class AiServiceClient {
         return call(rest.put().uri("/api/settings/{p}", partnerId).contentType(MediaType.APPLICATION_JSON).body(body), "settings put");
     }
 
+    // ── Migration Center (MIGRATION_CENTER_PLAN B10) ────────────────────
+    /** Gợi ý map cột nguồn → trường MoovOS. Timeout 45s chung; lỗi → caller giữ heuristic. */
+    public JsonNode mapColumns(Map<String, Object> body) {
+        return call(rest.post().uri("/api/migration/map-columns").contentType(MediaType.APPLICATION_JSON).body(body), "map columns");
+    }
+
     // ── Evaluation (plan §7) ─────────────────────────────────────────────
 
     /** Nháp nhận xét báo cáo. Timeout dài hơn (LLM thinking) — 30s theo plan B4. */

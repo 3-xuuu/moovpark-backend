@@ -178,6 +178,8 @@ public class Endpoints {
             "/api/partner/students", "/api/partner/students/**",
             // Lịch sử import Excel (đợt A) — cùng nhóm người dùng import HS/lớp.
             "/api/partner/import-jobs", "/api/partner/import-jobs/**",
+            // Migration Center (đợt B) — OWNER/ADMIN root chốt ở MigrationServiceImpl.requireRootAdmin.
+            "/api/partner/migration", "/api/partner/migration/**",
     };
 
     /** Curriculum master data is writable only by tenant owners and Academic. */
