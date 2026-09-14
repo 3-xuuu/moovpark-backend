@@ -265,7 +265,7 @@ public class ReportServiceImpl implements ReportService {
                 .orElse(null);
 
         String lang = request.lang() != null && !request.lang().isBlank() ? request.lang()
-                : partnerRepository.findById(rootTenantId).map(p -> p.getSourceLang()).orElse("vi");
+                : partnerRepository.findById(rootTenantId).map(p -> p.getSourceLang()).orElse("en");
         Integer age = student.getDateOfBirth() == null ? null
                 : java.time.Period.between(student.getDateOfBirth(), java.time.LocalDate.now()).getYears();
 
