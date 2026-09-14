@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
+import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofPage;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
 import com.moovpark.moovparkbackend.dto.response.PaymentSenderResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
@@ -24,6 +25,8 @@ import com.moovpark.moovparkbackend.repositories.MoovPassTopUpRequestRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
 import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.FileService;
@@ -40,7 +43,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -69,6 +74,9 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     private final MoovPassKeyRepository keyRepository;
     private final PartnerRepository partnerRepository;
     private final ParentRepository parentRepository;
+    /** Đợt B: enrich hàng chờ (tên HV / tên staff duyệt) — batch theo trang, không N+1. */
+    private final StudentRepository studentRepository;
+    private final UserRepository userRepository;
     private final BankAccountService bankAccountService;
     private final FileService fileService;
     private final NotificationRepository notificationRepository;
@@ -151,15 +159,15 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
 
         log.info("Manual payment proof submitted: id={}, sourceType={}, sourceRefId={}, amount={} {}",
                 proof.getId(), sourceType, sourceRefId, info.amount(), info.currencyCode());
-        return toSummary(proof, info.label());
+        return toSummary(proof, enrich(List.of(proof)));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<ProofSummary> listForParent(Integer parentId) {
-        return proofRepository.findByParentIdOrderBySubmittedAtDesc(parentId).stream()
-                .map(p -> toSummary(p, labelFor(p)))
-                .toList();
+        var proofs = proofRepository.findByParentIdOrderBySubmittedAtDesc(parentId);
+        var e = enrich(proofs);
+        return proofs.stream().map(p -> toSummary(p, e)).toList();
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -169,11 +177,56 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     @Override
     @Transactional(readOnly = true)
     public List<ProofSummary> listPendingForPartner(Integer partnerId) {
-        return proofRepository.findByBankOwnerPartnerIdAndStatusOrderBySubmittedAtAsc(
-                        partnerId, ManualPaymentProofStatus.PENDING)
-                .stream()
-                .map(p -> toSummary(p, labelFor(p)))
-                .toList();
+        var proofs = proofRepository.findByBankOwnerPartnerIdAndStatusOrderBySubmittedAtAsc(
+                partnerId, ManualPaymentProofStatus.PENDING);
+        var e = enrich(proofs);
+        return proofs.stream().map(p -> toSummary(p, e)).toList();
+    }
+
+    /**
+     * Đợt B — xem interface. Lọc + phân trang in-memory sau khi enrich: số proof của 1
+     * cây nhỏ (mỗi khoản tối đa 1 PENDING, lịch sử vài trăm/tháng) và tiêu chí tìm nằm ở
+     * bảng khác (tên HV/PH) — mirror PartnerInvoiceController. Đổi sang query khi cần.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public ProofPage listForStaff(Integer partnerId, ManualPaymentProofStatus status, String q, int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        int safePage = Math.max(page, 0);
+        // Scope = chủ STK là partner này hoặc zone con của nó (root duyệt được proof zone
+        // tự thu — mirror findOwnedProofForStaff).
+        List<Integer> owners = new ArrayList<>();
+        owners.add(partnerId);
+        owners.addAll(partnerRepository.findIdsByParentId(partnerId));
+
+        List<ManualPaymentProof> proofs = status == null
+                ? proofRepository.findByBankOwnerPartnerIdInOrderBySubmittedAtDesc(owners)
+                : proofRepository.findByBankOwnerPartnerIdInAndStatusOrderBySubmittedAtDesc(owners, status);
+        long pendingCount = proofRepository.countByBankOwnerPartnerIdInAndStatus(owners, ManualPaymentProofStatus.PENDING);
+
+        Enrichment e = enrich(proofs);
+        List<ProofSummary> all = proofs.stream().map(p -> toSummary(p, e)).toList();
+
+        String needle = q == null ? "" : q.trim().toLowerCase();
+        List<ProofSummary> filtered = needle.isEmpty() ? all
+                : all.stream().filter(sm -> matches(sm, needle)).toList();
+
+        long total = filtered.size();
+        int totalPages = (int) Math.ceil((double) total / safeSize);
+        List<ProofSummary> items = filtered.stream().skip((long) safePage * safeSize).limit(safeSize).toList();
+        return new ProofPage(items, safePage, safeSize, total, totalPages, pendingCount);
+    }
+
+    /** Tìm không phân biệt hoa thường; số tiền so theo chuỗi số thuần (gõ 1500000 khớp 1.500.000). */
+    private static boolean matches(ProofSummary sm, String needle) {
+        String amount = sm.amount() != null ? sm.amount().stripTrailingZeros().toPlainString() : null;
+        String sender = sm.sender() != null ? sm.sender().senderName() : null;
+        String ref = sm.sender() != null ? sm.sender().transferRef() : null;
+        for (String v : new String[]{sm.parentName(), sm.studentName(), sm.className(), sm.branchName(),
+                sm.sourceLabel(), sender, ref, sm.bankAccountNumber(), amount}) {
+            if (v != null && v.toLowerCase().contains(needle)) return true;
+        }
+        return false;
     }
 
     @Override
@@ -209,7 +262,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
 
         log.info("Manual payment proof confirmed: id={}, sourceType={}, sourceRefId={}",
                 proofId, proof.getSourceType(), proof.getSourceRefId());
-        return toSummary(proof, labelFor(proof));
+        return toSummary(proof, enrich(List.of(proof)));
     }
 
     @Override
@@ -231,7 +284,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 (lang) -> reason);
 
         log.info("Manual payment proof rejected: id={}, reason={}", proofId, reason);
-        return toSummary(proof, labelFor(proof));
+        return toSummary(proof, enrich(List.of(proof)));
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -281,16 +334,6 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 label, eligible, eligible ? null : "Yêu cầu này chưa được duyệt hoặc đã xử lý xong.");
     }
 
-    /** Nhãn hiển thị cho 1 proof đã có sẵn (list/history) — mirror resolveSource nhưng không throw. */
-    private String labelFor(ManualPaymentProof proof) {
-        try {
-            return resolveSource(proof.getSourceType(), proof.getSourceRefId(), proof.getParentId()).label();
-        } catch (Exception ex) {
-            // Nguồn có thể đã bị xoá/đổi chủ — không để 1 dòng lỗi làm vỡ cả danh sách.
-            return proof.getSourceType().name();
-        }
-    }
-
     /**
      * GOTCHA: {@code BankAccountDetail.index} là VỊ TRÍ TRONG MẢNG GỐC trên Partner,
      * KHÔNG phải vị trí trong list đã lọc active. Center có STK[0] tắt + STK[1] bật thì
@@ -306,7 +349,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 .findFirst()
                 .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
         return new BankAccount(d.bankAccountNumber(), d.bankName(), d.accountHolder(), d.qrCodeUrl(),
-                d.active(), d.bankBin());
+                d.active(), d.bankBin(), d.id());
     }
 
     /**
@@ -371,7 +414,85 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         }
     }
 
-    private ProofSummary toSummary(ManualPaymentProof p, String label) {
+    /**
+     * Dữ liệu phụ trợ batch-load cho 1 danh sách proof (đợt B): nguồn (charge/request/
+     * key), tên PH/HV/chi nhánh/staff duyệt. Trước đó labelFor tra nguồn từng dòng (N+1)
+     * và không có tên nào.
+     */
+    private record Enrichment(Map<Integer, TuitionCharge> charges,
+                              Map<Integer, MoovPassTopUpRequest> requests,
+                              Map<Integer, MoovPassKey> keys,
+                              Map<Integer, String> parentNames,
+                              Map<Integer, String> studentNames,
+                              Map<Integer, String> partnerNames,
+                              Map<Integer, String> userNames) {}
+
+    private Enrichment enrich(List<ManualPaymentProof> proofs) {
+        if (proofs.isEmpty()) {
+            return new Enrichment(Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+        }
+        var chargeIds = ids(proofs, p -> p.getSourceType() == TuitionPaymentSourceType.TUITION_CHARGE
+                ? p.getSourceRefId() : null);
+        var requestIds = ids(proofs, p -> p.getSourceType() == TuitionPaymentSourceType.MOOVPASS_TOPUP
+                ? p.getSourceRefId() : null);
+        Map<Integer, TuitionCharge> charges = byId(tuitionChargeRepository.findAllById(chargeIds), TuitionCharge::getId);
+        Map<Integer, MoovPassTopUpRequest> requests = byId(topUpRequestRepository.findAllById(requestIds),
+                MoovPassTopUpRequest::getId);
+        var keyIds = requests.values().stream().map(MoovPassTopUpRequest::getMoovPassKeyId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Integer, MoovPassKey> keys = byId(keyRepository.findAllById(keyIds), MoovPassKey::getId);
+
+        var studentIds = charges.values().stream().map(TuitionCharge::getStudentId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Integer, String> studentNames = new java.util.HashMap<>();
+        studentRepository.findAllById(studentIds).forEach(st -> studentNames.put(st.getId(), nz(st.getFullName())));
+        Map<Integer, String> parentNames = new java.util.HashMap<>();
+        parentRepository.findAllById(ids(proofs, ManualPaymentProof::getParentId))
+                .forEach(pa -> parentNames.put(pa.getId(), nz(pa.getFullName())));
+        Map<Integer, String> partnerNames = new java.util.HashMap<>();
+        partnerRepository.findAllById(ids(proofs, ManualPaymentProof::getPartnerId))
+                .forEach(pt -> partnerNames.put(pt.getId(), nz(pt.getName())));
+        Map<Integer, String> userNames = new java.util.HashMap<>();
+        userRepository.findAllById(ids(proofs, ManualPaymentProof::getReviewedBy)).forEach(u -> userNames.put(u.getId(),
+                u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName() : u.getUsername()));
+        return new Enrichment(charges, requests, keys, parentNames, studentNames, partnerNames, userNames);
+    }
+
+    private static String nz(String v) { return v == null ? "" : v; }
+
+    private static List<Integer> ids(List<ManualPaymentProof> proofs,
+                                     java.util.function.Function<ManualPaymentProof, Integer> fn) {
+        return proofs.stream().map(fn).filter(Objects::nonNull).distinct().toList();
+    }
+
+    private static <T> Map<Integer, T> byId(Iterable<T> items, java.util.function.Function<T, Integer> idFn) {
+        Map<Integer, T> m = new java.util.HashMap<>();
+        for (T t : items) m.put(idFn.apply(t), t);
+        return m;
+    }
+
+    private ProofSummary toSummary(ManualPaymentProof p, Enrichment e) {
+        String label = p.getSourceType() != null ? p.getSourceType().name() : null;
+        String studentName = null;
+        String className = null;
+        if (p.getSourceType() == TuitionPaymentSourceType.TUITION_CHARGE) {
+            TuitionCharge c = e.charges().get(p.getSourceRefId());
+            if (c != null) {
+                className = c.getClassNameSnapshot();
+                studentName = e.studentNames().get(c.getStudentId());
+                label = "Học phí" + (className != null ? " — " + className : "");
+            }
+        } else if (p.getSourceType() == TuitionPaymentSourceType.MOOVPASS_TOPUP) {
+            MoovPassTopUpRequest r = e.requests().get(p.getSourceRefId());
+            if (r != null) {
+                MoovPassKey key = e.keys().get(r.getMoovPassKeyId());
+                label = "Nạp " + r.getApprovedSessions() + " buổi" + (key != null ? " — thẻ #" + key.getKeyCode() : "");
+                if (key != null) {
+                    if (key.getStudent() != null) studentName = key.getStudent().getFullName();
+                    if (key.getClassEntity() != null) className = key.getClassEntity().getClassName();
+                }
+            }
+        }
         return new ProofSummary(
                 p.getId(),
                 p.getSourceType() != null ? p.getSourceType().name() : null,
@@ -387,6 +508,12 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 p.getBankAccountSnapshot() != null ? p.getBankAccountSnapshot().bankAccountNumber() : null,
                 p.getSubmittedAt(),
                 p.getReviewedAt(),
-                PaymentSenderResponse.from(p.getSender()));
+                PaymentSenderResponse.from(p.getSender()),
+                p.getParentId() != null ? e.parentNames().get(p.getParentId()) : null,
+                studentName,
+                className,
+                p.getPartnerId(),
+                p.getPartnerId() != null ? e.partnerNames().get(p.getPartnerId()) : null,
+                p.getReviewedBy() != null ? e.userNames().get(p.getReviewedBy()) : null);
     }
 }

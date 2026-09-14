@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
@@ -39,6 +40,7 @@ public class PartnerRegistrationController {
     private final PartnerService partnerService;
     private final CallerContextService callerContextService;
     private final TuitionChargeService tuitionChargeService;
+    private final FinanceSettingsService financeSettingsService;
 
     /**
      * @deprecated Tra ve TOAN BO requests + dropdown data. FE migrate sang
@@ -141,6 +143,8 @@ public class PartnerRegistrationController {
             @RequestPart(value = "proof", required = false) MultipartFile proof,
             @AuthenticationPrincipal User user) {
         assertCanSettlePayments(user);
+        // Đợt B: root cấu hình role được "đã nhận tiền" (finance_settings) — chạy sau route role.
+        financeSettingsService.assertCanConfirmPayments(user);
         registrationService.confirmInvoice(request, proof, getPartnerId(user), user.getId());
         return ResponseEntity.ok().build();
     }

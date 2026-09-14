@@ -360,6 +360,15 @@ public class Partner extends BaseEntity {
     @Builder.Default
     private List<DelegatedCapability> delegatedCapabilities = new ArrayList<>();
 
+    /**
+     * Cấu hình tài chính cấp ROOT (V20260914_02, COLLECTION_HUB_PLAN đợt B) — hiện chỉ
+     * {@code confirmRoles}. NULL = mặc định. Zone không có giá trị riêng, đọc theo root
+     * qua {@code FinanceSettingsService}.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "finance_settings", columnDefinition = "TEXT")
+    private FinanceSettings financeSettings;
+
     // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ Domain Behavior â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /** WHY: .NET IsCenter flag â†’ Java derives from PartnerType. */

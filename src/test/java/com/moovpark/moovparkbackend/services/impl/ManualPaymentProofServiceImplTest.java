@@ -60,6 +60,8 @@ class ManualPaymentProofServiceImplTest {
     private NotificationRepository notificationRepository;
     private NotificationService notificationService;
     private ManualPaymentApplyDispatcher applyDispatcher;
+    private com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
+    private com.moovpark.moovparkbackend.repositories.UserRepository userRepository;
 
     private ManualPaymentProofServiceImpl service;
 
@@ -71,6 +73,8 @@ class ManualPaymentProofServiceImplTest {
         keyRepository = mock(MoovPassKeyRepository.class);
         partnerRepository = mock(PartnerRepository.class);
         parentRepository = mock(ParentRepository.class);
+        studentRepository = mock(com.moovpark.moovparkbackend.repositories.StudentRepository.class);
+        userRepository = mock(com.moovpark.moovparkbackend.repositories.UserRepository.class);
         bankAccountService = mock(BankAccountService.class);
         fileService = mock(FileService.class);
         notificationRepository = mock(NotificationRepository.class);
@@ -79,7 +83,8 @@ class ManualPaymentProofServiceImplTest {
 
         service = new ManualPaymentProofServiceImpl(
                 proofRepository, tuitionChargeRepository, topUpRequestRepository, keyRepository,
-                partnerRepository, parentRepository, bankAccountService, fileService,
+                partnerRepository, parentRepository, studentRepository, userRepository,
+                bankAccountService, fileService,
                 notificationRepository, notificationService, mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class), applyDispatcher);
 
         when(proofRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -113,7 +118,7 @@ class ManualPaymentProofServiceImplTest {
     void submit_bankAccountIndex_matchesOriginalArrayPositionNotListPosition() {
         when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
         when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(
-                new BankAccountDetail(1, "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436")));
+                new BankAccountDetail(1, null, "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436")));
 
         var summary = service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
                 1, null, sender(), file());
@@ -379,6 +384,82 @@ class ManualPaymentProofServiceImplTest {
         verifyNoInteractions(applyDispatcher);
     }
 
+    // ── đợt B: listForStaff — scope root+zone, enrich, tìm, phân trang ──
+
+    @Test
+    void listForStaff_enrichesNamesAndFiltersByQuery() {
+        var p1 = pendingProof();
+        p1.setId(1);
+        p1.setSender(PaymentSenderInfo.of("BA NOI", "MB", "1111", null, "FT001"));
+        var p2 = pendingProof();
+        p2.setId(2);
+        p2.setSourceRefId(2);
+        p2.setParentId(901);
+        p2.setAmount(BigDecimal.valueOf(2_000_000));
+        p2.setStatus(ManualPaymentProofStatus.CONFIRMED);
+        p2.setReviewedBy(55);
+        p2.setBankOwnerPartnerId(12); // zone con tự thu — root vẫn thấy
+
+        when(partnerRepository.findIdsByParentId(PARTNER_ID)).thenReturn(List.of(12));
+        when(proofRepository.findByBankOwnerPartnerIdInOrderBySubmittedAtDesc(List.of(PARTNER_ID, 12)))
+                .thenReturn(List.of(p1, p2));
+        when(proofRepository.countByBankOwnerPartnerIdInAndStatus(List.of(PARTNER_ID, 12), ManualPaymentProofStatus.PENDING))
+                .thenReturn(1L);
+        var c1 = dueCharge();
+        c1.setStudentId(500);
+        c1.setClassNameSnapshot("Toan 6A");
+        var c2 = TuitionCharge.builder().id(2).partnerId(PARTNER_ID).parentId(901).studentId(501)
+                .classNameSnapshot("Van 7B").totalAmount(BigDecimal.valueOf(2_000_000)).currencyCode("VND")
+                .status(TuitionChargeStatus.PAID).build();
+        when(tuitionChargeRepository.findAllById(List.of(1, 2))).thenReturn(List.of(c1, c2));
+        when(studentRepository.findAllById(List.of(500, 501))).thenReturn(List.of(
+                com.moovpark.moovparkbackend.models.Student.builder().id(500).fullName("Nguyen Be A").build(),
+                com.moovpark.moovparkbackend.models.Student.builder().id(501).fullName("Tran Be B").build()));
+        when(parentRepository.findAllById(List.of(PARENT_ID, 901))).thenReturn(List.of(
+                com.moovpark.moovparkbackend.models.Parent.builder().id(PARENT_ID).fullName("Me A").build(),
+                com.moovpark.moovparkbackend.models.Parent.builder().id(901).fullName("Bo B").build()));
+        when(partnerRepository.findAllById(List.of(PARTNER_ID))).thenReturn(List.of(
+                Partner.builder().id(PARTNER_ID).name("Chi nhanh Q1").build()));
+        var staff = new com.moovpark.moovparkbackend.models.User();
+        staff.setId(55);
+        staff.setFullName("Ke toan Lan");
+        when(userRepository.findAllById(List.of(55))).thenReturn(List.of(staff));
+
+        var all = service.listForStaff(PARTNER_ID, null, null, 0, 20);
+        assertThat(all.totalElements()).isEqualTo(2);
+        assertThat(all.pendingCount()).isEqualTo(1);
+        var first = all.items().get(0);
+        assertThat(first.parentName()).isEqualTo("Me A");
+        assertThat(first.studentName()).isEqualTo("Nguyen Be A");
+        assertThat(first.className()).isEqualTo("Toan 6A");
+        assertThat(first.branchName()).isEqualTo("Chi nhanh Q1");
+        assertThat(first.sourceLabel()).isEqualTo("Học phí — Toan 6A");
+        assertThat(all.items().get(1).reviewedByName()).isEqualTo("Ke toan Lan");
+
+        // Tìm theo tên HV (không phân biệt hoa thường), mã GD, số tiền thuần.
+        assertThat(service.listForStaff(PARTNER_ID, null, "tran be", 0, 20).items()).extracting("id").containsExactly(2);
+        assertThat(service.listForStaff(PARTNER_ID, null, "ft001", 0, 20).items()).extracting("id").containsExactly(1);
+        assertThat(service.listForStaff(PARTNER_ID, null, "1000000", 0, 20).items()).extracting("id").containsExactly(1);
+        assertThat(service.listForStaff(PARTNER_ID, null, "khong-co", 0, 20).totalElements()).isZero();
+
+        // Phân trang in-memory.
+        var page2 = service.listForStaff(PARTNER_ID, null, null, 1, 1);
+        assertThat(page2.items()).extracting("id").containsExactly(2);
+        assertThat(page2.totalPages()).isEqualTo(2);
+    }
+
+    @Test
+    void listForStaff_statusFilter_usesStatusQuery() {
+        when(partnerRepository.findIdsByParentId(PARTNER_ID)).thenReturn(List.of());
+        when(proofRepository.findByBankOwnerPartnerIdInAndStatusOrderBySubmittedAtDesc(
+                List.of(PARTNER_ID), ManualPaymentProofStatus.REJECTED)).thenReturn(List.of());
+
+        var page = service.listForStaff(PARTNER_ID, ManualPaymentProofStatus.REJECTED, null, 0, 20);
+
+        assertThat(page.items()).isEmpty();
+        verify(proofRepository, never()).findByBankOwnerPartnerIdInOrderBySubmittedAtDesc(any());
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────
 
     private PaymentSenderInfo sender() {
@@ -415,7 +496,7 @@ class ManualPaymentProofServiceImplTest {
     }
 
     private BankAccountDetail bank() {
-        return new BankAccountDetail(0, "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436");
+        return new BankAccountDetail(0, null, "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436");
     }
 
     private MockMultipartFile file() {

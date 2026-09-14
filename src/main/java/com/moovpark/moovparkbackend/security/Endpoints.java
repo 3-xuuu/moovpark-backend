@@ -210,6 +210,15 @@ public class Endpoints {
             "/api/partner/manual-payment-proofs", "/api/partner/manual-payment-proofs/**",
     };
 
+    /**
+     * Cấu hình "role nào được xác nhận tiền" (COLLECTION_HUB_PLAN đợt B). GET mở cho
+     * mọi role tenant vì FE ẩn/hiện nút theo {@code callerCanConfirm}; PUT chặn ở
+     * controller (chỉ chủ root). Không để rơi vào AUTHENTICATED_ROUTES kẻo PARENT đọc được.
+     */
+    public static final String[] FINANCE_SETTINGS_ROUTES = {
+            "/api/partner/finance-settings",
+    };
+
     /** Admissions lifecycle, not an HR/Accountant/Academic catch-all API. */
     public static final String[] REGISTRATION_RECEPTION_ROUTES = {
             "/api/partner/registrations", "/api/partner/registrations/**",

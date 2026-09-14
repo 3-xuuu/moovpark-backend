@@ -1,0 +1,91 @@
+package com.moovpark.moovparkbackend.services.impl;
+
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.FinanceSettings;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+/**
+ * Xem {@link FinanceSettingsService}. Guard dùng chung cho 5 chỗ xác nhận tiền
+ * (proof confirm/reject, confirm-invoice, guest confirm, event approve có giá, nạp
+ * buổi có thu) — trước đợt B mỗi controller tự quyết bằng route role, không cấu
+ * hình được theo trung tâm.
+ *
+ * <p>Guard này chạy SAU role của SecurityConfig, không thay thế: một role không được
+ * vào route thì vẫn không vào được dù có trong confirmRoles.</p>
+ */
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class FinanceSettingsServiceImpl implements FinanceSettingsService {
+
+    private final PartnerRepository partnerRepository;
+    private final CallerContextService callerContextService;
+
+    @Override
+    @Transactional(readOnly = true)
+    public FinanceSettings getForTree(Integer partnerId) {
+        Partner root = resolveRoot(partnerId);
+        FinanceSettings s = root.getFinanceSettings();
+        return s == null ? FinanceSettings.defaults() : new FinanceSettings(s.effectiveConfirmRoles());
+    }
+
+    @Override
+    @Transactional
+    public FinanceSettings updateConfirmRoles(Integer rootPartnerId, List<StaffRole> confirmRoles) {
+        Partner root = partnerRepository.findById(rootPartnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + rootPartnerId));
+        if (root.getParentId() != null) {
+            throw new ForbiddenException("Only the root centre may change finance settings.");
+        }
+        List<StaffRole> roles = confirmRoles == null ? List.of() : confirmRoles.stream().distinct().toList();
+        for (StaffRole r : roles) {
+            if (!FinanceSettings.CONFIGURABLE_ROLES.contains(r)) {
+                throw new BusinessException("Vai trò " + r + " không thể được cấp quyền xác nhận thanh toán.");
+            }
+        }
+        root.setFinanceSettings(new FinanceSettings(roles));
+        partnerRepository.save(root);
+        log.info("Finance settings updated: root={}, confirmRoles={}", rootPartnerId, roles);
+        return root.getFinanceSettings();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean canConfirmPayments(User user) {
+        CallerContext ctx = callerContextService.resolve(user);
+        if (ctx.isOwner()) return true;
+        if (ctx.role() == null || ctx.isSales()) return false;
+        return getForTree(ctx.partnerId()).effectiveConfirmRoles().contains(ctx.role());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void assertCanConfirmPayments(User user) {
+        if (!canConfirmPayments(user)) {
+            throw new ForbiddenException(
+                    "Your role is not allowed to confirm payments at this centre (finance settings).");
+        }
+    }
+
+    private Partner resolveRoot(Integer partnerId) {
+        Partner p = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+        Integer rootId = p.resolveTenantRootId();
+        if (rootId == null || rootId.equals(p.getId())) return p;
+        return partnerRepository.findById(rootId).orElse(p);
+    }
+}

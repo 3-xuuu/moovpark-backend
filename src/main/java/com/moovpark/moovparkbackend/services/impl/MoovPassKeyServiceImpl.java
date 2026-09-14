@@ -525,7 +525,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .findFirst()
                 .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
         return new com.moovpark.moovparkbackend.models.BankAccount(d.bankAccountNumber(), d.bankName(),
-                d.accountHolder(), d.qrCodeUrl(), d.active(), d.bankBin());
+                d.accountHolder(), d.qrCodeUrl(), d.active(), d.bankBin(), d.id());
     }
 
     /**

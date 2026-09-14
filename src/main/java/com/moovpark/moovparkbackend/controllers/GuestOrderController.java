@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.GuestOrderRequests.*;
 import com.moovpark.moovparkbackend.dto.response.GuestOrderResponses.*;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.GuestOrderService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,6 +30,7 @@ public class GuestOrderController {
 
     private final GuestOrderService guestOrderService;
     private final PartnerService partnerService;
+    private final FinanceSettingsService financeSettingsService;
 
     // ==========================================
     // PUBLIC: Khách web đặt vé
@@ -81,6 +83,7 @@ public class GuestOrderController {
             @AuthenticationPrincipal User user,
             @PathVariable Integer id,
             @Valid @RequestBody(required = false) ConfirmGuestOrderRequest request) {
+        financeSettingsService.assertCanConfirmPayments(user);
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
         guestOrderService.confirmOrder(id, partnerId,
                 request != null ? request : ConfirmGuestOrderRequest.empty(), user.getId());

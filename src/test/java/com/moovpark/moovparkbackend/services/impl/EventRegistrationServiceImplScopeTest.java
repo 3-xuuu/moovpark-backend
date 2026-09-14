@@ -52,6 +52,7 @@ class EventRegistrationServiceImplScopeTest {
     @Mock TenantPublicUrlResolver tenantPublicUrlResolver;
     @Mock com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
     @Mock com.moovpark.moovparkbackend.services.BankAccountService bankAccountService;
+    @Mock com.moovpark.moovparkbackend.services.FinanceSettingsService financeSettingsService;
 
     @InjectMocks EventRegistrationServiceImpl service;
 

@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import com.moovpark.moovparkbackend.services.EventRegistrationService;
@@ -64,6 +65,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     private final com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
     /** Đợt A: snapshot STK nhận vào Invoice lúc duyệt event có giá. */
     private final BankAccountService bankAccountService;
+    /** Đợt B: role được "đã nhận tiền" theo finance_settings — chỉ áp khi event có giá. */
+    private final FinanceSettingsService financeSettingsService;
 
     @Override
     @Transactional
@@ -215,6 +218,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         InvoicePaymentMethod method = paid ? request.effectiveMethod() : null;
         BankAccount bankSnapshot = null;
         if (paid) {
+            financeSettingsService.assertCanConfirmPayments(caller);
             if (!method.isManual()) {
                 throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
             }
@@ -231,7 +235,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
                             .findFirst()
                             .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
                     bankSnapshot = new BankAccount(d.bankAccountNumber(), d.bankName(), d.accountHolder(),
-                            d.qrCodeUrl(), d.active(), d.bankBin());
+                            d.qrCodeUrl(), d.active(), d.bankBin(), d.id());
                 }
             }
         }

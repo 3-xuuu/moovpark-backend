@@ -7,7 +7,10 @@ import java.util.List;
 public class BankAccountResponses {
 
     public record BankAccountDetail(
+            /** Vị trí trong mảng GỐC — vẫn là khoá API. */
             int index,
+            /** UUID ổn định (đợt B) — null với STK cũ chưa được ghi lại. */
+            String id,
             String bankAccountNumber,
             String bankName,
             String accountHolder,

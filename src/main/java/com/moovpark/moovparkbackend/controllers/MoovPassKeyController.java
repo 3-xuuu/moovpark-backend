@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
 import com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses.*;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +29,7 @@ public class MoovPassKeyController {
 
     private final MoovPassKeyService keyService;
     private final PartnerService partnerService;
+    private final FinanceSettingsService financeSettingsService;
 
     @Operation(summary = "List all keys (center-aware) — legacy, tra toan bo. Web dung /search.")
     @GetMapping
@@ -98,6 +100,10 @@ public class MoovPassKeyController {
             @PathVariable Integer id,
             @Valid @RequestBody TopUpSessionsRequest request,
             @AuthenticationPrincipal User user) {
+        // Đợt B: chỉ guard khi có thu tiền — cộng buổi miễn phí không phải xác nhận thanh toán.
+        if (request.amount() != null && request.amount().signum() > 0) {
+            financeSettingsService.assertCanConfirmPayments(user);
+        }
         keyService.topUpSessions(id, request, getPartnerId(user), user.getId());
         return ResponseEntity.noContent().build();
     }

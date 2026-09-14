@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.dto.response;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * DTO cho luồng chuyển khoản tay khi trung tâm CHƯA connect cổng thanh toán
@@ -38,6 +39,28 @@ public class ManualPaymentProofResponses {
             LocalDateTime submittedAt,
             LocalDateTime reviewedAt,
             /** Người thực chuyển — PH tự khai, chưa xác thực. Null với proof cũ. */
-            PaymentSenderResponse sender
+            PaymentSenderResponse sender,
+
+            // ── Đợt B (COLLECTION_HUB_PLAN): màn duyệt 1 dòng đủ PH / HV / lớp / chi nhánh ──
+            /** Tên PH trên hệ thống (khác senderName = chủ TK gửi). */
+            String parentName,
+            String studentName,
+            String className,
+            /** Partner sở hữu NGUỒN (charge/top-up) — zone hoặc root. */
+            Integer branchPartnerId,
+            String branchName,
+            /** Tên staff đã duyệt/từ chối; null khi còn PENDING. */
+            String reviewedByName
+    ) {}
+
+    /** Trang hàng chờ/lịch sử phía staff — mirror PartnerInvoicePage. */
+    public record ProofPage(
+            List<ProofSummary> items,
+            int page,
+            int size,
+            long totalElements,
+            int totalPages,
+            /** Đếm PENDING trong scope (badge tab) — độc lập filter status/q. */
+            long pendingCount
     ) {}
 }

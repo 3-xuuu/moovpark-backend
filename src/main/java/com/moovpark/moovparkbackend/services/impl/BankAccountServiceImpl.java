@@ -138,14 +138,18 @@ public class BankAccountServiceImpl implements BankAccountService {
             if (qrUrl == null) qrUrl = old.qrCodeUrl();
         }
 
+        // Đợt B: giữ id cũ khi sửa, cấp id mới khi thêm; nhân tiện cấp id cho STK cũ trong list.
+        String keepId = isUpdate ? banks.get(request.index()).id() : null;
         var bankAccount = new BankAccount(
                 request.bankAccountNumber(),
                 request.bankName(),
                 request.accountHolder(),
                 qrUrl,
                 request.active(),
-                request.bankBin()
-        );
+                request.bankBin(),
+                keepId
+        ).ensureId();
+        banks.replaceAll(BankAccount::ensureId);
 
         if (isUpdate) {
             banks.set(request.index(), bankAccount);
@@ -289,7 +293,9 @@ public class BankAccountServiceImpl implements BankAccountService {
         if (branch.getPendingBankAccountsSubmittedAt() == null) throw new BusinessException("No pending bank account change.");
         assertProjectedQuota(branch, branch.getPendingBankAccounts());
         List<String> stale = qrUrlsMissingFrom(branch.getBankAccounts(), branch.getPendingBankAccounts());
-        branch.setBankAccounts(new ArrayList<>(branch.getPendingBankAccounts()));
+        var approved = new ArrayList<>(branch.getPendingBankAccounts());
+        approved.replaceAll(BankAccount::ensureId);
+        branch.setBankAccounts(approved);
         clearPending(branch);
         partnerRepository.save(branch);
         deleteQrFilesAfterCommit(stale);
@@ -416,6 +422,7 @@ public class BankAccountServiceImpl implements BankAccountService {
     private BankAccountDetail toDetail(BankAccount b, int index) {
         return new BankAccountDetail(
                 index,
+                b.id(),
                 b.bankAccountNumber(),
                 b.bankName(),
                 b.accountHolder(),
