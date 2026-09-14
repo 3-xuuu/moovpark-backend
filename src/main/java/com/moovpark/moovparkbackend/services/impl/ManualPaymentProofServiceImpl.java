@@ -1,6 +1,6 @@
 package com.moovpark.moovparkbackend.services.impl;
 
-import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
+import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.PaymentBankOption;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofPage;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
 import com.moovpark.moovparkbackend.dto.response.PaymentSenderResponse;
@@ -35,6 +35,8 @@ import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.utils.ParentNotificationI18n;
 import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplyDispatcher;
+import com.moovpark.moovparkbackend.services.payment.TuitionReferenceCode;
+import com.moovpark.moovparkbackend.services.payment.VietQrService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -83,6 +85,8 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
     private final ManualPaymentApplyDispatcher applyDispatcher;
+    /** Đợt D: VietQR động cho luồng chuyển khoản tay (trước chỉ guest order có). */
+    private final VietQrService vietQrService;
 
     /** Kết quả tra cứu 1 nguồn — gói lại để các method dùng chung không phải switch lặp lại. */
     private record SourceInfo(Integer partnerId, Integer parentId, BigDecimal amount,
@@ -94,10 +98,24 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
 
     @Override
     @Transactional(readOnly = true)
-    public List<BankAccountDetail> listBankAccounts(TuitionPaymentSourceType sourceType, Integer sourceRefId,
+    public List<PaymentBankOption> listBankAccounts(TuitionPaymentSourceType sourceType, Integer sourceRefId,
                                                      Integer parentId) {
         SourceInfo info = resolveSource(sourceType, sourceRefId, parentId);
-        return bankAccountService.listActiveForPayment(info.partnerId());
+        // Đợt D: mã đối chiếu theo KHOẢN + VietQR động khoá sẵn tiền/nội dung — PH quét là
+        // xong, không gõ tay số tiền/nội dung (nguồn sai lệch lớn nhất khi đối chiếu sao kê).
+        String content = TuitionReferenceCode.supports(sourceType)
+                ? TuitionReferenceCode.forSource(sourceType, sourceRefId) : null;
+        boolean vnd = "VND".equalsIgnoreCase(info.currencyCode());
+        return bankAccountService.listActiveForPayment(info.partnerId()).stream()
+                .map(d -> {
+                    String dynamic = vnd && content != null
+                            ? vietQrService.buildQuickLinkUrl(d.bankBin(), d.bankAccountNumber(), info.amount(), content)
+                            : null;
+                    return new PaymentBankOption(d.index(), d.id(), d.bankAccountNumber(), d.bankName(),
+                            d.accountHolder(), dynamic != null ? dynamic : d.qrCodeUrl(), d.active(), d.bankBin(),
+                            content, dynamic != null);
+                })
+                .toList();
     }
 
     // ──────────────────────────────────────────────────────────────────────────

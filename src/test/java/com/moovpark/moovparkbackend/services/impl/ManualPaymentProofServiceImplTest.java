@@ -85,7 +85,8 @@ class ManualPaymentProofServiceImplTest {
                 proofRepository, tuitionChargeRepository, topUpRequestRepository, keyRepository,
                 partnerRepository, parentRepository, studentRepository, userRepository,
                 bankAccountService, fileService,
-                notificationRepository, notificationService, mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class), applyDispatcher);
+                notificationRepository, notificationService, mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class), applyDispatcher,
+                new com.moovpark.moovparkbackend.services.payment.VietQrService());
 
         when(proofRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(fileService.saveFile(any(), any())).thenReturn("https://cdn/proof.jpg");
@@ -458,6 +459,43 @@ class ManualPaymentProofServiceImplTest {
 
         assertThat(page.items()).isEmpty();
         verify(proofRepository, never()).findByBankOwnerPartnerIdInOrderBySubmittedAtDesc(any());
+    }
+
+    // ── đợt D: mã đối chiếu HP{chargeId} + VietQR động ─────────────────
+
+    @Test
+    void listBankAccounts_vnd_withBin_returnsDynamicVietQrAndCode() {
+        when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
+        when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(
+                bank(),
+                new BankAccountDetail(1, null, "9999", "NoBin", "X", "https://cdn/static.png", true, null)));
+
+        var options = service.listBankAccounts(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID);
+
+        assertThat(options).hasSize(2);
+        var dyn = options.get(0);
+        assertThat(dyn.transferContent()).isEqualTo("HP" + CHARGE_ID);
+        assertThat(dyn.dynamicQr()).isTrue();
+        assertThat(dyn.qrCodeUrl()).startsWith("https://img.vietqr.io/image/970436-0123456789-")
+                .contains("amount=1000000").contains("addInfo=HP" + CHARGE_ID);
+        // Không có bankBin → giữ QR tĩnh tenant upload, vẫn có mã để PH gõ tay.
+        var stat = options.get(1);
+        assertThat(stat.dynamicQr()).isFalse();
+        assertThat(stat.qrCodeUrl()).isEqualTo("https://cdn/static.png");
+        assertThat(stat.transferContent()).isEqualTo("HP" + CHARGE_ID);
+    }
+
+    @Test
+    void listBankAccounts_nonVnd_keepsStaticQr() {
+        var charge = dueCharge();
+        charge.setCurrencyCode("SGD");
+        when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(charge));
+        when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(bank()));
+
+        var options = service.listBankAccounts(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID);
+
+        assertThat(options.get(0).dynamicQr()).isFalse();
+        assertThat(options.get(0).transferContent()).isEqualTo("HP" + CHARGE_ID);
     }
 
     // ── helpers ─────────────────────────────────────────────────────────

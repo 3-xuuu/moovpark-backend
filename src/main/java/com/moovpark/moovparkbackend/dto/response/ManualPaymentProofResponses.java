@@ -53,6 +53,27 @@ public class ManualPaymentProofResponses {
             String reviewedByName
     ) {}
 
+    /**
+     * STK để PH chuyển vào cho 1 KHOẢN cụ thể (đợt D) — mirror BankAccountDetail + 2 field:
+     *
+     * @param transferContent mã đối chiếu HP/NB/DK — PH ghi vào nội dung CK; app prefill vào
+     *                        ô "mã GD" lúc nộp ảnh
+     * @param dynamicQr       true = qrCodeUrl là VietQR động (đã khoá số tiền + nội dung);
+     *                        false = ảnh QR tĩnh tenant upload (non-VND hoặc thiếu bankBin)
+     */
+    public record PaymentBankOption(
+            int index,
+            String id,
+            String bankAccountNumber,
+            String bankName,
+            String accountHolder,
+            String qrCodeUrl,
+            boolean active,
+            String bankBin,
+            String transferContent,
+            boolean dynamicQr
+    ) {}
+
     /** Trang hàng chờ/lịch sử phía staff — mirror PartnerInvoicePage. */
     public record ProofPage(
             List<ProofSummary> items,

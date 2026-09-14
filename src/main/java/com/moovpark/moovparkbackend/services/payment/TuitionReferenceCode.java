@@ -1,65 +1,85 @@
 package com.moovpark.moovparkbackend.services.payment;
 
+import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
+
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * TuitionReferenceCode — sinh mã đối chiếu NGẮN, DUY NHẤT dùng làm nội dung
- * (addInfo) QR học phí, và đọc ngược từ nội dung chuyển khoản thô để webhook
- * đối soát khớp về đúng RegistrationRequest.
+ * TuitionReferenceCode — mã đối chiếu NGẮN, DUY NHẤT làm nội dung chuyển khoản
+ * (addInfo của VietQR), và đọc ngược từ nội dung sao kê thô để webhook đối soát
+ * khớp về đúng KHOẢN.
  *
- * WHY derive từ registrationRequestId thay vì random + lưu cột mới?
- * -> Mã phải tái tạo được 2 chiều (id → code, code → id) mà KHÔNG cần thêm cột
- *    DB hay migration nào — id đã là khoá duy nhất sẵn có. Random code cần 1
- *    cột lưu + 1 index tra ngược, phức tạp hơn không cần thiết cho nhu cầu này.
+ * <p>Đợt D (COLLECTION_HUB_PLAN): derive từ <b>khoản</b> (source) thay vì
+ * registrationRequestId như bản đầu — khoản thật PH phải trả là
+ * {@code tuition_charges} / {@code moov_pass_top_up_requests}; 1 đăng ký có thể
+ * có nhiều khoản theo thời gian, mã theo đăng ký sẽ trùng. Prefix theo loại:</p>
+ * <ul>
+ *   <li>{@code HP} — TUITION_CHARGE (Học Phí), ví dụ HP12345</li>
+ *   <li>{@code NB} — MOOVPASS_TOPUP (Nạp Buổi), ví dụ NB77</li>
+ *   <li>{@code DK} — REGISTRATION (luồng cũ staff tạo link), ví dụ DK9</li>
+ * </ul>
+ * GUEST_ORDER dùng {@code orderCode} riêng của đơn (đã có sẵn trên order), không đi qua đây.
  *
- * WHY prefix "HP" (viết tắt Học Phí)?
- * -> Phân biệt bằng mắt với các mã đối chiếu khác (SUB/TOP/STU của
- *    subscription — xem PaymentServiceImpl.generateOrderId) nếu sau này chung
- *    1 luồng đối soát ngân hàng.
- *
- * WHY match bằng regex tìm-trong-chuỗi, KHÔNG equals tuyệt đối?
- * -> Ngân hàng/app chuyển khoản có thể chèn thêm text (tên người gửi, ghi chú
- *    tự động, dấu cách thừa...) trước/sau nội dung user nhập — KHÔNG đảm bảo
- *    addInfo về nguyên vẹn. extractRegistrationRequestId quét tìm pattern
- *    "HP" + số bất kỳ đâu trong chuỗi, không đòi khớp tuyệt đối cả chuỗi.
- *
- * WHY class này CHƯA được gọi ở đâu?
- * -> Đây là 1 miếng ghép hạ tầng (Phase 4 tăng dần) — chưa có webhook vendor
- *    thật để nối vào, và entity "khoản chờ thu" dùng mã này vẫn đang chờ thiết
- *    kế cùng lúc với việc chọn vendor (tránh dựng nhầm schema phải viết lại).
- *    Xem docs/PAYMENT_PLAN.md §6.
+ * <p>WHY derive từ id thay vì random + lưu cột: mã phải tái tạo 2 chiều mà không cần
+ * schema; id đã duy nhất. WHY match regex tìm-trong-chuỗi: ngân hàng/app chèn thêm tên
+ * người gửi, ghi chú tự động — addInfo không về nguyên vẹn. Match không phân biệt hoa
+ * thường, lấy mã HỢP LỆ ĐẦU TIÊN; không thấy → null, caller đưa vào hàng chờ tay.</p>
  */
 public final class TuitionReferenceCode {
 
-    private static final String PREFIX = "HP";
-    private static final Pattern EXTRACT_PATTERN = Pattern.compile(PREFIX + "(\\d+)");
+    /** Mã đã tách: loại nguồn + id. */
+    public record Ref(TuitionPaymentSourceType sourceType, Integer sourceRefId) {}
+
+    private static final Pattern EXTRACT_PATTERN = Pattern.compile("\\b(HP|NB|DK)(\\d{1,9})\\b");
 
     private TuitionReferenceCode() {}
 
-    public static String forRegistrationRequest(Integer registrationRequestId) {
-        if (registrationRequestId == null) {
-            throw new IllegalArgumentException("registrationRequestId không được null");
+    public static String forSource(TuitionPaymentSourceType sourceType, Integer sourceRefId) {
+        if (sourceType == null || sourceRefId == null) {
+            throw new IllegalArgumentException("sourceType/sourceRefId không được null");
         }
-        return PREFIX + registrationRequestId;
+        String prefix = prefixOf(sourceType);
+        if (prefix == null) {
+            throw new IllegalArgumentException("Nguồn " + sourceType + " không dùng mã đối chiếu HP/NB/DK.");
+        }
+        return prefix + sourceRefId;
+    }
+
+    /** Có mã cho loại nguồn này không (GUEST_ORDER dùng orderCode riêng). */
+    public static boolean supports(TuitionPaymentSourceType sourceType) {
+        return prefixOf(sourceType) != null;
     }
 
     /**
-     * Quét 1 chuỗi nội dung chuyển khoản (thô, có thể lẫn text khác) tìm mã đối
-     * chiếu HỢP LỆ ĐẦU TIÊN → registrationRequestId.
+     * Quét nội dung chuyển khoản thô tìm mã hợp lệ đầu tiên.
      *
-     * @return null nếu không tìm thấy mã nào — caller (webhook handler tương
-     *         lai) phải coi đây là "chưa khớp được", đưa sang hàng chờ staff xử
-     *         lý tay, KHÔNG được suy đoán/ghép tạm.
+     * @return null nếu không có — webhook handler phải coi là "chưa khớp", KHÔNG đoán.
      */
-    public static Integer extractRegistrationRequestId(String rawContent) {
+    public static Ref extract(String rawContent) {
         if (rawContent == null) return null;
-        Matcher matcher = EXTRACT_PATTERN.matcher(rawContent.toUpperCase());
-        if (!matcher.find()) return null;
+        Matcher m = EXTRACT_PATTERN.matcher(rawContent.toUpperCase());
+        if (!m.find()) return null;
+        TuitionPaymentSourceType type = switch (m.group(1)) {
+            case "HP" -> TuitionPaymentSourceType.TUITION_CHARGE;
+            case "NB" -> TuitionPaymentSourceType.MOOVPASS_TOPUP;
+            case "DK" -> TuitionPaymentSourceType.REGISTRATION;
+            default -> null;
+        };
+        if (type == null) return null;
         try {
-            return Integer.parseInt(matcher.group(1));
+            return new Ref(type, Integer.parseInt(m.group(2)));
         } catch (NumberFormatException ex) {
             return null;
         }
+    }
+
+    private static String prefixOf(TuitionPaymentSourceType sourceType) {
+        return switch (sourceType) {
+            case TUITION_CHARGE -> "HP";
+            case MOOVPASS_TOPUP -> "NB";
+            case REGISTRATION -> "DK";
+            default -> null;
+        };
     }
 }

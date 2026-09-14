@@ -1,6 +1,6 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
+import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.PaymentBankOption;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofPage;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
 import com.moovpark.moovparkbackend.models.enums.ManualPaymentProofStatus;
@@ -16,8 +16,11 @@ import java.util.List;
  */
 public interface ManualPaymentProofService {
 
-    /** STK trung tâm hiện cho phụ huynh chuyển khoản — resolve theo center sở hữu nguồn. */
-    List<BankAccountDetail> listBankAccounts(TuitionPaymentSourceType sourceType, Integer sourceRefId, Integer parentId);
+    /**
+     * STK trung tâm hiện cho phụ huynh chuyển khoản — resolve theo center sở hữu nguồn.
+     * Đợt D: kèm mã đối chiếu + VietQR động (VND + có bankBin) đã khoá số tiền/nội dung.
+     */
+    List<PaymentBankOption> listBankAccounts(TuitionPaymentSourceType sourceType, Integer sourceRefId, Integer parentId);
 
     /**
      * Phụ huynh nộp ảnh chuyển khoản — vào PENDING chờ staff duyệt.

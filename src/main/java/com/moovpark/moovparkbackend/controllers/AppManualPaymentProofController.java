@@ -1,6 +1,6 @@
 package com.moovpark.moovparkbackend.controllers;
 
-import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
+import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.PaymentBankOption;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
@@ -39,7 +39,7 @@ public class AppManualPaymentProofController {
     @Operation(summary = "STK trung tâm để chuyển khoản — resolve theo center sở hữu nguồn")
     @GetMapping("/bank-accounts")
     @PreAuthorize("hasRole('PARENT')")
-    public ResponseEntity<List<BankAccountDetail>> listBankAccounts(
+    public ResponseEntity<List<PaymentBankOption>> listBankAccounts(
             @RequestParam String sourceType,
             @RequestParam Integer sourceRefId,
             @RequestParam Integer parentId,
