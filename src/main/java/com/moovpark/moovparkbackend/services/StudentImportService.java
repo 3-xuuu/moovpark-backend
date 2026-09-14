@@ -4,36 +4,25 @@ import com.moovpark.moovparkbackend.dto.response.StudentImportResult;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Import hoc vien hang loat tu file Excel (.xlsx).
- *
- * WHY tach service rieng (khong nhet vao StudentService)?
- *   -> SRP: StudentService lo CRUD don le. Import co concern rieng: parse file,
- *      validate theo dong, dedupe phu huynh theo email, bao cao loi tung dong.
- *      Tron vao se phinh StudentService va kho test.
+ * Import hoc vien + phu huynh tu Excel. 2 pha preview/commit dung chung 1 pipeline.
  */
 public interface StudentImportService {
 
     /**
-     * Sinh file template .xlsx (header + dong vi du + sheet huong dan) cho user tai ve.
-     *
-     * @param lang ngon ngu hien thi cua template (vi/en/zh/th/id/ms). Null/khong ho tro -> fallback vi.
-     * @return mang byte cua workbook .xlsx.
+     * @param commit      false = xem truoc (khong ghi); true = ghi.
+     * @param strict      true (mac dinh) = KHONG ghi gi neu con dong loi → ket qua {@code rejected=true}.
+     *                    false = bo qua dong loi, ghi dong hop le (che do bo sung hang ngay).
+     * @param actorUserId users.id cua nguoi thao tac — ghi vao import_jobs + account_activations.issued_by.
      */
+    record Options(boolean commit, boolean strict, String lang, Integer branchId, Integer actorUserId) {}
+
     byte[] buildTemplate(String lang);
 
+    StudentImportResult importStudents(MultipartFile file, StudentAccessContext context, Options options);
+
     /**
-     * Parse + validate file, tuy chon ghi DB.
-     *
-     * @param commit false = PREVIEW (dry-run, khong ghi); true = ghi that nhung dong hop le.
-     * @param lang   ngon ngu cho message ket qua tung dong + loi nem ra. Null/khong ho tro -> fallback vi.
-     * @param branchId "center nha" gan cho HS import (branch delegation P5). ROOT chon chi nhanh;
-     *                 zone caller -> BE ep = zone (bo qua tham so). null = HS cap chuoi.
-     * @return bao cao tong hop + chi tiet tung dong.
+     * File goc + 2 cot «Ket qua» / «Ly do», to mau dong loi/trung — user sua nhanh roi upload lai.
+     * Chay preview ben trong, khong ghi DB.
      */
-    StudentImportResult importStudents(
-            MultipartFile file,
-            StudentAccessContext context,
-            boolean commit,
-            String lang,
-            Integer branchId);
+    byte[] buildAnnotatedFile(MultipartFile file, StudentAccessContext context, String lang, Integer branchId);
 }

@@ -28,7 +28,9 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Lead;
 import com.moovpark.moovparkbackend.models.LeadActivity;
 import com.moovpark.moovparkbackend.models.LeadStageEvent;
+import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.utils.PhoneCanonicalizer;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.CallOutcome;
@@ -63,18 +65,13 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
 public class LeadServiceImpl implements LeadService {
-
-    /**
-     * Mật khẩu mặc định cho tài khoản phụ huynh sinh ra từ convert — khớp luồng
-     * import Excel. Phụ huynh đổi qua "quên mật khẩu".
-     */
-    private static final String DEFAULT_PARENT_PASSWORD = "Moovpark@123";
 
     /** Sinh token webhook. Thread-safe; giữ một instance để không seed lại mỗi lần gọi. */
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -93,6 +90,7 @@ public class LeadServiceImpl implements LeadService {
     private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
     private final com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository registrationRequestRepository;
     private final UserRepository userRepository;
+    private final com.moovpark.moovparkbackend.services.ParentProvisioningService parentProvisioningService;
 
     // ─────────────────────────── Queries ───────────────────────────
 
@@ -640,14 +638,19 @@ public class LeadServiceImpl implements LeadService {
 
         Integer parentId = resolveParentForLead(ctx, lead, request.parentId());
 
-        // Sẽ tạo phụ huynh mới (parentId null) nhưng email đã là username của tài khoản
-        // KHÁC (trường khác / role khác) → StudentService sẽ ném lỗi kỹ thuật và rollback
-        // CẢ cụm convert. Bắt sớm ở đây, báo rõ ràng để SALES đổi email hoặc xử lý tay.
-        if (parentId == null && lead.getParentEmail() != null
-                && userRepository.existsByUsername(lead.getParentEmail())) {
-            throw new BusinessException(
-                    "Email '%s' is already registered to another account. Use a different email or link the existing student."
-                            .formatted(lead.getParentEmail()));
+        // Sẽ tạo phụ huynh mới (parentId null): username = email, hoặc SĐT E.164 khi lead không
+        // có email. Username đã thuộc tài khoản KHÁC → StudentService sẽ ném lỗi kỹ thuật và
+        // rollback CẢ cụm convert. Bắt sớm ở đây, báo rõ ràng để SALES sửa hoặc gắn PH có sẵn.
+        String country = null;
+        if (parentId == null) {
+            country = partnerRepository.findById(ctx.rootId()).map(Partner::getCountry).orElse(null);
+            String username = parentProvisioningService.usernameFor(
+                    lead.getParentEmail(), lead.getParentPhone(), country);
+            if (userRepository.existsByUsername(username)) {
+                throw new BusinessException(
+                        "'%s' is already registered to another account. Use a different email/phone or link the existing student."
+                                .formatted(username));
+            }
         }
 
         StudentCreateRequest req = new StudentCreateRequest(
@@ -661,8 +664,10 @@ public class LeadServiceImpl implements LeadService {
                 lead.getParentPhone(),
                 lead.getParentEmail(),
                 null,
-                parentId == null ? lead.getParentEmail() : null,
-                parentId == null ? DEFAULT_PARENT_PASSWORD : null,
+                // userName/password null → StudentServiceImpl tạo tài khoản CHƯA kích hoạt + mã kích hoạt
+                // (không còn mật khẩu mặc định chung).
+                null,
+                null,
                 branchId,
                 List.of());
 
@@ -685,11 +690,28 @@ public class LeadServiceImpl implements LeadService {
             return requestedParentId;
         }
         String email = lead.getParentEmail();
-        if (email == null || email.isBlank()) {
+        String phone = lead.getParentPhone();
+        boolean hasEmail = email != null && !email.isBlank();
+        boolean hasPhone = phone != null && !phone.isBlank();
+        if (!hasEmail && !hasPhone) {
             throw new BusinessException(
-                    "Parent email is required to create a student from this lead.");
+                    "Parent phone or email is required to create a student from this lead.");
         }
-        // Phụ huynh neo ở root; chấp nhận cả legacy neo ở chi nhánh con.
+        // 1) SĐT là khoá chính (đa số lead VN chỉ có SĐT) — so theo E.164 để "+84" và "0"
+        //    ra cùng một PH. Quét PH của tenant: convert lead là thao tác lẻ, chấp nhận O(n).
+        if (hasPhone) {
+            String country = partnerRepository.findById(ctx.rootId()).map(Partner::getCountry).orElse(null);
+            Optional<String> e164 = PhoneCanonicalizer.toE164(phone, country);
+            if (e164.isPresent()) {
+                for (Parent p : parentRepository.findByPartnerId(ctx.rootId())) {
+                    if (PhoneCanonicalizer.toE164(p.getPhone(), country).filter(e164.get()::equals).isPresent()) {
+                        return p.getId();
+                    }
+                }
+            }
+        }
+        if (!hasEmail) return null;
+        // 2) Email. Phụ huynh neo ở root; chấp nhận cả legacy neo ở chi nhánh con.
         return parentRepository.findByEmail(email)
                 .filter(p -> p.getPartnerId() == ctx.rootId()
                         || (p.getPartner() != null

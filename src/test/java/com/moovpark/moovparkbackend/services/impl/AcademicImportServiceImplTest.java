@@ -20,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
+import com.moovpark.moovparkbackend.utils.AcademicImportI18n;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.util.List;
@@ -84,7 +85,8 @@ class AcademicImportServiceImplTest {
 
         service = new AcademicImportServiceImpl(
                 programRepository, courseRepository, lessonRepository, partnerRepository,
-                quotaValidator, revalidationService, eventPublisher, new ObjectMapper());
+                quotaValidator, revalidationService, eventPublisher, new ObjectMapper(),
+                mock(ImportJobRecorder.class));
     }
 
     @Test
@@ -161,7 +163,7 @@ class AcademicImportServiceImplTest {
         // Chuong trinh cung ten da co san (khac hoa/thuong + thua khoang trang) -> phai LINK.
         AcademicProgram existing = AcademicProgram.builder()
                 .partnerId(PARTNER_ID)
-                .name("  tiếng anh MẦM NON ")
+                .name("  test tiếng anh MẦM NON ")
                 .build();
         existing.setId(99);
         when(programRepository.findByPartnerId(PARTNER_ID)).thenReturn(List.of(existing));
@@ -176,13 +178,19 @@ class AcademicImportServiceImplTest {
 
     // ───────────────────────── helpers ─────────────────────────
 
-    /** Sinh template rồi nạp lại chính nó — đúng thao tác user làm trên giao diện. */
+    /**
+     * Sinh template rồi nạp lại — header đúng như user tải về. Dot A: sheet dữ liệu không còn
+     * dòng ví dụ (nằm ở sheet Hướng dẫn) → test tự ghi dòng ví dụ vào, với tên đổi "Test ..."
+     * để không dính rào chặn dòng ví dụ của service.
+     */
     private BulkImportResult importTemplate(String lang, boolean commit) {
         byte[] template = service.buildTemplate(lang);
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "template.xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", template);
-        return service.importAcademic(file, PARTNER_ID, commit, lang);
+        var samples = ImportTestFiles.deSample(AcademicImportServiceImpl.sampleRows(lang), java.util.Set.of(
+                AcademicImportI18n.t(lang, AcademicImportI18n.Key.EX_PROG_NAME),
+                AcademicImportI18n.t(lang, AcademicImportI18n.Key.EX_COURSE_TITLE),
+                AcademicImportI18n.t(lang, AcademicImportI18n.Key.EX_LESSON_TITLE)));
+        return service.importAcademic(ImportTestFiles.file(ImportTestFiles.withRows(template, samples)),
+                PARTNER_ID, commit, lang);
     }
 
     /** save() cua JPA tra ve entity DA co id — mock phai bat chuoc, khong thi cay mat lien ket. */

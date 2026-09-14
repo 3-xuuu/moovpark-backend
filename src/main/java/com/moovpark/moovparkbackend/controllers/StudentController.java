@@ -39,6 +39,7 @@ public class StudentController {
     private final StudentService studentService;
     private final StudentImportService studentImportService;
     private final PartnerService partnerService;
+    private final com.moovpark.moovparkbackend.services.AccountActivationService activationService;
 
     @Operation(summary = "List all parents for current partner")
     @GetMapping("/parents")
@@ -106,6 +107,33 @@ public class StudentController {
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
+    // ──────────────────── Kích hoạt tài khoản PH (tạo hộ từ import / lead) ────────────────────
+
+    @Operation(summary = "Parents whose login account is not activated yet (for printing activation codes)")
+    @GetMapping("/parents/pending-activation")
+    public ResponseEntity<List<com.moovpark.moovparkbackend.services.AccountActivationService.PendingAccount>> pendingActivation(
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(activationService.pendingParents(rootTenantId(user)));
+    }
+
+    /**
+     * Phát lại mã kích hoạt in tay cho 1 PH. Mã thô chỉ trả về ĐÚNG 1 lần trong response
+     * này (DB giữ hash) — staff in/ghi lại ngay. Mã cũ vô hiệu.
+     */
+    @Operation(summary = "Re-issue a one-time activation code for a parent (returns the raw code once)")
+    @PostMapping("/parents/{parentId}/activation-code")
+    public ResponseEntity<com.moovpark.moovparkbackend.services.AccountActivationService.Issued> reissueActivationCode(
+            @PathVariable Integer parentId,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(activationService.reissueCodeForParent(parentId, rootTenantId(user), user.getId()));
+    }
+
+    /** Root tenant của caller: zone → cha; center/complex → chính nó. Cùng quy tắc StudentServiceImpl.resolveScope. */
+    private Integer rootTenantId(User user) {
+        var partner = partnerService.findByUserId(user.getId());
+        return partner.parentId() != null ? partner.parentId() : partner.id();
+    }
+
     // ──────────────────── Bulk Import (Excel) ────────────────────
 
     @Operation(summary = "Download .xlsx template for bulk student import")
@@ -138,11 +166,30 @@ public class StudentController {
     public ResponseEntity<StudentImportResult> importStudents(
             @RequestPart("file") MultipartFile file,
             @RequestParam(defaultValue = "false") boolean commit,
+            // strict (mac dinh true): con dong loi → KHONG ghi gi, tra rejected=true. false = bo qua dong loi.
+            @RequestParam(defaultValue = "true") boolean strict,
             @RequestParam(required = false) String lang,
             @RequestParam(required = false) Integer branchId,
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(studentImportService.importStudents(
-                file, getAccessContext(user), commit, lang, branchId));
+                file, getAccessContext(user),
+                new StudentImportService.Options(commit, strict, lang, branchId, user.getId())));
+    }
+
+    /** File goc + cot Ket qua/Ly do, to mau dong loi — user sua tai cho roi upload lai. Khong ghi DB. */
+    @Operation(summary = "Return the uploaded file annotated with per-row import result (no write)")
+    @PostMapping(value = "/import/annotated", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<byte[]> annotatedImportFile(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(required = false) String lang,
+            @RequestParam(required = false) Integer branchId,
+            @AuthenticationPrincipal User user) {
+        byte[] body = studentImportService.buildAnnotatedFile(file, getAccessContext(user), lang, branchId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"moovpark-student-import-errors.xlsx\"")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(body);
     }
 
     @Operation(summary = "Update student + parent info")

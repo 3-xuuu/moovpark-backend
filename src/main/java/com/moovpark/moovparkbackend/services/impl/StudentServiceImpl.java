@@ -53,6 +53,7 @@ public class StudentServiceImpl implements StudentService {
     private final ObjectMapper objectMapper;
     private final PlanQuotaValidator quotaValidator;
     private final DelegationGuard delegationGuard;
+    private final com.moovpark.moovparkbackend.services.ParentProvisioningService parentProvisioningService;
 
     /** Chủ tài khoản zone cần uỷ quyền; staff vận hành tại zone dùng quyền theo role. */
     private void assertStudentDelegation(ScopeInfo scope, StudentAccessContext context) {
@@ -433,11 +434,30 @@ public class StudentServiceImpl implements StudentService {
     }
 
     private int createNewParent(StudentCreateRequest req, int partnerId) {
-        guardNewParentFields(req);
+        if (req.parentFullName() == null || req.parentFullName().isBlank()) {
+            throw new BusinessException("Parent name is required when creating a new parent.");
+        }
+        String country = partnerRepository.findById(partnerId)
+                .map(com.moovpark.moovparkbackend.models.Partner::getCountry).orElse(null);
+
+        // Đợt A (MIGRATION_CENTER_PLAN A1): không còn mật khẩu mặc định chung. Staff bỏ trống
+        // mật khẩu (form admin, convert lead) → tài khoản CHƯA kích hoạt + mã/link kích hoạt.
+        // Staff gõ mật khẩu (đưa tận tay) → nhánh cũ bên dưới.
+        if (req.password() == null || req.password().isBlank()) {
+            return parentProvisioningService.provision(
+                    req.parentFullName(), req.parentPhone(), req.parentEmail(), req.parentAddress(),
+                    partnerId, country, null).getId();
+        }
+
+        // Không email (PH chỉ có SĐT) → username = SĐT E.164, cùng quy tắc với luồng tạo hộ.
+        String username = (req.userName() == null || req.userName().isBlank())
+                ? parentProvisioningService.usernameFor(req.parentEmail(), req.parentPhone(), country)
+                : req.userName().trim();
+        guardNewParentFields(username);
 
         // 1. Create User account
         var user = User.builder()
-                .username(req.userName())
+                .username(username)
                 .password(passwordEncoder.encode(req.password()))
                 .email(req.parentEmail())
                 .fullName(req.parentFullName())
@@ -459,15 +479,12 @@ public class StudentServiceImpl implements StudentService {
         return parent.getId();
     }
 
-    private void guardNewParentFields(StudentCreateRequest req) {
-        if (req.userName() == null || req.userName().isBlank()) {
+    private void guardNewParentFields(String username) {
+        if (username == null || username.isBlank()) {
             throw new BusinessException("Username is required when creating a new parent.");
         }
-        if (req.password() == null || req.password().isBlank()) {
-            throw new BusinessException("Password is required when creating a new parent.");
-        }
-        if (userRepository.existsByUsername(req.userName())) {
-            throw new BusinessException("Username '%s' is already taken.".formatted(req.userName()));
+        if (userRepository.existsByUsername(username)) {
+            throw new BusinessException("Username '%s' is already taken.".formatted(username));
         }
     }
 

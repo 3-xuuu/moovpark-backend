@@ -79,6 +79,8 @@ public class Endpoints {
             "/api/auth/web/login",          // [WEB] Portal login
             "/api/auth/academy/login",      // [WEB] Academy login — mọi vai trò
             "/api/auth/reset-password",     // [APP] Reset pw
+            "/api/auth/app/activate",       // [APP] Kích hoạt tài khoản tạo hộ (mã/link 1 lần)
+            "/api/auth/app/activate/resend",
             "/api/auth/web/reset-password", // [WEB] Reset pw
             "/api/partners/register",
             "/api/partners/create-account",
@@ -174,6 +176,8 @@ public class Endpoints {
     public static final String[] CORE_SCHOOL_ROUTES = {
             "/api/partner/classes", "/api/partner/classes/**",
             "/api/partner/students", "/api/partner/students/**",
+            // Lịch sử import Excel (đợt A) — cùng nhóm người dùng import HS/lớp.
+            "/api/partner/import-jobs", "/api/partner/import-jobs/**",
     };
 
     /** Curriculum master data is writable only by tenant owners and Academic. */

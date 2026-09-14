@@ -25,6 +25,9 @@ import java.util.List;
  */
 public record BulkImportResult(
         boolean committed,
+        /** Dot A strict mode: commit bi tu choi vi con dong loi — KHONG ghi gi; rows = preview. */
+        boolean rejected,
+        String rejectedMessage,
         int totalRows,
         int created,      // so dong se tao / da tao ban ghi moi
         int linked,       // so dong khop ban ghi da co -> dung lai, khong tao trung

@@ -71,7 +71,8 @@ class AcademicImportRealWorldFileTest {
 
         service = new AcademicImportServiceImpl(
                 programRepository, courseRepository, lessonRepository, partnerRepository,
-                quotaValidator, revalidationService, eventPublisher, new ObjectMapper());
+                quotaValidator, revalidationService, eventPublisher, new ObjectMapper(),
+                mock(ImportJobRecorder.class));
     }
 
     @Test

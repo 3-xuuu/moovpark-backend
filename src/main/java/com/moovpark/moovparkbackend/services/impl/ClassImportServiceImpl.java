@@ -16,6 +16,10 @@ import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.utils.AcademicImportI18n;
 import com.moovpark.moovparkbackend.utils.AcademicImportI18n.Key;
+import com.moovpark.moovparkbackend.models.ImportJob;
+import com.moovpark.moovparkbackend.models.enums.ImportJobKind;
+import com.moovpark.moovparkbackend.services.ImportOptions;
+import com.moovpark.moovparkbackend.utils.ExcelImportSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
@@ -53,8 +57,36 @@ public class ClassImportServiceImpl implements ClassImportService {
     private final TeacherRepository teacherRepository;
     private final PartnerRepository partnerRepository;
     private final PlanQuotaValidator quotaValidator;
+    private final ImportJobRecorder importJobRecorder;
 
     private static final String KIND_CLASS = "CLASS";
+
+    /** Dot A: tran file/dong. */
+    public static final int MAX_ROWS = 2_000;
+    public static final int MAX_FILE_MB = 5;
+
+    /** Email GV o dong vi du — dong du lieu mang email nay = user chep vi du tu sheet Huong dan. */
+    static final String SAMPLE_TEACHER_EMAIL = "teacher.example@email.com";
+    private static final Set<String> SAMPLE_CLASS_NAMES = buildSampleClassNames();
+
+    private static Set<String> buildSampleClassNames() {
+        Set<String> s = new HashSet<>();
+        for (String lang : com.moovpark.moovparkbackend.utils.LocalizationHelper.SUPPORTED_LANGS) {
+            s.add(normalize(AcademicImportI18n.t(lang, Key.EX_CLASS_NAME)));
+        }
+        return s;
+    }
+
+    /** Dong vi du (chi o sheet Huong dan). Test round-trip dung voi ten/email DA DOI. */
+    static String[] sampleRow(String lng) {
+        return new String[] { AcademicImportI18n.t(lng, Key.EX_CLASS_NAME), "20", "24",
+                SAMPLE_TEACHER_EMAIL, AcademicImportI18n.t(lng, Key.EX_CLASS_NOTE) };
+    }
+
+    static boolean isSampleRow(String name, String teacherEmail) {
+        return SAMPLE_TEACHER_EMAIL.equalsIgnoreCase(teacherEmail == null ? "" : teacherEmail.trim())
+                || SAMPLE_CLASS_NAMES.contains(normalize(name));
+    }
 
     /** Tran si so — dong bo voi rang buoc max={100} cua o nhap tren form web. */
     private static final int MAX_CAPACITY = 100;
@@ -79,16 +111,12 @@ public class ClassImportServiceImpl implements ClassImportService {
 
             String[] headers = new String[HEADERS.length];
             for (int i = 0; i < HEADERS.length; i++) headers[i] = AcademicImportI18n.t(lng, HEADERS[i]);
-            writeHeader(sheet, headers, headerStyle(wb));
+            CellStyle head = headerStyle(wb);
+            writeHeader(sheet, headers, head);
+            // Sheet du lieu CHI co header — vi du nam o sheet Huong dan (dot A).
 
-            Row ex = sheet.createRow(1);
-            ex.createCell(0).setCellValue(AcademicImportI18n.t(lng, Key.EX_CLASS_NAME));
-            ex.createCell(1).setCellValue(20);
-            ex.createCell(2).setCellValue(24);
-            ex.createCell(3).setCellValue("teacher.example@email.com");
-            ex.createCell(4).setCellValue(AcademicImportI18n.t(lng, Key.EX_CLASS_NOTE));
-
-            writeGuideSheet(wb.createSheet(AcademicImportI18n.t(lng, Key.SHEET_GUIDE)), new String[]{
+            Sheet guide = wb.createSheet(AcademicImportI18n.t(lng, Key.SHEET_GUIDE));
+            String[] lines = {
                     AcademicImportI18n.t(lng, Key.GUIDE_CLASS_TITLE),
                     "",
                     AcademicImportI18n.t(lng, Key.GUIDE_C1),
@@ -98,7 +126,13 @@ public class ClassImportServiceImpl implements ClassImportService {
                     AcademicImportI18n.t(lng, Key.GUIDE_C5),
                     AcademicImportI18n.t(lng, Key.GUIDE_A7), // dung chung: dung xoa dong tieu de
                     AcademicImportI18n.t(lng, Key.GUIDE_A8), // dung chung: quy trinh preview -> commit
-            });
+                    AcademicImportI18n.t(lng, Key.GUIDE_STRICT, String.valueOf(MAX_ROWS)),
+                    "",
+            };
+            writeGuideSheet(guide, lines);
+            ExcelImportSupport.writeExampleTable(guide, lines.length, AcademicImportI18n.t(lng, Key.EX_TABLE_TITLE),
+                    headers, List.<String[]>of(sampleRow(lng)), head);
+            for (int i = 1; i < headers.length; i++) guide.setColumnWidth(i, 22 * 256);
 
             wb.write(out);
             return out.toByteArray();
@@ -119,6 +153,7 @@ public class ClassImportServiceImpl implements ClassImportService {
         validateXlsx(file,
                 AcademicImportI18n.t(lng, Key.ERR_FILE_REQUIRED),
                 AcademicImportI18n.t(lng, Key.ERR_ONLY_XLSX));
+        assertFileSize(file, MAX_FILE_MB, AcademicImportI18n.t(lng, Key.ERR_FILE_TOO_LARGE, String.valueOf(MAX_FILE_MB)));
 
         int rootTenantId = resolveRootTenantId(partnerId);
 
@@ -147,6 +182,10 @@ public class ClassImportServiceImpl implements ClassImportService {
                 throw new BusinessException(AcademicImportI18n.t(lng, Key.ERR_BAD_FORMAT_CLASS));
             }
             Sheet sheet = wb.getSheetAt(0);
+            int dataRows = countDataRows(sheet);
+            if (dataRows > MAX_ROWS) {
+                throw new BusinessException(AcademicImportI18n.t(lng, Key.ERR_TOO_MANY_ROWS, String.valueOf(dataRows), String.valueOf(MAX_ROWS)));
+            }
             Map<Col, Integer> cols = mapColumns(sheet, lng);
             String sheetName = sheet.getSheetName();
             DataFormatter fmt = new DataFormatter();
@@ -164,6 +203,11 @@ public class ClassImportServiceImpl implements ClassImportService {
 
                 if (name.isBlank()) {
                     rows.add(err(sheetName, rowNo, name, teacherEmail, AcademicImportI18n.t(lng, Key.ERR_MISSING_CLASS_NAME)));
+                    errors++;
+                    continue;
+                }
+                if (isSampleRow(name, teacherEmail)) {
+                    rows.add(err(sheetName, rowNo, name, teacherEmail, AcademicImportI18n.t(lng, Key.ERR_SAMPLE_ROW)));
                     errors++;
                     continue;
                 }
@@ -253,9 +297,56 @@ public class ClassImportServiceImpl implements ClassImportService {
                 commit ? "COMMIT" : "PREVIEW", partnerId, rows.size(), created, duplicates, errors);
 
         return new BulkImportResult(
-                commit, rows.size(), created, 0, duplicates, errors,
+                commit, false, null, rows.size(), created, 0, duplicates, errors,
                 List.of(new KindCount(KIND_CLASS, created)),
                 rows);
+    }
+
+
+    // ══════════════════════════════ Dot A: strict + lich su + file loi ══════════════════════════════
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BulkImportResult importClasses(MultipartFile file, Integer partnerId, ImportOptions options) {
+        String lng = com.moovpark.moovparkbackend.utils.LocalizationHelper.resolveLangCode(options.lang());
+        int rootTenantId = resolveRootTenantId(partnerId);
+        if (options.commit() && options.strict()) {
+            BulkImportResult dry = importClasses(file, partnerId, false, options.lang());
+            if (dry.errors() > 0) {
+                importJobRecorder.record(rootTenantId, options.actorUserId(), ImportJobKind.CLASS, file, true,
+                        ImportJob.Status.REJECTED, dry.totalRows(), 0, 0, dry.duplicates(), dry.errors());
+                return new BulkImportResult(false, true,
+                        AcademicImportI18n.t(lng, Key.ERR_STRICT_REJECTED, String.valueOf(dry.errors())),
+                        dry.totalRows(), dry.created(), dry.linked(), dry.duplicates(), dry.errors(),
+                        dry.breakdown(), dry.rows());
+            }
+        }
+        BulkImportResult result = importClasses(file, partnerId, options.commit(), options.lang());
+        if (options.commit()) {
+            importJobRecorder.record(rootTenantId, options.actorUserId(), ImportJobKind.CLASS, file, options.strict(),
+                    ImportJob.Status.COMMITTED, result.totalRows(), result.created(), result.linked(),
+                    result.duplicates(), result.errors());
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] buildAnnotatedFile(MultipartFile file, Integer partnerId, String lang) {
+        String lng = com.moovpark.moovparkbackend.utils.LocalizationHelper.resolveLangCode(lang);
+        BulkImportResult preview = importClasses(file, partnerId, false, lang);
+        Map<Integer, Annotation> byRow = new HashMap<>();
+        for (RowResult rr : preview.rows()) {
+            byRow.put(rr.rowNumber(), new Annotation(rr.status().name(), rr.message()));
+        }
+        try (Workbook wb = openWorkbook(file,
+                AcademicImportI18n.t(lng, Key.ERR_NOT_REAL_XLSX), AcademicImportI18n.t(lng, Key.ERR_READ_FAIL))) {
+            annotate(wb, Map.of("", byRow),
+                    AcademicImportI18n.t(lng, Key.ANNOT_RESULT), AcademicImportI18n.t(lng, Key.ANNOT_REASON));
+            return toBytes(wb, AcademicImportI18n.t(lng, Key.ERR_READ_FAIL));
+        } catch (IOException e) {
+            throw new BusinessException(AcademicImportI18n.t(lng, Key.ERR_READ_FAIL));
+        }
     }
 
     // ══════════════════════════ PRIVATE HELPERS ══════════════════════════

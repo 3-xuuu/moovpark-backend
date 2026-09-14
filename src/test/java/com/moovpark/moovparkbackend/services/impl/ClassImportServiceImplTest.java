@@ -35,7 +35,8 @@ class ClassImportServiceImplTest {
 
     private static final int PARTNER_ID = 7;
     /** Email giao vien trong dong vi du cua template — nguon chan ly la chinh template. */
-    private static final String TEMPLATE_TEACHER_EMAIL = "teacher.example@email.com";
+    // Email/ten KHAC vi du trong template — dot A chan dong vi du (teacher.example@email.com).
+    private static final String TEMPLATE_TEACHER_EMAIL = "teacher.test@email.com";
 
     private ClassRepository classRepository;
     private TeacherRepository teacherRepository;
@@ -63,7 +64,8 @@ class ClassImportServiceImplTest {
         when(quotaValidator.resolve(eq(QuotaResource.CLASS), anyInt()))
                 .thenReturn(new ResolvedQuota(QuotaResource.CLASS, "Professional", -1, 0));
 
-        service = new ClassImportServiceImpl(classRepository, teacherRepository, partnerRepository, quotaValidator);
+        service = new ClassImportServiceImpl(classRepository, teacherRepository, partnerRepository, quotaValidator,
+                mock(ImportJobRecorder.class));
     }
 
     @Test
@@ -131,7 +133,7 @@ class ClassImportServiceImplTest {
         // Ten lop da co (khac hoa/thuong + thua khoang trang) -> DUPLICATE, khong ghi de lop dang chay.
         ClassEntity existing = ClassEntity.builder()
                 .partnerId(PARTNER_ID)
-                .className("  lớp MẦM a1 ")
+                .className("  test lớp MẦM a1 ")
                 .build();
         when(classRepository.findAllByPartnerId(PARTNER_ID)).thenReturn(List.of(existing));
 
@@ -155,12 +157,14 @@ class ClassImportServiceImplTest {
 
     // ───────────────────────── helpers ─────────────────────────
 
+    /** Template dot A chi co header → test ghi 1 dong du lieu (ten "Test ...", email test) vao sheet 0. */
     private BulkImportResult importTemplate(String lang, boolean commit) {
         byte[] template = service.buildTemplate(lang);
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "template.xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", template);
-        return service.importClasses(file, PARTNER_ID, commit, lang);
+        String[] row = ClassImportServiceImpl.sampleRow(lang).clone();
+        row[0] = "Test " + row[0];
+        row[3] = TEMPLATE_TEACHER_EMAIL;
+        byte[] bytes = ImportTestFiles.withRows(template, java.util.Map.of(0, java.util.List.<String[]>of(row)));
+        return service.importClasses(ImportTestFiles.file(bytes), PARTNER_ID, commit, lang);
     }
 
     private Teacher teacher(int id, String email, boolean active) {

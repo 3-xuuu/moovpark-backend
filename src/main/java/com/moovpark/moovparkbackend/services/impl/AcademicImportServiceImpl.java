@@ -24,6 +24,9 @@ import com.moovpark.moovparkbackend.utils.AcademicImportI18n;
 import com.moovpark.moovparkbackend.utils.AcademicImportI18n.Key;
 import com.moovpark.moovparkbackend.utils.ExcelImportSupport;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
+import com.moovpark.moovparkbackend.models.ImportJob;
+import com.moovpark.moovparkbackend.models.enums.ImportJobKind;
+import com.moovpark.moovparkbackend.services.ImportOptions;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.*;
@@ -76,6 +79,51 @@ public class AcademicImportServiceImpl implements AcademicImportService {
     private final RevalidationService revalidationService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
+    private final ImportJobRecorder importJobRecorder;
+
+    /** Dot A: tran file/dong (docs/MIGRATION_CENTER_PLAN.md §2 A5). Dot B bo tran qua job nen. */
+    public static final int MAX_ROWS = 3_000;
+    public static final int MAX_FILE_MB = 5;
+
+    /** Ten mau (moi ngon ngu, da chuan hoa) — dong du lieu khop = user chep vi du tu sheet Huong dan. */
+    private static final Set<String> SAMPLE_PROGRAM_NAMES = sampleSet(Key.EX_PROG_NAME);
+    private static final Set<String> SAMPLE_COURSE_TITLES = sampleSet(Key.EX_COURSE_TITLE);
+    private static final Set<String> SAMPLE_LESSON_TITLES = sampleSet(Key.EX_LESSON_TITLE);
+
+    private static Set<String> sampleSet(Key key) {
+        Set<String> s = new HashSet<>();
+        for (String lang : LocalizationHelper.SUPPORTED_LANGS) s.add(normalize(AcademicImportI18n.t(lang, key)));
+        return s;
+    }
+
+    /**
+     * Dong vi du cho 3 sheet (0=chuong trinh, 1=khoa, 2=bai). Chi ghi vao sheet Huong dan;
+     * test round-trip cung dung ham nay de dung file thu (voi ten DA DOI de khong dinh rao isSample*).
+     */
+    static Map<Integer, List<String[]>> sampleRows(String lng) {
+        Map<Integer, List<String[]>> m = new HashMap<>();
+        m.put(0, List.<String[]>of(new String[] {
+                AcademicImportI18n.t(lng, Key.EX_PROG_NAME), AcademicImportI18n.t(lng, Key.EX_PROG_DESC) }));
+        m.put(1, List.<String[]>of(new String[] {
+                AcademicImportI18n.t(lng, Key.EX_PROG_NAME), AcademicImportI18n.t(lng, Key.EX_COURSE_TITLE),
+                AcademicImportI18n.t(lng, Key.EX_COURSE_LEVEL), "12" }));
+        // 2 dong CUNG mot bai hoc → minh hoa quy tac gop nhieu hoat dong.
+        m.put(2, List.of(
+                new String[] {
+                        AcademicImportI18n.t(lng, Key.EX_COURSE_TITLE), AcademicImportI18n.t(lng, Key.EX_LESSON_TITLE),
+                        AcademicImportI18n.t(lng, Key.EX_LESSON_DESC), AcademicImportI18n.t(lng, Key.EX_ACT_TIME),
+                        AcademicImportI18n.t(lng, Key.EX_ACT_ACTIVITY), AcademicImportI18n.t(lng, Key.EX_ACT_NOTE) },
+                new String[] {
+                        AcademicImportI18n.t(lng, Key.EX_COURSE_TITLE), AcademicImportI18n.t(lng, Key.EX_LESSON_TITLE),
+                        "", AcademicImportI18n.t(lng, Key.EX_ACT_TIME),
+                        AcademicImportI18n.t(lng, Key.EX_ACT_ACTIVITY), AcademicImportI18n.t(lng, Key.EX_ACT_NOTE) }));
+        return m;
+    }
+
+    static boolean isSampleProgram(String name) { return SAMPLE_PROGRAM_NAMES.contains(normalize(name)); }
+    static boolean isSampleCourse(String title) { return SAMPLE_COURSE_TITLES.contains(normalize(title)); }
+    static boolean isSampleLesson(String title) { return SAMPLE_LESSON_TITLES.contains(normalize(title)); }
+
 
     /** Ma loai thuc the tra ve FE (FE map sang nhan i18n cua no). */
     private static final String KIND_PROGRAM = "PROGRAM";
@@ -116,18 +164,12 @@ public class AcademicImportServiceImpl implements AcademicImportService {
             // ── Sheet 1: Chuong trinh ──
             Sheet programs = wb.createSheet(AcademicImportI18n.t(lng, Key.SHEET_PROGRAMS));
             writeHeader(programs, headerTexts(lng, PROG_HEADERS), head);
-            Row pEx = programs.createRow(1);
-            pEx.createCell(0).setCellValue(AcademicImportI18n.t(lng, Key.EX_PROG_NAME));
-            pEx.createCell(1).setCellValue(AcademicImportI18n.t(lng, Key.EX_PROG_DESC));
+            // Sheet du lieu CHI co header — dong vi du nam o sheet Huong dan (dot A: user quen xoa
+            // vi du → tao chuong trinh "mau" that; BE con rao thu 2 isSampleRow()).
 
             // ── Sheet 2: Khoa hoc ──
             Sheet courses = wb.createSheet(AcademicImportI18n.t(lng, Key.SHEET_COURSES));
             writeHeader(courses, headerTexts(lng, COURSE_HEADERS), head);
-            Row cEx = courses.createRow(1);
-            cEx.createCell(0).setCellValue(AcademicImportI18n.t(lng, Key.EX_PROG_NAME)); // khop sheet 1
-            cEx.createCell(1).setCellValue(AcademicImportI18n.t(lng, Key.EX_COURSE_TITLE));
-            cEx.createCell(2).setCellValue(AcademicImportI18n.t(lng, Key.EX_COURSE_LEVEL));
-            cEx.createCell(3).setCellValue(12);
 
             // ── Sheet 3: Bai hoc (3 cot co dinh + 3 cot hoat dong mac dinh) ──
             Sheet lessons = wb.createSheet(AcademicImportI18n.t(lng, Key.SHEET_LESSONS));
@@ -135,24 +177,10 @@ public class AcademicImportServiceImpl implements AcademicImportService {
             System.arraycopy(headerTexts(lng, LESSON_HEADERS), 0, lessonHead, 0, LESSON_HEADERS.length);
             System.arraycopy(headerTexts(lng, ACTIVITY_HEADERS), 0, lessonHead, LESSON_HEADERS.length, ACTIVITY_HEADERS.length);
             writeHeader(lessons, lessonHead, head);
-            // 2 dong vi du CUNG mot bai hoc -> minh hoa truc quan quy tac gop nhieu hoat dong.
-            Row l1 = lessons.createRow(1);
-            l1.createCell(0).setCellValue(AcademicImportI18n.t(lng, Key.EX_COURSE_TITLE));
-            l1.createCell(1).setCellValue(AcademicImportI18n.t(lng, Key.EX_LESSON_TITLE));
-            l1.createCell(2).setCellValue(AcademicImportI18n.t(lng, Key.EX_LESSON_DESC));
-            l1.createCell(3).setCellValue(AcademicImportI18n.t(lng, Key.EX_ACT_TIME));
-            l1.createCell(4).setCellValue(AcademicImportI18n.t(lng, Key.EX_ACT_ACTIVITY));
-            l1.createCell(5).setCellValue(AcademicImportI18n.t(lng, Key.EX_ACT_NOTE));
-            Row l2 = lessons.createRow(2);
-            l2.createCell(0).setCellValue(AcademicImportI18n.t(lng, Key.EX_COURSE_TITLE));
-            l2.createCell(1).setCellValue(AcademicImportI18n.t(lng, Key.EX_LESSON_TITLE)); // CUNG bai -> hoat dong thu 2
-            l2.createCell(2).setCellValue("");
-            l2.createCell(3).setCellValue(AcademicImportI18n.t(lng, Key.EX_ACT_TIME));
-            l2.createCell(4).setCellValue(AcademicImportI18n.t(lng, Key.EX_ACT_ACTIVITY));
-            l2.createCell(5).setCellValue(AcademicImportI18n.t(lng, Key.EX_ACT_NOTE));
 
-            // ── Sheet 4: Huong dan ──
-            writeGuideSheet(wb.createSheet(AcademicImportI18n.t(lng, Key.SHEET_GUIDE)), new String[]{
+            // ── Sheet 4: Huong dan (+ 3 bang vi du) ──
+            Sheet guide = wb.createSheet(AcademicImportI18n.t(lng, Key.SHEET_GUIDE));
+            String[] lines = {
                     AcademicImportI18n.t(lng, Key.GUIDE_ACADEMIC_TITLE),
                     "",
                     AcademicImportI18n.t(lng, Key.GUIDE_A1),
@@ -163,7 +191,22 @@ public class AcademicImportServiceImpl implements AcademicImportService {
                     AcademicImportI18n.t(lng, Key.GUIDE_A6),
                     AcademicImportI18n.t(lng, Key.GUIDE_A7),
                     AcademicImportI18n.t(lng, Key.GUIDE_A8),
-            });
+                    AcademicImportI18n.t(lng, Key.GUIDE_STRICT, String.valueOf(MAX_ROWS)),
+                    "",
+            };
+            writeGuideSheet(guide, lines);
+            int r = lines.length;
+            Map<Integer, List<String[]>> samples = sampleRows(lng);
+            r = ExcelImportSupport.writeExampleTable(guide, r,
+                    AcademicImportI18n.t(lng, Key.EX_TABLE_TITLE) + " " + AcademicImportI18n.t(lng, Key.SHEET_PROGRAMS),
+                    headerTexts(lng, PROG_HEADERS), samples.get(0), head);
+            r = ExcelImportSupport.writeExampleTable(guide, r,
+                    AcademicImportI18n.t(lng, Key.EX_TABLE_TITLE) + " " + AcademicImportI18n.t(lng, Key.SHEET_COURSES),
+                    headerTexts(lng, COURSE_HEADERS), samples.get(1), head);
+            ExcelImportSupport.writeExampleTable(guide, r,
+                    AcademicImportI18n.t(lng, Key.EX_TABLE_TITLE) + " " + AcademicImportI18n.t(lng, Key.SHEET_LESSONS),
+                    lessonHead, samples.get(2), head);
+            for (int i = 1; i < lessonHead.length; i++) guide.setColumnWidth(i, 22 * 256);
 
             wb.write(out);
             return out.toByteArray();
@@ -191,6 +234,7 @@ public class AcademicImportServiceImpl implements AcademicImportService {
         validateXlsx(file,
                 AcademicImportI18n.t(lng, Key.ERR_FILE_REQUIRED),
                 AcademicImportI18n.t(lng, Key.ERR_ONLY_XLSX));
+        assertFileSize(file, MAX_FILE_MB, AcademicImportI18n.t(lng, Key.ERR_FILE_TOO_LARGE, String.valueOf(MAX_FILE_MB)));
 
         String srcLang = partnerRepository.findById(partnerId).map(p -> p.getSourceLang()).orElse(null);
         Ctx ctx = new Ctx(partnerId, commit, lng, srcLang);
@@ -206,6 +250,10 @@ public class AcademicImportServiceImpl implements AcademicImportService {
 
             if (programSheet == null && courseSheet == null && lessonSheet == null) {
                 throw new BusinessException(AcademicImportI18n.t(lng, Key.ERR_BAD_FORMAT_ACADEMIC));
+            }
+            int dataRows = countDataRows(programSheet, courseSheet, lessonSheet);
+            if (dataRows > MAX_ROWS) {
+                throw new BusinessException(AcademicImportI18n.t(lng, Key.ERR_TOO_MANY_ROWS, String.valueOf(dataRows), String.valueOf(MAX_ROWS)));
             }
 
             preloadExisting(ctx);
@@ -234,7 +282,7 @@ public class AcademicImportServiceImpl implements AcademicImportService {
                 ctx.createdPrograms, ctx.createdCourses, ctx.createdLessons, ctx.linked, ctx.duplicates, ctx.errors);
 
         return new BulkImportResult(
-                commit,
+                commit, false, null,
                 ctx.rows.size(),
                 ctx.createdPrograms + ctx.createdCourses + ctx.createdLessons,
                 ctx.linked, ctx.duplicates, ctx.errors,
@@ -243,6 +291,52 @@ public class AcademicImportServiceImpl implements AcademicImportService {
                         new KindCount(KIND_COURSE, ctx.createdCourses),
                         new KindCount(KIND_LESSON, ctx.createdLessons)),
                 ctx.rows);
+    }
+
+
+    // ══════════════════════════════ Dot A: strict + lich su + file loi ══════════════════════════════
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BulkImportResult importAcademic(MultipartFile file, Integer partnerId, ImportOptions options) {
+        String lng = LocalizationHelper.resolveLangCode(options.lang());
+        if (options.commit() && options.strict()) {
+            BulkImportResult dry = importAcademic(file, partnerId, false, options.lang());
+            if (dry.errors() > 0) {
+                importJobRecorder.record(partnerId, options.actorUserId(), ImportJobKind.ACADEMIC, file, true,
+                        ImportJob.Status.REJECTED, dry.totalRows(), 0, 0, dry.duplicates(), dry.errors());
+                return new BulkImportResult(false, true,
+                        AcademicImportI18n.t(lng, Key.ERR_STRICT_REJECTED, String.valueOf(dry.errors())),
+                        dry.totalRows(), dry.created(), dry.linked(), dry.duplicates(), dry.errors(),
+                        dry.breakdown(), dry.rows());
+            }
+        }
+        BulkImportResult result = importAcademic(file, partnerId, options.commit(), options.lang());
+        if (options.commit()) {
+            importJobRecorder.record(partnerId, options.actorUserId(), ImportJobKind.ACADEMIC, file, options.strict(),
+                    ImportJob.Status.COMMITTED, result.totalRows(), result.created(), result.linked(),
+                    result.duplicates(), result.errors());
+        }
+        return result;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] buildAnnotatedFile(MultipartFile file, Integer partnerId, String lang) {
+        String lng = LocalizationHelper.resolveLangCode(lang);
+        BulkImportResult preview = importAcademic(file, partnerId, false, lang);
+        Map<String, Map<Integer, Annotation>> bySheet = new HashMap<>();
+        for (BulkImportResult.RowResult rr : preview.rows()) {
+            bySheet.computeIfAbsent(rr.sheet() == null ? "" : rr.sheet(), k -> new HashMap<>())
+                    .put(rr.rowNumber(), new Annotation(rr.status().name(), rr.message()));
+        }
+        try (Workbook wb = openWorkbook(file,
+                AcademicImportI18n.t(lng, Key.ERR_NOT_REAL_XLSX), AcademicImportI18n.t(lng, Key.ERR_READ_FAIL))) {
+            annotate(wb, bySheet, AcademicImportI18n.t(lng, Key.ANNOT_RESULT), AcademicImportI18n.t(lng, Key.ANNOT_REASON));
+            return toBytes(wb, AcademicImportI18n.t(lng, Key.ERR_READ_FAIL));
+        } catch (IOException e) {
+            throw new BusinessException(AcademicImportI18n.t(lng, Key.ERR_READ_FAIL));
+        }
     }
 
     // ───────────────────────── Preload du lieu da co ─────────────────────────
@@ -312,6 +406,10 @@ public class AcademicImportServiceImpl implements AcademicImportService {
                 ctx.error(sheetName, rowNo, KIND_PROGRAM, name, null, Key.ERR_MISSING_PROG_NAME);
                 continue;
             }
+            if (isSampleProgram(name)) {
+                ctx.error(sheetName, rowNo, KIND_PROGRAM, name, null, Key.ERR_SAMPLE_ROW);
+                continue;
+            }
 
             String key = normalize(name);
             if (!seenInFile.add(key)) {
@@ -372,6 +470,10 @@ public class AcademicImportServiceImpl implements AcademicImportService {
 
             if (title.isBlank()) {
                 ctx.error(sheetName, rowNo, KIND_COURSE, title, programName, Key.ERR_MISSING_COURSE_TITLE);
+                continue;
+            }
+            if (isSampleCourse(title)) {
+                ctx.error(sheetName, rowNo, KIND_COURSE, title, programName, Key.ERR_SAMPLE_ROW);
                 continue;
             }
             if (programName.isBlank()) {
@@ -473,6 +575,10 @@ public class AcademicImportServiceImpl implements AcademicImportService {
 
             if (title.isBlank()) {
                 ctx.error(sheetName, rowNo, KIND_LESSON, title, courseRef, Key.ERR_MISSING_LESSON_TITLE);
+                continue;
+            }
+            if (isSampleLesson(title)) {
+                ctx.error(sheetName, rowNo, KIND_LESSON, title, courseRef, Key.ERR_SAMPLE_ROW);
                 continue;
             }
             if (courseRef.isBlank()) {

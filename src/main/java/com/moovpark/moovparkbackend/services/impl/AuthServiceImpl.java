@@ -43,9 +43,13 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional(readOnly = true)
     public LoginResult loginForApp(String username, String rawPassword, String clientType) {
-        User user = userRepository.findByUsername(username).orElse(null);
-        if (user == null || !Boolean.TRUE.equals(user.getIsActive())) {
-            return LoginResult.fail("Incorrect username or your account is inactive.", "INACTIVE_USER");
+        User user = resolveAppLoginUser(username);
+        if (user == null) {
+            return LoginResult.fail("Incorrect username or password.", "INVALID_CREDENTIALS");
+        }
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            // Tài khoản tạo hộ chưa kích hoạt (hoặc bị khoá) — FE dựa vào errorCode để gợi ý kích hoạt.
+            return LoginResult.fail("Your account is not activated yet.", "INACTIVE_USER");
         }
 
         if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
@@ -87,6 +91,21 @@ public class AuthServiceImpl implements AuthService {
             return processParentLogin(user, parentOpt.get());
 
         return LoginResult.fail("User profile not found.", "PROFILE_NOT_FOUND");
+    }
+
+    /**
+     * Tra user theo username; PH không email (đợt A) có username = SĐT E.164 ("84901234567")
+     * nhưng gõ "0901234567" / "+84 901..." → thử các dạng chuẩn hoá (chỉ khi chuỗi nhìn giống
+     * SĐT, tối đa ~15 query, chỉ ở nhánh không tìm thấy).
+     */
+    private User resolveAppLoginUser(String username) {
+        User user = userRepository.findByUsername(username).orElse(null);
+        if (user != null) return user;
+        for (String candidate : com.moovpark.moovparkbackend.utils.PhoneCanonicalizer.loginCandidates(username)) {
+            user = userRepository.findByUsername(candidate).orElse(null);
+            if (user != null) return user;
+        }
+        return null;
     }
 
     /**

@@ -75,10 +75,29 @@ public class AcademicController {
             @RequestPart("file") MultipartFile file,
             @RequestParam Integer partnerId,
             @RequestParam(defaultValue = "false") boolean commit,
+            // strict (mac dinh true): con dong loi → KHONG ghi gi, tra rejected=true. false = bo qua dong loi.
+            @RequestParam(defaultValue = "true") boolean strict,
             @RequestParam(required = false) String lang,
             @AuthenticationPrincipal User user) {
         partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
-        return ResponseEntity.ok(academicImportService.importAcademic(file, partnerId, commit, lang));
+        return ResponseEntity.ok(academicImportService.importAcademic(file, partnerId,
+                new com.moovpark.moovparkbackend.services.ImportOptions(commit, strict, lang, user.getId())));
+    }
+
+    /** File goc + cot Ket qua/Ly do tren tung sheet — user sua tai cho roi upload lai. Khong ghi DB. */
+    @Operation(summary = "Return the uploaded academic file annotated with per-row import result (no write)")
+    @PostMapping(value = "/import/annotated", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<byte[]> annotatedImportFile(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam Integer partnerId,
+            @RequestParam(required = false) String lang,
+            @AuthenticationPrincipal User user) {
+        partnerId = scopeResolver.resolveWritablePartnerId(user, partnerId);
+        byte[] body = academicImportService.buildAnnotatedFile(file, partnerId, lang);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"moovpark-academic-import-errors.xlsx\"")
+                .contentType(MediaType.parseMediaType(ExcelImportSupport.XLSX_CONTENT_TYPE))
+                .body(body);
     }
 
     // ==================== PROGRAMS ====================

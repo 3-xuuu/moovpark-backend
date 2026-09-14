@@ -77,7 +77,10 @@ public final class AcademicImportI18n {
 
         // ── Loi cap file (nem qua BusinessException) ──
         TEMPLATE_BUILD_FAILED, ERR_FILE_REQUIRED, ERR_ONLY_XLSX, ERR_READ_FAIL, ERR_NOT_REAL_XLSX,
-        ERR_NO_DATA, ERR_BAD_FORMAT_ACADEMIC, ERR_BAD_FORMAT_CLASS
+        ERR_NO_DATA, ERR_BAD_FORMAT_ACADEMIC, ERR_BAD_FORMAT_CLASS,
+        ERR_FILE_TOO_LARGE, ERR_TOO_MANY_ROWS, ERR_STRICT_REJECTED,
+        // ── Dot A: dong vi du / file loi danh dau / strict ──
+        ERR_SAMPLE_ROW, EX_TABLE_TITLE, GUIDE_STRICT, ANNOT_RESULT, ANNOT_REASON
     }
 
     // 6 bang dich rieng — EnumMap nhanh + gon bo nho.
@@ -475,6 +478,51 @@ public final class AcademicImportI18n {
                 "รูปแบบไฟล์ไม่ถูกต้อง: ไม่มีคอลัมน์ «ชื่อชั้นเรียน» กรุณาใช้ไฟล์ต้นแบบ",
                 "Format file tidak valid: kolom «Nama kelas» tidak ada. Gunakan template.",
                 "Format fail tidak sah: lajur «Nama kelas» tiada. Sila guna templat.");
+        // ══════════════ Dot A (MIGRATION_CENTER_PLAN): strict / vi du / file loi ══════════════
+        reg(Key.ERR_FILE_TOO_LARGE,
+                "File quá lớn (tối đa {0} MB). Hãy tách nhỏ file.",
+                "File is too large (max {0} MB). Please split the file.",
+                "文件过大（最大 {0} MB）。请拆分文件。",
+                "ไฟล์ใหญ่เกินไป (สูงสุด {0} MB) กรุณาแบ่งไฟล์",
+                "File terlalu besar (maks {0} MB). Silakan pecah file.",
+                "Fail terlalu besar (maks {0} MB). Sila pecahkan fail.");
+        reg(Key.ERR_TOO_MANY_ROWS,
+                "File có {0} dòng, vượt giới hạn {1} dòng / lần import. Hãy tách nhỏ file.",
+                "File has {0} rows, exceeding the limit of {1} rows per import. Please split the file.",
+                "文件有 {0} 行，超过每次导入 {1} 行的限制。请拆分文件。",
+                "ไฟล์มี {0} แถว เกินขีดจำกัด {1} แถวต่อการนำเข้า กรุณาแบ่งไฟล์",
+                "File memiliki {0} baris, melebihi batas {1} baris per impor. Silakan pecah file.",
+                "Fail mempunyai {0} baris, melebihi had {1} baris setiap import. Sila pecahkan fail.");
+        reg(Key.ERR_STRICT_REJECTED,
+                "Chưa ghi gì: còn {0} dòng lỗi. Sửa file (tải «file lỗi đã đánh dấu») hoặc bỏ tick «Chỉ ghi khi 100% hợp lệ».",
+                "Nothing was written: {0} rows still have errors. Fix the file (download the «annotated error file») or untick «Only write when 100% valid».",
+                "未写入任何数据：仍有 {0} 行错误。请修正文件（下载「已标注错误文件」）或取消勾选「仅在 100% 有效时写入」。",
+                "ยังไม่บันทึกอะไร: ยังมี {0} แถวผิดพลาด แก้ไขไฟล์ (ดาวน์โหลด «ไฟล์ที่ทำเครื่องหมายข้อผิดพลาด») หรือเอาเครื่องหมาย «บันทึกเมื่อถูกต้อง 100%» ออก",
+                "Belum ada yang ditulis: masih ada {0} baris error. Perbaiki file (unduh «file error bertanda») atau hapus centang «Hanya tulis jika 100% valid».",
+                "Tiada apa ditulis: masih ada {0} baris ralat. Baiki fail (muat turun «fail ralat bertanda») atau nyahtanda «Hanya tulis apabila 100% sah».");
+        reg(Key.ERR_SAMPLE_ROW,
+                "Đây là dòng VÍ DỤ trong file mẫu — hãy xoá hoặc thay bằng dữ liệu thật.",
+                "This is the EXAMPLE row from the template — delete it or replace with real data.",
+                "这是模板中的示例行——请删除或替换为真实数据。",
+                "นี่คือแถวตัวอย่างจากไฟล์ต้นแบบ — กรุณาลบหรือแทนที่ด้วยข้อมูลจริง",
+                "Ini baris CONTOH dari template — hapus atau ganti dengan data asli.",
+                "Ini baris CONTOH daripada templat — padam atau gantikan dengan data sebenar.");
+        reg(Key.EX_TABLE_TITLE,
+                "VÍ DỤ (chỉ để tham khảo — KHÔNG chép sang sheet dữ liệu):",
+                "EXAMPLE (reference only — do NOT copy into the data sheets):",
+                "示例（仅供参考——请勿复制到数据表）：",
+                "ตัวอย่าง (เพื่ออ้างอิงเท่านั้น — ห้ามคัดลอกลงชีตข้อมูล):",
+                "CONTOH (hanya referensi — JANGAN salin ke sheet data):",
+                "CONTOH (rujukan sahaja — JANGAN salin ke helaian data):");
+        reg(Key.GUIDE_STRICT,
+                "Mặc định hệ thống CHỈ ghi khi 100% dòng hợp lệ (bỏ tick «Chỉ ghi khi 100% hợp lệ» để bỏ qua dòng lỗi). Tải «file lỗi đã đánh dấu» để sửa nhanh. Tối đa {0} dòng / 1 file.",
+                "By default the system writes ONLY when 100% of rows are valid (untick «Only write when 100% valid» to skip error rows). Download the «annotated error file» to fix quickly. Max {0} rows per file.",
+                "默认仅在 100% 行有效时写入（取消勾选「仅在 100% 有效时写入」可跳过错误行）。下载「已标注错误文件」快速修正。每个文件最多 {0} 行。",
+                "ค่าเริ่มต้นระบบจะบันทึกก็ต่อเมื่อทุกแถวถูกต้อง 100% (เอาเครื่องหมาย «บันทึกเมื่อถูกต้อง 100%» ออกเพื่อข้ามแถวที่ผิด) ดาวน์โหลด «ไฟล์ที่ทำเครื่องหมายข้อผิดพลาด» เพื่อแก้ไขได้เร็ว สูงสุด {0} แถวต่อไฟล์",
+                "Secara default sistem HANYA menulis jika 100% baris valid (hapus centang «Hanya tulis jika 100% valid» untuk melewati baris error). Unduh «file error bertanda» untuk memperbaiki cepat. Maks {0} baris per file.",
+                "Secara lalai sistem HANYA menulis apabila 100% baris sah (nyahtanda «Hanya tulis apabila 100% sah» untuk melangkau baris ralat). Muat turun «fail ralat bertanda» untuk membaiki dengan cepat. Maksimum {0} baris setiap fail.");
+        reg(Key.ANNOT_RESULT, "Kết quả", "Result", "结果", "ผลลัพธ์", "Hasil", "Keputusan");
+        reg(Key.ANNOT_REASON, "Lý do", "Reason", "原因", "เหตุผล", "Alasan", "Sebab");
     }
 
     /**

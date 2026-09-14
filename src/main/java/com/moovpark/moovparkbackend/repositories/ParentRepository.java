@@ -60,4 +60,18 @@ public interface ParentRepository extends JpaRepository<Parent, Integer> {
                                    @Param("phoneTail") String phoneTail,
                                    @Param("emailHash") String emailHash,
                                    Pageable pageable);
+
+    /**
+     * Phụ huynh thuộc tenant (root + zone con) mà tài khoản CHƯA kích hoạt
+     * (users.is_active=false) — màn in mã kích hoạt sau import. JOIN theo userId vì
+     * Parent.user là mapping read-only (insertable=false).
+     */
+    @Query("""
+            SELECT p FROM Parent p JOIN User u ON u.id = p.userId
+            WHERE (p.partnerId = :partnerId
+                   OR p.partnerId IN (SELECT sub.id FROM Partner sub WHERE sub.parentId = :partnerId))
+              AND u.isActive = false
+            ORDER BY p.createdAt DESC
+            """)
+    List<Parent> findPendingActivationByPartnerId(@Param("partnerId") Integer partnerId);
 }

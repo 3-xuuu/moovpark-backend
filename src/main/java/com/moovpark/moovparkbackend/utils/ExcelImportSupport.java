@@ -194,4 +194,108 @@ public final class ExcelImportSupport {
         }
         sheet.setColumnWidth(0, 100 * 256);
     }
+
+    // ───────────────────────── Dot A: gioi han / vi du / file loi danh dau ─────────────────────────
+
+    /** Chan file qua lon TRUOC khi POI nap vao RAM. */
+    public static void assertFileSize(MultipartFile file, int maxMb, String tooLargeMessage) {
+        if (file != null && file.getSize() > maxMb * 1024L * 1024L) {
+            throw new BusinessException(tooLargeMessage);
+        }
+    }
+
+    /** Tong so dong du lieu (khong tinh header) tren cac sheet da cho. Sheet null bo qua. */
+    public static int countDataRows(Sheet... sheets) {
+        int n = 0;
+        for (Sheet s : sheets) {
+            if (s == null) continue;
+            n += Math.max(0, s.getLastRowNum() - s.getFirstRowNum());
+        }
+        return n;
+    }
+
+    /**
+     * Bang vi du o cuoi sheet Huong dan: 1 dong tieu de + header + cac dong mau.
+     * WHY o day chu khong o sheet du lieu: dong mau o sheet du lieu tung bi user quen xoa →
+     * tao ban ghi "vi du" that. Sheet du lieu chi con header.
+     *
+     * @return so dong ke tiep (de ghi tiep bang khac).
+     */
+    public static int writeExampleTable(Sheet guide, int startRow, String title, String[] headers,
+                                        java.util.List<String[]> rows, CellStyle headerStyle) {
+        int r = startRow;
+        guide.createRow(r++).createCell(0).setCellValue(title);
+        Row h = guide.createRow(r++);
+        for (int i = 0; i < headers.length; i++) {
+            Cell c = h.createCell(i);
+            c.setCellValue(headers[i]);
+            c.setCellStyle(headerStyle);
+        }
+        for (String[] row : rows) {
+            Row x = guide.createRow(r++);
+            for (int i = 0; i < row.length; i++) x.createCell(i).setCellValue(row[i]);
+        }
+        return r + 1;
+    }
+
+    /** 1 dong ket qua de ghi vao file loi da danh dau. status = ten enum (CREATE/LINK/DUPLICATE/ERROR). */
+    public record Annotation(String status, String message) {}
+
+    /**
+     * Ghi 2 cot «Ket qua» / «Ly do» vao cuoi moi sheet + to mau dong ERROR (hong) / DUPLICATE (vang).
+     *
+     * @param bySheet  key = ten sheet (null/"" = sheet dau tien) → (so dong Excel 1-based → annotation).
+     */
+    public static void annotate(Workbook wb, Map<String, Map<Integer, Annotation>> bySheet,
+                                String resultLabel, String reasonLabel) {
+        CellStyle headerStyle = headerStyle(wb);
+        CellStyle errorStyle = fill(wb, IndexedColors.ROSE);
+        CellStyle dupStyle = fill(wb, IndexedColors.LIGHT_YELLOW);
+
+        for (Map.Entry<String, Map<Integer, Annotation>> e : bySheet.entrySet()) {
+            Sheet sheet = (e.getKey() == null || e.getKey().isBlank()) ? wb.getSheetAt(0) : wb.getSheet(e.getKey());
+            if (sheet == null) continue;
+            Row header = sheet.getRow(sheet.getFirstRowNum());
+            if (header == null) continue;
+            int resultCol = Math.max(header.getLastCellNum(), 0);
+            int reasonCol = resultCol + 1;
+            Cell hr = header.createCell(resultCol); hr.setCellValue(resultLabel); hr.setCellStyle(headerStyle);
+            Cell hm = header.createCell(reasonCol); hm.setCellValue(reasonLabel); hm.setCellStyle(headerStyle);
+
+            for (Map.Entry<Integer, Annotation> a : e.getValue().entrySet()) {
+                int idx = a.getKey() - 1; // rowNumber 1-based → POI 0-based
+                Row row = sheet.getRow(idx);
+                if (row == null) row = sheet.createRow(idx);
+                row.createCell(resultCol).setCellValue(a.getValue().status());
+                row.createCell(reasonCol).setCellValue(a.getValue().message());
+                CellStyle style = "ERROR".equals(a.getValue().status()) ? errorStyle
+                        : "DUPLICATE".equals(a.getValue().status()) ? dupStyle : null;
+                if (style == null) continue;
+                for (int c = 0; c <= reasonCol; c++) {
+                    Cell cell = row.getCell(c);
+                    if (cell == null) cell = row.createCell(c);
+                    cell.setCellStyle(style);
+                }
+            }
+            sheet.setColumnWidth(resultCol, 14 * 256);
+            sheet.setColumnWidth(reasonCol, 60 * 256);
+        }
+    }
+
+    private static CellStyle fill(Workbook wb, IndexedColors color) {
+        CellStyle s = wb.createCellStyle();
+        s.setFillForegroundColor(color.getIndex());
+        s.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        return s;
+    }
+
+    /** Workbook → bytes (.xlsx). */
+    public static byte[] toBytes(Workbook wb, String failMessage) {
+        try (java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            wb.write(out);
+            return out.toByteArray();
+        } catch (java.io.IOException e) {
+            throw new BusinessException(failMessage);
+        }
+    }
 }

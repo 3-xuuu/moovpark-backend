@@ -315,6 +315,12 @@ app:
   talent:
     url: ${TALENT_BASE_URL:https://talent.moovpark.com}
 
+  # Base URL app phụ huynh — build link kích hoạt tài khoản trong email (xem
+  # ParentActivationEmailListener). Tài khoản tạo hộ (import Excel / convert lead)
+  # không còn mật khẩu mặc định; phụ huynh bấm link để tự đặt mật khẩu.
+  family:
+    url: ${FAMILY_BASE_URL:https://family.moovpark.com}
+
   # Google Indexing API — báo Google crawl ngay khi publish tin tuyển dụng mới
   # (xem GoogleIndexingServiceImpl). Rỗng → no-op, KHÔNG chặn publish. Chỉ chạy
   # thật khi đã: (1) tạo service account bật Web Search Indexing API, (2) thêm

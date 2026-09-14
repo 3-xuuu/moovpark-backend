@@ -907,7 +907,7 @@ public class PayrollServiceImpl implements PayrollService {
             recomputeTotals(period);
             audit(period.getPartnerId(), period.getId(), null, "ITEMS_IMPORTED", caller, toSave.size() + " dòng từ Excel");
         }
-        return new BulkImportResult(commit, rows.size(), toSave.size(), 0, 0, errors,
+        return new BulkImportResult(commit, false, null, rows.size(), toSave.size(), 0, 0, errors,
                 List.of(new BulkImportResult.KindCount("ITEM", toSave.size())), rows);
     }
 
