@@ -1,10 +1,15 @@
 package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.BankAccount;
+import com.moovpark.moovparkbackend.models.Invoice;
+import com.moovpark.moovparkbackend.models.ManualPaymentProof;
+import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.repositories.*;
@@ -16,6 +21,7 @@ import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -24,6 +30,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -45,6 +52,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
     private FileService fileService;
 
     private RegistrationServiceImpl service;
+
+    private final BankAccountService bankAccountService = mock(BankAccountService.class);
 
     @BeforeEach
     void setUp() {
@@ -75,7 +84,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 mock(TuitionPaymentGatewayResolver.class),
                 mock(NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
-                mock(BankAccountService.class));
+                bankAccountService);
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
@@ -89,6 +98,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 .bankAccounts(List.of(new BankAccount("0123", "Vietcombank", "A", null, true, null)))
                 .build();
         when(partnerRepository.findById(10)).thenReturn(Optional.of(partnerWithBank));
+        // Chủ STK = chính partner 10 (không có zone) → snapshotBankInfo đọc bankAccounts của nó.
+        when(bankAccountService.resolvePaymentBankOwnerId(10)).thenReturn(10);
     }
 
     private RegistrationRequest paidRegistration() {
@@ -99,6 +110,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
 
     private ConfirmInvoiceRequest req() {
         return new ConfirmInvoiceRequest(1, BigDecimal.valueOf(1_000_000), "note", 0, null,
+                null, null, null, null, null, null,
                 false, null, null, null, null);
     }
 
@@ -111,7 +123,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.of(charge));
 
-        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10);
+        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99);
 
         InOrder order = inOrder(tuitionChargeRepository, registrationRepository);
         order.verify(tuitionChargeRepository).findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE);
@@ -127,7 +139,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.of(charge));
 
-        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10);
+        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99);
 
         assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.PAID);
         assertThat(charge.getInvoiceId()).isEqualTo(777);
@@ -142,9 +154,118 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.empty());
 
-        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10);
+        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99);
 
         verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    // ── Đợt A: chứng cứ thanh toán (COLLECTION_HUB_PLAN) ─────────────────
+
+    private ConfirmInvoiceRequest cashReq() {
+        return new ConfirmInvoiceRequest(1, BigDecimal.valueOf(1_000_000), "note", null, null,
+                InvoicePaymentMethod.CASH, null, null, null, null, null,
+                false, null, null, null, null);
+    }
+
+    @Test
+    void confirmInvoice_bankTransfer_recordsMethodSenderAndConfirmer() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.empty());
+        var req = new ConfirmInvoiceRequest(1, BigDecimal.valueOf(1_000_000), "note", 0, null,
+                null, "NGUYEN VAN A", "Vietcombank", "6789", null, "FT123",
+                false, null, null, null, null);
+
+        service.confirmInvoice(req, new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99);
+
+        ArgumentCaptor<Invoice> captor = ArgumentCaptor.forClass(Invoice.class);
+        verify(invoiceRepository).save(captor.capture());
+        Invoice inv = captor.getValue();
+        // method null từ FE cũ → BANK_TRANSFER (giữ contract), người gửi + người xác nhận đi vào invoice.
+        assertThat(inv.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.BANK_TRANSFER);
+        assertThat(inv.getConfirmedBy()).isEqualTo(99);
+        assertThat(inv.getSender()).isNotNull();
+        assertThat(inv.getSender().getSenderName()).isEqualTo("NGUYEN VAN A");
+        assertThat(inv.getSender().getSenderAccountLast4()).isEqualTo("6789");
+        assertThat(inv.getSender().getTransferRef()).isEqualTo("FT123");
+        assertThat(inv.getBankInfoSnapshot()).isNotNull();
+        assertThat(inv.getPaymentProofUrl()).isEqualTo("proof.jpg");
+    }
+
+    @Test
+    void confirmInvoice_cash_doesNotRequireBankOrProof() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.empty());
+
+        service.confirmInvoice(cashReq(), null, 10, 99);
+
+        ArgumentCaptor<Invoice> captor = ArgumentCaptor.forClass(Invoice.class);
+        verify(invoiceRepository).save(captor.capture());
+        Invoice inv = captor.getValue();
+        assertThat(inv.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.CASH);
+        assertThat(inv.getBankInfoSnapshot()).isNull();
+        assertThat(inv.getPaymentProofUrl()).isNull();
+        assertThat(inv.getConfirmedBy()).isEqualTo(99);
+        verify(fileService, never()).saveFile(any(), any());
+    }
+
+    @Test
+    void confirmInvoice_bankTransfer_stillRequiresBankAndProof() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.empty());
+        var noBank = new ConfirmInvoiceRequest(1, BigDecimal.valueOf(1_000_000), "note", null, null,
+                InvoicePaymentMethod.BANK_TRANSFER, null, null, null, null, null,
+                false, null, null, null, null);
+
+        assertThatThrownBy(() -> service.confirmInvoice(noBank,
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.confirmInvoice(req(), null, 10, 99))
+                .isInstanceOf(BusinessException.class);
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    void confirmInvoice_onlineMethod_rejected() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.empty());
+        var online = new ConfirmInvoiceRequest(1, BigDecimal.valueOf(1_000_000), "note", 0, null,
+                InvoicePaymentMethod.PAYOS, null, null, null, null, null,
+                false, null, null, null, null);
+
+        assertThatThrownBy(() -> service.confirmInvoice(online,
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99))
+                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void confirmChargePaymentManual_copiesProofEvidenceIntoInvoice() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        var charge = dueChargeFor(registration);
+        var bank = new BankAccount("0123", "Vietcombank", "A", null, true, null);
+        var proof = ManualPaymentProof.builder()
+                .id(9).proofUrl("https://cdn/p.jpg").bankAccountSnapshot(bank).reviewedBy(42)
+                .sender(PaymentSenderInfo.of("BA NOI", "MB", "1111", null, "REF9"))
+                .build();
+
+        var result = service.confirmChargePaymentManual(charge, proof);
+
+        assertThat(result).isPresent();
+        Invoice inv = result.get();
+        assertThat(inv.getPaymentMethod()).isEqualTo(InvoicePaymentMethod.BANK_TRANSFER);
+        assertThat(inv.getConfirmedBy()).isEqualTo(42);
+        assertThat(inv.getPaymentProofUrl()).isEqualTo("https://cdn/p.jpg");
+        assertThat(inv.getBankInfoSnapshot()).isEqualTo(bank);
+        assertThat(inv.getSender().getSenderName()).isEqualTo("BA NOI");
+        assertThat(inv.getPaymentProvider()).isNull();
     }
 
     // ── confirmChargePayment ─────────────────────────────────────────────

@@ -72,6 +72,13 @@ public class ManualPaymentProof extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String note;
 
+    /**
+     * Người thực chuyển — PH TỰ KHAI lúc nộp ảnh, chưa xác thực (V20260914_01).
+     * Chép sang Invoice khi staff xác nhận để chi tiết hoá đơn hiện lại được.
+     */
+    @Embedded
+    private PaymentSenderInfo sender;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default

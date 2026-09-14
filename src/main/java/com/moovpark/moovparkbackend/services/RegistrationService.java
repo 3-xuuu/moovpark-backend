@@ -6,7 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.PaymentIntentForParentResponse;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.RegistrationResponse;
 import com.moovpark.moovparkbackend.models.Attendance;
-import com.moovpark.moovparkbackend.models.BankAccount;
+import com.moovpark.moovparkbackend.models.ManualPaymentProof;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
@@ -64,8 +64,12 @@ public interface RegistrationService {
      */
     void cancelConfirmed(Integer requestId, Integer partnerId, String reason);
 
-    /** THE critical workflow: upload proof → create invoice → confirm registration → create StudentClass. */
-    void confirmInvoice(ConfirmInvoiceRequest request, MultipartFile proof, Integer partnerId);
+    /**
+     * THE critical workflow: upload proof → create invoice → confirm registration → create StudentClass.
+     *
+     * @param staffUserId users.id của người bấm xác nhận — ghi vào Invoice.confirmedBy (đợt A).
+     */
+    void confirmInvoice(ConfirmInvoiceRequest request, MultipartFile proof, Integer partnerId, Integer staffUserId);
 
     // ──── Thanh toán online (PayOS...) ────
 
@@ -123,8 +127,11 @@ public interface RegistrationService {
      */
     Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId);
 
-    /** Mirror {@link #confirmChargePayment} cho luồng chuyển khoản tay — xem impl. */
-    Optional<Invoice> confirmChargePaymentManual(TuitionCharge charge, String proofUrl, BankAccount bankSnapshot);
+    /**
+     * Mirror {@link #confirmChargePayment} cho luồng chuyển khoản tay — nhận cả proof để
+     * chép ảnh + STK snapshot + người gửi + reviewedBy sang Invoice (đợt A), xem impl.
+     */
+    Optional<Invoice> confirmChargePaymentManual(TuitionCharge charge, ManualPaymentProof proof);
 
     // ──── Queries ────
     List<RegistrationRequest> getByPartner(Integer partnerId);

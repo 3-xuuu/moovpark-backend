@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
+import com.moovpark.moovparkbackend.dto.response.PaymentSenderResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
@@ -11,6 +12,7 @@ import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
 import com.moovpark.moovparkbackend.models.enums.ManualPaymentProofStatus;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
@@ -97,13 +99,24 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     @Override
     @Transactional
     public ProofSummary submit(TuitionPaymentSourceType sourceType, Integer sourceRefId, Integer parentId,
-                               Integer bankAccountIndex, String note, MultipartFile proofImage) {
+                               Integer bankAccountIndex, String note, PaymentSenderInfo sender,
+                               MultipartFile proofImage) {
         if (proofImage == null || proofImage.isEmpty()) {
             throw new BusinessException("Vui lòng đính kèm ảnh chuyển khoản.");
+        }
+        // Tên chủ TK gửi là thứ staff thấy trên sao kê — không có thì hàng chờ chỉ còn
+        // "1 ảnh + 1 số tiền", đối chiếu bằng mắt lại từ đầu.
+        if (sender == null || !sender.hasSenderName()) {
+            throw new BusinessException("Vui lòng nhập tên chủ tài khoản đã chuyển tiền.");
         }
         SourceInfo info = resolveSource(sourceType, sourceRefId, parentId);
         if (!info.eligible()) {
             throw new BusinessException(info.ineligibleReason());
+        }
+        // Trung tâm đã công bố STK thì PH phải nói rõ chuyển vào cái nào — staff mở
+        // đúng sao kê. Không có STK nào → vẫn cho nộp (đường liên hệ trực tiếp).
+        if (bankAccountIndex == null && !bankAccountService.listActiveForPayment(info.partnerId()).isEmpty()) {
+            throw new BusinessException("Vui lòng chọn tài khoản ngân hàng đã chuyển vào.");
         }
         // Mirror partial unique index DB — trả lỗi rõ ràng trước khi đụng constraint.
         if (proofRepository.existsBySourceTypeAndSourceRefIdAndStatus(
@@ -129,6 +142,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 .bankAccountSnapshot(snapshot)
                 .proofUrl(proofUrl)
                 .note(note != null && !note.isBlank() ? note.trim() : null)
+                .sender(sender)
                 .status(ManualPaymentProofStatus.PENDING)
                 .submittedAt(LocalDateTime.now())
                 .build());
@@ -170,6 +184,11 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
             throw new BusinessException("Ảnh chuyển khoản này đã được xử lý.");
         }
 
+        // reviewedBy/At set TRƯỚC khi apply: applier chép sang Invoice.confirmedBy +
+        // sender (đợt A). apply=false → throw bên dưới → rollback cả 2 field, không rò.
+        proof.setReviewedAt(LocalDateTime.now());
+        proof.setReviewedBy(staffUserId);
+
         boolean applied = applyDispatcher.apply(proof);
         if (!applied) {
             // Đã PAID/CANCELLED qua đường khác trong lúc ảnh còn chờ duyệt (race hiếm —
@@ -182,8 +201,6 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         }
 
         proof.setStatus(ManualPaymentProofStatus.CONFIRMED);
-        proof.setReviewedAt(LocalDateTime.now());
-        proof.setReviewedBy(staffUserId);
         proofRepository.save(proof);
 
         notifyParentAboutDecision(proof, ParentNotificationI18n.Key.TRANSFER_CONFIRMED_TITLE,
@@ -369,6 +386,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                 p.getBankAccountSnapshot() != null ? p.getBankAccountSnapshot().bankName() : null,
                 p.getBankAccountSnapshot() != null ? p.getBankAccountSnapshot().bankAccountNumber() : null,
                 p.getSubmittedAt(),
-                p.getReviewedAt());
+                p.getReviewedAt(),
+                PaymentSenderResponse.from(p.getSender()));
     }
 }

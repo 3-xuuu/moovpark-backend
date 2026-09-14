@@ -32,7 +32,8 @@ public interface GuestOrderService {
     /**
      * Admin: Xác nhận đơn đã thanh toán → CONFIRMED.
      */
-    void confirmOrder(int orderId, int partnerId, ConfirmGuestOrderRequest request);
+    /** @param staffUserId users.id của staff xác nhận — ghi Invoice.confirmedBy (đợt A). */
+    void confirmOrder(int orderId, int partnerId, ConfirmGuestOrderRequest request, Integer staffUserId);
 
     /**
      * Admin: Cập nhật status (cancel, etc.)

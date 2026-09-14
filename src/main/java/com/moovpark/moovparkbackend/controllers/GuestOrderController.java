@@ -83,7 +83,7 @@ public class GuestOrderController {
             @Valid @RequestBody(required = false) ConfirmGuestOrderRequest request) {
         Integer partnerId = partnerService.findByUserId(user.getId()).id();
         guestOrderService.confirmOrder(id, partnerId,
-                request != null ? request : new ConfirmGuestOrderRequest(null, null, null, null, null, null));
+                request != null ? request : ConfirmGuestOrderRequest.empty(), user.getId());
         return ResponseEntity.ok().build();
     }
 

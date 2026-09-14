@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
+import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -19,9 +20,14 @@ public interface ManualPaymentProofService {
     /**
      * Phụ huynh nộp ảnh chuyển khoản — vào PENDING chờ staff duyệt.
      * Số tiền luôn ĐỌC TỪ NGUỒN (charge/request), KHÔNG nhận từ client.
+     *
+     * <p>Đợt A (COLLECTION_HUB_PLAN): STK nhận BẮT BUỘC khi trung tâm có danh sách;
+     * {@code sender.senderName} bắt buộc (tên chủ TK gửi — staff đối chiếu sao kê
+     * bằng cái này, không phải tên PH trong app).</p>
      */
     ProofSummary submit(TuitionPaymentSourceType sourceType, Integer sourceRefId, Integer parentId,
-                        Integer bankAccountIndex, String note, MultipartFile proofImage);
+                        Integer bankAccountIndex, String note, PaymentSenderInfo sender,
+                        MultipartFile proofImage);
 
     /** Lịch sử nộp của 1 phụ huynh — màn app. */
     List<ProofSummary> listForParent(Integer parentId);

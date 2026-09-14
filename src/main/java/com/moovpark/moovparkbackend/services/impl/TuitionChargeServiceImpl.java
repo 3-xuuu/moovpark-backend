@@ -374,8 +374,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
             return false;
         }
 
-        var invoiceOpt = registrationService.confirmChargePaymentManual(
-                charge, proof.getProofUrl(), proof.getBankAccountSnapshot());
+        var invoiceOpt = registrationService.confirmChargePaymentManual(charge, proof);
         if (invoiceOpt.isEmpty()) {
             log.warn("applyManualPayment: registration của charge {} không còn PAID — bỏ qua", charge.getId());
             return false;

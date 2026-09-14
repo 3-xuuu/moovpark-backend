@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.GuestOrderStatus;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
@@ -230,8 +231,15 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
      */
     @Override
     @Transactional
-    public void confirmOrder(int orderId, int partnerId, ConfirmGuestOrderRequest request) {
+    public void confirmOrder(int orderId, int partnerId, ConfirmGuestOrderRequest request, Integer staffUserId) {
         GuestOrder order = findOrderForPartner(orderId, partnerId);
+
+        // Đợt A: staff chỉ ghi nhận đường TAY (chuyển khoản vào STK freeze trên order /
+        // tiền mặt tại quầy). Cổng online đi qua webhook → applyOnlinePayment.
+        InvoicePaymentMethod method = request.effectiveMethod();
+        if (!method.isManual()) {
+            throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
+        }
 
         if (request.note() != null) {
             order.setNote(request.note());
@@ -244,7 +252,33 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
             order.setInvoiceEmail(request.invoiceEmail());
         }
 
-        applyConfirmedOrder(order, null, null);
+        applyConfirmedOrder(order, GuestPaymentEvidence.manual(order, method, request, staffUserId));
+    }
+
+    /**
+     * Chứng cứ thanh toán guest order — mirror {@code RegistrationServiceImpl.PaymentEvidence}.
+     * STK nhận cho BANK_TRANSFER = snapshot đã freeze trên order lúc khách đặt (khách quét
+     * đúng QR đó), KHÔNG chọn lại — CASH thì null.
+     */
+    private record GuestPaymentEvidence(String paymentProvider, String paymentReference,
+                                        InvoicePaymentMethod method, BankAccount bankSnapshot,
+                                        PaymentSenderInfo sender, Integer confirmedBy) {
+        static GuestPaymentEvidence manual(GuestOrder order, InvoicePaymentMethod method,
+                                           ConfirmGuestOrderRequest req, Integer staffUserId) {
+            BankAccount bank = method == InvoicePaymentMethod.BANK_TRANSFER && order.getBankAccountNumber() != null
+                    ? new BankAccount(order.getBankAccountNumber(), order.getBankName(), order.getAccountHolder(),
+                            order.getBankQrUrl(), true, null)
+                    : null;
+            return new GuestPaymentEvidence(null, null, method, bank,
+                    PaymentSenderInfo.of(req.senderName(), req.senderBank(), req.senderAccountLast4(),
+                            req.transferredAt(), req.transferRef()),
+                    staffUserId);
+        }
+
+        static GuestPaymentEvidence online(String provider, String transactionId) {
+            return new GuestPaymentEvidence(provider, transactionId,
+                    InvoicePaymentMethod.fromProvider(provider), null, null, null);
+        }
     }
 
     /**
@@ -253,7 +287,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
      * PENDING/PAID→CONFIRMED, generate MoovPass keys, gửi email — mirror
      * RegistrationServiceImpl.applyConfirmedPayment.
      */
-    private void applyConfirmedOrder(GuestOrder order, String paymentProvider, String paymentReference) {
+    private void applyConfirmedOrder(GuestOrder order, GuestPaymentEvidence evidence) {
         switch (order.getStatus()) {
             case PENDING, PAID -> order.setStatus(GuestOrderStatus.CONFIRMED);
             case CONFIRMED -> throw new BusinessException(
@@ -264,7 +298,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         }
         orderRepository.save(order);
 
-        createConfirmedInvoice(order, paymentProvider, paymentReference);
+        createConfirmedInvoice(order, evidence);
 
         // Generate keys (in-transaction → atomic với status change)
         List<MoovPassKey> generatedKeys = generateMoovPassForOrder(order);
@@ -393,7 +427,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
             return false;
         }
 
-        applyConfirmedOrder(order, provider, transactionId);
+        applyConfirmedOrder(order, GuestPaymentEvidence.online(provider, transactionId));
 
         intent.setStatus(TuitionPaymentIntentStatus.PAID);
         intent.setPaidAt(LocalDateTime.now());
@@ -404,7 +438,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         return true;
     }
 
-    private void createConfirmedInvoice(GuestOrder order, String paymentProvider, String paymentReference) {
+    private void createConfirmedInvoice(GuestOrder order, GuestPaymentEvidence evidence) {
         if (invoiceRepository.findByGuestOrderId(order.getId()).isPresent()) {
             return;
         }
@@ -417,8 +451,12 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                 .note("Guest order " + order.getOrderCode())
                 .status(InvoiceStatus.CONFIRMED)
                 .confirmedAt(confirmedAt)
-                .paymentProvider(paymentProvider)
-                .paymentReference(paymentReference)
+                .paymentProvider(evidence.paymentProvider())
+                .paymentReference(evidence.paymentReference())
+                .paymentMethod(evidence.method())
+                .bankInfoSnapshot(evidence.bankSnapshot())
+                .sender(evidence.sender())
+                .confirmedBy(evidence.confirmedBy())
                 .invoiceRequested(Boolean.TRUE.equals(order.getInvoiceRequested()))
                 .companyName(order.getCompanyName())
                 .taxCode(order.getTaxCode())

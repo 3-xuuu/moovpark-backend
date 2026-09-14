@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.PartnerInvoiceResponses.*;
+import com.moovpark.moovparkbackend.dto.response.PaymentSenderResponse;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
@@ -20,7 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * PartnerInvoiceController — trang /admin/invoices cấp center/partner.
@@ -47,6 +50,8 @@ public class PartnerInvoiceController {
     private final com.moovpark.moovparkbackend.repositories.GuestOrderRepository guestOrderRepository;
     private final com.moovpark.moovparkbackend.repositories.EventRegistrationRepository eventRegistrationRepository;
     private final com.moovpark.moovparkbackend.repositories.EventRepository eventRepository;
+    /** Đợt A: tên staff xác nhận — batch theo trang, không tra từng dòng. */
+    private final com.moovpark.moovparkbackend.repositories.UserRepository userRepository;
 
     private static final Set<String> ALLOWED_EINVOICE_STATUS =
             Set.of("PENDING", "ISSUED", "FAILED");
@@ -123,10 +128,13 @@ public class PartnerInvoiceController {
         int totalPages = (int) Math.ceil((double) total / safeSize);
 
         String currency = resolveCurrencyCode(scopePartnerId);
-        List<PartnerInvoiceItem> items = filtered.stream()
+        List<Invoice> pageSlice = filtered.stream()
                 .skip((long) safePage * safeSize)
                 .limit(safeSize)
-                .map(inv -> toItem(inv, currency))
+                .toList();
+        Map<Integer, String> confirmerNames = resolveConfirmerNames(pageSlice);
+        List<PartnerInvoiceItem> items = pageSlice.stream()
+                .map(inv -> toItem(inv, currency, confirmerNames))
                 .toList();
 
         return ResponseEntity.ok(new PartnerInvoicePage(items, safePage, safeSize, total, totalPages));
@@ -155,10 +163,26 @@ public class PartnerInvoiceController {
         }
 
         invoice.setEinvoiceStatus(normalizedStatus);
-        return ResponseEntity.ok(toItem(invoiceRepository.save(invoice), resolveCurrencyCode(ctx.partnerId())));
+        Invoice saved = invoiceRepository.save(invoice);
+        return ResponseEntity.ok(toItem(saved, resolveCurrencyCode(ctx.partnerId()),
+                resolveConfirmerNames(List.of(saved))));
     }
 
-    private PartnerInvoiceItem toItem(Invoice inv, String currency) {
+    /** users.id → tên hiển thị (fullName, fallback username) cho cột "người xác nhận". */
+    private Map<Integer, String> resolveConfirmerNames(List<Invoice> invoices) {
+        var ids = invoices.stream()
+                .map(Invoice::getConfirmedBy)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) return Map.of();
+        return userRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(User::getId,
+                        u -> u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName() : u.getUsername(),
+                        (a, b) -> a));
+    }
+
+    private PartnerInvoiceItem toItem(Invoice inv, String currency, Map<Integer, String> confirmerNames) {
         boolean isRegistration = inv.getRegistrationRequestId() != null;
         boolean isTopUp = inv.getMoovPassKeyId() != null;
         boolean isGuestOrder = inv.getGuestOrderId() != null;
@@ -172,11 +196,13 @@ public class PartnerInvoiceController {
         String studentName = null;
         String className = null;
         String keyCode = null;
+        String parentName = null;
 
         if (isRegistration && inv.getRegistrationRequest() != null) {
             var reg = inv.getRegistrationRequest();
             if (reg.getStudent() != null) studentName = reg.getStudent().getFullName();
             if (reg.getClassEntity() != null) className = reg.getClassEntity().getClassName();
+            if (reg.getParent() != null) parentName = reg.getParent().getFullName();
         } else if (!isRegistration && inv.getMoovPassKey() != null) {
             var key = inv.getMoovPassKey();
             keyCode = key.getKeyCode();
@@ -198,6 +224,7 @@ public class PartnerInvoiceController {
             }
         }
 
+        var bank = inv.getBankInfoSnapshot();
         return new PartnerInvoiceItem(
                 inv.getId(),
                 srcType,
@@ -217,7 +244,18 @@ public class PartnerInvoiceController {
                 studentName,
                 className,
                 keyCode,
-                currency
+                currency,
+                parentName,
+                inv.getPaymentMethod() != null ? inv.getPaymentMethod().name() : null,
+                inv.getPaymentProvider(),
+                inv.getPaymentReference(),
+                inv.getPaymentProofUrl(),
+                bank != null ? bank.bankName() : null,
+                bank != null ? bank.bankAccountNumber() : null,
+                bank != null ? bank.accountHolder() : null,
+                PaymentSenderResponse.from(inv.getSender()),
+                inv.getConfirmedBy(),
+                inv.getConfirmedBy() != null ? confirmerNames.get(inv.getConfirmedBy()) : null
         );
     }
 

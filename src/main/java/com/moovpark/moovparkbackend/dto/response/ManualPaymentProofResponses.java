@@ -36,6 +36,8 @@ public class ManualPaymentProofResponses {
             String bankName,
             String bankAccountNumber,
             LocalDateTime submittedAt,
-            LocalDateTime reviewedAt
+            LocalDateTime reviewedAt,
+            /** Người thực chuyển — PH tự khai, chưa xác thực. Null với proof cũ. */
+            PaymentSenderResponse sender
     ) {}
 }

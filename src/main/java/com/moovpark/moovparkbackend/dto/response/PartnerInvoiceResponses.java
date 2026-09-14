@@ -40,7 +40,24 @@ public class PartnerInvoiceResponses {
             String className,
             /** Chỉ có khi sourceType=MOOVPASS_TOPUP — keyCode để nhận dạng thẻ. */
             String keyCode,
-            String currency
+            String currency,
+
+            // ── Chứng cứ thanh toán (đợt A, docs/COLLECTION_HUB_PLAN.md) ──
+            /** REGISTRATION: parent.fullName. Nguồn khác null (guest/event = studentName đã là tên khách). */
+            String parentName,
+            /** BANK_TRANSFER | CASH | PAYOS | VNPAY | STRIPE | null (invoice cũ không chứng cứ). */
+            String paymentMethod,
+            String paymentProvider,
+            String paymentReference,
+            String paymentProofUrl,
+            /** STK nhận snapshot lúc xác nhận — null với CASH / online / invoice cũ. */
+            String receivingBankName,
+            String receivingAccountNumber,
+            String receivingAccountHolder,
+            PaymentSenderResponse sender,
+            Integer confirmedBy,
+            /** users.fullName (fallback username) của staff xác nhận; null = webhook tự động. */
+            String confirmedByName
     ) {}
 
     public record PartnerInvoicePage(

@@ -48,7 +48,8 @@ public interface MoovPassKeyService {
      * Invoice fields trong request (invoiceRequested/companyName/taxCode/...) — khi
      * invoiceRequested=true, tạo Invoice record gắn với moovPassKeyId.
      */
-    void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId);
+    /** @param staffUserId users.id của staff nạp — ghi Invoice.confirmedBy khi có thu tiền (đợt A). */
+    void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId, Integer staffUserId);
 
     /**
      * Revoke toàn bộ bundled pass CHƯA SCAN của 1 registration.

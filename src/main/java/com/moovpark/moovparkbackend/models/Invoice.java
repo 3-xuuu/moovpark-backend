@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.models;
 
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import jakarta.persistence.*;
 import lombok.*;
@@ -79,6 +80,23 @@ public class Invoice {
 
     @Column(name = "payment_reference")
     private String paymentReference;
+
+    /**
+     * Tiền vào bằng đường nào — BANK_TRANSFER | CASH | PAYOS | VNPAY | STRIPE
+     * (V20260914_01, docs/COLLECTION_HUB_PLAN.md đợt A). Online trùng
+     * {@link #paymentProvider}; null = invoice cũ không có chứng cứ (UI hiện "không rõ").
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_method", length = 20)
+    private InvoicePaymentMethod paymentMethod;
+
+    /** users.id của staff bấm xác nhận. NULL = webhook cổng tự động. */
+    @Column(name = "confirmed_by")
+    private Integer confirmedBy;
+
+    /** Người thực chuyển tiền (PH tự khai hoặc staff gõ từ sao kê). Null ở luồng cổng. */
+    @Embedded
+    private PaymentSenderInfo sender;
 
     // ──────────────────────────────────────────────────────────────────
     // VAT-invoice export (xuất hóa đơn) — MVP: chỉ lưu yêu cầu + pháp nhân.

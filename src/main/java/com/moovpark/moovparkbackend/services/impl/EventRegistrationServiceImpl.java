@@ -4,16 +4,20 @@ import com.moovpark.moovparkbackend.dto.response.EventRegistrationResponses.Publ
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.BankAccount;
 import com.moovpark.moovparkbackend.models.Event;
 import com.moovpark.moovparkbackend.models.EventRegistration;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
@@ -58,6 +62,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
      */
     private final TenantPublicUrlResolver tenantPublicUrlResolver;
     private final com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
+    /** Đợt A: snapshot STK nhận vào Invoice lúc duyệt event có giá. */
+    private final BankAccountService bankAccountService;
 
     @Override
     @Transactional
@@ -204,6 +210,36 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         }
         reg.setConfirmedAt(java.time.LocalDateTime.now());
 
+        // ===== Đợt A: chứng cứ thanh toán (chỉ khi event có giá) =====
+        boolean paid = reg.getAmount() != null && reg.getAmount().signum() > 0;
+        InvoicePaymentMethod method = paid ? request.effectiveMethod() : null;
+        BankAccount bankSnapshot = null;
+        if (paid) {
+            if (!method.isManual()) {
+                throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
+            }
+            if (method == InvoicePaymentMethod.BANK_TRANSFER) {
+                // STK nhận: bắt buộc khi trung tâm có danh sách — staff phải nói tiền vào đâu.
+                // Danh sách resolve theo partner sở hữu registration (zone → fallback root).
+                var banks = bankAccountService.listActiveForPayment(reg.getPartnerId());
+                if (!banks.isEmpty()) {
+                    if (request.bankAccountIndex() == null) {
+                        throw new BusinessException("Vui lòng chọn tài khoản ngân hàng nhận tiền.");
+                    }
+                    var d = banks.stream()
+                            .filter(b -> b.index() == request.bankAccountIndex())
+                            .findFirst()
+                            .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
+                    bankSnapshot = new BankAccount(d.bankAccountNumber(), d.bankName(), d.accountHolder(),
+                            d.qrCodeUrl(), d.active(), d.bankBin());
+                }
+            }
+        }
+        PaymentSenderInfo sender = paid
+                ? PaymentSenderInfo.of(request.senderName(), request.senderBank(), request.senderAccountLast4(),
+                        request.transferredAt(), request.transferRef())
+                : null;
+
         if (Boolean.TRUE.equals(request.invoiceRequested())) {
             reg.setInvoiceRequested(true);
             reg.setCompanyName(request.companyName());
@@ -214,7 +250,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
         EventRegistration saved = registrationRepository.save(reg);
 
-        createConfirmedInvoice(saved);
+        createConfirmedInvoice(saved, method, bankSnapshot, sender, caller.getId());
 
         event.setCurrentBookings(
                 (event.getCurrentBookings() == null ? 0 : event.getCurrentBookings())
@@ -357,7 +393,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         registrationRepository.delete(reg);
     }
 
-    private void createConfirmedInvoice(EventRegistration registration) {
+    private void createConfirmedInvoice(EventRegistration registration, InvoicePaymentMethod method,
+                                        BankAccount bankSnapshot, PaymentSenderInfo sender, Integer confirmedBy) {
         if (invoiceRepository.findByEventRegistrationId(registration.getId()).isPresent()) {
             return;
         }
@@ -372,6 +409,10 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
                 .note("Event registration " + registration.getId())
                 .status(InvoiceStatus.CONFIRMED)
                 .confirmedAt(confirmedAt)
+                .paymentMethod(method)
+                .bankInfoSnapshot(bankSnapshot)
+                .sender(sender)
+                .confirmedBy(confirmedBy)
                 .invoiceRequested(Boolean.TRUE.equals(registration.getInvoiceRequested()))
                 .companyName(registration.getCompanyName())
                 .taxCode(registration.getTaxCode())

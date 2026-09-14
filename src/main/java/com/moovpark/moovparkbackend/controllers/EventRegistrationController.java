@@ -83,7 +83,8 @@ public class EventRegistrationController {
             @PathVariable Integer id,
             @RequestBody(required = false) ApproveRegistrationRequest request) {
         return ResponseEntity.ok(registrationService.approveRegistration(user, id,
-                request != null ? request : new ApproveRegistrationRequest(null, null, null, null, null)));
+                request != null ? request
+                        : new ApproveRegistrationRequest(null, null, null, null, null, null, null, null, null, null, null, null)));
     }
 
     @Operation(summary = "[ADMIN] Reject registration voi ly do")

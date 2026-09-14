@@ -15,6 +15,7 @@ import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
@@ -431,6 +432,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                 // từ vì không ai chuyển khoản tay ở luồng này.
                 .paymentProvider(provider)
                 .paymentReference(transactionId)
+                .paymentMethod(InvoicePaymentMethod.fromProvider(provider))
                 .invoiceRequested(false)
                 .build());
 
@@ -512,6 +514,10 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                 // .PaymentEvidence.manual (KHÔNG set paymentProvider/paymentReference).
                 .paymentProofUrl(proof.getProofUrl())
                 .bankInfoSnapshot(proof.getBankAccountSnapshot())
+                // Đợt A: method/người gửi/người duyệt — reviewedBy đã set trước khi dispatcher gọi.
+                .paymentMethod(InvoicePaymentMethod.BANK_TRANSFER)
+                .sender(proof.getSender())
+                .confirmedBy(proof.getReviewedBy())
                 .invoiceRequested(false)
                 .build());
 

@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.request;
 
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.Min;
@@ -8,6 +9,7 @@ import jakarta.validation.constraints.NotNull;
 import lombok.Builder;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 public class GuestOrderRequests {
 
@@ -42,16 +44,34 @@ public class GuestOrderRequests {
     /**
      * Admin: Xác nhận đơn đã thanh toán → CONFIRMED.
      * Invoice fields tuỳ chọn — chỉ lưu khi invoiceRequested=true.
+     *
+     * <p>Đợt A (COLLECTION_HUB_PLAN): {@code paymentMethod} BANK_TRANSFER (mặc định khi
+     * null — khách đã quét VietQR vào STK freeze trên order) hoặc CASH. Người gửi staff
+     * gõ từ sao kê, toàn bộ optional. STK nhận KHÔNG chọn lại — lấy snapshot trên order.</p>
      */
     @Builder
     public record ConfirmGuestOrderRequest(
             String note,
+            InvoicePaymentMethod paymentMethod,
+            String senderName,
+            String senderBank,
+            String senderAccountLast4,
+            LocalDateTime transferredAt,
+            String transferRef,
             Boolean invoiceRequested,
             String companyName,
             String taxCode,
             String invoiceAddress,
             String invoiceEmail
-    ) {}
+    ) {
+        public static ConfirmGuestOrderRequest empty() {
+            return ConfirmGuestOrderRequest.builder().build();
+        }
+
+        public InvoicePaymentMethod effectiveMethod() {
+            return paymentMethod != null ? paymentMethod : InvoicePaymentMethod.BANK_TRANSFER;
+        }
+    }
 
     /**
      * Admin: Cập nhật status (CANCELLED, etc.)

@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail;
 import com.moovpark.moovparkbackend.dto.response.ManualPaymentProofResponses.ProofSummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.services.AppIdentityGuard;
@@ -10,12 +11,14 @@ import com.moovpark.moovparkbackend.services.ManualPaymentProofService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -61,11 +64,20 @@ public class AppManualPaymentProofController {
             @RequestParam Integer parentId,
             @RequestParam(required = false) Integer bankAccountIndex,
             @RequestParam(required = false) String note,
+            // Người thực chuyển — PH tự khai (đợt A). senderName bắt buộc ở tầng service;
+            // transferredAt là ISO-8601 local (yyyy-MM-ddTHH:mm) do <input type=datetime-local>.
+            @RequestParam(required = false) String senderName,
+            @RequestParam(required = false) String senderBank,
+            @RequestParam(required = false) String senderAccountLast4,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime transferredAt,
+            @RequestParam(required = false) String transferRef,
             @RequestParam(value = "file") MultipartFile file,
             @AuthenticationPrincipal User user) {
         var parent = identityGuard.requireParent(user, parentId);
+        var sender = PaymentSenderInfo.of(senderName, senderBank, senderAccountLast4, transferredAt, transferRef);
         return ResponseEntity.ok(proofService.submit(
-                parseSourceType(sourceType), sourceRefId, parent.getId(), bankAccountIndex, note, file));
+                parseSourceType(sourceType), sourceRefId, parent.getId(), bankAccountIndex, note, sender, file));
     }
 
     @Operation(summary = "Lịch sử ảnh chuyển khoản đã nộp của phụ huynh")

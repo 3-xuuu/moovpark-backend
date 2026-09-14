@@ -141,7 +141,7 @@ public class PartnerRegistrationController {
             @RequestPart(value = "proof", required = false) MultipartFile proof,
             @AuthenticationPrincipal User user) {
         assertCanSettlePayments(user);
-        registrationService.confirmInvoice(request, proof, getPartnerId(user));
+        registrationService.confirmInvoice(request, proof, getPartnerId(user), user.getId());
         return ResponseEntity.ok().build();
     }
 

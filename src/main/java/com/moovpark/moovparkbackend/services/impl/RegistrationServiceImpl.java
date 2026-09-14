@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.*;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
@@ -91,13 +92,22 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      * javadoc): tay = ảnh chứng từ + STK snapshot; cổng = provider + mã giao dịch.
      */
     private record PaymentEvidence(String proofUrl, BankAccount bankSnapshot,
-                                    String paymentProvider, String paymentReference) {
-        static PaymentEvidence manual(String proofUrl, BankAccount bankSnapshot) {
-            return new PaymentEvidence(proofUrl, bankSnapshot, null, null);
+                                    String paymentProvider, String paymentReference,
+                                    InvoicePaymentMethod method, PaymentSenderInfo sender,
+                                    Integer confirmedBy) {
+        /**
+         * Tay = staff hoặc PH khai (đợt A): method BANK_TRANSFER/CASH, người gửi, người
+         * xác nhận. CASH không có STK nhận → bankSnapshot null là hợp lệ.
+         */
+        static PaymentEvidence manual(InvoicePaymentMethod method, String proofUrl, BankAccount bankSnapshot,
+                                      PaymentSenderInfo sender, Integer confirmedBy) {
+            return new PaymentEvidence(proofUrl, bankSnapshot, null, null, method, sender, confirmedBy);
         }
 
+        /** Cổng: method suy từ tên vendor; không có người gửi/người xác nhận (webhook). */
         static PaymentEvidence online(String provider, String transactionId) {
-            return new PaymentEvidence(null, null, provider, transactionId);
+            return new PaymentEvidence(null, null, provider, transactionId,
+                    InvoicePaymentMethod.fromProvider(provider), null, null);
         }
     }
 
@@ -391,7 +401,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      */
     @Override
     @Transactional
-    public void confirmInvoice(ConfirmInvoiceRequest req, MultipartFile proof, Integer partnerId) {
+    public void confirmInvoice(ConfirmInvoiceRequest req, MultipartFile proof, Integer partnerId, Integer staffUserId) {
         // Khoá charge (nếu registration này có 1 khoản TuitionCharge đang DUE
         // — Pha 2, docs/TUITION_PLAN.md) TRƯỚC KHI khoá registration — PHẢI
         // đúng thứ tự với luồng cổng (TuitionChargeServiceImpl.applyOnlinePayment:
@@ -406,27 +416,36 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         var registration = findOwnedRequestForUpdate(req.registrationRequestId(), partnerId);
 
-        // Bắt buộc chọn tài khoản nhận tiền + đính kèm chứng từ chuyển khoản.
+        // Endpoint này là luồng TAY. Cổng online đi qua webhook → applyOnlinePayment.
+        InvoicePaymentMethod method = req.effectiveMethod();
+        if (!method.isManual()) {
+            throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
+        }
+
+        // BANK_TRANSFER: bắt buộc chọn tài khoản nhận tiền + đính kèm chứng từ.
         // WHY server-side (không chỉ FE): confirmInvoice ghi doanh thu vào ledger
         // + phát hành MoovPass → phải có audit trail thanh toán đầy đủ, không cho
-        // bypass qua API trực tiếp.
-        if (req.bankAccountIndex() == null) {
+        // bypass qua API trực tiếp. CASH (đợt A): không có STK nhận, biên lai optional.
+        boolean bankTransfer = method == InvoicePaymentMethod.BANK_TRANSFER;
+        if (bankTransfer && req.bankAccountIndex() == null) {
             throw new BusinessException("Vui lòng chọn tài khoản ngân hàng nhận tiền.");
         }
-        if (proof == null || proof.isEmpty()) {
+        if (bankTransfer && (proof == null || proof.isEmpty())) {
             throw new BusinessException("Vui lòng đính kèm ảnh chứng từ chuyển khoản.");
         }
 
-        String proofUrl = uploadPaymentProof(proof);
+        String proofUrl = proof != null && !proof.isEmpty() ? uploadPaymentProof(proof) : null;
         Integer ownerPartnerId = registration.getPartnerId();
         // Danh sách bank trên form được load theo scope của caller; snapshot phải
         // dùng cùng scope để bankAccountIndex không trỏ nhầm tài khoản.
-        BankAccount bankSnapshot = snapshotBankInfo(partnerId, req.bankAccountIndex());
+        BankAccount bankSnapshot = bankTransfer ? snapshotBankInfo(partnerId, req.bankAccountIndex()) : null;
+        PaymentSenderInfo sender = PaymentSenderInfo.of(req.senderName(), req.senderBank(),
+                req.senderAccountLast4(), req.transferredAt(), req.transferRef());
 
         InvoiceContent content = new InvoiceContent(req.amount(), req.note(), req.sessions(),
                 req.invoiceRequested(), req.companyName(), req.taxCode(), req.invoiceAddress(), req.invoiceEmail());
         Invoice invoice = applyConfirmedPayment(registration, ownerPartnerId, content,
-                PaymentEvidence.manual(proofUrl, bankSnapshot));
+                PaymentEvidence.manual(method, proofUrl, bankSnapshot, sender, staffUserId));
 
         // PH có thể đã chờ trả online (charge DUE) nhưng staff xác nhận tay
         // trước (chuyển khoản trực tiếp, ngoài luồng cổng) — settle charge
@@ -666,9 +685,12 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      */
     @Override
     @Transactional
-    public Optional<Invoice> confirmChargePaymentManual(TuitionCharge charge, String proofUrl,
-                                                          BankAccount bankSnapshot) {
-        return confirmChargePaymentWithEvidence(charge, PaymentEvidence.manual(proofUrl, bankSnapshot));
+    public Optional<Invoice> confirmChargePaymentManual(TuitionCharge charge, ManualPaymentProof proof) {
+        // PH nộp ảnh = luôn là chuyển khoản (tiền mặt không có ảnh sao kê để nộp).
+        // reviewedBy đã được set TRƯỚC khi dispatcher gọi tới đây (ManualPaymentProofServiceImpl.confirm).
+        return confirmChargePaymentWithEvidence(charge, PaymentEvidence.manual(
+                InvoicePaymentMethod.BANK_TRANSFER, proof.getProofUrl(), proof.getBankAccountSnapshot(),
+                proof.getSender(), proof.getReviewedBy()));
     }
 
     /**
@@ -885,6 +907,9 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .bankInfoSnapshot(evidence.bankSnapshot())
                 .paymentProvider(evidence.paymentProvider())
                 .paymentReference(evidence.paymentReference())
+                .paymentMethod(evidence.method())
+                .sender(evidence.sender())
+                .confirmedBy(evidence.confirmedBy())
                 .invoiceRequested(wantInvoice)
                 .companyName(wantInvoice ? content.companyName() : null)
                 .taxCode(wantInvoice ? content.taxCode() : null)

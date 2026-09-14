@@ -343,7 +343,7 @@ class TuitionChargeServiceImplTest {
     @Test
     void applyManualPayment_registrationNoLongerPaid_returnsFalse() {
         when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(dueCharge()));
-        when(registrationService.confirmChargePaymentManual(any(), any(), any())).thenReturn(Optional.empty());
+        when(registrationService.confirmChargePaymentManual(any(), any())).thenReturn(Optional.empty());
         var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
                 .id(9).proofUrl("url").build();
 
@@ -360,7 +360,7 @@ class TuitionChargeServiceImplTest {
                 "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436");
         var proof = com.moovpark.moovparkbackend.models.ManualPaymentProof.builder()
                 .id(9).proofUrl("https://cdn/proof.jpg").bankAccountSnapshot(bankSnapshot).build();
-        when(registrationService.confirmChargePaymentManual(charge, "https://cdn/proof.jpg", bankSnapshot))
+        when(registrationService.confirmChargePaymentManual(charge, proof))
                 .thenReturn(Optional.of(invoice));
 
         assertThat(service.applyManualPayment(1, proof)).isTrue();

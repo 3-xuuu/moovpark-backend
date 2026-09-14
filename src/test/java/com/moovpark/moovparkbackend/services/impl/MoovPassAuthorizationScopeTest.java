@@ -57,6 +57,7 @@ class MoovPassAuthorizationScopeTest {
     @Mock RevenueLedgerService revenueLedgerService;
     @Mock PlanQuotaValidator quotaValidator;
     @Mock InvoiceRepository invoiceRepository;
+    @Mock com.moovpark.moovparkbackend.services.BankAccountService bankAccountService;
 
     @InjectMocks MoovPassServiceImpl moovPassService;
     @InjectMocks MoovPassKeyServiceImpl keyService;

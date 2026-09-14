@@ -51,6 +51,7 @@ class EventRegistrationServiceImplScopeTest {
     @Mock EmailService emailService;
     @Mock TenantPublicUrlResolver tenantPublicUrlResolver;
     @Mock com.moovpark.moovparkbackend.utils.PhoneBlindIndex phoneBlindIndex;
+    @Mock com.moovpark.moovparkbackend.services.BankAccountService bankAccountService;
 
     @InjectMocks EventRegistrationServiceImpl service;
 
@@ -124,7 +125,8 @@ class EventRegistrationServiceImplScopeTest {
         when(invoiceRepository.findByEventRegistrationId(77)).thenReturn(Optional.empty());
 
         service.approveRegistration(caller, 77,
-                new ApproveRegistrationRequest(true, "ACME", "TAX", "Address", "billing@acme.test"));
+                new ApproveRegistrationRequest(null, null, null, null, null, null, null,
+                        true, "ACME", "TAX", "Address", "billing@acme.test"));
 
         assertThat(registration.getAmount()).isEqualByComparingTo("360000");
         assertThat(registration.getConfirmedAt()).isNotNull();

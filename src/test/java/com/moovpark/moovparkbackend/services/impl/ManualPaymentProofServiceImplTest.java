@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.ManualPaymentProof;
 import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
 import com.moovpark.moovparkbackend.models.enums.ManualPaymentProofStatus;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
@@ -96,7 +97,7 @@ class ManualPaymentProofServiceImplTest {
         when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(bank()));
 
         var summary = service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
-                0, "note", file());
+                0, "note", sender(), file());
 
         assertThat(summary.amount()).isEqualByComparingTo("1000000");
         assertThat(summary.currencyCode()).isEqualTo("VND");
@@ -115,7 +116,7 @@ class ManualPaymentProofServiceImplTest {
                 new BankAccountDetail(1, "0123456789", "Vietcombank", "Trung tam ABC", null, true, "970436")));
 
         var summary = service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
-                1, null, file());
+                1, null, sender(), file());
 
         assertThat(summary.status()).isEqualTo("PENDING");
         var saved = org.mockito.ArgumentCaptor.forClass(ManualPaymentProof.class);
@@ -129,7 +130,7 @@ class ManualPaymentProofServiceImplTest {
         when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(bank()));
 
         assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
-                9, null, file()))
+                9, null, sender(), file()))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -140,7 +141,7 @@ class ManualPaymentProofServiceImplTest {
         when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(charge));
 
         assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
-                null, null, file()))
+                null, null, sender(), file()))
                 .isInstanceOf(BusinessException.class);
         verify(proofRepository, never()).save(any());
     }
@@ -150,7 +151,7 @@ class ManualPaymentProofServiceImplTest {
         when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
 
         assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, 12345,
-                null, null, file()))
+                null, null, sender(), file()))
                 .isInstanceOf(ForbiddenException.class);
     }
 
@@ -161,7 +162,7 @@ class ManualPaymentProofServiceImplTest {
 
         // Chưa duyệt = chưa có giá nào chốt — không có gì để đối chiếu ảnh.
         assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.MOOVPASS_TOPUP, CHARGE_ID, PARENT_ID,
-                null, null, file()))
+                null, null, sender(), file()))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -171,7 +172,7 @@ class ManualPaymentProofServiceImplTest {
         when(topUpRequestRepository.findById(CHARGE_ID)).thenReturn(Optional.of(request));
 
         var summary = service.submit(TuitionPaymentSourceType.MOOVPASS_TOPUP, CHARGE_ID, PARENT_ID,
-                null, null, file());
+                null, null, sender(), file());
 
         assertThat(summary.amount()).isEqualByComparingTo("1600000");
     }
@@ -179,7 +180,7 @@ class ManualPaymentProofServiceImplTest {
     @Test
     void submit_missingFile_isRejected() {
         assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
-                null, null, null))
+                null, null, sender(), null))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(tuitionChargeRepository);
     }
@@ -192,9 +193,80 @@ class ManualPaymentProofServiceImplTest {
                 .thenReturn(true);
 
         assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
-                null, null, file()))
+                null, null, sender(), file()))
                 .isInstanceOf(BusinessException.class);
         verify(proofRepository, never()).save(any());
+    }
+
+    // ── đợt A: STK bắt buộc khi có danh sách + tên người chuyển bắt buộc ──
+
+    @Test
+    void submit_bankListPresent_withoutBankIndex_isRejected() {
+        when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
+        when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(bank()));
+
+        assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
+                null, null, sender(), file()))
+                .isInstanceOf(BusinessException.class);
+        verify(proofRepository, never()).save(any());
+    }
+
+    @Test
+    void submit_noBankList_bankIndexOptional() {
+        when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
+        when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of());
+
+        var summary = service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
+                null, null, sender(), file());
+
+        assertThat(summary.status()).isEqualTo("PENDING");
+        assertThat(summary.sender()).isNotNull();
+        assertThat(summary.sender().senderName()).isEqualTo("NGUYEN VAN A");
+    }
+
+    @Test
+    void submit_missingSenderName_isRejected() {
+        assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
+                0, null, null, file()))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
+                0, null, PaymentSenderInfo.of("  ", "MB", null, null, null), file()))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(tuitionChargeRepository);
+    }
+
+    @Test
+    void submit_persistsSenderOnProof() {
+        when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
+        when(bankAccountService.listActiveForPayment(PARTNER_ID)).thenReturn(List.of(bank()));
+
+        service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID,
+                0, null, PaymentSenderInfo.of("BA NOI", "MB", "0123456789", null, "REF1"), file());
+
+        var saved = org.mockito.ArgumentCaptor.forClass(ManualPaymentProof.class);
+        verify(proofRepository).save(saved.capture());
+        var sender = saved.getValue().getSender();
+        assertThat(sender.getSenderName()).isEqualTo("BA NOI");
+        // last4 chuẩn hoá: chỉ giữ 4 ký tự cuối dù client gửi cả số.
+        assertThat(sender.getSenderAccountLast4()).isEqualTo("6789");
+        assertThat(sender.getTransferRef()).isEqualTo("REF1");
+    }
+
+    /** reviewedBy phải có TRƯỚC khi dispatcher chạy — applier chép nó sang Invoice.confirmedBy. */
+    @Test
+    void confirm_stampsReviewerBeforeDispatch() {
+        var proof = pendingProof();
+        when(proofRepository.findByIdForUpdate(PROOF_ID)).thenReturn(Optional.of(proof));
+        when(applyDispatcher.apply(proof)).thenAnswer(inv -> {
+            ManualPaymentProof p = inv.getArgument(0);
+            assertThat(p.getReviewedBy()).isEqualTo(55);
+            assertThat(p.getReviewedAt()).isNotNull();
+            return true;
+        });
+
+        service.confirm(PROOF_ID, PARTNER_ID, 55);
+
+        verify(applyDispatcher).apply(proof);
     }
 
     // ── định tuyến duyệt theo CHỦ TÀI KHOẢN nhận tiền (V20260907_04) ───
@@ -209,7 +281,7 @@ class ManualPaymentProofServiceImplTest {
         when(tuitionChargeRepository.findById(CHARGE_ID)).thenReturn(Optional.of(dueCharge()));
         when(bankAccountService.resolvePaymentBankOwnerId(PARTNER_ID)).thenReturn(rootId);
 
-        service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID, null, null, file());
+        service.submit(TuitionPaymentSourceType.TUITION_CHARGE, CHARGE_ID, PARENT_ID, null, null, sender(), file());
 
         var saved = org.mockito.ArgumentCaptor.forClass(ManualPaymentProof.class);
         verify(proofRepository).save(saved.capture());
@@ -308,6 +380,10 @@ class ManualPaymentProofServiceImplTest {
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
+
+    private PaymentSenderInfo sender() {
+        return PaymentSenderInfo.of("NGUYEN VAN A", "Vietcombank", "6789", null, null);
+    }
 
     private TuitionCharge dueCharge() {
         return TuitionCharge.builder().id(CHARGE_ID).partnerId(PARTNER_ID).parentId(PARENT_ID)

@@ -9,10 +9,13 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.repositories.*;
+import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
@@ -57,6 +60,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final PlanQuotaValidator quotaValidator;
     private final DelegationGuard delegationGuard;
     private final InvoiceRepository invoiceRepository;
+    /** Đợt A: STK nhận cho top-up đọc CÙNG danh sách FE hiện (root-aware, lọc active). */
+    private final BankAccountService bankAccountService;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -401,7 +406,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      */
     @Override
     @Transactional
-    public void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId) {
+    public void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId, Integer staffUserId) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, partnerId);
         var key = keyRepository.findById(keyId)
@@ -427,15 +432,32 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         }
         validateTopUpInvoiceRequest(request, paidTopUp);
 
+        // Đợt A: có thu tiền → phải nói tiền vào đâu. BANK_TRANSFER + trung tâm có STK
+        // → bắt buộc chọn; CASH không cần. Online không đi qua endpoint staff này.
+        InvoicePaymentMethod method = paidTopUp ? request.effectiveMethod() : null;
+        com.moovpark.moovparkbackend.models.BankAccount bankSnapshot = null;
+        if (paidTopUp) {
+            if (!method.isManual()) {
+                throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
+            }
+            if (method == InvoicePaymentMethod.BANK_TRANSFER) {
+                var banks = bankAccountService.listActiveForPayment(key.getPartnerId());
+                if (!banks.isEmpty() && request.bankAccountIndex() == null) {
+                    throw new BusinessException("Vui lòng chọn tài khoản ngân hàng nhận tiền.");
+                }
+                bankSnapshot = resolveBankSnapshot(banks, request.bankAccountIndex());
+            }
+        }
+
         key.addSessions(request.additionalSessions());
         keyRepository.save(key);
 
         // Mỗi top-up có thu tiền luôn sinh cả ledger và invoice giao dịch. Checkbox
         // invoiceRequested chỉ điều khiển quy trình xuất VAT.
         if (paidTopUp) {
-            String fullNote = buildTopUpNote(key, request.note(), request.bankAccountIndex());
+            String fullNote = buildTopUpNote(key, request.note(), bankSnapshot, method);
             revenueLedgerService.recordMoovPassTopUp(key, request.amount(), fullNote);
-            createTopUpInvoice(key, request);
+            createTopUpInvoice(key, request, method, bankSnapshot, staffUserId);
         }
 
         log.info("Topped up {} sessions for key={} (total={}, remaining={}), amount={}, bankIndex={}, invoice={}",
@@ -447,9 +469,9 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      * Tạo Invoice record cho top-up MoovPass — mirror createConfirmedInvoice()
      * ở RegistrationServiceImpl nhưng gắn moovPassKeyId thay vì registrationRequestId.
      */
-    private void createTopUpInvoice(MoovPassKey key, TopUpSessionsRequest request) {
+    private void createTopUpInvoice(MoovPassKey key, TopUpSessionsRequest request, InvoicePaymentMethod method,
+                                    com.moovpark.moovparkbackend.models.BankAccount bankSnapshot, Integer staffUserId) {
         boolean wantVatInvoice = Boolean.TRUE.equals(request.invoiceRequested());
-        var bankSnapshot = resolveBankSnapshot(key.getPartnerId(), request.bankAccountIndex());
         var invoice = Invoice.builder()
                 .moovPassKeyId(key.getId())
                 .partnerId(key.getPartnerId())
@@ -459,6 +481,10 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .confirmedAt(java.time.LocalDateTime.now())
                 .createdAt(java.time.LocalDateTime.now())
                 .bankInfoSnapshot(bankSnapshot)
+                .paymentMethod(method)
+                .sender(PaymentSenderInfo.of(request.senderName(), request.senderBank(),
+                        request.senderAccountLast4(), request.transferredAt(), request.transferRef()))
+                .confirmedBy(staffUserId)
                 .invoiceRequested(wantVatInvoice)
                 .companyName(wantVatInvoice ? request.companyName().trim() : null)
                 .taxCode(wantVatInvoice ? request.taxCode().trim() : null)
@@ -483,41 +509,35 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         return value == null || value.isBlank();
     }
 
-    /** Resolve BankAccount snapshot từ ROOT tenant theo index. Null-safe. */
+    /**
+     * Snapshot STK nhận từ CÙNG danh sách FE đã hiện (BankAccountService.listActiveForPayment —
+     * root-aware, lọc active). Match theo field {@code index} (vị trí trong mảng GỐC), KHÔNG
+     * theo vị trí list đã lọc — xem gotcha ở ManualPaymentProofServiceImpl.snapshotBankAccount.
+     * Trước đợt A helper này đọc thẳng bankAccounts của ROOT theo vị trí thô → lệch với
+     * dropdown khi zone tự khai STK (delegation P6).
+     */
     private com.moovpark.moovparkbackend.models.BankAccount resolveBankSnapshot(
-            Integer keyPartnerId, Integer bankAccountIndex) {
-        if (bankAccountIndex == null || keyPartnerId == null) return null;
-        Integer rootId = partnerRepository.findById(keyPartnerId)
-                .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
-                .orElse(keyPartnerId);
-        return partnerRepository.findById(rootId)
-                .map(root -> {
-                    var banks = root.getBankAccounts();
-                    if (banks != null && bankAccountIndex >= 0 && bankAccountIndex < banks.size()) {
-                        return banks.get(bankAccountIndex);
-                    }
-                    return null;
-                })
-                .orElse(null);
+            java.util.List<com.moovpark.moovparkbackend.dto.response.BankAccountResponses.BankAccountDetail> banks,
+            Integer bankAccountIndex) {
+        if (bankAccountIndex == null || banks == null || banks.isEmpty()) return null;
+        var d = banks.stream()
+                .filter(b -> b.index() == bankAccountIndex)
+                .findFirst()
+                .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
+        return new com.moovpark.moovparkbackend.models.BankAccount(d.bankAccountNumber(), d.bankName(),
+                d.accountHolder(), d.qrCodeUrl(), d.active(), d.bankBin());
     }
 
     /**
-     * Ghép note top-up + snapshot tài khoản ngân hàng nhận tiền (đọc từ ROOT
-     * tenant — nơi bank được tạo). Ledger không có cột bank nên nhúng vào note.
+     * Ghép note top-up + STK nhận / phương thức. Ledger không có cột bank nên nhúng vào note.
      */
-    private String buildTopUpNote(MoovPassKey key, String note, Integer bankAccountIndex) {
+    private String buildTopUpNote(MoovPassKey key, String note,
+                                  com.moovpark.moovparkbackend.models.BankAccount bank, InvoicePaymentMethod method) {
         StringBuilder sb = new StringBuilder(note != null && !note.isBlank() ? note : "MoovPass session top-up");
-        if (bankAccountIndex != null && key.getPartnerId() != null) {
-            Integer rootId = partnerRepository.findById(key.getPartnerId())
-                    .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
-                    .orElse(key.getPartnerId());
-            partnerRepository.findById(rootId).ifPresent(root -> {
-                var banks = root.getBankAccounts();
-                if (banks != null && bankAccountIndex >= 0 && bankAccountIndex < banks.size()) {
-                    var b = banks.get(bankAccountIndex);
-                    sb.append(" · Bank: ").append(b.bankName()).append(" - ").append(b.bankAccountNumber());
-                }
-            });
+        if (bank != null) {
+            sb.append(" · Bank: ").append(bank.bankName()).append(" - ").append(bank.bankAccountNumber());
+        } else if (method == InvoicePaymentMethod.CASH) {
+            sb.append(" · Cash");
         }
         return sb.toString();
     }
