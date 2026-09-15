@@ -103,6 +103,6 @@ public class AiParentContextController {
                 .toList();
 
         return ResponseEntity.ok(new AiParentContextResponse(
-                parent.getId(), parent.getFullName(), partnerId, today.toString(), children, sessions));
+                parent.getId(), parent.getFullName(), parent.getPhone(), partnerId, today.toString(), children, sessions));
     }
 }

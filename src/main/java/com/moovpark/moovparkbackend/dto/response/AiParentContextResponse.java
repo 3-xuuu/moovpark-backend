@@ -13,6 +13,8 @@ import java.util.List;
 public record AiParentContextResponse(
         Integer parentId,
         String parentName,
+        /** SĐT PH trong hồ sơ — ai-service đưa vào vault thành <PHONE_n> để AI tạo lead mà không hỏi lại số. */
+        String parentPhone,
         Integer partnerId,
         /** yyyy-MM-dd theo timezone của partner (country). */
         String today,
