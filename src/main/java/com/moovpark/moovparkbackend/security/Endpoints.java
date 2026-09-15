@@ -72,6 +72,11 @@ public class Endpoints {
 
     // ──────────────────── PUBLIC POST ROUTES ────────────────────
     public static final String[] PUBLIC_POST_ENDPOINTS = {
+            // Moov AI server-to-server: create_lead / request_handoff (AiIntakeController).
+            // Thiếu dòng này → Security trả 401 trước controller, lead AI_CHAT không bao giờ
+            // được tạo (sự cố 2026-09-15). Bảo mật = X-AI-Service-Key kiểm trong controller,
+            // giống /api/public/ai-context/** ở PUBLIC_GET_ENDPOINTS.
+            "/api/public/ai/**",
             "/api/auth/token",
             "/api/auth/token/refresh",
             "/api/auth/token/revoke",

@@ -765,6 +765,16 @@ public class LeadServiceImpl implements LeadService {
     /** Trùng SĐT trong cửa sổ này = cùng phụ huynh đang chat lại → gộp, không đẻ lead. */
     private static final int AI_DEDUPE_DAYS = 7;
 
+    /** Tên tạm khi khách đưa SĐT mà chưa xưng tên (AI hỏi tên ở lượt sau → cập nhật). */
+    private static final String AI_PLACEHOLDER_NAME_VI = "Khách chat AI";
+    private static final String AI_PLACEHOLDER_NAME_EN = "AI chat visitor";
+
+    private static boolean isAiPlaceholderName(String name) {
+        return name == null || name.isBlank()
+                || AI_PLACEHOLDER_NAME_VI.equalsIgnoreCase(name.trim())
+                || AI_PLACEHOLDER_NAME_EN.equalsIgnoreCase(name.trim());
+    }
+
     @Override
     @Transactional
     public AiLeadResponse submitFromAi(AiLeadRequest request) {
@@ -788,6 +798,12 @@ public class LeadServiceImpl implements LeadService {
             existing.setNote(existing.getNote() == null || existing.getNote().isBlank()
                     ? note.toString()
                     : existing.getNote() + "\n---\n" + note);
+            // Khách xưng tên SAU khi đã đưa SĐT (ai-service gọi lại create_lead) → thay tên tạm.
+            // Chỉ ghi đè tên tạm/rỗng — không đè tên nhân viên đã sửa tay.
+            if (request.parentName() != null && !request.parentName().isBlank()
+                    && isAiPlaceholderName(existing.getParentName())) {
+                existing.setParentName(request.parentName().trim());
+            }
             if (existing.getInterests() == null || existing.getInterests().isBlank()) {
                 existing.setInterests(request.interests());
             }
@@ -806,7 +822,7 @@ public class LeadServiceImpl implements LeadService {
         }
 
         String parentName = request.parentName() == null || request.parentName().isBlank()
-                ? ("vi".equalsIgnoreCase(partner.getSourceLang()) ? "Khách chat AI" : "AI chat visitor")
+                ? ("vi".equalsIgnoreCase(partner.getSourceLang()) ? AI_PLACEHOLDER_NAME_VI : AI_PLACEHOLDER_NAME_EN)
                 : request.parentName().trim();
         Lead lead = Lead.builder()
                 .partnerId(nodeId)
