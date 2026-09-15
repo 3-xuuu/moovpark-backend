@@ -86,6 +86,14 @@ public class AiAdminController {
         return ResponseEntity.ok(saved);
     }
 
+    // ── Sandbox ─────────────────────────────────────────────────────────
+
+    @Operation(summary = "[OWNER] Token 1 giờ cho tab Chat thử (mode sandbox không tính quota/lead — chỉ owner)")
+    @PostMapping("/sandbox-token")
+    public ResponseEntity<JsonNode> sandboxToken(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(ai.sandboxToken(requireOwner(user).rootId()));
+    }
+
     // ── Chats ───────────────────────────────────────────────────────────
 
     @Operation(summary = "[STAFF] Danh sách hội thoại AI của trường. sandbox=true → chat thử của admin")

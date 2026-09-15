@@ -126,6 +126,13 @@ public class AiServiceClient {
         return call(rest.get().uri("/api/usage?from={f}&to={t}", from == null ? "" : from, to == null ? "" : to), "usage all");
     }
 
+    // ── Sandbox (tab Chat thử) ──────────────────────────────────────────
+
+    /** Token ký HMAC cho mode sandbox của owner — thiếu thì ai-service từ chối (audit 2026-09-15 P0-3). */
+    public JsonNode sandboxToken(Integer partnerId) {
+        return call(rest.post().uri("/api/sandbox/token").contentType(MediaType.APPLICATION_JSON).body(Map.of("partnerId", partnerId)), "sandbox token");
+    }
+
     // ── Chats ───────────────────────────────────────────────────────────
 
     public JsonNode listChats(Integer partnerId, boolean sandbox) {
