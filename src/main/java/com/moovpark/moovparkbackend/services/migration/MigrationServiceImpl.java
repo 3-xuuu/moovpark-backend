@@ -36,6 +36,7 @@ import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.AccountActivationService;
 import com.moovpark.moovparkbackend.services.AiServiceClient;
+import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
 import com.moovpark.moovparkbackend.services.migration.MigrationEngine.ParsedRow;
@@ -102,6 +103,7 @@ public class MigrationServiceImpl implements MigrationService {
     private final AccountActivationService activationService;
     private final TeacherManagementService teacherManagementService;
     private final PartnerRepository partnerRepository;
+    private final TenantLanguageService tenantLanguageService;
     private final ParentRepository parentRepository;
     private final StudentRepository studentRepository;
     private final StudentClassRepository studentClassRepository;
@@ -213,7 +215,9 @@ public class MigrationServiceImpl implements MigrationService {
             }
             List<Map<String, String>> catalog = new ArrayList<>();
             for (MigrationField f : MigrationField.values()) catalog.add(Map.of("key", f.key, "label", f.labelEn));
-            JsonNode res = aiServiceClient.mapColumns(Map.of("partnerId", partnerId, "sheets", sheets, "fields", catalog));
+            // Warnings của AI hiện thẳng cho admin → viết bằng ngôn ngữ giao diện của trung tâm.
+            String lang = tenantLanguageService.uiLangFor(partnerId);
+            JsonNode res = aiServiceClient.mapColumns(Map.of("partnerId", partnerId, "lang", lang == null ? "en" : lang, "sheets", sheets, "fields", catalog));
             if (res == null || !res.has("sheets")) return base;
             for (JsonNode sheet : res.get("sheets")) {
                 String name = sheet.path("name").asText();
