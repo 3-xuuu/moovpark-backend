@@ -220,6 +220,7 @@ public class MigrationEngine {
         final Map<String, Integer> parentByPhone = new HashMap<>();   // E.164 → parentId
         final Map<String, Integer> parentByEmail = new HashMap<>();
         final Map<String, Integer> parentByExt = new HashMap<>();     // mã cũ → parentId
+        final Map<Integer, String> parentNameById = new HashMap<>();  // để message LINK nêu rõ gắn vào ai
         final Set<String> studentKeys = new HashSet<>();              // name|dob|parentId
         final Map<String, Integer> studentByExt = new HashMap<>();
         final Map<String, Integer> studentByKey = new HashMap<>();    // name|dob|parentId → id (để enroll/balance LINK)
@@ -258,6 +259,7 @@ public class MigrationEngine {
         for (Parent p : parentRepository.findByPartnerId(s.rootId)) {
             PhoneCanonicalizer.toE164(p.getPhone(), s.country).ifPresent(e -> s.parentByPhone.putIfAbsent(e, p.getId()));
             if (p.getEmail() != null && !p.getEmail().isBlank()) s.parentByEmail.putIfAbsent(p.getEmail().trim().toLowerCase(), p.getId());
+            if (p.getFullName() != null) s.parentNameById.put(p.getId(), p.getFullName());
         }
         for (Object[] t : studentRepository.findDedupeTuplesByRootTenantId(s.rootId)) {
             if (t[2] == null) continue;
@@ -622,12 +624,19 @@ public class MigrationEngine {
             return null;
         }
 
-        Integer existing = null;
-        if (!pExt.isEmpty()) existing = s.parentByExt.get(pExt);
-        if (existing == null && e164.isPresent()) existing = s.parentByPhone.get(e164.get());
-        if (existing == null && !email.isEmpty()) existing = s.parentByEmail.get(email);
+        Integer existing = null; String matchedBy = null;
+        if (!pExt.isEmpty()) { existing = s.parentByExt.get(pExt); matchedBy = "old ID"; }
+        if (existing == null && e164.isPresent()) { existing = s.parentByPhone.get(e164.get()); matchedBy = "phone"; }
+        if (existing == null && !email.isEmpty()) { existing = s.parentByEmail.get(email); matchedBy = "email"; }
         if (existing != null) {
-            out.add(created(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.LINK, parentName.isEmpty() ? studentName : parentName, "Linked to existing parent."), "PARENT", existing));
+            // Nêu rõ gắn vào AI + khớp theo gì: tên trong file khác tên trong hệ thống (cùng SĐT) là chuyện
+            // thường gặp — user phải thấy ngay ở preview thay vì bất ngờ sau khi ghi.
+            String existingName = s.parentNameById.get(existing);
+            boolean nameDiffers = existingName != null && !parentName.isEmpty() && !existingName.trim().equalsIgnoreCase(parentName);
+            String msg = "Linked to existing parent" + (existingName == null || existingName.isBlank() ? "" : " \"" + existingName.trim() + "\"")
+                    + " (same " + matchedBy + ")"
+                    + (nameDiffers ? " - name in file \"" + parentName + "\" was NOT applied." : ".");
+            out.add(created(row(s, r, MigrationEntity.PARENT, MigrationRow.Status.LINK, parentName.isEmpty() ? studentName : parentName, msg), "PARENT", existing));
             recordExternal(s, MigrationEntity.PARENT, pExt, "PARENT", existing);
             return new ParentRef(existing, "id:" + existing);
         }

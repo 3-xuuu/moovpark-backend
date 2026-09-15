@@ -310,25 +310,15 @@ public class MigrationServiceImpl implements MigrationService {
         Summary summary = new Summary();
         summary.totalRows = rows.size();
         List<MigrationRow> buffer = new ArrayList<>();
-        BigDecimal due = BigDecimal.ZERO; int credits = 0;
+        Totals totals = new Totals();
         for (ParsedRow r : rows) {
             List<MigrationRow> res = engine.process(state, r, summary);
             buffer.addAll(res);
-            for (MigrationRow m : res) {
-                if (m.getStatus() == MigrationRow.Status.ERROR) summary.errors++;
-                if (m.getStatus() == MigrationRow.Status.DUPLICATE) summary.duplicates++;
-            }
-            // Tổng kỳ vọng chỉ tính dòng SẼ ghi (BALANCE/CREDITS CREATE) → đối soát so được với DB.
-            for (MigrationRow m : res) {
-                if (m.getStatus() != MigrationRow.Status.CREATE) continue;
-                if ("BALANCE".equals(m.getEntityType())) due = due.add(MigrationNormalizer.parseMoney(r.get(MigrationField.BALANCE_DUE)).filter(v -> v.signum() > 0).orElse(BigDecimal.ZERO));
-                if ("CREDITS".equals(m.getEntityType())) credits += Math.max(0, MigrationNormalizer.parseInt(r.get(MigrationField.CREDITS_REMAINING)).orElse(0));
-            }
+            totals.accumulate(summary, r, res);
             if (buffer.size() >= 500) { rowRepository.saveAll(buffer); buffer.clear(); }
         }
         if (!buffer.isEmpty()) rowRepository.saveAll(buffer);
-        summary.totalDue = due.toPlainString();
-        summary.totalCredits = credits;
+        totals.applyTo(summary);
         job.setSummaryJson(writeJson(summary));
         job.setProgressTotal(rows.size());
         job.setProgressDone(0);
@@ -386,6 +376,9 @@ public class MigrationServiceImpl implements MigrationService {
             tx.execute(s -> rowRepository.deleteByJobIdAndPhase(jobId, MigrationRow.Phase.COMMIT));
             Summary summary = new Summary();
             summary.totalRows = rows.size();
+            // Cùng cách tính với preview: summary_json COMMIT đè lên bản preview, nên phải mang theo
+            // totalDue/totalCredits/totalPaid — không thì reconcile đọc "dự kiến 0" và báo lệch oan.
+            Totals totals = new Totals();
             int done = 0;
             for (int i = 0; i < rows.size(); i += CHUNK) {
                 List<ParsedRow> chunk = rows.subList(i, Math.min(rows.size(), i + CHUNK));
@@ -403,15 +396,13 @@ public class MigrationServiceImpl implements MigrationService {
                     }
                     final List<MigrationRow> toSave = res;
                     tx.execute(s -> rowRepository.saveAll(toSave));
-                    for (MigrationRow m : res) {
-                        if (m.getStatus() == MigrationRow.Status.ERROR) summary.errors++;
-                        if (m.getStatus() == MigrationRow.Status.DUPLICATE) summary.duplicates++;
-                    }
+                    totals.accumulate(summary, r, res);
                 }
                 done += chunk.size();
                 final int progress = done;
                 tx.execute(s -> { jobRepository.findById(jobId).ifPresent(j -> { j.setProgressDone(progress); jobRepository.save(j); }); return null; });
             }
+            totals.applyTo(summary);
             final String summaryJson = writeJson(summary);
             tx.execute(s -> {
                 jobRepository.findById(jobId).ifPresent(j -> {
@@ -478,6 +469,34 @@ public class MigrationServiceImpl implements MigrationService {
         }
     }
 
+    /**
+     * Cộng dồn lỗi/trùng + tổng tiền/buổi cho summary — dùng chung preview và run để 2 bản
+     * summary_json cùng hình dạng. Nợ/buổi CHỈ tính dòng CREATE (đối soát so với DB được);
+     * "đã đóng" chỉ để hiển thị nên cộng mọi dòng nguồn có số.
+     */
+    private static final class Totals {
+        BigDecimal due = BigDecimal.ZERO;
+        BigDecimal paid = BigDecimal.ZERO;
+        int credits = 0;
+
+        void accumulate(Summary summary, ParsedRow r, List<MigrationRow> res) {
+            for (MigrationRow m : res) {
+                if (m.getStatus() == MigrationRow.Status.ERROR) summary.errors++;
+                if (m.getStatus() == MigrationRow.Status.DUPLICATE) summary.duplicates++;
+                if (m.getStatus() != MigrationRow.Status.CREATE) continue;
+                if ("BALANCE".equals(m.getEntityType())) due = due.add(MigrationNormalizer.parseMoney(r.get(MigrationField.BALANCE_DUE)).filter(v -> v.signum() > 0).orElse(BigDecimal.ZERO));
+                if ("CREDITS".equals(m.getEntityType())) credits += Math.max(0, MigrationNormalizer.parseInt(r.get(MigrationField.CREDITS_REMAINING)).orElse(0));
+            }
+            paid = paid.add(MigrationNormalizer.parseMoney(r.get(MigrationField.BALANCE_PAID)).filter(v -> v.signum() > 0).orElse(BigDecimal.ZERO));
+        }
+
+        void applyTo(Summary summary) {
+            summary.totalDue = due.toPlainString();
+            summary.totalPaid = paid.toPlainString();
+            summary.totalCredits = credits;
+        }
+    }
+
     private static String worst(String a, String b) {
         List<String> order = List.of("CREATE", "LINK", "SKIPPED", "DUPLICATE", "ERROR");
         if (a == null) return b;
@@ -527,9 +546,15 @@ public class MigrationServiceImpl implements MigrationService {
             };
             if (exists) c[1]++;
         }
+        // "Dự kiến" = số CREATE ở pha PREVIEW (còn lưu sau khi run) — so với pha COMMIT mới có nghĩa;
+        // summary_json lúc này đã là bản COMMIT nên không dùng byEntity của nó làm kỳ vọng.
+        Map<String, Integer> plannedByEntity = new HashMap<>();
+        for (Object[] row : rowRepository.countByEntityAndStatus(job.getId(), MigrationRow.Phase.PREVIEW)) {
+            if (MigrationRow.Status.CREATE.equals(row[1])) plannedByEntity.merge(String.valueOf(row[0]), ((Number) row[2]).intValue(), Integer::sum);
+        }
         List<ReconcileLine> lines = new ArrayList<>();
         for (Map.Entry<String, int[]> e : counts.entrySet()) {
-            int planned = preview == null ? 0 : preview.byEntity.getOrDefault(e.getKey(), Map.of()).getOrDefault("CREATE", 0);
+            int planned = plannedByEntity.getOrDefault(e.getKey(), 0);
             lines.add(new ReconcileLine(e.getKey(), planned, e.getValue()[0], e.getValue()[1], e.getValue()[0] - e.getValue()[1]));
         }
         String duePlanned = preview == null || preview.totalDue == null ? "0" : preview.totalDue;
