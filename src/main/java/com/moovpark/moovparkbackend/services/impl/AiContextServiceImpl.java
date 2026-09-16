@@ -28,6 +28,7 @@ import com.moovpark.moovparkbackend.services.KeyConfigService;
 import com.moovpark.moovparkbackend.services.ReviewService;
 import com.moovpark.moovparkbackend.services.ScheduleService;
 import com.moovpark.moovparkbackend.services.TenantService;
+import com.moovpark.moovparkbackend.services.quota.AiCreditEntitlementResolver;
 import com.moovpark.moovparkbackend.utils.LanguageResolver;
 import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
@@ -61,6 +62,7 @@ import java.util.stream.Collectors;
 public class AiContextServiceImpl implements AiContextService {
 
     private final PartnerRepository partnerRepository;
+    private final AiCreditEntitlementResolver aiCreditEntitlementResolver;
     private final TenantService tenantService;
     private final FaqService faqService;
     private final KeyConfigService keyConfigService;
@@ -124,19 +126,42 @@ public class AiContextServiceImpl implements AiContextService {
         );
     }
 
+    /**
+     * Giá trị cố định cho field {@code aiMonthlyTurns} đã deprecate.
+     *
+     * WHY vẫn trả -1 thay vì trả số credit: ai-service bản ĐANG CHẠY dùng field này
+     * làm trần lượt. Trả số credit vào đó sẽ thành gate kép — lượt bị chặn bởi hạn
+     * mức tính theo đơn vị khác, với thông báo sai. Giữ -1 cho tới khi ai-service
+     * chuyển hẳn sang {@code aiMonthlyCredits}, rồi mới xoá field.
+     */
+    private static final int AI_MONTHLY_TURNS_DEPRECATED = -1;
+
+    /** Root của cây (zone → root). Khớp cách Profile.rootTenantId được tính bên dưới. */
+    private Partner resolveRoot(Partner partner) {
+        Integer rootId = partner.getParentId();
+        if (rootId == null || rootId.equals(partner.getId())) return partner;
+        return partnerRepository.findById(rootId).orElse(partner);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public AiContextSlice<AiContextResponse.Profile> getProfile(Integer partnerId, String lang) {
         Partner partner = requirePublicPartner(partnerId);
         String resolvedLang = resolveLang(partner, lang);
+
+        // Hạn mức AI khoá theo ROOT, không theo node: widget của zone/chi nhánh tiêu
+        // chung ví với root (ai-service gom chats.root_id / usage_daily cùng cách).
+        Partner root = resolveRoot(partner);
+        int credits = aiCreditEntitlementResolver.monthlyCreditsFor(root);
+        boolean aiEnabled = credits == AiCreditEntitlementResolver.UNLIMITED || credits > 0;
+
         AiContextResponse.Profile profile = new AiContextResponse.Profile(
                 partner.getId(), partner.getName(), partner.getIntroduction(),
                 partner.getPhone(), partner.getEmail(), partner.getAddress(), resolvedLang,
                 partner.getSlug(), buildSubdomain(partner.getSlug()), activeCustomDomain(partner),
                 partner.getParentId() != null ? partner.getParentId() : partner.getId(),
                 TimeZoneResolver.fromCountry(partner.getCountry()).getId(),
-                // TODO gate theo gói (plan_limits.allow_ai_chat / ai_monthly_turns) — chờ chốt plan §14 câu 6.
-                true, -1);
+                aiEnabled, AI_MONTHLY_TURNS_DEPRECATED, credits);
         return new AiContextSlice<>(partnerId, resolvedLang, profile);
     }
 

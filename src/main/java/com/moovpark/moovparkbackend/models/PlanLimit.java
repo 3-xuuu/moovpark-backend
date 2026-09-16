@@ -133,6 +133,21 @@ public class PlanLimit {
     @Column(name = "attachment_retention_days")
     private Integer attachmentRetentionDays;
 
+    /**
+     * Credit Moov AI cấp cho ví ROOT mỗi tháng (AI_ADDON_PRICING_PLAN §4.1).
+     *
+     * QUY ƯỚC RIÊNG, KHÁC các cột khác của bảng này: 0 = TẮT AI (không phải "chặn
+     * tạo mới"), -1 = không giới hạn. Mặc định 0 để một gói chưa ai cân nhắc thì
+     * không tự nhiên được phát credit.
+     *
+     * Cấp PHẲNG theo root, KHÔNG nhân theo số chi nhánh: bỏ được cả lớp đồng bộ với
+     * `centerCount` (nguồn lệch hoá đơn), và chuỗi lớn chạm trần sớm chính là tệp
+     * nên mua add-on. Ghi đè theo từng root nằm ở `ai_addon_subscriptions`.
+     */
+    @Column(name = "ai_monthly_credits", nullable = false)
+    @Builder.Default
+    private Integer aiMonthlyCredits = 0;
+
     @Column(name = "note", length = 255)
     private String note;
 

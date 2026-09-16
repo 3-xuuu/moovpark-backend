@@ -53,10 +53,26 @@ public record AiContextResponse(
                           Integer rootTenantId,
                           /** IANA timezone theo country partner — "hôm nay" cho AI. */
                           String timezone,
-                          /** Center bật/tắt AI. Gate theo gói (plan_limits) sẽ nối sau khi chốt §14 câu 6. */
+                          /**
+                           * Center có được dùng AI không — suy ra từ {@code aiMonthlyCredits > 0},
+                           * không phải cờ riêng. 0 credit = tắt AI với tenant này.
+                           */
                           boolean aiEnabled,
-                          /** Trần lượt chat/tháng theo root; -1 = không giới hạn. */
-                          int aiMonthlyTurns) {}
+                          /**
+                           * DEPRECATED — thay bằng {@link #aiMonthlyCredits}. Giữ để ai-service bản
+                           * đang chạy không vỡ khi BE deploy trước (contract chỉ được THÊM field,
+                           * xem CLAUDE.md của ai-service). Luôn trả -1; ai-service mới bỏ qua nó.
+                           * Sẽ xoá khi ai-service chuyển xong sang aiMonthlyCredits.
+                           */
+                          int aiMonthlyTurns,
+                          /**
+                           * Trần credit/tháng cho ví ROOT (AI_ADDON_PRICING_PLAN §4.1).
+                           * -1 = không giới hạn · 0 = tắt AI · >0 = trần cụ thể.
+                           *
+                           * Đây là số ĐƯỢC CẤP. Số ĐÃ TIÊU do ai-service tự đếm trong
+                           * {@code ai_credit_events} — BE không giữ sổ tiêu.
+                           */
+                          int aiMonthlyCredits) {}
 
     public record Program(Integer id, String name, String description, List<Course> courses) {}
 
