@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +59,23 @@ class AiCreditEntitlementResolverTest {
     void trialGetsTheTasterAllowance() {
         seedLimit("TRIAL", 200);
         assertThat(resolver.monthlyCreditsFor(root(1, "Trial"), TODAY)).isEqualTo(200);
+    }
+
+    @Test
+    void trialCreditPeriodStartsOnceAtTrialStartNotEveryMonth() {
+        Partner trial = Partner.builder()
+                .id(1).planName("Trial")
+                .trialStartDate(LocalDateTime.of(2026, 7, 3, 10, 30))
+                .build();
+
+        assertThat(resolver.creditPeriodStartFor(trial, TODAY)).isEqualTo(LocalDate.of(2026, 7, 3));
+        assertThat(resolver.creditPeriodStartFor(trial, TODAY.plusMonths(1))).isEqualTo(LocalDate.of(2026, 7, 3));
+    }
+
+    @Test
+    void paidCreditPeriodStillResetsAtMonthStart() {
+        assertThat(resolver.creditPeriodStartFor(root(1, "Professional"), TODAY))
+                .isEqualTo(LocalDate.of(2026, 9, 1));
     }
 
     @Test

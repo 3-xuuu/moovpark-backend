@@ -49,8 +49,8 @@ public class AiCreditBalanceService {
 
         int granted = entitlement.monthlyCreditsFor(root);
         boolean unlimited = granted == AiCreditEntitlementResolver.UNLIMITED;
-        String monthStart = LocalDate.now(TimeZoneResolver.fromCountry(root.getCountry()))
-                .withDayOfMonth(1).toString();
+        LocalDate today = LocalDate.now(TimeZoneResolver.fromCountry(root.getCountry()));
+        String monthStart = entitlement.creditPeriodStartFor(root, today).toString();
 
         int spent = 0;
         int held = 0;

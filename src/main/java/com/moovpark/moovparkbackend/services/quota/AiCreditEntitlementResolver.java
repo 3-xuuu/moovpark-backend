@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * Resolve hạn mức credit Moov AI của 1 root — nguồn sự thật cho `/profile` mà
@@ -68,6 +69,23 @@ public class AiCreditEntitlementResolver {
         // CỘNG THÊM, không thay thế: khách mua add-on vẫn giữ phần gồm sẵn trong gói.
         // Thay thế sẽ khiến người mua bậc rẻ nhất bị TỤT hạn mức so với lúc chưa mua.
         return bundled + addon;
+    }
+
+    /**
+     * Mốc bắt đầu kỳ credit hiện tại. Trial là bucket một lần nên đếm từ ngày bắt đầu
+     * trial; các gói trả phí và add-on vẫn reset vào đầu tháng.
+     */
+    public LocalDate creditPeriodStartFor(Partner root, LocalDate today) {
+        PlanType plan = PlanType.fromDisplayName(root.getPlanName());
+        if (plan == PlanType.TRIAL) {
+            LocalDateTime started = root.getTrialStartDate();
+            // Dữ liệu legacy có thể thiếu trial_start_date. Fail-safe: dùng ngày tạo nếu có,
+            // cuối cùng mới dùng today; tuyệt đối không quay về đầu tháng và cấp lại định kỳ.
+            if (started != null) return started.toLocalDate();
+            if (root.getCreatedAt() != null) return root.getCreatedAt().toLocalDate();
+            return today;
+        }
+        return today.withDayOfMonth(1);
     }
 
     /** Có được dùng Moov AI không — suy ra từ hạn mức, không phải cờ riêng. */

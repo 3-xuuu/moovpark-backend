@@ -72,7 +72,12 @@ public record AiContextResponse(
                            * Đây là số ĐƯỢC CẤP. Số ĐÃ TIÊU do ai-service tự đếm trong
                            * {@code ai_credit_events} — BE không giữ sổ tiêu.
                            */
-                          int aiMonthlyCredits) {}
+                          int aiMonthlyCredits,
+                          /**
+                           * Mốc cộng usage cho bucket hiện tại (ISO date). Trial dùng ngày bắt đầu
+                           * trial để 200 credit là one-time; gói trả phí dùng ngày đầu tháng.
+                           */
+                          String aiCreditPeriodStart) {}
 
     public record Program(Integer id, String name, String description, List<Course> courses) {}
 

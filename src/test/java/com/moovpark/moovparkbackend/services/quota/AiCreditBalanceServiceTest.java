@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.services.AiServiceClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,6 +76,23 @@ class AiCreditBalanceServiceTest {
         assertThat(b.stale()).isFalse();
         assertThat(b.byPurpose()).hasSize(1);
         assertThat(b.byPartner().get(0).partnerId()).isEqualTo(99);
+    }
+
+    @Test
+    void trialBalanceQueriesUsageFromTrialStartInsteadOfCurrentMonth() throws Exception {
+        when(partners.findById(ROOT)).thenReturn(Optional.of(Partner.builder()
+                .id(ROOT).planName("Trial")
+                .trialStartDate(LocalDateTime.of(2026, 6, 12, 8, 0))
+                .build()));
+        when(planLimits.findByPlanCode("TRIAL"))
+                .thenReturn(Optional.of(PlanLimit.builder().aiMonthlyCredits(200).build()));
+        aiReturns("{\"spent\":30,\"held\":0}");
+
+        CreditBalance b = service.forRoot(ROOT);
+
+        verify(ai).credits(ROOT, "2026-06-12");
+        assertThat(b.granted()).isEqualTo(200);
+        assertThat(b.remaining()).isEqualTo(170);
     }
 
     @Test

@@ -154,6 +154,8 @@ public class AiContextServiceImpl implements AiContextService {
         Partner root = resolveRoot(partner);
         int credits = aiCreditEntitlementResolver.monthlyCreditsFor(root);
         boolean aiEnabled = credits == AiCreditEntitlementResolver.UNLIMITED || credits > 0;
+        java.time.LocalDate creditPeriodStart = aiCreditEntitlementResolver.creditPeriodStartFor(
+                root, java.time.LocalDate.now(TimeZoneResolver.fromCountry(root.getCountry())));
 
         AiContextResponse.Profile profile = new AiContextResponse.Profile(
                 partner.getId(), partner.getName(), partner.getIntroduction(),
@@ -161,7 +163,7 @@ public class AiContextServiceImpl implements AiContextService {
                 partner.getSlug(), buildSubdomain(partner.getSlug()), activeCustomDomain(partner),
                 partner.getParentId() != null ? partner.getParentId() : partner.getId(),
                 TimeZoneResolver.fromCountry(partner.getCountry()).getId(),
-                aiEnabled, AI_MONTHLY_TURNS_DEPRECATED, credits);
+                aiEnabled, AI_MONTHLY_TURNS_DEPRECATED, credits, creditPeriodStart.toString());
         return new AiContextSlice<>(partnerId, resolvedLang, profile);
     }
 
