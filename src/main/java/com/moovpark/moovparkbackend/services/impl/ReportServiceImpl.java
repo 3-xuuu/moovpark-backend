@@ -280,6 +280,15 @@ public class ReportServiceImpl implements ReportService {
         course.put("term", request.term() != null ? request.term() : (template != null ? template.getTerm() : null));
 
         var body = new java.util.LinkedHashMap<String, Object>();
+        // Danh tính tenant — ai-service cần để TÍNH CREDIT cho đúng ví.
+        //
+        // WHY gửi cả hai: `root_id` là ví (cấp + chặn ở root), `partner_id` là node
+        // thật sự phát sinh (để còn trả lời được "chi nhánh nào đốt hết credit của
+        // cả chuỗi"). Thiếu root_id thì nháp báo cáo không thuộc về ai và chạy MIỄN
+        // PHÍ — đây là hành động ĐẮT NHẤT trong rate card, nên đó là lỗ hổng doanh
+        // thu chứ không phải thiếu sót nhỏ.
+        body.put("root_id", rootTenantId);
+        body.put("partner_id", branchId != null ? branchId : rootTenantId);
         body.put("lang", lang);
         body.put("student", studentNode);
         body.put("course", course);
