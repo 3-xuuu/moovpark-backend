@@ -1120,9 +1120,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      *    fix, KHÔNG cho user mua với giá 0.
      */
     private ResolvedPlan resolveActivePlan(PlanType type) {
-        SubscriptionPlan plan = planRepository.findByCode(type.name())
+        SubscriptionPlan plan = planRepository.findByCode(type.code())
                 .orElseThrow(() -> new BusinessException(
-                        "Plan không tồn tại trong catalog: " + type.name()));
+                        "Plan không tồn tại trong catalog: " + type.code()));
         PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId())
                 .orElseThrow(() -> new BusinessException(
                         "Không có pricing active cho gói " + plan.getDisplayName()

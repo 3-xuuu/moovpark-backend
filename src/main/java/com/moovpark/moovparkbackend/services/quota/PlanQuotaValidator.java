@@ -154,7 +154,7 @@ public class PlanQuotaValidator {
                 : partnerRepository.findById(rootId).orElse(caller);
 
         PlanType plan = PlanType.fromDisplayName(root.getPlanName());
-        PlanLimit limit = planLimitRepository.findByPlanCode(plan.name()).orElse(null);
+        PlanLimit limit = planLimitRepository.findByPlanCode(plan.code()).orElse(null);
         return new PlanContext(plan.getDisplayName(), rootId, root, limit);
     }
 
@@ -168,7 +168,7 @@ public class PlanQuotaValidator {
      */
     public Integer resolveAttachmentRetentionDays(Partner root) {
         PlanType plan = PlanType.fromDisplayName(root.getPlanName());
-        return planLimitRepository.findByPlanCode(plan.name())
+        return planLimitRepository.findByPlanCode(plan.code())
                 .map(PlanLimit::getAttachmentRetentionDays)
                 .orElse(null);
     }

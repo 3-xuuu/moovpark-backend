@@ -48,6 +48,33 @@ public enum PlanType {
 
     public String getDisplayName() { return displayName; }
 
+    /**
+     * Ma gói trong DB (subscription_plans.code) — KHONG phai lúc nào cũng bằng
+     * {@link #name()}.
+     *
+     * WHY method rieng thay vi dung name() nhu truoc?
+     * -> Migration V20260620_01 doi ENTERPRISE thanh code 'HYPER_LICENSING' trong DB,
+     *    nhung hang enum o day van la HYPER_LICENSE. Moi cho goi
+     *    findByPlanCode(plan.name()) cho tenant Hyper deu tra ve "HYPER_LICENSE",
+     *    khong khop row 'HYPER_LICENSING' -> KHONG tim thay plan_limits.
+     *
+     *    Loi nay bi CHE KHUAT tu truoc den nay: PlanQuotaValidator co chu truong
+     *    FAIL-OPEN khi thieu row (cho phep + log warn), ma plan_limits cua Hyper lai
+     *    toan -1/true (unlimited) — fail-open va row that tinh co trung ket qua, nen
+     *    khong ai thay gi bat thuong.
+     *
+     *    No ngung vo hai ngay khi plan_limits co mot cot HUU HAN cho Hyper
+     *    (ai_monthly_credits = 20000): tra null -> fail-open -> Hyper duoc credit
+     *    VO HAN mot cach im lang. Do la lo hong doanh thu, nen phai sua truoc khi
+     *    them cot do.
+     *
+     * Dung method nay o MOI cho tra cuu theo code DB. {@link #name()} chi con dung
+     * cho semantic check trong Java (ordinal, so sanh enum).
+     */
+    public String code() {
+        return this == HYPER_LICENSE ? "HYPER_LICENSING" : name();
+    }
+
     // ────────────────────────────────────────────────────────────────────
     // Pricing getters — DEPRECATED, dùng plan_pricing table thay thế.
     //
