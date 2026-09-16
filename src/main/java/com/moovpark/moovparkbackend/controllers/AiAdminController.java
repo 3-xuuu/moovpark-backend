@@ -130,6 +130,18 @@ public class AiAdminController {
         return ResponseEntity.ok(aiCreditBalanceService.forRoot(requireOwner(user).rootId()));
     }
 
+    @Operation(summary = "[OWNER] Lịch sử tiêu credit Moov AI, phân trang bằng cursor")
+    @GetMapping("/credits/ledger")
+    public ResponseEntity<JsonNode> creditLedger(
+            @AuthenticationPrincipal User user,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "30") Integer limit) {
+        return ResponseEntity.ok(ai.creditLedger(
+                requireOwner(user).rootId(), from, to, cursor, Math.min(100, Math.max(1, limit))));
+    }
+
     @Operation(summary = "[OWNER] Bỏ cache dữ liệu tenant ở ai-service (sau khi sửa FAQ/giá…)")
     @PostMapping("/cache/invalidate")
     public ResponseEntity<Void> invalidate(@AuthenticationPrincipal User user) {

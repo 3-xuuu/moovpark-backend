@@ -136,6 +136,17 @@ public class AiServiceClient {
         return call(rest.get().uri("/api/credits/{r}?monthStart={m}", rootId, monthStart), "credits");
     }
 
+    /** Ledger tenant-safe: ai-service đã loại cost/shape nội bộ khỏi response. */
+    public JsonNode creditLedger(Integer rootId, String from, String to, String cursor, Integer limit) {
+        return call(rest.get().uri(builder -> builder
+                .path("/api/credits/{r}/ledger")
+                .queryParamIfPresent("from", java.util.Optional.ofNullable(from))
+                .queryParamIfPresent("to", java.util.Optional.ofNullable(to))
+                .queryParamIfPresent("cursor", java.util.Optional.ofNullable(cursor))
+                .queryParam("limit", limit == null ? 30 : limit)
+                .build(rootId)), "credit ledger");
+    }
+
     // ── Sandbox (tab Chat thử) ──────────────────────────────────────────
 
     /** Token ký HMAC cho mode sandbox của owner — thiếu thì ai-service từ chối (audit 2026-09-15 P0-3). */
