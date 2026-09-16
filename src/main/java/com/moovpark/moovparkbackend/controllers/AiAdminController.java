@@ -3,7 +3,9 @@ package com.moovpark.moovparkbackend.controllers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.dto.response.AiCreditResponses;
 import com.moovpark.moovparkbackend.services.AiServiceClient;
+import com.moovpark.moovparkbackend.services.quota.AiCreditBalanceService;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -34,6 +36,7 @@ public class AiAdminController {
 
     private final AiServiceClient ai;
     private final CallerContextService callerContextService;
+    private final AiCreditBalanceService aiCreditBalanceService;
 
     private CallerContext ctx(User user) {
         return callerContextService.resolve(user);
@@ -117,6 +120,14 @@ public class AiAdminController {
                                           @RequestParam(required = false) String from,
                                           @RequestParam(required = false) String to) {
         return ResponseEntity.ok(ai.usageForRoot(requireOwner(user).rootId(), from, to));
+    }
+
+    @Operation(summary = "[OWNER] Số dư credit Moov AI tháng này (hạn mức + đã tiêu)")
+    @GetMapping("/credits")
+    public ResponseEntity<AiCreditResponses.CreditBalance> credits(@AuthenticationPrincipal User user) {
+        // requireOwner giống /usage: số dư là dữ liệu tài chính của trường, không phải
+        // thông tin vận hành cho staff chi nhánh.
+        return ResponseEntity.ok(aiCreditBalanceService.forRoot(requireOwner(user).rootId()));
     }
 
     @Operation(summary = "[OWNER] Bỏ cache dữ liệu tenant ở ai-service (sau khi sửa FAQ/giá…)")

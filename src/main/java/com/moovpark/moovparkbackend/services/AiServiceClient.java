@@ -126,6 +126,16 @@ public class AiServiceClient {
         return call(rest.get().uri("/api/usage?from={f}&to={t}", from == null ? "" : from, to == null ? "" : to), "usage all");
     }
 
+    /**
+     * Phần TIÊU THỤ của ví credit tháng này (AI_ADDON_PRICING_PLAN §3.2).
+     *
+     * Chỉ trả đã-tiêu/đang-giữ; hạn mức được cấp là của BE, ai-service không biết.
+     * Ghép hai nửa ở {@code AiCreditBalanceService}.
+     */
+    public JsonNode credits(Integer rootId, String monthStart) {
+        return call(rest.get().uri("/api/credits/{r}?monthStart={m}", rootId, monthStart), "credits");
+    }
+
     // ── Sandbox (tab Chat thử) ──────────────────────────────────────────
 
     /** Token ký HMAC cho mode sandbox của owner — thiếu thì ai-service từ chối (audit 2026-09-15 P0-3). */

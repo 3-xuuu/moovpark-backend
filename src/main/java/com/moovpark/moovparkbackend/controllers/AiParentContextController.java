@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.AiParentContextResponse;
+import com.moovpark.moovparkbackend.dto.response.AiParentEntitlementResponse;
 import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Student;
@@ -10,6 +11,7 @@ import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.services.AppIdentityGuard;
 import com.moovpark.moovparkbackend.services.ScheduleService;
+import com.moovpark.moovparkbackend.services.quota.AiCreditBalanceService;
 import com.moovpark.moovparkbackend.utils.TimeZoneResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -55,6 +57,28 @@ public class AiParentContextController {
     private final StudentClassRepository studentClassRepository;
     private final PartnerRepository partnerRepository;
     private final ScheduleService scheduleService;
+    private final AiCreditBalanceService aiCreditBalanceService;
+
+    @Operation(summary = "[APP] Moov AI availability for the authenticated parent's center")
+    @GetMapping("/entitlement")
+    @PreAuthorize("hasRole('PARENT')")
+    @Transactional(readOnly = true)
+    public ResponseEntity<AiParentEntitlementResponse> entitlement(@AuthenticationPrincipal User user) {
+        Parent parent = identityGuard.requireParent(user, null);
+        var node = partnerRepository.findById(parent.getPartnerId()).orElse(null);
+        if (node == null) {
+            return ResponseEntity.ok(new AiParentEntitlementResponse(false, false, 0, false, false));
+        }
+        Integer rootId = node.getParentId() != null ? node.getParentId() : node.getId();
+        var balance = aiCreditBalanceService.forRoot(rootId);
+
+        // Consumption temporarily unavailable must not hide a paid feature. The
+        // runtime gate in ai-service remains authoritative while `stale=true`.
+        boolean available = balance.aiEnabled()
+                && (balance.stale() || balance.unlimited() || (balance.remaining() != null && balance.remaining() > 0));
+        return ResponseEntity.ok(new AiParentEntitlementResponse(
+                balance.aiEnabled(), available, balance.remaining(), balance.unlimited(), balance.stale()));
+    }
 
     @Operation(summary = "[APP] Children + next-7-day sessions of the authenticated parent, for Moov AI")
     @GetMapping("/me")
