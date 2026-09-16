@@ -57,6 +57,10 @@ public interface PaymentService {
                                             String promoCode, BigDecimal quotedFxRate,
                                             String clientIp);
 
+    /** Tạo checkout add-on Moov AI theo tier server-side. */
+    CheckoutResult initAiAddonCheckout(Integer partnerId, String tier,
+                                       BigDecimal quotedFxRate, String clientIp);
+
     /**
      * Xử lý callback/IPN từ gateway.
      *

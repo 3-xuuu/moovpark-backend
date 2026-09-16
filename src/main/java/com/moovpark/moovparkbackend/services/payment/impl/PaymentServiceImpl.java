@@ -150,6 +150,27 @@ public class PaymentServiceImpl implements PaymentService {
         return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
     }
 
+    @Override
+    @Transactional
+    public CheckoutResult initAiAddonCheckout(Integer partnerId, String tier,
+                                               BigDecimal quotedFxRate, String clientIp) {
+        Partner partner = loadPartner(partnerId);
+        PaymentGateway gateway = gatewayResolver.resolveFor(partner);
+        String orderId = generateOrderId("AIA", partnerId);
+
+        CheckoutPreparation prep = subscriptionService.prepareAiAddonCheckout(partner, tier, orderId);
+        prep = settlementConverter.toSettlement(prep, quotedFxRate);
+        invoiceRepository.save(prep.invoice());
+
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
+        persistProviderOrderRef(prep, initResult);
+        auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
+
+        log.info("AI add-on checkout initialized: orderId={}, tier={}, provider={}, amount={} {}",
+                orderId, tier, gateway.provider(), prep.amount(), prep.currency());
+        return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // CALLBACK / IPN
     // ──────────────────────────────────────────────────────────────────────────

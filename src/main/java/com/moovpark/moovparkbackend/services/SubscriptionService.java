@@ -61,6 +61,9 @@ public interface SubscriptionService {
     CheckoutPreparation prepareStudentTopUpCheckout(Partner partner, int additionalBlocks,
                                                     String promoCode, String orderId);
 
+    /** Build invoice tháng cho một tier Moov AI; entitlement chỉ bật sau callback PAID. */
+    CheckoutPreparation prepareAiAddonCheckout(Partner partner, String tier, String orderId);
+
     /**
      * Validate + preview mức giảm của 1 mã cho đơn của partner — read-only.
      *
