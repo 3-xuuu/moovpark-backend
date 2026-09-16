@@ -115,4 +115,11 @@ class RoleAuthorizationInvariantTest {
         assertFalse(Arrays.stream(Endpoints.STAFF_ROUTES)
                 .noneMatch("/api/partner/payroll/**"::equals));
     }
+
+    @Test
+    void migrationCenterIsRestrictedToTenantRootOwners() {
+        var guard = MigrationController.class.getAnnotation(PreAuthorize.class);
+        assertNotNull(guard);
+        assertEquals("hasAnyRole('CENTER','COMPLEX')", guard.value());
+    }
 }

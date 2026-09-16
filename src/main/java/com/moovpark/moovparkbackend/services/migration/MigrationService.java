@@ -24,7 +24,7 @@ public interface MigrationService {
                      int progressDone, int progressTotal, String errorMessage,
                      LocalDateTime createdAt, LocalDateTime startedAt, LocalDateTime finishedAt, LocalDateTime rolledBackAt) {}
 
-    record JobItem(Long id, MigrationJob.Status status, String fileName, String sourceSystem, Summary summary,
+    record JobItem(Long id, MigrationJob.Status status, String fileName, String sourceSystem, Integer branchId, Summary summary,
                    LocalDateTime createdAt, LocalDateTime finishedAt) {}
 
     record FieldInfo(String key, String entity, String labelVi, String labelEn) {}

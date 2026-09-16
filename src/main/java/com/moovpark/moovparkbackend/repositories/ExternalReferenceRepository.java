@@ -18,6 +18,8 @@ public interface ExternalReferenceRepository extends JpaRepository<ExternalRefer
             Integer rootPartnerId, String sourceSystem, String entityType);
 
     @Modifying
-    @Query("DELETE FROM ExternalReference e WHERE e.jobId = :jobId")
-    int deleteByJobId(@Param("jobId") Long jobId);
+    @Query("DELETE FROM ExternalReference e WHERE e.jobId = :jobId AND e.targetType = :targetType AND e.targetId = :targetId")
+    int deleteByJobAndTarget(@Param("jobId") Long jobId,
+                             @Param("targetType") String targetType,
+                             @Param("targetId") Integer targetId);
 }

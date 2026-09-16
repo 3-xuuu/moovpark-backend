@@ -57,6 +57,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -127,6 +129,9 @@ public class MigrationServiceImpl implements MigrationService {
     @Value("${app.migration.ai-mapping:true}")
     private boolean aiMapping;
 
+    @Value("${app.migration.stale-after-minutes:30}")
+    private int staleAfterMinutes;
+
     // ═══════════════════════════ Catalog ═══════════════════════════
 
     @Override
@@ -169,9 +174,14 @@ public class MigrationServiceImpl implements MigrationService {
         int total = profiles.stream().mapToInt(SheetProfile::rowCount).sum();
         if (total > MAX_ROWS) throw new BusinessException("File has " + total + " rows — max " + MAX_ROWS + " per migration. Split it.");
 
+        String fp = MigrationWorkbook.fingerprint(profiles);
+        String effectiveSource = sourceSystem == null || sourceSystem.isBlank()
+                ? "excel:" + fp.substring(0, Math.min(24, fp.length()))
+                : sourceSystem.trim();
+
         MigrationJob job = jobRepository.save(MigrationJob.builder()
                 .rootPartnerId(ctx.rootId()).branchId(branchId).actorUserId(actorUserId)
-                .sourceSystem(sourceSystem == null || sourceSystem.isBlank() ? null : sourceSystem.trim())
+                .sourceSystem(effectiveSource)
                 .status(MigrationJob.Status.DRAFT).fileName(name).fileSha256(sha256(bytes))
                 .progressTotal(total).build());
 
@@ -187,7 +197,6 @@ public class MigrationServiceImpl implements MigrationService {
         }
 
         // Mapping: nhớ theo fingerprint → AI → heuristic.
-        String fp = MigrationWorkbook.fingerprint(profiles);
         Mapping mapping = mappingRepository.findByRootPartnerIdAndHeaderFingerprint(ctx.rootId(), fp)
                 .map(m -> {
                     m.setLastUsedAt(LocalDateTime.now());
@@ -200,19 +209,19 @@ public class MigrationServiceImpl implements MigrationService {
             mapping = MigrationHeaderMatcher.heuristic(profiles);
             if (aiMapping) mapping = mergeAiMapping(mapping, profiles, ctx.rootId());
         }
-        job.setSheetsJson(writeJson(profiles));
+        // Sample cells may contain child/parent PII. Keep them in memory for this
+        // response only; persist headers and row counts, never raw sample values.
+        job.setSheetsJson(writeJson(withoutSamples(profiles)));
         job.setMappingJson(writeJson(mapping));
         job.setStatus(MigrationJob.Status.MAPPED);
-        return toDetail(jobRepository.save(job));
+        return toDetail(jobRepository.save(job), profiles);
     }
 
     /** AI đề xuất → đè lên heuristic ở cột AI tự tin hơn (≥0.7). Lỗi AI → giữ heuristic, ghi warning. */
     private Mapping mergeAiMapping(Mapping base, List<SheetProfile> profiles, Integer partnerId) {
         try {
             List<Map<String, Object>> sheets = new ArrayList<>();
-            for (SheetProfile p : profiles) {
-                sheets.add(Map.of("name", p.name(), "headers", p.headers(), "sampleRows", p.samples()));
-            }
+            for (SheetProfile p : profiles) sheets.add(Map.of("name", p.name(), "headers", p.headers()));
             List<Map<String, String>> catalog = new ArrayList<>();
             for (MigrationField f : MigrationField.values()) catalog.add(Map.of("key", f.key, "label", f.labelEn));
             // Warnings của AI hiện thẳng cho admin → viết bằng ngôn ngữ giao diện của trung tâm.
@@ -248,14 +257,16 @@ public class MigrationServiceImpl implements MigrationService {
     @Override
     @Transactional(readOnly = true)
     public JobDetail getJob(Long jobId, CallerContext ctx) {
+        requireRootAdmin(ctx);
         return toDetail(load(jobId, ctx));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<JobItem> listJobs(CallerContext ctx, int limit) {
+        requireRootAdmin(ctx);
         return jobRepository.findByRootPartnerIdOrderByCreatedAtDesc(ctx.rootId(), PageRequest.of(0, Math.max(1, Math.min(limit, 100))))
-                .stream().map(j -> new JobItem(j.getId(), j.getStatus(), j.getFileName(), j.getSourceSystem(),
+                .stream().map(j -> new JobItem(j.getId(), j.getStatus(), j.getFileName(), j.getSourceSystem(), j.getBranchId(),
                         readJson(j.getSummaryJson(), Summary.class), j.getCreatedAt(), j.getFinishedAt())).toList();
     }
 
@@ -348,10 +359,28 @@ public class MigrationServiceImpl implements MigrationService {
         job.setStrict(strict);
         job.setStatus(MigrationJob.Status.RUNNING);
         job.setStartedAt(LocalDateTime.now());
+        job.setHeartbeatAt(LocalDateTime.now());
         job.setProgressDone(0);
         job.setErrorMessage(null);
-        jobRepository.save(job);
-        self().runAsync(job.getId());
+        jobRepository.saveAndFlush(job);
+        // Never start the worker before RUNNING is durably committed. Starting it
+        // inside the transaction can race with rollback/commit on another thread.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    self().runAsync(job.getId());
+                } catch (RuntimeException ex) {
+                    jobRepository.findById(job.getId()).ifPresent(j -> {
+                        j.setStatus(MigrationJob.Status.FAILED);
+                        j.setFinishedAt(LocalDateTime.now());
+                        j.setErrorMessage("Migration worker could not be scheduled: " + ex.getMessage());
+                        jobRepository.save(j);
+                    });
+                    log.error("Could not schedule migration job {}", job.getId(), ex);
+                }
+            }
+        });
         return toDetail(job);
     }
 
@@ -364,11 +393,11 @@ public class MigrationServiceImpl implements MigrationService {
     @org.springframework.context.annotation.Lazy
     void setSelfRef(MigrationServiceImpl selfRef) { this.selfRef = selfRef; }
 
-    @Async
+    @Async("migrationExecutor")
     public void runAsync(Long jobId) {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         MigrationJob job = tx.execute(s -> jobRepository.findById(jobId).orElse(null));
-        if (job == null) return;
+        if (job == null || job.getStatus() != MigrationJob.Status.RUNNING) return;
         try {
             List<SheetProfile> profiles = readJson(job.getSheetsJson(), new TypeReference<List<SheetProfile>>() {});
             Mapping mapping = readJson(job.getMappingJson(), Mapping.class);
@@ -385,6 +414,18 @@ public class MigrationServiceImpl implements MigrationService {
             Totals totals = new Totals();
             int done = 0;
             for (int i = 0; i < rows.size(); i += CHUNK) {
+                Boolean stillRunning = tx.execute(s -> jobRepository.findById(jobId)
+                        .map(j -> {
+                            if (j.getStatus() != MigrationJob.Status.RUNNING) return false;
+                            j.setHeartbeatAt(LocalDateTime.now());
+                            jobRepository.save(j);
+                            return true;
+                        })
+                        .orElse(false));
+                if (!Boolean.TRUE.equals(stillRunning)) {
+                    log.warn("Stopping migration worker for job {} because it is no longer RUNNING", jobId);
+                    return;
+                }
                 List<ParsedRow> chunk = rows.subList(i, Math.min(rows.size(), i + CHUNK));
                 for (ParsedRow r : chunk) {
                     // 1 dòng nguồn = 1 transaction: lỗi dòng không kéo cả chunk, và lenient vẫn ghi dòng tốt.
@@ -404,14 +445,20 @@ public class MigrationServiceImpl implements MigrationService {
                 }
                 done += chunk.size();
                 final int progress = done;
-                tx.execute(s -> { jobRepository.findById(jobId).ifPresent(j -> { j.setProgressDone(progress); jobRepository.save(j); }); return null; });
+                tx.execute(s -> { jobRepository.findById(jobId).ifPresent(j -> {
+                    j.setProgressDone(progress);
+                    j.setHeartbeatAt(LocalDateTime.now());
+                    jobRepository.save(j);
+                }); return null; });
             }
             totals.applyTo(summary);
             final String summaryJson = writeJson(summary);
             tx.execute(s -> {
                 jobRepository.findById(jobId).ifPresent(j -> {
+                    if (j.getStatus() != MigrationJob.Status.RUNNING) return;
                     j.setSummaryJson(summaryJson);
                     j.setStatus(MigrationJob.Status.DONE);
+                    j.setHeartbeatAt(LocalDateTime.now());
                     j.setFinishedAt(LocalDateTime.now());
                     jobRepository.save(j);
                 });
@@ -420,17 +467,17 @@ public class MigrationServiceImpl implements MigrationService {
         } catch (Exception ex) {
             log.error("Migration job {} failed: {}", jobId, ex.getMessage(), ex);
             final String msg = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-            tx.execute(s -> {
-                jobRepository.findById(jobId).ifPresent(j -> {
+            Boolean failedByWorker = tx.execute(s -> jobRepository.findById(jobId).map(j -> {
+                    if (j.getStatus() != MigrationJob.Status.RUNNING) return false;
                     j.setStatus(MigrationJob.Status.FAILED);
+                    j.setHeartbeatAt(LocalDateTime.now());
                     j.setErrorMessage(msg);
                     j.setFinishedAt(LocalDateTime.now());
                     jobRepository.save(j);
-                });
-                return null;
-            });
+                    return true;
+                }).orElse(false));
             // Strict: dừng ở lỗi đầu tiên → hoàn tác phần đã ghi để không để lại nửa dữ liệu.
-            if (job.isStrict()) {
+            if (job.isStrict() && Boolean.TRUE.equals(failedByWorker)) {
                 try { tx.execute(s -> doRollback(jobRepository.findById(jobId).orElseThrow())); }
                 catch (RuntimeException e) { log.error("Auto-rollback of job {} failed: {}", jobId, e.getMessage()); }
             }
@@ -442,6 +489,7 @@ public class MigrationServiceImpl implements MigrationService {
     @Override
     @Transactional(readOnly = true)
     public Page<MigrationRow> rows(Long jobId, MigrationRow.Phase phase, MigrationRow.Status status, int page, int size, CallerContext ctx) {
+        requireRootAdmin(ctx);
         MigrationJob job = load(jobId, ctx);
         PageRequest pr = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(size, 500)));
         MigrationRow.Phase ph = phase == null ? (job.getStatus() == MigrationJob.Status.DONE || job.getStatus() == MigrationJob.Status.FAILED
@@ -453,6 +501,7 @@ public class MigrationServiceImpl implements MigrationService {
     @Override
     @Transactional(readOnly = true)
     public byte[] annotatedFile(Long jobId, CallerContext ctx) {
+        requireRootAdmin(ctx);
         MigrationJob job = load(jobId, ctx);
         MigrationRow.Phase ph = job.getStatus() == MigrationJob.Status.DONE || job.getStatus() == MigrationJob.Status.FAILED
                 ? MigrationRow.Phase.COMMIT : MigrationRow.Phase.PREVIEW;
@@ -512,6 +561,7 @@ public class MigrationServiceImpl implements MigrationService {
     @Override
     @Transactional(readOnly = true)
     public ReconcileReport reconcile(Long jobId, CallerContext ctx) {
+        requireRootAdmin(ctx);
         MigrationJob job = load(jobId, ctx);
         Summary preview = readJson(job.getSummaryJson(), Summary.class);
         List<MigrationRow> committed = rowRepository.findByJobIdAndPhaseAndStatusAndTargetIdIsNotNullOrderByIdDesc(
@@ -603,10 +653,17 @@ public class MigrationServiceImpl implements MigrationService {
                     ok = false;
                     notes.add(type + " #" + r.getTargetId() + ": " + ex.getMessage());
                 }
-                (ok ? deleted : skipped).merge(type, 1, Integer::sum);
+                if (ok) {
+                    deleted.merge(type, 1, Integer::sum);
+                    // Keep idempotency references for records that rollback had to
+                    // preserve because they already have attendance/payment/activity.
+                    externalReferenceRepository.deleteByJobAndTarget(
+                            job.getId(), r.getTargetType(), r.getTargetId());
+                } else {
+                    skipped.merge(type, 1, Integer::sum);
+                }
             }
         }
-        externalReferenceRepository.deleteByJobId(job.getId());
         job.setStatus(MigrationJob.Status.ROLLED_BACK);
         job.setRolledBackAt(LocalDateTime.now());
         jobRepository.save(job);
@@ -705,6 +762,20 @@ public class MigrationServiceImpl implements MigrationService {
 
     // ═══════════════════════════ Housekeeping ═══════════════════════════
 
+    /** Release jobs abandoned by a crashed/restarted worker so the tenant is not blocked forever. */
+    @Scheduled(fixedDelayString = "${app.migration.stale-scan-ms:60000}", initialDelayString = "${app.migration.stale-scan-ms:60000}")
+    @Transactional
+    public void failStaleRunningJobs() {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(Math.max(5, staleAfterMinutes));
+        for (MigrationJob job : jobRepository.findStaleRunning(MigrationJob.Status.RUNNING, cutoff)) {
+            job.setStatus(MigrationJob.Status.FAILED);
+            job.setFinishedAt(LocalDateTime.now());
+            job.setErrorMessage("Migration worker stopped before completion. Review committed rows and roll back or retry.");
+            jobRepository.save(job);
+            log.error("Marked stale migration job {} as FAILED (last heartbeat: {})", job.getId(), job.getHeartbeatAt());
+        }
+    }
+
     /** Xoá file nguồn sau retention (cam kết với khách: file không nằm mãi trên server). */
     @Scheduled(cron = "${app.migration.cleanup-cron:0 30 4 * * *}")
     @Transactional
@@ -736,9 +807,32 @@ public class MigrationServiceImpl implements MigrationService {
         return MigrationWorkbook.open(bytes, job.getFileName());
     }
 
+    private List<SheetProfile> withoutSamples(List<SheetProfile> profiles) {
+        if (profiles == null) return null;
+        return profiles.stream()
+                .map(p -> new SheetProfile(p.index(), p.name(), p.headerRow(), p.headers(), List.of(), p.rowCount()))
+                .toList();
+    }
+
+    /** Reload samples only while the user is reviewing mapping; they are never stored in the database. */
+    private List<SheetProfile> profilesForDetail(MigrationJob job) {
+        List<SheetProfile> stored = readJson(job.getSheetsJson(), new TypeReference<List<SheetProfile>>() {});
+        if (job.getStatus() != MigrationJob.Status.MAPPED || job.getStoragePath() == null) return stored;
+        try (Workbook wb = openStored(job)) {
+            return MigrationWorkbook.profile(wb);
+        } catch (IOException | RuntimeException e) {
+            log.warn("Could not reload mapping samples for migration job {}: {}", job.getId(), e.getMessage());
+            return stored;
+        }
+    }
+
     private JobDetail toDetail(MigrationJob j) {
+        return toDetail(j, profilesForDetail(j));
+    }
+
+    private JobDetail toDetail(MigrationJob j, List<SheetProfile> sheets) {
         return new JobDetail(j.getId(), j.getStatus(), j.isStrict(), j.getSourceSystem(), j.getBranchId(), j.getFileName(),
-                readJson(j.getSheetsJson(), new TypeReference<List<SheetProfile>>() {}),
+                sheets,
                 readJson(j.getMappingJson(), Mapping.class), readJson(j.getSummaryJson(), Summary.class),
                 j.getProgressDone(), j.getProgressTotal(), j.getErrorMessage(),
                 j.getCreatedAt(), j.getStartedAt(), j.getFinishedAt(), j.getRolledBackAt());

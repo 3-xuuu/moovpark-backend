@@ -20,6 +20,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -33,6 +34,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/partner/migration")
 @RequiredArgsConstructor
+@PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
 @Tag(name = "Partner - Migration Center")
 public class MigrationController {
 

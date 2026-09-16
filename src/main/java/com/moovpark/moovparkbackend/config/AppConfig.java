@@ -74,6 +74,22 @@ public class AppConfig {
     }
 
     /**
+     * Bounded executor for durable migration jobs. A migration is CPU/DB heavy and
+     * must not use Spring's unbounded SimpleAsyncTaskExecutor or compete with
+     * translation/revalidation work.
+     */
+    @Bean(name = "migrationExecutor")
+    public TaskExecutor migrationExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(20);
+        executor.setThreadNamePrefix("migration-");
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * Thread pool danh rieng cho translation listener (Azure auto-translate).
      *
      * WHY tach pool rieng?

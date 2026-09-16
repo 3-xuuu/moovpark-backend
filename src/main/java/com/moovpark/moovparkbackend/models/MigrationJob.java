@@ -81,6 +81,10 @@ public class MigrationJob {
     @Column(name = "started_at")
     private LocalDateTime startedAt;
 
+    /** Last durable progress signal from the async worker; used to recover crashed jobs. */
+    @Column(name = "heartbeat_at")
+    private LocalDateTime heartbeatAt;
+
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;
 
