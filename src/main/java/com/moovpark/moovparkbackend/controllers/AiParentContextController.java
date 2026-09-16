@@ -1,7 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.AiParentContextResponse;
-import com.moovpark.moovparkbackend.dto.response.AiParentEntitlementResponse;
+import com.moovpark.moovparkbackend.dto.response.AiEntitlementResponse;
 import com.moovpark.moovparkbackend.dto.response.KidsmoovResponses;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Student;
@@ -63,11 +63,11 @@ public class AiParentContextController {
     @GetMapping("/entitlement")
     @PreAuthorize("hasRole('PARENT')")
     @Transactional(readOnly = true)
-    public ResponseEntity<AiParentEntitlementResponse> entitlement(@AuthenticationPrincipal User user) {
+    public ResponseEntity<AiEntitlementResponse> entitlement(@AuthenticationPrincipal User user) {
         Parent parent = identityGuard.requireParent(user, null);
         var node = partnerRepository.findById(parent.getPartnerId()).orElse(null);
         if (node == null) {
-            return ResponseEntity.ok(new AiParentEntitlementResponse(false, false, 0, false, false));
+            return ResponseEntity.ok(new AiEntitlementResponse(false, false, 0, false, false));
         }
         Integer rootId = node.getParentId() != null ? node.getParentId() : node.getId();
         var balance = aiCreditBalanceService.forRoot(rootId);
@@ -76,7 +76,7 @@ public class AiParentContextController {
         // runtime gate in ai-service remains authoritative while `stale=true`.
         boolean available = balance.aiEnabled()
                 && (balance.stale() || balance.unlimited() || (balance.remaining() != null && balance.remaining() > 0));
-        return ResponseEntity.ok(new AiParentEntitlementResponse(
+        return ResponseEntity.ok(new AiEntitlementResponse(
                 balance.aiEnabled(), available, balance.remaining(), balance.unlimited(), balance.stale()));
     }
 

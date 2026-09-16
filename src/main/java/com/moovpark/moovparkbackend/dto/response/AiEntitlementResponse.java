@@ -1,7 +1,7 @@
 package com.moovpark.moovparkbackend.dto.response;
 
-/** Minimal AI entitlement exposed to the authenticated family app. */
-public record AiParentEntitlementResponse(
+/** Minimal AI entitlement safe for authenticated consumer applications. */
+public record AiEntitlementResponse(
         boolean enabled,
         boolean available,
         Integer remaining,

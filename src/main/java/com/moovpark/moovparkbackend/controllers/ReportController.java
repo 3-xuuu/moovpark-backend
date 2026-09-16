@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
+import com.moovpark.moovparkbackend.dto.response.AiEntitlementResponse;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
@@ -9,6 +10,7 @@ import com.moovpark.moovparkbackend.services.ReportService;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
 import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
 import com.moovpark.moovparkbackend.services.impl.ReportTemplatePdfService;
+import com.moovpark.moovparkbackend.services.quota.AiCreditBalanceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -56,6 +58,7 @@ public class ReportController {
     private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
     private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
+    private final AiCreditBalanceService aiCreditBalanceService;
 
     // ──────────────────── Helper ────────────────────
 
@@ -119,6 +122,20 @@ public class ReportController {
      * thường, kèm {@code aiDraftComment} để BE đo tỷ lệ sửa. Lỗi ai-service → 400 BusinessException
      * (message ngắn), form không vỡ.
      */
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] Moov AI credit availability for report drafting")
+    @GetMapping("/api/reports/ai-entitlement")
+    public ResponseEntity<AiEntitlementResponse> aiEntitlement(
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        var balance = aiCreditBalanceService.forRoot(rootTenantId);
+        boolean available = balance.aiEnabled()
+                && (balance.stale() || balance.unlimited() || (balance.remaining() != null && balance.remaining() >= 4));
+        return ResponseEntity.ok(new AiEntitlementResponse(
+                balance.aiEnabled(), available, balance.remaining(), balance.unlimited(), balance.stale()));
+    }
+
     @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] AI draft of the report comment (nothing is saved)")
     @PostMapping("/api/reports/ai-draft")
