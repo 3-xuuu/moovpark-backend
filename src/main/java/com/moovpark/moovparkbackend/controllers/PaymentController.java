@@ -76,7 +76,7 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.initSubscriptionCheckout(
                 partnerId, request.planName(), request.effectiveBillingPeriod(),
                 request.centerCount(), request.invoice(), request.promoCode(),
-                request.quotedFxRate(), extractClientIp(httpRequest)));
+                request.aiAddonTier(), request.quotedFxRate(), extractClientIp(httpRequest)));
     }
 
     @Operation(summary = "Init checkout for top-up Partner slots (prorated)")

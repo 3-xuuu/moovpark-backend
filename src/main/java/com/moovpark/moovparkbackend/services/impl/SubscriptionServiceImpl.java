@@ -541,6 +541,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                                                        Integer centerCount,
                                                        InvoiceInfo invoiceInfo,
                                                        String promoCode,
+                                                       String aiAddonTierCode,
                                                        String orderId) {
         PlanType targetType = validateUpgrade(partner, planName);
         ResolvedPlan resolved = resolveActivePlan(targetType);
@@ -567,7 +568,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Thử affiliate TRƯỚC promo — xem applyDiscountIfPresent.
         DiscountOutcome discount = applyDiscountIfPresent(
                 promoCode, baseTotal, isVn, targetType.name(), billingPeriod.name(), false, partner.getId());
-        long total = discount != null ? discount.finalAmount() : baseTotal;
+        long subscriptionTotal = discount != null ? discount.finalAmount() : baseTotal;
+        AiAddonTier bundledAiTier = aiAddonTierCode == null || aiAddonTierCode.isBlank()
+                ? null : AiAddonTier.parse(aiAddonTierCode);
+        long aiTotal = bundledAiTier == null ? 0L
+                : (isVn ? bundledAiTier.priceVnd() : bundledAiTier.priceUsdCents())
+                  * billingPeriod.getMonths();
+        long total = Math.addExact(subscriptionTotal, aiTotal);
 
         // Snapshot giá theo đúng cột của currency đang thu; cột còn lại để null.
         InvoiceSubscription invoice = buildInvoiceSnapshot(
@@ -580,6 +587,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         // Snapshot mã giảm giá vào invoice (mã + số tiền giảm) cho audit/hoá đơn.
         stampDiscount(invoice, discount);
+        invoice.setAiAddonTier(bundledAiTier != null ? bundledAiTier.name() : null);
 
         // Stamp corporate invoice info NEU user yeu cau.
         // WHY o day thay vi tham so cua buildInvoiceSnapshot()?
@@ -594,6 +602,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         //    Em-dash U+2014 dac biet de bug encoding: jvm va VNPAY xu ly khac nhau
         //    → "Sai chu ky" tu cong thanh toan. Dung "-" don gian.
         String description = "MoovPark " + resolved.plan().getDisplayName()
+                + (bundledAiTier != null ? " + Moov AI " + bundledAiTier.name().substring(3) : "")
                 + " - " + (billingPeriod == BillingPeriod.YEARLY ? "Yearly" : "Monthly");
 
         Map<String, String> metadata = Map.of(
@@ -1086,6 +1095,20 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             partner.setPartnerQuota(invoice.getPartnerQuota());
         }
         partnerRepository.save(partner);
+
+        if (invoice.getAiAddonTier() != null && !invoice.getAiAddonTier().isBlank()) {
+            AiAddonTier tier = AiAddonTier.parse(invoice.getAiAddonTier());
+            AiAddonSubscription addon = aiAddonSubscriptionRepository
+                    .findByRootPartnerId(partner.getId())
+                    .orElseGet(() -> AiAddonSubscription.builder().rootPartnerId(partner.getId()).build());
+            addon.setSource(AiAddonSubscription.Source.ADDON_TIER);
+            addon.setTier(tier.name());
+            addon.setMonthlyCredits(tier.monthlyCredits());
+            addon.setStatus(AiAddonSubscription.Status.ACTIVE);
+            addon.setCurrentPeriodEnd(java.time.LocalDate.now().plusMonths(period.getMonths()));
+            addon.setUpdatedAt(LocalDateTime.now());
+            aiAddonSubscriptionRepository.save(addon);
+        }
 
         // Cascade plan xuống sub-partners (hyper-licensing).
         cascadePlanToChildren(partner);

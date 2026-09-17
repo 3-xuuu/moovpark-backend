@@ -51,6 +51,7 @@ public interface SubscriptionService {
                                                 Integer centerCount,
                                                 InvoiceInfo invoiceInfo,
                                                 String promoCode,
+                                                String aiAddonTier,
                                                 String orderId);
 
     /** Build invoice + prorated calc cho TOP-UP flow — không save, không gọi gateway. */

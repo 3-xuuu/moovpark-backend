@@ -45,6 +45,7 @@ public interface PaymentService {
                                              Integer centerCount,
                                              InvoiceInfo invoiceInfo,
                                              String promoCode,
+                                             String aiAddonTier,
                                              BigDecimal quotedFxRate,
                                              String clientIp);
 

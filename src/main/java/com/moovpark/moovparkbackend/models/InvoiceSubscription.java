@@ -233,6 +233,10 @@ public class InvoiceSubscription {
     @Builder.Default
     private String purchaseType = "UPGRADE";
 
+    /** Optional AI add-on fulfilled atomically with a subscription upgrade. */
+    @Column(name = "ai_addon_tier", length = 20)
+    private String aiAddonTier;
+
     // ────────────────────────────────────────────────────────────────────
     // Corporate invoice info (Hoa don VAT) — user co the request khi checkout.
     //

@@ -74,6 +74,9 @@ public class SubscriptionRequests {
             // Mã giảm giá (optional). Null/blank = không áp. Server re-validate + re-tính.
             @Size(max = 40)
             String promoCode,
+            /** Optional Moov AI tier bundled into the same upgrade payment. */
+            @Size(max = 20)
+            String aiAddonTier,
             /**
              * Tỷ giá quy đổi mà FE ĐÃ HIỂN THỊ cho khách ở màn xác nhận (giá trị lấy từ
              * {@code SubscriptionResponses.settlementRate}).

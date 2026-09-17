@@ -60,6 +60,7 @@ public class PaymentServiceImpl implements PaymentService {
                                                     Integer centerCount,
                                                     InvoiceInfo invoiceInfo,
                                                     String promoCode,
+                                                    String aiAddonTier,
                                                     BigDecimal quotedFxRate,
                                                     String clientIp) {
         Partner partner = loadPartner(partnerId);
@@ -68,7 +69,7 @@ public class PaymentServiceImpl implements PaymentService {
 
         // Step 1: build invoice + pricing snapshot (business layer)
         CheckoutPreparation prep = subscriptionService.prepareUpgradeCheckout(
-                partner, planName, billingPeriod, centerCount, invoiceInfo, promoCode, orderId);
+                partner, planName, billingPeriod, centerCount, invoiceInfo, promoCode, aiAddonTier, orderId);
 
         // Step 1b: quy đổi giá NIÊM YẾT (USD) sang tiền THỰC THU của cổng (VND).
         // No-op với đơn VN. Phải chạy TRƯỚC khi save vì nó ghi đè total_amount/currency
