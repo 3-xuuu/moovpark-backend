@@ -99,4 +99,45 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Integer>
             @Param("studentIds") List<Integer> studentIds,
             @Param("from") LocalDate from,
             @Param("to") LocalDate to);
+
+    /**
+     * Điểm danh CỦA 1 HỌC SINH, ĐÚNG 1 LỚP, trong khoảng ngày — dùng cho nháp AI (plan AI_SERVICE
+     * §7, review 2026-09-17): trước đây gộp TOÀN BỘ lịch sử của HS ở MỌI lớp, HS học 2 năm thì
+     * báo cáo kỳ này bị lẫn dữ liệu 2 năm. Join ClassSchedule để lọc đúng lớp (Attendance không
+     * có classId trực tiếp, chỉ có classScheduleId).
+     */
+    @Query("""
+            SELECT a.studentId AS studentId, a.status AS status, COUNT(a) AS total
+            FROM Attendance a JOIN ClassSchedule cs ON cs.id = a.classScheduleId
+            WHERE a.studentId = :studentId
+              AND cs.classId = :classId
+              AND a.sessionDate >= :from
+              AND a.sessionDate <= :to
+            GROUP BY a.studentId, a.status
+            """)
+    List<StudentStatusCount> aggregateByStudentAndClassInRange(
+            @Param("studentId") Integer studentId,
+            @Param("classId") Integer classId,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to);
+
+    /**
+     * Micro-note theo buổi (GV ghi 1 dòng lúc điểm danh, field `note`) — nguồn quan sát THẬT duy
+     * nhất về học sinh giữa 2 kỳ báo cáo, cho nháp AI (plan AI_SERVICE §7, review 2026-09-17).
+     * ORDER BY sessionDate để AI thấy đúng trình tự thời gian.
+     */
+    @Query("""
+            SELECT a.note FROM Attendance a JOIN ClassSchedule cs ON cs.id = a.classScheduleId
+            WHERE a.studentId = :studentId
+              AND cs.classId = :classId
+              AND a.sessionDate >= :from
+              AND a.sessionDate <= :to
+              AND a.note IS NOT NULL AND a.note <> ''
+            ORDER BY a.sessionDate ASC
+            """)
+    List<String> findSessionNotesByStudentAndClassInRange(
+            @Param("studentId") Integer studentId,
+            @Param("classId") Integer classId,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to);
 }

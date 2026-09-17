@@ -78,6 +78,14 @@ public class Parent extends BaseEntity {
     @Convert(converter = com.moovpark.moovparkbackend.utils.EncryptedStringConverter.class)
     private String address;
 
+    /**
+     * Ngôn ngữ PH tự chọn ở family-web (vi/en/…), NULL = chưa từng đổi. Dùng để
+     * Moov AI viết nháp báo cáo đúng ngôn ngữ PH đọc (không phải ngôn ngữ giao
+     * diện của GV/admin bấm "AI gợi ý") — xem ReportServiceImpl.generateAiDraft.
+     */
+    @Column(name = "preferred_lang", length = 8)
+    private String preferredLang;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

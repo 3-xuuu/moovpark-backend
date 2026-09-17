@@ -105,7 +105,8 @@ public class ParentController {
                     request.fullName(),
                     request.phone(),
                     request.email(),
-                    request.address()
+                    request.address(),
+                    request.preferredLang()
             );
             return ResponseEntity.ok(Map.of(
                     "success", true,

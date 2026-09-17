@@ -29,7 +29,7 @@ public interface ParentService {
      * @throws IllegalArgumentException nếu không tìm thấy Parent với id đã cho.
      */
     ParentDto updateProfile(Integer id, String fullName, String phone,
-                            String email, String address);
+                            String email, String address, String preferredLang);
 
     /**
      * Lấy danh sách học sinh của 1 Parent theo parentId.

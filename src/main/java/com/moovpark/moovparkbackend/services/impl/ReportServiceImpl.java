@@ -47,6 +47,11 @@ public class ReportServiceImpl implements ReportService {
     private final com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository moovPassKeyRepository;
     private final com.moovpark.moovparkbackend.repositories.MoovPassScanLogRepository moovPassScanLogRepository;
     private final com.moovpark.moovparkbackend.services.AiServiceClient aiServiceClient;
+    private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
+    // Review 2026-09-17 (Mục 2 — làm giàu input AI): điểm danh/bài tập/lesson ĐÚNG lớp+kỳ.
+    private final com.moovpark.moovparkbackend.repositories.AssignmentRepository assignmentRepository;
+    private final com.moovpark.moovparkbackend.repositories.AssignmentSubmissionRepository assignmentSubmissionRepository;
+    private final com.moovpark.moovparkbackend.repositories.ClassScheduleLessonRepository classScheduleLessonRepository;
 
     // WHY giu ten bien `partnerId` trong signature:
     //   Controller (web + mobile) van gui param "partnerId" — value sau V20260514
@@ -235,29 +240,9 @@ public class ReportServiceImpl implements ReportService {
         var rows = ReportAiDraftSupport.flatten(template, request.results());
         var scores = ReportAiDraftSupport.sectionScores(rows);
 
-        // Điểm danh toàn bộ lịch sử HS (Attendance không có classId trực tiếp) — đủ cho ngữ cảnh.
-        long present = 0, absent = 0, late = 0;
-        for (var c : attendanceRepository.aggregateByStudentIds(List.of(request.studentId()))) {
-            switch (c.getStatus()) {
-                case PRESENT -> present += c.getTotal();
-                case LATE -> late += c.getTotal();
-                case ABSENT, LEAVE_REQUESTED, LEAVE_APPROVED -> absent += c.getTotal();
-            }
-        }
-        var attendance = new java.util.LinkedHashMap<String, Object>();
-        attendance.put("present", present);
-        attendance.put("absent", absent);
-        attendance.put("late", late);
-        attendance.put("total", present + absent + late);
-
-        // MoovPass: số lượt quét 60 ngày gần nhất.
-        var keyIds = moovPassKeyRepository.findByStudentId(request.studentId()).stream().map(k -> k.getId()).toList();
-        long scans = keyIds.isEmpty() ? 0
-                : moovPassScanLogRepository.countByMoovPassKeyIdInAndScannedDateBetween(
-                        keyIds, java.time.LocalDate.now().minusDays(60), java.time.LocalDate.now());
-
         // Report gần nhất của HS (chưa có report hiện tại lúc đang nháp → không exclude/không
-        // giới hạn thời điểm) → AI nói tiến bộ so với kỳ trước + overlay radar "kỳ trước".
+        // giới hạn thời điểm) → AI nói tiến bộ so với kỳ trước + overlay radar "kỳ trước" + mốc
+        // BẮT ĐẦU cho điểm danh/bài tập/lesson bên dưới (đúng "kỳ này", không lấy cả lịch sử).
         Report previousReport = findPreviousReport(request.studentId(), rootTenantId, null, null);
         String previous = previousReport == null || previousReport.getComment() == null || previousReport.getComment().isBlank()
                 ? null
@@ -265,7 +250,89 @@ public class ReportServiceImpl implements ReportService {
                         ? previousReport.getComment().substring(0, 600) : previousReport.getComment());
         var previousScores = sectionScoresOfReport(previousReport);
 
-        String lang = request.lang() != null && !request.lang().isBlank() ? request.lang()
+        // Mốc BẮT ĐẦU của "kỳ này": ngày report trước đó → ngày HS ghi danh lớp này → fallback
+        // 120 ngày (≈1 kỳ) nếu thiếu cả 2 mốc trên (review 2026-09-17: trước đây lấy CẢ LỊCH SỬ
+        // đi học của HS ở MỌI lớp — HS học 2 năm thì báo cáo kỳ này lẫn dữ liệu 2 năm).
+        java.time.LocalDate periodFrom = previousReport != null
+                ? (previousReport.getSessionDate() != null ? previousReport.getSessionDate()
+                        : previousReport.getCreatedAt() != null ? previousReport.getCreatedAt().toLocalDate() : null)
+                : null;
+        if (periodFrom == null) {
+            periodFrom = studentClassRepository.findByStudentIdAndClassId(request.studentId(), request.classId())
+                    .map(sc -> sc.getRegistrationDate() != null ? sc.getRegistrationDate().toLocalDate() : null)
+                    .orElse(null);
+        }
+        if (periodFrom == null) periodFrom = java.time.LocalDate.now().minusDays(120);
+        java.time.LocalDate periodTo = java.time.LocalDate.now();
+
+        // Điểm danh ĐÚNG LỚP + ĐÚNG KỲ (không phải cả lịch sử HS ở mọi lớp). `absent` tách khỏi
+        // `excused` (nghỉ có phép) — rule 5 của prompt cấm coi nghỉ có phép là dấu hiệu tiêu cực.
+        long present = 0, absent = 0, excused = 0, late = 0;
+        for (var c : attendanceRepository.aggregateByStudentAndClassInRange(request.studentId(), request.classId(), periodFrom, periodTo)) {
+            switch (c.getStatus()) {
+                case PRESENT -> present += c.getTotal();
+                case LATE -> late += c.getTotal();
+                case ABSENT -> absent += c.getTotal();
+                case LEAVE_REQUESTED, LEAVE_APPROVED -> excused += c.getTotal();
+            }
+        }
+        var attendance = new java.util.LinkedHashMap<String, Object>();
+        attendance.put("present", present);
+        attendance.put("absent", absent);
+        attendance.put("late", late);
+        attendance.put("excused", excused);
+        attendance.put("total", present + absent + excused + late);
+
+        // MoovPass: số lượt quét 60 ngày gần nhất.
+        var keyIds = moovPassKeyRepository.findByStudentId(request.studentId()).stream().map(k -> k.getId()).toList();
+        long scans = keyIds.isEmpty() ? 0
+                : moovPassScanLogRepository.countByMoovPassKeyIdInAndScannedDateBetween(
+                        keyIds, java.time.LocalDate.now().minusDays(60), java.time.LocalDate.now());
+
+        // Bài tập về nhà ĐÚNG LỚP + ĐÚNG KỲ — dấu hiệu thái độ học tập thật, không suy diễn.
+        // 1 query/assignment (N nhỏ trong phạm vi 1 kỳ) thay vì query lại 2 lần cho cùng 1 bài.
+        var assignments = assignmentRepository.findByClassIdAndDateRange(request.classId(), periodFrom, periodTo);
+        long hwSubmitted = 0, hwLate = 0;
+        var homeworkItems = new java.util.ArrayList<java.util.Map<String, Object>>();
+        for (var a : assignments) {
+            var sub = assignmentSubmissionRepository.findByAssignmentIdAndStudentId(a.getId(), request.studentId());
+            boolean submitted = sub.isPresent();
+            boolean isLateSubmission = sub.map(com.moovpark.moovparkbackend.models.AssignmentSubmission::isLate).orElse(false);
+            if (submitted) hwSubmitted++;
+            if (isLateSubmission) hwLate++;
+            var m = new java.util.LinkedHashMap<String, Object>();
+            m.put("title", a.getTitle());
+            m.put("submitted", submitted);
+            m.put("late", isLateSubmission);
+            m.put("grade", sub.map(com.moovpark.moovparkbackend.models.AssignmentSubmission::getGrade).orElse(null));
+            m.put("feedback", sub.map(com.moovpark.moovparkbackend.models.AssignmentSubmission::getFeedback).orElse(null));
+            homeworkItems.add(m);
+        }
+        // Đếm/tỉ lệ tính trên TOÀN BỘ bài trong kỳ; `items` gửi tối đa 10 bài GẦN NHẤT (tránh
+        // phình token với lớp giao bài tập dày) — assignments đã ORDER BY assignedAt ASC.
+        var homeworkItemsSample = homeworkItems.size() > 10
+                ? homeworkItems.subList(homeworkItems.size() - 10, homeworkItems.size()) : homeworkItems;
+        var homework = assignments.isEmpty() ? null
+                : java.util.Map.of("assigned", assignments.size(), "submitted", hwSubmitted, "late", hwLate, "items", homeworkItemsSample);
+
+        // Tên bài học lớp đã học trong kỳ — grounding next_steps vào chủ đề THẬT.
+        var lessonsCovered = classScheduleLessonRepository.findLessonTitlesByClassIdAndDateRange(request.classId(), periodFrom, periodTo);
+
+        // Micro-note GV ghi mỗi buổi điểm danh (Mục 2 — nguồn quan sát thật duy nhất giữa 2 kỳ
+        // báo cáo). Tối đa 20 dòng gần nhất tránh phình token với lớp học lâu.
+        var sessionNotesAll = attendanceRepository.findSessionNotesByStudentAndClassInRange(request.studentId(), request.classId(), periodFrom, periodTo);
+        var sessionNotes = sessionNotesAll.size() > 20 ? sessionNotesAll.subList(sessionNotesAll.size() - 20, sessionNotesAll.size()) : sessionNotesAll;
+
+        // Ưu tiên ngôn ngữ PH TỰ CHỌN ở family-web — trước đây `lang` chỉ nhận
+        // request.lang() = ngôn ngữ GIAO DIỆN của GV/admin đang bấm "AI gợi ý"
+        // (teacher-web/moovpark-web gửi locale của chính họ), nên GV Việt viết
+        // cho PH nước ngoài vẫn ra tiếng Việt. Parent.preferredLang null (PH
+        // chưa từng đổi ngôn ngữ) → giữ request.lang() (override thủ công nếu
+        // có) → cuối cùng mới fallback sourceLang tenant.
+        String parentLang = student.getParentId() == null ? null
+                : parentRepository.findById(student.getParentId()).map(p -> p.getPreferredLang()).orElse(null);
+        String lang = parentLang != null && !parentLang.isBlank() ? parentLang
+                : request.lang() != null && !request.lang().isBlank() ? request.lang()
                 : partnerRepository.findById(rootTenantId).map(p -> p.getSourceLang()).orElse("en");
         Integer age = student.getDateOfBirth() == null ? null
                 : java.time.Period.between(student.getDateOfBirth(), java.time.LocalDate.now()).getYears();
@@ -304,8 +371,13 @@ public class ReportServiceImpl implements ReportService {
         }).toList());
         body.put("section_scores", scores.stream()
                 .map(sc -> java.util.Map.<String, Object>of("section", sc.section(), "score", sc.score())).toList());
+        body.put("section_scores_previous", previousScores.stream()
+                .map(sc -> java.util.Map.<String, Object>of("section", sc.section(), "score", sc.score())).toList());
         body.put("attendance", attendance);
         body.put("moovpass", java.util.Map.of("scans", scans, "period_days", 60));
+        body.put("homework", homework);
+        body.put("lessons_covered", lessonsCovered);
+        body.put("session_notes", sessionNotes);
         body.put("teacher_notes", request.teacherNotes());
         body.put("previous_report_summary", previous);
 

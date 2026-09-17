@@ -46,7 +46,7 @@ public class ParentServiceImpl implements ParentService {
     @Override
     @Transactional
     public ParentDto updateProfile(Integer id, String fullName, String phone,
-                                   String email, String address) {
+                                   String email, String address, String preferredLang) {
         Parent parent = parentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Parent not found with id: " + id));
@@ -57,6 +57,7 @@ public class ParentServiceImpl implements ParentService {
         if (phone    != null) parent.setPhone(phone);
         if (email    != null) parent.setEmail(email);
         if (address  != null) parent.setAddress(address);
+        if (preferredLang != null) parent.setPreferredLang(preferredLang);
 
         // save() không bắt buộc vì @Transactional + dirty check của Hibernate
         // sẽ tự flush — nhưng gọi explicit cho rõ ý, đỡ bug do detach/merge.

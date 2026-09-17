@@ -53,7 +53,9 @@ public class ParentResponses {
             String fullName,
             String phone,
             String email,
-            String address
+            String address,
+            /** Ngôn ngữ PH tự chọn ở family-web — xem Parent.preferredLang. */
+            String preferredLang
     ) {
         /**
          * WHY expose rootTenantId qua key "partnerId" (V20260516):
@@ -78,7 +80,8 @@ public class ParentResponses {
                     p.getFullName(),
                     p.getPhone(),
                     p.getEmail(),
-                    p.getAddress()
+                    p.getAddress(),
+                    p.getPreferredLang()
             );
         }
     }

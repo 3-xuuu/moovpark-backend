@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Repository
@@ -40,6 +41,23 @@ public interface AssignmentRepository extends JpaRepository<Assignment, Integer>
             ORDER BY a.assignedAt DESC
             """)
     List<Assignment> findWithDetailsByClassScheduleIdIn(@Param("scheduleIds") List<Integer> scheduleIds);
+
+    /**
+     * Assignment giao trong 1 LỚP, trong khoảng ngày buổi học — cho nháp AI (plan AI_SERVICE §7)
+     * gom bài tập về nhà đúng lớp/kỳ đang chấm, không lẫn lớp khác của cùng HS.
+     */
+    @Query("""
+            SELECT a FROM Assignment a
+            JOIN a.classSchedule cs
+            WHERE cs.classId = :classId
+              AND cs.date >= :from
+              AND cs.date <= :to
+            ORDER BY a.assignedAt ASC
+            """)
+    List<Assignment> findByClassIdAndDateRange(
+            @Param("classId") Integer classId,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to);
 
     /**
      * [APP - Teacher] Lấy assignment do 1 teacher tạo, kèm detail để tránh N+1.

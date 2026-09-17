@@ -7,6 +7,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDate;
+import java.util.List;
+
 /**
  * Repository cho bảng trung gian {@link ClassScheduleLesson} (M:N Schedule ↔ Lesson).
  *
@@ -34,4 +37,22 @@ public interface ClassScheduleLessonRepository
     @Modifying
     @Query("DELETE FROM ClassScheduleLesson csl WHERE csl.classScheduleId = :scheduleId")
     void deleteByScheduleId(@Param("scheduleId") int scheduleId);
+
+    /**
+     * Tên bài học lớp đã học trong khoảng ngày — cho nháp AI (plan AI_SERVICE §7) grounding
+     * `next_steps` vào chủ đề THẬT thay vì gợi ý chung chung ("đăng ký khoá tiếp theo").
+     */
+    @Query("""
+            SELECT DISTINCT l.title FROM ClassScheduleLesson csl
+            JOIN csl.classSchedule cs
+            JOIN csl.lesson l
+            WHERE cs.classId = :classId
+              AND cs.date >= :from
+              AND cs.date <= :to
+            ORDER BY l.title
+            """)
+    List<String> findLessonTitlesByClassIdAndDateRange(
+            @Param("classId") Integer classId,
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to);
 }

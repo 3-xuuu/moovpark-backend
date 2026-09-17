@@ -133,6 +133,8 @@ public class KidsmoovRequests {
             String fullName,
             String phone,
             String email,
-            String address
+            String address,
+            /** Ngôn ngữ PH tự chọn ở family-web (vi/en/…) — dùng để AI viết nháp báo cáo đúng ngôn ngữ PH đọc. */
+            String preferredLang
     ) {}
 }
