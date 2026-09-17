@@ -42,6 +42,12 @@ class PlanTypeCodeTest {
     }
 
     @Test
+    void databaseHyperCodeResolvesToTheHyperEnum() {
+        assertThat(PlanType.fromDisplayName("HYPER_LICENSING"))
+                .isEqualTo(PlanType.HYPER_LICENSE);
+    }
+
+    @Test
     void codeIsNeverBlankForAnyPlan() {
         for (PlanType t : PlanType.values()) {
             assertThat(t.code()).as("code() cua %s", t).isNotBlank();

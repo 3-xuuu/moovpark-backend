@@ -214,6 +214,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     /** PlanType.valueOf an toàn — code DB có thể không khớp enum nếu admin tạo plan mới. */
     private PlanType safeResolveType(String code) {
+        // DB code differs intentionally from the enum constant. Falling through
+        // to TRIAL marks both Trial and SCALE-UP as current for Trial accounts.
+        if ("HYPER_LICENSING".equalsIgnoreCase(code)) {
+            return PlanType.HYPER_LICENSE;
+        }
         try {
             return PlanType.valueOf(code);
         } catch (IllegalArgumentException ex) {
