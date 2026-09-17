@@ -41,7 +41,8 @@ public class AiCreditAlertJob {
         if (balance.stale() || balance.unlimited() || !balance.aiEnabled()
                 || balance.granted() <= 0 || balance.percentUsed() == null) return;
 
-        int threshold = balance.percentUsed() >= 100 ? 100 : balance.percentUsed() >= 80 ? 80 : 0;
+        int threshold = balance.percentUsed() >= 100 && Integer.valueOf(0).equals(balance.totalRemaining())
+                ? 100 : balance.percentUsed() >= 80 ? 80 : 0;
         if (threshold == 0 || root.getEmail() == null || root.getEmail().isBlank()) return;
 
         LocalDate periodStart = LocalDate.parse(balance.monthStart());

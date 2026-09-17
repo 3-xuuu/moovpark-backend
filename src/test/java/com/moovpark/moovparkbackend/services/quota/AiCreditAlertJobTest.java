@@ -71,6 +71,19 @@ class AiCreditAlertJobTest {
         verifyNoInteractions(deliveries, emailService);
     }
 
+    @Test
+    void topUpBufferPreventsFalseExhaustedEmail() {
+        Partner root = root();
+        CreditBalance buffered = new CreditBalance(7, "2026-09-01", 1000, 1000, 0, 1000,
+                0, 100, false, true, 0, List.of(), List.of(), false, 500, 500);
+        when(balanceService.forRoot(7)).thenReturn(buffered);
+
+        job.checkRoot(root);
+
+        verify(emailService).sendEmail(eq("admin@example.com"), contains("80%"), anyString());
+        verify(emailService, never()).sendEmail(anyString(), contains("used up"), anyString());
+    }
+
     private Partner root() {
         Partner root = Partner.builder().name("Kids & Co").email("admin@example.com").build();
         root.setId(7);
