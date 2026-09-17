@@ -762,7 +762,7 @@ public class LeadServiceImpl implements LeadService {
 
     // ─────────────────────── AI intake (moovpark-ai-service) ───────────────────────
 
-    /** Trùng SĐT trong cửa sổ này = cùng phụ huynh đang chat lại → gộp, không đẻ lead. */
+    /** Trùng SĐT hoặc email trong cửa sổ này = cùng phụ huynh đang chat lại → gộp. */
     private static final int AI_DEDUPE_DAYS = 7;
 
     /** Tên tạm khi khách đưa SĐT mà chưa xưng tên (AI hỏi tên ở lượt sau → cập nhật). */
@@ -788,9 +788,12 @@ public class LeadServiceImpl implements LeadService {
         if (request.area() != null && !request.area().isBlank()) note.append("\nArea: ").append(request.area().trim());
         note.append("\nChat: ").append(request.chatId());
 
-        // Dedupe theo SĐT (blind index) tại node, cửa sổ 7 ngày.
+        String phone = request.parentPhone() == null || request.parentPhone().isBlank() ? null : request.parentPhone().trim();
+        String email = request.parentEmail() == null || request.parentEmail().isBlank() ? null : request.parentEmail().trim().toLowerCase();
+
+        // Dedupe theo SĐT hoặc email (blind index) tại node, cửa sổ 7 ngày.
         LocalDateTime since = LocalDateTime.now().minusDays(AI_DEDUPE_DAYS);
-        Lead existing = leadRepository.findSiblingLeadsAtNode(nodeId, -1, null, request.parentPhone()).stream()
+        Lead existing = leadRepository.findSiblingLeadsAtNode(nodeId, -1, email, phone).stream()
                 .filter(l -> l.getCreatedAt() != null && l.getCreatedAt().isAfter(since))
                 .findFirst()
                 .orElse(null);
@@ -803,6 +806,12 @@ public class LeadServiceImpl implements LeadService {
             if (request.parentName() != null && !request.parentName().isBlank()
                     && isAiPlaceholderName(existing.getParentName())) {
                 existing.setParentName(request.parentName().trim());
+            }
+            if ((existing.getParentPhone() == null || existing.getParentPhone().isBlank()) && phone != null) {
+                existing.setParentPhone(phone);
+            }
+            if ((existing.getParentEmail() == null || existing.getParentEmail().isBlank()) && email != null) {
+                existing.setParentEmail(email);
             }
             if (existing.getInterests() == null || existing.getInterests().isBlank()) {
                 existing.setInterests(request.interests());
@@ -829,7 +838,8 @@ public class LeadServiceImpl implements LeadService {
                 .sourcePartnerId(nodeId)
                 .assignedPartnerId(nodeId)
                 .parentName(parentName)
-                .parentPhone(request.parentPhone().trim())
+                .parentPhone(phone)
+                .parentEmail(email)
                 .source(LeadSource.AI_CHAT)
                 .stage(LeadStage.NEW)
                 .note(note.toString())

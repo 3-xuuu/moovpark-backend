@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.dto.request;
 
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -13,14 +15,15 @@ import jakarta.validation.constraints.Size;
 public class AiIntakeRequests {
 
     /**
-     * Tool {@code create_lead}: có SĐT là bàn giao ngay, tên phụ huynh tuỳ chọn
+     * Tool {@code create_lead}: có SĐT hoặc email là bàn giao ngay, tên phụ huynh tuỳ chọn
      * (thiếu → BE điền "Khách chat AI"). Không nhận tên/ngày sinh trẻ — chỉ tuổi.
      */
     public record AiLeadRequest(
             @NotNull Integer partnerId,
             @NotBlank String chatId,
             @Size(max = 255) String parentName,
-            @NotBlank @Size(max = 50) String parentPhone,
+            @Size(max = 50) String parentPhone,
+            @Email @Size(max = 255) String parentEmail,
             @Min(0) @Max(30) Integer childAge,
             @Size(max = 255) String interests,
             @Size(max = 255) String area,
@@ -29,7 +32,13 @@ public class AiIntakeRequests {
             @NotBlank @Size(max = 2_000) String summary,
             /** HOT | WARM | COLD — LLM đánh giá; prefix note để SALES ưu tiên. */
             @Size(max = 10) String intent
-    ) {}
+    ) {
+        @AssertTrue(message = "parentPhone or parentEmail is required")
+        public boolean isContactPresent() {
+            return (parentPhone != null && !parentPhone.isBlank())
+                    || (parentEmail != null && !parentEmail.isBlank());
+        }
+    }
 
     public record AiLeadResponse(Integer leadId, boolean updated) {}
 
