@@ -38,8 +38,10 @@ public interface AiContextService {
     /** Câu hỏi thường gặp (FAQ). */
     AiContextSlice<List<AiContextResponse.Faq>> getFaqs(Integer partnerId, String lang);
 
-    /** Học phí / gói MoovPass đang áp dụng. */
+    /** Gói MoovPass (Entry/Day/Session pass) đang áp dụng — KHÔNG phải học phí lớp. */
     AiContextSlice<List<AiContextResponse.Pricing>> getPricing(Integer partnerId, String lang);
+    /** Gói học phí đang áp dụng của center (`tuition_plans`). */
+    AiContextSlice<List<AiContextResponse.TuitionPlanItem>> getTuitionPlans(Integer partnerId, String lang);
 
     /** Đánh giá phụ huynh (tên đã mask PII). */
     AiContextSlice<AiContextResponse.Reviews> getReviews(Integer partnerId, String lang);

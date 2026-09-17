@@ -92,8 +92,26 @@ public record AiContextResponse(
 
     public record Faq(String question, String answer) {}
 
-    /** 1 mức học phí. `unit` = đơn vị (vd "12 buổi", "30 ngày", "1 lượt"). */
-    public record Pricing(String name, BigDecimal price, String currency, String unit) {}
+    /**
+     * 1 gói MoovPass (Entry/Day/Session pass — catalog `center_key_configs`). ĐÂY KHÔNG PHẢI
+     * học phí lớp (xem {@link TuitionPlanItem}). `unit` giữ chuỗi tiếng Việt cũ cho consumer
+     * cũ; `unitType`/`unitCount` là dạng cấu trúc để ai-service tự format theo ngôn ngữ
+     * (trước đây "12 buổi" đi thẳng vào prompt EN).
+     */
+    public record Pricing(String name, BigDecimal price, String currency, String unit,
+                          String unitType, Integer unitCount) {}
+
+    /**
+     * 1 gói học phí đang áp dụng (`tuition_plans`, docs/TUITION_PLAN.md). `amount` = giá trọn
+     * gói khi ONE_TIME, hoặc pricePerSession × sessions khi PER_SESSION và plan tự khai số buổi;
+     * null khi số buổi ăn theo lớp (xem {@link ClassTuition} cho giá đã resolve theo lớp).
+     */
+    public record TuitionPlanItem(String name, String chargeType, Integer sessions,
+                                  BigDecimal amount, BigDecimal pricePerSession, String currency) {}
+
+    /** Gói học phí đã gắn vào 1 lớp — `amount` đã tính override + số buổi thật của lớp. */
+    public record ClassTuition(String planName, String chargeType, Integer sessions,
+                               BigDecimal amount, String currency) {}
 
     /**
      * `average`/`count` CHỈ tính từ review thật (customer submit). Testimonial
@@ -126,7 +144,9 @@ public record AiContextResponse(
      */
     public record ClassInfo(String className, String teacherName,
                             Integer capacity, Integer numberOfSessions, boolean open,
-                            Integer enrolledCount) {}
+                            Integer enrolledCount,
+                            /** Gói học phí gắn vào lớp (rỗng = center chưa cấu hình → AI không được đoán giá). */
+                            List<ClassTuition> tuition) {}
 
     /** 1 buổi trong lịch học (không kèm PII học sinh). */
     public record ScheduleItem(LocalDate date, LocalTime startTime, LocalTime endTime,

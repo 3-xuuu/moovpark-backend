@@ -16,6 +16,10 @@ import com.moovpark.moovparkbackend.models.Faq;
 import com.moovpark.moovparkbackend.models.Lesson;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.Testimonial;
+import com.moovpark.moovparkbackend.models.TuitionPlan;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeType;
+import com.moovpark.moovparkbackend.repositories.ClassTuitionPlanRepository;
+import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
 import com.moovpark.moovparkbackend.repositories.LessonRepository;
 import com.moovpark.moovparkbackend.repositories.TestimonialRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -77,6 +81,13 @@ public class AiContextServiceImpl implements AiContextService {
      */
     private final TestimonialRepository testimonialRepository;
     private final AiSuggestedQuestionService aiSuggestedQuestionService;
+    /**
+     * Học phí lớp (docs/TUITION_PLAN.md) — trước 2026-09-17 AI chỉ thấy MoovPass
+     * (`getPricing`) và tự gán "Gói 12 buổi" cho mọi lớp. Đọc repo trực tiếp vì
+     * TuitionPlanService gate theo partnerId của JWT (server-to-server không có).
+     */
+    private final TuitionPlanRepository tuitionPlanRepository;
+    private final ClassTuitionPlanRepository classTuitionPlanRepository;
 
     /** Base domain build subdomain URL: {slug}.{base-domain}. Blank khi chưa cấu hình env. */
     @Value("${app.tenant.base-domain:}")
@@ -211,6 +222,23 @@ public class AiContextServiceImpl implements AiContextService {
 
     @Override
     @Transactional(readOnly = true)
+    public AiContextSlice<List<AiContextResponse.TuitionPlanItem>> getTuitionPlans(Integer partnerId, String lang) {
+        Partner partner = requirePublicPartner(partnerId);
+        String resolvedLang = resolveLang(partner, lang);
+        List<AiContextResponse.TuitionPlanItem> items = tuitionPlanRepository
+                .findByPartnerIdAndEffectiveToIsNullOrderByCreatedAtDesc(partnerId).stream()
+                .map(p -> new AiContextResponse.TuitionPlanItem(
+                        p.getName(), p.getChargeType().name(), p.getSessions(),
+                        // PER_SESSION không khai số buổi → giá phụ thuộc lớp → null (ClassInfo.tuition có giá thật).
+                        p.getChargeType() == TuitionChargeType.ONE_TIME || p.getSessions() != null
+                                ? p.resolveAmount(null) : null,
+                        p.getPricePerSession(), p.getCurrencyCode()))
+                .toList();
+        return new AiContextSlice<>(partnerId, resolvedLang, items);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public AiContextSlice<AiContextResponse.Reviews> getReviews(Integer partnerId, String lang) {
         Partner partner = requirePublicPartner(partnerId);
         String resolvedLang = resolveLang(partner, lang);
@@ -248,7 +276,8 @@ public class AiContextServiceImpl implements AiContextService {
                 .map(c -> new AiContextResponse.ClassInfo(
                         c.className(), c.teacherName(), c.capacity(), c.numberOfSessions(),
                         c.capacity() == null || c.capacity() <= 0 || c.studentCount() < c.capacity(),
-                        c.studentCount()))
+                        c.studentCount(),
+                        classTuition(c.id(), c.numberOfSessions())))
                 .toList();
         return new AiContextSlice<>(partnerId, resolvedLang, classes);
     }
@@ -415,11 +444,47 @@ public class AiContextServiceImpl implements AiContextService {
                                 ? c.marketingName() : c.passTypeName(),
                         c.price(),
                         c.currencyCode(),
-                        pricingUnit(c)))
+                        pricingUnit(c),
+                        pricingUnitType(c),
+                        pricingUnitCount(c)))
                 .toList();
     }
 
-    /** Đơn vị theo loại pass: 1=Entry (lượt), 2=Day (ngày), 3=Session (buổi). */
+    /** Gói học phí gắn vào lớp, giá đã resolve (override thắng, PER_SESSION ăn theo số buổi lớp). */
+    private List<AiContextResponse.ClassTuition> classTuition(Integer classId, Integer classSessions) {
+        return classTuitionPlanRepository.findActiveByClassId(classId).stream()
+                .map(link -> {
+                    TuitionPlan p = link.getTuitionPlan();
+                    java.math.BigDecimal amount = link.getPriceOverride() != null
+                            ? link.getPriceOverride() : p.resolveAmount(classSessions);
+                    Integer sessions = p.getChargeType() == TuitionChargeType.PER_SESSION
+                            ? (p.getSessions() != null ? p.getSessions() : classSessions) : p.getSessions();
+                    return new AiContextResponse.ClassTuition(
+                            p.getName(), p.getChargeType().name(), sessions, amount, p.getCurrencyCode());
+                })
+                .toList();
+    }
+
+    /** Loại đơn vị pass theo passType — ai-service format theo ngôn ngữ ("lượt/ngày/buổi" chỉ là bản VI). */
+    private static String pricingUnitType(KeyConfigSummary c) {
+        return switch (c.passType()) {
+            case 1 -> "ENTRY";
+            case 2 -> "DAY";
+            case 3 -> "SESSION";
+            default -> null;
+        };
+    }
+
+    private static Integer pricingUnitCount(KeyConfigSummary c) {
+        return switch (c.passType()) {
+            case 1 -> c.defaultUsageCount() != null ? c.defaultUsageCount() : 1;
+            case 2 -> c.durationDays() != null ? c.durationDays() : 1;
+            case 3 -> c.defaultSessions() != null ? c.defaultSessions() : 1;
+            default -> null;
+        };
+    }
+
+    /** Đơn vị theo loại pass: 1=Entry (lượt), 2=Day (ngày), 3=Session (buổi). Chuỗi VI — consumer cũ. */
     private String pricingUnit(KeyConfigSummary c) {
         return switch (c.passType()) {
             case 1 -> (c.defaultUsageCount() != null ? c.defaultUsageCount() : 1) + " lượt";

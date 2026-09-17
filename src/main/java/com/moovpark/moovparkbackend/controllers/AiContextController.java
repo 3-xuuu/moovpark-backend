@@ -96,7 +96,7 @@ public class AiContextController {
         return ResponseEntity.ok(aiContextService.getFaqs(partnerId, lang));
     }
 
-    @Operation(summary = "Học phí / gói MoovPass đang áp dụng.")
+    @Operation(summary = "Gói MoovPass (Entry/Day/Session pass) đang áp dụng — không phải học phí lớp.")
     @GetMapping("/{partnerId}/pricing")
     public ResponseEntity<AiContextSlice<List<AiContextResponse.Pricing>>> getPricing(
             @PathVariable Integer partnerId,
@@ -104,6 +104,16 @@ public class AiContextController {
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
         verifyKey(key);
         return ResponseEntity.ok(aiContextService.getPricing(partnerId, lang));
+    }
+
+    @Operation(summary = "Gói học phí đang áp dụng (tuition_plans). Giá theo lớp xem /classes[].tuition.")
+    @GetMapping("/{partnerId}/tuition-plans")
+    public ResponseEntity<AiContextSlice<List<AiContextResponse.TuitionPlanItem>>> getTuitionPlans(
+            @PathVariable Integer partnerId,
+            @RequestParam(required = false) String lang,
+            @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
+        verifyKey(key);
+        return ResponseEntity.ok(aiContextService.getTuitionPlans(partnerId, lang));
     }
 
     @Operation(summary = "Đánh giá phụ huynh (tên đã mask PII).")
