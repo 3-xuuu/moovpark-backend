@@ -30,6 +30,9 @@ public interface TenantService {
     /** Admin API: lấy thông tin subdomain của Partner hiện tại. */
     TenantAdminInfo getAdminInfo(Integer partnerId);
 
+    /** Guard ownership for tenant data that is not tied to public-page eligibility. */
+    void assertCanManageTenant(Integer partnerId);
+
     /**
      * Guard: CHỈ COMPLEX được quản lý trang public tenant — subdomain + nội dung
      * (FAQ, testimonial, gallery). Center (mọi gói Trial/Pro/Plus) bị chặn.

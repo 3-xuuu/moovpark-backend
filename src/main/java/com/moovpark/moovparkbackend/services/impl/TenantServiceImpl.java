@@ -1001,6 +1001,26 @@ public class TenantServiceImpl implements TenantService {
         return counts;
     }
 
+    /** Ownership-only guard for tenant-scoped settings available on every plan. */
+    @Override
+    @Transactional(readOnly = true)
+    public void assertCanManageTenant(Integer partnerId) {
+        findPartner(partnerId);
+        var authentication = org.springframework.security.core.context.SecurityContextHolder
+                .getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof User user)) {
+            throw new BusinessException("Authentication is required to manage tenant content.");
+        }
+        Integer callerPartnerId = partnerRepository.findByUserId(user.getId())
+                .map(Partner::getId)
+                .orElseGet(() -> staffRepository.findByUserId(user.getId())
+                        .map(Staff::getPartnerId)
+                        .orElse(null));
+        if (!partnerId.equals(callerPartnerId)) {
+            throw new BusinessException("Khong co quyen quan ly noi dung cua tenant khac.");
+        }
+    }
+
     /**
      * Guard COMPLEX-only cho mọi thao tác trang public (subdomain + content).
      * Dùng bởi Faq/Testimonial/Gallery service + nội bộ ensureSlug/assignSlug.

@@ -59,14 +59,14 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
     @Override
     @Transactional(readOnly = true)
     public List<AiSuggestedQuestion> getAdmin(Integer partnerId) {
-        tenantService.assertCanManageTenantPage(partnerId);
+        tenantService.assertCanManageTenant(partnerId);
         return repository.findByPartnerIdOrderByDisplayOrderAsc(partnerId);
     }
 
     @Override
     @Transactional
     public AiSuggestedQuestion create(AiSuggestedQuestion question) {
-        tenantService.assertCanManageTenantPage(question.getPartnerId());
+        tenantService.assertCanManageTenant(question.getPartnerId());
         // Enforce trần 5 câu — chặn ở service (single source), không phụ thuộc FE.
         if (repository.countByPartnerId(question.getPartnerId()) >= MAX_QUESTIONS) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -83,7 +83,7 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
     public AiSuggestedQuestion update(Integer id, AiSuggestedQuestion question) {
         AiSuggestedQuestion existing = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Suggested question not found"));
-        tenantService.assertCanManageTenantPage(existing.getPartnerId());
+        tenantService.assertCanManageTenant(existing.getPartnerId());
 
         // Chỉ dịch lại khi question thực sự đổi (tránh tốn Azure quota).
         boolean questionChanged = question.getQuestion() != null
@@ -105,7 +105,7 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
     public void delete(Integer id) {
         AiSuggestedQuestion existing = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Suggested question not found"));
-        tenantService.assertCanManageTenantPage(existing.getPartnerId());
+        tenantService.assertCanManageTenant(existing.getPartnerId());
         repository.delete(existing);
         aiServiceClient.invalidateCacheAsync(existing.getPartnerId());
     }
