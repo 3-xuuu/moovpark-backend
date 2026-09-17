@@ -9,17 +9,20 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.AiAddonSubscription;
+import com.moovpark.moovparkbackend.models.AiCreditTopUpGrant;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PlanPricing;
 import com.moovpark.moovparkbackend.models.SubscriptionPlan;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AiAddonTier;
+import com.moovpark.moovparkbackend.models.enums.AiCreditPack;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
 import com.moovpark.moovparkbackend.repositories.AiAddonSubscriptionRepository;
+import com.moovpark.moovparkbackend.repositories.AiCreditTopUpGrantRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlanPricingRepository;
 import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
@@ -70,6 +73,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final PromoService promoService;
     private final AffiliateService affiliateService;
     private final AiAddonSubscriptionRepository aiAddonSubscriptionRepository;
+    private final AiCreditTopUpGrantRepository aiCreditTopUpGrantRepository;
 
     /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
     private static final int MAX_PARTNERS = 10;
@@ -674,6 +678,36 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                 "Moov AI " + tier.name().substring(3) + " - Monthly", metadata);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public CheckoutPreparation prepareAiCreditPackCheckout(Partner partner, String packCode, String orderId) {
+        if (partner.getParentId() != null || partner.getType() != PartnerType.CENTER) {
+            throw new BusinessException("Chỉ Center gốc mới có thể nạp credit Moov AI.");
+        }
+        if (Boolean.TRUE.equals(partner.getIsTrial())) {
+            throw new BusinessException("Vui lòng nâng cấp Professional trước khi nạp credit Moov AI.");
+        }
+
+        AiCreditPack pack = AiCreditPack.parse(packCode);
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(partner.getCountry());
+        boolean isVnd = "VND".equals(currency);
+        long total = isVnd ? pack.priceVnd() : pack.priceUsdCents();
+        InvoiceSubscription invoice = InvoiceSubscription.builder()
+                .partnerId(partner.getId()).orderId(orderId)
+                .email(partner.getUser() != null ? partner.getUser().getEmail() : "")
+                .fullName(partner.getName()).totalAmount(BigDecimal.valueOf(total))
+                .currency(currency).planName(pack.name()).billingPeriod(BillingPeriod.MONTHLY)
+                .purchaseType("AI_CREDIT_PACK").paymentStatus("PENDING")
+                .createdAt(LocalDateTime.now())
+                .unitPriceVnd(isVnd ? pack.priceVnd() : null)
+                .unitPriceSgdCents(isVnd ? null : pack.priceUsdCents()).build();
+        Map<String, String> metadata = Map.of(
+                "partnerId", partner.getId().toString(), "purchaseType", "AI_CREDIT_PACK",
+                "packCode", pack.name(), "credits", String.valueOf(pack.credits()), "orderId", orderId);
+        return new CheckoutPreparation(invoice, total, currency,
+                "Moov AI " + pack.credits() + " credits", metadata);
+    }
+
     // ===================================================
     // PROMO CODE
     // ===================================================
@@ -1002,6 +1036,20 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             aiAddonSubscriptionRepository.save(addon);
             log.info("AI add-on activated: partnerId={}, tier={}, orderId={}",
                     partner.getId(), tier.name(), invoice.getOrderId());
+            return;
+        }
+
+        if ("AI_CREDIT_PACK".equalsIgnoreCase(invoice.getPurchaseType())) {
+            AiCreditPack pack = AiCreditPack.parse(invoice.getPlanName());
+            if (!aiCreditTopUpGrantRepository.existsByInvoiceId(invoice.getId())) {
+                aiCreditTopUpGrantRepository.save(AiCreditTopUpGrant.builder()
+                        .rootPartnerId(partner.getId()).invoiceId(invoice.getId())
+                        .packCode(pack.name()).grantedCredits(pack.credits())
+                        .remainingCredits(pack.credits()).expiresAt(LocalDateTime.now().plusMonths(12))
+                        .build());
+            }
+            log.info("AI credit pack granted: partnerId={}, pack={}, orderId={}",
+                    partner.getId(), pack.name(), invoice.getOrderId());
             return;
         }
 

@@ -119,6 +119,18 @@ public class PaymentController {
                 partnerId, tier, quotedFxRate, extractClientIp(httpRequest)));
     }
 
+    @Operation(summary = "Init VNPAY checkout for a one-off Moov AI credit pack")
+    @PostMapping("/checkout/ai-credit-pack")
+    public ResponseEntity<CheckoutResult> checkoutAiCreditPack(
+            @RequestParam String packCode,
+            @RequestParam(required = false) BigDecimal quotedFxRate,
+            @AuthenticationPrincipal User user,
+            HttpServletRequest httpRequest) {
+        Integer partnerId = getPartnerId(user);
+        return ResponseEntity.ok(paymentService.initAiCreditPackCheckout(
+                partnerId, packCode, quotedFxRate, extractClientIp(httpRequest)));
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // VNPAY callbacks
     // ──────────────────────────────────────────────────────────────────────────

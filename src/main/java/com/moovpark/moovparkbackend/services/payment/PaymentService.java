@@ -61,6 +61,10 @@ public interface PaymentService {
     CheckoutResult initAiAddonCheckout(Integer partnerId, String tier,
                                        BigDecimal quotedFxRate, String clientIp);
 
+    /** Tạo checkout VNPAY cho pack Moov AI one-off. */
+    CheckoutResult initAiCreditPackCheckout(Integer partnerId, String packCode,
+                                            BigDecimal quotedFxRate, String clientIp);
+
     /**
      * Xử lý callback/IPN từ gateway.
      *

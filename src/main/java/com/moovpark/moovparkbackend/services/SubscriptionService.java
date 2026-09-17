@@ -64,6 +64,9 @@ public interface SubscriptionService {
     /** Build invoice tháng cho một tier Moov AI; entitlement chỉ bật sau callback PAID. */
     CheckoutPreparation prepareAiAddonCheckout(Partner partner, String tier, String orderId);
 
+    /** Build invoice cho pack credit one-off; grant 12 tháng chỉ tạo sau callback PAID. */
+    CheckoutPreparation prepareAiCreditPackCheckout(Partner partner, String packCode, String orderId);
+
     /**
      * Validate + preview mức giảm của 1 mã cho đơn của partner — read-only.
      *

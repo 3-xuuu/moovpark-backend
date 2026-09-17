@@ -27,6 +27,7 @@ class AiAddonCheckoutServiceTest {
     private PartnerRepository partners;
     private InvoiceSubscriptionRepository invoices;
     private AiAddonSubscriptionRepository addons;
+    private AiCreditTopUpGrantRepository grants;
     private ApplicationEventPublisher events;
     private SubscriptionServiceImpl service;
 
@@ -35,12 +36,13 @@ class AiAddonCheckoutServiceTest {
         partners = mock(PartnerRepository.class);
         invoices = mock(InvoiceSubscriptionRepository.class);
         addons = mock(AiAddonSubscriptionRepository.class);
+        grants = mock(AiCreditTopUpGrantRepository.class);
         events = mock(ApplicationEventPublisher.class);
         service = new SubscriptionServiceImpl(
                 partners, invoices,
                 mock(SubscriptionPlanRepository.class), mock(PlanPricingRepository.class),
                 mock(TenantService.class), events, mock(SettlementConverter.class),
-                mock(PromoService.class), mock(AffiliateService.class), addons);
+                mock(PromoService.class), mock(AffiliateService.class), addons, grants);
     }
 
     @Test
@@ -70,5 +72,24 @@ class AiAddonCheckoutServiceTest {
         CallbackResult repeated = service.applyPaidInvoice("AIA-41-1", "txn-1");
         assertThat(repeated.status()).isEqualTo("ALREADY_PROCESSED");
         verify(addons, times(1)).save(any());
+    }
+
+    @Test
+    void paidPackInvoiceCreatesOneTwelveMonthGrant() {
+        Partner partner = Partner.builder().id(41).name("Center").type(PartnerType.CENTER).build();
+        InvoiceSubscription invoice = InvoiceSubscription.builder()
+                .id(88).partnerId(41).orderId("AIP-41-1").email("owner@example.com")
+                .totalAmount(BigDecimal.valueOf(1_690_000)).currency("VND")
+                .planName("AI_PACK_5K").purchaseType("AI_CREDIT_PACK").paymentStatus("PENDING").build();
+        when(invoices.findByOrderId("AIP-41-1")).thenReturn(Optional.of(invoice));
+        when(partners.findById(41)).thenReturn(Optional.of(partner));
+
+        CallbackResult result = service.applyPaidInvoice("AIP-41-1", "txn-pack");
+
+        assertThat(result.status()).isEqualTo("UPGRADED");
+        verify(grants).save(argThat(g -> g.getInvoiceId().equals(88)
+                && g.getGrantedCredits().equals(5_000)
+                && g.getRemainingCredits().equals(5_000)
+                && g.getExpiresAt() != null));
     }
 }
