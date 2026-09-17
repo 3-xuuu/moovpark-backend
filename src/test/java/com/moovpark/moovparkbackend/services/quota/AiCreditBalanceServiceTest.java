@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.AiCreditResponses.CreditBalance
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PlanLimit;
 import com.moovpark.moovparkbackend.repositories.AiAddonSubscriptionRepository;
+import com.moovpark.moovparkbackend.repositories.AiCreditTopUpGrantRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.PlanLimitRepository;
 import com.moovpark.moovparkbackend.services.AiServiceClient;
@@ -34,6 +35,7 @@ class AiCreditBalanceServiceTest {
     private PartnerRepository partners;
     private PlanLimitRepository planLimits;
     private AiAddonSubscriptionRepository addons;
+    private AiCreditTopUpGrantRepository topups;
     private AiServiceClient ai;
     private AiCreditBalanceService service;
 
@@ -42,15 +44,17 @@ class AiCreditBalanceServiceTest {
         partners = mock(PartnerRepository.class);
         planLimits = mock(PlanLimitRepository.class);
         addons = mock(AiAddonSubscriptionRepository.class);
+        topups = mock(AiCreditTopUpGrantRepository.class);
         ai = mock(AiServiceClient.class);
 
         when(partners.findById(ROOT))
                 .thenReturn(Optional.of(Partner.builder().id(ROOT).planName("Professional").build()));
         when(addons.findByRootPartnerId(anyInt())).thenReturn(Optional.empty());
+        when(topups.availableCredits(anyInt(), any())).thenReturn(0L);
         when(planLimits.findByPlanCode("PROFESSIONAL"))
                 .thenReturn(Optional.of(PlanLimit.builder().aiMonthlyCredits(1000).build()));
 
-        service = new AiCreditBalanceService(partners, new AiCreditEntitlementResolver(planLimits, addons), ai);
+        service = new AiCreditBalanceService(partners, new AiCreditEntitlementResolver(planLimits, addons), ai, topups);
     }
 
     private void aiReturns(String json) throws Exception {

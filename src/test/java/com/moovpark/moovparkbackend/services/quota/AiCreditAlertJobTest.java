@@ -63,7 +63,7 @@ class AiCreditAlertJobTest {
     void skipsStaleBalances() {
         Partner root = root();
         CreditBalance stale = new CreditBalance(7, "2026-09-01", 1000, 900, 0, 900,
-                100, 90, false, true, 0, List.of(), List.of(), true);
+                100, 90, false, true, 0, List.of(), List.of(), true, 0, 100);
         when(balanceService.forRoot(7)).thenReturn(stale);
 
         job.checkRoot(root);
@@ -80,6 +80,6 @@ class AiCreditAlertJobTest {
     private CreditBalance balance(int percent, int used) {
         return new CreditBalance(7, "2026-09-01", 1000, used, 0, used,
                 Math.max(0, 1000 - used), percent, false, true, 0,
-                List.of(), List.of(), false);
+                List.of(), List.of(), false, 0, Math.max(0, 1000 - used));
     }
 }

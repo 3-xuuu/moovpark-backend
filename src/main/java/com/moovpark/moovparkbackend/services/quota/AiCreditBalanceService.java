@@ -41,6 +41,7 @@ public class AiCreditBalanceService {
     private final PartnerRepository partnerRepository;
     private final AiCreditEntitlementResolver entitlement;
     private final AiServiceClient aiServiceClient;
+    private final com.moovpark.moovparkbackend.repositories.AiCreditTopUpGrantRepository topUpGrants;
 
     @Transactional(readOnly = true)
     public CreditBalance forRoot(Integer rootId) {
@@ -77,12 +78,14 @@ public class AiCreditBalanceService {
         Integer remaining = unlimited ? null : Math.max(0, granted - used);
         // granted = 0 (AI tắt) thì % vô nghĩa — chia cho 0, và cũng không có gì để cảnh báo.
         Integer percentUsed = (unlimited || granted <= 0) ? null : (int) Math.min(100, Math.round(used * 100.0 / granted));
+        int topUpRemaining = Math.toIntExact(topUpGrants.availableCredits(rootId, java.time.LocalDateTime.now()));
+        Integer totalRemaining = unlimited ? null : remaining + topUpRemaining;
 
         return new CreditBalance(
                 rootId, monthStart, granted, spent, held, used,
                 remaining, percentUsed, unlimited,
                 entitlement.aiEnabledFor(root), kbChunksUsed,
-                byPurpose, byPartner, stale);
+                byPurpose, byPartner, stale, topUpRemaining, totalRemaining);
     }
 
     private List<PurposeSlice> readPurposes(JsonNode j) {

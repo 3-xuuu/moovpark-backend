@@ -38,7 +38,9 @@ public final class AiCreditResponses {
             int kbChunksUsed,
             List<PurposeSlice> byPurpose,
             List<PartnerSlice> byPartner,
-            boolean stale
+            boolean stale,
+            int topUpRemaining,
+            Integer totalRemaining
     ) {}
 
     /** Credit theo loại hành động — trả lời "cái gì đang ăn hết credit". */
