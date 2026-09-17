@@ -137,6 +137,17 @@ public class ReportController {
     }
 
     @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] Previous report's section scores for radar overlay — no AI, no credit cost")
+    @GetMapping("/api/reports/previous-section-scores")
+    public ResponseEntity<List<SectionScore>> previousSectionScores(
+            @RequestParam Integer studentId,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        return ResponseEntity.ok(reportService.previousSectionScores(studentId, rootTenantId, resolveBranchId(user)));
+    }
+
+    @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @Operation(summary = "[WEB] AI draft of the report comment (nothing is saved)")
     @PostMapping("/api/reports/ai-draft")
     public ResponseEntity<AiDraftResponse> aiDraft(

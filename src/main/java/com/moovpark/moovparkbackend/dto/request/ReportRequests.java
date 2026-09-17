@@ -133,7 +133,9 @@ public class ReportRequests {
             List<String> strengths,
             List<String> improvements,
             List<String> nextSteps,
-            List<SectionScore> sectionScores
+            List<SectionScore> sectionScores,
+            /** Điểm section của report gần nhất trước đó (cùng HS) — FE overlay radar 2 kỳ. Rỗng = chưa có report trước. */
+            List<SectionScore> sectionScoresPrevious
     ) {}
 
     /** Điểm 0–1 theo section — BE tính, FE vẽ radar. */

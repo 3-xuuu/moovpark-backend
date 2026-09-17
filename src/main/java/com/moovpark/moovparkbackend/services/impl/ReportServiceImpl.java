@@ -256,13 +256,14 @@ public class ReportServiceImpl implements ReportService {
                 : moovPassScanLogRepository.countByMoovPassKeyIdInAndScannedDateBetween(
                         keyIds, java.time.LocalDate.now().minusDays(60), java.time.LocalDate.now());
 
-        // Report gần nhất của HS → AI nói tiến bộ so với kỳ trước.
-        String previous = reportRepository.findByStudentIdAndRootTenantId(request.studentId(), rootTenantId).stream()
-                .filter(r -> r.getComment() != null && !r.getComment().isBlank())
-                .max(java.util.Comparator.comparing(Report::getCreatedAt,
-                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
-                .map(r -> r.getComment().length() > 600 ? r.getComment().substring(0, 600) : r.getComment())
-                .orElse(null);
+        // Report gần nhất của HS (chưa có report hiện tại lúc đang nháp → không exclude/không
+        // giới hạn thời điểm) → AI nói tiến bộ so với kỳ trước + overlay radar "kỳ trước".
+        Report previousReport = findPreviousReport(request.studentId(), rootTenantId, null, null);
+        String previous = previousReport == null || previousReport.getComment() == null || previousReport.getComment().isBlank()
+                ? null
+                : (previousReport.getComment().length() > 600
+                        ? previousReport.getComment().substring(0, 600) : previousReport.getComment());
+        var previousScores = sectionScoresOfReport(previousReport);
 
         String lang = request.lang() != null && !request.lang().isBlank() ? request.lang()
                 : partnerRepository.findById(rootTenantId).map(p -> p.getSourceLang()).orElse("en");
@@ -322,7 +323,35 @@ public class ReportServiceImpl implements ReportService {
                 fill.apply(json.path("comment").asText("")),
                 list.apply("strengths"), list.apply("improvements"), list.apply("next_steps"),
                 scores.stream().map(sc -> new com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore(
-                        sc.section(), sc.score())).toList());
+                        sc.section(), sc.score())).toList(),
+                previousScores);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore> previousSectionScores(
+            Integer studentId, Integer rootTenantId, Integer branchId) {
+        studentScopeGuard.assertInScope(studentId, rootTenantId, branchId);
+        // Chưa có report hiện tại (đang chấm report MỚI) → không exclude, không giới hạn
+        // thời điểm: lấy report gần nhất bất kể lúc nào.
+        return sectionScoresOfReport(findPreviousReport(studentId, rootTenantId, null, null));
+    }
+
+    /**
+     * Report gần nhất TRƯỚC ĐÓ của cùng HS (cùng tenant) có nội dung dùng được (comment hoặc
+     * results) — nguồn chung cho "tiến bộ so với kỳ trước" (prompt AI) VÀ overlay radar 2 kỳ
+     * (Mục 1). `excludeReportId`/`beforeCreatedAt` NULL khi đang NHÁP (report hiện tại chưa tồn
+     * tại) → lấy report mới nhất bất kể thời điểm; khi XEM 1 report đã lưu thì loại chính nó và
+     * chỉ tính report tạo TRƯỚC nó (không lấy report tương lai làm "kỳ trước").
+     */
+    private Report findPreviousReport(Integer studentId, Integer rootTenantId, Integer excludeReportId, java.time.LocalDateTime beforeCreatedAt) {
+        return reportRepository.findByStudentIdAndRootTenantId(studentId, rootTenantId).stream()
+                .filter(r -> excludeReportId == null || !excludeReportId.equals(r.getId()))
+                .filter(r -> beforeCreatedAt == null || (r.getCreatedAt() != null && r.getCreatedAt().isBefore(beforeCreatedAt)))
+                .filter(r -> (r.getComment() != null && !r.getComment().isBlank()) || (r.getResults() != null && !r.getResults().isEmpty()))
+                .max(java.util.Comparator.comparing(Report::getCreatedAt,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .orElse(null);
     }
 
     private String normalizePeriod(String v) {
@@ -358,7 +387,27 @@ public class ReportServiceImpl implements ReportService {
                 r.getLevel(),
                 r.getPeriodType(), r.getTerm(),
                 r.getComment(), r.getFileUrl(), r.getResults(),
-                r.getSessionDate(), r.getCreatedAt(), r.getUpdatedAt()
+                r.getSessionDate(), r.getCreatedAt(), r.getUpdatedAt(),
+                sectionScoresOfReport(r),
+                sectionScoresOfReport(findPreviousReport(r.getStudentId(), r.getRootTenantId(), r.getId(), r.getCreatedAt()))
         );
+    }
+
+    /**
+     * Điểm radar (0–1/section) của 1 report đã lưu — dùng cả lúc XEM report (current + previous
+     * overlay) lẫn lúc NHÁP AI (`generateAiDraft.previousScores`). Cùng công thức
+     * `ReportAiDraftSupport` để radar lúc xem khớp radar lúc chấm. `r` null hoặc không có
+     * template/results (free-text, report trước chưa từng chấm theo mẫu) → rỗng, không lỗi.
+     */
+    private List<com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore> sectionScoresOfReport(Report r) {
+        if (r == null || r.getReportTemplateId() == null || r.getRootTenantId() == null) return List.of();
+        var template = reportTemplateRepository
+                .findWithSectionsByIdAndRootTenantId(r.getReportTemplateId(), r.getRootTenantId())
+                .orElse(null);
+        if (template == null) return List.of();
+        var rows = ReportAiDraftSupport.flatten(template, r.getResults());
+        return ReportAiDraftSupport.sectionScores(rows).stream()
+                .map(sc -> new com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore(sc.section(), sc.score()))
+                .toList();
     }
 }

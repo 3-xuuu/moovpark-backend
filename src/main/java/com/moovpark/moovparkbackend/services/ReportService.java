@@ -52,4 +52,12 @@ public interface ReportService {
     com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftResponse generateAiDraft(
             com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftRequest request,
             Integer rootTenantId, Integer branchId);
+
+    /**
+     * Điểm section của report gần nhất của HS này (Mục 1 — overlay radar "kỳ trước") — thuần
+     * đọc DB, KHÔNG gọi AI nên KHÔNG tốn credit. Dùng lúc GV đang chấm report mới, trước khi
+     * bấm "AI gợi ý", để radar preview đã có sẵn đường "kỳ trước" ngay khi chọn HS.
+     */
+    List<com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore> previousSectionScores(
+            Integer studentId, Integer rootTenantId, Integer branchId);
 }

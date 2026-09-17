@@ -1,5 +1,6 @@
 package com.moovpark.moovparkbackend.dto.response;
 
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.SectionScore;
 import com.moovpark.moovparkbackend.models.Report.ReportDetailInfo;
 
 import java.time.LocalDate;
@@ -112,6 +113,19 @@ public class ReportResponses {
             List<ReportDetailInfo> results,
             LocalDate sessionDate,
             LocalDateTime createdAt,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            /**
+             * Điểm 0–1 mỗi section, tính lại từ `results` + template — cùng công thức nháp AI
+             * (ReportAiDraftSupport). FE vẽ radar. Không phụ thuộc AI: template bị xoá hoặc
+             * report free-text (không template) → rỗng, FE fallback bảng thường.
+             */
+            List<SectionScore> sectionScores,
+            /**
+             * Điểm section của report gần nhất TRƯỚC report này (cùng HS, cùng tenant) — FE
+             * overlay 2 series "kỳ trước vs kỳ này". Ghép theo TÊN section; report trước dùng
+             * template khác/không còn section trùng tên thì phần đó chỉ không overlay được,
+             * không lỗi. Rỗng = chưa có report trước hoặc report trước không có results.
+             */
+            List<SectionScore> sectionScoresPrevious
     ) {}
 }
