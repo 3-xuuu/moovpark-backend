@@ -784,7 +784,13 @@ public class LeadServiceImpl implements LeadService {
 
         String intent = request.intent() == null || request.intent().isBlank() ? "WARM" : request.intent().trim().toUpperCase();
         StringBuilder note = new StringBuilder("[AI · ").append(intent).append("] ").append(request.summary().trim());
-        if (request.childAge() != null) note.append("\nChild age: ").append(request.childAge());
+        if (request.children() != null && !request.children().isEmpty()) {
+            note.append("\nChildren:");
+            request.children().stream().filter(c -> c != null && c.age() != null).forEach(c -> {
+                note.append("\n- ").append(c.age()).append(" years old");
+                if (c.interest() != null && !c.interest().isBlank()) note.append(" · ").append(c.interest().trim());
+            });
+        } else if (request.childAge() != null) note.append("\nChild age: ").append(request.childAge());
         if (request.area() != null && !request.area().isBlank()) note.append("\nArea: ").append(request.area().trim());
         note.append("\nChat: ").append(request.chatId());
 
@@ -793,7 +799,10 @@ public class LeadServiceImpl implements LeadService {
 
         // Dedupe theo SĐT hoặc email (blind index) tại node, cửa sổ 7 ngày.
         LocalDateTime since = LocalDateTime.now().minusDays(AI_DEDUPE_DAYS);
-        Lead existing = leadRepository.findSiblingLeadsAtNode(nodeId, -1, email, phone).stream()
+        Lead existing = request.leadId() == null ? null : leadRepository.findById(request.leadId())
+                .filter(l -> l.getSource() == LeadSource.AI_CHAT && l.getSourcePartnerId().equals(nodeId))
+                .orElse(null);
+        if (existing == null) existing = leadRepository.findSiblingLeadsAtNode(nodeId, -1, email, phone).stream()
                 .filter(l -> l.getCreatedAt() != null && l.getCreatedAt().isAfter(since))
                 .findFirst()
                 .orElse(null);

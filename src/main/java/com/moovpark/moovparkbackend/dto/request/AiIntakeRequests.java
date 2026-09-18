@@ -7,6 +7,8 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.Valid;
+import java.util.List;
 
 /**
  * Payload moovpark-ai-service gửi sang (server-to-server, gate {@code X-AI-Service-Key}).
@@ -21,10 +23,12 @@ public class AiIntakeRequests {
     public record AiLeadRequest(
             @NotNull Integer partnerId,
             @NotBlank String chatId,
+            Integer leadId,
             @Size(max = 255) String parentName,
             @Size(max = 50) String parentPhone,
             @Email @Size(max = 255) String parentEmail,
             @Min(0) @Max(30) Integer childAge,
+            @Valid @Size(max = 10) List<AiChildRequest> children,
             @Size(max = 255) String interests,
             @Size(max = 255) String area,
             @Size(max = 50) String preferredVisitDate,
@@ -39,6 +43,11 @@ public class AiIntakeRequests {
                     || (parentEmail != null && !parentEmail.isBlank());
         }
     }
+
+    public record AiChildRequest(
+            @Min(0) @Max(30) Integer age,
+            @Size(max = 255) String interest
+    ) {}
 
     public record AiLeadResponse(Integer leadId, boolean updated) {}
 
