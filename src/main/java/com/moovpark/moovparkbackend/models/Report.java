@@ -7,6 +7,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -103,6 +104,33 @@ public class Report extends BaseEntity {
     /** Levenshtein(nháp AI, bản lưu) / max(len): 0 = duyệt mù, 1 = viết lại hết. NULL = không dùng AI. */
     @Column(name = "ai_draft_edit_ratio", precision = 5, scale = 4)
     private java.math.BigDecimal aiDraftEditRatio;
+
+    /** Teacher submits as PENDING; only APPROVED reports are visible to parents. */
+    @Column(name = "status", length = 20, nullable = false)
+    @Builder.Default
+    private String status = "PENDING";
+
+    @Column(name = "approved_at")
+    private LocalDateTime approvedAt;
+
+    @Column(name = "approved_by_user_id")
+    private Integer approvedByUserId;
+
+    /** Các ý chính AI sinh ra, được lưu cùng report để GV/admin/phụ huynh xem lại. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "ai_strengths", columnDefinition = "TEXT")
+    @Builder.Default
+    private List<String> aiStrengths = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "ai_improvements", columnDefinition = "TEXT")
+    @Builder.Default
+    private List<String> aiImprovements = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "ai_next_steps", columnDefinition = "TEXT")
+    @Builder.Default
+    private List<String> aiNextSteps = new ArrayList<>();
 
     /**
      * Káº¿t quáº£ Ä‘Ã¡nh giÃ¡ theo tá»«ng tiÃªu chÃ­ (Template metrics).

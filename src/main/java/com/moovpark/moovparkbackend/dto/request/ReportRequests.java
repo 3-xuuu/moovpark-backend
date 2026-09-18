@@ -101,7 +101,10 @@ public class ReportRequests {
             List<ReportDetailInfo> results,
             LocalDate sessionDate,
             /** Nháp comment Moov AI đã sinh (nguyên văn) — để BE đo GV sửa bao nhiêu. Null = không dùng AI. */
-            String aiDraftComment
+            String aiDraftComment,
+            List<String> aiStrengths,
+            List<String> aiImprovements,
+            List<String> aiNextSteps
     ) {}
 
     public record UpdateReportRequest(
@@ -112,7 +115,15 @@ public class ReportRequests {
             String comment,
             List<ReportDetailInfo> results,
             LocalDate sessionDate,
-            String aiDraftComment
+            String aiDraftComment,
+            List<String> aiStrengths,
+            List<String> aiImprovements,
+            List<String> aiNextSteps
+    ) {}
+
+    /** Admin review workflow. Supported values: PENDING, APPROVED. */
+    public record ReportApprovalRequest(
+            @NotBlank(message = "Status is required") String status
     ) {}
 
     /** Xin nháp AI cho report đang soạn (plan AI_SERVICE §7). results = giá trị GV đã chấm trên form. */
@@ -121,7 +132,10 @@ public class ReportRequests {
             @NotNull Integer classId,
             Integer reportTemplateId,
             String level,
+            /** TERM = tổng hợp từ report trước/ghi danh đến nay; SESSION = đúng ngày sessionDate. */
+            String periodType,
             String term,
+            LocalDate sessionDate,
             List<ReportDetailInfo> results,
             @jakarta.validation.constraints.Size(max = 2000) String teacherNotes,
             /** vi/en/… — null → sourceLang của tenant. */

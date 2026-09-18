@@ -4,9 +4,11 @@ import com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftRequest;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.AiDraftResponse;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportRequest;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.ReportApprovalRequest;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportSummary;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Report;
 import com.moovpark.moovparkbackend.repositories.ReportRepository;
 import com.moovpark.moovparkbackend.services.FileService;
@@ -164,6 +166,10 @@ public class ReportServiceImpl implements ReportService {
                 .comment(request.comment())
                 .results(request.results() != null ? request.results() : List.of())
                 .sessionDate(session ? request.sessionDate() : null)
+                .aiStrengths(request.aiStrengths() != null ? request.aiStrengths() : List.of())
+                .aiImprovements(request.aiImprovements() != null ? request.aiImprovements() : List.of())
+                .aiNextSteps(request.aiNextSteps() != null ? request.aiNextSteps() : List.of())
+                .status("PENDING")
                 .build();
         applyAiDraftAudit(report, request.aiDraftComment(), request.comment());
 
@@ -190,16 +196,45 @@ public class ReportServiceImpl implements ReportService {
         if (request.comment() != null) report.setComment(request.comment());
         if (request.results() != null) report.setResults(request.results());
         if (request.aiDraftComment() != null) applyAiDraftAudit(report, request.aiDraftComment(), report.getComment());
+        if (request.aiStrengths() != null) report.setAiStrengths(request.aiStrengths());
+        if (request.aiImprovements() != null) report.setAiImprovements(request.aiImprovements());
+        if (request.aiNextSteps() != null) report.setAiNextSteps(request.aiNextSteps());
         // WHY check != null thay vi overwrite truc tiep: PATCH-style partial update —
         // client khong gui sessionDate → giu nguyen gia tri cu. Muon clear → gui
         // explicit null se bi bo qua o day; neu can clear, them flag rieng.
         if (request.sessionDate() != null) report.setSessionDate(request.sessionDate());
+
+        // Any content change must be reviewed again before parents can see it.
+        report.setStatus("PENDING");
+        report.setApprovedAt(null);
+        report.setApprovedByUserId(null);
 
         if (file != null && !file.isEmpty()) {
             fileService.deleteFile(report.getFileUrl());
             report.setFileUrl(fileService.saveFile(file, "reports"));
         }
 
+        reportRepository.save(report);
+        return getReport(id);
+    }
+
+    @Override
+    @Transactional
+    public ReportDetail updateApprovalStatus(Integer id, ReportApprovalRequest request, Integer approvedByUserId) {
+        Report report = reportRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found for ID: " + id));
+        String status = request.status() == null ? "" : request.status().trim().toUpperCase();
+        if (!"PENDING".equals(status) && !"APPROVED".equals(status)) {
+            throw new BusinessException("Report status must be PENDING or APPROVED.");
+        }
+        report.setStatus(status);
+        if ("APPROVED".equals(status)) {
+            report.setApprovedAt(java.time.LocalDateTime.now());
+            report.setApprovedByUserId(approvedByUserId);
+        } else {
+            report.setApprovedAt(null);
+            report.setApprovedByUserId(null);
+        }
         reportRepository.save(report);
         return getReport(id);
     }
@@ -240,10 +275,13 @@ public class ReportServiceImpl implements ReportService {
         var rows = ReportAiDraftSupport.flatten(template, request.results());
         var scores = ReportAiDraftSupport.sectionScores(rows);
 
-        // Report gần nhất của HS (chưa có report hiện tại lúc đang nháp → không exclude/không
-        // giới hạn thời điểm) → AI nói tiến bộ so với kỳ trước + overlay radar "kỳ trước" + mốc
-        // BẮT ĐẦU cho điểm danh/bài tập/lesson bên dưới (đúng "kỳ này", không lấy cả lịch sử).
-        Report previousReport = findPreviousReport(request.studentId(), rootTenantId, null, null);
+        boolean sessionReport = "SESSION".equalsIgnoreCase(request.periodType()) && request.sessionDate() != null;
+
+        // Với report theo buổi, chỉ so với report có ngày nghiệp vụ TRƯỚC buổi đang chọn — không
+        // lấy một report tương lai chỉ vì nó được tạo trước trong DB. Report theo kỳ giữ hành vi cũ.
+        Report previousReport = sessionReport
+                ? findPreviousReportBeforeDate(request.studentId(), rootTenantId, request.sessionDate())
+                : findPreviousReport(request.studentId(), rootTenantId, null, null);
         String previous = previousReport == null || previousReport.getComment() == null || previousReport.getComment().isBlank()
                 ? null
                 : (previousReport.getComment().length() > 600
@@ -253,17 +291,24 @@ public class ReportServiceImpl implements ReportService {
         // Mốc BẮT ĐẦU của "kỳ này": ngày report trước đó → ngày HS ghi danh lớp này → fallback
         // 120 ngày (≈1 kỳ) nếu thiếu cả 2 mốc trên (review 2026-09-17: trước đây lấy CẢ LỊCH SỬ
         // đi học của HS ở MỌI lớp — HS học 2 năm thì báo cáo kỳ này lẫn dữ liệu 2 năm).
-        java.time.LocalDate periodFrom = previousReport != null
-                ? (previousReport.getSessionDate() != null ? previousReport.getSessionDate()
-                        : previousReport.getCreatedAt() != null ? previousReport.getCreatedAt().toLocalDate() : null)
-                : null;
-        if (periodFrom == null) {
-            periodFrom = studentClassRepository.findByStudentIdAndClassId(request.studentId(), request.classId())
-                    .map(sc -> sc.getRegistrationDate() != null ? sc.getRegistrationDate().toLocalDate() : null)
-                    .orElse(null);
+        java.time.LocalDate periodFrom;
+        java.time.LocalDate periodTo;
+        if (sessionReport) {
+            periodFrom = request.sessionDate();
+            periodTo = request.sessionDate();
+        } else {
+            periodFrom = previousReport != null
+                    ? (previousReport.getSessionDate() != null ? previousReport.getSessionDate()
+                            : previousReport.getCreatedAt() != null ? previousReport.getCreatedAt().toLocalDate() : null)
+                    : null;
+            if (periodFrom == null) {
+                periodFrom = studentClassRepository.findByStudentIdAndClassId(request.studentId(), request.classId())
+                        .map(sc -> sc.getRegistrationDate() != null ? sc.getRegistrationDate().toLocalDate() : null)
+                        .orElse(null);
+            }
+            if (periodFrom == null) periodFrom = java.time.LocalDate.now().minusDays(120);
+            periodTo = java.time.LocalDate.now();
         }
-        if (periodFrom == null) periodFrom = java.time.LocalDate.now().minusDays(120);
-        java.time.LocalDate periodTo = java.time.LocalDate.now();
 
         // Điểm danh ĐÚNG LỚP + ĐÚNG KỲ (không phải cả lịch sử HS ở mọi lớp). `absent` tách khỏi
         // `excused` (nghỉ có phép) — rule 5 của prompt cấm coi nghỉ có phép là dấu hiệu tiêu cực.
@@ -283,11 +328,13 @@ public class ReportServiceImpl implements ReportService {
         attendance.put("excused", excused);
         attendance.put("total", present + absent + excused + late);
 
-        // MoovPass: số lượt quét 60 ngày gần nhất.
+        // MoovPass: report theo buổi chỉ lấy đúng ngày buổi học; report theo kỳ giữ cửa sổ 60 ngày.
         var keyIds = moovPassKeyRepository.findByStudentId(request.studentId()).stream().map(k -> k.getId()).toList();
+        var scanFrom = sessionReport ? periodFrom : java.time.LocalDate.now().minusDays(60);
+        var scanTo = sessionReport ? periodTo : java.time.LocalDate.now();
         long scans = keyIds.isEmpty() ? 0
                 : moovPassScanLogRepository.countByMoovPassKeyIdInAndScannedDateBetween(
-                        keyIds, java.time.LocalDate.now().minusDays(60), java.time.LocalDate.now());
+                        keyIds, scanFrom, scanTo);
 
         // Bài tập về nhà ĐÚNG LỚP + ĐÚNG KỲ — dấu hiệu thái độ học tập thật, không suy diễn.
         // 1 query/assignment (N nhỏ trong phạm vi 1 kỳ) thay vì query lại 2 lần cho cùng 1 bài.
@@ -358,6 +405,8 @@ public class ReportServiceImpl implements ReportService {
         body.put("root_id", rootTenantId);
         body.put("partner_id", branchId != null ? branchId : rootTenantId);
         body.put("lang", lang);
+        body.put("period_type", sessionReport ? "SESSION" : "TERM");
+        body.put("session_date", sessionReport ? request.sessionDate().toString() : null);
         body.put("student", studentNode);
         body.put("course", course);
         body.put("criteria", rows.stream().map(r -> {
@@ -374,7 +423,7 @@ public class ReportServiceImpl implements ReportService {
         body.put("section_scores_previous", previousScores.stream()
                 .map(sc -> java.util.Map.<String, Object>of("section", sc.section(), "score", sc.score())).toList());
         body.put("attendance", attendance);
-        body.put("moovpass", java.util.Map.of("scans", scans, "period_days", 60));
+        body.put("moovpass", java.util.Map.of("scans", scans, "period_days", sessionReport ? 1 : 60));
         body.put("homework", homework);
         body.put("lessons_covered", lessonsCovered);
         body.put("session_notes", sessionNotes);
@@ -426,6 +475,21 @@ public class ReportServiceImpl implements ReportService {
                 .orElse(null);
     }
 
+    /** Report gần nhất theo ngày nghiệp vụ, dùng khi đang nháp một báo cáo theo buổi. */
+    private Report findPreviousReportBeforeDate(Integer studentId, Integer rootTenantId, java.time.LocalDate beforeDate) {
+        return reportRepository.findByStudentIdAndRootTenantId(studentId, rootTenantId).stream()
+                .filter(r -> (r.getComment() != null && !r.getComment().isBlank())
+                        || (r.getResults() != null && !r.getResults().isEmpty()))
+                .filter(r -> {
+                    var date = r.getSessionDate() != null ? r.getSessionDate()
+                            : r.getCreatedAt() != null ? r.getCreatedAt().toLocalDate() : null;
+                    return date != null && date.isBefore(beforeDate);
+                })
+                .max(java.util.Comparator.comparing(r -> r.getSessionDate() != null ? r.getSessionDate()
+                        : r.getCreatedAt().toLocalDate()))
+                .orElse(null);
+    }
+
     private String normalizePeriod(String v) {
         if (v == null) return "TERM";
         String up = v.trim().toUpperCase();
@@ -440,7 +504,9 @@ public class ReportServiceImpl implements ReportService {
                 r.getClassEntity() != null ? r.getClassEntity().getClassName() : null,
                 r.getProgram() != null ? r.getProgram().getName() : null,
                 r.getComment(), r.getFileUrl(),
-                r.getSessionDate(), r.getCreatedAt()
+                r.getSessionDate(), r.getCreatedAt(),
+                r.getStatus(), r.isAiDraftUsed(), r.getAiDraftEditRatio(),
+                r.getApprovedAt(), r.getApprovedByUserId()
         );
     }
 
@@ -460,6 +526,11 @@ public class ReportServiceImpl implements ReportService {
                 r.getPeriodType(), r.getTerm(),
                 r.getComment(), r.getFileUrl(), r.getResults(),
                 r.getSessionDate(), r.getCreatedAt(), r.getUpdatedAt(),
+                r.getStatus(), r.isAiDraftUsed(), r.getAiDraftEditRatio(),
+                r.getApprovedAt(), r.getApprovedByUserId(),
+                r.getAiStrengths() != null ? r.getAiStrengths() : List.of(),
+                r.getAiImprovements() != null ? r.getAiImprovements() : List.of(),
+                r.getAiNextSteps() != null ? r.getAiNextSteps() : List.of(),
                 sectionScoresOfReport(r),
                 sectionScoresOfReport(findPreviousReport(r.getStudentId(), r.getRootTenantId(), r.getId(), r.getCreatedAt()))
         );

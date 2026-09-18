@@ -10,7 +10,6 @@ import com.moovpark.moovparkbackend.models.enums.Gender;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.AiServiceClient;
 import com.moovpark.moovparkbackend.services.ReportService;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,19 +48,6 @@ import static org.mockito.Mockito.when;
 @SpringBootTest
 @ActiveProfiles("test")
 @Transactional // rollback sau mỗi test — không cần dọn tay
-@Disabled(
-        "BLOCKED bởi lỗi hạ tầng CÓ SẴN, không liên quan review này: ddl-auto=create-drop trên "
-        + "H2 (application-test.yml) FAIL khi tạo bảng `students` — Hibernate 6 tự map "
-        + "@Enumerated(ORDINAL) 2-giá-trị (Student.gender/`gt`) sang kiểu TINYINT, H2 2.3.232 báo "
-        + "\"Unknown data type: TINYINT\" → bảng students không tồn tại → MỌI insert liên quan HS "
-        + "fail. contextLoads() (test H2 duy nhất từng có) không lộ ra vì Hibernate chỉ log WARN "
-        + "cho lỗi DDL, không throw — test đó chưa từng thật sự ghi dữ liệu. Test này là lần đầu "
-        + "tiên hạ tầng @SpringBootTest+H2 của repo được dùng để INSERT thật, và đó là phát hiện. "
-        + "Cách gỡ (chọn 1, cần người có quyền quyết định vì đụng entity dùng chung hoặc DB thật): "
-        + "(a) sửa mapping Student.gender để không rơi vào tối ưu TINYINT của Hibernate 6 (vd "
-        + "@JdbcTypeCode(SqlTypes.INTEGER) hoặc đổi tên cột), (b) trỏ test sang Postgres thật thay "
-        + "H2 — nhưng .env local trỏ `moovpark-db` mang secret PRODUCTION thật (Stripe/DocuSign/VNPay/"
-        + "Firebase khoá thật) nên KHÔNG tự ý làm khi chưa hỏi chủ sở hữu.")
 class ReportServiceImplAiDraftDataTest {
 
     @Autowired
@@ -212,7 +198,7 @@ class ReportServiceImplAiDraftDataTest {
 
         // ── Gọi thẳng generateAiDraft — HS đang chấm điểm 4/5 (0.8) ở đúng section cũ. ──
         AiDraftRequest request = new AiDraftRequest(
-                student.getId(), clazz.getId(), template.getId(), null, null,
+                student.getId(), clazz.getId(), template.getId(), null, "TERM", null, null,
                 List.of(new ReportDetailInfo(null, null, criterionId, sectionId, "Tạo block lệnh", "4")),
                 null, null);
         reportService.generateAiDraft(request, rootId, null);

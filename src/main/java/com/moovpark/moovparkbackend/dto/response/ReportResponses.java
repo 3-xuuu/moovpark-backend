@@ -91,7 +91,12 @@ public class ReportResponses {
             String comment,
             String fileUrl,
             LocalDate sessionDate,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            String status,
+            boolean aiDraftUsed,
+            java.math.BigDecimal aiDraftEditRatio,
+            LocalDateTime approvedAt,
+            Integer approvedByUserId
     ) {}
 
     public record ReportDetail(
@@ -114,6 +119,14 @@ public class ReportResponses {
             LocalDate sessionDate,
             LocalDateTime createdAt,
             LocalDateTime updatedAt,
+            String status,
+            boolean aiDraftUsed,
+            java.math.BigDecimal aiDraftEditRatio,
+            LocalDateTime approvedAt,
+            Integer approvedByUserId,
+            List<String> aiStrengths,
+            List<String> aiImprovements,
+            List<String> aiNextSteps,
             /**
              * Điểm 0–1 mỗi section, tính lại từ `results` + template — cùng công thức nháp AI
              * (ReportAiDraftSupport). FE vẽ radar. Không phụ thuộc AI: template bị xoá hoặc

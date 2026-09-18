@@ -167,6 +167,7 @@ public class ReportController {
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        assertTeacherIdentity(user, request.teacherId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(reportService.createReport(request, file, rootTenantId, resolveBranchId(user)));
     }
@@ -181,8 +182,21 @@ public class ReportController {
             @RequestParam Integer partnerId,
             @AuthenticationPrincipal User user) {
         Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        assertReportInRoot(id, rootTenantId);
+        assertReportWritable(user, id, rootTenantId, resolveBranchId(user));
         return ResponseEntity.ok(reportService.updateReport(id, request, file, rootTenantId));
+    }
+
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
+    @Operation(summary = "[WEB] Approve a report or return it to the review queue")
+    @PatchMapping("/api/reports/{id}/approval")
+    public ResponseEntity<ReportDetail> updateReportApproval(
+            @PathVariable Integer id,
+            @Valid @RequestBody ReportApprovalRequest request,
+            @RequestParam Integer partnerId,
+            @AuthenticationPrincipal User user) {
+        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        assertReportInScope(id, rootTenantId, resolveBranchId(user));
+        return ResponseEntity.ok(reportService.updateApprovalStatus(id, request, user.getId()));
     }
 
     @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
@@ -191,7 +205,7 @@ public class ReportController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteReport(@PathVariable Integer id,
                              @AuthenticationPrincipal User user) {
-        assertReportInRoot(id, resolveRootTenantId(user, null));
+        assertReportWritable(user, id, resolveRootTenantId(user, null), resolveBranchId(user));
         reportService.deleteReport(id);
     }
 
@@ -273,11 +287,34 @@ public class ReportController {
     /** Inline DTO — simple enough to keep co-located. */
     public record ReportsByParentRequest(List<Integer> studentIds, Integer partnerId) {}
 
-    private void assertReportInRoot(Integer reportId, Integer rootTenantId) {
-        var report = reportRepository.findById(reportId)
+    private void assertReportInScope(Integer reportId, Integer rootTenantId, Integer branchId) {
+        var report = reportRepository.findWithDetailsById(reportId)
                 .orElseThrow(() -> new ResourceNotFoundException("Report not found: " + reportId));
         if (rootTenantId == null || !rootTenantId.equals(report.getRootTenantId())) {
             throw new ForbiddenException("Report is outside your tenant scope.");
+        }
+        if (branchId != null && (report.getClassEntity() == null
+                || !branchId.equals(report.getClassEntity().getPartnerId()))) {
+            throw new ForbiddenException("Report is outside your branch scope.");
+        }
+    }
+
+    private void assertTeacherIdentity(User user, Integer requestedTeacherId) {
+        if (!user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) return;
+        Integer ownTeacherId = teacherRepository.findByUserId(user.getId()).map(t -> t.getId()).orElse(null);
+        if (ownTeacherId == null || !ownTeacherId.equals(requestedTeacherId)) {
+            throw new ForbiddenException("Teachers may only create reports as themselves.");
+        }
+    }
+
+    private void assertReportWritable(User user, Integer reportId, Integer rootTenantId, Integer branchId) {
+        assertReportInScope(reportId, rootTenantId, branchId);
+        if (!user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) return;
+        var report = reportRepository.findById(reportId)
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found: " + reportId));
+        Integer ownTeacherId = teacherRepository.findByUserId(user.getId()).map(t -> t.getId()).orElse(null);
+        if (ownTeacherId == null || !ownTeacherId.equals(report.getTeacherId())) {
+            throw new ForbiddenException("Teachers may only change their own reports.");
         }
     }
 
@@ -289,6 +326,9 @@ public class ReportController {
             boolean ownsStudent = studentRepository.findById(report.getStudentId())
                     .map(student -> parentId != null && parentId.equals(student.getParentId())).orElse(false);
             if (!ownsStudent) throw new ForbiddenException("Parents may only view their own child's report.");
+            if (!"APPROVED".equals(report.getStatus())) {
+                throw new ForbiddenException("This report is still awaiting review.");
+            }
             return;
         }
         if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) {
@@ -298,6 +338,6 @@ public class ReportController {
             }
             return;
         }
-        assertReportInRoot(reportId, resolveRootTenantId(user, null));
+        assertReportInScope(reportId, resolveRootTenantId(user, null), resolveBranchId(user));
     }
 }

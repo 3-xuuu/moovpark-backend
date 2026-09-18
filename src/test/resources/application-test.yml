@@ -1,6 +1,8 @@
 spring:
   datasource:
-    url: jdbc:h2:mem:moovpark-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    # Hibernate's H2 dialect emits TINYINT for ordinal enums. PostgreSQL mode in
+    # H2 2.3 rejects that type, so use native H2 mode for repository integration tests.
+    url: jdbc:h2:mem:moovpark-test;DB_CLOSE_DELAY=-1
     username: sa
     password:
     driver-class-name: org.h2.Driver

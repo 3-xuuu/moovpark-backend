@@ -67,6 +67,7 @@ public interface ReportRepository extends JpaRepository<Report, Integer> {
             LEFT JOIN FETCH r.program
             WHERE r.studentId IN :studentIds
               AND r.rootTenantId = :rootTenantId
+              AND r.status = 'APPROVED'
             ORDER BY r.createdAt DESC
             """)
     List<Report> findWithDetailsByStudentIdInAndRootTenantId(

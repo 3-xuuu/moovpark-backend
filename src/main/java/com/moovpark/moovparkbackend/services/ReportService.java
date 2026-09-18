@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services;
 
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.CreateReportRequest;
 import com.moovpark.moovparkbackend.dto.request.ReportRequests.UpdateReportRequest;
+import com.moovpark.moovparkbackend.dto.request.ReportRequests.ReportApprovalRequest;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportDetail;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.ReportSummary;
 import org.springframework.data.domain.Page;
@@ -45,6 +46,8 @@ public interface ReportService {
     ReportDetail createReport(CreateReportRequest request, MultipartFile file, Integer partnerId, Integer branchId);
 
     ReportDetail updateReport(Integer id, UpdateReportRequest request, MultipartFile file, Integer partnerId);
+
+    ReportDetail updateApprovalStatus(Integer id, ReportApprovalRequest request, Integer approvedByUserId);
 
     void deleteReport(Integer id);
 

@@ -67,16 +67,29 @@ final class ReportAiDraftSupport {
         return rows;
     }
 
-    /** Điểm 0–1 mỗi section = trung bình (value/max) của tiêu chí có số. Section không có điểm → bỏ. */
+    /**
+     * Điểm 0–1 mỗi section = trung bình (value/max).
+     *
+     * <p>CHECK là kiểu đạt/chưa đạt: template luôn chứa toàn bộ tiêu chí, còn report chỉ lưu
+     * những checkbox đã tick. Vì vậy CHECK không có value phải được tính là 0. Nếu bỏ qua nó,
+     * một section có 1/10 ô được tick sẽ bị tính sai thành 100% (1/1) thay vì 10% (1/10).
+     * Các kiểu STARS/SCALE chưa chấm vẫn được bỏ qua vì chúng có trạng thái "chưa đánh giá"
+     * rõ ràng trên UI.</p>
+     */
     static List<SectionScore> sectionScores(List<CriterionRow> rows) {
         Map<String, double[]> acc = new LinkedHashMap<>(); // section → [sum, count]
         for (CriterionRow r : rows) {
-            if (r.section() == null || r.max() == null || r.value() == null) continue;
+            if (r.section() == null || r.max() == null) continue;
             double v;
-            try {
-                v = Double.parseDouble(r.value().trim());
-            } catch (NumberFormatException e) {
-                continue;
+            if (r.value() == null || r.value().isBlank()) {
+                if (!"CHECK".equalsIgnoreCase(r.type())) continue;
+                v = 0;
+            } else {
+                try {
+                    v = Double.parseDouble(r.value().trim());
+                } catch (NumberFormatException e) {
+                    continue;
+                }
             }
             double ratio = Math.max(0, Math.min(1, v / r.max()));
             acc.computeIfAbsent(r.section(), k -> new double[2]);
