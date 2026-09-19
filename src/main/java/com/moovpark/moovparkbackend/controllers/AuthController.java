@@ -209,9 +209,13 @@ public class AuthController {
      */
     @Operation(summary = "[BOTH] Change password for authenticated user")
     @PutMapping("/change-password")
-    public ResponseEntity<?> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+    public ResponseEntity<?> changePassword(@AuthenticationPrincipal User user,
+                                            @Valid @RequestBody ChangePasswordRequest request) {
         try {
-            authService.changePassword(request.username(), request.currentPassword(), request.newPassword());
+            // Self-service only: bind the target account to the authenticated JWT.
+            // Keep request.username for compatibility with existing clients, but
+            // never trust it to select the account whose password is changed.
+            authService.changePassword(user.getUsername(), request.currentPassword(), request.newPassword());
             return ResponseEntity.ok(Map.of("success", true, "message", "Password changed successfully."));
         } catch (IllegalArgumentException ex) {
             // User not found — input ref tới resource không tồn tại. RFC 7807: 404.
