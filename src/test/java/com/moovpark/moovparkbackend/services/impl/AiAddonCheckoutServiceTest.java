@@ -52,6 +52,7 @@ class AiAddonCheckoutServiceTest {
 
     @Test
     void aiTierCatalogUsesPublishedVndAndUsdPrices() {
+        assertThat(AiAddonTier.AI_STARTER.monthlyCredits()).isEqualTo(2_000);
         assertThat(AiAddonTier.AI_STARTER.priceVnd()).isEqualTo(750_000L);
         assertThat(AiAddonTier.AI_STARTER.priceUsdCents()).isEqualTo(2_900L);
         assertThat(AiAddonTier.AI_GROWTH.priceVnd()).isEqualTo(1_000_000L);

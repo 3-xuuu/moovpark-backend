@@ -111,7 +111,7 @@ class AiCreditEntitlementResolverTest {
                         .status(AiAddonSubscription.Status.ACTIVE).build()));
 
         // Professional + AI Growth = 1.000 + 5.000 (§4.2). Nếu THAY THẾ thì người mua
-        // bậc rẻ nhất (1.500) sẽ TỤT so với lúc chưa mua gì — vô lý với khách.
+        // bậc rẻ nhất (2.000) sẽ TỤT so với lúc chưa mua gì — vô lý với khách.
         assertThat(resolver.monthlyCreditsFor(root(7, "Professional"), TODAY)).isEqualTo(6000);
     }
 
@@ -149,11 +149,11 @@ class AiCreditEntitlementResolverTest {
         when(addons.findByRootPartnerId(7)).thenReturn(Optional.of(
                 AiAddonSubscription.builder()
                         .rootPartnerId(7).source(AiAddonSubscription.Source.ADDON_TIER)
-                        .tier("AI_STARTER").monthlyCredits(1500)
+                        .tier("AI_STARTER").monthlyCredits(2000)
                         .status(AiAddonSubscription.Status.ACTIVE)
                         .currentPeriodEnd(TODAY).build()));
         // Biên: hết hạn NGÀY hôm nay nghĩa là hôm nay vẫn dùng được.
-        assertThat(resolver.monthlyCreditsFor(root(7, "Professional"), TODAY)).isEqualTo(2500);
+        assertThat(resolver.monthlyCreditsFor(root(7, "Professional"), TODAY)).isEqualTo(3000);
     }
 
     @Test
