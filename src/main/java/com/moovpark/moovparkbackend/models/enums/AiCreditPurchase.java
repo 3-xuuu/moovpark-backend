@@ -6,7 +6,7 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 public final class AiCreditPurchase {
     public static final int CREDIT_STEP = 1_000;
     public static final int MIN_CREDITS = CREDIT_STEP;
-    public static final int MAX_CREDITS = 1_000_000;
+    public static final int MAX_CREDITS = 100_000;
     public static final long PRICE_PER_STEP_VND = 375_000L;
     public static final long PRICE_PER_STEP_USD_CENTS = 1_500L;
     private static final String CODE_PREFIX = "AI_CREDITS_";
@@ -40,7 +40,7 @@ public final class AiCreditPurchase {
     private static void validateCredits(int credits) {
         if (credits < MIN_CREDITS || credits > MAX_CREDITS || credits % CREDIT_STEP != 0) {
             throw new BusinessException(
-                    "Credit Moov AI phải từ 1.000 đến 1.000.000 và là bội số của 1.000.");
+                    "Credit Moov AI phải từ 1.000 đến 100.000 và là bội số của 1.000.");
         }
     }
 
