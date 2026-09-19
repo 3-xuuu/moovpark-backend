@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.JobCategoryTrack;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
@@ -18,6 +19,7 @@ import com.moovpark.moovparkbackend.services.JobApplicationService;
 import com.moovpark.moovparkbackend.services.JobApplicationStageChangedEvent;
 import com.moovpark.moovparkbackend.services.JobApplicationSubmittedEvent;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
@@ -67,6 +69,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final PlanQuotaValidator quotaValidator;
     private final ApplicationEventPublisher eventPublisher;
     private final com.moovpark.moovparkbackend.services.DelegationGuard delegationGuard;
+    private final FlexibleAddonService flexibleAddonService;
 
     /**
      * Base URL public của chính backend — CV/video lưu local storage chỉ có
@@ -87,6 +90,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     public void apply(String jobPostSlug, String talentEmail, MultipartFile cvFile) {
         var jobPost = jobPostRepository.findBySlugAndStatus(jobPostSlug, JobPostStatus.PUBLISHED)
                 .orElseThrow(() -> new ResourceNotFoundException("Job post not found or not published."));
+        flexibleAddonService.assertEntitled(
+                jobPost.getPartnerId(), FlexibleAddonCode.TALENT_NETWORK);
 
         // Tin hết hạn VẪN hiện trên /jobs (gắn nhãn, không biến mất im lặng) nhưng
         // không nhận hồ sơ mới — center chưa kịp bấm Đóng tin không có nghĩa là còn
@@ -148,6 +153,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     @Transactional
     public void moveStage(Integer jobPostId, Integer applicationId, Integer partnerId, ApplicationStage stage, String note) {
+        assertTalentWrite(partnerId);
         findOwnedJobPost(jobPostId, partnerId);
         var application = findApplication(jobPostId, applicationId);
         application.moveTo(stage);
@@ -161,6 +167,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     @Transactional
     public BulkStageResult bulkMoveStage(Integer jobPostId, Integer partnerId, List<Integer> applicationIds, ApplicationStage stage) {
+        assertTalentWrite(partnerId);
         findOwnedJobPost(jobPostId, partnerId);
         int moved = 0;
         int skipped = 0;
@@ -186,6 +193,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     @Transactional
     public void markViewed(Integer jobPostId, Integer applicationId, Integer partnerId) {
+        assertTalentWrite(partnerId);
         findOwnedJobPost(jobPostId, partnerId);
         var application = findApplication(jobPostId, applicationId);
         application.setViewedAt(java.time.LocalDateTime.now());
@@ -313,6 +321,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Transactional
     public HireResult hire(Integer jobPostId, Integer applicationId, Integer partnerId,
                            StaffRole staffRoleOverride, boolean callerIsOwner) {
+        assertTalentWrite(partnerId);
         var jobPost = findOwnedJobPost(jobPostId, partnerId);
         Integer hiringPartnerId = jobPost.getPartnerId();
         var application = findApplication(jobPostId, applicationId);
@@ -426,6 +435,10 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     // ══════════════════════════════════════════════════════════
     //                    PRIVATE HELPERS
     // ══════════════════════════════════════════════════════════
+
+    private void assertTalentWrite(Integer partnerId) {
+        flexibleAddonService.assertEntitled(partnerId, FlexibleAddonCode.TALENT_NETWORK);
+    }
 
     private JobPost findOwnedJobPost(Integer jobPostId, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId,

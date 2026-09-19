@@ -76,7 +76,9 @@ public class PaymentController {
         return ResponseEntity.ok(paymentService.initSubscriptionCheckout(
                 partnerId, request.planName(), request.effectiveBillingPeriod(),
                 request.centerCount(), request.invoice(), request.promoCode(),
-                request.aiAddonTier(), request.quotedFxRate(), extractClientIp(httpRequest)));
+                request.aiAddonTier(), request.flexibleAddonCodes(),
+                Boolean.TRUE.equals(request.talentRenewalTermsAccepted()), request.talentTermsVersion(),
+                request.quotedFxRate(), extractClientIp(httpRequest)));
     }
 
     @Operation(summary = "Init checkout for top-up Partner slots (prorated)")
@@ -117,6 +119,18 @@ public class PaymentController {
         Integer partnerId = getPartnerId(user);
         return ResponseEntity.ok(paymentService.initAiAddonCheckout(
                 partnerId, tier, quotedFxRate, extractClientIp(httpRequest)));
+    }
+
+    @Operation(summary = "Init a one-month checkout for a Professional flexible add-on")
+    @PostMapping("/checkout/flexible-addon")
+    public ResponseEntity<CheckoutResult> checkoutFlexibleAddon(
+            @RequestParam String addonCode,
+            @RequestParam(required = false) BigDecimal quotedFxRate,
+            @AuthenticationPrincipal User user,
+            HttpServletRequest httpRequest) {
+        Integer partnerId = getPartnerId(user);
+        return ResponseEntity.ok(paymentService.initFlexibleAddonCheckout(
+                partnerId, addonCode, quotedFxRate, extractClientIp(httpRequest)));
     }
 
     @Operation(summary = "Init VNPAY checkout for a one-off Moov AI credit pack")

@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
 import com.moovpark.moovparkbackend.models.enums.EmploymentType;
 import com.moovpark.moovparkbackend.models.enums.JobPostStatus;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
 import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
 import com.moovpark.moovparkbackend.repositories.JobPostRepository;
@@ -18,7 +19,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.GoogleIndexingService;
 import com.moovpark.moovparkbackend.services.JobPostService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
-import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import com.moovpark.moovparkbackend.utils.SlugGenerator;
@@ -53,6 +54,7 @@ public class JobPostServiceImpl implements JobPostService {
     private final PlanQuotaValidator quotaValidator;
     private final GoogleIndexingService googleIndexingService;
     private final DelegationGuard delegationGuard;
+    private final FlexibleAddonService flexibleAddonService;
 
     /** Base URL trang ứng viên — build link JobPosting để báo Google Indexing API. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -412,7 +414,7 @@ public class JobPostServiceImpl implements JobPostService {
 
     /** Mirror TeacherManagementServiceImpl.guardRecruitmentFeature — cùng 1 gate. */
     private void guardRecruitmentFeature(Integer partnerId) {
-        quotaValidator.assertFeatureAllowed(PlanFeature.RECRUITMENT, partnerId);
+        flexibleAddonService.assertEntitled(partnerId, FlexibleAddonCode.TALENT_NETWORK);
     }
 
     JobPost findOwnedJobPost(Integer id, Integer partnerId) {

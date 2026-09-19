@@ -50,6 +50,13 @@ public record PlanUsageResponse(
     }
 
     public static PlanUsageResponse from(QuotaSnapshot s) {
+        return from(s, s.feature(PlanFeature.RECRUITMENT), s.feature(PlanFeature.CUSTOM_DOMAIN));
+    }
+
+    /** Feature flags for separately sold modules are resolved from live entitlements. */
+    public static PlanUsageResponse from(QuotaSnapshot s,
+                                         boolean allowRecruitment,
+                                         boolean allowCustomDomain) {
         return new PlanUsageResponse(
                 s.planDisplayName(),
                 Quota.from(s.quota(QuotaResource.STUDENT)),
@@ -63,14 +70,14 @@ public record PlanUsageResponse(
                 Quota.from(s.quota(QuotaResource.ATTACHMENT_STORAGE_MB)),
                 s.feature(PlanFeature.MOOVPASS),
                 s.feature(PlanFeature.EVENTS),
-                s.feature(PlanFeature.RECRUITMENT),
+                allowRecruitment,
                 s.feature(PlanFeature.BANNERS),
                 s.feature(PlanFeature.NOTIFICATIONS),
                 s.feature(PlanFeature.CERTIFICATES),
                 s.feature(PlanFeature.TENANT_ACADEMY),
                 s.feature(PlanFeature.ADVANCED_REPORTS),
                 s.feature(PlanFeature.LIVE_SESSIONS),
-                s.feature(PlanFeature.CUSTOM_DOMAIN),
+                allowCustomDomain,
                 s.feature(PlanFeature.AFFILIATE),
                 s.feature(PlanFeature.PAYROLL)
         );

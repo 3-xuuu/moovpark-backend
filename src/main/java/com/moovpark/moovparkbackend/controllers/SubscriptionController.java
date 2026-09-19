@@ -7,6 +7,10 @@ import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
+import com.moovpark.moovparkbackend.dto.request.FlexibleAddonRequests.ActivateTalentTrialRequest;
+import com.moovpark.moovparkbackend.dto.response.FlexibleAddonResponses.EntitlementView;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,6 +40,7 @@ public class SubscriptionController {
     private final SubscriptionService subscriptionService;
     private final PartnerService partnerService;
     private final PlanQuotaValidator quotaValidator;
+    private final FlexibleAddonService flexibleAddonService;
 
     @Operation(summary = "Get subscription overview: current plan + all available plans with pricing")
     @GetMapping("/plans")
@@ -74,8 +79,37 @@ public class SubscriptionController {
     @Operation(summary = "Get current plan usage vs limits (for FE quota mirror)")
     @GetMapping("/plan-usage")
     public ResponseEntity<PlanUsageResponse> getPlanUsage(@AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(
-                PlanUsageResponse.from(quotaValidator.snapshot(getPartnerId(user))));
+        Integer partnerId = getPartnerId(user);
+        return ResponseEntity.ok(PlanUsageResponse.from(
+                quotaValidator.snapshot(partnerId),
+                flexibleAddonService.hasEntitlement(partnerId, FlexibleAddonCode.TALENT_NETWORK),
+                flexibleAddonService.hasEntitlement(partnerId, FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN)));
+    }
+
+    @Operation(summary = "Get Website/Talent add-on entitlement status for the current tenant")
+    @GetMapping("/addons")
+    public ResponseEntity<List<EntitlementView>> getAddons(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(flexibleAddonService.getEntitlements(getPartnerId(user)));
+    }
+
+    @Operation(summary = "Opt in and start the one-time 12-month Talent trial")
+    @PostMapping("/addons/talent/trial")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    public ResponseEntity<EntitlementView> activateTalentTrial(
+            @Valid @RequestBody ActivateTalentTrialRequest request,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(flexibleAddonService.activateTalentTrial(
+                getPartnerId(user), Boolean.TRUE.equals(request.renewalTermsAccepted()), request.termsVersion()));
+    }
+
+    @Operation(summary = "Cancel an add-on at the end of its current period")
+    @PostMapping("/addons/{addonCode}/cancel")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    public ResponseEntity<EntitlementView> cancelAddon(
+            @PathVariable String addonCode,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(flexibleAddonService.cancelAtPeriodEnd(
+                getPartnerId(user), FlexibleAddonCode.parse(addonCode)));
     }
 
     // ──────────────────── CENTER tự xem/quản lý hóa đơn subscription ────────────────────

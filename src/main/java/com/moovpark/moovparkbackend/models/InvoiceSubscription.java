@@ -237,6 +237,22 @@ public class InvoiceSubscription {
     @Column(name = "ai_addon_tier", length = 20)
     private String aiAddonTier;
 
+    /** Comma-separated {@code FlexibleAddonCode} values bundled with a plan upgrade. */
+    @Column(name = "flexible_addon_codes", length = 160)
+    private String flexibleAddonCodes;
+
+    /** Code used by a standalone FLEX_ADDON invoice. */
+    @Column(name = "addon_code", length = 40)
+    private String addonCode;
+
+    /** Snapshot of the Talent renewal disclosure accepted at checkout. */
+    @Column(name = "talent_renewal_terms_accepted", nullable = false)
+    @Builder.Default
+    private Boolean talentRenewalTermsAccepted = false;
+
+    @Column(name = "talent_terms_version", length = 40)
+    private String talentTermsVersion;
+
     // ────────────────────────────────────────────────────────────────────
     // Corporate invoice info (Hoa don VAT) — user co the request khi checkout.
     //

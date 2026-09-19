@@ -9,12 +9,13 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.RequestType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
-import com.moovpark.moovparkbackend.services.quota.PlanFeature;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     private final RevalidationService revalidationService;
     private final EmailService emailService;
     private final PlanQuotaValidator quotaValidator;
+    private final FlexibleAddonService flexibleAddonService;
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -460,10 +462,10 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
      *    phai Plus. Truoc day check ordinal >= PLUS la SAI → chan ca goi Professional.
      * -> Dung `allow_recruitment` (plan_limits) → data-driven: Trial=false,
      *    Pro/Plus/Enterprise=true. Doi nguong = sua plan_limits (qua /admin/system/
-     *    plan-limits), khong dong code. Cung dung 1 engine voi cac feature khac.
+     *    entitlement Talent theo root tenant, khong tin vao viec an nut o frontend.
      */
     private void guardRecruitmentFeature(Integer partnerId) {
-        quotaValidator.assertFeatureAllowed(PlanFeature.RECRUITMENT, partnerId);
+        flexibleAddonService.assertEntitled(partnerId, FlexibleAddonCode.TALENT_NETWORK);
     }
 
     // ──── Create flow helpers ────

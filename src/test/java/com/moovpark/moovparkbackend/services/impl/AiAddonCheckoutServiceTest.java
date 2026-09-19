@@ -8,6 +8,7 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
 import com.moovpark.moovparkbackend.services.TenantService;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.payment.SettlementConverter;
 import com.moovpark.moovparkbackend.services.promo.PromoService;
@@ -42,7 +43,8 @@ class AiAddonCheckoutServiceTest {
                 partners, invoices,
                 mock(SubscriptionPlanRepository.class), mock(PlanPricingRepository.class),
                 mock(TenantService.class), events, mock(SettlementConverter.class),
-                mock(PromoService.class), mock(AffiliateService.class), addons, grants);
+                mock(PromoService.class), mock(AffiliateService.class), addons, grants,
+                mock(FlexibleAddonService.class));
     }
 
     @Test

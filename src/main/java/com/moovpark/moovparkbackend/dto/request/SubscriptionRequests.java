@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * Request DTOs cho Subscription module.
@@ -77,6 +78,13 @@ public class SubscriptionRequests {
             /** Optional Moov AI tier bundled into the same upgrade payment. */
             @Size(max = 20)
             String aiAddonTier,
+            /** Optional Professional flexible add-ons bundled into the same checkout. */
+            @Size(max = 2)
+            List<@Size(max = 40) String> flexibleAddonCodes,
+            /** Required when TALENT_NETWORK is selected. */
+            Boolean talentRenewalTermsAccepted,
+            @Size(max = 40)
+            String talentTermsVersion,
             /**
              * Tỷ giá quy đổi mà FE ĐÃ HIỂN THỊ cho khách ở màn xác nhận (giá trị lấy từ
              * {@code SubscriptionResponses.settlementRate}).

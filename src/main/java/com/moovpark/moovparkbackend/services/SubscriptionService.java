@@ -52,6 +52,9 @@ public interface SubscriptionService {
                                                 InvoiceInfo invoiceInfo,
                                                 String promoCode,
                                                 String aiAddonTier,
+                                                List<String> flexibleAddonCodes,
+                                                boolean talentRenewalTermsAccepted,
+                                                String talentTermsVersion,
                                                 String orderId);
 
     /** Build invoice + prorated calc cho TOP-UP flow — không save, không gọi gateway. */
@@ -64,6 +67,9 @@ public interface SubscriptionService {
 
     /** Build invoice tháng cho một tier Moov AI; entitlement chỉ bật sau callback PAID. */
     CheckoutPreparation prepareAiAddonCheckout(Partner partner, String tier, String orderId);
+
+    /** Build a one-month checkout for a paid flexible add-on renewal. */
+    CheckoutPreparation prepareFlexibleAddonCheckout(Partner partner, String addonCode, String orderId);
 
     /** Build invoice cho pack credit one-off; grant 12 tháng chỉ tạo sau callback PAID. */
     CheckoutPreparation prepareAiCreditPackCheckout(Partner partner, String packCode, String orderId);

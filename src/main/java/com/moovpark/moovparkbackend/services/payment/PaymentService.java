@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutR
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 
 import java.util.Map;
+import java.util.List;
 import java.math.BigDecimal;
 
 /**
@@ -46,6 +47,9 @@ public interface PaymentService {
                                              InvoiceInfo invoiceInfo,
                                              String promoCode,
                                              String aiAddonTier,
+                                             List<String> flexibleAddonCodes,
+                                             boolean talentRenewalTermsAccepted,
+                                             String talentTermsVersion,
                                              BigDecimal quotedFxRate,
                                              String clientIp);
 
@@ -61,6 +65,10 @@ public interface PaymentService {
     /** Tạo checkout add-on Moov AI theo tier server-side. */
     CheckoutResult initAiAddonCheckout(Integer partnerId, String tier,
                                        BigDecimal quotedFxRate, String clientIp);
+
+    /** One-month checkout for Website/Talent after any free period. */
+    CheckoutResult initFlexibleAddonCheckout(Integer partnerId, String addonCode,
+                                              BigDecimal quotedFxRate, String clientIp);
 
     /** Tạo checkout VNPAY cho pack Moov AI one-off. */
     CheckoutResult initAiCreditPackCheckout(Integer partnerId, String packCode,

@@ -18,6 +18,7 @@ import com.moovpark.moovparkbackend.models.enums.AiAddonTier;
 import com.moovpark.moovparkbackend.models.enums.AiCreditPack;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.InvoiceSubscriptionRepository;
@@ -28,6 +29,7 @@ import com.moovpark.moovparkbackend.repositories.PlanPricingRepository;
 import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
 import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
 import com.moovpark.moovparkbackend.services.SubscriptionService;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.services.TenantService;
 import com.moovpark.moovparkbackend.services.affiliate.AffiliateService;
 import com.moovpark.moovparkbackend.services.payment.dto.CheckoutPreparation;
@@ -46,6 +48,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * SubscriptionService — business logic về plan, pricing, quota.
@@ -74,6 +78,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private final AffiliateService affiliateService;
     private final AiAddonSubscriptionRepository aiAddonSubscriptionRepository;
     private final AiCreditTopUpGrantRepository aiCreditTopUpGrantRepository;
+    private final FlexibleAddonService flexibleAddonService;
 
     /** Trần số trung tâm (partner) gói Professional — top-up/upgrade không vượt. */
     private static final int MAX_PARTNERS = 10;
@@ -547,6 +552,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
                                                        InvoiceInfo invoiceInfo,
                                                        String promoCode,
                                                        String aiAddonTierCode,
+                                                       List<String> flexibleAddonCodes,
+                                                       boolean talentRenewalTermsAccepted,
+                                                       String talentTermsVersion,
                                                        String orderId) {
         PlanType targetType = validateUpgrade(partner, planName);
         ResolvedPlan resolved = resolveActivePlan(targetType);
@@ -579,7 +587,19 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         long aiTotal = bundledAiTier == null ? 0L
                 : (isVn ? bundledAiTier.priceVnd() : bundledAiTier.priceUsdCents())
                   * billingPeriod.getMonths();
-        long total = Math.addExact(subscriptionTotal, aiTotal);
+        Set<FlexibleAddonCode> bundledFlexibleAddons = parseFlexibleAddonCodes(flexibleAddonCodes);
+        if (bundledFlexibleAddons.contains(FlexibleAddonCode.TALENT_NETWORK)) {
+            flexibleAddonService.assertTalentTermsAccepted(
+                    talentRenewalTermsAccepted, talentTermsVersion);
+        }
+        // Talent is free for its first 12 months. Website is charged for the same
+        // number of months as the core plan and is already at its net -50% price.
+        long flexibleAddonTotal = bundledFlexibleAddons.stream()
+                .filter(code -> code != FlexibleAddonCode.TALENT_NETWORK)
+                .mapToLong(code -> (isVn ? code.monthlyPriceVnd() : code.monthlyPriceUsdCents())
+                        * billingPeriod.getMonths())
+                .sum();
+        long total = Math.addExact(Math.addExact(subscriptionTotal, aiTotal), flexibleAddonTotal);
 
         // Snapshot giá theo đúng cột của currency đang thu; cột còn lại để null.
         InvoiceSubscription invoice = buildInvoiceSnapshot(
@@ -593,6 +613,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Snapshot mã giảm giá vào invoice (mã + số tiền giảm) cho audit/hoá đơn.
         stampDiscount(invoice, discount);
         invoice.setAiAddonTier(bundledAiTier != null ? bundledAiTier.name() : null);
+        invoice.setFlexibleAddonCodes(bundledFlexibleAddons.isEmpty() ? null
+                : String.join(",", bundledFlexibleAddons.stream().map(Enum::name).toList()));
+        invoice.setTalentRenewalTermsAccepted(talentRenewalTermsAccepted);
+        invoice.setTalentTermsVersion(talentTermsVersion);
 
         // Stamp corporate invoice info NEU user yeu cau.
         // WHY o day thay vi tham so cua buildInvoiceSnapshot()?
@@ -619,6 +643,44 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         );
 
         return new CheckoutPreparation(invoice, total, currency, description, metadata);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CheckoutPreparation prepareFlexibleAddonCheckout(Partner partner,
+                                                             String addonCode,
+                                                             String orderId) {
+        FlexibleAddonCode code = FlexibleAddonCode.parse(addonCode);
+        flexibleAddonService.assertPaidCheckoutAllowed(partner, code);
+        String currency = CurrencyResolver.resolveSubscriptionCurrency(partner.getCountry());
+        boolean isVnd = "VND".equals(currency);
+        long total = isVnd ? code.monthlyPriceVnd() : code.monthlyPriceUsdCents();
+
+        InvoiceSubscription invoice = InvoiceSubscription.builder()
+                .partnerId(partner.getId())
+                .orderId(orderId)
+                .email(partner.getUser() != null ? partner.getUser().getEmail() : "")
+                .fullName(partner.getName())
+                .totalAmount(BigDecimal.valueOf(total))
+                .currency(currency)
+                .planName(code.displayName())
+                .billingPeriod(BillingPeriod.MONTHLY)
+                .purchaseType("FLEX_ADDON")
+                .addonCode(code.name())
+                .paymentStatus("PENDING")
+                .createdAt(LocalDateTime.now())
+                .unitPriceVnd(isVnd ? code.monthlyPriceVnd() : null)
+                .unitPriceSgdCents(isVnd ? null : code.monthlyPriceUsdCents())
+                .discountPercent(BigDecimal.valueOf(code.discountPercent()))
+                .build();
+
+        Map<String, String> metadata = Map.of(
+                "partnerId", partner.getId().toString(),
+                "purchaseType", "FLEX_ADDON",
+                "addonCode", code.name(),
+                "orderId", orderId);
+        return new CheckoutPreparation(invoice, total, currency,
+                "MoovPark " + code.displayName() + " - Monthly", metadata);
     }
 
     @Override
@@ -1067,6 +1129,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             return;
         }
 
+        if ("FLEX_ADDON".equalsIgnoreCase(invoice.getPurchaseType())) {
+            flexibleAddonService.fulfillPaidAddon(invoice);
+            log.info("Flexible add-on activated: partnerId={}, addon={}, orderId={}",
+                    partner.getId(), invoice.getAddonCode(), invoice.getOrderId());
+            return;
+        }
+
         if (isTopUp) {
             // Top-up: chỉ tăng quota. Plan + expiry không đụng đến.
             // WHY dùng partnerQuota từ invoice (absolute new total) thay vì add delta?
@@ -1115,6 +1184,15 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             aiAddonSubscriptionRepository.save(addon);
         }
 
+        Set<FlexibleAddonCode> bundledFlexibleAddons = parseFlexibleAddonCodes(
+                invoice.getFlexibleAddonCodes() == null
+                        ? List.of()
+                        : List.of(invoice.getFlexibleAddonCodes().split(",")));
+        flexibleAddonService.fulfillBundledAddons(
+                partner.getId(), bundledFlexibleAddons, period.getMonths(),
+                Boolean.TRUE.equals(invoice.getTalentRenewalTermsAccepted()),
+                invoice.getTalentTermsVersion());
+
         // Cascade plan xuống sub-partners (hyper-licensing).
         cascadePlanToChildren(partner);
 
@@ -1126,6 +1204,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private Partner findPartner(Integer partnerId) {
         return partnerRepository.findById(partnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+    }
+
+    private Set<FlexibleAddonCode> parseFlexibleAddonCodes(List<String> rawCodes) {
+        if (rawCodes == null || rawCodes.isEmpty()) return Set.of();
+        if (rawCodes.size() > FlexibleAddonCode.values().length) {
+            throw new BusinessException("Too many flexible add-ons selected.");
+        }
+        Set<FlexibleAddonCode> result = new LinkedHashSet<>();
+        rawCodes.forEach(raw -> result.add(FlexibleAddonCode.parse(raw)));
+        return result;
     }
 
     /**

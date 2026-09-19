@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.models.PlanPricing;
 import com.moovpark.moovparkbackend.models.SubscriptionPlan;
 import com.moovpark.moovparkbackend.repositories.PlanPricingRepository;
 import com.moovpark.moovparkbackend.repositories.SubscriptionPlanRepository;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
+import com.moovpark.moovparkbackend.dto.response.FlexibleAddonResponses.CatalogItem;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +44,13 @@ public class PublicSubscriptionController {
 
     private final SubscriptionPlanRepository planRepository;
     private final PlanPricingRepository pricingRepository;
+    private final FlexibleAddonService flexibleAddonService;
+
+    @Operation(summary = "List Professional flexible add-ons and their public prices")
+    @GetMapping("/addons")
+    public ResponseEntity<List<CatalogItem>> getPublicAddons() {
+        return ResponseEntity.ok(flexibleAddonService.getCatalog());
+    }
 
     /**
      * Pricing public — chỉ trả về plans active + purchasable (ẩn Enterprise & inactive).

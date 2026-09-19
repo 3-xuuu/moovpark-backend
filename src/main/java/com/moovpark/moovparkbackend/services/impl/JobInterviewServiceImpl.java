@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.JobInterview;
 import com.moovpark.moovparkbackend.models.JobPost;
 import com.moovpark.moovparkbackend.models.TalentProfile;
 import com.moovpark.moovparkbackend.models.enums.InterviewStatus;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.repositories.JobApplicationRepository;
 import com.moovpark.moovparkbackend.repositories.JobInterviewRepository;
 import com.moovpark.moovparkbackend.repositories.JobPostRepository;
@@ -14,6 +15,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TalentProfileRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.JobInterviewService;
+import com.moovpark.moovparkbackend.services.FlexibleAddonService;
 import com.moovpark.moovparkbackend.utils.EmailLayout;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -44,6 +46,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     private final PartnerRepository partnerRepository;
     private final EmailService emailService;
     private final com.moovpark.moovparkbackend.services.DelegationGuard delegationGuard;
+    private final FlexibleAddonService flexibleAddonService;
 
     /** Base URL trang ứng viên — build link vào phòng trong email. */
     @Value("${app.talent.url:https://talent.moovpark.com}")
@@ -53,6 +56,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     @Transactional
     public JobInterview schedule(Integer jobPostId, Integer applicationId, Integer partnerId,
                                  LocalDateTime scheduledAt, Integer durationMinutes, String note) {
+        assertTalentWrite(partnerId);
         JobPost jobPost = findOwnedJobPost(jobPostId, partnerId);
         JobApplication application = findApplication(jobPostId, applicationId);
 
@@ -96,6 +100,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     @Override
     @Transactional
     public JobInterview markLive(Integer interviewId, Integer partnerId, String code, String deepLink) {
+        assertTalentWrite(partnerId);
         JobInterview interview = findOwnedInterview(interviewId, partnerId);
         JobApplication application = jobApplicationRepository.findById(interview.getJobApplicationId())
                 .orElseThrow(() -> new ResourceNotFoundException("Application not found."));
@@ -115,6 +120,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     @Override
     @Transactional
     public JobInterview updateStatus(Integer interviewId, Integer partnerId, InterviewStatus status) {
+        assertTalentWrite(partnerId);
         JobInterview interview = findOwnedInterview(interviewId, partnerId);
         interview.setStatus(status);
         return interviewRepository.save(interview);
@@ -153,6 +159,10 @@ public class JobInterviewServiceImpl implements JobInterviewService {
     // ══════════════════════════════════════════════════════════
     //                    PRIVATE
     // ══════════════════════════════════════════════════════════
+
+    private void assertTalentWrite(Integer partnerId) {
+        flexibleAddonService.assertEntitled(partnerId, FlexibleAddonCode.TALENT_NETWORK);
+    }
 
     private JobPost findOwnedJobPost(Integer jobPostId, Integer partnerId) {
         delegationGuard.assertDelegated(partnerId,

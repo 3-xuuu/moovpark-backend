@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Map;
 import java.util.UUID;
 import java.math.BigDecimal;
+import java.util.List;
 
 /**
  * Orchestrator: SubscriptionService (business) × PaymentGateway (adapter).
@@ -61,6 +62,9 @@ public class PaymentServiceImpl implements PaymentService {
                                                     InvoiceInfo invoiceInfo,
                                                     String promoCode,
                                                     String aiAddonTier,
+                                                    List<String> flexibleAddonCodes,
+                                                    boolean talentRenewalTermsAccepted,
+                                                    String talentTermsVersion,
                                                     BigDecimal quotedFxRate,
                                                     String clientIp) {
         Partner partner = loadPartner(partnerId);
@@ -69,7 +73,8 @@ public class PaymentServiceImpl implements PaymentService {
 
         // Step 1: build invoice + pricing snapshot (business layer)
         CheckoutPreparation prep = subscriptionService.prepareUpgradeCheckout(
-                partner, planName, billingPeriod, centerCount, invoiceInfo, promoCode, aiAddonTier, orderId);
+                partner, planName, billingPeriod, centerCount, invoiceInfo, promoCode, aiAddonTier,
+                flexibleAddonCodes, talentRenewalTermsAccepted, talentTermsVersion, orderId);
 
         // Step 1b: quy đổi giá NIÊM YẾT (USD) sang tiền THỰC THU của cổng (VND).
         // No-op với đơn VN. Phải chạy TRƯỚC khi save vì nó ghi đè total_amount/currency
@@ -169,6 +174,27 @@ public class PaymentServiceImpl implements PaymentService {
 
         log.info("AI add-on checkout initialized: orderId={}, tier={}, provider={}, amount={} {}",
                 orderId, tier, gateway.provider(), prep.amount(), prep.currency());
+        return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
+    }
+
+    @Override
+    @Transactional
+    public CheckoutResult initFlexibleAddonCheckout(Integer partnerId, String addonCode,
+                                                     BigDecimal quotedFxRate, String clientIp) {
+        Partner partner = loadPartner(partnerId);
+        PaymentGateway gateway = gatewayResolver.resolveFor(partner);
+        String orderId = generateOrderId("ADD", partnerId);
+
+        CheckoutPreparation prep = subscriptionService.prepareFlexibleAddonCheckout(
+                partner, addonCode, orderId);
+        prep = settlementConverter.toSettlement(prep, quotedFxRate);
+        invoiceRepository.save(prep.invoice());
+
+        PaymentInitResult initResult = gateway.createCheckout(buildGatewayRequest(prep, clientIp, partner));
+        persistProviderOrderRef(prep, initResult);
+        auditLogger.logInit(gateway.provider().name(), orderId, clientIp, initResult.paymentUrl());
+        log.info("Flexible add-on checkout initialized: orderId={}, addon={}, provider={}, amount={} {}",
+                orderId, addonCode, gateway.provider(), prep.amount(), prep.currency());
         return new CheckoutResult(initResult.paymentUrl(), orderId, providerTag(gateway.provider()));
     }
 
