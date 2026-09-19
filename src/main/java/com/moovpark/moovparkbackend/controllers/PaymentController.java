@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.SubscriptionRequests.UpgradeRequ
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackResult;
 import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CheckoutResult;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.AiCreditPurchase;
 import com.moovpark.moovparkbackend.security.VnPayIpnInterceptor;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.payment.PaymentAdminAlertService;
@@ -133,16 +134,20 @@ public class PaymentController {
                 partnerId, addonCode, quotedFxRate, extractClientIp(httpRequest)));
     }
 
-    @Operation(summary = "Init VNPAY checkout for a one-off Moov AI credit pack")
-    @PostMapping("/checkout/ai-credit-pack")
-    public ResponseEntity<CheckoutResult> checkoutAiCreditPack(
-            @RequestParam String packCode,
+    @Operation(summary = "Init checkout for one-off Moov AI credits")
+    @PostMapping({"/checkout/ai-credits", "/checkout/ai-credit-pack"})
+    public ResponseEntity<CheckoutResult> checkoutAiCredits(
+            @RequestParam(required = false) Integer credits,
+            @RequestParam(required = false) String packCode,
             @RequestParam(required = false) BigDecimal quotedFxRate,
             @AuthenticationPrincipal User user,
             HttpServletRequest httpRequest) {
         Integer partnerId = getPartnerId(user);
-        return ResponseEntity.ok(paymentService.initAiCreditPackCheckout(
-                partnerId, packCode, quotedFxRate, extractClientIp(httpRequest)));
+        int requestedCredits = credits != null
+                ? credits
+                : AiCreditPurchase.creditsFromPurchaseCode(packCode);
+        return ResponseEntity.ok(paymentService.initAiCreditCheckout(
+                partnerId, requestedCredits, quotedFxRate, extractClientIp(httpRequest)));
     }
 
     // ──────────────────────────────────────────────────────────────────────────

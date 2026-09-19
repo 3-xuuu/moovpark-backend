@@ -15,7 +15,7 @@ import com.moovpark.moovparkbackend.models.PlanPricing;
 import com.moovpark.moovparkbackend.models.SubscriptionPlan;
 import com.moovpark.moovparkbackend.models.enums.AffiliateAttributionSource;
 import com.moovpark.moovparkbackend.models.enums.AiAddonTier;
-import com.moovpark.moovparkbackend.models.enums.AiCreditPack;
+import com.moovpark.moovparkbackend.models.enums.AiCreditPurchase;
 import com.moovpark.moovparkbackend.models.enums.AffiliateReferredType;
 import com.moovpark.moovparkbackend.models.enums.BillingPeriod;
 import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
@@ -756,7 +756,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
     @Override
     @Transactional(readOnly = true)
-    public CheckoutPreparation prepareAiCreditPackCheckout(Partner partner, String packCode, String orderId) {
+    public CheckoutPreparation prepareAiCreditCheckout(Partner partner, int credits, String orderId) {
         if (partner.getParentId() != null || partner.getType() != PartnerType.CENTER) {
             throw new BusinessException("Chỉ Center gốc mới có thể nạp credit Moov AI.");
         }
@@ -764,24 +764,24 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             throw new BusinessException("Vui lòng nâng cấp Professional trước khi nạp credit Moov AI.");
         }
 
-        AiCreditPack pack = AiCreditPack.parse(packCode);
+        AiCreditPurchase.Quote quote = AiCreditPurchase.quote(credits);
         String currency = CurrencyResolver.resolveSubscriptionCurrency(partner.getCountry());
         boolean isVnd = "VND".equals(currency);
-        long total = isVnd ? pack.priceVnd() : pack.priceUsdCents();
+        long total = isVnd ? quote.priceVnd() : quote.priceUsdCents();
         InvoiceSubscription invoice = InvoiceSubscription.builder()
                 .partnerId(partner.getId()).orderId(orderId)
                 .email(partner.getUser() != null ? partner.getUser().getEmail() : "")
                 .fullName(partner.getName()).totalAmount(BigDecimal.valueOf(total))
-                .currency(currency).planName(pack.name()).billingPeriod(BillingPeriod.MONTHLY)
+                .currency(currency).planName(quote.purchaseCode()).billingPeriod(BillingPeriod.MONTHLY)
                 .purchaseType("AI_CREDIT_PACK").paymentStatus("PENDING")
                 .createdAt(LocalDateTime.now())
-                .unitPriceVnd(isVnd ? pack.priceVnd() : null)
-                .unitPriceSgdCents(isVnd ? null : pack.priceUsdCents()).build();
+                .unitPriceVnd(isVnd ? quote.priceVnd() : null)
+                .unitPriceSgdCents(isVnd ? null : quote.priceUsdCents()).build();
         Map<String, String> metadata = Map.of(
                 "partnerId", partner.getId().toString(), "purchaseType", "AI_CREDIT_PACK",
-                "packCode", pack.name(), "credits", String.valueOf(pack.credits()), "orderId", orderId);
+                "purchaseCode", quote.purchaseCode(), "credits", String.valueOf(quote.credits()), "orderId", orderId);
         return new CheckoutPreparation(invoice, total, currency,
-                "Moov AI " + pack.credits() + " credits", metadata);
+                "Moov AI " + quote.credits() + " credits", metadata);
     }
 
     // ===================================================
@@ -1116,16 +1116,16 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
 
         if ("AI_CREDIT_PACK".equalsIgnoreCase(invoice.getPurchaseType())) {
-            AiCreditPack pack = AiCreditPack.parse(invoice.getPlanName());
+            int purchasedCredits = AiCreditPurchase.creditsFromPurchaseCode(invoice.getPlanName());
             if (!aiCreditTopUpGrantRepository.existsByInvoiceId(invoice.getId())) {
                 aiCreditTopUpGrantRepository.save(AiCreditTopUpGrant.builder()
                         .rootPartnerId(partner.getId()).invoiceId(invoice.getId())
-                        .packCode(pack.name()).grantedCredits(pack.credits())
-                        .remainingCredits(pack.credits()).expiresAt(LocalDateTime.now().plusMonths(12))
+                        .packCode(invoice.getPlanName()).grantedCredits(purchasedCredits)
+                        .remainingCredits(purchasedCredits).expiresAt(LocalDateTime.now().plusMonths(12))
                         .build());
             }
-            log.info("AI credit pack granted: partnerId={}, pack={}, orderId={}",
-                    partner.getId(), pack.name(), invoice.getOrderId());
+            log.info("AI credits granted: partnerId={}, credits={}, orderId={}",
+                    partner.getId(), purchasedCredits, invoice.getOrderId());
             return;
         }
 

@@ -71,8 +71,8 @@ public interface SubscriptionService {
     /** Build a one-month checkout for a paid flexible add-on renewal. */
     CheckoutPreparation prepareFlexibleAddonCheckout(Partner partner, String addonCode, String orderId);
 
-    /** Build invoice cho pack credit one-off; grant 12 tháng chỉ tạo sau callback PAID. */
-    CheckoutPreparation prepareAiCreditPackCheckout(Partner partner, String packCode, String orderId);
+    /** Build invoice cho credit one-off theo số lượng; grant 12 tháng chỉ tạo sau callback PAID. */
+    CheckoutPreparation prepareAiCreditCheckout(Partner partner, int credits, String orderId);
 
     /**
      * Validate + preview mức giảm của 1 mã cho đơn của partner — read-only.

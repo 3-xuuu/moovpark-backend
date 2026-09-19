@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.models.AiAddonSubscription;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.AiAddonTier;
+import com.moovpark.moovparkbackend.models.enums.AiCreditPurchase;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
@@ -21,6 +22,7 @@ import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -59,6 +61,36 @@ class AiAddonCheckoutServiceTest {
     }
 
     @Test
+    void oneOffCreditsUseLinearPricingInVndAndUsd() {
+        Partner vietnam = Partner.builder().id(41).name("VN Center").type(PartnerType.CENTER)
+                .country("VN").isTrial(false).build();
+        Partner international = Partner.builder().id(42).name("US Center").type(PartnerType.CENTER)
+                .country("US").isTrial(false).build();
+
+        var vnd = service.prepareAiCreditCheckout(vietnam, 5_000, "AIP-41-VND");
+        var usd = service.prepareAiCreditCheckout(international, 5_000, "AIP-42-USD");
+
+        assertThat(vnd.amount()).isEqualTo(1_875_000L);
+        assertThat(vnd.currency()).isEqualTo("VND");
+        assertThat(vnd.invoice().getPlanName()).isEqualTo("AI_CREDITS_5000");
+        assertThat(usd.amount()).isEqualTo(7_500L);
+        assertThat(usd.currency()).isEqualTo("USD");
+        assertThat(usd.invoice().getPlanName()).isEqualTo("AI_CREDITS_5000");
+        assertThat(AiCreditPurchase.creditsFromPurchaseCode("AI_PACK_5K")).isEqualTo(5_000);
+    }
+
+    @Test
+    void oneOffCreditsRejectAmountsOutsideOneThousandCreditSteps() {
+        Partner partner = Partner.builder().id(41).name("Center").type(PartnerType.CENTER)
+                .country("VN").isTrial(false).build();
+
+        assertThatThrownBy(() -> service.prepareAiCreditCheckout(partner, 1_500, "AIP-INVALID"))
+                .hasMessageContaining("bội số của 1.000");
+        assertThatThrownBy(() -> service.prepareAiCreditCheckout(partner, 1_001_000, "AIP-TOO-LARGE"))
+                .hasMessageContaining("1.000.000");
+    }
+
+    @Test
     void paidInvoiceActivatesTierExactlyOnce() {
         Partner partner = Partner.builder().id(41).name("Center").type(PartnerType.CENTER).build();
         InvoiceSubscription invoice = InvoiceSubscription.builder()
@@ -88,12 +120,12 @@ class AiAddonCheckoutServiceTest {
     }
 
     @Test
-    void paidPackInvoiceCreatesOneTwelveMonthGrant() {
+    void paidQuantityInvoiceCreatesOneTwelveMonthGrant() {
         Partner partner = Partner.builder().id(41).name("Center").type(PartnerType.CENTER).build();
         InvoiceSubscription invoice = InvoiceSubscription.builder()
                 .id(88).partnerId(41).orderId("AIP-41-1").email("owner@example.com")
-                .totalAmount(BigDecimal.valueOf(1_690_000)).currency("VND")
-                .planName("AI_PACK_5K").purchaseType("AI_CREDIT_PACK").paymentStatus("PENDING").build();
+                .totalAmount(BigDecimal.valueOf(1_875_000)).currency("VND")
+                .planName("AI_CREDITS_5000").purchaseType("AI_CREDIT_PACK").paymentStatus("PENDING").build();
         when(invoices.findByOrderId("AIP-41-1")).thenReturn(Optional.of(invoice));
         when(partners.findById(41)).thenReturn(Optional.of(partner));
 
@@ -101,6 +133,7 @@ class AiAddonCheckoutServiceTest {
 
         assertThat(result.status()).isEqualTo("UPGRADED");
         verify(grants).save(argThat(g -> g.getInvoiceId().equals(88)
+                && g.getPackCode().equals("AI_CREDITS_5000")
                 && g.getGrantedCredits().equals(5_000)
                 && g.getRemainingCredits().equals(5_000)
                 && g.getExpiresAt() != null));
