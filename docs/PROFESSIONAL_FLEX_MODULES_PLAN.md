@@ -10,8 +10,8 @@ Trạng thái: **MVP đã triển khai trong source, chờ staging/SIT**
 
 | Module | Giá niêm yết | Giá sau giảm 50% | Professional | Hyper License / SCALE-UP |
 |---|---:|---:|---|---|
-| Website + tên miền riêng | 1.400.000đ / $58 mỗi tháng | **700.000đ / $29 mỗi tháng** | Mua thêm | Gồm sẵn |
-| MoovPark Talent | 1.400.000đ / $58 mỗi tháng | **700.000đ / $29 mỗi tháng** | Miễn phí 12 tháng đầu, sau đó gia hạn | Miễn phí 12 tháng đầu hoặc theo hợp đồng |
+| Website + tên miền riêng | 1.500.000đ / $58 mỗi tháng | **750.000đ / $29 mỗi tháng** | Mua thêm | Gồm sẵn |
+| MoovPark Talent | 1.500.000đ / $58 mỗi tháng | **750.000đ / $29 mỗi tháng** | Miễn phí 12 tháng đầu, sau đó gia hạn | Miễn phí 12 tháng đầu hoặc theo hợp đồng |
 
 Quy tắc nghiệp vụ:
 
@@ -29,7 +29,7 @@ Checkout hiện tại là giao dịch một lần. VNPAY không cung cấp manda
 
 Vì vậy wording đúng cho MVP là:
 
-> Talent miễn phí 12 tháng đầu. Sau đó 700.000đ/$29 mỗi tháng (đã giảm 50%); khách hàng xác nhận thanh toán khi gia hạn.
+> Talent miễn phí 12 tháng đầu. Sau đó 750.000đ/$29 mỗi tháng (đã giảm 50%); khách hàng xác nhận thanh toán khi gia hạn.
 
 Không quảng bá “tự động trừ tiền” cho đến khi có recurring mandate, webhook, retry/dunning và luồng hủy/refund đầy đủ.
 
@@ -148,7 +148,7 @@ Migration backfill Talent `GRANDFATHERED + TRIALING` trong 12 tháng cho root te
 
 ## 10. Tiêu chí nghiệm thu MVP
 
-1. Visitor thấy đúng giá 700.000đ/$29 và giá gốc 1.400.000đ/$58.
+1. Visitor thấy đúng giá 750.000đ/$29 và giá gốc 1.500.000đ/$58.
 2. Professional mua Website thì custom-domain API mở; chưa mua thì backend chặn.
 3. Hyper License dùng Website không cần mua module.
 4. Talent trial bắt đầu một lần và hết đúng sau 12 tháng.

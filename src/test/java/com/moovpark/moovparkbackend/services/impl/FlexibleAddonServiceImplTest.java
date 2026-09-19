@@ -40,10 +40,12 @@ class FlexibleAddonServiceImplTest {
                 .filter(item -> item.code().equals("TALENT_NETWORK"))
                 .findFirst().orElseThrow();
 
-        assertThat(website.monthlyPriceVnd()).isEqualTo(700_000L);
+        assertThat(website.monthlyPriceVnd()).isEqualTo(750_000L);
         assertThat(website.monthlyPriceUsdCents()).isEqualTo(2_900L);
-        assertThat(website.listPriceVnd()).isEqualTo(1_400_000L);
+        assertThat(website.listPriceVnd()).isEqualTo(1_500_000L);
         assertThat(website.discountPercent()).isEqualTo(50);
+        assertThat(talent.monthlyPriceVnd()).isEqualTo(750_000L);
+        assertThat(talent.monthlyPriceUsdCents()).isEqualTo(2_900L);
         assertThat(talent.trialMonths()).isEqualTo(12);
         assertThat(talent.renewalMode()).isEqualTo("PAYMENT_CONFIRMATION_REQUIRED");
         assertThat(talent.termsVersion()).isEqualTo("talent-launch-2026-09");

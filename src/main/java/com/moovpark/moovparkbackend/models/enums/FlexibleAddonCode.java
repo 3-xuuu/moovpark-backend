@@ -8,11 +8,11 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
  */
 public enum FlexibleAddonCode {
     WEBSITE_CUSTOM_DOMAIN(
-            "Website + Custom Domain", 700_000L, 2_900L,
-            1_400_000L, 5_800L, 50, 0),
+            "Website + Custom Domain", 750_000L, 2_900L,
+            1_500_000L, 5_800L, 50, 0),
     TALENT_NETWORK(
-            "MoovPark Talent", 700_000L, 2_900L,
-            1_400_000L, 5_800L, 50, 12);
+            "MoovPark Talent", 750_000L, 2_900L,
+            1_500_000L, 5_800L, 50, 12);
 
     private final String displayName;
     private final long monthlyPriceVnd;

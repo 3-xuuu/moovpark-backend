@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.response.SubscriptionResponses.CallbackR
 import com.moovpark.moovparkbackend.models.AiAddonSubscription;
 import com.moovpark.moovparkbackend.models.InvoiceSubscription;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.enums.AiAddonTier;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.SubscriptionPaidEvent;
@@ -48,11 +49,21 @@ class AiAddonCheckoutServiceTest {
     }
 
     @Test
+    void aiTierCatalogUsesPublishedVndAndUsdPrices() {
+        assertThat(AiAddonTier.AI_STARTER.priceVnd()).isEqualTo(750_000L);
+        assertThat(AiAddonTier.AI_STARTER.priceUsdCents()).isEqualTo(2_900L);
+        assertThat(AiAddonTier.AI_GROWTH.priceVnd()).isEqualTo(1_000_000L);
+        assertThat(AiAddonTier.AI_GROWTH.priceUsdCents()).isEqualTo(3_900L);
+        assertThat(AiAddonTier.AI_SCALE.priceVnd()).isEqualTo(2_500_000L);
+        assertThat(AiAddonTier.AI_SCALE.priceUsdCents()).isEqualTo(9_900L);
+    }
+
+    @Test
     void paidInvoiceActivatesTierExactlyOnce() {
         Partner partner = Partner.builder().id(41).name("Center").type(PartnerType.CENTER).build();
         InvoiceSubscription invoice = InvoiceSubscription.builder()
                 .partnerId(41).orderId("AIA-41-1").email("owner@example.com")
-                .totalAmount(BigDecimal.valueOf(1_290_000)).currency("VND")
+                .totalAmount(BigDecimal.valueOf(1_000_000)).currency("VND")
                 .planName("AI_GROWTH").purchaseType("AI_ADDON").paymentStatus("PENDING")
                 .build();
         when(invoices.findByOrderId("AIA-41-1")).thenReturn(Optional.of(invoice));
