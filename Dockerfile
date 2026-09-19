@@ -9,7 +9,7 @@ WORKDIR /app
 #     Docker cache layer Gradle dependencies. Lan build sau, neu KHONG doi
 #     build.gradle, Docker reuse layer nay -> tiet kiem ~60-80% build time.
 #   - Neu copy ca src/ ngay tu dau, moi thay doi code se invalidate cache
-#     dependencies -> moi build phai re-download.
+#     dependencies -> moi build phai re-download. 
 COPY build.gradle settings.gradle gradlew ./
 COPY gradle ./gradle
 RUN chmod +x gradlew
