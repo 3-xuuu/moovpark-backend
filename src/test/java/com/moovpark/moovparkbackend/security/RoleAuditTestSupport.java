@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.StudentClass;
 import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.TranslationReview;
 import com.moovpark.moovparkbackend.models.User;
@@ -28,6 +29,7 @@ import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
 import com.moovpark.moovparkbackend.repositories.LeaveRequestRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.ReportRepository;
@@ -97,6 +99,7 @@ abstract class RoleAuditTestSupport {
     @Autowired ClassScheduleRepository classScheduleRepository;
     @Autowired AssignmentRepository assignmentRepository;
     @Autowired LeaveRequestRepository leaveRequestRepository;
+    @Autowired StudentClassRepository studentClassRepository;
 
     /** Tạo nhân viên gửi email chào mừng (@Async) — không cần SMTP trong test. */
     @MockBean EmailService emailService;
@@ -224,6 +227,39 @@ abstract class RoleAuditTestSupport {
         return classRepository.save(c);
     }
 
+    /** Ghi danh {@code student} vào {@code clazz}, chưa rút (active) — cho scope theo lớp. */
+    protected void enrollStudent(Student student, ClassEntity clazz) {
+        studentClassRepository.save(StudentClass.builder()
+                .studentId(student.getId())
+                .classId(clazz.getId())
+                .registrationDate(java.time.LocalDateTime.now())
+                .isWithdrawn(false)
+                .build());
+    }
+
+    /** Thông báo broadcast (không nhắm 1 người) — dùng cho test {@code NotificationScope}. */
+    protected Notification notif(Partner root, String type, String title, Integer classId, Integer branchId) {
+        Notification n = new Notification();
+        n.setPartnerId(root.getId());
+        n.setType(type);
+        n.setTitle(title);
+        n.setMessage("m");
+        n.setClassId(classId);
+        n.setBranchId(branchId);
+        return notificationRepository.save(n);
+    }
+
+    /** Thông báo nhắm đích 1 user — dùng cho test {@code NotificationScope}. */
+    protected Notification notifTo(Partner root, String type, String title, Integer recipientUserId) {
+        Notification n = new Notification();
+        n.setPartnerId(root.getId());
+        n.setType(type);
+        n.setTitle(title);
+        n.setMessage("m");
+        n.setRecipientUserId(recipientUserId);
+        return notificationRepository.save(n);
+    }
+
     /**
      * JWT thật: cùng claims builder và cùng khoá ký như production. buildClaims chạm
      * quan hệ lazy (staff.partner) nên chạy trong transaction, giống AuthServiceImpl.
@@ -235,5 +271,13 @@ abstract class RoleAuditTestSupport {
 
     protected String body(MvcResult r) throws Exception {
         return r.getResponse().getContentAsString();
+    }
+
+    /** POST /api/notifications/{id}/read với {@code caller}, trả về HTTP status. */
+    protected int markReadStatus(Integer notificationId, User caller) throws Exception {
+        MvcResult r = mockMvc.perform(post("/api/notifications/" + notificationId + "/read")
+                        .header("Authorization", bearer(caller)))
+                .andReturn();
+        return r.getResponse().getStatus();
     }
 }

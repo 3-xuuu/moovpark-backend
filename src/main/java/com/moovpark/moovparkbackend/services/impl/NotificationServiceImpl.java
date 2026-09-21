@@ -20,6 +20,9 @@ import com.moovpark.moovparkbackend.repositories.StudentClassRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.NotificationScope;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.StaffNotice;
 import com.moovpark.moovparkbackend.services.quota.PlanFeature;
@@ -29,7 +32,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -69,6 +74,8 @@ public class NotificationServiceImpl implements NotificationService {
     private final PartnerRepository partnerRepository;
     // Audience "staff": nhân viên của root + chi nhánh, cộng chủ trường.
     private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
+    // NotificationScope (Lô 2b): assertNotificationVisible cần tenantsOfChildren(ctx) cho PARENT.
+    private final CallerContextService callerContextService;
     // Ghi thông báo sau commit cần transaction riêng — xem deliverStaffNotice().
     private final org.springframework.transaction.PlatformTransactionManager transactionManager;
 
@@ -225,32 +232,10 @@ public class NotificationServiceImpl implements NotificationService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<NotificationSummary> getNotifications(Integer partnerId, String type) {
-        return getNotifications(partnerId, type, null);
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<NotificationSummary> getNotifications(Integer partnerId, String type, Integer userId) {
-        List<Notification> notifications = (type != null && !type.isBlank())
-                ? notificationRepository.findByPartnerIdAndTypeOrderByCreatedAtDesc(partnerId, type)
-                : notificationRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId);
-
-        // Audience scope: phu huynh/giao vien CHI thay broadcast (classId null)
-        // HOAC notif target dung lop cua ho. Admin/staff (scope null) thay tat ca.
-        // Loc in-memory vi list per-tenant nho + da load san cho read-set ben duoi.
-        Set<Integer> scopeClassIds = resolveAudienceClassIds(userId);
-        if (scopeClassIds != null) {
-            notifications = notifications.stream()
-                    .filter(n -> n.getClassId() == null || scopeClassIds.contains(n.getClassId()))
-                    .toList();
-        }
-
-        // Notif nhắm đích: chỉ đúng người nhận. Caller ẩn danh (userId null) không
-        // được thấy bất kỳ notif nhắm đích nào — fail closed.
-        notifications = notifications.stream()
-                .filter(n -> n.getRecipientUserId() == null || n.getRecipientUserId().equals(userId))
-                .toList();
+    public List<NotificationSummary> getNotifications(CallerContext ctx, Integer rootTenantId, String type, Integer userId) {
+        NotificationScope scope = buildScope(ctx, rootTenantId, userId);
+        List<Notification> notifications = notificationRepository.findAll(
+                scope.spec(type, null), Sort.by(Sort.Direction.DESC, "createdAt"));
 
         // WHY load read-set 1 phát (KHÔNG query per-row): N+1 sẽ kill latency
         //   khi user mở sheet có 50+ notifications. Lấy hết notificationId →
@@ -269,83 +254,78 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /**
-     * Tap classId ma caller duoc phep thay notification target theo lop.
+     * Dựng {@link NotificationScope} MỘT LẦN cho caller — nguồn duy nhất cho "ai thấy
+     * thông báo nào", dùng chung bởi danh sách, đếm-chưa-đọc, đánh dấu-đã-đọc (Lô 2b,
+     * ROLE-AUDIT #7 #8 #9: trước đây mỗi nơi tự lọc một kiểu, list lỏng hơn mark).
      *
-     * <p><b>Tra ve:</b> {@code null} = caller la admin/staff → KHONG loc, xem tat
-     * ca. {@code Set} (co the rong) = caller la phu huynh/giao vien → chi thay
-     * notif broadcast (classId null) hoac trung lop trong set.</p>
-     *
-     * <p><b>WHY resolve theo identity (khong theo role/type param):</b> parent goi
-     * → loc theo lop CON dang hoc; teacher goi → loc theo lop GV day; con lai
-     * (Partner/CENTER/COMPLEX/staff) khong co record parent/teacher → null → xem
-     * het. Mot ham dung cho moi caller, khong can biet role.</p>
-     *
-     * <p><b>WHY teacher gom 2 nguon:</b> ClassEntity.teacherId (homeroom) +
-     * ClassSchedule.teacherId (buoi day o lop khac). GV co the day ke lop ma minh
-     * khong phai chu nhiem → phai gom ca hai moi du.</p>
+     * <ul>
+     *   <li>{@code requiredType}: TEACHER → "teacher", PARENT → "parent" (theo DANH
+     *       TÍNH, không theo tham số client — #8). Staff/root → null (xem mọi
+     *       audience, tự thu hẹp qua tham số {@code type} nếu muốn).</li>
+     *   <li>{@code classIds}: TEACHER (lớp GV dạy, gồm chủ nhiệm + lịch dạy chéo lớp)
+     *       và PARENT (lớp của các con) → giới hạn; staff/root → null (không giới
+     *       hạn).</li>
+     *   <li>{@code branchId}: {@code ctx.branchId()} — chi nhánh chỉ thấy thông báo
+     *       CHÍNH chi nhánh gửi (#9); root thấy cả cây (null).</li>
+     * </ul>
      */
-    private Set<Integer> resolveAudienceClassIds(Integer userId) {
-        if (userId == null) return null;
+    private NotificationScope buildScope(CallerContext ctx, Integer rootTenantId, Integer userId) {
+        String requiredType = ctx.isTeacher() ? "teacher" : ctx.isParent() ? "parent" : null;
+        return new NotificationScope(rootTenantId, userId, requiredType, classIdsFor(ctx), ctx.branchId());
+    }
 
-        var parent = parentRepository.findByUserId(userId);
-        if (parent.isPresent()) {
-            List<Integer> studentIds = studentRepository.findByParentId(parent.get().getId())
-                    .stream().map(Student::getId).toList();
+    /**
+     * Lớp mà caller được phép thấy thông báo nhắm-lớp. {@code null} = không giới hạn
+     * (staff/root xem hết); {@code Set} (có thể rỗng) = TEACHER/PARENT, chỉ broadcast
+     * (classId null) hoặc trùng lớp trong tập.
+     */
+    private Set<Integer> classIdsFor(CallerContext ctx) {
+        if (ctx.isParent()) {
+            List<Integer> studentIds = ctx.studentIds();
             if (studentIds.isEmpty()) return Set.of();
             return new HashSet<>(studentClassRepository.findActiveClassIdsByStudentIdIn(studentIds));
         }
-
-        var teacher = teacherRepository.findByUserId(userId);
-        if (teacher.isPresent()) {
-            Integer teacherId = teacher.get().getId();
+        if (ctx.isTeacher()) {
+            Integer teacherId = ctx.teacherId();
             Set<Integer> classIds = new HashSet<>(
                     classRepository.findByTeacherId(teacherId).stream().map(ClassEntity::getId).toList());
             classIds.addAll(classScheduleRepository.findDistinctClassIdsByTeacherId(teacherId));
             return classIds;
         }
-
-        return null; // admin/staff → xem tat ca
+        return null; // staff/root → xem het
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Page<NotificationSummary> pageNotifications(Integer partnerId, Integer branchId, String type, String search, Pageable pageable) {
-        String normalizedType = (type == null) ? "" : type.trim();
+    public Page<NotificationSummary> pageNotifications(CallerContext ctx, Integer rootTenantId, String type, String search, Pageable pageable) {
+        // userId=null: danh sách quản trị không cá nhân hoá theo người xem (giữ đúng
+        // hành vi cũ của pageByPartner — chỉ broadcast, không hiện notif nhắm-đích-1-người).
+        NotificationScope scope = buildScope(ctx, rootTenantId, null);
         String normalizedSearch = (search == null) ? "" : search.trim();
+        Pageable sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Direction.DESC, "createdAt"));
         // Admin paginated endpoint không quan tâm read state per-user → isRead=false.
-        // branchId != null = caller zone → CHỈ notif của zone (branch_id = zone);
-        // null = root → thấy hết (gồm cả zone con gửi). [P7]
-        Page<Notification> page = (branchId != null)
-                ? notificationRepository.pageByPartnerAndBranch(partnerId, branchId, normalizedType, normalizedSearch, pageable)
-                : notificationRepository.pageByPartner(partnerId, normalizedType, normalizedSearch, pageable);
+        Page<Notification> page = notificationRepository.findAll(scope.spec(type, normalizedSearch), sorted);
         return page.map(n -> toSummary(n, false));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public long countUnread(Integer partnerId, Integer userId, String type) {
-        // Empty string = no type filter — convention match với JPQL query.
-        String normalizedType = (type == null) ? "" : type.trim();
-
-        // Badge phai dem CUNG tap notif ma list hien (sau audience filter), neu
-        // khong badge se lech (dem ca notif lop khac ma user khong thay).
-        Set<Integer> scopeClassIds = resolveAudienceClassIds(userId);
-        if (scopeClassIds == null) {
-            return notificationReadRepository.countUnread(partnerId, userId, normalizedType);
-        }
-        // Sentinel [-1] khi rong → tranh JPQL `IN ()`; broadcast (classId null) van dem.
-        List<Integer> classIds = scopeClassIds.isEmpty()
-                ? List.of(-1)
-                : new ArrayList<>(scopeClassIds);
-        return notificationReadRepository.countUnreadScoped(partnerId, userId, normalizedType, classIds);
+    public long countUnread(CallerContext ctx, Integer rootTenantId, Integer userId, String type) {
+        NotificationScope scope = buildScope(ctx, rootTenantId, userId);
+        List<Integer> ids = notificationRepository.findAll(scope.spec(type, null))
+                .stream().map(Notification::getId).toList();
+        if (ids.isEmpty()) return 0;
+        Set<Integer> readIds = new HashSet<>(notificationReadRepository.findReadIdsByUser(userId, ids));
+        return ids.stream().filter(id -> !readIds.contains(id)).count();
     }
 
     @Override
     @Transactional
-    public void markAsRead(Integer notificationId, Integer userId) {
+    public void markAsRead(CallerContext ctx, Integer notificationId, Integer userId) {
         Notification notification = notificationRepository.findById(notificationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Notification not found: " + notificationId));
-        assertNotificationVisible(notification, userId);
+        assertNotificationVisible(ctx, notification, userId);
         NotificationRead.PK pk = new NotificationRead.PK(notificationId, userId);
         // existsById tránh INSERT + unique violation exception khi user click
         // notification đã đọc (vd. race condition giữa 2 tab). Cheap với
@@ -358,56 +338,34 @@ public class NotificationServiceImpl implements NotificationService {
                 .build());
     }
 
-    private void assertNotificationVisible(Notification notification, Integer userId) {
-        Integer userRootId = rootTenantIdForUser(userId);
-        if (userRootId == null || !userRootId.equals(notification.getPartnerId())) {
+    /**
+     * ĐÚNG {@link NotificationScope} của danh sách, áp cho MỘT bản ghi — không còn
+     * logic riêng (Lô 2b). Root của bản ghi phải là root hiệu lực của caller: tenant/
+     * TEACHER → {@code ctx.rootId()}; PARENT → một trong các root của con (nhiều
+     * trung tâm được, xem {@code CallerContextService.tenantsOfChildren}).
+     */
+    private void assertNotificationVisible(CallerContext ctx, Notification notification, Integer userId) {
+        Integer notifRoot = notification.getPartnerId();
+        boolean rootAllowed = ctx.isParent()
+                ? callerContextService.tenantsOfChildren(ctx).contains(notifRoot)
+                : notifRoot != null && notifRoot.equals(ctx.rootId());
+        if (!rootAllowed) {
             throw new ForbiddenException("Notification is outside your tenant scope.");
         }
-        if (notification.getRecipientUserId() != null
-                && !notification.getRecipientUserId().equals(userId)) {
-            throw new ForbiddenException("Notification is addressed to another user.");
+        NotificationScope scope = buildScope(ctx, notifRoot, userId);
+        if (!scope.matches(notification)) {
+            throw new ForbiddenException("Notification is outside your audience or class scope.");
         }
-
-        boolean audienceMatches = switch (normalizeAudience(notification.getType())) {
-            case "teacher" -> teacherRepository.findByUserId(userId).isPresent();
-            case STAFF_AUDIENCE -> staffRepository.findByUserId(userId).isPresent()
-                    || partnerRepository.findByUserId(userId).isPresent();
-            default -> parentRepository.findByUserId(userId).isPresent();
-        };
-        if (!audienceMatches) {
-            throw new ForbiddenException("Notification is outside your audience.");
-        }
-
-        Set<Integer> classIds = resolveAudienceClassIds(userId);
-        if (notification.getClassId() != null
-                && (classIds == null || !classIds.contains(notification.getClassId()))) {
-            throw new ForbiddenException("Notification is outside your class scope.");
-        }
-    }
-
-    private Integer rootTenantIdForUser(Integer userId) {
-        var parent = parentRepository.findByUserId(userId);
-        if (parent.isPresent()) return rootOfPartner(parent.get().getPartnerId());
-        var teacher = teacherRepository.findByUserId(userId);
-        if (teacher.isPresent()) return teacher.get().getRootTenantId();
-        var staff = staffRepository.findByUserId(userId);
-        if (staff.isPresent()) return rootOfPartner(staff.get().getPartnerId());
-        return partnerRepository.findByUserId(userId)
-                .map(p -> p.resolveTenantRootId())
-                .orElse(null);
-    }
-
-    private Integer rootOfPartner(Integer partnerId) {
-        return partnerRepository.findById(partnerId)
-                .map(p -> p.resolveTenantRootId())
-                .orElse(null);
     }
 
     @Override
     @Transactional
-    public int markAllAsRead(Integer partnerId, Integer userId, String type) {
-        String normalizedType = (type == null) ? "" : type.trim();
-        return notificationReadRepository.markAllAsRead(partnerId, userId, normalizedType);
+    public int markAllAsRead(CallerContext ctx, Integer rootTenantId, Integer userId, String type) {
+        NotificationScope scope = buildScope(ctx, rootTenantId, userId);
+        List<Integer> ids = notificationRepository.findAll(scope.spec(type, null))
+                .stream().map(Notification::getId).toList();
+        if (ids.isEmpty()) return 0;
+        return notificationReadRepository.markAllAsRead(userId, ids);
     }
 
     private NotificationSummary toSummary(Notification n, boolean isRead) {

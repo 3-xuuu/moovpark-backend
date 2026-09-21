@@ -133,12 +133,13 @@ public class NotificationController {
             @RequestParam(required = false) Integer partnerId,
             @RequestParam(required = false) String type,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = rootTenantOf(callerContextService.resolve(user), partnerId);
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer rootTenantId = rootTenantOf(ctx, partnerId);
         // WHY pass userId xuống service: client mobile + teacher-web cần biết
         // notification nào "đã đọc" để render UI dot/badge. user có thể null
         // nếu unauthenticated context — service handle gracefully.
         Integer userId = user != null ? user.getId() : null;
-        return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, type, userId));
+        return ResponseEntity.ok(notificationService.getNotifications(ctx, rootTenantId, type, userId));
     }
 
     @Operation(summary = "[WEB] Page notifications + search")
@@ -153,11 +154,9 @@ public class NotificationController {
             @AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
         Integer rootTenantId = rootTenantOf(ctx, partnerId);
-        // branchId != null = zone → chỉ thấy notif của zone; null = root → thấy hết.
-        Integer branchId = ctx.branchId();
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
-        return ResponseEntity.ok(notificationService.pageNotifications(rootTenantId, branchId, type, search, pageable));
+        return ResponseEntity.ok(notificationService.pageNotifications(ctx, rootTenantId, type, search, pageable));
     }
 
     /**
@@ -217,8 +216,9 @@ public class NotificationController {
         if (user == null) {
             return ResponseEntity.ok(new UnreadNotificationCount(0, null));
         }
-        Integer rootTenantId = rootTenantOf(callerContextService.resolve(user), partnerId);
-        long count = notificationService.countUnread(rootTenantId, user.getId(), type);
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer rootTenantId = rootTenantOf(ctx, partnerId);
+        long count = notificationService.countUnread(ctx, rootTenantId, user.getId(), type);
         // rootTenantId trả kèm để client biết topic STOMP nào chở notification
         // của tenant này (xem UnreadNotificationCount javadoc).
         return ResponseEntity.ok(new UnreadNotificationCount(count, rootTenantId));
@@ -238,7 +238,8 @@ public class NotificationController {
             @PathVariable("id") Integer notificationId,
             @AuthenticationPrincipal User user) {
         if (user == null) return ResponseEntity.status(401).build();
-        notificationService.markAsRead(notificationId, user.getId());
+        CallerContext ctx = callerContextService.resolve(user);
+        notificationService.markAsRead(ctx, notificationId, user.getId());
         return ResponseEntity.noContent().build();
     }
 
@@ -258,8 +259,9 @@ public class NotificationController {
             @RequestParam(defaultValue = "") String type,
             @AuthenticationPrincipal User user) {
         if (user == null) return ResponseEntity.status(401).build();
-        Integer rootTenantId = rootTenantOf(callerContextService.resolve(user), partnerId);
-        int updated = notificationService.markAllAsRead(rootTenantId, user.getId(), type);
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer rootTenantId = rootTenantOf(ctx, partnerId);
+        int updated = notificationService.markAllAsRead(ctx, rootTenantId, user.getId(), type);
         return ResponseEntity.ok(Map.of("updated", updated));
     }
 
@@ -287,8 +289,9 @@ public class NotificationController {
     public ResponseEntity<List<NotificationSummary>> getAppNotificationsForParent(
             @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = rootTenantOf(callerContextService.resolve(user), partnerId);
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer rootTenantId = rootTenantOf(ctx, partnerId);
         Integer userId = user != null ? user.getId() : null;
-        return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, "parent", userId));
+        return ResponseEntity.ok(notificationService.getNotifications(ctx, rootTenantId, null, userId));
     }
 }

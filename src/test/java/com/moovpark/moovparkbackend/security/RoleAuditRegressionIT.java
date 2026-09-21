@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.JobCategory;
+import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.Student;
@@ -588,5 +589,129 @@ class RoleAuditRegressionIT extends RoleAuditTestSupport {
                 new BankAccount("0123456789", "Test Bank", "Holder", null, true, "TESTBIN")));
         branch.setPendingBankAccountsSubmittedAt(java.time.LocalDateTime.now());
         return partnerRepository.save(branch);
+    }
+
+    // ─────────────────────── 13–16. Lô 2b: thông báo trong cùng tenant ───────────────────────
+    //
+    // ROLE-AUDIT #7 #8 #9 (phát hiện khi rà Lô 1, docs/ROLE-FIX-LOG.md): danh sách
+    // (getNotifications/pageNotifications) chỉ khoá theo tenant, không khoá theo audience
+    // (type) / lớp / chi nhánh — lệch với markAsRead (assertNotificationVisible), vốn có kiểm
+    // đủ. Lô 2b gộp về MỘT rule (NotificationScope — Specification cho danh sách, matches()
+    // cho một bản ghi). Mỗi test dưới đây đối chiếu: tập thông báo LIST trả về phải TRÙNG KHỚP
+    // tập mà markAsRead (mark-read status 204 vs 403) cho qua — cùng persona, cùng dữ liệu.
+
+    @Test
+    @DisplayName("13. TEACHER — GET /api/notifications (paginated): tập list == tập markAsRead cho qua (audience + lớp)")
+    void teacherPagedListMatchesMarkAsReadScope() throws Exception {
+        Partner a = rootCenter("A");
+        User teacherA = teacherOf(a);
+        Integer teacherIdA = teacherIdOf(teacherA);
+        ClassEntity ownClass = classOf(a);
+        ownClass.setTeacherId(teacherIdA);
+        classRepository.save(ownClass);
+        ClassEntity otherClass = classOf(a);
+
+        Notification ownClassNotif = notif(a, "teacher", "OWN-CLASS-" + uid(), ownClass.getId(), null);
+        Notification broadcastNotif = notif(a, "teacher", "BROADCAST-" + uid(), null, null);
+        Notification staffNotif = notif(a, "staff", "STAFF-" + uid(), null, null);
+        Notification otherClassNotif = notif(a, "teacher", "OTHER-CLASS-" + uid(), otherClass.getId(), null);
+
+        MvcResult r = mockMvc.perform(get("/api/notifications").header("Authorization", bearer(teacherA))).andReturn();
+        String body = body(r);
+        System.out.println("[13] body=" + body);
+
+        assertTrue(body.contains(ownClassNotif.getTitle()), "Phải thấy thông báo lớp mình dạy");
+        assertTrue(body.contains(broadcastNotif.getTitle()), "Phải thấy thông báo broadcast audience teacher");
+        assertFalse(body.contains(staffNotif.getTitle()), "Không được thấy audience staff");
+        assertFalse(body.contains(otherClassNotif.getTitle()), "Không được thấy lớp mình không dạy");
+
+        assertEquals(204, markReadStatus(ownClassNotif.getId(), teacherA), "List có → markAsRead phải cho qua");
+        assertEquals(204, markReadStatus(broadcastNotif.getId(), teacherA), "List có → markAsRead phải cho qua");
+        assertEquals(403, markReadStatus(staffNotif.getId(), teacherA), "List không có → markAsRead phải chặn");
+        assertEquals(403, markReadStatus(otherClassNotif.getId(), teacherA), "List không có → markAsRead phải chặn");
+    }
+
+    @Test
+    @DisplayName("14. TEACHER — GET /api/notifications/all không truyền type: audience suy từ danh tính, không từ tham số client")
+    void teacherLegacyListEnforcesAudienceByIdentityNotByClientParam() throws Exception {
+        Partner a = rootCenter("A");
+        User teacherA = teacherOf(a);
+        Notification teacherNotif = notif(a, "teacher", "TEACHER-" + uid(), null, null);
+        Notification staffNotif = notif(a, "staff", "STAFF-" + uid(), null, null);
+        Notification parentNotif = notif(a, "parent", "PARENT-" + uid(), null, null);
+
+        MvcResult r = mockMvc.perform(get("/api/notifications/all").header("Authorization", bearer(teacherA))).andReturn();
+        String body = body(r);
+        System.out.println("[14] body=" + body);
+
+        assertTrue(body.contains(teacherNotif.getTitle()), "Phải thấy thông báo audience teacher");
+        assertFalse(body.contains(staffNotif.getTitle()));
+        assertFalse(body.contains(parentNotif.getTitle()));
+
+        // Client cố tình gửi type=parent (audience khác) — vẫn phải bị bỏ qua, chỉ thấy teacher.
+        MvcResult rWithType = mockMvc.perform(get("/api/notifications/all")
+                        .param("type", "parent")
+                        .header("Authorization", bearer(teacherA)))
+                .andReturn();
+        String bodyWithType = body(rWithType);
+        System.out.println("[14b] type=parent body=" + bodyWithType);
+        assertTrue(bodyWithType.contains(teacherNotif.getTitle()), "type=parent client gửi không được thắng danh tính teacher");
+        assertFalse(bodyWithType.contains(parentNotif.getTitle()));
+    }
+
+    @Test
+    @DisplayName("15. Nhân viên chi nhánh Z1 — GET /api/notifications/all: chỉ thấy thông báo do CHÍNH Z1 gửi, không thấy của Z2 hay root")
+    void branchStaffLegacyListIsIsolatedFromSiblingBranchAndRoot() throws Exception {
+        Partner a = rootCenter("A");
+        Partner z1 = branchOf(a, "Z1");
+        Partner z2 = branchOf(a, "Z2");
+        User receptionZ1 = staffOf(z1, StaffRole.RECEPTION);
+        ClassEntity classZ1 = classOf(z1);
+        ClassEntity classZ2 = classOf(z2);
+
+        Notification ownZ1Notif = notif(a, "parent", "NOTIF-OF-Z1-" + uid(), classZ1.getId(), z1.getId());
+        Notification siblingZ2Notif = notif(a, "parent", "NOTIF-OF-Z2-" + uid(), classZ2.getId(), z2.getId());
+        Notification rootBroadcast = notif(a, "parent", "NOTIF-OF-ROOT-" + uid(), null, null);
+
+        MvcResult r = mockMvc.perform(get("/api/notifications/all").header("Authorization", bearer(receptionZ1))).andReturn();
+        String body = body(r);
+        System.out.println("[15] body=" + body);
+
+        assertTrue(body.contains(ownZ1Notif.getTitle()), "Phải thấy thông báo chính chi nhánh mình gửi");
+        assertFalse(body.contains(siblingZ2Notif.getTitle()), "Không được thấy thông báo chi nhánh Z2 gửi");
+        assertFalse(body.contains(rootBroadcast.getTitle()), "Không được thấy broadcast của root (chỉ thấy của chính mình)");
+    }
+
+    @Test
+    @DisplayName("16. PARENT — GET /api/app/notifications/for-parent: tập list == tập markAsRead cho qua (lớp của con)")
+    void parentAppListMatchesMarkAsReadScope() throws Exception {
+        Partner a = rootCenter("A");
+        User parentUser = parentOf(a);
+        Parent parent = parentRepository.findByUserId(parentUser.getId()).orElseThrow();
+        Student child = studentOf(a, parent.getId());
+        ClassEntity childClass = classOf(a);
+        enrollStudent(child, childClass);
+        ClassEntity otherClass = classOf(a);
+
+        Notification childClassNotif = notif(a, "parent", "CHILD-CLASS-" + uid(), childClass.getId(), null);
+        Notification broadcastNotif = notif(a, "parent", "BROADCAST-" + uid(), null, null);
+        Notification teacherNotif = notif(a, "teacher", "TEACHER-ONLY-" + uid(), null, null);
+        Notification otherClassNotif = notif(a, "parent", "OTHER-CLASS-" + uid(), otherClass.getId(), null);
+
+        MvcResult r = mockMvc.perform(get("/api/app/notifications/for-parent")
+                        .header("Authorization", bearer(parentUser)))
+                .andReturn();
+        String body = body(r);
+        System.out.println("[16] body=" + body);
+
+        assertTrue(body.contains(childClassNotif.getTitle()), "Phải thấy thông báo lớp của con");
+        assertTrue(body.contains(broadcastNotif.getTitle()), "Phải thấy broadcast audience parent");
+        assertFalse(body.contains(teacherNotif.getTitle()), "Không được thấy audience teacher");
+        assertFalse(body.contains(otherClassNotif.getTitle()), "Không được thấy lớp con không học");
+
+        assertEquals(204, markReadStatus(childClassNotif.getId(), parentUser));
+        assertEquals(204, markReadStatus(broadcastNotif.getId(), parentUser));
+        assertEquals(403, markReadStatus(teacherNotif.getId(), parentUser));
+        assertEquals(403, markReadStatus(otherClassNotif.getId(), parentUser));
     }
 }

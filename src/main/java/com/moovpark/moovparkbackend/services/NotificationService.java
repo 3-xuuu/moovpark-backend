@@ -19,40 +19,39 @@ public interface NotificationService {
      */
     SendResult send(SendNotificationRequest request, Integer partnerId, Integer branchId);
 
-    /** @deprecated Use {@link #pageNotifications}. */
-    @Deprecated
-    List<NotificationSummary> getNotifications(Integer partnerId, String type);
-
     /**
-     * Same as {@link #getNotifications} nhưng fill {@code isRead} theo userId.
-     * Truyền null cho {@code userId} sẽ giữ behavior cũ (isRead = false mặc
-     * định) — phục vụ admin endpoint không quan tâm read state.
-     */
-    List<NotificationSummary> getNotifications(Integer partnerId, String type, Integer userId);
-
-    /**
-     * Paginated + searchable notification list.
+     * Danh sách thông báo (không phân trang) — [WEB-LEGACY]/[APP]. {@code ctx} quyết định
+     * audience/lớp/chi nhánh caller được thấy (xem {@link NotificationScope}); {@code type}
+     * là tham số client, chỉ áp dụng thu hẹp thêm khi {@code ctx} không tự khoá audience
+     * (staff/root) — TEACHER/PARENT luôn khoá theo danh tính, bỏ qua {@code type} client gửi.
      *
-     * @param branchId null = caller là ROOT → thấy TẤT CẢ notif của tenant (kể
-     *                 cả zone con gửi); zoneId = caller là ZONE → CHỈ thấy notif
-     *                 của chính mình (branch_id = zone). Xem [P7].
+     * @param rootTenantId root tenant hiệu lực cho lượt gọi này (PARENT có thể nhiều root,
+     *                     controller chọn một qua {@code CallerContextService.tenantsOfChildren}).
      */
-    Page<NotificationSummary> pageNotifications(Integer partnerId, Integer branchId, String type, String search, Pageable pageable);
+    List<NotificationSummary> getNotifications(CallerContext ctx, Integer rootTenantId, String type, Integer userId);
 
-    /** Count notifications mà user chưa đọc, filter theo partner + (optional) type. */
-    long countUnread(Integer partnerId, Integer userId, String type);
+    /**
+     * Paginated + searchable notification list — cùng {@link NotificationScope} với
+     * {@link #getNotifications}, lọc ở DB (đúng cho phân trang).
+     */
+    Page<NotificationSummary> pageNotifications(CallerContext ctx, Integer rootTenantId, String type, String search, Pageable pageable);
+
+    /** Count notifications mà user chưa đọc, trong đúng phạm vi {@link NotificationScope} của ctx. */
+    long countUnread(CallerContext ctx, Integer rootTenantId, Integer userId, String type);
 
     /**
      * Đánh dấu 1 notification là đã đọc cho user. Idempotent — gọi 2 lần
      * cùng cặp (notificationId, userId) không tạo duplicate (composite PK).
+     * Kiểm quyền bằng đúng {@link NotificationScope} của danh sách (không phải logic riêng).
      */
-    void markAsRead(Integer notificationId, Integer userId);
+    void markAsRead(CallerContext ctx, Integer notificationId, Integer userId);
 
     /**
-     * Đánh dấu TẤT CẢ notification trong partner (+ type filter) là đã đọc
-     * cho user. Trả về số row mới insert (existing reads không count).
+     * Đánh dấu TẤT CẢ notification trong phạm vi {@link NotificationScope} của ctx
+     * (+ type filter) là đã đọc cho user. Trả về số row mới insert (existing reads
+     * không count).
      */
-    int markAllAsRead(Integer partnerId, Integer userId, String type);
+    int markAllAsRead(CallerContext ctx, Integer rootTenantId, Integer userId, String type);
 
     /**
      * Đẩy push "cuộc gọi đến" tới ĐÚNG 1 callee qua OneSignal (directed theo
