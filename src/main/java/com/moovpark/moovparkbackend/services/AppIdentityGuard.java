@@ -5,36 +5,36 @@ import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
-import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** Server-side identity guard for mobile parent requests. */
+/**
+ * Server-side identity guard for mobile parent requests.
+ *
+ * <p>Từ 21/09/2026 chỉ là lớp mỏng trên {@link CallerContextService} (persona PARENT):
+ * quyền của phụ huynh đi qua đứa con, không qua tenant. Giữ chữ ký cũ cho các controller
+ * app đang gọi; sẽ gỡ khi các controller đó chuyển thẳng sang {@code CallerContext} (Lô 5).</p>
+ */
 @Component
 @RequiredArgsConstructor
 public class AppIdentityGuard {
 
+    private final CallerContextService callerContextService;
     private final ParentRepository parentRepository;
-    private final StudentRepository studentRepository;
 
     public Parent requireParent(User user, Integer requestedParentId) {
         if (user == null) {
             throw new ForbiddenException("Authenticated parent is required.");
         }
-        Parent parent = parentRepository.findByUserId(user.getId())
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer parentId = callerContextService.requireParent(ctx, requestedParentId);
+        return parentRepository.findById(parentId)
                 .orElseThrow(() -> new ForbiddenException("Only parents may access this resource."));
-        if (requestedParentId != null && !parent.getId().equals(requestedParentId)) {
-            throw new ForbiddenException("Parents may only access their own data.");
-        }
-        return parent;
     }
 
     public Student requireChild(Parent parent, Integer studentId) {
-        Student student = studentRepository.findById(studentId)
-                .orElseThrow(() -> new ForbiddenException("Student is outside the caller's scope."));
-        if (student.getParentId() == null || !student.getParentId().equals(parent.getId())) {
-            throw new ForbiddenException("Parents may only access their own children.");
-        }
-        return student;
+        CallerContext ctx = new CallerContext(CallerContext.Persona.PARENT, null, null, false,
+                null, null, false, null, null, null, null, parent.getId(), null);
+        return callerContextService.requireChild(ctx, studentId);
     }
 }
