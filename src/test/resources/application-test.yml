@@ -2,15 +2,18 @@ spring:
   # DataSource: Postgres 16 nhúng, bean @Primary trong
   # testsupport/EmbeddedPostgresAutoConfiguration — KHÔNG cấu hình spring.datasource ở đây.
   flyway:
-    # Flyway của dự án KHÔNG dựng được schema từ DB trống: baseline-version 20260715.02,
-    # không migration nào CREATE TABLE partners/users/students (schema gốc do Hibernate
-    # sinh, xem application.yml). Cho tới khi có V0__baseline, test phải để Hibernate
-    # dựng schema. Ticket: docs/ROLE-FIX-LOG.md mục Testcontainers.
-    enabled: false
+    # Bước 4 kế hoạch gốc (21/09/2026, sau khi có V0__baseline_schema.sql — xem
+    # docs/ROLE-FIX-LOG.md mục "TICKET V0 baseline"): test giờ dựng schema bằng ĐÚNG
+    # migration thật (V0 + mọi migration sau đó), không còn để Hibernate tự sinh —
+    # trước đây Hibernate ddl-auto:create THIẾU 71 FK và UNIQUE(users.email/username)
+    # so với schema thật (đã đối chiếu khi làm V0), nên test cũ không hề kiểm những
+    # ràng buộc này. `locations` kế thừa từ application.yml (classpath:db/migration).
+    enabled: true
   jpa:
     hibernate:
-      # create (không -drop): server nhúng tắt theo JVM, mỗi context đã có DB riêng.
-      ddl-auto: create
+      # validate (không create): schema đến từ Flyway, Hibernate chỉ đối chiếu — lệch
+      # entity ↔ schema thật phải fail ngay ở đây, không phải phát hiện ở prod.
+      ddl-auto: validate
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
