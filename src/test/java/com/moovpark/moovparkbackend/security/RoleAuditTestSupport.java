@@ -2,7 +2,9 @@ package com.moovpark.moovparkbackend.security;
 
 import com.moovpark.moovparkbackend.models.CertificateStudent;
 import com.moovpark.moovparkbackend.models.ClassEntity;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
 import com.moovpark.moovparkbackend.models.JobCategory;
+import com.moovpark.moovparkbackend.models.LeaveRequest;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -18,9 +20,12 @@ import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
+import com.moovpark.moovparkbackend.repositories.AssignmentRepository;
 import com.moovpark.moovparkbackend.repositories.CertificateStudentRepository;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
+import com.moovpark.moovparkbackend.repositories.ClassScheduleRepository;
 import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
+import com.moovpark.moovparkbackend.repositories.LeaveRequestRepository;
 import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -89,6 +94,9 @@ abstract class RoleAuditTestSupport {
     @Autowired RegistrationRequestRepository registrationRequestRepository;
     @Autowired ReportRepository reportRepository;
     @Autowired JobCategoryRepository jobCategoryRepository;
+    @Autowired ClassScheduleRepository classScheduleRepository;
+    @Autowired AssignmentRepository assignmentRepository;
+    @Autowired LeaveRequestRepository leaveRequestRepository;
 
     /** Tạo nhân viên gửi email chào mừng (@Async) — không cần SMTP trong test. */
     @MockBean EmailService emailService;
@@ -189,6 +197,31 @@ abstract class RoleAuditTestSupport {
 
     protected User ownerUserOf(Partner p) {
         return userRepository.findById(p.getUserId()).orElseThrow();
+    }
+
+    /** Teacher entity id của user tạo bởi {@link #teacherOf}. */
+    protected Integer teacherIdOf(User teacherUser) {
+        return teacherRepository.findByUserId(teacherUser.getId()).orElseThrow().getId();
+    }
+
+    /** Buổi học thuộc {@code partnerId} (root hoặc chi nhánh), dạy bởi {@code teacherId}. */
+    protected ClassSchedule scheduleOf(ClassEntity clazz, Integer teacherId, Integer partnerId) {
+        ClassSchedule cs = new ClassSchedule();
+        cs.setClassId(clazz.getId());
+        cs.setTeacherId(teacherId);
+        cs.setPartnerId(partnerId);
+        cs.setDate(java.time.LocalDate.now());
+        cs.setStartTime(java.time.LocalTime.of(9, 0));
+        cs.setEndTime(java.time.LocalTime.of(10, 0));
+        return classScheduleRepository.save(cs);
+    }
+
+    protected ClassEntity classOf(Partner node) {
+        ClassEntity c = new ClassEntity();
+        c.setPartnerId(node.getId());
+        c.setClassName("Class " + uid());
+        c.setNumberOfSessions(10);
+        return classRepository.save(c);
     }
 
     /**

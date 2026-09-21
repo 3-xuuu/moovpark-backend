@@ -41,14 +41,6 @@ class RoleAuditVerificationIT extends RoleAuditTestSupport {
         return notificationRepository.save(n);
     }
 
-    private ClassEntity classOf(Partner node) {
-        ClassEntity c = new ClassEntity();
-        c.setPartnerId(node.getId());
-        c.setClassName("Class " + uid());
-        c.setNumberOfSessions(10);
-        return classRepository.save(c);
-    }
-
     @Test
     @DisplayName("7. TEACHER gọi GET /api/notifications (paginated) không được thấy thông báo audience staff hoặc lớp mình không dạy")
     void teacherPagedListIsScopedToAudienceAndClasses() throws Exception {

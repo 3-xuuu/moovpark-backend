@@ -11,8 +11,13 @@ import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.TranslationReview;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
+import com.moovpark.moovparkbackend.models.Assignment;
+import com.moovpark.moovparkbackend.models.BankAccount;
 import com.moovpark.moovparkbackend.models.CertificateStudent;
+import com.moovpark.moovparkbackend.models.ClassSchedule;
+import com.moovpark.moovparkbackend.models.LeaveRequest;
 import com.moovpark.moovparkbackend.models.Report;
+import com.moovpark.moovparkbackend.models.enums.LeaveRequestStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -23,6 +28,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 
 /**
  * Regression cho các lỗ hổng ROLE-AUDIT ĐÃ vá. Chạy trong job CI chính — phải xanh.
@@ -301,5 +308,285 @@ class RoleAuditRegressionIT extends RoleAuditTestSupport {
                 .header("Authorization", bearer(parentA))).andReturn();
         System.out.println("[1d] status=" + r.getResponse().getStatus());
         assertEquals(403, r.getResponse().getStatus());
+    }
+
+    // ─────────────────────────── 10. Assignments: list vs /{id} ───────────────────────────
+    //
+    // Kiem ke Lo 2 xep Assignments vao nhom "RIENG" vi ten ham khac nhau (assertPartnerInScope
+    // cho danh sach, assertAssignmentReadable cho /{id}). Kiem tra thuc te: ca hai deu quy ve
+    // CUNG mot nguon - AssignmentController.java:387-392 (assertPartnerInScope) goi
+    // callerContextService.ownsNode; assertAssignmentReadable (:372-384) goi CHINH
+    // assertPartnerInScope cho nhanh khong phai teacher, va cung phep so sanh teacherId cho
+    // nhanh teacher (:327-333 requireTeacher). Khong ro - giu lam luoi.
+
+    @Test
+    @DisplayName("10a. Chéo tenant: owner/teacher tenant A đọc và xoá /api/assignments/{id} của tenant B → 403")
+    void crossTenantCannotReadOrDeleteAssignment() throws Exception {
+        Partner a = rootCenter("A");
+        Partner b = rootCenter("B");
+        User ownerA = ownerUserOf(a);
+        User teacherA = teacherOf(a);
+        User teacherB = teacherOf(b);
+        Integer teacherBId = teacherIdOf(teacherB);
+        ClassEntity classB = classOf(b);
+        ClassSchedule schedB = scheduleOf(classB, teacherBId, b.getId());
+        Assignment asg = assignmentRepository.save(Assignment.builder()
+                .classScheduleId(schedB.getId()).teacherId(teacherBId).title("ASG-OF-B-" + uid())
+                .build());
+
+        MvcResult rOwnerGet = mockMvc.perform(get("/api/assignments/" + asg.getId())
+                        .header("Authorization", bearer(ownerA))).andReturn();
+        MvcResult rOwnerDelete = mockMvc.perform(delete("/api/assignments/" + asg.getId())
+                        .header("Authorization", bearer(ownerA))).andReturn();
+        MvcResult rTeacherGet = mockMvc.perform(get("/api/assignments/" + asg.getId())
+                        .header("Authorization", bearer(teacherA))).andReturn();
+
+        System.out.println("[10a] ownerGet=" + rOwnerGet.getResponse().getStatus()
+                + " ownerDelete=" + rOwnerDelete.getResponse().getStatus()
+                + " teacherGet=" + rTeacherGet.getResponse().getStatus());
+        assertEquals(403, rOwnerGet.getResponse().getStatus());
+        assertEquals(403, rOwnerDelete.getResponse().getStatus());
+        assertEquals(403, rTeacherGet.getResponse().getStatus());
+    }
+
+    @Test
+    @DisplayName("10b. Trong tenant: teacher X không đọc được /{id} bài tập của teacher Y, và list của X không lộ bài của Y")
+    void teacherCannotReadOrListOtherTeachersAssignment() throws Exception {
+        Partner a = rootCenter("A");
+        User teacherX = teacherOf(a);
+        User teacherY = teacherOf(a);
+        Integer teacherYId = teacherIdOf(teacherY);
+        ClassEntity clazz = classOf(a);
+        ClassSchedule sched = scheduleOf(clazz, teacherYId, a.getId());
+        String marker = "ASG-OF-Y-" + uid();
+        Assignment asg = assignmentRepository.save(Assignment.builder()
+                .classScheduleId(sched.getId()).teacherId(teacherYId).title(marker).build());
+
+        MvcResult rGet = mockMvc.perform(get("/api/assignments/" + asg.getId())
+                        .header("Authorization", bearer(teacherX))).andReturn();
+        MvcResult rList = mockMvc.perform(get("/api/assignments")
+                        .param("partnerId", String.valueOf(a.getId()))
+                        .header("Authorization", bearer(teacherX))).andReturn();
+
+        boolean leakedInList = body(rList).contains(marker);
+        System.out.println("[10b] get=" + rGet.getResponse().getStatus()
+                + " listStatus=" + rList.getResponse().getStatus() + " leakedInList=" + leakedInList);
+        assertEquals(403, rGet.getResponse().getStatus(), "Teacher X không được đọc bài tập do teacher Y tạo");
+        assertFalse(leakedInList, "List của teacher X không được chứa bài tập của teacher Y");
+    }
+
+    @Test
+    @DisplayName("10c. Trong tenant: nhân viên chi nhánh Z1 không đọc được /{id} bài tập của Z2, và list Z1 không lộ")
+    void branchStaffCannotReadOrListSiblingBranchAssignment() throws Exception {
+        Partner a = rootCenter("A");
+        Partner z1 = branchOf(a, "Z1");
+        Partner z2 = branchOf(a, "Z2");
+        User staffZ1 = staffOf(z1, StaffRole.ACADEMIC);
+        User teacherZ2 = teacherOf(a);
+        Integer teacherZ2Id = teacherIdOf(teacherZ2);
+        ClassEntity classZ2 = classOf(z2);
+        ClassSchedule schedZ2 = scheduleOf(classZ2, teacherZ2Id, z2.getId());
+        String marker = "ASG-OF-Z2-" + uid();
+        Assignment asg = assignmentRepository.save(Assignment.builder()
+                .classScheduleId(schedZ2.getId()).teacherId(teacherZ2Id).title(marker).build());
+
+        MvcResult rGet = mockMvc.perform(get("/api/assignments/" + asg.getId())
+                        .header("Authorization", bearer(staffZ1))).andReturn();
+        MvcResult rList = mockMvc.perform(get("/api/assignments")
+                        .param("partnerId", String.valueOf(z1.getId()))
+                        .header("Authorization", bearer(staffZ1))).andReturn();
+
+        boolean leakedInList = body(rList).contains(marker);
+        System.out.println("[10c] get=" + rGet.getResponse().getStatus()
+                + " listStatus=" + rList.getResponse().getStatus() + " leakedInList=" + leakedInList);
+        assertEquals(403, rGet.getResponse().getStatus(), "Nhân viên Z1 không được đọc bài tập của Z2");
+        assertFalse(leakedInList, "List của nhân viên Z1 không được chứa bài tập của Z2");
+    }
+
+    @Test
+    @DisplayName("10d. Nhất quán: bài tập của chính teacher vừa nằm trong list vừa đọc được qua /{id}")
+    void teacherOwnAssignmentIsBothListedAndReadable() throws Exception {
+        Partner a = rootCenter("A");
+        User teacherX = teacherOf(a);
+        Integer teacherXId = teacherIdOf(teacherX);
+        ClassEntity clazz = classOf(a);
+        ClassSchedule sched = scheduleOf(clazz, teacherXId, a.getId());
+        String marker = "ASG-OF-X-" + uid();
+        Assignment asg = assignmentRepository.save(Assignment.builder()
+                .classScheduleId(sched.getId()).teacherId(teacherXId).title(marker).build());
+
+        MvcResult rGet = mockMvc.perform(get("/api/assignments/" + asg.getId())
+                        .header("Authorization", bearer(teacherX))).andReturn();
+        MvcResult rList = mockMvc.perform(get("/api/assignments")
+                        .param("partnerId", String.valueOf(a.getId()))
+                        .header("Authorization", bearer(teacherX))).andReturn();
+
+        boolean inList = body(rList).contains(marker);
+        System.out.println("[10d] get=" + rGet.getResponse().getStatus()
+                + " listStatus=" + rList.getResponse().getStatus() + " inList=" + inList);
+        assertEquals(200, rGet.getResponse().getStatus());
+        assertTrue(inList, "List và /{id} phải khớp nhau cho chính bài tập của teacher");
+    }
+
+    // ────────────────── 11. Attendance leave-requests: list vs /{id}/approve ──────────────────
+    //
+    // Kiem ke Lo 2 xep muc nay vao nhom "RIENG" (list theo danh tinh, approve theo lich day).
+    // Kiem tra thuc te: danh sach cho TEACHER la POST /leave-requests/by-class-schedules, kiem
+    // bang assertTeacherSchedules (AttendanceController.java:363-371, so schedule.teacherId voi
+    // teacher goi); approve/reject kiem bang assertAssignedTeacher
+    // (AttendanceServiceImpl.java:290-294, CUNG phep so sanh schedule.getTeacherId()). Hai ham
+    // khac ten nhung cung mot dieu kien - khong ro. Giu lam luoi.
+
+    @Test
+    @DisplayName("11a. Chéo tenant: teacher tenant A duyệt đơn nghỉ của tenant B → 403")
+    void crossTenantTeacherCannotApproveForeignLeaveRequest() throws Exception {
+        Partner a = rootCenter("A");
+        Partner b = rootCenter("B");
+        User teacherA = teacherOf(a);
+        Integer teacherAId = teacherIdOf(teacherA);
+        User teacherB = teacherOf(b);
+        Integer teacherBId = teacherIdOf(teacherB);
+        ClassEntity classB = classOf(b);
+        ClassSchedule schedB = scheduleOf(classB, teacherBId, b.getId());
+        Student studentB = studentOf(b, null);
+        LeaveRequest lr = leaveRequestRepository.save(LeaveRequest.builder()
+                .classScheduleId(schedB.getId()).studentId(studentB.getId())
+                .status(LeaveRequestStatus.PENDING).build());
+
+        MvcResult r = mockMvc.perform(put("/api/app/attendance/leave-requests/" + lr.getId() + "/approve")
+                        .param("teacherId", String.valueOf(teacherAId))
+                        .header("Authorization", bearer(teacherA))).andReturn();
+
+        System.out.println("[11a] approve=" + r.getResponse().getStatus() + " body=" + body(r));
+        assertEquals(403, r.getResponse().getStatus());
+    }
+
+    @Test
+    @DisplayName("11b. Trong tenant: teacher X không duyệt/không thấy đơn nghỉ của lớp teacher Y dạy")
+    void teacherCannotApproveOrListLeaveRequestForClassTheyDontTeach() throws Exception {
+        Partner a = rootCenter("A");
+        User teacherX = teacherOf(a);
+        Integer teacherXId = teacherIdOf(teacherX);
+        User teacherY = teacherOf(a);
+        Integer teacherYId = teacherIdOf(teacherY);
+        ClassEntity clazz = classOf(a);
+        ClassSchedule schedY = scheduleOf(clazz, teacherYId, a.getId());
+        Student student = studentOf(a, null);
+        LeaveRequest lr = leaveRequestRepository.save(LeaveRequest.builder()
+                .classScheduleId(schedY.getId()).studentId(student.getId())
+                .status(LeaveRequestStatus.PENDING).build());
+
+        MvcResult rApprove = mockMvc.perform(put("/api/app/attendance/leave-requests/" + lr.getId() + "/approve")
+                        .param("teacherId", String.valueOf(teacherXId))
+                        .header("Authorization", bearer(teacherX))).andReturn();
+        String listBody = "{\"classScheduleIds\":[" + schedY.getId() + "]}";
+        MvcResult rList = mockMvc.perform(post("/api/app/attendance/leave-requests/by-class-schedules")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(listBody)
+                        .header("Authorization", bearer(teacherX))).andReturn();
+
+        System.out.println("[11b] approve=" + rApprove.getResponse().getStatus()
+                + " listStatus=" + rList.getResponse().getStatus());
+        assertEquals(403, rApprove.getResponse().getStatus(), "Teacher X không dạy lớp này nên không được duyệt");
+        assertEquals(403, rList.getResponse().getStatus(),
+                "Người không duyệt được cũng không được thấy đơn qua danh sách — nhất quán");
+    }
+
+    @Test
+    @DisplayName("11c. Nhất quán: teacher Y dạy đúng lớp vừa thấy đơn qua danh sách vừa duyệt được")
+    void teacherWhoTeachesCanBothListAndApprove() throws Exception {
+        Partner a = rootCenter("A");
+        User teacherY = teacherOf(a);
+        Integer teacherYId = teacherIdOf(teacherY);
+        ClassEntity clazz = classOf(a);
+        ClassSchedule schedY = scheduleOf(clazz, teacherYId, a.getId());
+        Student student = studentOf(a, null);
+        LeaveRequest lr = leaveRequestRepository.save(LeaveRequest.builder()
+                .classScheduleId(schedY.getId()).studentId(student.getId())
+                .status(LeaveRequestStatus.PENDING).build());
+
+        String listBody = "{\"classScheduleIds\":[" + schedY.getId() + "]}";
+        MvcResult rList = mockMvc.perform(post("/api/app/attendance/leave-requests/by-class-schedules")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(listBody)
+                        .header("Authorization", bearer(teacherY))).andReturn();
+        MvcResult rApprove = mockMvc.perform(put("/api/app/attendance/leave-requests/" + lr.getId() + "/approve")
+                        .param("teacherId", String.valueOf(teacherYId))
+                        .header("Authorization", bearer(teacherY))).andReturn();
+
+        boolean seenInList = body(rList).contains("\"id\":" + lr.getId());
+        System.out.println("[11c] listStatus=" + rList.getResponse().getStatus() + " seenInList=" + seenInList
+                + " approve=" + rApprove.getResponse().getStatus());
+        assertEquals(200, rList.getResponse().getStatus());
+        assertTrue(seenInList, "Teacher dạy đúng lớp phải thấy đơn trong danh sách");
+        assertEquals(200, rApprove.getResponse().getStatus(), "Teacher dạy đúng lớp phải duyệt được");
+    }
+
+    // ─────────────────── 12. BankAccounts POST /pending/{branchId}/approve ───────────────────
+    //
+    // Ba lop chan doc lap: @PreAuthorize("hasAnyRole('CENTER','COMPLEX')")
+    // (BankAccountController.java:63-64,68-69,75-76) loai moi tai khoan Staff (RECEPTION/
+    // ACCOUNTANT/... khong bao gio co role CENTER/COMPLEX - chi Partner/chu truong co) va
+    // loai chu chi nhanh (role PARTNER); BankAccountServiceImpl.findChild (:315-321) kiem
+    // branch.getParentId() == rootPartnerId truoc khi cho approve/reject. Khong ro - giu
+    // lam luoi.
+
+    @Test
+    @DisplayName("12a. Chủ trung tâm A duyệt yêu cầu đổi tài khoản của chi nhánh thuộc trung tâm B")
+    void rootCannotApproveForeignRootsBranchBankChange() throws Exception {
+        Partner a = rootCenter("A");
+        Partner b = rootCenter("B");
+        Partner branchB = branchOf(b, "BranchB");
+        withPendingBankChange(branchB);
+        User ownerA = ownerUserOf(a);
+
+        MvcResult r = mockMvc.perform(post("/api/partner/bank-accounts/pending/" + branchB.getId() + "/approve")
+                        .header("Authorization", bearer(ownerA))).andReturn();
+
+        System.out.println("[12a] approve=" + r.getResponse().getStatus() + " body=" + body(r));
+        assertTrue(r.getResponse().getStatus() == 400 || r.getResponse().getStatus() == 403,
+                "Chủ trung tâm A không được duyệt thay đổi tài khoản của chi nhánh trung tâm B");
+    }
+
+    @Test
+    @DisplayName("12b. Chủ chi nhánh tự duyệt yêu cầu đổi tài khoản của chính mình → 403")
+    void branchOwnerCannotSelfApprove() throws Exception {
+        Partner a = rootCenter("A");
+        Partner branch = branchOf(a, "Branch");
+        withPendingBankChange(branch);
+        User branchOwner = ownerUserOf(branch);
+
+        MvcResult r = mockMvc.perform(post("/api/partner/bank-accounts/pending/" + branch.getId() + "/approve")
+                        .header("Authorization", bearer(branchOwner))).andReturn();
+
+        System.out.println("[12b] approve=" + r.getResponse().getStatus() + " body=" + body(r));
+        assertEquals(403, r.getResponse().getStatus());
+    }
+
+    @Test
+    @DisplayName("12c. Nhân viên ACCOUNTANT/RECEPTION của trung tâm gọi approve → 403")
+    void staffCannotApproveBankAccountChange() throws Exception {
+        Partner a = rootCenter("A");
+        Partner branch = branchOf(a, "Branch2");
+        withPendingBankChange(branch);
+        User accountantA = staffOf(a, StaffRole.ACCOUNTANT);
+        User receptionA = staffOf(a, StaffRole.RECEPTION);
+
+        MvcResult rAcc = mockMvc.perform(post("/api/partner/bank-accounts/pending/" + branch.getId() + "/approve")
+                        .header("Authorization", bearer(accountantA))).andReturn();
+        MvcResult rRec = mockMvc.perform(post("/api/partner/bank-accounts/pending/" + branch.getId() + "/approve")
+                        .header("Authorization", bearer(receptionA))).andReturn();
+
+        System.out.println("[12c] accountant=" + rAcc.getResponse().getStatus()
+                + " reception=" + rRec.getResponse().getStatus());
+        assertEquals(403, rAcc.getResponse().getStatus());
+        assertEquals(403, rRec.getResponse().getStatus());
+    }
+
+    private Partner withPendingBankChange(Partner branch) {
+        branch.setPendingBankAccounts(java.util.List.of(
+                new BankAccount("0123456789", "Test Bank", "Holder", null, true, "TESTBIN")));
+        branch.setPendingBankAccountsSubmittedAt(java.time.LocalDateTime.now());
+        return partnerRepository.save(branch);
     }
 }
