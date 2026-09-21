@@ -18,7 +18,8 @@ spring:
 # Deterministic, non-secret placeholders keep the context smoke test independent
 # from a developer's local .env and from deployment credentials.
 SPRING_MAIL_PASSWORD: test-mail-password
-APPLICATION_SECURITY_JWT_SECRET_KEY: VGhpcy1pcy1hLXRlc3Qtc2VjcmV0LWtleS10aGF0LWlzLTMyaA==
+# JwtService ky HS512 tren UTF-8 bytes cua chuoi nay -> can >= 64 byte (xem docs/ROLE-FIX-PLAN.md muc 3.1).
+APPLICATION_SECURITY_JWT_SECRET_KEY: test-only-jwt-secret-key-not-for-production-hs512-needs-at-least-64-bytes-0123456789
 APP_JWT_TOKEN: test-jwt-token
 APP_JWT_STATIC_TOKEN: test-static-token
 APP_VNPAY_HASH_SECRET: test-vnpay-hash-secret
