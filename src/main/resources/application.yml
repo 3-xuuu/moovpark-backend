@@ -58,21 +58,21 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-    # WHY baseline-on-migrate=true? (V0 re-baseline, 21/09/2026 — xem ticket
-    # "V0 baseline schema" trong docs/ROLE-FIX-LOG.md)
+    # WHY baseline-on-migrate=false (buoc 7, 21/09/2026 — xem "RUNBOOK chuyen sang V0"
+    # trong docs/ROLE-FIX-LOG.md)?
     #   - 240 migration truoc ngay 21/09/2026 (V20260418_01..V20260919_02) da duoc GOP TRON
     #     vao V0__baseline_schema.sql (pg_dump --schema-only THAT tu prod, khong dung tay) va
     #     doi sang db-migration-archive/ (khong con nam trong `locations` o tren).
-    #   - DB CO SAN schema (prod/dev cu) + KHONG CO bang flyway_schema_history (da bi rename
-    #     truoc khi deploy, xem runbook) → Flyway tu baseline o version duoi day → V0 (version 0)
-    #     nam DUOI-BANG baseline → KHONG chay lai (dung schema da co san roi, chi la danh dau).
-    #   - DB RONG (may dev moi, CI) → khong co gi de baseline → V0 chay THAT nhu 1 migration
-    #     binh thuong, tao toan bo schema tu dau.
+    #   - Prod da chuyen xong sang V0 (flyway_schema_history moi: 1 dong, version 0, type
+    #     BASELINE — xac nhan that tren VPS 21/09/2026). May dev cuc bo cung da xoa-tao-lai.
+    #   - Tam thoi (khi chuyen doi) co nay = true de Flyway TU baseline mot lan duy nhat cho
+    #     DB da co san schema + khong co bang history (prod/dev cu). Sau khi MOI moi truong da
+    #     qua buoc do, TAT ve false: de true vinh vien la fail-open — mot schema khong rong bat
+    #     ky (vd may dev quen chua xoa-tao-lai) se tu baseline am tham thay vi bao loi ro rang.
+    #   - DB RONG (may dev moi, CI) khong bi anh huong: khong co gi de baseline du co nao —
+    #     V0 luon chay THAT nhu 1 migration binh thuong, tao toan bo schema tu dau.
     #   - Migration MOI (sau V0) luon version > 0, chay binh thuong nhu cu.
-    #   - Sau khi MOI moi truong (prod + moi may dev) da chuyen xong sang V0 (buoc 7 runbook):
-    #     tat co nay ve false — de true vinh vien la fail-open (schema khong rong bat ky,
-    #     khong co history, se tu baseline am tham thay vi bao loi ro rang).
-    baseline-on-migrate: true
+    baseline-on-migrate: false
     baseline-version: "0"
     baseline-description: "V0 baseline schema — pg_dump --schema-only cua prod ngay 21/09/2026, gop 240 migration cu (xem db-migration-archive/README.md)"
     # WHY validate-on-migrate=false ban dau?
