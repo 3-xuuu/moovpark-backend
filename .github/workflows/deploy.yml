@@ -6,9 +6,18 @@ on:
 
 jobs:
   # ════════════════════════════════════════════════════════════
+  # JOB 0: Test — cổng deploy. Đỏ = không build, không deploy.
+  #   Gọi lại test.yml; job known-vulnerabilities trong đó có
+  #   continue-on-error nên KHÔNG chặn deploy, chỉ job `test` chặn.
+  # ════════════════════════════════════════════════════════════
+  test:
+    uses: ./.github/workflows/test.yml
+
+  # ════════════════════════════════════════════════════════════
   # JOB 1: Build & push image
   # ════════════════════════════════════════════════════════════
   build-and-push:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code

@@ -1,9 +1,11 @@
 name: Test
 
+# Chạy ở PR (check bắt buộc cho branch protection: "Test / test") và được deploy.yml
+# gọi lại (workflow_call) trước khi build image — deploy KHÔNG chạy khi test đỏ.
+# KHÔNG trigger push:main riêng: deploy.yml đã gọi, tránh chạy hai lần.
 on:
-  push:
-    branches: [ "main" ]
   pull_request:
+  workflow_call:
 
 jobs:
   # Job chính: toàn bộ suite trừ tag known-vulnerabilities. Đỏ = chặn merge.
