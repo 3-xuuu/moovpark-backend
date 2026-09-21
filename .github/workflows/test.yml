@@ -1,0 +1,48 @@
+name: Test
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+
+jobs:
+  # Job chính: toàn bộ suite trừ tag known-vulnerabilities. Đỏ = chặn merge.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+      - run: ./gradlew test --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: build/reports/tests/test
+
+  # Job riêng, được phép đỏ: lỗ hổng phân quyền CHƯA vá (docs/ROLE-FIX-LOG.md).
+  # Hiển thị còn bao nhiêu test đỏ; vá xong thì test chuyển sang job chính.
+  known-vulnerabilities:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+      - run: ./gradlew knownVulnerabilities --no-daemon
+      - name: Summary
+        if: always()
+        run: |
+          echo "## Lỗ hổng chưa vá (known-vulnerabilities)" >> "$GITHUB_STEP_SUMMARY"
+          for f in build/test-results/knownVulnerabilities/*.xml; do
+            [ -f "$f" ] || continue
+            grep -o 'tests="[0-9]*" skipped="[0-9]*" failures="[0-9]*" errors="[0-9]*"' "$f" | head -1 >> "$GITHUB_STEP_SUMMARY"
+          done

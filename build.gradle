@@ -88,6 +88,23 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// Job CI chính: mọi test TRỪ các test đánh dấu lỗ hổng chưa vá.
 tasks.named('test') {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        excludeTags 'known-vulnerabilities'
+    }
+}
+
+// Job riêng, được phép đỏ: các test trong RoleAuditVerificationIT assert hành vi AN TOÀN
+// cho lỗ hổng CHƯA vá (docs/ROLE-FIX-LOG.md). Đỏ = còn lỗ. Vá xong mục nào thì chuyển test
+// đó sang RoleAuditRegressionIT để nó rơi vào task `test` làm regression.
+tasks.register('knownVulnerabilities', Test) {
+    description = 'Runs tests tagged known-vulnerabilities (expected to fail until fixed).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'known-vulnerabilities'
+    }
+    ignoreFailures = true
 }
