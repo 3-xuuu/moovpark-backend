@@ -9,6 +9,8 @@ import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
@@ -40,6 +42,7 @@ class StaffServiceImplRoleSyncTest {
     @Mock EmailService emailService;
     @Mock PasswordGeneratorService passwordGenerator;
     @Mock PlanQuotaValidator quotaValidator;
+    @Mock CallerContextService callerContextService;
 
     @InjectMocks StaffServiceImpl service;
 
@@ -61,11 +64,15 @@ class StaffServiceImplRoleSyncTest {
                 .build();
         when(staffRepository.findByIdAndRootScopeWithUser(7, 1)).thenReturn(Optional.of(staff));
         when(staffRepository.save(any(Staff.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        // Chủ trường gọi (ROLE-AUDIT H5): chỉ owner mới gán được ACCOUNTANT.
+        User owner = User.builder().id(1).username("owner@example.test").roles(Set.of(UserRole.CENTER)).build();
+        when(callerContextService.resolve(owner)).thenReturn(
+                new CallerContext(1, 1, true, null, null, true, "Center", "Center"));
 
         service.updateStaff(7,
                 new UpdateStaffRequest(null, null, null, null,
                         StaffRole.ACCOUNTANT, null, null, 1),
-                1);
+                1, owner);
 
         assertThat(staff.getRole()).isEqualTo(StaffRole.ACCOUNTANT);
         assertThat(user.getRoles()).contains(UserRole.ACCOUNTANT).doesNotContain(UserRole.SALES);

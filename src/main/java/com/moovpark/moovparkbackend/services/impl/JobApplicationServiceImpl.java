@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.BulkSta
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.HireResult;
 import com.moovpark.moovparkbackend.dto.response.JobApplicationResponses.JobApplicationSummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.models.enums.ApplicationStage;
@@ -344,9 +345,10 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
         boolean isTeacherHire = category.getTrack() == JobCategoryTrack.TEACHER;
         StaffRole effectiveStaffRole = isTeacherHire ? null : resolveEffectiveStaffRole(category, staffRoleOverride);
-        if (effectiveStaffRole == StaffRole.ACCOUNTANT && !callerIsOwner) {
-            throw new BusinessException(
-                    "Chỉ chủ trường mới được cấp quyền Kế toán. Vui lòng nhờ chủ trường duyệt hồ sơ này.");
+        // ROLE-AUDIT H5: HR chỉ hire vào vai trò trong HR_ASSIGNABLE (không ACCOUNTANT, không HR).
+        if (!callerIsOwner && !StaffRole.HR_ASSIGNABLE.contains(effectiveStaffRole)) {
+            throw new ForbiddenException(
+                    "Chỉ chủ trường mới được cấp vai trò " + effectiveStaffRole + ". Vui lòng nhờ chủ trường duyệt hồ sơ này.");
         }
         UserRole newUserRole = isTeacherHire ? UserRole.TEACHER : mapStaffRoleToUserRole(effectiveStaffRole);
 

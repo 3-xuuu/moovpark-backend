@@ -266,7 +266,7 @@ public class PartnerController {
             @AuthenticationPrincipal User user) {
         requireInScope(user, partnerId);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(staffService.createStaff(request, partnerId));
+                .body(staffService.createStaff(request, partnerId, user));
     }
 
     @Operation(summary = "Update staff information")
@@ -279,7 +279,7 @@ public class PartnerController {
             @Valid @RequestBody UpdateStaffRequest request,
             @AuthenticationPrincipal User user) {
         requireInScope(user, partnerId);
-        return ResponseEntity.ok(staffService.updateStaff(staffId, request, partnerId));
+        return ResponseEntity.ok(staffService.updateStaff(staffId, request, partnerId, user));
     }
 
     @Operation(summary = "Toggle staff active status")
@@ -291,7 +291,7 @@ public class PartnerController {
             @PathVariable Integer staffId,
             @AuthenticationPrincipal User user) {
         requireInScope(user, partnerId);
-        return ResponseEntity.ok(staffService.toggleStatus(staffId, partnerId));
+        return ResponseEntity.ok(staffService.toggleStatus(staffId, partnerId, user));
     }
 
     @Operation(summary = "Get registration requests for partner")

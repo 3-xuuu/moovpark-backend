@@ -11,5 +11,13 @@ public enum StaffRole {
     SALES,          // Kinh doanh — quản lý bán hàng, marketplace
     ACCOUNTANT,     // Kế toán — quản lý hóa đơn (học phí/MoovPass + lịch sử mua gói)
     HR,             // Nhân sự — đăng tin tuyển dụng, hồ sơ ứng viên, phỏng vấn, hire
-    GATE_SCANNER    // Nhân viên quét cổng — scan MoovPass tại điểm vào
+    GATE_SCANNER;   // Nhân viên quét cổng — scan MoovPass tại điểm vào
+
+    /**
+     * Vai trò mà HR được phép cấp / sửa / hire (ROLE-AUDIT H5).
+     * ACCOUNTANT và HR chỉ chủ trường mới được gán — nếu không HR tự cấp cho mình
+     * toàn bộ quyền tài chính hoặc nhân bản thêm HR khác.
+     */
+    public static final java.util.Set<StaffRole> HR_ASSIGNABLE =
+            java.util.Set.of(RECEPTION, ACADEMIC, SALES, GATE_SCANNER);
 }

@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.StaffRequests.CreateStaffRequest
 import com.moovpark.moovparkbackend.dto.request.StaffRequests.UpdateStaffRequest;
 import com.moovpark.moovparkbackend.dto.response.StaffResponses.StaffSummary;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.JobCategory;
 import com.moovpark.moovparkbackend.models.Staff;
@@ -15,6 +16,8 @@ import com.moovpark.moovparkbackend.repositories.JobCategoryRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.PasswordGeneratorService;
@@ -44,12 +47,15 @@ public class StaffServiceImpl implements StaffService {
     private final EmailService emailService;
     private final PasswordGeneratorService passwordGenerator;
     private final PlanQuotaValidator quotaValidator;
+    private final CallerContextService callerContextService;
 
     @Override
     @Transactional
-    public StaffSummary createStaff(CreateStaffRequest request, Integer callerPartnerId) {
+    public StaffSummary createStaff(CreateStaffRequest request, Integer callerPartnerId, User caller) {
         // Delegation gate (Phase 2): root luon qua; zone con phai duoc uy quyen MANAGE_STAFF.
         delegationGuard.assertDelegated(callerPartnerId, DelegatedCapability.MANAGE_STAFF);
+        // Ai được gán vai trò nào (ROLE-AUDIT H5): HR không được tạo ACCOUNTANT / HR.
+        assertCanManageStaff(caller, null, request.role(), false);
         // Quota gate (plan_limits): chan khi cham tran so nhan su cua goi.
         // WHY callerPartnerId (khong phai branch): quota GOP VE ROOT — validator
         //   tu resolve zone con -> parent root, dem countByRootScope. Gan staff vao
@@ -125,9 +131,14 @@ public class StaffServiceImpl implements StaffService {
 
     @Override
     @Transactional
-    public StaffSummary updateStaff(Integer staffId, UpdateStaffRequest request, Integer partnerId) {
+    public StaffSummary updateStaff(Integer staffId, UpdateStaffRequest request, Integer partnerId, User caller) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_STAFF);
         Staff staff = findOrThrow(staffId, partnerId);
+        boolean changesLoginEmail = staff.getUser() != null
+                && request.email() != null
+                && !request.email().equalsIgnoreCase(staff.getUser().getEmail());
+        assertCanManageStaff(caller, staff, request.role(), changesLoginEmail);
+        String previousEmail = staff.getUser() != null ? staff.getUser().getEmail() : null;
 
         // Có tài khoản: User là Single Source of Truth. Không tài khoản (nhân sự
         // taxonomy needsSystemAccount=false): sửa thẳng cột fallback trên Staff —
@@ -139,6 +150,11 @@ public class StaffServiceImpl implements StaffService {
             if (request.email() != null) user.setEmail(request.email());
             if (request.phone() != null) user.setPhoneNumber(request.phone());
             userRepository.save(user);
+            if (changesLoginEmail) {
+                // Email đăng nhập là chìa khoá reset mật khẩu → báo về địa chỉ CŨ để
+                // chủ tài khoản biết nếu bị đổi sau lưng (ROLE-AUDIT H5, đường 3).
+                notifyLoginEmailChanged(previousEmail, request.email(), user.getFullName());
+            }
         } else {
             if (request.fullName() != null) staff.setFullNameFallback(request.fullName());
             if (request.email() != null) staff.setEmailFallback(request.email());
@@ -176,9 +192,10 @@ public class StaffServiceImpl implements StaffService {
 
     @Override
     @Transactional
-    public boolean toggleStatus(Integer staffId, Integer partnerId) {
+    public boolean toggleStatus(Integer staffId, Integer partnerId, User caller) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_STAFF);
         Staff staff = findOrThrow(staffId, partnerId);
+        assertCanManageStaff(caller, staff, null, false);
         staff.setActive(!staff.isActive());
         staffRepository.save(staff);
         return staff.isActive();
@@ -204,6 +221,49 @@ public class StaffServiceImpl implements StaffService {
     }
 
     // ──────────────────── Private helpers (story-telling) ────────────────────
+
+    /**
+     * Ai được sửa hồ sơ nào, gán vai trò nào (ROLE-AUDIT H5).
+     *
+     * <ul>
+     *   <li>Chủ trường (Partner account): mọi vai trò, mọi hồ sơ.</li>
+     *   <li>Nhân viên (chỉ HR tới được đây nhờ {@code @PreAuthorize}):
+     *     không tự sửa hồ sơ của mình; chỉ gán vai trò trong {@link StaffRole#HR_ASSIGNABLE};
+     *     không đụng hồ sơ đang giữ ACCOUNTANT / HR; không đổi email đăng nhập của người khác
+     *     (email = chìa khoá reset mật khẩu → chiếm tài khoản).</li>
+     * </ul>
+     *
+     * @param target  hồ sơ bị sửa; {@code null} khi tạo mới.
+     * @param newRole vai trò muốn gán; {@code null} khi không đổi.
+     */
+    private void assertCanManageStaff(User caller, Staff target, StaffRole newRole, boolean changesLoginEmail) {
+        CallerContext ctx = callerContextService.resolve(caller);
+        if (ctx.isOwner()) return;
+
+        if (target != null && ctx.staffId() != null && ctx.staffId().equals(target.getId())) {
+            throw new ForbiddenException("Bạn không thể tự sửa hồ sơ nhân sự của chính mình.");
+        }
+        if (newRole != null && !StaffRole.HR_ASSIGNABLE.contains(newRole)) {
+            throw new ForbiddenException("Chỉ chủ trường mới được cấp vai trò " + newRole + ".");
+        }
+        if (target != null && target.getRole() != null && !StaffRole.HR_ASSIGNABLE.contains(target.getRole())) {
+            throw new ForbiddenException("Chỉ chủ trường mới được sửa hồ sơ có vai trò " + target.getRole() + ".");
+        }
+        if (changesLoginEmail) {
+            throw new ForbiddenException("Chỉ chủ trường mới được đổi email đăng nhập của nhân viên.");
+        }
+    }
+
+    private void notifyLoginEmailChanged(String previousEmail, String newEmail, String fullName) {
+        if (!hasText(previousEmail)) return;
+        String html = """
+                <p>Xin chào %s,</p>
+                <p>Email đăng nhập MoovPark của bạn vừa được chủ trung tâm đổi từ
+                <b>%s</b> sang <b>%s</b>.</p>
+                <p>Nếu bạn không yêu cầu thay đổi này, hãy liên hệ chủ trung tâm ngay.</p>
+                """.formatted(fullName != null ? fullName : "", previousEmail, newEmail);
+        emailService.sendEmail(previousEmail, "[MoovPark] Email đăng nhập của bạn đã được thay đổi", html);
+    }
 
     private void validateEmailNotTaken(String email) {
         if (userRepository.existsByEmail(email)) {
