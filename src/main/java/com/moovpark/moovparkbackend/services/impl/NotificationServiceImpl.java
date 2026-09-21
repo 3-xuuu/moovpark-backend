@@ -339,10 +339,16 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /**
-     * ĐÚNG {@link NotificationScope} của danh sách, áp cho MỘT bản ghi — không còn
-     * logic riêng (Lô 2b). Root của bản ghi phải là root hiệu lực của caller: tenant/
-     * TEACHER → {@code ctx.rootId()}; PARENT → một trong các root của con (nhiều
-     * trung tâm được, xem {@code CallerContextService.tenantsOfChildren}).
+     * ĐÚNG {@link NotificationScope} của danh sách, hỏi qua {@code exists(Specification)}
+     * — không giữ logic riêng (Lô 2b): trước đây danh sách và điểm này là hai bộ lọc
+     * lệch nhau (ROLE-AUDIT #7 #8 #9); giữ một bản Java song song
+     * ({@code NotificationScope.matches}) là đúng cách hai bộ lọc từng lệch nhau lúc
+     * đầu, nên bỏ hẳn — quy tắc chỉ còn tồn tại trong {@link NotificationScope#spec}.
+     *
+     * <p>{@code notifRoot}/root-hợp-lệ KHÔNG phải một phần của quy tắc hiển thị — đó là
+     * chọn root nào của CALLER áp cho lượt kiểm này (tenant/TEACHER → {@code ctx.rootId()};
+     * PARENT → một trong các root của con, xem {@code CallerContextService.tenantsOfChildren}),
+     * cùng cách {@code rootTenantOf} chọn root cho danh sách ở controller.</p>
      */
     private void assertNotificationVisible(CallerContext ctx, Notification notification, Integer userId) {
         Integer notifRoot = notification.getPartnerId();
@@ -353,7 +359,7 @@ public class NotificationServiceImpl implements NotificationService {
             throw new ForbiddenException("Notification is outside your tenant scope.");
         }
         NotificationScope scope = buildScope(ctx, notifRoot, userId);
-        if (!scope.matches(notification)) {
+        if (!notificationRepository.exists(scope.spec(notification.getId()))) {
             throw new ForbiddenException("Notification is outside your audience or class scope.");
         }
     }

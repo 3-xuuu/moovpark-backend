@@ -6,18 +6,20 @@ import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 /**
- * "Ai thấy được thông báo nào" — MỘT rule duy nhất, dùng cho cả danh sách
- * ({@link #spec}, lọc ở DB) lẫn kiểm một bản ghi cụ thể ({@link #matches}).
+ * "Ai thấy được thông báo nào" — MỘT rule duy nhất, LUÔN đi qua {@link Specification}
+ * (hỏi DB), dùng cho cả danh sách ({@link #spec(String, String)}) lẫn kiểm một bản ghi
+ * cụ thể ({@link #spec(Integer)} + {@code notificationRepository.exists(spec)}).
  *
  * <p>Trước Lô 2b, danh sách ({@code getNotifications}/{@code pageNotifications}) và
  * đọc-một-bản-ghi ({@code assertNotificationVisible}) là HAI bộ lọc khác nhau — danh
  * sách chỉ khoá theo tenant, không khoá theo audience/lớp/chi nhánh. Đó là gốc của
  * ROLE-AUDIT #7 #8 #9 (giáo viên/nhân viên chi nhánh thấy thông báo ngoài phạm vi qua
- * danh sách dù không đánh dấu-đã-đọc được). Rule này thay cả hai.</p>
+ * danh sách dù không đánh dấu-đã-đọc được). Rule này thay cả hai — KHÔNG giữ một bản
+ * Java song song ({@code matches(Notification)}) vì đó chính là cách hai bộ lọc từng
+ * lệch nhau lúc đầu.</p>
  *
  * @param rootTenantId  root tenant của caller cho lượt gọi này (PARENT có thể nhiều
  *                      root — controller/service chọn MỘT root hiệu lực trước khi
@@ -41,19 +43,9 @@ public record NotificationScope(
         Integer branchId
 ) {
 
-    /** Kiểm một bản ghi cụ thể — dùng cho {@code markAsRead}. */
-    public boolean matches(Notification n) {
-        if (!Objects.equals(rootTenantId, n.getPartnerId())) return false;
-        if (n.getRecipientUserId() != null && !n.getRecipientUserId().equals(userId)) return false;
-        if (requiredType != null && !requiredType.equals(n.getType())) return false;
-        if (classIds != null && n.getClassId() != null && !classIds.contains(n.getClassId())) return false;
-        if (branchId != null && !branchId.equals(n.getBranchId())) return false;
-        return true;
-    }
-
     /**
-     * Cùng điều kiện với {@link #matches}, dạng {@link Specification} để lọc ở DB cho
-     * danh sách (phân trang đúng, không lọc in-memory sau khi đã cắt trang).
+     * Điều kiện DB cho danh sách — root + recipient + audience (danh tính, tham số
+     * {@code type} client chỉ thu hẹp thêm khi được phép) + lớp + chi nhánh + tìm kiếm.
      *
      * @param explicitType tham số {@code type} client gửi — CHỈ áp dụng khi
      *                     {@link #requiredType} null (staff tự thu hẹp theo audience);
@@ -98,5 +90,15 @@ public record NotificationScope(
 
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    /**
+     * Cùng {@link #spec(String, String)} (không thu hẹp type/search thêm), cộng điều
+     * kiện đúng {@code id} — dùng cho kiểm một bản ghi ({@code assertNotificationVisible}
+     * qua {@code notificationRepository.exists(spec)}), thay vì giữ một bản
+     * {@code matches(Notification)} riêng có thể lệch với bản dùng cho danh sách.
+     */
+    public Specification<Notification> spec(Integer notificationId) {
+        return spec(null, null).and((root, query, cb) -> cb.equal(root.get("id"), notificationId));
     }
 }
