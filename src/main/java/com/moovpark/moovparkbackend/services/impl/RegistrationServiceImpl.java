@@ -228,7 +228,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .classId(req.classId())
                 .parentId(req.parentId())
                 .partnerId(partnerId)
-                .status(req.status() != null ? req.status() : RegistrationStatus.PENDING)
+                // Luôn PENDING — trạng thái không nhận từ client (ROLE-AUDIT H1a).
+                .status(RegistrationStatus.PENDING)
                 .note(req.note())
                 .requestedAt(LocalDateTime.now())
                 .build();
