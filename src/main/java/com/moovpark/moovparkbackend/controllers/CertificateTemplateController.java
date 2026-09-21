@@ -5,7 +5,8 @@ import com.moovpark.moovparkbackend.dto.response.CertificateResponses.Certificat
 import com.moovpark.moovparkbackend.dto.response.CertificateResponses.CertificateTemplateResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.CertificateTemplateService;
-import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.TemplateScope;
 import com.moovpark.moovparkbackend.services.impl.CertificateTemplatePdfService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,15 +37,23 @@ public class CertificateTemplateController {
 
     private final CertificateTemplateService templateService;
     private final CertificateTemplatePdfService pdfService;
-    private final TemplateScopeResolver scopeResolver;
+    private final CallerContextService callerContextService;
+
+    /**
+     * Phạm vi mẫu từ {@link CallerContextService#templateScope}. {@code partnerId} client gửi
+     * KHÔNG là phạm vi (giữ tham số để client cũ không 400). PARENT/SYSTEM_ADMIN → 403.
+     */
+    private TemplateScope scopeOf(User user) {
+        return callerContextService.templateScope(callerContextService.resolve(user));
+    }
 
     @Operation(summary = "List certificate templates (branch-aware: own + inherited root)")
     @GetMapping
     public ResponseEntity<List<CertificateTemplateResponse>> getTemplates(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(required = false) String status,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(templateService.getTemplates(scope.rootTenantId(), scope.branchId(), status));
     }
 
@@ -52,9 +61,9 @@ public class CertificateTemplateController {
     @GetMapping("/{id}/detail")
     public ResponseEntity<CertificateTemplateDetail> getDetail(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(templateService.getTemplateDetail(id, scope.rootTenantId()));
     }
 
@@ -63,9 +72,9 @@ public class CertificateTemplateController {
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     public ResponseEntity<CertificateTemplateDetail> create(
             @Valid @RequestBody SaveCertificateTemplateRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(templateService.createTemplate(request, scope.rootTenantId(), scope.branchId()));
     }
@@ -76,9 +85,9 @@ public class CertificateTemplateController {
     public ResponseEntity<CertificateTemplateDetail> update(
             @PathVariable Integer id,
             @Valid @RequestBody SaveCertificateTemplateRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(templateService.updateTemplate(id, request, scope.rootTenantId(), scope.branchId()));
     }
 
@@ -88,9 +97,9 @@ public class CertificateTemplateController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         templateService.deleteTemplate(id, scope.rootTenantId(), scope.branchId());
     }
 
@@ -99,9 +108,9 @@ public class CertificateTemplateController {
     @GetMapping("/{id}/preview.pdf")
     public ResponseEntity<byte[]> previewPdf(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         CertificateTemplateDetail detail = templateService.getTemplateDetail(id, scope.rootTenantId());
         byte[] pdf = pdfService.renderPreview(detail);
         return ResponseEntity.ok()

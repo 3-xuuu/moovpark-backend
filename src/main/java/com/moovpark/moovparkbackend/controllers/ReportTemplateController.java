@@ -4,7 +4,8 @@ import com.moovpark.moovparkbackend.dto.request.ReportRequests.*;
 import com.moovpark.moovparkbackend.dto.response.ReportResponses.*;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
-import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.TemplateScope;
 import com.moovpark.moovparkbackend.services.impl.ReportTemplatePdfService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,15 +30,23 @@ public class ReportTemplateController {
 
     private final ReportTemplateService templateService;
     private final ReportTemplatePdfService pdfService;
-    private final TemplateScopeResolver scopeResolver;
+    private final CallerContextService callerContextService;
+
+    /**
+     * Phạm vi mẫu từ {@link CallerContextService#templateScope}. {@code partnerId} client gửi
+     * KHÔNG là phạm vi (giữ tham số để client cũ không 400). PARENT/SYSTEM_ADMIN → 403.
+     */
+    private TemplateScope scopeOf(User user) {
+        return callerContextService.templateScope(callerContextService.resolve(user));
+    }
 
     @Operation(summary = "Get report templates (branch-aware: zone=own+root, teacher=all)")
     @GetMapping
     public ResponseEntity<List<ReportTemplateResponse>> getTemplates(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(required = false) String status,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         // status optional: teacher app truyền PUBLISHED để ẩn template nháp;
         // admin bỏ trống → thấy tất cả.
         return ResponseEntity.ok(
@@ -48,10 +57,10 @@ public class ReportTemplateController {
     @Operation(summary = "Get report templates for a specific course")
     @GetMapping("/by-course")
     public ResponseEntity<List<ReportTemplateResponse>> getTemplatesByCourse(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam Integer courseId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(
                 templateService.getTemplatesByCourse(scope.rootTenantId(), scope.branchId(), scope.allBranches(),
                         scope.branchIds(), courseId));
@@ -62,9 +71,9 @@ public class ReportTemplateController {
     @PostMapping
     public ResponseEntity<ReportTemplateResponse> createTemplate(
             @Valid @RequestBody CreateReportTemplateRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(templateService.createTemplate(request, scope.rootTenantId(), scope.branchId()));
     }
@@ -75,9 +84,9 @@ public class ReportTemplateController {
     public ResponseEntity<ReportTemplateResponse> updateTemplate(
             @PathVariable Integer id,
             @Valid @RequestBody UpdateReportTemplateRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(templateService.updateTemplate(id, request, scope.rootTenantId(), scope.branchId()));
     }
 
@@ -87,9 +96,9 @@ public class ReportTemplateController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteTemplate(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         templateService.deleteTemplate(id, scope.rootTenantId(), scope.branchId());
     }
 
@@ -101,9 +110,9 @@ public class ReportTemplateController {
     @GetMapping("/{id}/detail")
     public ResponseEntity<ReportTemplateDetail> getDetail(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(templateService.getTemplateDetail(id, scope.rootTenantId()));
     }
 
@@ -112,9 +121,9 @@ public class ReportTemplateController {
     @PostMapping("/structured")
     public ResponseEntity<ReportTemplateDetail> createStructured(
             @Valid @RequestBody SaveReportTemplateRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(templateService.createStructured(request, scope.rootTenantId(), scope.branchId()));
     }
@@ -125,9 +134,9 @@ public class ReportTemplateController {
     public ResponseEntity<ReportTemplateDetail> updateStructured(
             @PathVariable Integer id,
             @Valid @RequestBody SaveReportTemplateRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(templateService.updateStructured(id, request, scope.rootTenantId(), scope.branchId()));
     }
 
@@ -139,10 +148,10 @@ public class ReportTemplateController {
     @GetMapping("/{id}/preview.pdf")
     public ResponseEntity<byte[]> previewPdf(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(required = false) String lang,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         ReportTemplateDetail detail = templateService.getTemplateDetail(id, scope.rootTenantId());
         byte[] pdf = pdfService.renderPreview(detail, lang);
         return ResponseEntity.ok()

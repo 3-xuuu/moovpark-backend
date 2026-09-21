@@ -273,6 +273,13 @@ public class SecurityConfig {
                                     "ACCOUNTANT", "HR", "TEACHER")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.
                         .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
+                        // Danh sách chứng chỉ / báo cáo (P0-5): path chính xác, không /**, để
+                        // /api/reports/{id}, /{id}/report.pdf, /api/certificates/{id}/certificate.pdf
+                        // vẫn mở cho PARENT (kiểm theo học viên trong controller).
+                        .requestMatchers(HttpMethod.GET, Endpoints.CERTIFICATE_LIST_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
+                        .requestMatchers(HttpMethod.GET, Endpoints.REPORT_LIST_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC",
+                                    "ACCOUNTANT", "HR", "TEACHER")
 
                         // Everything else requires authentication
                         .anyRequest().authenticated())

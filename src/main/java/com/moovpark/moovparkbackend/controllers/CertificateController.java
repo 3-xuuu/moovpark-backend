@@ -7,7 +7,9 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.services.CertificateService;
-import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.TemplateScope;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -42,23 +44,18 @@ import java.util.List;
 public class CertificateController {
 
     private final CertificateService certificateService;
-    private final TemplateScopeResolver scopeResolver;
+    private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.repositories.CertificateStudentRepository certificateStudentRepository;
-    private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
-    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
     private final com.moovpark.moovparkbackend.repositories.ClassRepository classRepository;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
 
-    // Delegate sang TemplateScopeResolver (staff-aware): root = complex thực sự kể
-    //   cả khi caller là STAFF ở chi nhánh (ACADEMIC zone) → thấy mẫu/cert đúng pool;
-    //   branchId = zone để cô lập cert theo chi nhánh. Xem TemplateScopeResolver.
-    private Integer resolveRootTenantId(User user, Integer fallback) {
-        return scopeResolver.resolve(user, fallback).rootTenantId();
-    }
-
-    /** Zone id để CÔ LẬP cert theo chi nhánh (null = root/teacher → toàn pool). */
-    private Integer resolveBranchId(User user) {
-        return scopeResolver.resolve(user, null).branchId();
+    /**
+     * Phạm vi chứng chỉ của caller từ {@link CallerContextService#templateScope}: root/branch/
+     * staff/teacher như cũ; PARENT và SYSTEM_ADMIN → 403 thay vì fallback theo tham số client
+     * (ROLE-AUDIT H12 FO-3, P0-4). {@code partnerId} client gửi KHÔNG là phạm vi.
+     */
+    private TemplateScope scopeOf(User user) {
+        return callerContextService.templateScope(callerContextService.resolve(user));
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -70,35 +67,37 @@ public class CertificateController {
     @Operation(summary = "[WEB-LEGACY] List unpaginated certificates")
     @GetMapping("/api/certificates/all")
     public ResponseEntity<List<CertificateStudentResponse>> getCertificateStudentsLegacy(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(certificateService.getCertificateStudents(
-                resolveRootTenantId(user, partnerId), resolveBranchId(user)));
+                scope.rootTenantId(), scope.branchId()));
     }
 
     @Operation(summary = "[WEB] Page certificates + search (student name / certificate title)")
     @GetMapping("/api/certificates")
     public ResponseEntity<Page<CertificateStudentResponse>> pageCertificates(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
             @AuthenticationPrincipal User user) {
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(certificateService.pageCertificateStudents(
-                rootTenantId, resolveBranchId(user), search, pageable));
+                scope.rootTenantId(), scope.branchId(), search, pageable));
     }
 
     @Operation(summary = "[WEB] Search certificates by student name")
     @GetMapping("/api/certificates/search")
     public ResponseEntity<List<CertificateStudentResponse>> searchCertificates(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(required = false) String keyword,
             @AuthenticationPrincipal User user) {
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.ok(certificateService.searchCertificateStudents(
-                resolveRootTenantId(user, partnerId), resolveBranchId(user), keyword));
+                scope.rootTenantId(), scope.branchId(), keyword));
     }
 
     @Operation(summary = "[WEB] Get certificate details")
@@ -119,7 +118,7 @@ public class CertificateController {
             @RequestPart("image") MultipartFile imageFile,
             @AuthenticationPrincipal User user) {
         // Scope caller (staff-aware) → service guard chặn cấp cert chéo zone.
-        var scope = scopeResolver.resolve(user, null);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(certificateService.createCertificate(
                         studentId, title, imageFile, scope.rootTenantId(), scope.branchId()));
@@ -131,7 +130,7 @@ public class CertificateController {
     public ResponseEntity<CertificateStudentDetail> issueCertificate(
             @Valid @RequestBody IssueCertificateRequest request,
             @AuthenticationPrincipal User user) {
-        var scope = scopeResolver.resolve(user, null);
+        TemplateScope scope = scopeOf(user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(certificateService.issueCertificate(
                         request, scope.rootTenantId(), scope.branchId()));
@@ -148,7 +147,7 @@ public class CertificateController {
             @PathVariable Integer classId, @AuthenticationPrincipal User user) {
         var clazz = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + classId));
-        var scope = scopeResolver.resolve(user, null);
+        TemplateScope scope = scopeOf(user);
         Integer classRootId = partnerRepository.findById(clazz.getPartnerId())
                 .map(partner -> partner.resolveTenantRootId()).orElse(null);
         if (!scope.rootTenantId().equals(classRootId)
@@ -176,7 +175,8 @@ public class CertificateController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteCertificate(@PathVariable Integer id,
                                   @AuthenticationPrincipal User user) {
-        certificateService.deleteCertificate(id, resolveRootTenantId(user, null), resolveBranchId(user));
+        TemplateScope scope = scopeOf(user);
+        certificateService.deleteCertificate(id, scope.rootTenantId(), scope.branchId());
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -192,31 +192,25 @@ public class CertificateController {
     public ResponseEntity<List<CertificateStudentResponse>> getAppCertificatesByStudents(
             @RequestParam List<Integer> studentIds,
             @AuthenticationPrincipal User user) {
-        Integer parentId = parentRepository.findByUserId(user.getId()).map(p -> p.getId())
-                .orElseThrow(() -> new ForbiddenException("Only parents may view child certificates."));
-        if (studentIds == null || !studentIds.stream().allMatch(studentId ->
-                studentRepository.findById(studentId)
-                        .map(student -> parentId.equals(student.getParentId())).orElse(false))) {
+        CallerContext ctx = callerContextService.resolve(user);
+        callerContextService.requireParent(ctx, null);
+        if (studentIds == null || studentIds.isEmpty()) {
             throw new ForbiddenException("Parents may only view certificates for their own children.");
         }
+        studentIds.forEach(studentId -> callerContextService.requireStudent(ctx, studentId)); // con mình, else 403
         return ResponseEntity.ok(certificateService.getCertificatesByStudentIds(studentIds));
     }
 
+    /**
+     * Ai đọc được chứng chỉ nào — rẽ nhánh PARENT TRƯỚC khi chạm tới phạm vi tenant
+     * (quy tắc chung từ 21/09/2026: quyền của phụ huynh đi qua đứa con).
+     */
     private void assertCertificateReadable(User user, Integer certificateId) {
         var certificate = certificateStudentRepository.findById(certificateId)
                 .orElseThrow(() -> new ResourceNotFoundException("Certificate not found: " + certificateId));
-        var student = studentRepository.findById(certificate.getStudentId())
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found."));
-        if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.PARENT)) {
-            Integer parentId = parentRepository.findByUserId(user.getId()).map(p -> p.getId()).orElse(null);
-            if (parentId == null || !parentId.equals(student.getParentId())) {
-                throw new ForbiddenException("Parents may only view their own child's certificate.");
-            }
-            return;
-        }
-        Integer rootId = resolveRootTenantId(user, null);
-        if (rootId == null || !rootId.equals(student.getRootTenantId())) {
-            throw new ForbiddenException("Certificate is outside your tenant scope.");
-        }
+        // requireStudent rẽ theo persona: PARENT → con mình; TEACHER → học viên lớp mình dạy;
+        // root → cùng rootTenantId; chi nhánh → học viên có lớp trong chi nhánh. Không đi qua
+        // phạm vi tenant cho phụ huynh, không tin partnerId.
+        callerContextService.requireStudent(callerContextService.resolve(user), certificate.getStudentId());
     }
 }

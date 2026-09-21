@@ -24,34 +24,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @Tag("known-vulnerabilities")
 class RoleAuditVerificationIT extends RoleAuditTestSupport {
 
-    // ─────────────────────────── 1. H12 FO-3 ───────────────────────────
-
-    @Test
-    @DisplayName("1. H12 FO-3 — PARENT của tenant A đọc GET /api/certificates?partnerId=B phải bị 403")
-    void parentCannotListCertificatesOfAnotherTenant() throws Exception {
-        Partner a = rootCenter("A");
-        Partner b = rootCenter("B");
-        User parentA = parentOf(a);
-
-        // Chứng chỉ thuộc tenant B (student.rootTenantId = B).
-        Student studentB = studentOf(b, null);
-        String marker = "CERT-OF-B-" + uid();
-        CertificateStudent cert = new CertificateStudent();
-        cert.setStudentId(studentB.getId());
-        cert.setTitle(marker);
-        certificateStudentRepository.save(cert);
-
-        MvcResult r = mockMvc.perform(get("/api/certificates")
-                        .param("partnerId", String.valueOf(b.getId()))
-                        .header("Authorization", bearer(parentA)))
-                .andReturn();
-
-        System.out.println("[1] status=" + r.getResponse().getStatus()
-                + " leaked=" + body(r).contains(marker) + " body=" + body(r));
-        assertEquals(403, r.getResponse().getStatus(),
-                "PARENT của tenant A không được đọc chứng chỉ của tenant B");
-    }
-
     // ─────────────────────── 7–9. Thông báo trong cùng tenant (21/09/2026) ───────────────────────
     //
     // Phát hiện khi rà Lô 1: bộ lọc DANH SÁCH thông báo chỉ khoá theo tenant, không khoá theo

@@ -10,7 +10,8 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.services.AttendanceReportService;
 import com.moovpark.moovparkbackend.services.PdfRenderSupport;
-import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.TemplateScope;
 import com.moovpark.moovparkbackend.utils.AttendanceReportI18n;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -51,7 +52,7 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
     private final CheckInRepository checkInRepository;
     private final PartnerRepository partnerRepository;
     private final TeacherRepository teacherRepository;
-    private final TemplateScopeResolver scopeResolver;
+    private final CallerContextService callerContextService;
     private final PdfRenderSupport pdfRenderSupport;
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -78,7 +79,7 @@ public class AttendanceReportServiceImpl implements AttendanceReportService {
      * </ul>
      */
     private List<Integer> resolvePool(User user) {
-        TemplateScopeResolver.Scope scope = scopeResolver.resolve(user, null);
+        TemplateScope scope = callerContextService.templateScope(callerContextService.resolve(user));
 
         if (scope.isBranch()) {
             return List.of(scope.branchId());

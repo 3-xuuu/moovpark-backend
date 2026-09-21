@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
  *    quy luật 1 lần áp cho cả hai. Tận dụng đúng 2 query scope sẵn có của P5,
  *    không phát sinh query mới.</p>
  *
- * <p>Scope đầu vào lấy từ {@link TemplateScopeResolver} (staff-aware) ở controller:
+ * <p>Scope đầu vào lấy từ {@link CallerContextService#templateScope} (staff-aware) ở controller:
  * <ul>
  *   <li>{@code branchId != null} (zone caller) → HS phải là "nhà" (branch_id=zone)
  *       hoặc "khách" (đang enroll lớp của zone) — {@code findByIdInZoneScope}.</li>

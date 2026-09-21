@@ -9,7 +9,7 @@ import java.time.LocalDate;
  * Báo cáo điểm danh cấp trung tâm / chi nhánh.
  *
  * <p>Mọi method nhận {@code User} thay vì {@code partnerId}: phạm vi dữ liệu được
- * resolve từ chính JWT qua {@link TemplateScopeResolver}, KHÔNG tin tham số client
+ * resolve từ chính JWT qua {@link CallerContextService#templateScope}, KHÔNG tin tham số client
  * truyền vào. Cùng nguyên tắc với {@code ReportController} và
  * {@code StatisticsController} — sửa ở backend là mọi client đúng theo.</p>
  */

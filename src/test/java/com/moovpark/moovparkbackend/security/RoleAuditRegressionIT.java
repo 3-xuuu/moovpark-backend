@@ -11,6 +11,8 @@ import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.TranslationReview;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
+import com.moovpark.moovparkbackend.models.CertificateStudent;
+import com.moovpark.moovparkbackend.models.Report;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -214,5 +216,90 @@ class RoleAuditRegressionIT extends RoleAuditTestSupport {
         assertEquals(200, r.getResponse().getStatus());
         assertFalse(leaked, "Nhân viên tenant A không được đọc thông báo của tenant B");
         assertTrue(body(r).contains(markerA), "Phải thấy thông báo của chính tenant A");
+    }
+
+    // ─────────────────────────── 1. H12 FO-3 ───────────────────────────
+
+    @Test
+    @DisplayName("1. H12 FO-3 — PARENT của tenant A đọc GET /api/certificates?partnerId=B phải bị 403")
+    void parentCannotListCertificatesOfAnotherTenant() throws Exception {
+        Partner a = rootCenter("A");
+        Partner b = rootCenter("B");
+        User parentA = parentOf(a);
+
+        // Chứng chỉ thuộc tenant B (student.rootTenantId = B).
+        Student studentB = studentOf(b, null);
+        String marker = "CERT-OF-B-" + uid();
+        CertificateStudent cert = new CertificateStudent();
+        cert.setStudentId(studentB.getId());
+        cert.setTitle(marker);
+        certificateStudentRepository.save(cert);
+
+        MvcResult r = mockMvc.perform(get("/api/certificates")
+                        .param("partnerId", String.valueOf(b.getId()))
+                        .header("Authorization", bearer(parentA)))
+                .andReturn();
+
+        System.out.println("[1] status=" + r.getResponse().getStatus()
+                + " leaked=" + body(r).contains(marker) + " body=" + body(r));
+        assertEquals(403, r.getResponse().getStatus(),
+                "PARENT của tenant A không được đọc chứng chỉ của tenant B");
+    }
+
+    @Test
+    @DisplayName("1b. PARENT đọc GET /api/reports/{id} của con mình (APPROVED) → 200; của con người khác → 403")
+    void parentReadsOwnChildReportOnly() throws Exception {
+        Partner a = rootCenter("A");
+        User parentA = parentOf(a);
+        Integer parentId = parentRepository.findByUserId(parentA.getId()).orElseThrow().getId();
+        Student ownChild = studentOf(a, parentId);
+        Student otherChild = studentOf(a, null);
+        Report own = reportRepository.save(Report.builder()
+                .rootTenantId(a.getId()).studentId(ownChild.getId()).status("APPROVED").build());
+        Report other = reportRepository.save(Report.builder()
+                .rootTenantId(a.getId()).studentId(otherChild.getId()).status("APPROVED").build());
+
+        MvcResult rOwn = mockMvc.perform(get("/api/reports/" + own.getId())
+                .header("Authorization", bearer(parentA))).andReturn();
+        MvcResult rOther = mockMvc.perform(get("/api/reports/" + other.getId())
+                .header("Authorization", bearer(parentA))).andReturn();
+
+        System.out.println("[1b] own=" + rOwn.getResponse().getStatus() + " other=" + rOther.getResponse().getStatus());
+        assertEquals(200, rOwn.getResponse().getStatus(), "Đường đọc báo cáo của con mình phải còn sống sau P0-4/P0-5");
+        assertEquals(403, rOther.getResponse().getStatus());
+    }
+
+    @Test
+    @DisplayName("1c. PARENT đọc GET /api/certificates/{id} của con mình → 200; của con người khác → 403")
+    void parentReadsOwnChildCertificateOnly() throws Exception {
+        Partner a = rootCenter("A");
+        User parentA = parentOf(a);
+        Integer parentId = parentRepository.findByUserId(parentA.getId()).orElseThrow().getId();
+        Student ownChild = studentOf(a, parentId);
+        Student otherChild = studentOf(a, null);
+        CertificateStudent own = new CertificateStudent();
+        own.setStudentId(ownChild.getId()); own.setTitle("own"); own = certificateStudentRepository.save(own);
+        CertificateStudent other = new CertificateStudent();
+        other.setStudentId(otherChild.getId()); other.setTitle("other"); other = certificateStudentRepository.save(other);
+
+        MvcResult rOwn = mockMvc.perform(get("/api/certificates/" + own.getId())
+                .header("Authorization", bearer(parentA))).andReturn();
+        MvcResult rOther = mockMvc.perform(get("/api/certificates/" + other.getId())
+                .header("Authorization", bearer(parentA))).andReturn();
+
+        System.out.println("[1c] own=" + rOwn.getResponse().getStatus() + " other=" + rOther.getResponse().getStatus());
+        assertEquals(200, rOwn.getResponse().getStatus(), "Đường đọc chứng chỉ của con mình phải còn sống sau P0-4/P0-5");
+        assertEquals(403, rOther.getResponse().getStatus());
+    }
+
+    @Test
+    @DisplayName("1d. PARENT gọi GET /api/reports?partnerId=A (danh sách) → 403 ngay tại tầng route")
+    void parentCannotListReports() throws Exception {
+        Partner a = rootCenter("A");
+        User parentA = parentOf(a);
+        MvcResult r = mockMvc.perform(get("/api/reports").param("partnerId", String.valueOf(a.getId()))
+                .header("Authorization", bearer(parentA))).andReturn();
+        System.out.println("[1d] status=" + r.getResponse().getStatus());
+        assertEquals(403, r.getResponse().getStatus());
     }
 }

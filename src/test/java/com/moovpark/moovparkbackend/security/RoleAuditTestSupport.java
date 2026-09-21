@@ -25,6 +25,7 @@ import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
+import com.moovpark.moovparkbackend.repositories.ReportRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
@@ -86,6 +87,7 @@ abstract class RoleAuditTestSupport {
     @Autowired NotificationRepository notificationRepository;
     @Autowired ClassRepository classRepository;
     @Autowired RegistrationRequestRepository registrationRequestRepository;
+    @Autowired ReportRepository reportRepository;
     @Autowired JobCategoryRepository jobCategoryRepository;
 
     /** Tạo nhân viên gửi email chào mừng (@Async) — không cần SMTP trong test. */

@@ -8,7 +8,10 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.ReportService;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
-import com.moovpark.moovparkbackend.services.TemplateScopeResolver;
+import com.moovpark.moovparkbackend.models.Report;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.TemplateScope;
 import com.moovpark.moovparkbackend.services.impl.ReportTemplatePdfService;
 import com.moovpark.moovparkbackend.services.quota.AiCreditBalanceService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -52,35 +55,21 @@ public class ReportController {
     private final ReportService reportService;
     private final ReportTemplateService templateService;
     private final ReportTemplatePdfService pdfService;
-    private final TemplateScopeResolver scopeResolver;
+    private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.repositories.ReportRepository reportRepository;
-    private final com.moovpark.moovparkbackend.repositories.ParentRepository parentRepository;
-    private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
-    private final com.moovpark.moovparkbackend.repositories.StudentRepository studentRepository;
-    private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
     private final AiCreditBalanceService aiCreditBalanceService;
 
     // ──────────────────── Helper ────────────────────
 
     /**
-     * Resolve effective rootTenantId tu authenticated user. Xem giai thich
-     * dong nhu trong {@link ReportTemplateController#resolveRootTenantId}.
+     * Phạm vi báo cáo của caller từ {@link CallerContextService#templateScope}: root/branch/
+     * staff/teacher đúng như TemplateScopeResolver cũ, nhưng PARENT và SYSTEM_ADMIN → 403
+     * thay vì fallback theo tham số client (ROLE-AUDIT H12 FO-3, P0-4/P0-5). Tham số
+     * {@code partnerId} client gửi KHÔNG được dùng làm phạm vi ở bất kỳ endpoint nào dưới đây.
      */
-    // Delegate sang TemplateScopeResolver (staff-aware): xử lý đúng cả PARTNER,
-    //   STAFF ở root, STAFF ở chi nhánh (ACADEMIC zone) và teacher. Xem giải thích
-    //   trong TemplateScopeResolver.
-    private Integer resolveRootTenantId(User user, Integer fallback) {
-        return scopeResolver.resolve(user, fallback).rootTenantId();
+    private TemplateScope scopeOf(CallerContext ctx) {
+        return callerContextService.templateScope(ctx);
     }
-
-    /** Zone id để CÔ LẬP report theo chi nhánh (null = root/teacher → toàn pool). */
-    private Integer resolveBranchId(User user) {
-        return scopeResolver.resolve(user, null).branchId();
-    }
-
-    // ══════════════════════════════════════════════════════════════
-    //                      [WEB] Web endpoints
-    // ══════════════════════════════════════════════════════════════
 
     /**
      * @deprecated FE migrate sang {@link #pageReports} de tan dung pagination.
@@ -91,28 +80,28 @@ public class ReportController {
     @Operation(summary = "[WEB][DEPRECATED] Get all reports — use /page instead")
     @GetMapping("/api/reports")
     public ResponseEntity<List<ReportSummary>> getReports(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(reportService.getReports(rootTenantId, resolveBranchId(user)));
+        TemplateScope scope = scopeOf(callerContextService.resolve(user));
+        return ResponseEntity.ok(reportService.getReports(scope.rootTenantId(), scope.branchId()));
     }
 
     @Operation(summary = "[WEB] Paginated reports for caller's root tenant + optional search")
     @GetMapping("/api/reports/page")
     public ResponseEntity<Page<ReportSummary>> pageReports(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(required = false, defaultValue = "") String search,
             @PageableDefault(size = 20, sort = "createdAt") Pageable pageable,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(reportService.pageReports(rootTenantId, resolveBranchId(user), search, pageable));
+        TemplateScope scope = scopeOf(callerContextService.resolve(user));
+        return ResponseEntity.ok(reportService.pageReports(scope.rootTenantId(), scope.branchId(), search, pageable));
     }
 
     @Operation(summary = "[WEB] Get report details with results")
     @GetMapping("/api/reports/{id}")
     public ResponseEntity<ReportDetail> getReport(@PathVariable Integer id,
                                                   @AuthenticationPrincipal User user) {
-        assertReportReadable(user, id);
+        assertReportReadable(callerContextService.resolve(user), id);
         return ResponseEntity.ok(reportService.getReport(id));
     }
 
@@ -126,9 +115,9 @@ public class ReportController {
     @Operation(summary = "[WEB] Moov AI credit availability for report drafting")
     @GetMapping("/api/reports/ai-entitlement")
     public ResponseEntity<AiEntitlementResponse> aiEntitlement(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        Integer rootTenantId = scopeOf(callerContextService.resolve(user)).rootTenantId();
         var balance = aiCreditBalanceService.forRoot(rootTenantId);
         boolean available = balance.aiEnabled()
                 && (balance.stale() || balance.unlimited() || (balance.remaining() != null && balance.remaining() >= 4));
@@ -141,10 +130,10 @@ public class ReportController {
     @GetMapping("/api/reports/previous-section-scores")
     public ResponseEntity<List<SectionScore>> previousSectionScores(
             @RequestParam Integer studentId,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(reportService.previousSectionScores(studentId, rootTenantId, resolveBranchId(user)));
+        TemplateScope scope = scopeOf(callerContextService.resolve(user));
+        return ResponseEntity.ok(reportService.previousSectionScores(studentId, scope.rootTenantId(), scope.branchId()));
     }
 
     @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
@@ -152,10 +141,10 @@ public class ReportController {
     @PostMapping("/api/reports/ai-draft")
     public ResponseEntity<AiDraftResponse> aiDraft(
             @Valid @RequestBody AiDraftRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        return ResponseEntity.ok(reportService.generateAiDraft(request, rootTenantId, resolveBranchId(user)));
+        TemplateScope scope = scopeOf(callerContextService.resolve(user));
+        return ResponseEntity.ok(reportService.generateAiDraft(request, scope.rootTenantId(), scope.branchId()));
     }
 
     @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
@@ -164,12 +153,13 @@ public class ReportController {
     public ResponseEntity<ReportDetail> createReport(
             @Valid @RequestPart("data") CreateReportRequest request,
             @RequestPart(value = "file", required = false) MultipartFile file,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        assertTeacherIdentity(user, request.teacherId());
+        CallerContext ctx = callerContextService.resolve(user);
+        TemplateScope scope = scopeOf(ctx);
+        assertTeacherIdentity(ctx, request.teacherId());
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(reportService.createReport(request, file, rootTenantId, resolveBranchId(user)));
+                .body(reportService.createReport(request, file, scope.rootTenantId(), scope.branchId()));
     }
 
     @PreAuthorize("hasAnyRole('TEACHER','CENTER','COMPLEX','PARTNER','ACADEMIC')")
@@ -179,11 +169,12 @@ public class ReportController {
             @PathVariable Integer id,
             @Valid @RequestPart("data") UpdateReportRequest request,
             @RequestPart(value = "file", required = false) MultipartFile file,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        assertReportWritable(user, id, rootTenantId, resolveBranchId(user));
-        return ResponseEntity.ok(reportService.updateReport(id, request, file, rootTenantId));
+        CallerContext ctx = callerContextService.resolve(user);
+        TemplateScope scope = scopeOf(ctx);
+        assertReportWritable(ctx, id, scope.rootTenantId(), scope.branchId());
+        return ResponseEntity.ok(reportService.updateReport(id, request, file, scope.rootTenantId()));
     }
 
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
@@ -192,10 +183,10 @@ public class ReportController {
     public ResponseEntity<ReportDetail> updateReportApproval(
             @PathVariable Integer id,
             @Valid @RequestBody ReportApprovalRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        assertReportInScope(id, rootTenantId, resolveBranchId(user));
+        TemplateScope scope = scopeOf(callerContextService.resolve(user));
+        assertReportInScope(id, scope.rootTenantId(), scope.branchId());
         return ResponseEntity.ok(reportService.updateApprovalStatus(id, request, user.getId()));
     }
 
@@ -205,7 +196,9 @@ public class ReportController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteReport(@PathVariable Integer id,
                              @AuthenticationPrincipal User user) {
-        assertReportWritable(user, id, resolveRootTenantId(user, null), resolveBranchId(user));
+        CallerContext ctx = callerContextService.resolve(user);
+        TemplateScope scope = scopeOf(ctx);
+        assertReportWritable(ctx, id, scope.rootTenantId(), scope.branchId());
         reportService.deleteReport(id);
     }
 
@@ -218,11 +211,13 @@ public class ReportController {
     @GetMapping("/api/reports/{id}/report.pdf")
     public ResponseEntity<byte[]> reportPdf(
             @PathVariable Integer id,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(required = false) String lang,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        assertReportReadable(user, id);
+        // Kiểm quyền đọc TRƯỚC (PARENT đi qua đứa con, không qua tenant), rồi lấy root từ
+        // chính report đã được phép đọc — không resolve tenant cho phụ huynh, không tin partnerId.
+        Report report = assertReportReadable(callerContextService.resolve(user), id);
+        Integer rootTenantId = report.getRootTenantId();
         ReportDetail detail = reportService.getReport(id);
 
         ReportTemplateDetail template = null;
@@ -253,16 +248,24 @@ public class ReportController {
     public ResponseEntity<List<ReportSummary>> getAppReportsByParent(
             @RequestBody ReportsByParentRequest request,
             @AuthenticationPrincipal User user) {
-        var parent = parentRepository.findByUserId(user.getId())
-                .orElseThrow(() -> new ForbiddenException("Only parents may view child reports."));
-        boolean ownsAll = request.studentIds() != null && request.studentIds().stream().allMatch(studentId ->
-                studentRepository.findById(studentId)
-                        .map(student -> parent.getId().equals(student.getParentId()))
-                        .orElse(false));
-        if (!ownsAll) throw new ForbiddenException("Parents may only view reports for their own children.");
-        Integer rootTenantId = partnerRepository.findById(parent.getPartnerId())
-                .map(partner -> partner.resolveTenantRootId())
-                .orElse(request.partnerId());
+        CallerContext ctx = callerContextService.resolve(user);
+        callerContextService.requireParent(ctx, null);
+        if (request.studentIds() == null || request.studentIds().isEmpty()) {
+            throw new ForbiddenException("Parents may only view reports for their own children.");
+        }
+        // Mỗi học viên phải là con mình (qua Student.parentId). Root lấy từ CON, không từ
+        // phụ huynh (PARENT không có tenant) và không từ partnerId client.
+        List<Integer> childRoots = request.studentIds().stream()
+                .map(studentId -> callerContextService.requireStudent(ctx, studentId).getRootTenantId())
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (childRoots.isEmpty()) {
+            throw new ForbiddenException("Học viên chưa thuộc trung tâm nào.");
+        }
+        Integer rootTenantId = request.partnerId() != null && childRoots.contains(request.partnerId())
+                ? request.partnerId()
+                : childRoots.get(0);
         return ResponseEntity.ok(reportService.getReportsByStudents(
                 request.studentIds(), rootTenantId));
     }
@@ -274,14 +277,14 @@ public class ReportController {
     @GetMapping("/api/app/reports/by-teacher")
     public ResponseEntity<List<ReportSummary>> getAppReportsByTeacher(
             @RequestParam Integer teacherId,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        var teacher = teacherRepository.findByUserId(user.getId())
-                .orElseThrow(() -> new ForbiddenException("Only teachers may view teacher reports."));
-        if (!teacher.getId().equals(teacherId)) {
-            throw new ForbiddenException("Teachers may only view their own reports.");
+        CallerContext ctx = callerContextService.resolve(user);
+        if (!ctx.isTeacher()) {
+            throw new ForbiddenException("Only teachers may view teacher reports.");
         }
-        return ResponseEntity.ok(reportService.getReportsByTeacher(teacher.getId(), teacher.getRootTenantId()));
+        Integer ownId = callerContextService.requireTeacher(ctx, teacherId);
+        return ResponseEntity.ok(reportService.getReportsByTeacher(ownId, ctx.rootId()));
     }
 
     /** Inline DTO — simple enough to keep co-located. */
@@ -299,45 +302,56 @@ public class ReportController {
         }
     }
 
-    private void assertTeacherIdentity(User user, Integer requestedTeacherId) {
-        if (!user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) return;
-        Integer ownTeacherId = teacherRepository.findByUserId(user.getId()).map(t -> t.getId()).orElse(null);
-        if (ownTeacherId == null || !ownTeacherId.equals(requestedTeacherId)) {
-            throw new ForbiddenException("Teachers may only create reports as themselves.");
+    /**
+     * Giáo viên chỉ được soạn report với tư cách chính mình. Staff/owner: teacherId (nếu có)
+     * phải thuộc cùng root tenant.
+     */
+    private void assertTeacherIdentity(CallerContext ctx, Integer requestedTeacherId) {
+        if (ctx.isTeacher()) {
+            if (requestedTeacherId == null || !requestedTeacherId.equals(ctx.teacherId())) {
+                throw new ForbiddenException("Teachers may only create reports as themselves.");
+            }
+            return;
+        }
+        if (requestedTeacherId != null) {
+            callerContextService.requireTeacher(ctx, requestedTeacherId);
         }
     }
 
-    private void assertReportWritable(User user, Integer reportId, Integer rootTenantId, Integer branchId) {
+    private void assertReportWritable(CallerContext ctx, Integer reportId, Integer rootTenantId, Integer branchId) {
         assertReportInScope(reportId, rootTenantId, branchId);
-        if (!user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) return;
+        if (!ctx.isTeacher()) return;
         var report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new ResourceNotFoundException("Report not found: " + reportId));
-        Integer ownTeacherId = teacherRepository.findByUserId(user.getId()).map(t -> t.getId()).orElse(null);
-        if (ownTeacherId == null || !ownTeacherId.equals(report.getTeacherId())) {
+        if (!ctx.teacherId().equals(report.getTeacherId())) {
             throw new ForbiddenException("Teachers may only change their own reports.");
         }
     }
 
-    private void assertReportReadable(User user, Integer reportId) {
+    /**
+     * Ai đọc được report nào — rẽ nhánh PARENT/TEACHER TRƯỚC khi chạm tới phạm vi tenant
+     * (quy tắc chung từ 21/09/2026: quyền của phụ huynh đi qua đứa con).
+     *
+     * @return report đã được phép đọc (caller dùng {@code getRootTenantId()} nếu cần).
+     */
+    private Report assertReportReadable(CallerContext ctx, Integer reportId) {
         var report = reportRepository.findById(reportId)
                 .orElseThrow(() -> new ResourceNotFoundException("Report not found: " + reportId));
-        if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.PARENT)) {
-            Integer parentId = parentRepository.findByUserId(user.getId()).map(p -> p.getId()).orElse(null);
-            boolean ownsStudent = studentRepository.findById(report.getStudentId())
-                    .map(student -> parentId != null && parentId.equals(student.getParentId())).orElse(false);
-            if (!ownsStudent) throw new ForbiddenException("Parents may only view their own child's report.");
+        if (ctx.isParent()) {
+            callerContextService.requireStudent(ctx, report.getStudentId()); // con mình, else 403
             if (!"APPROVED".equals(report.getStatus())) {
                 throw new ForbiddenException("This report is still awaiting review.");
             }
-            return;
+            return report;
         }
-        if (user.getRoles().contains(com.moovpark.moovparkbackend.models.enums.UserRole.TEACHER)) {
-            Integer teacherId = teacherRepository.findByUserId(user.getId()).map(t -> t.getId()).orElse(null);
-            if (teacherId == null || !teacherId.equals(report.getTeacherId())) {
+        if (ctx.isTeacher()) {
+            if (!ctx.teacherId().equals(report.getTeacherId())) {
                 throw new ForbiddenException("Teachers may only view their own reports.");
             }
-            return;
+            return report;
         }
-        assertReportInScope(reportId, resolveRootTenantId(user, null), resolveBranchId(user));
+        TemplateScope scope = scopeOf(ctx);
+        assertReportInScope(reportId, scope.rootTenantId(), scope.branchId());
+        return report;
     }
 }

@@ -434,6 +434,25 @@ public class Endpoints {
             "/api/partner/job-posts", "/api/partner/job-posts/**",
     };
 
+    /**
+     * Danh sách chứng chỉ / báo cáo (ROLE-AUDIT H12 FO-3, P0-5). Trước đây rơi vào
+     * {@code anyRequest().authenticated()} → token PARENT gọi được, và resolver fallback theo
+     * {@code partnerId} client → đọc chứng chỉ/báo cáo của mọi học viên tenant bất kỳ.
+     *
+     * <p>CHÍNH XÁC từng path, KHÔNG {@code /**}: {@code /api/reports/{id}},
+     * {@code /api/reports/{id}/report.pdf}, {@code /api/certificates/{id}/certificate.pdf}
+     * là đường phụ huynh đọc của con mình (kiểm quyền theo học viên trong controller) và
+     * PHẢI giữ nguyên. Ant matcher không có {@code /**} không khớp path con.</p>
+     */
+    public static final String[] CERTIFICATE_LIST_ROUTES = {
+            "/api/certificates", "/api/certificates/all", "/api/certificates/search",
+    };
+
+    /** Như trên; thêm TEACHER vì giáo viên soạn/xem danh sách báo cáo. */
+    public static final String[] REPORT_LIST_ROUTES = {
+            "/api/reports", "/api/reports/page",
+    };
+
     public static final String[] STAFF_ONLY_ROUTES = {
             "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/partner/tenant-map", "/api/partner/tenant-map/**",
