@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 /**
@@ -97,10 +98,22 @@ public class IdentityBlindIndex {
         return h == null ? "" : h;
     }
 
-    /** trim + lowercase; null/rỗng → null. */
+    /**
+     * trim + lowercase; null/rỗng → null.
+     *
+     * <p>WHY {@code Locale.ROOT} (không phải {@code toLowerCase()} trần, tức locale mặc
+     * định JVM): với locale tr/az/lt, {@code toLowerCase()} biến 'I' thành 'ı' (không
+     * dấu chấm) thay vì 'i' — hai email chỉ khác đúng 1 chữ 'I' sẽ ra hash KHÁC NHAU tuỳ
+     * locale JVM đang chạy, và cùng một email có thể hash khác nhau giữa hai lần chạy
+     * nếu locale mặc định đổi (vd đổi base image, đổi biến môi trường LANG). Locale.ROOT
+     * cho kết quả CỐ ĐỊNH, không phụ thuộc máy chạy. Xác nhận trước khi đổi (21/09/2026,
+     * xem docs/ROLE-FIX-LOG.md): JVM prod đang chạy locale en_US (không phải tr/az/lt) —
+     * `Locale.ROOT` và locale hiện tại cho cùng kết quả với mọi ký tự thực tế xuất hiện
+     * trong email/username, nên đổi KHÔNG làm lệch hash đã lưu.</p>
+     */
     public static String normalize(String value) {
         if (value == null) return null;
-        String v = value.trim().toLowerCase();
+        String v = value.trim().toLowerCase(Locale.ROOT);
         return v.isEmpty() ? null : v;
     }
 

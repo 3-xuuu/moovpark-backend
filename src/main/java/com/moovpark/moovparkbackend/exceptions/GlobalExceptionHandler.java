@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.exceptions;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
@@ -106,6 +107,49 @@ public class GlobalExceptionHandler {
         problemDetail.setType(URI.create("https://moovpark.com/errors/invalid-argument"));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", ex.getMessage());
+        return problemDetail;
+    }
+
+    /**
+     * Vi phạm ràng buộc UNIQUE/FK ở tầng DB đến được đây nghĩa là request đã VƯỢT QUA
+     * check "existsBy…" ở tầng service — 2 request tạo cùng email/username gần như
+     * đồng thời (TOCTOU: check-rồi-tạo không khoá, xem docs/ROLE-FIX-LOG.md mục "vấn đề
+     * email/username trùng", 21/09/2026). DB là lưới chặn cuối cùng, đúng thiết kế —
+     * nhưng không được để rơi xuống {@link #handleGlobalException} thành 500 "lỗi hệ
+     * thống" khi bản chất là người dùng đến sau vài mili-giây.
+     *
+     * <p>WHY gom MỘT chỗ ở đây thay vì try/catch riêng từng nơi tạo user
+     * (StaffServiceImpl, PartnerServiceImpl, LeadServiceImpl,
+     * ParentProvisioningServiceImpl, StudentServiceImpl, TeacherManagementServiceImpl):
+     * mọi {@code save()}/{@code saveAndFlush()} ném {@link DataIntegrityViolationException}
+     * đều nổi lên tới đây qua {@code @RestControllerAdvice}, bất kể ném ra từ service
+     * nào — không cần sửa 6 nơi.</p>
+     *
+     * <p>Nhận diện qua tên constraint trong message gốc (Postgres luôn kèm tên
+     * constraint khi báo lỗi UNIQUE) — cách duy nhất không phụ thuộc DB vendor cụ thể
+     * mà JPA/Hibernate lộ ra ở tầng exception chung.</p>
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        String rootMessage = ex.getMostSpecificCause() != null
+                ? ex.getMostSpecificCause().getMessage()
+                : ex.getMessage();
+
+        String message;
+        if (rootMessage != null && rootMessage.contains("uq_users_email_hash")) {
+            message = "Email đã tồn tại.";
+        } else if (rootMessage != null && rootMessage.contains("uq_users_username_hash")) {
+            message = "Tên đăng nhập đã tồn tại.";
+        } else {
+            log.warn("Unhandled DataIntegrityViolationException: {}", rootMessage);
+            message = "Dữ liệu bị trùng hoặc vi phạm ràng buộc.";
+        }
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, message);
+        problemDetail.setTitle("Data Conflict");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/conflict"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
         return problemDetail;
     }
 
