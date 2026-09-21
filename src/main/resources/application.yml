@@ -75,11 +75,19 @@ spring:
     baseline-on-migrate: false
     baseline-version: "0"
     baseline-description: "V0 baseline schema — pg_dump --schema-only cua prod ngay 21/09/2026, gop 240 migration cu (xem db-migration-archive/README.md)"
-    # WHY validate-on-migrate=false ban dau?
-    #   - Cac file cu chua chac da chay 100% giong nhau giua dev/staging/prod
-    #     (vi truoc do Hibernate ddl-auto tu sinh). Bat validate gat se fail.
-    #   - Sau khi production on dinh ~1 tuan voi Flyway → bat lai = true de strict.
-    validate-on-migrate: false
+    # validate-on-migrate=true (buoc 21/09/2026 — sau su co run #614, xem
+    # "RUNBOOK chuyen sang V0" trong docs/ROLE-FIX-LOG.md).
+    #   - WHY tung tat: 240 file cu chua chac chay giong het nhau giua dev/staging/prod (Hibernate
+    #     ddl-auto tu sinh truoc do). Bat validate gat se fail.
+    #   - WHY bat lai bay gio: false la ly do that su khien run #614 khoi dong duoc du bang
+    #     flyway_schema_history con 131 dong "SUCCESS" ung voi file KHONG con ton tai (da doi
+    #     sang db-migration-archive/, ngoai `locations`) — Flyway le ra phai bao loi "migration
+    #     not resolved" (MISSING) va DUNG khoi dong, nhung validate-on-migrate=false bo qua het
+    #     buoc kiem do truoc khi migrate(). Sau khi V0 baseline that (bang history moi chi con
+    #     1 dong version 0), khong con 131 dong "mo coi" do nua — bat validate khong con ly do
+    #     de fail vi nguyen nhan cu, va se bat duoc THAT su bat thuong (checksum lech, migration
+    #     thieu file) ngay khi app khoi dong thay vi khoi dong lang le nhu run #614.
+    validate-on-migrate: true
   # ──────────────────────────────────────────────────────────────────────
   # SMTP gui mail (invoice/notification). Env-driven de doi provider khong sua code.
   #   Resend: host=smtp.resend.com, port=465, username=resend, password=<API key>.
