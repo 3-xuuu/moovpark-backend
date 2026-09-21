@@ -54,6 +54,22 @@ jobs:
 
   # ════════════════════════════════════════════════════════════
   # JOB 2: Deploy to VPS
+  #
+  # Deploy code thuong (job nay) CHI dung backend-app — postgres-db khong bao gio bi
+  # force-recreate o day (xem WHY o buoc "Restart backend-app" ben duoi). Buoc "Copy
+  # docker-compose.yml to server" van chay MOI lan (file luon duoc dong bo), nhung neu
+  # anh sua phan postgres-db trong docker-compose.yml (doi tag image, mem_limit, bien
+  # moi truong Postgres...) thi thay doi do SE NAM SAN tren server nhung KHONG tu ap
+  # dung — job nay khong dung den postgres-db. Muon ap dung that su, SSH vao tay:
+  #
+  #   cd /home/moovpark/moovpark
+  #   sudo docker compose up -d --force-recreate postgres-db
+  #
+  # Lenh nay CO the gay downtime ngan cho DB (backend-app mat ket noi vai giay roi tu
+  # ket noi lai) nhung KHONG mat du lieu — postgres_data la named volume (xem
+  # docker-compose.yml), song doc lap voi vong doi container. Luon backup truoc khi doi
+  # cau hinh Postgres (pg_dump -Fc, xem "RUNBOOK chuyen sang V0" trong
+  # docs/ROLE-FIX-LOG.md muc "Backup — lưu ngoài repo" de biet dung lenh).
   # ════════════════════════════════════════════════════════════
   deploy:
     needs: build-and-push
@@ -86,19 +102,34 @@ jobs:
             set -e
             cd /home/moovpark/moovpark/
 
-            echo "═══ 1. Pull image moi nhat ═══"
-            sudo docker compose pull
+            echo "═══ 1. Pull image moi nhat (CHI backend-app) ═══"
+            # WHY chi pull backend-app, KHONG "docker compose pull" tran (moi service):
+            #   - postgres-db la image cong khai co dinh (postgres:16-alpine), khong bao
+            #     gio doi theo commit cua repo nay. Pull no moi lan deploy la thua, va neu
+            #     duong nao do sau nay lam no bi FORCE-RECREATE (xem WHY duoi) thi container
+            #     Postgres bi tao lai -> volume van con du lieu (xem docker-compose.yml,
+            #     named volume postgres_data) nhung MAT connection dang mo + downtime DB
+            #     khong can thiet, rui ro neu healthcheck flow co gi bat thuong.
+            sudo docker compose pull backend-app
 
-            # WHY --force-recreate:
-            #   - Mac dinh, docker compose up CHI tao lai container neu image digest
+            # WHY --force-recreate CHI liet ke backend-app (khong con "docker compose up"
+            # tran cho ca file):
+            #   - Muc dinh, docker compose up CHI tao lai container neu image digest
             #     thay doi. Voi tag :latest, Docker dai khi cache local digest cu
             #     -> container van chay image cu du da pull moi. Force-recreate
-            #     ep tao container moi.
-            # WHY --remove-orphans:
-            #   - Khi doi compose (vd: doi ten service), container cu lac long se
-            #     bi don sach.
-            echo "═══ 2. Restart services (force recreate) ═══"
-            sudo docker compose up -d --force-recreate --remove-orphans
+            #     ep tao container moi — nhung CHI cho service duoc goi ten o cuoi lenh,
+            #     postgres-db (co the) va cac service khac trong file KHONG bi dung.
+            #   - Truoc day lenh nay chay tran (moi service trong docker-compose.yml),
+            #     nghia la MOI lan deploy code deu force-recreate CA postgres-db —
+            #     khong lam mat du lieu (van tren named volume) nhung tao rui ro/downtime
+            #     DB khong can thiet cho MOI deploy code thuan tuy khong dung gi den DB.
+            #     "docker ps -a" luc su co run #614 (21/09/2026) cho thay dung dieu nay:
+            #     ca backend-app LAN postgres-db cung "Created" mot luc — auto-deploy da
+            #     tao lai CA HAI. Tu gio deploy code thuong CHI dung backend-app.
+            #   - Bo --remove-orphans: khong con y nghia khi chi target 1 service; neu can
+            #     don container mo côi thi chay tay rieng, khong gan vao deploy code thuong.
+            echo "═══ 2. Restart backend-app (force recreate, KHONG dung den postgres-db) ═══"
+            sudo docker compose up -d --force-recreate backend-app
 
             echo "═══ 3. Cho healthcheck PASS ═══"
             # Doi Postgres healthy + backend healthy. Max 3 phut.
