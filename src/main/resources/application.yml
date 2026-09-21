@@ -39,16 +39,17 @@ spring:
   jpa:
     hibernate:
       # ──────────────────────────────────────────────────────────────────────
-      # DDL strategy — TAM THOI giu "update" trong giai doan migrate sang Flyway:
-      #   Phase 1 (NOW):  ddl-auto: update + flyway enabled
-      #     → Flyway quan ly migration moi. Hibernate van auto-fix neu schema
-      #       prod hoi lech (do truoc do ddl-auto: update tu sinh khong qua SQL).
-      #       Risk: Hibernate co the tao column ma chua co migration → tech debt.
-      #   Phase 2 (sau ~1 tuan stable):  ddl-auto: validate
-      #     → Khoa Hibernate khong duoc ALTER. Bat fail-fast neu entity vs DB lech.
-      #       Bao ve: bat buoc viet migration cho moi thay doi entity.
-      # ──────────────────────────────────────────────────────────────────────
-      ddl-auto: update
+      # DDL strategy — Phase 2 (21/09/2026, sau khi V0 baseline that + test da chay
+      # validate xanh tren V0 — xem "5 viec nho sau runbook" #4 trong docs/ROLE-FIX-LOG.md):
+      #   ddl-auto: validate → khoa Hibernate KHONG duoc tu ALTER schema. Truoc day (Phase 1,
+      #   "update") Hibernate van co the tu sua schema prod NGOAI Flyway moi khi mapping entity
+      #   lech mot chut — dung lam thi V0 (chup nguyen ban schema THAT) se LECH LAI ngay sau
+      #   deploy dau tien co doi entity, vo nghia viec vua baseline. "validate" bat Hibernate
+      #   fail-fast ngay luc khoi dong neu entity khong khop schema — bat buoc moi thay doi
+      #   entity phai co migration Flyway di kem, khong con duong tat.
+      #   Rui ro thap: test (application-test.yml) da chay "validate" that tren dung schema V0
+      #   va xanh 585/0 truoc khi doi dong nay — entity hien tai KHONG lech schema that.
+      ddl-auto: validate
     show-sql: false
 
     properties:
