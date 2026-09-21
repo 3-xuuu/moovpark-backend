@@ -74,6 +74,11 @@ jobs:
   deploy:
     needs: build-and-push
     runs-on: ubuntu-latest
+    # Cong duyet deploy (21/09/2026, sau su co run #614 — xem docs/ROLE-FIX-LOG.md muc "5 viec
+    # nho sau runbook"). Environment "production" phai duoc tao thu cong tren GitHub
+    # (Settings → Environments) VOI "Required reviewers" bat, neu khong dong nay chi la
+    # metadata suong — GitHub tu tao environment khong-bao-ve neu chua ai cau hinh gi.
+    environment: production
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
