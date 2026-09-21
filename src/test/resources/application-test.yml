@@ -46,3 +46,11 @@ PROGUIDEPASS_JWT_SIGNING_KEY: test-proguidepass-signing-key
 PROGUIDEPASS_JWT_ISSUER: moovpark-test
 PROGUIDEPASS_JWT_AUDIENCE: proguidepass-test
 PROGUIDEPASS_JWT_MINUTES: 5
+
+# Khoá test GIẢ (base64 32 byte, sinh ngẫu nhiên 21/09/2026) — KHÔNG PHẢI bí mật thật,
+# không dùng ở dev/prod. Bật mã hoá PII + HMAC blind index thật trong test (trước đây
+# không set 2 biến này → EncryptedStringConverter fail-open lưu plaintext, IdentityBlindIndex
+# fallback SHA-256 không khoá — test không hề đi qua nhánh mã hoá/HMAC thật của prod, xem
+# docs/ROLE-FIX-LOG.md mục "vấn đề email/username trùng").
+APP_CRYPTO_PII_KEY: t5EyLmyiXS8JepkyJ6X5oaE19rcWGTVATtgIzRd/58g=
+APP_CRYPTO_PII_INDEX_KEY: 7H6CUfQGgQ40iTxaFAyh5zkXmTsHvWx2SfREpbDJ6nE=

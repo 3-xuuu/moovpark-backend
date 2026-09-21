@@ -12,24 +12,41 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
- * Canh giữ schema thật (V0) — không kiểm nghiệp vụ, chỉ kiểm hai ràng buộc DB mà
- * {@code ddl-auto: create} (Hibernate tự sinh) từng KHÔNG có nhưng schema thật (V0,
- * pg_dump từ prod) CÓ: {@code UNIQUE(users.email)} và 1 trong 71 FK chỉ tồn tại ở
- * prod trước đây (xem "TICKET V0 baseline" trong docs/ROLE-FIX-LOG.md, mục #9 #12).
+ * Canh giữ schema thật (V0 + V1) — không kiểm nghiệp vụ, chỉ kiểm các ràng buộc DB mà
+ * {@code ddl-auto: create} (Hibernate tự sinh) không có nhưng schema thật CÓ:
+ * {@code UNIQUE(users.email_hash)}, {@code UNIQUE(users.username_hash)} (V1, xem
+ * docs/ROLE-FIX-LOG.md mục "vấn đề email/username trùng") và 1 trong 71 FK chỉ tồn
+ * tại ở prod trước đây (V0, xem "TICKET V0 baseline", mục #9 #12).
  *
- * <p>Nếu ai đó (vô tình hay cố ý) trả {@code application-test.yml} về
- * {@code ddl-auto: create} — hai test này ĐỎ NGAY, vì Hibernate tự sinh không biết
- * hai ràng buộc này (không có annotation JPA tương ứng cho FK, và UNIQUE cột
- * {@code email} thực tế "vô hiệu" trên prod do mã hoá random IV nhưng entity không
- * khai báo {@code unique = true} nên Hibernate cũng không tự tạo được dù muốn — chỉ
- * Flyway/V0 mới có). Đã chứng minh bằng cách đổi tạm về {@code create}: cả hai ĐỎ
- * (không có exception), rồi trả lại {@code validate}: cả hai XANH.</p>
+ * <p>UNIQUE nằm trên cột {@code *_hash} (HMAC-SHA256 xác định), KHÔNG phải cột
+ * {@code email}/{@code username} thô — cột thô mã hoá AES-256-GCM với IV ngẫu nhiên
+ * mỗi lần ghi, nên UNIQUE trên đó (bản V0 cũ) không hề chặn được trùng thật; V1 đã bỏ
+ * UNIQUE vô dụng đó và chuyển sang cột hash. Test dưới đây chỉ có ý nghĩa khi
+ * {@code app.crypto.pii-key}/{@code app.crypto.pii-index-key} đã cấu hình trong
+ * {@code application-test.yml} (nếu không, {@code EncryptedStringConverter} fail-open
+ * lưu plaintext — 2 email trùng vẫn ra 2 hash giống nhau nên test này vẫn đúng ngẫu
+ * nhiên, nhưng không còn đi qua đúng nhánh mã hoá thật của prod).
+ *
+ * <p>Nếu ai đó trả {@code application-test.yml} về {@code ddl-auto: create} — các test
+ * canh UNIQUE/FK ĐỎ NGAY (Hibernate tự sinh không biết các ràng buộc này — không có
+ * annotation JPA tương ứng). Đã chứng minh (xem lịch sử commit): đổi tạm về
+ * {@code create} → đỏ; trả lại {@code validate} → xanh.</p>
  */
 @SpringBootTest
 @ActiveProfiles("test")
@@ -39,7 +56,7 @@ class SchemaConstraintGuardIT {
     @Autowired AcademyCertificateRepository academyCertificateRepository;
 
     @Test
-    @DisplayName("UNIQUE(users.email): 2 user cùng email → DB từ chối bản ghi thứ hai")
+    @DisplayName("UNIQUE(users.email_hash): 2 user cùng email → DB từ chối bản ghi thứ hai")
     void duplicateEmailRejectedByDatabase() {
         String sharedEmail = "guard-" + UUID.randomUUID() + "@schema-guard.test";
 
@@ -49,9 +66,92 @@ class SchemaConstraintGuardIT {
         User second = baseUser("guard-user-b-" + UUID.randomUUID(), sharedEmail);
         assertThrows(DataIntegrityViolationException.class,
                 () -> userRepository.saveAndFlush(second),
-                "Schema thật (V0) có UNIQUE(users.email) — DB phải từ chối email trùng. "
+                "Schema thật (V1) có UNIQUE(users.email_hash) — DB phải từ chối email trùng. "
                         + "Đỏ ở đây nghĩa là test đang chạy trên schema Hibernate tự sinh "
                         + "(ddl-auto:create), không phải schema thật.");
+    }
+
+    @Test
+    @DisplayName("UNIQUE(users.username_hash): 2 user cùng username → DB từ chối bản ghi thứ hai")
+    void duplicateUsernameRejectedByDatabase() {
+        String sharedUsername = "guard-shared-" + UUID.randomUUID();
+
+        User first = baseUser(sharedUsername, "guard-a-" + UUID.randomUUID() + "@schema-guard.test");
+        userRepository.saveAndFlush(first);
+
+        User second = baseUser(sharedUsername, "guard-b-" + UUID.randomUUID() + "@schema-guard.test");
+        assertThrows(DataIntegrityViolationException.class,
+                () -> userRepository.saveAndFlush(second),
+                "Schema thật (V1) có UNIQUE(users.username_hash) — DB phải từ chối username trùng.");
+    }
+
+    @Test
+    @DisplayName("Chuẩn hoá: 'AN-xxx@GMAIL.com' và '  an-xxx@gmail.com  ' cùng chuẩn hoá về một giá trị → bị chặn trùng")
+    void normalizedEmailVariantsRejectedAsDuplicate() {
+        String core = "norm-" + UUID.randomUUID().toString().substring(0, 8) + "@gmail.com";
+        String upperNoTrim = core.toUpperCase();       // "NORM-XXXX@GMAIL.COM"
+        String lowerWithSpaces = "  " + core + "  ";   // "  norm-xxxx@gmail.com  "
+
+        User first = baseUser("guard-norm-a-" + UUID.randomUUID(), upperNoTrim);
+        userRepository.saveAndFlush(first);
+
+        User second = baseUser("guard-norm-b-" + UUID.randomUUID(), lowerWithSpaces);
+        assertThrows(DataIntegrityViolationException.class,
+                () -> userRepository.saveAndFlush(second),
+                "IdentityBlindIndex.normalize (trim + lowercase Locale.ROOT) phải coi "
+                        + "'" + upperNoTrim + "' và '" + lowerWithSpaces + "' là CÙNG một email — "
+                        + "hash phải trùng nhau, DB phải chặn bản ghi thứ hai.");
+    }
+
+    @Test
+    @DisplayName("2 luồng cùng tạo user với email giống nhau (race) → đúng 1 thành công, DB chỉ còn 1 dòng")
+    void concurrentDuplicateEmailOnlyOneSucceeds() throws InterruptedException {
+        String sharedEmail = "race-" + UUID.randomUUID() + "@schema-guard.test";
+        int threadCount = 2;
+
+        ExecutorService pool = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch ready = new CountDownLatch(threadCount);
+        CountDownLatch go = new CountDownLatch(1);
+
+        List<Future<Boolean>> outcomes = IntStream.range(0, threadCount)
+                .mapToObj(i -> pool.submit(() -> {
+                    User candidate = baseUser("race-user-" + i + "-" + UUID.randomUUID(), sharedEmail);
+                    ready.countDown();
+                    go.await(); // cả 2 luồng cùng xuất phát, tối đa hoá cơ hội đụng nhau thật
+                    try {
+                        userRepository.saveAndFlush(candidate);
+                        return true; // thành công
+                    } catch (DataIntegrityViolationException e) {
+                        return false; // bị DB chặn — kết quả mong đợi cho 1 trong 2 luồng
+                    }
+                }))
+                .collect(Collectors.toList());
+
+        ready.await(10, TimeUnit.SECONDS);
+        go.countDown();
+
+        long successCount = outcomes.stream().mapToLong(f -> {
+            try {
+                return f.get(15, TimeUnit.SECONDS) ? 1 : 0;
+            } catch (Exception e) {
+                // Bất kỳ exception nào KHÁC DataIntegrityViolationException (đã bắt riêng ở trên)
+                // là lỗi thật của test/ứng dụng — không được nuốt thành "thất bại hợp lệ".
+                fail("Luồng tạo user ném lỗi không mong đợi: " + e, e);
+                return 0;
+            }
+        }).sum();
+        pool.shutdown();
+
+        assertEquals(1, successCount,
+                "Đúng 1 trong " + threadCount + " luồng phải tạo user thành công khi cùng email — "
+                        + "UNIQUE(users.email_hash) phải trọng tài đúng, không cho cả 2 cùng qua.");
+
+        long rowsInDb = userRepository.count();
+        List<User> matching = userRepository.findAll().stream()
+                .filter(u -> sharedEmail.equalsIgnoreCase(u.getEmail()) || sharedEmail.equals(u.getEmail()))
+                .toList();
+        assertEquals(1, matching.size(),
+                "DB phải chỉ còn ĐÚNG 1 dòng với email này sau race (tổng " + rowsInDb + " user trong context test).");
     }
 
     @Test
