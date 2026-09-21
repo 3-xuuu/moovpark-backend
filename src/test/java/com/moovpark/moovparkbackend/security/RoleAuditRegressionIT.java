@@ -8,11 +8,16 @@ import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.Notification;
+import com.moovpark.moovparkbackend.models.TranslationReview;
+import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -97,5 +102,117 @@ class RoleAuditRegressionIT extends RoleAuditTestSupport {
         assertEquals(201, r.getResponse().getStatus(), "Tạo đơn phải thành công (201)");
         assertEquals(RegistrationStatus.PENDING, saved.getStatus(),
                 "Trạng thái đơn mới phải luôn là PENDING bất kể client gửi gì");
+    }
+
+    // ─────────────────────────── 2. H12 FO-2 ───────────────────────────
+
+    @Test
+    @DisplayName("2. H12 FO-2 — PARENT gọi GET /api/translation-reviews không được thấy dữ liệu tenant khác")
+    void parentCannotSeeTranslationReviewsOfAnotherTenant() throws Exception {
+        Partner a = rootCenter("A");
+        Partner b = rootCenter("B");
+        User parentA = parentOf(a);
+
+        String marker = "REVIEW-OF-B-" + uid();
+        TranslationReview review = new TranslationReview();
+        review.setEntityType("program");
+        review.setEntityId(1);
+        review.setFieldName("name");
+        review.setPartnerId(b.getId());
+        review.setSourceLang("vi");
+        review.setSourceText(marker);
+        review.setStatus(TranslationStatus.PENDING);
+        translationReviewRepository.save(review);
+
+        MvcResult r = mockMvc.perform(get("/api/translation-reviews")
+                        .header("Authorization", bearer(parentA)))
+                .andReturn();
+
+        int status = r.getResponse().getStatus();
+        boolean leaked = body(r).contains(marker);
+        System.out.println("[2] status=" + status + " leaked=" + leaked + " body=" + body(r));
+        assertFalse(leaked, "PARENT của tenant A không được thấy hàng chờ dịch của tenant B");
+        assertTrue(status == 403 || status == 404,
+                "PARENT không thuộc trung tâm nào — phải bị từ chối, không phải " + status);
+    }
+
+    // ─────────────────────────── 3. H11-R1 ───────────────────────────
+
+    @Test
+    @DisplayName("3. H11-R1 — GET /api/partners/center/sub-partners: centerId client gửi bị bỏ qua, chỉ thấy chi nhánh của mình")
+    void ownerCannotListBranchesOfAnotherCenter() throws Exception {
+        Partner a = rootCenter("A");
+        Partner b = rootCenter("B");
+        Partner branchA = branchOf(a, "A-branch");
+        Partner branchB = branchOf(b, "B-branch");
+        User ownerA = ownerUserOf(a);
+
+        // Contract sau P0-2 (21/09/2026): endpoint KHÔNG nhận centerId; server lấy root từ JWT.
+        // Vẫn gửi centerId=B như kẻ tấn công để chứng minh nó bị bỏ qua.
+        MvcResult r = mockMvc.perform(get("/api/partners/center/sub-partners")
+                        .param("centerId", String.valueOf(b.getId()))
+                        .header("Authorization", bearer(ownerA)))
+                .andReturn();
+
+        boolean leaked = body(r).contains(branchB.getName());
+        System.out.println("[3] status=" + r.getResponse().getStatus()
+                + " leaked=" + leaked + " body=" + body(r));
+        assertEquals(200, r.getResponse().getStatus());
+        assertFalse(leaked, "Chủ trung tâm A không được thấy chi nhánh của trung tâm B");
+        assertTrue(body(r).contains(branchA.getName()), "Phải thấy chi nhánh của chính mình");
+    }
+
+    @Test
+    @DisplayName("3b. H11-R1 — chủ chi nhánh gọi center/sub-partners phải bị 403 (chi nhánh không có chi nhánh con)")
+    void branchOwnerCannotListBranches() throws Exception {
+        Partner a = rootCenter("A");
+        Partner branchA = branchOf(a, "A-branch");
+        User branchOwner = ownerUserOf(branchA);
+
+        MvcResult r = mockMvc.perform(get("/api/partners/center/sub-partners")
+                        .header("Authorization", bearer(branchOwner)))
+                .andReturn();
+
+        System.out.println("[3b] status=" + r.getResponse().getStatus() + " body=" + body(r));
+        assertEquals(403, r.getResponse().getStatus());
+    }
+
+    // ─────────────────────────── 4. H11-R2 ───────────────────────────
+
+    @Test
+    @DisplayName("4. H11-R2 — GET /api/notifications?partnerId=B: nhân viên tenant A chỉ thấy thông báo của A")
+    void staffCannotReadNotificationsOfAnotherTenant() throws Exception {
+        Partner a = rootCenter("A");
+        Partner b = rootCenter("B");
+        User receptionA = staffOf(a, StaffRole.RECEPTION);
+
+        String marker = "NOTIF-OF-B-" + uid();
+        Notification n = new Notification();
+        n.setPartnerId(b.getId());
+        n.setTitle(marker);
+        n.setMessage("internal message of B");
+        n.setType("General");
+        notificationRepository.save(n);
+        String markerA = "NOTIF-OF-A-" + uid();
+        Notification nA = new Notification();
+        nA.setPartnerId(a.getId());
+        nA.setTitle(markerA);
+        nA.setMessage("internal message of A");
+        nA.setType("General");
+        notificationRepository.save(nA);
+
+        // Contract sau P0-1 (21/09/2026): partnerId client gửi KHÔNG phải phạm vi — server lấy
+        // root từ Staff → Partner. Gửi partnerId=B để chứng minh nó bị bỏ qua.
+        MvcResult r = mockMvc.perform(get("/api/notifications")
+                        .param("partnerId", String.valueOf(b.getId()))
+                        .header("Authorization", bearer(receptionA)))
+                .andReturn();
+
+        boolean leaked = body(r).contains(marker);
+        System.out.println("[4] status=" + r.getResponse().getStatus()
+                + " leaked=" + leaked + " body=" + body(r));
+        assertEquals(200, r.getResponse().getStatus());
+        assertFalse(leaked, "Nhân viên tenant A không được đọc thông báo của tenant B");
+        assertTrue(body(r).contains(markerA), "Phải thấy thông báo của chính tenant A");
     }
 }

@@ -296,6 +296,22 @@ public class CallerContextService {
         return ctx.parentId();
     }
 
+    /**
+     * Root tenant của các con — CHỈ cho màn danh sách (thông báo, lịch…) của phụ huynh, tính lại
+     * mỗi lần gọi, không lưu trong context. KHÔNG dùng để kiểm tra quyền trên một bản ghi cụ thể:
+     * việc đó luôn đi qua {@link #requireStudent}. Phụ huynh có con ở nhiều trung tâm → nhiều root.
+     */
+    @Transactional(readOnly = true)
+    public List<Integer> tenantsOfChildren(CallerContext ctx) {
+        requireParent(ctx, null);
+        if (ctx.studentIds().isEmpty()) return List.of();
+        return studentRepository.findAllById(ctx.studentIds()).stream()
+                .map(Student::getRootTenantId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+    }
+
     /** {@code studentId} là con của caller (PARENT). Kế thừa {@code AppIdentityGuard.requireChild}. */
     @Transactional(readOnly = true)
     public Student requireChild(CallerContext ctx, Integer studentId) {

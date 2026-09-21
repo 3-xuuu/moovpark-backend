@@ -3,11 +3,9 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.AuditLogResponses.AuditLogItem;
 import com.moovpark.moovparkbackend.dto.response.AuditLogResponses.AuditLogPage;
 import com.moovpark.moovparkbackend.models.AuditLog;
-import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.AuditLogRepository;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
-import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -38,8 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PartnerAuditLogController {
 
     private final AuditLogRepository auditLogRepository;
-    private final PartnerRepository partnerRepository;
-    private final PartnerService partnerService;
+    private final CallerContextService callerContextService;
 
     @Operation(summary = "List audit log của tenant caller, mới nhất trước")
     @GetMapping
@@ -52,8 +49,8 @@ public class PartnerAuditLogController {
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 0);
 
-        Integer callerPartnerId = partnerService.findByUserId(user.getId()).id();
-        Integer rootPartnerId = resolveRootPartnerId(callerPartnerId);
+        // Root tenant từ CallerContextService (zone → cha) — audit log neo ở root.
+        Integer rootPartnerId = callerContextService.resolve(user).rootId();
 
         var pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "occurredAt"));
         Page<AuditLog> pageResult = auditLogRepository.findByRootPartnerIdOrderByOccurredAtDesc(rootPartnerId, pageable);
@@ -64,12 +61,6 @@ public class PartnerAuditLogController {
                 items, safePage, safeSize,
                 pageResult.getTotalElements(),
                 pageResult.getTotalPages()));
-    }
-
-    /** Zone con → resolve lên Center/Complex gốc, mirror PlanQuotaValidator/TrialReadOnlyFilter. */
-    private Integer resolveRootPartnerId(Integer callerPartnerId) {
-        Partner caller = partnerRepository.findById(callerPartnerId).orElseThrow();
-        return caller.getParentId() != null ? caller.getParentId() : caller.getId();
     }
 
     private AuditLogItem toItem(AuditLog log) {

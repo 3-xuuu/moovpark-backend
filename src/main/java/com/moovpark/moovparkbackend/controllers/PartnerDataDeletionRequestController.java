@@ -4,11 +4,9 @@ import com.moovpark.moovparkbackend.dto.request.DataDeletionRequestRequests.Reso
 import com.moovpark.moovparkbackend.dto.response.DataDeletionRequestResponses.Item;
 import com.moovpark.moovparkbackend.dto.response.DataDeletionRequestResponses.ItemPage;
 import com.moovpark.moovparkbackend.models.DataDeletionRequest;
-import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.DataDeletionRequestService;
-import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -36,8 +34,7 @@ import org.springframework.web.bind.annotation.*;
 public class PartnerDataDeletionRequestController {
 
     private final DataDeletionRequestService requestService;
-    private final PartnerService partnerService;
-    private final PartnerRepository partnerRepository;
+    private final CallerContextService callerContextService;
 
     @Operation(summary = "List yêu cầu xoá dữ liệu của tenant caller, lọc theo status nếu truyền vào")
     @GetMapping
@@ -50,7 +47,7 @@ public class PartnerDataDeletionRequestController {
     ) {
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 0);
-        Integer rootTenantId = resolveRootTenantId(user);
+        Integer rootTenantId = rootTenantOf(user);
 
         var pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
         Page<DataDeletionRequest> pageResult = requestService.listForTenant(rootTenantId, status, pageable);
@@ -67,7 +64,7 @@ public class PartnerDataDeletionRequestController {
             @PathVariable Integer id,
             @RequestBody(required = false) ResolveRequest body
     ) {
-        Integer rootTenantId = resolveRootTenantId(user);
+        Integer rootTenantId = rootTenantOf(user);
         String note = body != null ? body.note() : null;
         DataDeletionRequest resolved = requestService.approveAndAnonymize(id, rootTenantId, user.getId(), note);
         return ResponseEntity.ok(toItem(resolved));
@@ -80,17 +77,15 @@ public class PartnerDataDeletionRequestController {
             @PathVariable Integer id,
             @RequestBody(required = false) ResolveRequest body
     ) {
-        Integer rootTenantId = resolveRootTenantId(user);
+        Integer rootTenantId = rootTenantOf(user);
         String note = body != null ? body.note() : null;
         DataDeletionRequest resolved = requestService.reject(id, rootTenantId, user.getId(), note);
         return ResponseEntity.ok(toItem(resolved));
     }
 
-    /** Zone con → resolve lên Center/Complex gốc, mirror PlanQuotaValidator/TrialReadOnlyFilter. */
-    private Integer resolveRootTenantId(User user) {
-        Integer callerPartnerId = partnerService.findByUserId(user.getId()).id();
-        Partner caller = partnerRepository.findById(callerPartnerId).orElseThrow();
-        return caller.getParentId() != null ? caller.getParentId() : caller.getId();
+    /** Root tenant của caller (zone → cha) qua CallerContextService — không tự leo cây. */
+    private Integer rootTenantOf(User user) {
+        return callerContextService.resolve(user).rootId();
     }
 
     private Item toItem(DataDeletionRequest r) {

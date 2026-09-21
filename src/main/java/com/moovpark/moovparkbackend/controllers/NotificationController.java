@@ -3,16 +3,13 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.KidsmoovRequests.SendNotificationRequest;
 import com.moovpark.moovparkbackend.dto.response.NotificationResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.ClassEntity;
-import com.moovpark.moovparkbackend.models.Partner;
-import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.repositories.ClassRepository;
-import com.moovpark.moovparkbackend.repositories.ParentRepository;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
-import com.moovpark.moovparkbackend.repositories.StudentRepository;
-import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -48,74 +45,35 @@ public class NotificationController {
 
     private final NotificationService notificationService;
     private final ClassRepository classRepository;
-    private final PartnerRepository partnerRepository;
-    private final TeacherRepository teacherRepository;
-    private final ParentRepository parentRepository;
-    private final StudentRepository studentRepository;
+    private final CallerContextService callerContextService;
     private final DelegationGuard delegationGuard;
 
-    // ──────────────────── Helper: resolve effective rootTenantId ────────────────────
+    // ──────────────────── Helper: phạm vi từ CallerContext ────────────────────
 
     /**
-     * Resolve rootTenantId tu JWT user, KHONG trust query param tu client.
-     *
-     * <p>WHY (V20260516 — root tenant model): Notification = thong bao chung
-     * toan khu (Complex/Center), khong chia theo zone. Vi du admin login la
-     * PARTNER (zone admin) → JWT.partnerId = zone.id, NHUNG notification phai
-     * save voi root_tenant_id = zone.parentId de moi teacher trong cung
-     * Complex deu nhan duoc. Teacher mobile cung tag OneSignal `partnerId =
-     * teacher.rootTenantId` → can match cung 1 value moi push duoc.</p>
-     *
-     * <p>WHY ignore client param: server-authoritative resolve = 1 place;
-     * de cho client sua = N place de drift.</p>
+     * Root tenant của caller. Tham số {@code partnerId} client gửi KHÔNG phải phạm vi
+     * (ROLE-AUDIT H11-R2, P0-1: trước đây nhân viên rơi xuống {@code fallback} = giá trị client).
+     * <ul>
+     *   <li>Tenant persona / TEACHER → {@code ctx.rootId()} (teacher: Teacher.rootTenantId — khớp tag
+     *       OneSignal và topic STOMP).</li>
+     *   <li>PARENT → không có tenant; thông báo là broadcast theo root của CON. Client chọn
+     *       tenant qua {@code partnerId}; server chỉ chấp nhận nếu đó là root của một đứa con
+     *       (phụ huynh có con ở nhiều trung tâm). Không gửi → root của con đầu tiên.</li>
+     * </ul>
      */
-    private Integer resolveRootTenantId(User user, Integer fallback) {
-        if (user == null) return fallback;
-        // Admin/partner (CENTER/COMPLEX/zone) → leo parentId lên root.
-        var partner = partnerRepository.findByUserId(user.getId());
-        if (partner.isPresent()) {
-            return partner.get().getParentId() != null
-                    ? partner.get().getParentId()
-                    : partner.get().getId();
+    private Integer rootTenantOf(CallerContext ctx, Integer requestedPartnerId) {
+        if (!ctx.isParent()) {
+            return ctx.rootId();
         }
-        // Teacher KHÔNG có Partner record → dùng Teacher.rootTenantId. WHY: teacher-web
-        // gắn tag OneSignal partnerId = giá trị này (qua channelRoot=/unread-count).
-        // Nếu fallback về partnerId thô của client, teacher thuộc partner CON (zone /
-        // center con của root) sẽ tag = id con, trong khi admin gửi lọc theo ROOT →
-        // lệch → teacher KHÔNG nhận push. Resolve về rootTenantId mới khớp 1 audience.
-        var teacher = teacherRepository.findByUserId(user.getId());
-        if (teacher.isPresent() && teacher.get().getRootTenantId() != null) {
-            return teacher.get().getRootTenantId();
+        List<Integer> roots = callerContextService.tenantsOfChildren(ctx);
+        if (roots.isEmpty()) {
+            throw new ForbiddenException("Phụ huynh chưa có học viên nào để nhận thông báo.");
         }
-        // Parent cũng KHÔNG có Partner record + Parent KHÔNG có cột rootTenantId →
-        // suy root qua Student.rootTenantId (mỗi student mang sẵn rootTenantId). Cùng
-        // lý do với teacher: family-web tag partnerId = giá trị này; parent thuộc
-        // partner con phải resolve lên root mới khớp broadcast nhóm Phụ huynh.
-        var parent = parentRepository.findByUserId(user.getId());
-        if (parent.isPresent()) {
-            return studentRepository.findByParentId(parent.get().getId()).stream()
-                    .map(Student::getRootTenantId)
-                    .filter(rt -> rt != null)
-                    .findFirst()
-                    .orElse(fallback);
+        if (requestedPartnerId == null) return roots.get(0);
+        if (!roots.contains(requestedPartnerId)) {
+            throw new ForbiddenException("Trung tâm này không có học viên nào của bạn.");
         }
-        return fallback;
-    }
-
-    /**
-     * Resolve branchId = zoneId NẾU caller là chi nhánh con (zone/sub-partner),
-     * else null (root CENTER/COMPLEX). Mirror pattern data-isolation-fix nhóm B.
-     *
-     * <p>WHY (P7): notif của zone phải tách khỏi list root + zone anh em. branchId
-     * = zone đánh dấu chủ sở hữu notif; null = root broadcast. Dùng cho cả send
-     * (gắn branch) lẫn page (lọc list) — server-authoritative, KHÔNG tin client.</p>
-     */
-    private Integer resolveBranchId(User user) {
-        if (user == null) return null;
-        return partnerRepository.findByUserId(user.getId())
-                .filter(p -> p.getParentId() != null && !p.isCenter() && !p.isComplex())
-                .map(Partner::getId)
-                .orElse(null);
+        return requestedPartnerId;
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -131,10 +89,11 @@ public class NotificationController {
     @PostMapping("/api/notifications/send")
     public ResponseEntity<SendResult> send(
             @Valid @RequestBody SendNotificationRequest request,
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
-        Integer branchId = resolveBranchId(user);
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer rootTenantId = rootTenantOf(ctx, partnerId);
+        Integer branchId = ctx.branchId();
 
         // Zone caller (P7): phải có quyền + BẮT BUỘC target 1 lớp THUỘC zone.
         // WHY ép classId: zone-broadcast (classId null) sẽ tràn qua cả tenant
@@ -171,10 +130,10 @@ public class NotificationController {
     @GetMapping("/api/notifications/all")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<List<NotificationSummary>> listLegacy(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(required = false) String type,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        Integer rootTenantId = rootTenantOf(callerContextService.resolve(user), partnerId);
         // WHY pass userId xuống service: client mobile + teacher-web cần biết
         // notification nào "đã đọc" để render UI dot/badge. user có thể null
         // nếu unauthenticated context — service handle gracefully.
@@ -186,15 +145,16 @@ public class NotificationController {
     @GetMapping("/api/notifications")
     @PreAuthorize("hasAnyRole('TEACHER', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<Page<NotificationSummary>> page(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(defaultValue = "") String type,
             @RequestParam(defaultValue = "") String search,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer rootTenantId = rootTenantOf(ctx, partnerId);
         // branchId != null = zone → chỉ thấy notif của zone; null = root → thấy hết.
-        Integer branchId = resolveBranchId(user);
+        Integer branchId = ctx.branchId();
         int safeSize = Math.min(Math.max(size, 1), 200);
         Pageable pageable = PageRequest.of(Math.max(page, 0), safeSize);
         return ResponseEntity.ok(notificationService.pageNotifications(rootTenantId, branchId, type, search, pageable));
@@ -218,14 +178,15 @@ public class NotificationController {
     @Operation(summary = "[WEB] List classes for dropdown (id + className)")
     @GetMapping("/api/notifications/classes")
     public ResponseEntity<List<Map<String, Object>>> listClasses(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
         // P7: zone CHỈ thấy lớp của CHÍNH mình (chống chọn lớp zone khác để gửi).
         //   root vẫn thấy cả chuỗi (broadcast theo class toàn tenant như cũ).
         //   findByPartnerId(zoneId) = WHERE partnerId=zone OR partner.parentId=zone
         //   → zone leaf không có con → đúng lớp của zone; root → cascade cả chuỗi.
-        Integer branchId = resolveBranchId(user);
-        Integer scopePartnerId = (branchId != null) ? branchId : resolveRootTenantId(user, partnerId);
+        CallerContext ctx = callerContextService.resolve(user);
+        Integer branchId = ctx.branchId();
+        Integer scopePartnerId = (branchId != null) ? branchId : rootTenantOf(ctx, partnerId);
         List<Map<String, Object>> result = classRepository.findByPartnerId(scopePartnerId)
                 .stream()
                 .map(c -> Map.<String, Object>of("id", c.getId(), "className", c.getClassName()))
@@ -250,13 +211,13 @@ public class NotificationController {
     @GetMapping("/api/notifications/unread-count")
     @PreAuthorize("hasAnyRole('TEACHER', 'PARENT', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<UnreadNotificationCount> getUnreadCount(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(defaultValue = "") String type,
             @AuthenticationPrincipal User user) {
         if (user == null) {
             return ResponseEntity.ok(new UnreadNotificationCount(0, null));
         }
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        Integer rootTenantId = rootTenantOf(callerContextService.resolve(user), partnerId);
         long count = notificationService.countUnread(rootTenantId, user.getId(), type);
         // rootTenantId trả kèm để client biết topic STOMP nào chở notification
         // của tenant này (xem UnreadNotificationCount javadoc).
@@ -293,11 +254,11 @@ public class NotificationController {
     @PostMapping("/api/notifications/read-all")
     @PreAuthorize("hasAnyRole('TEACHER', 'PARENT', 'CENTER', 'COMPLEX', 'PARTNER', 'RECEPTION', 'SALES', 'ACADEMIC')")
     public ResponseEntity<Map<String, Object>> markAllRead(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @RequestParam(defaultValue = "") String type,
             @AuthenticationPrincipal User user) {
         if (user == null) return ResponseEntity.status(401).build();
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        Integer rootTenantId = rootTenantOf(callerContextService.resolve(user), partnerId);
         int updated = notificationService.markAllAsRead(rootTenantId, user.getId(), type);
         return ResponseEntity.ok(Map.of("updated", updated));
     }
@@ -324,9 +285,9 @@ public class NotificationController {
     @Operation(summary = "[APP] Get notifications for parents")
     @GetMapping("/api/app/notifications/for-parent")
     public ResponseEntity<List<NotificationSummary>> getAppNotificationsForParent(
-            @RequestParam Integer partnerId,
+            @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
-        Integer rootTenantId = resolveRootTenantId(user, partnerId);
+        Integer rootTenantId = rootTenantOf(callerContextService.resolve(user), partnerId);
         Integer userId = user != null ? user.getId() : null;
         return ResponseEntity.ok(notificationService.getNotifications(rootTenantId, "parent", userId));
     }

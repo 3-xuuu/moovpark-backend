@@ -453,10 +453,19 @@ public class PartnerController {
         return ResponseEntity.ok(partnerService.updateStatus(id, status));
     }
 
-    @Operation(summary = "Center Admin: Get child partners with full stats")
+    /**
+     * Danh sách chi nhánh của trung tâm CỦA CALLER. Không nhận {@code centerId} từ client
+     * (ROLE-AUDIT H11-R1, P0-2: trước đây bất kỳ ai cũng liệt kê được chi nhánh của tenant khác).
+     * Caller ở chi nhánh (zone owner/staff) → 403: chi nhánh không có chi nhánh con.
+     */
+    @Operation(summary = "Center Admin: Get child partners of the caller's own center with full stats")
     @GetMapping("/center/sub-partners")
-    public ResponseEntity<List<ChildPartnerSummary>> getChildPartnersWithStats(@RequestParam Integer centerId) {
-        return ResponseEntity.ok(partnerService.getChildPartnersWithStats(centerId));
+    public ResponseEntity<List<ChildPartnerSummary>> getChildPartnersWithStats(@AuthenticationPrincipal User user) {
+        var ctx = callerContextService.resolve(user);
+        if (!ctx.isRootNode()) {
+            throw new ForbiddenException("Chỉ trung tâm gốc mới có danh sách chi nhánh.");
+        }
+        return ResponseEntity.ok(partnerService.getChildPartnersWithStats(ctx.rootId()));
     }
 
     // ──────────────────── System Admin: Complexes (Hyper Licensing) ────────────────────

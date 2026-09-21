@@ -4,8 +4,9 @@ import com.moovpark.moovparkbackend.dto.request.UpdateTranslationReviewRequest;
 import com.moovpark.moovparkbackend.dto.response.TranslationReviewResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
-import com.moovpark.moovparkbackend.models.enums.UserRole;
-import com.moovpark.moovparkbackend.services.PartnerService;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.TranslationReviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +15,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,23 +25,21 @@ import java.util.Map;
 /**
  * Endpoints cho admin review/edit cac ban dich Azure truoc khi public.
  *
- * Scope:
- *   - SYSTEM_ADMIN: thay all rows (partnerId=null cho phep cross-tenant view).
- *   - CENTER/COMPLEX/PARTNER/staff: scope ve partnerId cua chinh minh.
- *
- * WHY khong dung @PreAuthorize per-method?
- *   → Scope check da dua vao getEffectivePartnerId(user) — neu user khong phai
- *     SYSTEM_ADMIN se buoc partnerId = user.partnerId, khong cho qua null. Don gian
- *     hon viec mix annotation + manual check.
+ * Scope (ROLE-AUDIT H12 FO-2, P0-3):
+ *   - SYSTEM_ADMIN: thay all rows (partnerId=null) — nhận diện bằng ROLE tường minh.
+ *   - CENTER/COMPLEX/PARTNER: scope về node của chính mình qua {@link CallerContextService}.
+ *   - Mọi principal khác (teacher/parent/staff) bị chặn ở @PreAuthorize; và nếu lọt tới
+ *     đây thì {@code ctx.partnerId()} fail-closed, KHÔNG còn nhánh {@code catch → null = xem tất cả}.
  */
 @RestController
+@PreAuthorize("hasAnyRole('SYSTEM_ADMIN', 'CENTER', 'COMPLEX', 'PARTNER')")
 @RequestMapping("/api/translation-reviews")
 @RequiredArgsConstructor
 @Tag(name = "Translation Review", description = "Admin review/edit ban dich Azure")
 public class TranslationReviewController {
 
     private final TranslationReviewService reviewService;
-    private final PartnerService partnerService;
+    private final CallerContextService callerContextService;
 
     /** @deprecated Use paginated GET /api/translation-reviews. */
     @Deprecated
@@ -141,37 +141,20 @@ public class TranslationReviewController {
     // ==========================================
 
     /**
-     * Resolve partnerId scope cho query:
-     *   - SYSTEM_ADMIN → null (xem all)
-     *   - other → partnerId cua user (luon non-null sau auth)
-     *
-     * WHY khong throw khi staff khong co partnerId? Vi staff dang nhap luon attached
-     * vao 1 Partner thong qua user.partnerId. Edge case null se tra empty list, an toan.
+     * SYSTEM_ADMIN → null (xem tất cả). Persona tenant → node của mình.
+     * PARENT/TEACHER không tới được đây (PreAuthorize); nếu tới, {@code partnerId()} ném 403.
      */
     private Integer scopePartnerId(User user) {
-        if (user.getRoles() != null && user.getRoles().contains(UserRole.SYSTEM_ADMIN)) {
-            return null;
-        }
-        return resolvePartnerId(user);
+        CallerContext ctx = callerContextService.resolve(user);
+        return ctx.isSystemAdmin() ? null : ctx.partnerId();
     }
 
-    /**
-     * Chan cross-tenant: user role thuong khong duoc xem review cua tenant khac.
-     */
+    /** Chặn cross-tenant với endpoint theo {id}. */
     private void ensureSameTenant(User user, Integer rowPartnerId) {
-        if (user.getRoles() != null && user.getRoles().contains(UserRole.SYSTEM_ADMIN)) return;
-        Integer myPartnerId = resolvePartnerId(user);
-        if (myPartnerId == null || !myPartnerId.equals(rowPartnerId)) {
-            throw new RuntimeException("Forbidden: cross-tenant translation review access");
-        }
-    }
-
-    private Integer resolvePartnerId(User user) {
-        // Reuse PartnerService logic — Partner.userId = user.id.
-        try {
-            return partnerService.findByUserId(user.getId()).id();
-        } catch (Exception e) {
-            return null;
+        Integer mine = scopePartnerId(user);
+        if (mine == null) return; // SYSTEM_ADMIN
+        if (!mine.equals(rowPartnerId)) {
+            throw new ForbiddenException("Bản dịch này thuộc trung tâm khác.");
         }
     }
 }
