@@ -9,6 +9,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.Staff;
 import com.moovpark.moovparkbackend.models.Student;
+import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.TranslationReview;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.PartnerStatus;
@@ -26,6 +27,7 @@ import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.RegistrationRequestRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.StudentRepository;
+import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
@@ -78,6 +80,7 @@ abstract class RoleAuditTestSupport {
     @Autowired StaffRepository staffRepository;
     @Autowired ParentRepository parentRepository;
     @Autowired StudentRepository studentRepository;
+    @Autowired TeacherRepository teacherRepository;
     @Autowired CertificateStudentRepository certificateStudentRepository;
     @Autowired TranslationReviewRepository translationReviewRepository;
     @Autowired NotificationRepository notificationRepository;
@@ -149,6 +152,17 @@ abstract class RoleAuditTestSupport {
                 .isActive(true)
                 .build();
         staffRepository.save(s);
+        return u;
+    }
+
+    protected User teacherOf(Partner root) {
+        User u = user("teacher", UserRole.TEACHER);
+        Teacher t = Teacher.builder()
+                .userId(u.getId())
+                .rootTenantId(root.getId())
+                .fullName("Teacher " + uid())
+                .build();
+        teacherRepository.save(t);
         return u;
     }
 
