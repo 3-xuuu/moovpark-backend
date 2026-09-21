@@ -1,19 +1,19 @@
 spring:
-  datasource:
-    # Hibernate's H2 dialect emits TINYINT for ordinal enums. PostgreSQL mode in
-    # H2 2.3 rejects that type, so use native H2 mode for repository integration tests.
-    url: jdbc:h2:mem:moovpark-test;DB_CLOSE_DELAY=-1
-    username: sa
-    password:
-    driver-class-name: org.h2.Driver
+  # DataSource: Postgres 16 nhúng, bean @Primary trong
+  # testsupport/EmbeddedPostgresAutoConfiguration — KHÔNG cấu hình spring.datasource ở đây.
   flyway:
+    # Flyway của dự án KHÔNG dựng được schema từ DB trống: baseline-version 20260715.02,
+    # không migration nào CREATE TABLE partners/users/students (schema gốc do Hibernate
+    # sinh, xem application.yml). Cho tới khi có V0__baseline, test phải để Hibernate
+    # dựng schema. Ticket: docs/ROLE-FIX-LOG.md mục Testcontainers.
     enabled: false
   jpa:
     hibernate:
-      ddl-auto: create-drop
+      # create (không -drop): server nhúng tắt theo JVM, mỗi context đã có DB riêng.
+      ddl-auto: create
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.H2Dialect
+        dialect: org.hibernate.dialect.PostgreSQLDialect
 
 # Deterministic, non-secret placeholders keep the context smoke test independent
 # from a developer's local .env and from deployment credentials.

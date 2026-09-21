@@ -78,8 +78,13 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
-    // Isolate Spring context tests from the developer/production PostgreSQL instance.
-    testRuntimeOnly 'com.h2database:h2'
+    // Postgres THẬT cho test (io.zonky embedded-postgres, không cần Docker), thay H2:
+    //   H2 không dựng được cột jsonb (subscription_plans, plan_limits, promo_codes) →
+    //   mọi luồng qua PlanQuotaValidator 500, không viết được contract test.
+    //   BOM ghim major 16 = prod (docker-compose.yml: postgres:16-alpine).
+    //   Cấu hình DataSource: src/test/java/.../testsupport/EmbeddedPostgresAutoConfiguration.
+    testImplementation platform('io.zonky.test.postgres:embedded-postgres-binaries-bom:16.15.0')
+    testImplementation 'io.zonky.test:embedded-postgres:2.2.2'
     // WHY test-only: pdfbox den qua openhtmltopdf-pdfbox, nhung la transitive cua mot
     //   `implementation` -> khong len compileClasspath cua test. Test PDF phai BOC CHU
     //   ra khoi file de bat loi font (tieng Viet hoa "#"); chi dem byte thi test van xanh.
