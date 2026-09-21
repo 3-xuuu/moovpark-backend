@@ -37,3 +37,7 @@ out/
 .vscode/
 
 .env
+
+# DB backup dumps (pg_dump -Fc / --data-only) — chứa dữ liệu thật, không commit.
+# Backup thật lưu NGOÀI repo (xem docs/ROLE-FIX-LOG.md mục baseline schema).
+*.dump

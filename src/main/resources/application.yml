@@ -58,23 +58,23 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-    # WHY baseline-on-migrate=true?
-    #   - DB hien tai da co schema (tao tu ddl-auto: update truoc khi co Flyway).
-    #     Lan dau Flyway chay → tao bang flyway_schema_history va mark schema hien tai
-    #     la "baseline", KHONG cog re-run cac migration cu (vi DB da co table roi).
+    # WHY baseline-on-migrate=true? (V0 re-baseline, 21/09/2026 — xem ticket
+    # "V0 baseline schema" trong docs/ROLE-FIX-LOG.md)
+    #   - 240 migration truoc ngay 21/09/2026 (V20260418_01..V20260919_02) da duoc GOP TRON
+    #     vao V0__baseline_schema.sql (pg_dump --schema-only THAT tu prod, khong dung tay) va
+    #     doi sang db-migration-archive/ (khong con nam trong `locations` o tren).
+    #   - DB CO SAN schema (prod/dev cu) + KHONG CO bang flyway_schema_history (da bi rename
+    #     truoc khi deploy, xem runbook) → Flyway tu baseline o version duoi day → V0 (version 0)
+    #     nam DUOI-BANG baseline → KHONG chay lai (dung schema da co san roi, chi la danh dau).
+    #   - DB RONG (may dev moi, CI) → khong co gi de baseline → V0 chay THAT nhu 1 migration
+    #     binh thuong, tao toan bo schema tu dau.
+    #   - Migration MOI (sau V0) luon version > 0, chay binh thuong nhu cu.
+    #   - Sau khi MOI moi truong (prod + moi may dev) da chuyen xong sang V0 (buoc 7 runbook):
+    #     tat co nay ve false — de true vinh vien la fail-open (schema khong rong bat ky,
+    #     khong co history, se tu baseline am tham thay vi bao loi ro rang).
     baseline-on-migrate: true
-    # WHY baseline-version = "20260516.05" (cao hon TAT CA file V*.sql hien tai)?
-    #   - Sau khi migrate MSSQL → PostgreSQL voi fresh DB rong:
-    #     Spring Boot chay Flyway TRUOC Hibernate JPA. Neu de baseline thap, Flyway
-    #     se thu run V20260418_01 → fail vi table `partners` chua ton tai
-    #     (Hibernate ddl-auto chua chay).
-    #   - Bump baseline len cao nhat → Flyway baseline qua HET migration cu ngay
-    #     lan dau, Hibernate ddl-auto: update tu tao schema tu entity.
-    #   - Migration MOI (V20260517+) van run binh thuong nhu cu.
-    #   - Khi can lay lai V20260418..V20260516 history (vd setup CI fresh):
-    #     ha baseline-version xuong "0" + tat ddl-auto. Khong can lam vay trong dev flow.
-    baseline-version: "20260715.02"
-    baseline-description: "Baseline after MSSQL->PostgreSQL migration (fresh DB, Hibernate creates schema)"
+    baseline-version: "0"
+    baseline-description: "V0 baseline schema — pg_dump --schema-only cua prod ngay 21/09/2026, gop 240 migration cu (xem db-migration-archive/README.md)"
     # WHY validate-on-migrate=false ban dau?
     #   - Cac file cu chua chac da chay 100% giong nhau giua dev/staging/prod
     #     (vi truoc do Hibernate ddl-auto tu sinh). Bat validate gat se fail.
