@@ -145,7 +145,7 @@ public class PartnerRegistrationController {
         assertCanSettlePayments(user);
         // Đợt B: root cấu hình role được "đã nhận tiền" (finance_settings) — chạy sau route role.
         financeSettingsService.assertCanConfirmPayments(user);
-        registrationService.confirmInvoice(request, proof, getPartnerId(user), user.getId());
+        registrationService.confirmInvoice(request, proof, getPartnerId(user), user);
         return ResponseEntity.ok().build();
     }
 
@@ -156,7 +156,7 @@ public class PartnerRegistrationController {
             @Valid @RequestBody CreatePaymentIntentRequest request,
             @AuthenticationPrincipal User user) {
         assertCanSettlePayments(user);
-        return ResponseEntity.ok(registrationService.createPaymentIntent(id, request, getPartnerId(user)));
+        return ResponseEntity.ok(registrationService.createPaymentIntent(id, request, getPartnerId(user), user));
     }
 
     @Operation(summary = "Chọn gói học phí cho đơn đã PAID — sinh khoản thu (Pha 2) cho phụ huynh tự trả")

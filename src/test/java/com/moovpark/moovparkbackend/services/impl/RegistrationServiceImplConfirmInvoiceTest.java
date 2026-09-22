@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.ConfirmInvoiceRequest;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.BankAccount;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.ManualPaymentProof;
@@ -9,12 +10,18 @@ import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
@@ -50,10 +57,16 @@ class RegistrationServiceImplConfirmInvoiceTest {
     private MoovPassKeyService moovPassKeyService;
     private RevenueLedgerService revenueLedgerService;
     private FileService fileService;
+    private CallerContextService callerContextService;
+    private FinanceSettingsService financeSettingsService;
 
     private RegistrationServiceImpl service;
 
     private final BankAccountService bankAccountService = mock(BankAccountService.class);
+
+    /** Mặc định caller trong các test không liên quan tới P0-11 (trần giảm giá). */
+    private static final User OWNER = User.builder().id(99).build();
+    private static final User STAFF = User.builder().id(2).build();
 
     @BeforeEach
     void setUp() {
@@ -65,6 +78,15 @@ class RegistrationServiceImplConfirmInvoiceTest {
         moovPassKeyService = mock(MoovPassKeyService.class);
         revenueLedgerService = mock(RevenueLedgerService.class);
         fileService = mock(FileService.class);
+        callerContextService = mock(CallerContextService.class);
+        financeSettingsService = mock(FinanceSettingsService.class);
+        // Mặc định caller = chủ trường (không giới hạn) — các test không liên quan tới
+        // P0-11 không phải quan tâm CallerContext. Test riêng cho staff tự stub lại.
+        when(callerContextService.resolve(OWNER)).thenReturn(
+                new CallerContext(10, 10, true, null, null, true, "Center", "Center"));
+        when(callerContextService.resolve(STAFF)).thenReturn(
+                new CallerContext(10, 10, true, 55, StaffRole.RECEPTION, false, "Center", "Center"));
+        when(financeSettingsService.getForTree(any())).thenReturn(FinanceSettings.defaults());
 
         service = new RegistrationServiceImpl(
                 registrationRepository,
@@ -84,7 +106,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 mock(TuitionPaymentGatewayResolver.class),
                 mock(NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
-                bankAccountService);
+                bankAccountService,
+                callerContextService, financeSettingsService);
 
         when(fileService.saveFile(any(), any())).thenReturn("proof.jpg");
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
@@ -123,7 +146,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.of(charge));
 
-        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99);
+        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER);
 
         InOrder order = inOrder(tuitionChargeRepository, registrationRepository);
         order.verify(tuitionChargeRepository).findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE);
@@ -139,7 +162,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.of(charge));
 
-        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99);
+        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER);
 
         assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.PAID);
         assertThat(charge.getInvoiceId()).isEqualTo(777);
@@ -154,9 +177,81 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.empty());
 
-        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99);
+        service.confirmInvoice(req(), new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER);
 
         verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    // ── confirmInvoice: P0-11 (Đợt D) staff gõ tay số tiền ──────────────
+
+    private ConfirmInvoiceRequest reqWithAmount(BigDecimal amount, String note) {
+        return new ConfirmInvoiceRequest(1, amount, note, 0, null,
+                null, null, null, null, null, null,
+                false, null, null, null, null);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: đơn CHƯA có khoản thu, nhân viên gõ tay số tiền -> ForbiddenException")
+    void confirmInvoice_staffNoTuitionCharge_isForbidden() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.confirmInvoice(req(),
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, STAFF))
+                .isInstanceOf(ForbiddenException.class);
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: đơn CÓ khoản thu, nhân viên giảm quá 20% giá gốc -> ForbiddenException")
+    void confirmInvoice_staffAmountExceedingDiscountCap_isForbidden() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        var charge = TuitionCharge.builder().id(5).registrationRequestId(1).status(TuitionChargeStatus.DUE)
+                .baseAmount(BigDecimal.valueOf(1_000_000)).totalAmount(BigDecimal.valueOf(1_000_000)).build();
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.of(charge));
+
+        // Giá gốc 1.000.000, staff gõ 700.000 = giảm 30% -> vượt trần 20%.
+        assertThatThrownBy(() -> service.confirmInvoice(reqWithAmount(BigDecimal.valueOf(700_000), "Ưu đãi"),
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, STAFF))
+                .isInstanceOf(ForbiddenException.class);
+        verify(invoiceRepository, never()).save(any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: đơn CÓ khoản thu, nhân viên gõ số tiền trong trần 20% kèm lý do -> xác nhận được")
+    void confirmInvoice_staffAmountWithinDiscountCap_succeeds() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        var charge = TuitionCharge.builder().id(5).registrationRequestId(1).status(TuitionChargeStatus.DUE)
+                .baseAmount(BigDecimal.valueOf(1_000_000)).totalAmount(BigDecimal.valueOf(1_000_000)).build();
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.of(charge));
+
+        // Giá gốc 1.000.000, staff gõ 850.000 = giảm 15% -> trong trần 20%.
+        service.confirmInvoice(reqWithAmount(BigDecimal.valueOf(850_000), "Học sinh cũ"),
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, STAFF);
+
+        verify(invoiceRepository).save(any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: đơn CÓ khoản thu, nhân viên giảm giá không lý do -> BusinessException")
+    void confirmInvoice_staffAmountDiscountWithoutReason_throws() {
+        var registration = paidRegistration();
+        when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
+        var charge = TuitionCharge.builder().id(5).registrationRequestId(1).status(TuitionChargeStatus.DUE)
+                .baseAmount(BigDecimal.valueOf(1_000_000)).totalAmount(BigDecimal.valueOf(1_000_000)).build();
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.of(charge));
+
+        assertThatThrownBy(() -> service.confirmInvoice(reqWithAmount(BigDecimal.valueOf(850_000), null),
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, STAFF))
+                .isInstanceOf(BusinessException.class);
+        verify(invoiceRepository, never()).save(any());
     }
 
     // ── Đợt A: chứng cứ thanh toán (COLLECTION_HUB_PLAN) ─────────────────
@@ -177,7 +272,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 null, "NGUYEN VAN A", "Vietcombank", "6789", null, "FT123",
                 false, null, null, null, null);
 
-        service.confirmInvoice(req, new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99);
+        service.confirmInvoice(req, new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER);
 
         ArgumentCaptor<Invoice> captor = ArgumentCaptor.forClass(Invoice.class);
         verify(invoiceRepository).save(captor.capture());
@@ -200,7 +295,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.empty());
 
-        service.confirmInvoice(cashReq(), null, 10, 99);
+        service.confirmInvoice(cashReq(), null, 10, OWNER);
 
         ArgumentCaptor<Invoice> captor = ArgumentCaptor.forClass(Invoice.class);
         verify(invoiceRepository).save(captor.capture());
@@ -223,9 +318,9 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 false, null, null, null, null);
 
         assertThatThrownBy(() -> service.confirmInvoice(noBank,
-                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99))
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER))
                 .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> service.confirmInvoice(req(), null, 10, 99))
+        assertThatThrownBy(() -> service.confirmInvoice(req(), null, 10, OWNER))
                 .isInstanceOf(BusinessException.class);
         verify(invoiceRepository, never()).save(any());
     }
@@ -241,7 +336,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
                 false, null, null, null, null);
 
         assertThatThrownBy(() -> service.confirmInvoice(online,
-                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, 99))
+                new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER))
                 .isInstanceOf(BusinessException.class);
     }
 

@@ -2,15 +2,24 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.moovpark.moovparkbackend.dto.request.CreatePaymentIntentRequest;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.TuitionCharge;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
+import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
@@ -49,8 +58,15 @@ class RegistrationServiceImplPaymentIntentTest {
     private TuitionPaymentIntentRepository tuitionPaymentIntentRepository;
     private TuitionPaymentGatewayResolver tuitionGatewayResolver;
     private StudentClassRepository studentClassRepository;
+    private TuitionChargeRepository tuitionChargeRepository;
+    private CallerContextService callerContextService;
+    private FinanceSettingsService financeSettingsService;
 
     private RegistrationServiceImpl service;
+
+    /** Mặc định caller trong các test không liên quan tới P0-11 (trần giảm giá). */
+    private static final User OWNER = User.builder().id(1).build();
+    private static final User STAFF = User.builder().id(2).build();
 
     @BeforeEach
     void setUp() {
@@ -61,12 +77,22 @@ class RegistrationServiceImplPaymentIntentTest {
         revenueLedgerService = mock(RevenueLedgerService.class);
         tuitionPaymentIntentRepository = mock(TuitionPaymentIntentRepository.class);
         tuitionGatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+        tuitionChargeRepository = mock(TuitionChargeRepository.class);
+        callerContextService = mock(CallerContextService.class);
+        financeSettingsService = mock(FinanceSettingsService.class);
         // applyOnlinePayment quy đổi số tiền qua gateway của CHÍNH đơn (intent.provider).
         // GOTCHA: phải dựng gateway TRƯỚC rồi mới thenReturn — vndGateway() có when()
         // bên trong, gọi lồng trong thenReturn là Mockito ném UnfinishedStubbingException.
         TuitionPaymentGateway defaultGateway = vndGateway();
         when(tuitionGatewayResolver.gatewayFor(any())).thenReturn(defaultGateway);
         studentClassRepository = mock(StudentClassRepository.class);
+        // Mặc định caller = chủ trường (không giới hạn) — các test không liên quan tới
+        // P0-11 không phải quan tâm CallerContext. Test riêng cho staff tự stub lại.
+        when(callerContextService.resolve(OWNER)).thenReturn(
+                new CallerContext(42, 42, true, null, null, true, "Center", "Center"));
+        when(callerContextService.resolve(STAFF)).thenReturn(
+                new CallerContext(42, 42, true, 55, StaffRole.RECEPTION, false, "Center", "Center"));
+        when(financeSettingsService.getForTree(any())).thenReturn(FinanceSettings.defaults());
 
         service = new RegistrationServiceImpl(
                 registrationRepository,
@@ -82,11 +108,12 @@ class RegistrationServiceImplPaymentIntentTest {
                 moovPassKeyService,
                 revenueLedgerService,
                 tuitionPaymentIntentRepository,
-                mock(TuitionChargeRepository.class),
+                tuitionChargeRepository,
                 tuitionGatewayResolver,
                 mock(NotificationService.class),
                 mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
-                mock(BankAccountService.class));
+                mock(BankAccountService.class),
+                callerContextService, financeSettingsService);
 
         when(moovPassKeyService.issueBundledForRegistration(any(), any())).thenReturn(List.of(1));
     }
@@ -108,7 +135,7 @@ class RegistrationServiceImplPaymentIntentTest {
 
         var req = new CreatePaymentIntentRequest(BigDecimal.valueOf(500_000), null, null, false, null, null, null, null);
 
-        assertThatThrownBy(() -> service.createPaymentIntent(1, req, 42))
+        assertThatThrownBy(() -> service.createPaymentIntent(1, req, 42, OWNER))
                 .isInstanceOf(BusinessException.class);
         verifyNoInteractions(tuitionGatewayResolver);
         verifyNoInteractions(tuitionPaymentIntentRepository);
@@ -137,7 +164,7 @@ class RegistrationServiceImplPaymentIntentTest {
         var req = new CreatePaymentIntentRequest(BigDecimal.valueOf(500_000), "Hoc phi thang 8", 4,
                 false, null, null, null, null);
 
-        var result = service.createPaymentIntent(1, req, 42);
+        var result = service.createPaymentIntent(1, req, 42, OWNER);
 
         assertThat(result.intentId()).isEqualTo(999L);
         assertThat(result.checkoutUrl()).isEqualTo("https://payos/checkout/999");
@@ -182,11 +209,93 @@ class RegistrationServiceImplPaymentIntentTest {
         var request = new CreatePaymentIntentRequest(BigDecimal.valueOf(500_000), null, 4,
                 false, null, null, null, null);
 
-        service.createPaymentIntent(1, request, rootId);
+        service.createPaymentIntent(1, request, rootId, OWNER);
 
         verify(tuitionGatewayResolver).resolveFor(branchId);
         verify(tuitionPaymentIntentRepository, times(2)).save(argThat(intent ->
                 Integer.valueOf(branchId).equals(intent.getPartnerId())));
+    }
+
+    // ── createPaymentIntent: P0-11 (Đợt D) staff gõ tay số tiền ─────────
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: đơn CHƯA có khoản thu, nhân viên gõ tay số tiền -> ForbiddenException")
+    void createPaymentIntent_staffNoTuitionCharge_isForbidden() {
+        var registration = paidRegistration(1, 42);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatus(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.empty());
+
+        var req = new CreatePaymentIntentRequest(BigDecimal.valueOf(500_000), null, null, false, null, null, null, null);
+
+        assertThatThrownBy(() -> service.createPaymentIntent(1, req, 42, STAFF))
+                .isInstanceOf(ForbiddenException.class);
+        verifyNoInteractions(tuitionGatewayResolver);
+        verifyNoInteractions(tuitionPaymentIntentRepository);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: đơn CÓ khoản thu, nhân viên gõ số tiền giảm quá 20% giá gốc -> ForbiddenException")
+    void createPaymentIntent_staffAmountExceedingDiscountCap_isForbidden() {
+        var registration = paidRegistration(1, 42);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+        var charge = TuitionCharge.builder().id(5).registrationRequestId(1).status(TuitionChargeStatus.DUE)
+                .baseAmount(BigDecimal.valueOf(1_000_000)).totalAmount(BigDecimal.valueOf(1_000_000)).build();
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatus(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.of(charge));
+
+        // Giá gốc 1.000.000, staff gõ 700.000 = giảm 30% -> vượt trần 20%.
+        var req = new CreatePaymentIntentRequest(BigDecimal.valueOf(700_000), "Ưu đãi", null, false, null, null, null, null);
+
+        assertThatThrownBy(() -> service.createPaymentIntent(1, req, 42, STAFF))
+                .isInstanceOf(ForbiddenException.class);
+        verifyNoInteractions(tuitionPaymentIntentRepository);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: đơn CÓ khoản thu, nhân viên gõ số tiền trong trần 20% kèm lý do -> tạo được link")
+    void createPaymentIntent_staffAmountWithinDiscountCap_succeeds() {
+        var registration = paidRegistration(1, 42);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+        var charge = TuitionCharge.builder().id(5).registrationRequestId(1).status(TuitionChargeStatus.DUE)
+                .baseAmount(BigDecimal.valueOf(1_000_000)).totalAmount(BigDecimal.valueOf(1_000_000)).build();
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatus(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.of(charge));
+        when(tuitionPaymentIntentRepository.save(any(TuitionPaymentIntent.class)))
+                .thenAnswer(inv -> {
+                    TuitionPaymentIntent i = inv.getArgument(0);
+                    if (i.getId() == null) i.setId(999L);
+                    return i;
+                });
+        TuitionPaymentGateway gateway = vndGateway();
+        Map<String, String> creds = Map.of("clientId", "c");
+        when(tuitionGatewayResolver.resolveFor(42)).thenReturn(new Resolved(gateway, creds));
+        when(gateway.createCheckout(any(), eq(creds)))
+                .thenReturn(new TuitionCheckoutResult("https://payos/checkout/999", "qr-data", 999L, "link-1"));
+
+        // Giá gốc 1.000.000, staff gõ 850.000 = giảm 15% -> trong trần 20%.
+        var req = new CreatePaymentIntentRequest(BigDecimal.valueOf(850_000), "Học sinh cũ", null, false, null, null, null, null);
+
+        var result = service.createPaymentIntent(1, req, 42, STAFF);
+
+        assertThat(result.intentId()).isEqualTo(999L);
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: đơn CÓ khoản thu, nhân viên giảm giá không lý do -> BusinessException")
+    void createPaymentIntent_staffAmountDiscountWithoutReason_throws() {
+        var registration = paidRegistration(1, 42);
+        when(registrationRepository.findById(1)).thenReturn(Optional.of(registration));
+        var charge = TuitionCharge.builder().id(5).registrationRequestId(1).status(TuitionChargeStatus.DUE)
+                .baseAmount(BigDecimal.valueOf(1_000_000)).totalAmount(BigDecimal.valueOf(1_000_000)).build();
+        when(tuitionChargeRepository.findByRegistrationRequestIdAndStatus(1, TuitionChargeStatus.DUE))
+                .thenReturn(Optional.of(charge));
+
+        var req = new CreatePaymentIntentRequest(BigDecimal.valueOf(850_000), null, null, false, null, null, null, null);
+
+        assertThatThrownBy(() -> service.createPaymentIntent(1, req, 42, STAFF))
+                .isInstanceOf(BusinessException.class);
+        verifyNoInteractions(tuitionPaymentIntentRepository);
     }
 
     // ── applyOnlinePayment ──────────────────────────────────────────────

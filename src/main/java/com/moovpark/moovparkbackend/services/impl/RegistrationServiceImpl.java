@@ -19,7 +19,9 @@ import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentSourceType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.FileService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
@@ -41,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -80,6 +83,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
     private final BankAccountService bankAccountService;
+    private final CallerContextService callerContextService;
+    private final FinanceSettingsService financeSettingsService;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -402,7 +407,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      */
     @Override
     @Transactional
-    public void confirmInvoice(ConfirmInvoiceRequest req, MultipartFile proof, Integer partnerId, Integer staffUserId) {
+    public void confirmInvoice(ConfirmInvoiceRequest req, MultipartFile proof, Integer partnerId, User caller) {
         // Khoá charge (nếu registration này có 1 khoản TuitionCharge đang DUE
         // — Pha 2, docs/TUITION_PLAN.md) TRƯỚC KHI khoá registration — PHẢI
         // đúng thứ tự với luồng cổng (TuitionChargeServiceImpl.applyOnlinePayment:
@@ -416,6 +421,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .orElse(null);
 
         var registration = findOwnedRequestForUpdate(req.registrationRequestId(), partnerId);
+
+        // ROLE-AUDIT P0-11 (Đợt D): staff chỉ gõ tay được số tiền khi đơn ĐÃ có khoản
+        // thu (xem javadoc assertAmountAllowedForRegistration).
+        assertAmountAllowedForRegistration(partnerId, caller, dueCharge, req.amount(), req.note());
 
         // Endpoint này là luồng TAY. Cổng online đi qua webhook → applyOnlinePayment.
         InvoicePaymentMethod method = req.effectiveMethod();
@@ -446,7 +455,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         InvoiceContent content = new InvoiceContent(req.amount(), req.note(), req.sessions(),
                 req.invoiceRequested(), req.companyName(), req.taxCode(), req.invoiceAddress(), req.invoiceEmail());
         Invoice invoice = applyConfirmedPayment(registration, ownerPartnerId, content,
-                PaymentEvidence.manual(method, proofUrl, bankSnapshot, sender, staffUserId));
+                PaymentEvidence.manual(method, proofUrl, bankSnapshot, sender, caller.getId()));
 
         // PH có thể đã chờ trả online (charge DUE) nhưng staff xác nhận tay
         // trước (chuyển khoản trực tiếp, ngoài luồng cổng) — settle charge
@@ -492,6 +501,45 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     }
 
     /**
+     * ROLE-AUDIT P0-11 (Đợt D): staff gõ tay số tiền ở {@code confirmInvoice} /
+     * {@code createPaymentIntent} — 2 trong 5 đường phát hiện lúc khảo sát trước P0-10
+     * (xem ROLE-FIX-LOG.md, mục "kiểm thêm đường sửa thẳng số tiền").
+     *
+     * <p>Quyết định (22/09/2026): đơn KHÔNG có {@code TuitionCharge} DUE — staff bị
+     * chặn hoàn toàn (403), không có "giá gốc" nào trong hệ thống để so; phải tạo
+     * khoản thu (chọn gói học phí) trước. Đơn ĐÃ có charge — staff gõ được, nhưng số
+     * tiền không được thấp hơn {@code charge.baseAmount} quá
+     * {@link FinanceSettings#effectiveMaxDiscountPercentForStaff()}%, bắt buộc lý do
+     * (tái dùng field {@code note} — request không có field lý do riêng, mirror cách
+     * P0-10 tái dùng {@code TopUpSessionsRequest.note}). Chủ trường không giới hạn ở
+     * cả 2 trường hợp.</p>
+     */
+    private void assertAmountAllowedForRegistration(Integer partnerId, User caller, TuitionCharge dueCharge,
+                                                     BigDecimal amount, String note) {
+        if (callerContextService.resolve(caller).isOwner()) return;
+        if (dueCharge == null) {
+            throw new ForbiddenException("Chỉ chủ trường mới tự gõ số tiền khi đơn chưa có khoản thu. "
+                    + "Vui lòng tạo khoản thu (chọn gói học phí) cho đơn này trước.");
+        }
+        if (amount == null) return;
+        BigDecimal baseAmount = dueCharge.getBaseAmount();
+        if (baseAmount == null) return;
+        BigDecimal discount = baseAmount.subtract(amount);
+        if (discount.signum() <= 0) return; // amount >= baseAmount — không phải giảm giá.
+        if (note == null || note.isBlank()) {
+            throw new BusinessException("Vui lòng nhập lý do khi giảm giá.");
+        }
+        int maxPercent = financeSettingsService.getForTree(partnerId).effectiveMaxDiscountPercentForStaff();
+        BigDecimal maxDiscount = baseAmount.multiply(BigDecimal.valueOf(maxPercent))
+                .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP);
+        if (discount.compareTo(maxDiscount) > 0) {
+            throw new ForbiddenException(
+                    ("Nhân viên chỉ được giảm tối đa %d%% giá khoản thu. Vượt quá cần chủ trường thực hiện.")
+                            .formatted(maxPercent));
+        }
+    }
+
+    /**
      * Tạo link thanh toán online (PayOS/VNPAY/Stripe) cho đơn đã PAID — Bước 1 (staff
      * chốt số tiền bằng tay, xem TuitionPaymentIntent javadoc). id vừa tạo dùng thẳng
      * làm orderCode gửi cổng — không cần sinh mã riêng.
@@ -499,11 +547,18 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional
     public PaymentIntentResponse createPaymentIntent(Integer registrationRequestId,
-                                                       CreatePaymentIntentRequest req, Integer partnerId) {
+                                                       CreatePaymentIntentRequest req, Integer partnerId, User caller) {
         var registration = findOwnedRequest(registrationRequestId, partnerId);
         if (registration.getStatus() != RegistrationStatus.PAID) {
             throw new BusinessException("Chỉ tạo link thanh toán cho đơn đã duyệt (PAID).");
         }
+
+        // ROLE-AUDIT P0-11 (Đợt D): staff chỉ gõ tay được số tiền khi đơn ĐÃ có khoản
+        // thu (xem javadoc assertAmountAllowedForRegistration).
+        var dueCharge = tuitionChargeRepository
+                .findByRegistrationRequestIdAndStatus(registrationRequestId, TuitionChargeStatus.DUE)
+                .orElse(null);
+        assertAmountAllowedForRegistration(partnerId, caller, dueCharge, req.amount(), req.note());
 
         // Payment/invoice thuộc chi nhánh sở hữu registration, kể cả khi root là
         // người thao tác. Gateway resolver sẽ fallback lên cấu hình root nếu zone

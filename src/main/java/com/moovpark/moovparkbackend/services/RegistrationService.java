@@ -10,6 +10,7 @@ import com.moovpark.moovparkbackend.models.ManualPaymentProof;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
@@ -67,9 +68,14 @@ public interface RegistrationService {
     /**
      * THE critical workflow: upload proof → create invoice → confirm registration → create StudentClass.
      *
-     * @param staffUserId users.id của người bấm xác nhận — ghi vào Invoice.confirmedBy (đợt A).
+     * @param caller người bấm xác nhận — {@code caller.getId()} ghi vào
+     *               Invoice.confirmedBy (đợt A). ROLE-AUDIT P0-11 (Đợt D): đổi từ
+     *               {@code Integer staffUserId} vì cần resolve caller có phải chủ
+     *               trường không (staff chỉ gõ tay số tiền được khi đơn ĐÃ có khoản
+     *               thu, xem {@code RegistrationServiceImpl
+     *               .assertAmountAllowedForRegistration}).
      */
-    void confirmInvoice(ConfirmInvoiceRequest request, MultipartFile proof, Integer partnerId, Integer staffUserId);
+    void confirmInvoice(ConfirmInvoiceRequest request, MultipartFile proof, Integer partnerId, User caller);
 
     // ──── Thanh toán online (PayOS...) ────
 
@@ -77,9 +83,13 @@ public interface RegistrationService {
      * Staff chốt số tiền (bằng tay — chưa có giá học phí lưu sẵn, xem
      * TuitionPaymentIntent javadoc) → tạo link thanh toán cho registration đã
      * PAID (đã duyệt). Gửi link trả về cho phụ huynh tự trả.
+     *
+     * @param caller ROLE-AUDIT P0-11 (Đợt D): staff chỉ gõ tay số tiền được khi đơn
+     *               ĐÃ có khoản thu (xem {@code RegistrationServiceImpl
+     *               .assertAmountAllowedForRegistration}); chủ trường không giới hạn.
      */
     PaymentIntentResponse createPaymentIntent(Integer registrationRequestId,
-                                               CreatePaymentIntentRequest request, Integer partnerId);
+                                               CreatePaymentIntentRequest request, Integer partnerId, User caller);
 
     /**
      * Áp dụng 1 giao dịch cổng thanh toán ĐÃ VERIFY CHỮ KÝ (caller — webhook

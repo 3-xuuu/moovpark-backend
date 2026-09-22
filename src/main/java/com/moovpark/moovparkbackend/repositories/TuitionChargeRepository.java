@@ -49,6 +49,15 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
      */
     Optional<TuitionCharge> findFirstByRegistrationRequestIdOrderByCreatedAtDesc(Integer registrationRequestId);
 
+    /**
+     * Đọc KHÔNG khoá — dùng ở {@code RegistrationServiceImpl.createPaymentIntent}
+     * (ROLE-AUDIT P0-11, Đợt D) chỉ để biết đơn đã có khoản thu DUE hay chưa (quyết
+     * định staff có được tự gõ số tiền không), không mutate charge nên không cần
+     * khoá bi quan như bản {@code ForUpdate} dùng ở confirmInvoice.
+     */
+    Optional<TuitionCharge> findByRegistrationRequestIdAndStatus(
+            Integer registrationRequestId, TuitionChargeStatus status);
+
     /** Đợt C hub Thu tiền: khoản phải thu của 1 scope (partner + zone con hoặc 1 zone). */
     List<TuitionCharge> findByPartnerIdInOrderByCreatedAtDesc(java.util.Collection<Integer> partnerIds);
 
