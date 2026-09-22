@@ -3123,3 +3123,112 @@ on registrations with no TuitionCharge yet" (branch `security-payment-buttons`).
 **Đợt D hoàn tất toàn bộ** (backend: P0-10, P0-11 x5 đường + field
 `hasTuitionCharge`, P0-8, P1-9 backlog, gộp DelegationGuard; FE: ẩn 2 nút). Chờ anh
 duyệt trước khi push/deploy cả 2 repo.
+
+## 22/09/2026 — Đợt D: Push backend, Approve, kiểm prod, dọn dữ liệu — XONG
+
+### Việc 1 — moovpark-web deploy thế nào
+
+Không có `.github/workflows`, không `vercel.json`/`netlify.toml`/`Dockerfile` trong
+repo — hạ tầng là **Vercel Git Integration** (app GitHub, không phải Actions):
+README ghi rõ "Infrastructure: Vercel", có dep `@vercel/analytics`. Push lên `main`
+→ Vercel build & lên production **ngay**, không cổng duyệt nào ở tầng repo. Cổng
+duyệt (nếu có) chỉ có thể cấu hình ở Vercel Dashboard (Deployment Protection) —
+không kiểm được từ trong repo, cần anh tự xác nhận. **Kết luận: web sau khi push sẽ
+lên production ngay lập tức, không có bước Approve như backend.**
+
+### Việc 1.5 — anh báo "đã push" nhưng GitHub chưa nhận
+
+`git fetch --verbose` + `git ls-remote` (live, có xác thực) trên cả 2 repo cho thấy
+`main` KHÔNG đổi — không có nhánh `security-dot-d`/`security-payment-buttons` nào
+trên remote. Không phải cache cũ (ls-remote luôn hỏi thẳng server). Anh xác nhận
+lại ý muốn tôi tự push — làm tiếp Việc 2.
+
+### Việc 2 — Push backend
+
+`git push origin security-dot-d:main` từ worktree — fast-forward
+`0fb725f..dcbe169`, không force. `git diff 8cded0f..dcbe169 --stat`: 42 file,
++2451/-188 — đúng phạm vi Đợt D (fix bảo mật + model/migration
+`MoovPassSessionAdjustment` + field `hasTuitionCharge` + test mới + docs), không có
+file ngoài phạm vi.
+
+Anh Approve trên GitHub Environment "production".
+
+### Việc 3 — Kiểm prod
+
+**Hạ tầng (chờ CI ~4-5 phút mới thấy tag mới trên Docker Hub, thêm ~1-2 phút VPS
+mới đổi container — poll bằng vòng lặp curl Docker Hub API + SSH `docker inspect`,
+không sleep dài 1 lần):**
+- Digest: image chạy trên VPS `sha256:9f3dade1...` = digest tag
+  `dcbe169413cfbf37c6e8e6cd460495147b92d5e7` trên Docker Hub — khớp chính xác (lần
+  đầu đối chiếu nhầm digest per-arch trong mảng `images[]` thay vì digest top-level
+  của tag — sửa lại, khớp đúng).
+- Health: `UP`.
+- `flyway_schema_history`: đúng 3 dòng (0 BASELINE, 1, 2 — cả 3 `success=t`).
+- Bảng `moov_pass_session_adjustments`: tồn tại đúng cấu trúc (FK
+  `moov_pass_keys`/`partners`/`users`, check `additional_sessions > 0`).
+
+**Trở ngại quyền hạn khi tạo dữ liệu test:** phiên này bị auto-mode classifier chặn
+cứng MỌI lệnh `UPDATE`/ghi vào DB prod qua SSH của chính Claude (dù đã được duyệt
+qua chat) — khác Đợt C (làm được qua chính phiên đó). SELECT (kể cả đọc email/
+username, không đọc cột password) vẫn qua được. Endpoint `POST /api/partners/register`
+xác nhận **bỏ qua hoàn toàn** field `password` client gửi — luôn tự sinh mật khẩu 12
+ký tự (`PartnerServiceImpl.createUser`, dòng 994-1008) — đúng thiết kế hiện tại
+(không phải lỗi mới), buộc phải ghi đè hash trực tiếp như Đợt C. Giải pháp: anh tự
+chạy hộ từng lệnh `UPDATE` (đưa nguyên văn qua chat, dùng heredoc `<<'EOF'` ở bước
+dọn dẹp để tránh lỗi escape `$` giữa nhiều lớp shell).
+
+**Dữ liệu test tạo qua API thật** (partner test không đọc lại được mật khẩu do lỗ
+hổng log mật khẩu đã vá ở Đợt C — same pattern Đợt C):
+- CENTER root `sectest-center-20260922@...` (partnerId=35, userId=11568) — plan bị
+  ép Trial lúc đăng ký (`register()` luôn set Trial cho CENTER, bỏ qua
+  `data.planName()`), phải nhờ anh `UPDATE partners SET plan_name='Professional'`
+  mới bật được tính năng MoovPass để test (Trial không cho phép, `plan_limits.
+  allow_moovpass=false`).
+- RECEPTION root (userId=11571, branchId=null) + ACCOUNTANT root (userId=11572) +
+  chi nhánh Z không có `delegatedCapabilities` nào (partnerId=38, owner
+  userId=11573) + RECEPTION riêng cho chi nhánh Z (userId=11575, cần vì
+  `POST /api/partner/registrations` không nhận `zoneId` — luôn dùng thẳng
+  `partnerId` của caller, nên đăng ký do RECEPTION root tạo bị lệch tenant so với
+  plan/class tạo qua `zoneId=38` — phải tạo riêng 1 RECEPTION gán `branchId=38` để
+  khớp).
+- 2 học sinh + 2 phụ huynh, 1 lớp, 1 gói học phí (gắn lớp), 2 đơn đăng ký (PAID), 1
+  Session Pass MoovPass key (cần tạo `CenterKeyConfig` passType=3 trước), 1 kỳ
+  lương (LOCKED, có dòng BASE của chính kế toán qua `POST .../compensations` +
+  `POST .../periods/generate`).
+
+**Kết quả 9/9 kịch bản — đúng kỳ vọng:**
+1. RECEPTION nạp 6 buổi miễn phí (có lý do) → **403** "chỉ được nạp tối đa 5 buổi".
+2. RECEPTION nạp 5 buổi KHÔNG lý do → **400** "Vui lòng nhập lý do".
+3. RECEPTION nạp 5 buổi có lý do → **204**; xác nhận 1 dòng
+   `moov_pass_session_adjustments` (5 buổi, đúng lý do, `granted_by_user_id=11571`).
+4. RECEPTION giảm 25% khi tạo TuitionCharge (`POST .../tuition-charge`) → **403**
+   "chỉ được giảm tối đa 20%"; chủ chi nhánh giảm 25% cùng gói → **201** (không giới
+   hạn).
+5. RECEPTION gõ tay `amount` trên đơn PAID chưa có TuitionCharge — cả
+   `payment-intent` lẫn `confirm-invoice` (multipart) → **403** "Chỉ chủ trường mới
+   tự gõ số tiền khi đơn chưa có khoản thu" (cả 2 nút FE vừa ẩn đều đã có guard
+   backend thật).
+6. ACCOUNTANT tự duyệt kỳ lương LOCKED có dòng BASE của chính mình
+   (`POST .../periods/{id}/approve`) → **403** "Kỳ lương này có phiếu lương của
+   chính bạn".
+7. ACCOUNTANT tự thêm dòng ADJUSTMENT cho chính mình (kỳ đã LOCKED, đúng field
+   `itemType` hợp lệ ở trạng thái này) → **403** "Không thể tự sửa/thêm dòng lương
+   cho chính mình".
+8. Chi nhánh chưa có `delegatedCapabilities` (`MANAGE_STAFF`) gọi
+   `POST /api/partners/{id}/staff` → **403** (không còn 400) "Chi nhánh chưa được
+   trung tâm uỷ quyền tính năng...".
+
+**Dọn dẹp:** 1 script SQL transactional (`BEGIN`/`COMMIT`, anh tự chạy qua heredoc)
+xoá đúng theo thứ tự FK: `moov_pass_session_adjustments` → `moov_pass_keys` →
+`center_key_configs` → `tuition_charges` → `class_tuition_plans` → `tuition_plans`
+→ `registration_requests` → `payroll_items`/`payroll_audit`/`payroll_periods` →
+`compensation_allowances`/`staff_compensations` → `student_classes`/
+`parent_classes` → `classes` → `students` → `parents` → `staffs` → `user_roles` →
+`partners` → `users`. Toàn bộ theo đúng ID/partner_id vừa tạo, không đụng dữ liệu
+khác. Xác nhận lại bằng 1 câu SELECT đếm cả 11 bảng liên quan theo đúng ID: **toàn
+bộ về 0**.
+
+**Đợt D: DEPLOY XONG, kiểm đủ 9/9, dọn sạch, không có vấn đề tồn đọng.** Còn lại
+theo đúng thứ tự đã định: push `moovpark-web` (nhánh `security-payment-buttons`,
+commit `d65ba70`) — sẽ lên production ngay khi push (không cổng duyệt ở tầng repo),
+⛔ chờ anh xác nhận trước khi push.
