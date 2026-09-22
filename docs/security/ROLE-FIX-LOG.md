@@ -1735,7 +1735,7 @@ mà không có ai gắn lại tag P0 tương ứng.
 |---|---|---|
 | P1-1 | CHƯA làm | `SecurityConfig.java` vẫn kết bằng `.anyRequest().authenticated()`, chưa đổi `denyAll()` |
 | P1-2 | CHƯA làm | Không có file contract test ma trận endpoint x role nào trong `src/test/**` |
-| P1-3 | XONG | 5 commit lô 0/1/2/2b: `eb68d07`, `4782eaf`, `67ad4b3`, `7d1324d`, `d7c2db5` |
+| P1-3 | MỘT PHẦN | Lô 0/1/2/2b xong (5 commit: `eb68d07`, `4782eaf`, `67ad4b3`, `7d1324d`, `d7c2db5`). Lô 3, 4, 5, 5b, 6 CHƯA làm: `ZoneScopeResolver`, `PartnerScopeResolver`, `AcademicScopeResolver` còn tồn tại (chưa xoá theo "mọi controller đi qua CallerContextService"); 30 controller còn tự gọi `getPartnerId`; chưa có ArchUnit cấm `partnerRepository.findByUserId`/`staffRepository.findByUserId` trong `controllers/` |
 | P1-4 | CHƯA làm | `JwtAuthenticationFilter.java` không có `isEnabled()`/tra `staffRepository` nào |
 | P1-5 | MỘT PHẦN — web/backend lệch nhau | Backend: `StudentServiceImpl.java:61` đã `assertDelegated(zoneId, MANAGE_STUDENTS)` — NHƯNG dòng này có TỪ TRƯỚC audit (`git log -S` rỗng từ 01/09), không phải fix mới. Web: `STAFF_SCOPED_CAPABILITIES` (`role-routes.ts:342`) hiện chỉ 2 phần tử (`MANAGE_MOOVPASS`, `MANAGE_BANK_ACCOUNTS`), không có `MANAGE_STUDENTS`, không đủ "= 8" như đề xuất — web chưa khớp hành vi backend |
 | P1-6 | CHƯA làm | `/api/statistics/center/revenue` vẫn thuộc `CHAIN_MANAGEMENT_ROUTES` (`PARTNER, ACADEMIC, RECEPTION` gọi được), không route qua `Endpoints.REVENUE_ROUTES` (chỉ CENTER/COMPLEX/PARTNER) |
@@ -1758,8 +1758,12 @@ mà không có ai gắn lại tag P0 tương ứng.
 | P2-5 | CHƯA làm | Không có endpoint hồ sơ rút gọn riêng cho kế toán |
 | P2-6 | CHƯA làm | `docs/ROLE-MAP.md` không sửa từ 19/09; bảng tóm tắt cuối `Endpoints.java` (nhóm [A][B][C][D]) vẫn còn nguyên, chưa thay bằng file sinh tự động |
 
-**Tổng:** 9/33 xong hoặc tự hết (P0-1,2,3,4,5,7,9; P1-3,8), 1/33 một phần/lệch (P1-5),
-23/33 chưa làm (P0-6,8,10,11,12,13,14; P1-1,2,4,6,7,9,10,11,12,13; P2-1..6).
+**Tổng (sửa 22/09):** 8/33 xong hoặc tự hết (P0-1,2,3,4,5,7,9; P1-8), 2/33 một
+phần/lệch (P1-3, P1-5), 23/33 chưa làm (P0-6,8,10,11,12,13,14;
+P1-1,2,4,6,7,9,10,11,12,13; P2-1..6).
+
+Ngoài PHẦN 4: `paths-ignore` cho `deploy.yml` (docs/**, *.md ở gốc → không build/deploy)
+— việc đã giao ở lượt trước, CHƯA làm. Đưa vào Đợt C.
 
 Ba trường hợp đáng chú ý nhất: P0-10 (guard hiện tại tắt đúng lúc cần — code hiện tại
 thể hiện chính lỗ hổng H2, không phải bản vá), P0-8 và P1-9 (có quyết định nghiệp vụ
