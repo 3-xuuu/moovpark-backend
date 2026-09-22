@@ -74,7 +74,10 @@ dependencies {
     implementation 'com.openhtmltopdf:openhtmltopdf-pdfbox:1.0.10'
     implementation 'com.openhtmltopdf:openhtmltopdf-slf4j:1.0.10'
     compileOnly 'org.projectlombok:lombok'
-    runtimeOnly 'org.postgresql:postgresql'
+    // implementation (khong phai runtimeOnly): GlobalExceptionHandler doc PSQLException
+    //   .getServerErrorMessage().getConstraint() de phan loai loi UNIQUE — app chi chay
+    //   Postgres (dialect co dinh, flyway-database-postgresql), khong can tru tuong vendor.
+    implementation 'org.postgresql:postgresql'
     annotationProcessor 'org.projectlombok:lombok'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'

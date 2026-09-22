@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.exceptions;
 
 import lombok.extern.slf4j.Slf4j;
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.ServerErrorMessage;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -12,6 +14,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
@@ -110,13 +113,20 @@ public class GlobalExceptionHandler {
         return problemDetail;
     }
 
+    /** SQLState chuẩn SQL (lớp 23) — chỉ mã này là "người dùng đến sau", các mã khác là bug. */
+    private static final String SQLSTATE_UNIQUE_VIOLATION = "23505";
+    private static final String CONSTRAINT_USERS_EMAIL_HASH = "uq_users_email_hash";
+    private static final String CONSTRAINT_USERS_USERNAME_HASH = "uq_users_username_hash";
+
     /**
-     * Vi phạm ràng buộc UNIQUE/FK ở tầng DB đến được đây nghĩa là request đã VƯỢT QUA
-     * check "existsBy…" ở tầng service — 2 request tạo cùng email/username gần như
-     * đồng thời (TOCTOU: check-rồi-tạo không khoá, xem docs/ROLE-FIX-LOG.md mục "vấn đề
-     * email/username trùng", 21/09/2026). DB là lưới chặn cuối cùng, đúng thiết kế —
-     * nhưng không được để rơi xuống {@link #handleGlobalException} thành 500 "lỗi hệ
-     * thống" khi bản chất là người dùng đến sau vài mili-giây.
+     * Vi phạm UNIQUE ở tầng DB đến được đây nghĩa là request đã VƯỢT QUA check
+     * "existsBy…" ở tầng service — 2 request tạo cùng email/username gần như đồng thời
+     * (TOCTOU: check-rồi-tạo không khoá, xem docs/security/ROLE-FIX-LOG.md mục "vấn đề
+     * email/username trùng", 21/09/2026) — hoặc một đường ghi không hề có check
+     * ({@code StaffServiceImpl.updateStaff} đổi email không gọi validateEmailNotTaken).
+     * DB là lưới chặn cuối cùng, đúng thiết kế — nhưng không được để rơi xuống
+     * {@link #handleGlobalException} thành 500 "lỗi hệ thống" khi bản chất là người
+     * dùng đến sau vài mili-giây.
      *
      * <p>WHY gom MỘT chỗ ở đây thay vì try/catch riêng từng nơi tạo user
      * (StaffServiceImpl, PartnerServiceImpl, LeadServiceImpl,
@@ -125,23 +135,32 @@ public class GlobalExceptionHandler {
      * đều nổi lên tới đây qua {@code @RestControllerAdvice}, bất kể ném ra từ service
      * nào — không cần sửa 6 nơi.</p>
      *
-     * <p>Nhận diện qua tên constraint trong message gốc (Postgres luôn kèm tên
-     * constraint khi báo lỗi UNIQUE) — cách duy nhất không phụ thuộc DB vendor cụ thể
-     * mà JPA/Hibernate lộ ra ở tầng exception chung.</p>
+     * <p>Phân loại theo <b>SQLState</b> ({@link SQLException#getSQLState()}), KHÔNG theo
+     * chuỗi thông báo: {@code DataIntegrityViolationException} của Spring gộp cả FK
+     * (23503), NOT NULL (23502), CHECK (23514) — những cái đó là bug code (ghi thiếu
+     * cột, trỏ id không tồn tại), không phải "dữ liệu trùng", nên phải giữ nguyên 500 +
+     * {@code log.error} kèm stack trace như trước commit 889047e để còn truy được. Chỉ
+     * 23505 (unique_violation) mới là 409. Tên constraint lấy từ
+     * {@link ServerErrorMessage#getConstraint()} (trường riêng driver Postgres gửi kèm,
+     * không parse message) — không có thì coi là constraint "khác".</p>
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrityViolation(DataIntegrityViolationException ex) {
-        String rootMessage = ex.getMostSpecificCause() != null
-                ? ex.getMostSpecificCause().getMessage()
-                : ex.getMessage();
+        SQLException sql = findSqlException(ex);
+        if (sql == null || !SQLSTATE_UNIQUE_VIOLATION.equals(sql.getSQLState())) {
+            // FK / NOT NULL / CHECK / không phải lỗi SQL: đúng đường cũ — 500 + stack trace.
+            return handleGlobalException(ex);
+        }
 
+        String constraint = constraintNameOf(sql);
         String message;
-        if (rootMessage != null && rootMessage.contains("uq_users_email_hash")) {
+        if (CONSTRAINT_USERS_EMAIL_HASH.equals(constraint)) {
             message = "Email đã tồn tại.";
-        } else if (rootMessage != null && rootMessage.contains("uq_users_username_hash")) {
+        } else if (CONSTRAINT_USERS_USERNAME_HASH.equals(constraint)) {
             message = "Tên đăng nhập đã tồn tại.";
         } else {
-            log.warn("Unhandled DataIntegrityViolationException: {}", rootMessage);
+            log.warn("Unique violation on constraint '{}' (no specific message mapped): {}",
+                    constraint, sql.getMessage());
             message = "Dữ liệu bị trùng hoặc vi phạm ràng buộc.";
         }
 
@@ -151,6 +170,32 @@ public class GlobalExceptionHandler {
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", message);
         return problemDetail;
+    }
+
+    /**
+     * {@link SQLException} đầu tiên trong chuỗi cause (Spring → Hibernate
+     * ConstraintViolationException → PSQLException). Có chặn vòng lặp — một số exception
+     * trả chính nó làm cause.
+     */
+    private static SQLException findSqlException(Throwable ex) {
+        Throwable current = ex;
+        for (int depth = 0; current != null && depth < 32; depth++) {
+            if (current instanceof SQLException sqlException) {
+                return sqlException;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    private static String constraintNameOf(SQLException sql) {
+        if (sql instanceof PSQLException psql && psql.getServerErrorMessage() != null) {
+            return psql.getServerErrorMessage().getConstraint();
+        }
+        return null;
     }
 
     @ExceptionHandler(IllegalStateException.class)
