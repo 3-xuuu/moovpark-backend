@@ -147,12 +147,16 @@ public class EmailServiceImpl implements EmailService {
     @Async
     public void sendNewAccountEmail(String toEmail, String username,
                                     String password, String role) {
-        // Fallback log in case email sending fails due to sandbox limits or quota
-        log.info("============== CREATED ACCOUNT ==============");
-        log.info("Role: {}", role);
-        log.info("Email (Username): {}", username);
-        log.info("Password: {}", password);
-        log.info("===========================================");
+        // WHY khong con fallback log in mat khau ra day nua: day la mat khau THAT cua
+        //   tai khoan vua tao — bat ky ai doc duoc log container (bao gom log
+        //   aggregator neu co) se thay mat khau ban dau cua MOI tai khoan tao qua day
+        //   (Staff/Partner/Center...). Xac nhan ro rang khi kiem prod dot V1
+        //   (docs/security/ROLE-FIX-LOG.md, 22/09/2026): tao 1 tai khoan test qua API
+        //   that, doc duoc mat khau nguyen van tu `docker logs`. Neu gui mail that
+        //   bai (sandbox/quota het), mat khau khong con cach nao lay lai duoc tu log —
+        //   nguoi dung phai di lai duong quen mat khau; danh doi chap nhan duoc, khong
+        //   log secret la bat buoc.
+        log.info("New account created: role={}, username={}", role, username);
 
         // Determine login link based on role
         String loginLinkHtml = "";
