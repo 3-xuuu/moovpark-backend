@@ -235,10 +235,18 @@ public class Endpoints {
             "/api/partner/collection/**",
     };
 
-    /** Admissions lifecycle, not an HR/Accountant/Academic catch-all API. */
+    /**
+     * Admissions lifecycle, not an HR/Accountant/Academic catch-all API.
+     *
+     * <p>{@code /api/reception/**} bỏ khỏi danh sách này (ROLE-AUDIT P0-6, 22/09/2026):
+     * {@code ReceptionController}/{@code ReceptionServiceImpl} đã xoá hẳn — 0 client
+     * (grep toàn bộ frontend/mobile/ai-service ra rỗng), mọi nghiệp vụ đã có controller
+     * riêng thay thế (student → {@code StudentController}, MoovPass →
+     * {@code MoovPassKeyController}, đơn đăng ký → route {@code /api/partner/registrations}
+     * ngay bên dưới).</p>
+     */
     public static final String[] REGISTRATION_RECEPTION_ROUTES = {
             "/api/partner/registrations", "/api/partner/registrations/**",
-            "/api/reception", "/api/reception/**",
             // Bảng giá học phí center tự quản (docs/TUITION_PLAN.md) — RECEPTION/SALES
             // cần đọc để chọn gói lúc duyệt đơn; sửa giá bị chặn ở tầng controller
             // (TuitionPlanController.assertCanManagePricing), không phải ở đây.
@@ -414,7 +422,10 @@ public class Endpoints {
             // Duyệt/từ chối yêu cầu nạp buổi của phụ huynh (Pha 3, docs/TUITION_PLAN.md)
             // — cùng nhóm quyền vì cũng chạm thẻ và tiền của trung tâm.
             "/api/partner/moovpass-topup-requests", "/api/partner/moovpass-topup-requests/**",
-            "/api/reception/moovpass", "/api/reception/moovpass/**",
+            // "/api/reception/moovpass" bỏ (ROLE-AUDIT P0-6, 22/09/2026): ReceptionController
+            // xoá hẳn — dòng này vốn đã chết (shadow) trước đó, đứng SAU
+            // "/api/reception/**" trong REGISTRATION_RECEPTION_ROUTES nên chưa từng thật
+            // sự áp dụng được, xem javadoc REGISTRATION_RECEPTION_ROUTES.
             "/api/moovpass/keys", "/api/moovpass/keys/**",
             "/api/moovpass/scan-history", "/api/moovpass/scan-history/**",
     };
@@ -480,7 +491,6 @@ public class Endpoints {
             "/api/partners/**",
             "/api/app/**",
             "/api/key-configs/**",
-            "/api/reception/**",
             "/api/statistics/**",
             "/api/report-templates/**",
             "/api/course-data/**",
