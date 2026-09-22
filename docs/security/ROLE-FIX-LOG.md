@@ -2152,3 +2152,34 @@ RECEPTION, lấy token, xác nhận dùng được (200), chủ trường `PATCH
 ```
 test: 603 tests, 0 failures, 1 skipped (602 + 1 mới)
 ```
+
+### #6 — P1-6: doanh thu trung tâm chuyển sang REVENUE_ROUTES (`e4ee2d8`)
+
+`GET /api/statistics/center/revenue` chỉ khớp `CHAIN_MANAGEMENT_ROUTES`
+(`COMPLEX/CENTER/PARTNER/ACADEMIC/RECEPTION`) — cùng nhóm với
+`/center/dashboard` (dashboard KPI chung, comment gốc chủ đích mở cho staff).
+Doanh thu nhạy cảm hơn dashboard — chỉ đụng `/revenue`, giữ nguyên
+`/dashboard`.
+
+Thêm path chính xác `/api/statistics/center/revenue` vào
+`Endpoints.REVENUE_ROUTES`, dời đăng ký `.requestMatchers(REVENUE_ROUTES)
+.hasAnyRole("CENTER","COMPLEX","PARTNER")` lên TRƯỚC `CHAIN_MANAGEMENT_ROUTES`
+trong `SecurityConfig`, xoá dòng đăng ký cũ (nay đã chết/trùng) ở phía dưới.
+`requestMatchers` khớp theo THỨ TỰ đăng ký, không theo độ cụ thể — để sau sẽ bị
+`/api/statistics/center/**` nuốt mất vĩnh viễn, y hệt lỗi đã gặp với
+`MOOVPASS_ADMIN_ROUTES`/`/api/reception/moovpass` ở P0-6.
+
+Test đỏ trước: `P16RevenueRouteIT`, 3 case.
+- RECEPTION `GET /api/statistics/center/revenue` → trước: 200 (đọc được đầy đủ).
+  Sau: 403.
+- CENTER (chủ), cùng endpoint → 200 cả trước lẫn sau (chủ trường giữ nguyên).
+- RECEPTION `GET /api/statistics/center/dashboard` → 200 cả trước lẫn sau
+  (ngoài phạm vi P1-6, canh không lỡ đụng nhầm).
+
+```
+test: 606 tests, 0 failures, 1 skipped (603 + 3 mới)
+```
+
+Ghi nhận, chưa làm (ngoài phạm vi P1-6 được giao lần này): đề xuất gốc trong
+ROLE-AUDIT.md còn có ý "Statistics không nâng zone staff lên root" — vấn đề
+phạm vi DỮ LIỆU, khác với sửa ROUTE lần này.
