@@ -2116,3 +2116,39 @@ javadoc của `DelegationGuard` tự ghi "403 qua advice" nhưng thực tế han
 ```
 test: 602 tests, 0 failures, 1 skipped (601 + 1 mới)
 ```
+
+### #5 — P1-4: khoá nhân viên vô hiệu JWT ngay lập tức (`ff90739`)
+
+`JwtAuthenticationFilter` chỉ kiểm chữ ký + hết hạn (`jwtService.isTokenValid`) —
+chưa từng đọc `userDetails.isEnabled()` (map `users.is_active`, `User implements
+UserDetails` trực tiếp nên đã đúng sẵn) hay `staff.isActive`. Tệ hơn:
+`StaffServiceImpl.toggleStatus` trước đây chỉ đổi `staffs.is_active`, KHÔNG đụng
+`users.is_active` — nên dù filter có kiểm `isEnabled()` cũng không phát hiện được
+nhân viên vừa bị khoá.
+
+Sửa cả 2 đầu:
+- `StaffServiceImpl.toggleStatus`: đồng bộ thêm `user.setIsActive(newActive)` +
+  `userRepository.save(user)` khi staff có tài khoản.
+- `JwtAuthenticationFilter`: sau khi load `UserDetails`, kiểm cả
+  `!userDetails.isEnabled()` VÀ (nếu là `User`) `staffRepository.findByUserId(...)
+  .map(s -> !s.isActive()).orElse(false)` — TRƯỚC khi gọi `isTokenValid`. Một trong
+  hai đúng → 401 "Account has been deactivated." Kiểm trực tiếp `staff.isActive`
+  (không chỉ dựa vào đồng bộ mới thêm) là chủ đích — phòng khi có đường ghi khác
+  (giờ hoặc sau này) đổi `staffs.is_active` mà quên đồng bộ ngược `users`.
+
+`JwtAuthenticationFilter` có thêm tham số constructor `StaffRepository` → phải sửa
+theo 3 chỗ `new JwtAuthenticationFilter(...)` thủ công khác trong `SecurityConfig`
+(chain portal/investor, affiliate, talent — mỗi chain có `UserDetailsService`
+riêng, KHÔNG dùng `User`) để truyền thêm `staffRepository` — guard
+`instanceof User` khiến check staff tự no-op cho 3 chain này, hành vi không đổi,
+chỉ cần khớp chữ ký constructor.
+
+Test đỏ trước: `P14JwtDeactivationIT` qua filter chain thật — tạo nhân viên
+RECEPTION, lấy token, xác nhận dùng được (200), chủ trường `PATCH
+.../staff/{id}/toggle-status`, dùng LẠI đúng token cũ (chưa hết hạn). Trước: 200
+(token cũ vẫn dùng được, `staffs.is_active` đã đổi nhưng không ai đọc). Sau: 401
+"Account has been deactivated."
+
+```
+test: 603 tests, 0 failures, 1 skipped (602 + 1 mới)
+```
