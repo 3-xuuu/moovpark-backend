@@ -2088,3 +2088,31 @@ phạm vi Đợt C)
 6+ file academy đang dở dang (giờ còn thêm vài file `.mjs`/`.sql` nữa — có vẻ người
 dùng vẫn đang sửa song song trong VSCode) tiếp tục nằm nguyên, chưa commit, không
 đụng tới.
+
+### #4 — P0-14: ghi/duyệt báo cáo đòi MANAGE_REPORTS (`27462d0`)
+
+`ReportController.createReport/updateReport/updateReportApproval/deleteReport` chỉ
+kiểm role (`hasAnyRole` có PARTNER zone) + phạm vi tenant
+(`assertReportInScope`/`assertReportWritable`) — chưa từng hỏi trung tâm đã bật
+`MANAGE_REPORTS` cho chi nhánh đó chưa. Chủ chi nhánh ghi/duyệt được báo cáo dù
+chưa được uỷ quyền.
+
+Thêm field `DelegationGuard` + 1 helper `assertReportsDelegated(scope)`, gọi đầu
+tiên trong cả 4 method ghi: nếu `scope.isBranch()` (chỉ true cho
+BRANCH_OWNER/BRANCH_STAFF theo `CallerContextService.templateScope`) → bắt
+`DelegatedCapability.MANAGE_REPORTS`. Root và TEACHER luôn có `branchId == null`
+→ `isBranch()` false → bỏ qua (giáo viên soạn báo cáo của mình là nghiệp vụ chính,
+không phải branch delegation).
+
+**Lỡ sửa code trước khi viết test** (ngược thứ tự đã hứa) — phát hiện ngay, xử lý
+đúng cách: chép bản đã sửa ra `/tmp`, gỡ tạm 4 dòng gọi `assertReportsDelegated`,
+chạy test → đỏ thật (status=200, duyệt thành công dù chưa uỷ quyền), khôi phục bản
+đã sửa từ `/tmp`, chạy lại → xanh (400, đúng thông báo "Chi nhánh chưa được trung
+tâm uỷ quyền tính năng \"Quản lý báo cáo\"." — qua `DelegationGuard` →
+`BusinessException` → 400 theo `GlobalExceptionHandler.handleBusinessException`;
+javadoc của `DelegationGuard` tự ghi "403 qua advice" nhưng thực tế handler trả
+400 — phát hiện phụ, không sửa, không thuộc phạm vi).
+
+```
+test: 602 tests, 0 failures, 1 skipped (601 + 1 mới)
+```
