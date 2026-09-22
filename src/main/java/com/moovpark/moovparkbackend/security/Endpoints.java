@@ -357,6 +357,19 @@ public class Endpoints {
             "/api/statistics/center/revenue",
     };
 
+    /**
+     * Khởi tạo checkout (nâng gói, mua thêm slot, AI addon/credits...) — quyết định
+     * TIỀN của trung tâm, chỉ chủ (ROLE-AUDIT P1-7, 22/09/2026). Trước đây không khớp
+     * nhóm route nào, rơi xuống {@code anyRequest().authenticated()} — mọi role đăng
+     * nhập (kể cả TEACHER/PARENT/staff) gọi được. Không cần {@code /**} rộng hơn:
+     * callback/webhook/ipn/reconcile của {@code PaymentController} nằm ở path khác
+     * ({@code /callback/**}, {@code /webhook/**}, {@code /ipn/**}, {@code /reconcile/**}),
+     * không bị nhóm này chạm tới.
+     */
+    public static final String[] PAYMENT_CHECKOUT_ROUTES = {
+            "/api/payments/checkout/**",
+    };
+
     // CENTER/COMPLEX/PARTNER — tự xem audit log (vết thao tác ghi) của tenant mình.
     public static final String[] AUDIT_LOG_ROUTES = {
             "/api/partner/audit-logs", "/api/partner/audit-logs/**",

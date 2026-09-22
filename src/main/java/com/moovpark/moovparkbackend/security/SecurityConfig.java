@@ -186,6 +186,9 @@ public class SecurityConfig {
                         //   bị CHAIN_MANAGEMENT_ROUTES nuốt mất, y hệt lỗi đã gặp ở
                         //   MOOVPASS_ADMIN_ROUTES/"/api/reception/moovpass" (P0-6).
                         .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        // ROLE-AUDIT P1-7 (22/09/2026): checkout (nâng gói/mua slot/AI
+                        // addon) là quyết định tiền, chỉ chủ.
+                        .requestMatchers(Endpoints.PAYMENT_CHECKOUT_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
                         // WHY +ACADEMIC,RECEPTION: staff cấp root cần đọc danh sách chi nhánh
                         //   (/api/partners/center/sub-partners) để đổ dropdown "chọn chi nhánh"
                         //   khi tạo học viên, và xem KPI center (/api/statistics/center/**, TRỪ
