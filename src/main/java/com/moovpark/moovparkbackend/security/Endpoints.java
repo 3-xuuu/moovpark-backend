@@ -349,6 +349,12 @@ public class Endpoints {
     // CENTER/COMPLEX/PARTNER — báo cáo doanh thu.
     public static final String[] REVENUE_ROUTES = {
             "/api/partner/revenue", "/api/partner/revenue/**",
+            // ROLE-AUDIT P1-6 (22/09/2026): trước ở CHAIN_MANAGEMENT_ROUTES chung với
+            // /center/dashboard (mở cho ACADEMIC/RECEPTION) — doanh thu nhạy cảm hơn dashboard
+            // KPI thường, siết riêng chỉ CENTER/COMPLEX/PARTNER. Path CHÍNH XÁC (không /**):
+            // /api/statistics/center/revenue-by-partner (nếu có endpoint con) KHÔNG tự động
+            // theo — chỉ định lại rõ ràng ở đây khi cần.
+            "/api/statistics/center/revenue",
     };
 
     // CENTER/COMPLEX/PARTNER — tự xem audit log (vết thao tác ghi) của tenant mình.

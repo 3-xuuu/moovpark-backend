@@ -179,9 +179,17 @@ public class SecurityConfig {
 
                         // Role-based endpoints
                         .requestMatchers(Endpoints.SYSTEM_ADMIN_ROUTES).hasRole("SYSTEM_ADMIN")
+                        // ROLE-AUDIT P1-6 (22/09/2026): PHẢI đứng TRƯỚC CHAIN_MANAGEMENT_ROUTES —
+                        //   REVENUE_ROUTES giờ có path chính xác "/api/statistics/center/revenue",
+                        //   là con của "/api/statistics/center/**" bên dưới. requestMatchers khớp
+                        //   theo THỨ TỰ đăng ký (match đầu thắng, không theo độ cụ thể) — để sau sẽ
+                        //   bị CHAIN_MANAGEMENT_ROUTES nuốt mất, y hệt lỗi đã gặp ở
+                        //   MOOVPASS_ADMIN_ROUTES/"/api/reception/moovpass" (P0-6).
+                        .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
                         // WHY +ACADEMIC,RECEPTION: staff cấp root cần đọc danh sách chi nhánh
                         //   (/api/partners/center/sub-partners) để đổ dropdown "chọn chi nhánh"
-                        //   khi tạo học viên, và xem KPI center (/api/statistics/center/**).
+                        //   khi tạo học viên, và xem KPI center (/api/statistics/center/**, TRỪ
+                        //   /revenue — đã tách riêng ở trên, P1-6).
                         //   Cả 2 path đều read-only + service đã scope theo centerId/rootTenant.
                         .requestMatchers(Endpoints.CHAIN_MANAGEMENT_ROUTES)
                         .hasAnyRole("COMPLEX", "CENTER", "PARTNER", "ACADEMIC", "RECEPTION")
@@ -238,7 +246,8 @@ public class SecurityConfig {
                         .requestMatchers(Endpoints.PARTNER_ACADEMIC_ROUTES).hasAnyRole("PARTNER", "ACADEMIC")
                         .requestMatchers(Endpoints.INVOICE_VIEW_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
-                        .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        // REVENUE_ROUTES đăng ký sớm hơn (trước CHAIN_MANAGEMENT_ROUTES) —
+                        // xem WHY ở đó, P1-6.
                         .requestMatchers(Endpoints.AUDIT_LOG_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.DATA_DELETION_REQUEST_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
                         .requestMatchers(Endpoints.CENTER_ONLY_ROUTES).hasRole("CENTER")
