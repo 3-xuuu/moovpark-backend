@@ -2782,3 +2782,63 @@ uncapped paid discount (P0-10, Đợt D #3)".
 (`TuitionChargeServiceImpl.generateForRegistration`,
 `MoovPassTopUpServiceImpl.approve`) và luồng #1/#2 (`ConfirmInvoiceRequest`,
 `CreatePaymentIntentRequest`) theo quyết định ở mục trên — chưa code.
+
+## 22/09/2026 — P0-11: trần giảm giá ở 2 đường đã biết (TuitionCharge + MoovPass top-up)
+
+Áp trần 20% (field `maxDiscountPercentForStaff` trong `FinanceSettings`, đã thêm ở
+commit P0-10 trước) cho đúng 2 đường discount đã biết từ đầu, còn lại sau khi xử lý
+xong "phát hiện phụ" ở endpoint top-up MoovPass:
+
+1. **`TuitionChargeServiceImpl.generateForRegistration`** (staff chọn gói học phí cho
+   đơn đã PAID, có thể giảm giá so với giá gói) — thêm tham số `User caller`, inject
+   `CallerContextService` + `FinanceSettingsService`. Trần áp NGAY SAU khi resolve
+   được `baseAmount`, TRƯỚC bước clamp-về-0 hiện có (thứ tự cố ý: chủ trường giảm
+   giá vượt cả giá gốc vẫn phải clamp về 0 bình thường vì không bị trần chặn).
+2. **`MoovPassTopUpServiceImpl.approve`** (staff duyệt yêu cầu nạp buổi của phụ
+   huynh, có thể giảm giá so với giá niêm yết) — đổi tham số cuối từ
+   `Integer staffUserId` sang `User caller` để resolve được
+   `CallerContext.isOwner()`; `caller.getId()` thay `staffUserId` cũ khi ghi
+   `approvedBy`. Trần áp SAU guard có sẵn "giảm giá không được vượt giá gốc" (guard
+   đó áp cho MỌI người kể cả chủ trường, và đúng ra phải ưu tiên hơn nếu giảm giá
+   vừa vượt giá gốc vừa vượt trần).
+
+Cả 2 nơi đều là unit test kiểu Mockito thuần (không phải MockMvc IT, đúng phong cách
+sẵn có của từng file) — dựng `CallerContext` qua constructor 8 tham số cũ (owner/
+staff), stub `callerContextService.resolve(caller)` theo từng identity.
+
+**Test đỏ trước (6 case mới, chia đều 2 file test hiện có):**
+
+`TuitionChargeServiceImplTest`:
+- P0-11a: staff giảm 30% trên gói 1.000.000 → trước: tạo được charge bình thường
+  (chưa có trần). Sau: `ForbiddenException`.
+- P0-11b: staff giảm 15% kèm lý do → tạo được, `totalAmount` đúng (850.000).
+- P0-11c: staff giảm giá không lý do → trước: tạo được. Sau: `BusinessException`.
+
+`MoovPassTopUpServiceImplTest`:
+- `approve_staffDiscountExceedingCap_isForbidden`: staff giảm 25% trên giá gốc
+  1.600.000 (8 buổi × 200k) → trước: duyệt được bình thường. Sau: `ForbiddenException`.
+- `approve_staffDiscountWithoutReason_throws`: staff giảm giá, `discountReason=null`
+  → trước: duyệt được. Sau: `BusinessException`.
+- `approve_ownerDiscountExceedingStaffCap_isNotBlocked`: chủ trường giảm 50% → vẫn
+  duyệt được (không giới hạn).
+
+Xác nhận đỏ thật: tạm comment 2 lời gọi guard mới (giữ nguyên phần còn lại), chạy lại
+2 class test — đúng 4 case phụ thuộc guard fail (P0-11a/c của TuitionCharge, cả 2 case
+trần/thiếu-lý-do của TopUp), 2 case còn lại (trong trần, chủ trường không giới hạn)
+vẫn xanh, không có test cũ nào bị ảnh hưởng. Khôi phục từ backup trước khi commit.
+
+2 test cũ (`approve_appliesDiscount_reducesTotalNotBase` — giảm 6,25% có lý do,
+`approve_discountExceedsBase_isRejected` — giảm vượt giá gốc, guard cũ chặn trước)
+không cần đổi hành vi, chỉ đổi cách truyền `User caller` thay vì `int` — xác nhận
+trần không phá 2 case này.
+
+```
+test: 627 tests, 0 failures, 1 skipped (621 + 6 mới)
+```
+
+Commit: `3ec97f3` — "fix(security): cap staff discount on tuition charges + MoovPass
+top-up approval (P0-11, Đợt D #4)".
+
+**P0-11 (2 đường đã biết) hoàn tất.** Còn lại: luồng `ConfirmInvoiceRequest`/
+`CreatePaymentIntentRequest` theo quyết định "đơn không có TuitionCharge → chặn hẳn
+nhân viên, chỉ chủ trường" và việc ẩn 2 nút ở FE (`moovpark-web`) — chưa code.
