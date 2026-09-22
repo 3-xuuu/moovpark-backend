@@ -3038,3 +3038,44 @@ every capability (Đợt D #7)".
 **Việc gộp DelegationGuard hoàn tất.** Còn lại của Đợt D: thay đổi FE ở
 `moovpark-web` (ẩn/disable 2 nút confirmInvoice/createPaymentIntent khi đơn chưa có
 khoản thu) — nằm ở repo khác, chưa làm.
+
+## 22/09/2026 — Chuẩn bị cho FE: thêm `hasTuitionCharge` vào RegistrationSummary
+
+Việc còn lại của Đợt D theo quyết định trước ("Ẩn/disable 2 nút ở FE khi chưa có
+khoản thu"). Trước khi sửa `moovpark-web`, phát hiện: `RegistrationSummary` (dữ liệu
+FE dùng để vẽ bảng đăng ký) KHÔNG có field nào cho biết đơn đã có `TuitionCharge`
+hay chưa — FE không có cách nào tự quyết định ẩn/hiện nếu backend không trả thêm
+thông tin này.
+
+Thêm `Boolean hasTuitionCharge` vào `RegistrationResponse.RegistrationSummary`, tính
+từ "đơn có `TuitionCharge` nào KHÔNG ở trạng thái CANCELLED" — đúng ngữ nghĩa
+`TuitionChargeServiceImpl.generateForRegistration` đã dùng cho guard chống tạo trùng,
+và đúng ngữ nghĩa `RegistrationServiceImpl.assertAmountAllowedForRegistration` (P0-11)
+đang kiểm ở backend — FE và backend thống nhất cùng 1 định nghĩa "đã có khoản thu".
+
+Thêm `TuitionChargeRepository.findRegistrationRequestIdsWithActiveCharge` — 1 query
+cho CẢ TRANG (thay vì gọi `existsBy...` lặp theo từng dòng — trang `/page` render tới
+200 dòng/trang). Gắn vào cả 3 nơi dựng `RegistrationSummary`: `pageRequests` +
+`listRegisterForm` (deprecated, batch), và `getRequest` (1 dòng, dùng lại
+`existsByRegistrationRequestIdAndStatusNot` sẵn có, không cần query mới).
+
+**Test đỏ trước (`P011HasTuitionChargeFlagIT`, 3 case, gọi thật
+`GET /api/partner/registrations/page` — `pageRequests` chưa có test nào trước đó):**
+- a) Đơn có `TuitionCharge` DUE → `hasTuitionCharge: true`.
+- b) Đơn chưa có `TuitionCharge` nào → `hasTuitionCharge: false`.
+- c) Đơn có `TuitionCharge` nhưng đã CANCELLED → vẫn `false` (khoản đã huỷ không còn
+  là "giá gốc thật" để tham chiếu — đúng luật "not CANCELLED" backend đang áp).
+
+Xác nhận đỏ thật: tạm cho `chargedRegistrationIds` luôn trả về rỗng, chạy lại — đúng
+case (a) fail (case duy nhất cần true), (b)/(c) vẫn xanh (đã kỳ vọng false sẵn).
+Khôi phục lại từ backup trước khi commit.
+
+```
+test: 647 tests, 0 failures, 1 skipped (644 + 3 mới)
+```
+
+Commit: `c22f4d9` — "feat(security): expose hasTuitionCharge on RegistrationSummary
+for the FE button hide (Đợt D #8)".
+
+Tiếp theo: sửa `moovpark-web` (repo khác) — ẩn/disable 2 nút "Xác nhận thanh toán" /
+"Tạo link thanh toán" khi `hasTuitionCharge=false` và caller không phải chủ trường.
