@@ -2640,3 +2640,56 @@ test: 615 tests, 0 failures, 1 skipped (612 + 3 mới)
 ```
 
 **P0-12 hoàn tất** (cả 2 phần theo quyết định của anh).
+
+## 22/09/2026 — Đợt D, trước P0-10/P0-11: kiểm thêm đường sửa thẳng số tiền
+
+Theo yêu cầu ("ngoài 2 đường discount, nhân viên có sửa thẳng số tiền ở đâu
+không?"), grep mọi request DTO có field `amount` dạng tự do, đối chiếu từng cái với
+nơi dùng.
+
+**3 đường MỚI phát hiện, ngoài 2 đường discount đã biết (`TuitionChargeServiceImpl`,
+`MoovPassTopUpServiceImpl.approve`):**
+
+1. **`ConfirmInvoiceRequest.amount`** (`PartnerRegistrationController.confirmInvoice`,
+   gate bởi `assertCanSettlePayments` + `financeSettingsService.assertCanConfirmPayments`
+   — RECEPTION/ACCOUNTANT theo mặc định `FinanceSettings`). `req.amount()` đi THẲNG
+   vào `InvoiceContent`, KHÔNG so sánh với bất kỳ giá gói/phí đăng ký nào —
+   `RegistrationServiceImpl.confirmInvoice:437`. Nhân viên xác nhận "đã nhận tiền
+   mặt/chuyển khoản" ghi số tiền TUỲ Ý, không có cận trên/dưới nào.
+2. **`CreatePaymentIntentRequest.amount`** (cùng controller, `createPaymentIntent`,
+   comment sẵn trong code: "staff chốt số tiền bằng tay"). Cũng đi thẳng vào
+   `TuitionPaymentIntent.amount`, không validate. Rủi ro thấp hơn #1 vì phụ huynh
+   phải THẬT SỰ trả đúng số đó qua cổng online — nhưng vẫn là staff tự đặt giá ban
+   đầu.
+3. **`TopUpSessionsRequest.amount`** (`MoovPassKeyController.topUpSessions` —
+   ĐÃ biết ở P0-10 cho trường hợp `amount=0`/miễn phí, nhưng đây là phát hiện MỚI:
+   ngay cả khi `amount > 0`, số tiền cũng KHÔNG đối chiếu với
+   `additionalSessions × CenterKeyConfig.pricePerSession` —
+   `MoovPassKeyServiceImpl.topUpSessions:428`. Staff có thể nạp 100 buổi ghi 1.000đ,
+   hoặc nạp 1 buổi ghi 10.000.000đ.
+
+**Đường #3 dễ áp trần 20%:** `CenterKeyConfigRepository` đã sẵn trong
+`MoovPassKeyServiceImpl` (dùng ở chỗ khác), tính giá gốc =
+`additionalSessions × pricePerSession` y hệt cách `MoovPassTopUpServiceImpl.approve`
+đã làm — cùng công thức, áp trần được ngay, nhất quán với 2 đường discount đã biết.
+
+**Đường #1 và #2 KHÔNG dễ áp trần 20% theo cùng công thức — cần anh quyết:**
+Cả hai vận hành trên `RegistrationRequest`, không phải trên 1 `TuitionPlan` đã chốt
+giá. Đa số đơn đăng ký ("luồng cũ", theo đúng comment sẵn trong code) KHÔNG có
+`TuitionCharge` nào gắn kèm — tức là KHÔNG có "giá gốc của gói" nào trong hệ thống
+để tính 20% so với nó. Chỉ khi đơn ĐÃ có 1 `TuitionCharge` ở trạng thái DUE (luồng
+Pha 2 mới hơn) thì mới có `charge.baseAmount` làm mốc so sánh.
+
+Hai hướng xử lý khả dĩ:
+- **(i)** Chỉ áp trần 20% khi đơn ĐÃ có `TuitionCharge` DUE gắn kèm (có giá gốc thật
+  để so); đơn KHÔNG có charge (staff tự thoả thuận giá với phụ huynh ngay từ đầu,
+  chưa từng qua bước "chốt gói giá") — GIỮ NGUYÊN không áp trần, vì bản chất không
+  phải "giảm giá từ 1 mức đã định" mà là "đang định giá lần đầu".
+- **(ii)** Không áp trần cho #1/#2 ở đợt này — chỉ ghi nhận là phát hiện phụ, để
+  riêng thành 1 hạng mục khác (rủi ro thật nhưng khác bản chất P0-11 — đây là "staff
+  tự ghi số tiền nhận được" chứ không phải "staff giảm giá trên 1 mức đã niêm yết"),
+  cần bàn kỹ hơn về cách xử lý đúng (có thể là: bắt buộc phải có TuitionCharge trước
+  khi confirmInvoice, thay vì áp trần %).
+
+Không tự chọn — đây là quyết định nghiệp vụ ảnh hưởng luồng thu tiền đăng ký, làm
+sai khó đảo ngược nếu đã deploy.
