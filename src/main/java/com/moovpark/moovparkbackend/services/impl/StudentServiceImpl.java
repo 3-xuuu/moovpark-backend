@@ -2,7 +2,6 @@ package com.moovpark.moovparkbackend.services.impl;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.moovpark.moovparkbackend.dto.request.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentUpdateRequest;
 import com.moovpark.moovparkbackend.dto.request.WithdrawRequest;
@@ -320,25 +319,8 @@ public class StudentServiceImpl implements StudentService {
      * WHY: Capacity check first, then assign — prevents partial assignments
      * where some students get in but others are rejected by capacity.
      */
-    @Override
-    @Transactional
-    public void bulkAssign(BulkAssignRequest request, StudentAccessContext context) {
-        Integer partnerId = context.partnerId();
-        var scope = resolveScope(partnerId);
-        assertStudentDelegation(scope, context);
-        var clazz = classRepository.findByIdAndPartnerId(request.classId(), partnerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Class not found."));
-
-        validateCapacity(clazz, request.studentIds().size());
-
-        for (Integer studentId : request.studentIds()) {
-            // Guard ownership theo rootTenantId (pool chung): cho phép enroll HS bất
-            //   kỳ trong Complex vào lớp của zone → đây chính là "học chéo trung tâm".
-            assignStudentToClass(studentId, request.classId(), scope.rootTenantId());
-        }
-
-        log.info("Bulk assigned {} students to class {}", request.studentIds().size(), request.classId());
-    }
+    // bulkAssign() xoá hẳn (ROLE-AUDIT P0-12, Đợt D, 22/09/2026) — 0 client, xem
+    // docs/security/ROLE-FIX-LOG.md.
 
     // ──────────────────── Withdraw ────────────────────
 
@@ -511,34 +493,6 @@ public class StudentServiceImpl implements StudentService {
         parent.setPhone(req.parentPhone());
         parent.setEmail(req.parentEmail());
         parent.setAddress(req.parentAddress());
-    }
-
-    private void validateCapacity(ClassEntity clazz, int newStudentCount) {
-        if (clazz.getCapacity() == null) return;
-        int current = studentClassRepository.countActiveByClassId(clazz.getId());
-        if (current + newStudentCount > clazz.getCapacity()) {
-            throw new BusinessException(
-                    "Class '%s' has reached its capacity (%d/%d)."
-                            .formatted(clazz.getClassName(), current, clazz.getCapacity()));
-        }
-    }
-
-    private void assignStudentToClass(Integer studentId, Integer classId, Integer rootTenantId) {
-        // Guard: student must belong to this root tenant (pool chung của Complex).
-        if (studentRepository.findByIdAndRootTenantId(studentId, rootTenantId).isEmpty()) {
-            return; // Skip silently like legacy .NET behavior
-        }
-
-        // Guard: already assigned → skip
-        if (studentClassRepository.existsByStudentIdAndClassId(studentId, classId)) {
-            return;
-        }
-
-        studentClassRepository.save(StudentClass.builder()
-                .studentId(studentId)
-                .classId(classId)
-                .registrationDate(LocalDateTime.now())
-                .build());
     }
 
     private Gender parseGender(String gender) {

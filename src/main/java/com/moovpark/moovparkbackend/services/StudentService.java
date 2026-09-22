@@ -1,6 +1,5 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.dto.request.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentUpdateRequest;
 import com.moovpark.moovparkbackend.dto.request.WithdrawRequest;
@@ -35,8 +34,6 @@ public interface StudentService {
     void updateStudent(StudentUpdateRequest request, StudentAccessContext context);
 
     void toggleStatus(Integer studentId, String status, StudentAccessContext context);
-
-    void bulkAssign(BulkAssignRequest request, StudentAccessContext context);
 
     void withdrawClasses(WithdrawRequest request, StudentAccessContext context);
 }

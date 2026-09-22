@@ -1,6 +1,5 @@
 package com.moovpark.moovparkbackend.controllers;
 
-import com.moovpark.moovparkbackend.dto.request.BulkAssignRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentCreateRequest;
 import com.moovpark.moovparkbackend.dto.request.StudentUpdateRequest;
 import com.moovpark.moovparkbackend.dto.request.WithdrawRequest;
@@ -211,14 +210,7 @@ public class StudentController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "Assign multiple students to a class (with capacity check)")
-    @PostMapping("/bulk-assign")
-    public ResponseEntity<Void> bulkAssign(
-            @Valid @RequestBody BulkAssignRequest request,
-            @AuthenticationPrincipal User user) {
-        studentService.bulkAssign(request, getAccessContext(user));
-        return ResponseEntity.ok().build();
-    }
+    // bulk-assign xoá hẳn (ROLE-AUDIT P0-12, Đợt D, 22/09/2026) — 0 client.
 
     @Operation(summary = "Withdraw student from classes")
     @PostMapping("/withdraw")
