@@ -1699,3 +1699,108 @@ nguyên làm bản sao lưu, không xoá, không cập nhật tiếp.
 
 Commit tài liệu này (docs-only, không thuộc Đợt A/B) — xem lịch sử ngay dưới message
 commit của nó trong `git log`.
+
+---
+
+## 22/09/2026 — CÁC MỤC CHƯA LÀM (đối chiếu PHẦN 4 ROLE-AUDIT.md với log/code thật)
+
+Đối chiếu bằng cách đọc trực tiếp code hiện tại + `git log` (không suy đoán từ tiêu đề).
+Nguồn sự thật ưu tiên: code hiện có tại file/dòng đúng như PHẦN 4 trỏ tới, rồi mới tới
+commit message. `git log --oneline --all | grep P0-/P1-/P2-` chỉ ra đúng 7 commit gắn
+tag ID; phần còn lại "xong" là do bị gộp/tự hết trong lô `P1-3` (5 commit lô 0/1/2/2b)
+mà không có ai gắn lại tag P0 tương ứng.
+
+### P0 — rò rỉ dữ liệu / tiền, sửa ngay
+
+| # | Trạng thái | Bằng chứng |
+|---|---|---|
+| P0-1 | XONG — tự hết (P1-3 lô 1) | `NotificationController.java` dùng thẳng `callerContextService.resolve(user)`, không còn resolver riêng. Commit `4782eaf` |
+| P0-2 | XONG — tự hết (P1-3 lô 1) | `PartnerController.java:457-459` — comment tại chỗ: "(ROLE-AUDIT H11-R1, P0-2)"; `getChildPartnersWithStats` không nhận `centerId` từ client, dùng `ctx.rootId()`. Commit `4782eaf` |
+| P0-3 | XONG — tự hết (P1-3 lô 1) | `TranslationReviewController.scopePartnerId()` (dòng 147-150) resolve thẳng qua `CallerContextService`, không còn `catch -> null`. Commit `4782eaf` |
+| P0-4 | XONG — tự hết, khác cách đề xuất (P1-3 lô 2) | `TemplateScopeResolver` bị xoá hẳn (mạnh hơn đề xuất gốc "thêm nhánh throw Forbidden") — thay bằng "parents read via their child". Commit `67ad4b3` |
+| P0-5 | XONG — tự hết (P1-3 lô 2) | `SecurityConfig.java` dòng ~277 có nguyên comment "Danh sách chứng chỉ / báo cáo (P0-5)"; dùng `Endpoints.CERTIFICATE_LIST_ROUTES`/`REPORT_LIST_ROUTES`, GET riêng theo method, không mở `/**`. Commit `67ad4b3` |
+| P0-6 | CHƯA làm | `ReceptionController.java`, `ReceptionServiceImpl.java` còn nguyên; `Endpoints.java` còn `/api/reception`, `/api/reception/**`, `/api/reception/moovpass/**` |
+| P0-7 | XONG | Commit `1945718 fix(P0-7): HR can only assign RECEPTION/ACADEMIC/SALES/GATE_SCANNER` |
+| P0-8 | CHƯA làm | `PayrollServiceImpl.approvePeriod`/`markPaid` không có bất kỳ self-check nào; comment ngay tại `approvePeriod`: "Chủ trường HOẶC kế toán root — user chốt 2026-09-11: kế toán được duyệt + xác nhận chi" — quyết định nghiệp vụ có TRƯỚC audit, đi ngược đề xuất. `git log` file này rỗng từ 15/09 tới nay |
+| P0-9 | XONG | Commit `d1c79f2 fix(P0-9): registration status is never taken from the client` |
+| P0-10 | CHƯA làm | `MoovPassKeyController.topUpSessions` có gọi `assertCanConfirmPayments` NHƯNG comment tại chỗ ghi rõ: "Đợt B: chỉ guard khi có thu tiền — cộng buổi miễn phí không phải xác nhận thanh toán" — tức guard bị tắt đúng lúc nạp buổi miễn phí, đúng lỗ hổng H2 mô tả, không phải bản vá. Không có bảng `moov_pass_session_adjustments`, không bắt buộc lý do, không trần sessions. Commit gốc (`19031f2`, 14/09) có TRƯỚC audit |
+| P0-11 | CHƯA làm | `TuitionChargeServiceImpl`/`MoovPassTopUpServiceImpl`/`FinanceSettings` không có trần % giảm giá; `discountReason` là field tuỳ chọn, không ép buộc |
+| P0-12 | CHƯA làm | `StudentController.bulkAssign` không có `@PreAuthorize` riêng; route `/api/partner/students/**` nằm trong `CORE_SCHOOL_ROUTES`, `SecurityConfig.java:214-215` cho phép `RECEPTION, SALES` |
+| P0-13 | CHƯA làm | Cùng nhóm route với P0-12: `/api/partner/classes/**` cũng trong `CORE_SCHOOL_ROUTES` -> RECEPTION/SALES vẫn ghi được. `ScheduleController` class-level `@PreAuthorize` (dòng 54) vẫn liệt kê `RECEPTION, SALES` |
+| P0-14 | CHƯA làm | `ReportController.updateReportApproval` (PATCH .../approval) chỉ `hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')` — PARTNER (zone) vào được không cần bật capability; gọi `assertReportInScope`, KHÔNG có `assertDelegated(MANAGE_REPORTS)` nào trong cả file |
+
+### P1 — nợ kỹ thuật sẽ tiếp tục đẻ lỗi
+
+| # | Trạng thái | Bằng chứng |
+|---|---|---|
+| P1-1 | CHƯA làm | `SecurityConfig.java` vẫn kết bằng `.anyRequest().authenticated()`, chưa đổi `denyAll()` |
+| P1-2 | CHƯA làm | Không có file contract test ma trận endpoint x role nào trong `src/test/**` |
+| P1-3 | XONG | 5 commit lô 0/1/2/2b: `eb68d07`, `4782eaf`, `67ad4b3`, `7d1324d`, `d7c2db5` |
+| P1-4 | CHƯA làm | `JwtAuthenticationFilter.java` không có `isEnabled()`/tra `staffRepository` nào |
+| P1-5 | MỘT PHẦN — web/backend lệch nhau | Backend: `StudentServiceImpl.java:61` đã `assertDelegated(zoneId, MANAGE_STUDENTS)` — NHƯNG dòng này có TỪ TRƯỚC audit (`git log -S` rỗng từ 01/09), không phải fix mới. Web: `STAFF_SCOPED_CAPABILITIES` (`role-routes.ts:342`) hiện chỉ 2 phần tử (`MANAGE_MOOVPASS`, `MANAGE_BANK_ACCOUNTS`), không có `MANAGE_STUDENTS`, không đủ "= 8" như đề xuất — web chưa khớp hành vi backend |
+| P1-6 | CHƯA làm | `/api/statistics/center/revenue` vẫn thuộc `CHAIN_MANAGEMENT_ROUTES` (`PARTNER, ACADEMIC, RECEPTION` gọi được), không route qua `Endpoints.REVENUE_ROUTES` (chỉ CENTER/COMPLEX/PARTNER) |
+| P1-7 | CHƯA làm | `/api/payments/checkout/**` không nằm trong nhóm route nào ở `Endpoints.java`, không `@PreAuthorize` riêng -> rơi vào `anyRequest().authenticated()` (mọi role đăng nhập gọi được), không giới hạn "chỉ chủ" |
+| P1-8 | XONG — tự hết (cùng P0-7) | `JobApplicationServiceImpl.hire` — comment "same HR_ASSIGNABLE rule (was ACCOUNTANT only)". Commit `1945718` |
+| P1-9 | CHƯA làm theo đề xuất — có quyết định nghiệp vụ đối lập | `RegistrationServiceImpl.cancelConfirmed`: ghi thẳng reversal vào ledger, comment "cancel = ghi reversal ngay, không chờ đến khi accounting approve refund" — không tạo `refund_request` chờ duyệt |
+| P1-10 | CHƯA làm | `AuditLogFilter.java` chỉ 92 dòng, không có logic ghi body hay xử lý riêng route tài chính/reset-password |
+| P1-11 | CHƯA làm | Không có bất kỳ kiểm tra `isActive()` nào trong `ScheduleServiceImpl` khi tạo lịch/resolve giáo viên |
+| P1-12 | CHƯA làm | `FinanceSettings.DEFAULT_CONFIRM_ROLES = [RECEPTION, ACCOUNTANT]`, không phải chỉ `[RECEPTION]` |
+| P1-13 | CHƯA làm | `PAYROLL_SELF_ROUTES` (`SecurityConfig.java` ~271) không có `GATE_SCANNER` trong danh sách role được liệt kê; `scan-dashboard` chỉ chặn cross-tenant (dòng 191), không giới hạn "chỉ scan của mình" trong cùng tenant |
+
+### P2 — nâng cấp kiến trúc
+
+| # | Trạng thái | Bằng chứng |
+|---|---|---|
+| P2-1 | CHƯA làm | Không có `permissions.yaml`, `PermissionRegistry`, `AuthorizationFilter` nào trong repo |
+| P2-2 | CHƯA làm | `Staff.java:34-35` vẫn còn cột `role` riêng, không suy từ `user_roles` |
+| P2-3 | CHƯA làm | Không có `UserRole.AUDITOR`, không có bảng/migration `delegations` |
+| P2-4 | CHƯA làm | Không tìm thấy cơ chế dual-control (xoá tenant/đổi giá/đổi STK/duyệt chi lương) nào |
+| P2-5 | CHƯA làm | Không có endpoint hồ sơ rút gọn riêng cho kế toán |
+| P2-6 | CHƯA làm | `docs/ROLE-MAP.md` không sửa từ 19/09; bảng tóm tắt cuối `Endpoints.java` (nhóm [A][B][C][D]) vẫn còn nguyên, chưa thay bằng file sinh tự động |
+
+**Tổng:** 9/33 xong hoặc tự hết (P0-1,2,3,4,5,7,9; P1-3,8), 1/33 một phần/lệch (P1-5),
+23/33 chưa làm (P0-6,8,10,11,12,13,14; P1-1,2,4,6,7,9,10,11,12,13; P2-1..6).
+
+Ba trường hợp đáng chú ý nhất: P0-10 (guard hiện tại tắt đúng lúc cần — code hiện tại
+thể hiện chính lỗ hổng H2, không phải bản vá), P0-8 và P1-9 (có quyết định nghiệp vụ
+ghi rõ trong code đi NGƯỢC đề xuất, không phải bị bỏ quên — cần bàn lại chủ trương chứ
+không chỉ "làm cho xong" theo PHẦN 4).
+
+## 22/09/2026 — Sự cố: commit tự lên origin qua VSCode, quy tắc duyệt deploy mới
+
+### Sự cố
+
+Phát hiện khi kiểm trạng thái push (yêu cầu trước "chốt duyệt = Environment production"):
+toàn bộ 10 commit của Đợt A + Đợt B + docs (`cc4c1a2` ... `23ab410`) đã có trên
+`origin/main` từ TRƯỚC — không phải do lệnh `git push` nào được chạy trong các phiên
+làm việc này. `git reflog -g origin/main` cho timestamp "update by push" khớp gần đúng
+(vài chục giây tới vài phút) sau mỗi lần `git commit` cục bộ, suốt từ 19/09 tới nay —
+không riêng đợt này. Không có `post-commit`/`pre-push` hook (`.git/hooks/` chỉ có file
+`.sample`), không có git alias tự push. Nguyên nhân khả dĩ nhất: VSCode Git tự đồng bộ
+(auto sync/publish) — repo có nhiều `branch.*.vscode-merge-base` trong git config, dấu
+hiệu VSCode Source Control đang mở và theo dõi repo này.
+
+Hậu quả thực tế: Đợt A (`57da0c1` tip, đẩy 21/09 17:07) và Đợt B (`9b76d79` tip, đẩy
+21/09 17:27) lên `origin/main` chỉ cách nhau 20 phút, và `deploy.yml` (trigger
+`push: main`, không path-filter) chạy một lần duy nhất gộp cả hai — container
+`moovpark-backend` tạo lúc 21/09 17:36:24 (+0700), SAU cả hai lần push. Không có
+khoảng dừng chờ duyệt nào diễn ra trong thực tế, dù `environment: production` đã có
+trong `deploy.yml` từ `f95be79` (thuộc chính đợt push đó). Kiểm sau đó (chỉ đọc): app
+healthy, V1 áp thành công, không có sự cố dữ liệu. Không cần rollback (đã xác nhận).
+
+### Quy tắc mới, thay quy tắc "giữ commit trên main chờ duyệt rồi mới push"
+
+Từ 22/09/2026: được phép push bình thường (không cần giữ commit lại chờ). Cổng duyệt
+DUY NHẤT là GitHub Environment `production` (yêu cầu required reviewer) — mỗi lần
+`deploy.yml` chạy tới job `deploy`, pipeline tự dừng chờ Approve trên tab Actions; con
+người bấm Approve mới thật sự deploy.
+
+Vì vậy: trước mỗi lần Approve, việc của phiên làm việc là báo lại (không phải quyết
+định thay): commit nào sẽ lên, runtime đổi gì, cách kiểm sau khi Approve. Không còn
+giữ commit chờ ở máy cục bộ nữa — vì thực tế (sự cố trên) cho thấy điều đó không kiểm
+soát được khi VSCode tự đồng bộ.
+
+Chưa xác định/tắt được cơ chế tự đồng bộ đó từ phiên làm việc này (không có quyền truy
+cập cấu hình VSCode của người dùng) — nếu muốn có khoảng trễ giữa "commit xong" và
+"lên GitHub" (để tự kiểm tay trước), cần người dùng tự tắt trong VSCode (Source Control
+-> Settings -> tính năng Sync/`git.autofetch`), không phải việc agent tự sửa được.
