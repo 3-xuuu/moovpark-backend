@@ -2209,3 +2209,68 @@ Test đỏ trước: `P17PaymentCheckoutOwnerOnlyIT`, 3 case.
 ```
 test: 609 tests, 0 failures, 1 skipped (606 + 3 mới)
 ```
+
+### #8 — P1-11: GV inactive không được đứng lớp, không khoá được GV có lịch tương lai (`27fa788`)
+
+Hai chiều của cùng một bất biến, cả hai đều thiếu:
+- Tạo lịch (đơn hoặc weekly) chưa từng kiểm GV được resolve (chủ nhiệm mặc định
+  hoặc override tường minh) có đang active không.
+- `TeacherManagementServiceImpl.toggleStatus(active=false)` chưa từng kiểm GV còn
+  buổi học SCHEDULED nào từ hôm nay trở đi trước khi khoá — để lại buổi học "mồ
+  côi" GV.
+
+Sửa, tái dùng đúng điểm tập trung sẵn có trong code:
+- `ScheduleServiceImpl.resolveTeacherForClass` (theo đúng javadoc sẵn của nó — đã
+  là điểm DRY duy nhất cả `createSchedule` đơn lẫn vòng lặp weekly đi qua) giờ tra
+  `teacherId` vừa resolve, ném `IllegalStateException` nếu inactive — phủ cả
+  nhánh chủ nhiệm mặc định lẫn override, cùng 1 chỗ như check "chưa gán chủ
+  nhiệm" đã có sẵn ngay bên cạnh. `ScheduleController` đã sẵn `catch
+  (IllegalStateException)` → 409, không cần sửa controller.
+- Thêm `ClassScheduleRepository.existsByTeacherIdAndDateGreaterThanEqualAndStatus`,
+  gọi trong `toggleStatus` CHỈ khi `active=false` (mở khoá lại không có nghịch lý
+  gì), kiểm TRƯỚC khi đổi trạng thái nên không cần rollback nếu bị chặn.
+
+Test đỏ trước: `P111TeacherInactiveScheduleIT`, 3 case.
+- `POST /api/schedules` cho lớp có chủ nhiệm vừa set inactive trực tiếp → trước:
+  200, tạo lịch thành công. Sau: 409, kèm tên GV trong thông báo. (Dọc đường phát
+  hiện: `ScheduleController.assertTeacherInScope` gọi thẳng
+  `teacherRepository.findById(request.teacherId())` không kiểm null khi
+  `teacherId` bỏ trống định để server tự resolve chủ nhiệm — 500 không liên
+  quan, KHÔNG thuộc 8 mục được giao, không sửa, chỉ truyền `teacherId` tường
+  minh trong test để không che lấp tín hiệu đang kiểm.)
+- `PATCH .../teachers/{id}/status?active=false` cho GV có 1 buổi học SCHEDULED
+  tương lai → trước: 200, GV bị khoá dù còn buổi học gán cho họ. Sau: 409,
+  `isActive` không đổi (assert thẳng vào DB, không chỉ HTTP status).
+- Cùng thao tác khoá cho GV KHÔNG có lịch tương lai → 200 cả trước lẫn sau
+  (không siết nhầm).
+
+```
+test: 612 tests, 0 failures, 1 skipped (609 + 3 mới)
+```
+
+## Tổng kết Đợt C (8/8 xong)
+
+| # | Việc | Commit | Test mới |
+|---|---|---|---|
+| 0 | Hết log mật khẩu plaintext | `5a57f60` | `EmailServiceImplPasswordLogTest` |
+| 1 | `paths-ignore` deploy.yml | `9496781` | — (không áp dụng JUnit) |
+| 2 | P0-6: xoá ReceptionController | `0d091e7` | `ReceptionControllerRemovedIT` |
+| 3 | P0-13: RECEPTION/SALES mất quyền ghi lớp/lịch | `0e7e17a` | `P013ClassScheduleWriteRestrictionIT` (4) |
+| 4 | P0-14: ghi/duyệt báo cáo cần MANAGE_REPORTS | `27462d0` | `P014ReportDelegationIT` |
+| 5 | P1-4: khoá nhân viên vô hiệu JWT ngay | `ff90739` | `P14JwtDeactivationIT` |
+| 6 | P1-6: doanh thu chuyển REVENUE_ROUTES | `e4ee2d8` | `P16RevenueRouteIT` (3) |
+| 7 | P1-7: checkout chỉ chủ | `87dc5fb` | `P17PaymentCheckoutOwnerOnlyIT` (3) |
+| 8 | P1-11: GV inactive không đứng lớp/không khoá được nếu có lịch | `27fa788` | `P111TeacherInactiveScheduleIT` (3) |
+
+Toàn suite cuối cùng: **612 tests, 0 failures, 1 skipped**. Mỗi mục: test đỏ
+trước (trừ #1, cấu hình CI thuần, xác nhận bằng parse YAML) → sửa → test xanh →
+chạy toàn bộ suite → 1 commit code + 1 commit log riêng. Không đụng P0-8, P0-10,
+P0-11, P0-12, P1-9 theo đúng dặn dò (chờ chốt nghiệp vụ).
+
+Xen giữa các mục: một lần `git add -A` gộp nhầm 6 file academy đang dở dang
+(#2, tự phát hiện và sửa ngay bằng `git reset --soft` + `git restore --staged`,
+xem mục #2 phía trên) — từ đó về sau stage đích danh từng file, không dùng
+`-A` nữa. Các file academy (nay đã lên tới ~20 file, cả `.mjs`/`.sql`/`.java`)
+tiếp tục nằm ngoài mọi commit của Đợt C.
+
+Đợt C **chưa deploy** — theo kế hoạch, dồn cả 8 mục deploy một lần khi xong.
