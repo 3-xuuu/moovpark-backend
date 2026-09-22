@@ -3239,10 +3239,18 @@ HTTP 307 (redirect bình thường, không lỗi 5xx) — chỉ xác nhận site
 xác nhận build mới đã lên (không có quyền truy cập Vercel dashboard/API từ phiên
 này để kiểm trạng thái build trực tiếp).
 
-**Còn treo, cần anh tự kiểm bằng trình duyệt thật** (đã ghi từ lúc code xong, nhắc
-lại vì đây là lần đầu code này chạy thật trên prod): đăng nhập RECEPTION/nhân viên
-thật, mở 1 đơn PAID chưa có khoản thu → 2 nút "Xác nhận thanh toán"/"Tạo link thanh
-toán" phải ẩn; đơn PAID đã có khoản thu → 2 nút phải hiện; đăng nhập chủ trường →
-cả 2 trường hợp đều hiện (không bị ẩn).
+**Việc A (kiểm web bằng trình duyệt thật) — bỏ qua lúc này theo yêu cầu, chuyển
+xuống danh sách trước ra mắt bên dưới, không tạo dữ liệu mẫu lúc này.**
+
+---
+
+## DANH SÁCH TRƯỚC RA MẮT
+
+Việc cần làm/kiểm trước khi ra mắt chính thức, chưa cần chặn công việc hiện tại.
+
+- [ ] **Kiểm bằng trình duyệt:** lễ tân không thấy 2 nút tiền ("Xác nhận thanh
+  toán"/"Tạo link thanh toán") ở đơn chưa có khoản thu, vẫn thấy ở đơn đã có; chủ
+  trường thấy đủ cả 2 nút ở mọi trường hợp. (Ghi 22/09/2026 — thay cho Việc A đã bỏ
+  qua ở Đợt D, xem mục ngay trên.)
 
 **Đợt D: HOÀN TẤT CẢ 2 REPO (backend `6b327e6`, web `d65ba70`).**
