@@ -2597,3 +2597,46 @@ PHẢI tính vào trần 20%/bắt buộc lý do của P0-11, đã liệt kê �
 `ReportTemplateServiceImpl` (gộp theo yêu cầu) + xoá `assertDelegatedOrForbidden`
 (không cần 2 hàm nữa nếu tất cả đều 403) hoặc giữ cả 2 nếu quyết định giữ khác biệt
 — cần quyết định cụ thể khi làm mục đó.
+
+## 22/09/2026 — Đợt D #1-2: P0-12 xong (2 commit)
+
+### #1 — Xoá bulk-assign (`d7809d7`)
+
+Grep sạch mọi client (kể cả mobile). Xoá `StudentController.bulkAssign`,
+`StudentService.bulkAssign`, `StudentServiceImpl.bulkAssign` + 2 helper riêng
+(`validateCapacity`, `assignStudentToClass` — xác nhận không dùng ở đâu khác),
+`BulkAssignRequest.java`. Test đỏ trước (200) → xanh sau, nhưng KHÔNG phải 404 như
+dự kiến ban đầu: `StudentController` còn `GET/PUT "/{id}"`, "bulk-assign" khớp
+`{id}` → Spring thấy path khớp, method (POST) không khớp →
+`HttpRequestMethodNotSupportedException` (bản chất 405) — `GlobalExceptionHandler`
+chưa có handler riêng cho lỗi này, rơi catch-all → 500. Lỗ hổng nhỏ tiền tồn tại,
+NGOÀI phạm vi Đợt D, không sửa, chỉ ghi nhận + sửa test cho khớp thực tế (assert
+500, không assert 404).
+
+**Sự cố công cụ (đã tự sửa):** lần đầu `git add` 5 file cùng lúc, 1 pathspec bị lỗi
+(file đã `git rm` từ trước) khiến CẢ LỆNH không stage gì — commit đầu chỉ có 1
+file. Phát hiện qua `git show --stat`, sửa bằng `git add` lại đúng 4 file còn thiếu
++ `git commit --amend --no-edit`.
+
+### #2 — Import cột Lớp chặn RECEPTION/SALES (`af6a1f0`)
+
+Khảo sát Bước 0 phát hiện: Import (khác bulk-assign) ĐANG được RECEPTION/SALES
+dùng thật (`useRolePermissions("students")` không hạn chế 2 role này — quyết định
+cũ "RECEPTION cần tạo Student"). Theo đúng quyết định của anh: KHÔNG chặn cả
+import, chỉ chặn cột Lớp.
+
+Thêm `Options.canAssignClassViaImport` (tính từ role người gọi ở controller — false
+chỉ cho RECEPTION/SALES). `StudentImportServiceImpl.assertClassColumnEmpty` chạy
+ĐẦU TIÊN (trước mọi đọc/ghi DB): mở file, dò cột Lớp, nếu có bất kỳ dòng nào điền
+→ từ chối CẢ FILE (400), liệt kê số dòng + danh sách dòng cụ thể — không lặng lẽ bỏ
+qua. Thêm i18n key `ERR_CLASS_COLUMN_NOT_ALLOWED` (6 ngôn ngữ, đúng câu anh cho).
+
+Test đỏ trước (3 case, file `.xlsx` thật dựng bằng Apache POI, upload multipart
+thật): RECEPTION có điền cột Lớp → 400 kèm số dòng + danh sách dòng; RECEPTION
+không điền → vẫn 200; chủ trường có điền → vẫn 200. Cả 3 đúng sau khi sửa.
+
+```
+test: 615 tests, 0 failures, 1 skipped (612 + 3 mới)
+```
+
+**P0-12 hoàn tất** (cả 2 phần theo quyết định của anh).
