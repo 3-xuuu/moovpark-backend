@@ -196,9 +196,19 @@ public class StaffServiceImpl implements StaffService {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_STAFF);
         Staff staff = findOrThrow(staffId, partnerId);
         assertCanManageStaff(caller, staff, null, false);
-        staff.setActive(!staff.isActive());
+        boolean newActive = !staff.isActive();
+        staff.setActive(newActive);
         staffRepository.save(staff);
-        return staff.isActive();
+        // P1-4 (ROLE-AUDIT, 22/09/2026): staffs.is_active và users.is_active PHẢI đồng
+        // bộ — JwtAuthenticationFilter đọc users.is_active (qua UserDetails.isEnabled())
+        // để từ chối NGAY token cũ của nhân viên vừa bị khoá, không chờ token tự hết
+        // hạn. Thiếu dòng này, khoá staff không có tác dụng gì với JWT đang cầm.
+        if (staff.getUser() != null) {
+            User user = staff.getUser();
+            user.setIsActive(newActive);
+            userRepository.save(user);
+        }
+        return newActive;
     }
 
     @Override

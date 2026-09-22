@@ -1,6 +1,8 @@
 package com.moovpark.moovparkbackend.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.security.SignatureException;
@@ -49,6 +51,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UserDetailsService userDetailsService;
     private final ObjectMapper objectMapper;
+    private final StaffRepository staffRepository;
 
     @Override
     protected void doFilterInternal(
@@ -81,6 +84,30 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
 
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
+
+                // P1-4 (ROLE-AUDIT, 22/09/2026): chữ ký + hết hạn hợp lệ không đủ — token
+                // của một tài khoản/nhân viên VỪA BỊ KHOÁ vẫn còn hạn, vẫn ký đúng. Phải
+                // đọc trạng thái LIVE từ DB mỗi request. Hai kiểm tra riêng (không gộp vào
+                // isTokenValid — đó là hàm thuần JWT, không chạm DB):
+                //   - userDetails.isEnabled(): map users.is_active (User implements
+                //     UserDetails trực tiếp) — khoá cả tài khoản (Center/Partner/Teacher tự
+                //     khoá mình, SYSTEM_ADMIN khoá tài khoản...).
+                //   - staff.isActive: StaffServiceImpl.toggleStatus giờ đồng bộ cả
+                //     users.is_active (xem WHY ở đó) NÊN về lý thuyết check users.is_active
+                //     ở trên đã đủ — nhưng kiểm thêm trực tiếp staffs.is_active phòng
+                //     trường hợp một đường ghi khác (nay hoặc sau này) đổi staffs.is_active
+                //     mà quên đồng bộ ngược lại users, JWT vẫn bị chặn đúng thay vì âm thầm
+                //     lọt qua.
+                boolean accountDisabled = !userDetails.isEnabled();
+                boolean staffDisabled = userDetails instanceof User u
+                        && staffRepository.findByUserId(u.getId())
+                                .map(staff -> !staff.isActive())
+                                .orElse(false);
+                if (accountDisabled || staffDisabled) {
+                    writeErrorResponse(response, HttpStatus.UNAUTHORIZED,
+                            "Account has been deactivated.");
+                    return;
+                }
 
                 if (jwtService.isTokenValid(jwt, userDetails)) {
                     // Tạo authentication object với authorities từ UserDetails

@@ -37,6 +37,11 @@ public class SecurityConfig {
     private final org.springframework.security.core.userdetails.UserDetailsService investorUserDetailsService;
     private final org.springframework.security.core.userdetails.UserDetailsService affiliateUserDetailsService;
     private final org.springframework.security.core.userdetails.UserDetailsService talentUserDetailsService;
+    // P1-4: JwtAuthenticationFilter giờ cần StaffRepository để kiểm staff.isActive khi
+    // xác thực. 3 chain investor/affiliate/talent bên dưới new JwtAuthenticationFilter
+    // riêng (UserDetails KHÔNG phải User — instanceof guard trong filter tự no-op cho
+    // chúng), nhưng vẫn phải truyền đủ tham số constructor.
+    private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
 
     // ──────────────────── Security Filter Chain ────────────────────
 
@@ -47,7 +52,7 @@ public class SecurityConfig {
         // (bảng investments), KHÔNG dùng global UDS (users). Ngăn token investor bị
         // resolve nhầm sang User trùng username → 403 ở anyRequest().hasRole("INVESTOR").
         JwtAuthenticationFilter portalJwtAuthFilter =
-                new JwtAuthenticationFilter(jwtService, investorUserDetailsService, objectMapper);
+                new JwtAuthenticationFilter(jwtService, investorUserDetailsService, objectMapper, staffRepository);
 
         http.securityMatcher("/api/portal/**")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -83,7 +88,7 @@ public class SecurityConfig {
     @org.springframework.core.annotation.Order(2)
     public SecurityFilterChain affiliateSecurityFilterChain(HttpSecurity http) throws Exception {
         JwtAuthenticationFilter affiliateJwtAuthFilter =
-                new JwtAuthenticationFilter(jwtService, affiliateUserDetailsService, objectMapper);
+                new JwtAuthenticationFilter(jwtService, affiliateUserDetailsService, objectMapper, staffRepository);
 
         http.securityMatcher("/api/affiliate/**")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -117,7 +122,7 @@ public class SecurityConfig {
     @org.springframework.core.annotation.Order(3)
     public SecurityFilterChain talentSecurityFilterChain(HttpSecurity http) throws Exception {
         JwtAuthenticationFilter talentJwtAuthFilter =
-                new JwtAuthenticationFilter(jwtService, talentUserDetailsService, objectMapper);
+                new JwtAuthenticationFilter(jwtService, talentUserDetailsService, objectMapper, staffRepository);
 
         http.securityMatcher("/api/talent/**")
                 .csrf(AbstractHttpConfigurer::disable)
