@@ -47,6 +47,11 @@ import java.util.Map;
  * <p>WHY merge AppScheduleController vào đây: Cùng 1 domain business (Schedule),
  * dùng chung service — tách controller theo audience sẽ vi phạm DRY và gây
  * confusion khi debug.</p>
+ *
+ * <p>{@code @PreAuthorize} lớp = mặc định ĐỌC, gồm cả RECEPTION/SALES. 5 method GHI
+ * (create/createWeekly/update/delete/deleteByWeek) override riêng, bỏ RECEPTION/SALES
+ * (ROLE-AUDIT P0-13, 22/09/2026) — trước đây annotation lớp áp cho MỌI method, GHI và
+ * ĐỌC không phân biệt được lễ tân/kinh doanh với học vụ/chủ trường.</p>
  */
 @RestController
 @RequiredArgsConstructor
@@ -131,6 +136,7 @@ public class ScheduleController {
      * [WEB] Tạo 1 buổi học.
      */
     @Operation(summary = "[WEB] Create a single class schedule")
+    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'ACADEMIC')")
     @PostMapping("/api/schedules")
     public ResponseEntity<?> createSchedule(@Valid @RequestBody CreateScheduleRequest request,
                                             @AuthenticationPrincipal User user) {
@@ -158,6 +164,7 @@ public class ScheduleController {
      * [WEB] Tạo lịch lặp theo tuần.
      */
     @Operation(summary = "[WEB] Create recurring weekly schedules")
+    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'ACADEMIC')")
     @PostMapping("/api/schedules/weekly")
     public ResponseEntity<?> createWeekly(@Valid @RequestBody CreateWeeklyScheduleRequest request,
                                           @AuthenticationPrincipal User user) {
@@ -185,6 +192,7 @@ public class ScheduleController {
     }
 
     @Operation(summary = "[WEB] Update schedule (time, teacher, status)")
+    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'ACADEMIC')")
     @PatchMapping("/api/schedules/{id}")
     public ResponseEntity<?> updateSchedule(
             @PathVariable Integer id,
@@ -205,6 +213,7 @@ public class ScheduleController {
     }
 
     @Operation(summary = "[WEB] Delete a single schedule")
+    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'ACADEMIC')")
     @DeleteMapping("/api/schedules/{id}")
     public ResponseEntity<?> deleteSchedule(@PathVariable Integer id,
                                             @AuthenticationPrincipal User user) {
@@ -218,6 +227,7 @@ public class ScheduleController {
     }
 
     @Operation(summary = "[WEB] Bulk delete schedules by week and class")
+    @PreAuthorize("hasAnyRole('CENTER', 'COMPLEX', 'PARTNER', 'ACADEMIC')")
     @DeleteMapping("/api/schedules/by-week")
     public ResponseEntity<?> deleteSchedulesByWeek(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

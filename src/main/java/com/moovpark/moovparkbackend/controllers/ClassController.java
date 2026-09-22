@@ -19,6 +19,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -32,11 +33,16 @@ import java.util.List;
  *   - PARTNER caller: auto-resolve sang zone cua ho, ignore ?zoneId.
  *   - Root caller (CENTER/COMPLEX/staff): pass ?zoneId de scope; null = cross-zone read.
  *   - Write (POST/PUT/DELETE) BAT BUOC zoneId neu caller la root.
+ *
+ * <p>Phân quyền ĐỌC gom về SecurityConfig ({@code Endpoints.CORE_SCHOOL_ROUTES}) —
+ * CENTER/COMPLEX/PARTNER/RECEPTION/SALES/ACADEMIC. Phân quyền GHI siết riêng bằng
+ * {@code @PreAuthorize} trên từng method (ROLE-AUDIT P0-13, 22/09/2026): RECEPTION/SALES
+ * bỏ quyền ghi lớp — trước đây route group rộng ở trên cho GHI y hệt ĐỌC, không phân
+ * biệt được lễ tân/kinh doanh với học vụ/chủ trường.</p>
  */
 @RestController
 @RequestMapping("/api/partner/classes")
 @RequiredArgsConstructor
-// Phân quyền gom về SecurityConfig (Endpoints.STAFF_ROUTES).
 @Tag(name = "Partner - Classes", description = "Class CRUD (zone-scoped)")
 public class ClassController {
 
@@ -66,6 +72,7 @@ public class ClassController {
      *      xem truoc phan anh dung zone se ghi.
      */
     @Operation(summary = "Import classes from Excel (commit=false = preview, true = apply)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<BulkImportResult> importClasses(
             @RequestPart("file") MultipartFile file,
@@ -82,6 +89,7 @@ public class ClassController {
 
     /** File goc + cot Ket qua/Ly do, to mau dong loi — user sua tai cho roi upload lai. Khong ghi DB. */
     @Operation(summary = "Return the uploaded class file annotated with per-row import result (no write)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PostMapping(value = "/import/annotated", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<byte[]> annotatedImportFile(
             @RequestPart("file") MultipartFile file,
@@ -129,6 +137,7 @@ public class ClassController {
     }
 
     @Operation(summary = "Create class (yeu cau zoneId cho root caller)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PostMapping
     public ResponseEntity<ClassResponse.ClassSummary> createClass(
             @Valid @RequestBody ClassCreateRequest request,
@@ -139,6 +148,7 @@ public class ClassController {
     }
 
     @Operation(summary = "Update class")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PutMapping("/{id}")
     public ResponseEntity<ClassResponse.ClassSummary> updateClass(
             @PathVariable Integer id,
@@ -150,6 +160,7 @@ public class ClassController {
     }
 
     @Operation(summary = "Delete class")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteClass(
             @PathVariable Integer id,
@@ -160,6 +171,7 @@ public class ClassController {
     }
 
     @Operation(summary = "Đóng lớp (hết kỳ — không nhận HS mới)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PostMapping("/{id}/close")
     public ResponseEntity<Void> closeClass(
             @PathVariable Integer id,
@@ -170,6 +182,7 @@ public class ClassController {
     }
 
     @Operation(summary = "Mở lại lớp đã đóng")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PostMapping("/{id}/reopen")
     public ResponseEntity<Void> reopenClass(
             @PathVariable Integer id,
