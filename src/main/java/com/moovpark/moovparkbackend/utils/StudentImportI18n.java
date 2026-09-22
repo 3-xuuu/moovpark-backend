@@ -60,7 +60,7 @@ public final class StudentImportI18n {
         DUP_IN_FILE, DUP_IN_DB, ERR_QUOTA, MSG_CREATE, MSG_LINK, MSG_ENROLL_SUFFIX,
         // ── Import: loi cap file/dinh dang (nem qua BusinessException) ──
         ERR_FILE_REQUIRED, ERR_ONLY_XLSX, ERR_NO_HEADER, ERR_BAD_FORMAT, ERR_READ_FAIL, ERR_NO_DATA,
-        ERR_FILE_TOO_LARGE, ERR_TOO_MANY_ROWS, ERR_STRICT_REJECTED,
+        ERR_FILE_TOO_LARGE, ERR_TOO_MANY_ROWS, ERR_STRICT_REJECTED, ERR_CLASS_COLUMN_NOT_ALLOWED,
         // ── File loi da danh dau ──
         ANNOT_RESULT, ANNOT_REASON
     }
@@ -376,6 +376,13 @@ public final class StudentImportI18n {
                 "ยังไม่บันทึกอะไร: ยังมี {0} แถวผิดพลาด แก้ไขไฟล์ (ดาวน์โหลด «ไฟล์ที่ทำเครื่องหมายข้อผิดพลาด») หรือเอาเครื่องหมาย «บันทึกเมื่อถูกต้อง 100%» ออก",
                 "Belum ada yang ditulis: masih ada {0} baris error. Perbaiki file (unduh «file error bertanda») atau hapus centang «Hanya tulis jika 100% valid».",
                 "Tiada apa ditulis: masih ada {0} baris ralat. Baiki fail (muat turun «fail ralat bertanda») atau nyahtanda «Hanya tulis apabila 100% sah».");
+        reg(Key.ERR_CLASS_COLUMN_NOT_ALLOWED,
+                "Chỉ chủ trường hoặc học vụ được xếp lớp qua import. Hãy xếp lớp qua đơn đăng ký. ({0} dòng có điền lớp.)",
+                "Only the center owner or academic staff can assign classes via import. Please assign classes through registration instead. ({0} rows have a class filled in.)",
+                "只有校长或教务人员可以通过导入分班。请通过报名分班。（{0} 行填写了班级。）",
+                "เฉพาะเจ้าของศูนย์หรือฝ่ายวิชาการเท่านั้นที่จัดชั้นเรียนผ่านการนำเข้าได้ กรุณาจัดชั้นเรียนผ่านใบสมัคร ({0} แถวมีการกรอกชั้นเรียน)",
+                "Hanya pemilik pusat atau staf akademik yang dapat menetapkan kelas melalui impor. Silakan tetapkan kelas melalui pendaftaran. ({0} baris memiliki kelas terisi.)",
+                "Hanya pemilik pusat atau kakitangan akademik boleh menetapkan kelas melalui import. Sila tetapkan kelas melalui pendaftaran. ({0} baris mempunyai kelas diisi.)");
         reg(Key.ANNOT_RESULT, "Kết quả", "Result", "结果", "ผลลัพธ์", "Hasil", "Keputusan");
         reg(Key.ANNOT_REASON, "Lý do", "Reason", "原因", "เหตุผล", "Alasan", "Sebab");
     }

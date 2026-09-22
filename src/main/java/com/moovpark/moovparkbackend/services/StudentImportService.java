@@ -14,7 +14,14 @@ public interface StudentImportService {
      *                    false = bo qua dong loi, ghi dong hop le (che do bo sung hang ngay).
      * @param actorUserId users.id cua nguoi thao tac — ghi vao import_jobs + account_activations.issued_by.
      */
-    record Options(boolean commit, boolean strict, String lang, Integer branchId, Integer actorUserId) {}
+    /**
+     * @param canAssignClassViaImport ROLE-AUDIT P0-12 (Đợt D, 22/09/2026): false
+     *        (RECEPTION/SALES) → cột Lớp trong file phải trống ở MỌI dòng, có điền
+     *        thì từ chối cả file (xem {@code StudentImportServiceImpl.assertClassColumnAllowed}).
+     *        true cho chủ trường/ACADEMIC — hành vi cũ, không đổi.
+     */
+    record Options(boolean commit, boolean strict, String lang, Integer branchId, Integer actorUserId,
+                   boolean canAssignClassViaImport) {}
 
     byte[] buildTemplate(String lang);
 

@@ -172,7 +172,13 @@ public class StudentController {
             @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(studentImportService.importStudents(
                 file, getAccessContext(user),
-                new StudentImportService.Options(commit, strict, lang, branchId, user.getId())));
+                new StudentImportService.Options(commit, strict, lang, branchId, user.getId(),
+                        canAssignClassViaImport(user))));
+    }
+
+    /** ROLE-AUDIT P0-12 (Đợt D, 22/09/2026): chỉ RECEPTION/SALES bị chặn cột Lớp. */
+    private boolean canAssignClassViaImport(User user) {
+        return !user.getRoles().contains(UserRole.RECEPTION) && !user.getRoles().contains(UserRole.SALES);
     }
 
     /** File goc + cot Ket qua/Ly do, to mau dong loi — user sua tai cho roi upload lai. Khong ghi DB. */

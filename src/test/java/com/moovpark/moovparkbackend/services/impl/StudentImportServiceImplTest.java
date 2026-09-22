@@ -135,7 +135,7 @@ class StudentImportServiceImplTest {
         byte[] file = withRows("vi", List.<String[]>of(StudentImportServiceImpl.sampleRow("vi")));
 
         StudentImportResult result = service.importStudents(ImportTestFiles.file(file), CTX,
-                new Options(true, false, "vi", null, 1));
+                new Options(true, false, "vi", null, 1, true));
 
         assertThat(result.errors()).isEqualTo(1);
         assertThat(result.rows().get(0).status()).isEqualTo(RowStatus.ERROR);
@@ -151,7 +151,7 @@ class StudentImportServiceImplTest {
                 row("Bé An", "2018-03-04", "Nữ", "Chị Hoa", "0901 234 567", "", "", "", "")));
 
         StudentImportResult result = service.importStudents(ImportTestFiles.file(file), CTX,
-                new Options(true, true, "vi", null, 1));
+                new Options(true, true, "vi", null, 1, true));
 
         assertThat(result.committed()).isTrue();
         assertThat(result.errors()).isZero();
@@ -234,7 +234,7 @@ class StudentImportServiceImplTest {
                 row("Bé Lỗi", "", "", "", "", "", "", "", ""))); // thieu lien he
 
         StudentImportResult result = service.importStudents(ImportTestFiles.file(file), CTX,
-                new Options(true, true, "vi", null, 1));
+                new Options(true, true, "vi", null, 1, true));
 
         assertThat(result.rejected()).isTrue();
         assertThat(result.committed()).isFalse();
@@ -255,7 +255,7 @@ class StudentImportServiceImplTest {
                 row("Bé Lỗi", "", "", "", "", "", "", "", "")));
 
         StudentImportResult result = service.importStudents(ImportTestFiles.file(file), CTX,
-                new Options(true, false, "vi", null, 1));
+                new Options(true, false, "vi", null, 1, true));
 
         assertThat(result.rejected()).isFalse();
         assertThat(result.committed()).isTrue();
@@ -275,7 +275,7 @@ class StudentImportServiceImplTest {
                 row("Bé An", "2018-03-04", "Nữ", "Chị Hoa", "0901234567", "", "", "ballet a", "HS-01")));
 
         StudentImportResult result = service.importStudents(ImportTestFiles.file(file), CTX,
-                new Options(true, true, "vi", null, 1));
+                new Options(true, true, "vi", null, 1, true));
 
         assertThat(result.errors()).isZero();
         assertThat(result.enrolled()).isEqualTo(1);
@@ -340,7 +340,7 @@ class StudentImportServiceImplTest {
     // ───────────────────────── helpers ─────────────────────────
 
     private StudentImportResult preview(byte[] bytes) {
-        return service.importStudents(ImportTestFiles.file(bytes), CTX, new Options(false, true, "vi", null, 1));
+        return service.importStudents(ImportTestFiles.file(bytes), CTX, new Options(false, true, "vi", null, 1, true));
     }
 
     /** Thu tu cot = TEMPLATE_COLS: ten HS, DOB, gioi tinh, ten PH, SDT, email, dia chi, lop, ma cu. */

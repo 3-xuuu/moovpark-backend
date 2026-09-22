@@ -225,6 +225,9 @@ public class StudentImportServiceImpl implements StudentImportService {
     public StudentImportResult importStudents(MultipartFile file, StudentAccessContext context, Options options) {
         String lng = LocalizationHelper.resolveLangCode(options.lang());
         validateFile(file, lng);
+        if (!options.canAssignClassViaImport()) {
+            assertClassColumnEmpty(file, lng);
+        }
         Scope scope = resolveScope(context, options.branchId());
 
         try {
@@ -276,6 +279,40 @@ public class StudentImportServiceImpl implements StudentImportService {
     /** Tham chieu phu huynh trong pham vi 1 file: id thuc (LINK san co) hoac so thu tu tam (CREATE trong file). */
     private record ParentRef(Integer existingId, int fileSeq) {
         String key() { return existingId != null ? "id:" + existingId : "new:" + fileSeq; }
+    }
+
+    /**
+     * ROLE-AUDIT P0-12 (Đợt D, 22/09/2026): RECEPTION/SALES import được học viên
+     * nhưng KHÔNG được xếp lớp qua đường này — chủ trường/ACADEMIC mới được, xếp lớp
+     * qua đơn đăng ký là đường đúng cho 2 role kia. Từ chối CẢ FILE (không lặng lẽ bỏ
+     * qua cột) ngay khi phát hiện bất kỳ dòng nào điền cột Lớp — trước khi chạm DB.
+     * Đọc file 1 lần riêng ở đây (nhẹ, chỉ 1 cột); {@code run()} đọc lại đầy đủ sau đó
+     * — {@link MultipartFile} cho phép mở lại nhiều lần (đã có tiền lệ: {@code run()}
+     * tự nó có thể được gọi 2 lần trong {@code importStudents} — dry-run rồi commit).
+     */
+    private void assertClassColumnEmpty(MultipartFile file, String lng) {
+        List<Integer> rowsWithClass = new ArrayList<>();
+        try (Workbook wb = ExcelImportSupport.openWorkbook(file,
+                StudentImportI18n.t(lng, Key.ERR_READ_FAIL), StudentImportI18n.t(lng, Key.ERR_READ_FAIL))) {
+            Sheet sheet = wb.getSheetAt(0);
+            Map<Col, Integer> colIndex = mapColumns(sheet.getRow(sheet.getFirstRowNum()), lng);
+            Integer classColIdx = colIndex.get(Col.CLASS_NAME);
+            if (classColIdx == null) return; // Không có cột Lớp trong file — không có gì để chặn.
+            DataFormatter formatter = new DataFormatter();
+            for (int r = sheet.getFirstRowNum() + 1; r <= sheet.getLastRowNum(); r++) {
+                Row row = sheet.getRow(r);
+                if (isBlankRow(row, colIndex, formatter)) continue;
+                if (!cell(row, classColIdx, formatter).isBlank()) {
+                    rowsWithClass.add(r + 1); // excelRowNo, khớp đánh số ở run()
+                }
+            }
+        } catch (IOException e) {
+            throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_READ_FAIL));
+        }
+        if (!rowsWithClass.isEmpty()) {
+            throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_CLASS_COLUMN_NOT_ALLOWED,
+                    String.valueOf(rowsWithClass.size())) + " Dòng: " + rowsWithClass + ".");
+        }
     }
 
     private StudentImportResult run(MultipartFile file, Scope scope, String lng, boolean commit, Integer actorUserId) {
