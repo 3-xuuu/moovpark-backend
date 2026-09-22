@@ -3,6 +3,15 @@ name: Build and Deploy to Docker Hub & VPS
 on:
   push:
     branches: [ "main" ]
+    # Đợt C #1: đổi tài liệu thuần (docs/security/ROLE-FIX-LOG.md liên tục cập nhật
+    # trong đợt này) trước đây vẫn kích hoạt full pipeline (test + build image + chờ
+    # duyệt + force-recreate backend) dù code không đổi gì — mỗi lần đều bắt Approve
+    # cho một deploy không có tác dụng runtime. paths-ignore chặn NGAY từ bước trigger:
+    # nếu MỌI file trong push đều khớp danh sách dưới, workflow không chạy chút nào
+    # (không phải "chạy rồi bỏ qua" — GitHub không khởi động job).
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
 
 jobs:
   # ════════════════════════════════════════════════════════════
