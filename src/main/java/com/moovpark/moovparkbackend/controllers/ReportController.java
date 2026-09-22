@@ -9,8 +9,10 @@ import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.ReportService;
 import com.moovpark.moovparkbackend.services.ReportTemplateService;
 import com.moovpark.moovparkbackend.models.Report;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.services.CallerContext;
 import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.TemplateScope;
 import com.moovpark.moovparkbackend.services.impl.ReportTemplatePdfService;
 import com.moovpark.moovparkbackend.services.quota.AiCreditBalanceService;
@@ -58,6 +60,7 @@ public class ReportController {
     private final CallerContextService callerContextService;
     private final com.moovpark.moovparkbackend.repositories.ReportRepository reportRepository;
     private final AiCreditBalanceService aiCreditBalanceService;
+    private final DelegationGuard delegationGuard;
 
     // ──────────────────── Helper ────────────────────
 
@@ -157,6 +160,7 @@ public class ReportController {
             @AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
         TemplateScope scope = scopeOf(ctx);
+        assertReportsDelegated(scope);
         assertTeacherIdentity(ctx, request.teacherId());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(reportService.createReport(request, file, scope.rootTenantId(), scope.branchId()));
@@ -173,6 +177,7 @@ public class ReportController {
             @AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
         TemplateScope scope = scopeOf(ctx);
+        assertReportsDelegated(scope);
         assertReportWritable(ctx, id, scope.rootTenantId(), scope.branchId());
         return ResponseEntity.ok(reportService.updateReport(id, request, file, scope.rootTenantId()));
     }
@@ -186,6 +191,7 @@ public class ReportController {
             @RequestParam(required = false) Integer partnerId,
             @AuthenticationPrincipal User user) {
         TemplateScope scope = scopeOf(callerContextService.resolve(user));
+        assertReportsDelegated(scope);
         assertReportInScope(id, scope.rootTenantId(), scope.branchId());
         return ResponseEntity.ok(reportService.updateApprovalStatus(id, request, user.getId()));
     }
@@ -198,6 +204,7 @@ public class ReportController {
                              @AuthenticationPrincipal User user) {
         CallerContext ctx = callerContextService.resolve(user);
         TemplateScope scope = scopeOf(ctx);
+        assertReportsDelegated(scope);
         assertReportWritable(ctx, id, scope.rootTenantId(), scope.branchId());
         reportService.deleteReport(id);
     }
@@ -289,6 +296,21 @@ public class ReportController {
 
     /** Inline DTO — simple enough to keep co-located. */
     public record ReportsByParentRequest(List<Integer> studentIds, Integer partnerId) {}
+
+    /**
+     * Chi nhánh (zone PARTNER, cả owner lẫn staff — {@code TemplateScope.isBranch()}
+     * chỉ true cho BRANCH_OWNER/BRANCH_STAFF, xem
+     * {@link CallerContextService#templateScope}) chỉ được ghi/duyệt báo cáo nếu root
+     * đã uỷ quyền {@code MANAGE_REPORTS} (ROLE-AUDIT P0-14, 22/09/2026). Root
+     * (ROOT_OWNER/ROOT_STAFF) và TEACHER luôn có {@code branchId == null} →
+     * {@code isBranch()} false → bỏ qua, không cần uỷ quyền gì (giáo viên soạn báo
+     * cáo là nghiệp vụ chính, không phải branch delegation).
+     */
+    private void assertReportsDelegated(TemplateScope scope) {
+        if (scope.isBranch()) {
+            delegationGuard.assertDelegated(scope.branchId(), DelegatedCapability.MANAGE_REPORTS);
+        }
+    }
 
     private void assertReportInScope(Integer reportId, Integer rootTenantId, Integer branchId) {
         var report = reportRepository.findWithDetailsById(reportId)
