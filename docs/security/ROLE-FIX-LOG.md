@@ -2183,3 +2183,29 @@ test: 606 tests, 0 failures, 1 skipped (603 + 3 mới)
 Ghi nhận, chưa làm (ngoài phạm vi P1-6 được giao lần này): đề xuất gốc trong
 ROLE-AUDIT.md còn có ý "Statistics không nâng zone staff lên root" — vấn đề
 phạm vi DỮ LIỆU, khác với sửa ROUTE lần này.
+
+### #7 — P1-7: checkout chỉ chủ (`87dc5fb`)
+
+`/api/payments/checkout/**` (6 endpoint POST: subscription, top-up,
+top-up-students, ai-addon, flexible-addon, ai-credits/ai-credit-pack) không
+khớp nhóm route nào, không có `@PreAuthorize` — rơi thẳng
+`anyRequest().authenticated()`, mọi role đăng nhập (kể cả TEACHER/PARENT/staff)
+gọi được, dù đây là quyết định TIỀN của chủ trường. Path
+callback/webhook/ipn/reconcile đã tách riêng từ trước, không đụng.
+
+Thêm `Endpoints.PAYMENT_CHECKOUT_ROUTES = {"/api/payments/checkout/**"}`, đăng
+ký `hasAnyRole("CENTER","COMPLEX","PARTNER")` ngay sau `REVENUE_ROUTES` — không
+overlap route nào đăng ký trước đó nên không có rủi ro thứ tự/shadow.
+
+Test đỏ trước: `P17PaymentCheckoutOwnerOnlyIT`, 3 case.
+- RECEPTION `POST .../checkout/top-up` → trước: 400 "Phải có gói trả phí
+  active..." (role lọt, dính validate nghiệp vụ). Sau: 403.
+- TEACHER `POST .../checkout/subscription` → trước: 404 "Partner or Staff
+  context not found" (role lọt, `getPartnerId` không tra được gì cho giáo
+  viên). Sau: 403.
+- CENTER (chủ), cùng gọi top-up → 400 cả trước lẫn sau, cùng thông báo — chứng
+  minh không đụng quyền chủ trường.
+
+```
+test: 609 tests, 0 failures, 1 skipped (606 + 3 mới)
+```
