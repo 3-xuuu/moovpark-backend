@@ -42,6 +42,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     private final AttachmentRepository attachmentRepository;
     private final StudentClassRepository studentClassRepository;
     private final PartnerRepository partnerRepository;
+    private final TeacherRepository teacherRepository;
 
     /**
      * Resolve GV cho 1 buổi học của lớp {@code classId}.
@@ -60,15 +61,30 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .orElseThrow(() -> new IllegalStateException(
                         "Class not found: %d".formatted(classId)));
 
+        Integer teacherId;
         if (override != null) {
-            return override; // dạy thay — tôn trọng chỉ định của admin
+            teacherId = override; // dạy thay — tôn trọng chỉ định của admin
+        } else {
+            if (clazz.getTeacherId() == null) {
+                throw new IllegalStateException(
+                        "Class '%s' has no homeroom teacher assigned. Please assign a teacher to the class first."
+                                .formatted(clazz.getClassName()));
+            }
+            teacherId = clazz.getTeacherId();
         }
-        if (clazz.getTeacherId() == null) {
-            throw new IllegalStateException(
-                    "Class '%s' has no homeroom teacher assigned. Please assign a teacher to the class first."
-                            .formatted(clazz.getClassName()));
-        }
-        return clazz.getTeacherId();
+
+        // ROLE-AUDIT P1-11 (22/09/2026): GV inactive không được đứng buổi học nào —
+        // cả chủ nhiệm mặc định lẫn dạy thay (override). Kiểm ở ĐÂY (1 chỗ, DRY) vì
+        // cả createSchedule (đơn) lẫn vòng lặp weekly đều đi qua hàm này.
+        teacherRepository.findById(teacherId).ifPresent(teacher -> {
+            if (!teacher.isActive()) {
+                throw new IllegalStateException(
+                        "Teacher '%s' is inactive and cannot be assigned to any schedule."
+                                .formatted(teacher.getFullName()));
+            }
+        });
+
+        return teacherId;
     }
 
     @Override

@@ -29,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +54,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     private final EmailService emailService;
     private final PlanQuotaValidator quotaValidator;
     private final FlexibleAddonService flexibleAddonService;
+    private final ClassScheduleRepository classScheduleRepository;
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -158,6 +160,19 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     @Transactional
     public void toggleStatus(Integer teacherId, boolean active, Integer partnerId) {
         var teacher = findOwnedTeacher(teacherId, partnerId);
+
+        // ROLE-AUDIT P1-11 (22/09/2026): khoá GV (active=false) đang có buổi học
+        // SCHEDULED từ hôm nay trở đi → chặn. Bật lại (active=true) không cần kiểm —
+        // không có nghịch lý gì khi mở khoá. Kiểm TRƯỚC KHI đổi trạng thái, không sau,
+        // để không phải rollback nếu có buổi học.
+        if (!active && classScheduleRepository.existsByTeacherIdAndDateGreaterThanEqualAndStatus(
+                teacherId, LocalDate.now(),
+                com.moovpark.moovparkbackend.models.enums.ScheduleStatus.SCHEDULED)) {
+            throw new IllegalStateException(
+                    "Teacher still has scheduled classes from today onward. "
+                            + "Reassign or cancel those schedules before deactivating.");
+        }
+
         teacher.setActive(active);
 
         syncUserActiveStatus(teacher.getUserId(), active);

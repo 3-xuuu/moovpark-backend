@@ -17,6 +17,14 @@ public interface ClassScheduleRepository extends JpaRepository<ClassSchedule, In
 
     boolean existsByClassIdAndTeacherId(Integer classId, Integer teacherId);
 
+    /**
+     * ROLE-AUDIT P1-11 (22/09/2026): khoá GV phải kiểm còn buổi học nào trong tương
+     * lai không — tránh để lại buổi học "mồ côi" GV. {@code status} lọc SCHEDULED
+     * (buổi đã huỷ/hoàn thành không tính là "còn treo").
+     */
+    boolean existsByTeacherIdAndDateGreaterThanEqualAndStatus(
+            Integer teacherId, LocalDate date, ScheduleStatus status);
+
     @Query(value = """
             SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END
             FROM class_schedules
