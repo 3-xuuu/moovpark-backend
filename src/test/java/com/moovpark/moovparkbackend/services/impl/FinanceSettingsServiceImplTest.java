@@ -59,20 +59,20 @@ class FinanceSettingsServiceImplTest {
 
     @Test
     void zoneReadsRootSettings() {
-        root.setFinanceSettings(new FinanceSettings(List.of(StaffRole.ACCOUNTANT)));
+        root.setFinanceSettings(new FinanceSettings(List.of(StaffRole.ACCOUNTANT), null, null));
         assertThat(service.getForTree(ZONE).effectiveConfirmRoles()).containsExactly(StaffRole.ACCOUNTANT);
     }
 
     @Test
     void ownersAlwaysCanConfirm_evenWithEmptyRoles() {
-        root.setFinanceSettings(new FinanceSettings(List.of()));
+        root.setFinanceSettings(new FinanceSettings(List.of(), null, null));
         caller(ZONE, null, true);
         assertThat(service.canConfirmPayments(user)).isTrue();
     }
 
     @Test
     void staffRole_followsConfig() {
-        root.setFinanceSettings(new FinanceSettings(List.of(StaffRole.ACCOUNTANT)));
+        root.setFinanceSettings(new FinanceSettings(List.of(StaffRole.ACCOUNTANT), null, null));
         caller(ROOT, StaffRole.RECEPTION, false);
         assertThat(service.canConfirmPayments(user)).isFalse();
         assertThatThrownBy(() -> service.assertCanConfirmPayments(user)).isInstanceOf(ForbiddenException.class);
@@ -84,7 +84,7 @@ class FinanceSettingsServiceImplTest {
     @Test
     void sales_neverConfirms_evenIfSomehowConfigured() {
         // Tách vai: SALES chốt deal, không được tự ghi nhận tiền — cứng, không phụ thuộc config.
-        root.setFinanceSettings(new FinanceSettings(List.of(StaffRole.RECEPTION, StaffRole.ACCOUNTANT)));
+        root.setFinanceSettings(new FinanceSettings(List.of(StaffRole.RECEPTION, StaffRole.ACCOUNTANT), null, null));
         caller(ROOT, StaffRole.SALES, false);
         assertThat(service.canConfirmPayments(user)).isFalse();
     }

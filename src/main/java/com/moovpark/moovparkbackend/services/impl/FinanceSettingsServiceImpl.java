@@ -40,7 +40,9 @@ public class FinanceSettingsServiceImpl implements FinanceSettingsService {
     public FinanceSettings getForTree(Integer partnerId) {
         Partner root = resolveRoot(partnerId);
         FinanceSettings s = root.getFinanceSettings();
-        return s == null ? FinanceSettings.defaults() : new FinanceSettings(s.effectiveConfirmRoles());
+        return s == null ? FinanceSettings.defaults()
+                : new FinanceSettings(s.effectiveConfirmRoles(), s.effectiveMaxFreeSessionsPerStaff(),
+                        s.effectiveMaxDiscountPercentForStaff());
     }
 
     @Override
@@ -57,7 +59,12 @@ public class FinanceSettingsServiceImpl implements FinanceSettingsService {
                 throw new BusinessException("Vai trò " + r + " không thể được cấp quyền xác nhận thanh toán.");
             }
         }
-        root.setFinanceSettings(new FinanceSettings(roles));
+        // Giữ nguyên trần buổi miễn phí / trần % giảm giá đang lưu (P0-10/P0-11,
+        // Đợt D) — cập nhật confirmRoles không được âm thầm xoá mất 2 cấu hình đó.
+        FinanceSettings current = root.getFinanceSettings();
+        root.setFinanceSettings(new FinanceSettings(roles,
+                current != null ? current.maxFreeSessionsPerStaff() : null,
+                current != null ? current.maxDiscountPercentForStaff() : null));
         partnerRepository.save(root);
         log.info("Finance settings updated: root={}, confirmRoles={}", rootPartnerId, roles);
         return root.getFinanceSettings();

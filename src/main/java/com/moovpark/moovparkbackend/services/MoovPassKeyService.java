@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.dto.request.GenerateMoovPassRequest;
 import com.moovpark.moovparkbackend.dto.request.TopUpSessionsRequest;
 import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -48,8 +49,13 @@ public interface MoovPassKeyService {
      * Invoice fields trong request (invoiceRequested/companyName/taxCode/...) — khi
      * invoiceRequested=true, tạo Invoice record gắn với moovPassKeyId.
      */
-    /** @param staffUserId users.id của staff nạp — ghi Invoice.confirmedBy khi có thu tiền (đợt A). */
-    void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId, Integer staffUserId);
+    /**
+     * @param caller user nạp — ghi Invoice.confirmedBy khi có thu tiền (đợt A). ROLE-AUDIT
+     *               P0-10 (Đợt D): đổi từ {@code Integer staffUserId} sang {@code User} vì
+     *               cần resolve caller có phải chủ trường không (trần buổi miễn phí/giảm
+     *               giá chỉ áp cho nhân viên).
+     */
+    void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId, User caller);
 
     /**
      * Revoke toàn bộ bundled pass CHƯA SCAN của 1 registration.

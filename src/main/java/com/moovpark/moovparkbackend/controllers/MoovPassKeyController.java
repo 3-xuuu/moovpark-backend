@@ -104,7 +104,7 @@ public class MoovPassKeyController {
         if (request.amount() != null && request.amount().signum() > 0) {
             financeSettingsService.assertCanConfirmPayments(user);
         }
-        keyService.topUpSessions(id, request, getPartnerId(user), user.getId());
+        keyService.topUpSessions(id, request, getPartnerId(user), user);
         return ResponseEntity.noContent().build();
     }
 

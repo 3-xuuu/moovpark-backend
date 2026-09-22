@@ -6,17 +6,22 @@ import com.moovpark.moovparkbackend.dto.response.MoovPassKeyResponses.*;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
+import com.moovpark.moovparkbackend.models.MoovPassSessionAdjustment;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PaymentSenderInfo;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassKeyService;
 import com.moovpark.moovparkbackend.services.QRCodeService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
@@ -62,6 +67,9 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private final InvoiceRepository invoiceRepository;
     /** Đợt A: STK nhận cho top-up đọc CÙNG danh sách FE hiện (root-aware, lọc active). */
     private final BankAccountService bankAccountService;
+    private final CallerContextService callerContextService;
+    private final FinanceSettingsService financeSettingsService;
+    private final MoovPassSessionAdjustmentRepository sessionAdjustmentRepository;
 
     // ──────────────────── List Keys (Center-aware) ────────────────────
 
@@ -406,7 +414,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      */
     @Override
     @Transactional
-    public void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId, Integer staffUserId) {
+    public void topUpSessions(Integer keyId, TopUpSessionsRequest request, Integer partnerId, User caller) {
         delegationGuard.assertDelegated(partnerId, DelegatedCapability.MANAGE_MOOVPASS);
         quotaValidator.assertFeatureAllowed(PlanFeature.MOOVPASS, partnerId);
         var key = keyRepository.findById(keyId)
@@ -431,6 +439,20 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             throw new BusinessException("Số tiền top-up không được âm.");
         }
         validateTopUpInvoiceRequest(request, paidTopUp);
+
+        Integer staffUserId = caller.getId();
+        // ROLE-AUDIT P0-10/P0-11 (Đợt D, 22/09/2026): chủ trường (root owner) không giới
+        // hạn — chỉ nhân viên (staff tại root hoặc zone được uỷ quyền) bị áp trần. Không
+        // dùng ctx.isOwner() cho zone owner (PARTNER type) — họ vẫn được coi là "chủ" của
+        // chi nhánh mình, chỉ nhân viên (RECEPTION/ACCOUNTANT/...) mới bị chặn.
+        boolean isStaffCaller = !callerContextService.resolve(caller).isOwner();
+        if (isStaffCaller) {
+            if (!paidTopUp) {
+                assertFreeSessionsWithinCap(request, partnerId);
+            } else {
+                assertPaidTopUpWithinDiscountCap(key, request, partnerId);
+            }
+        }
 
         // Đợt A: có thu tiền → phải nói tiền vào đâu. BANK_TRANSFER + trung tâm có STK
         // → bắt buộc chọn; CASH không cần. Online không đi qua endpoint staff này.
@@ -458,11 +480,73 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
             String fullNote = buildTopUpNote(key, request.note(), bankSnapshot, method);
             revenueLedgerService.recordMoovPassTopUp(key, request.amount(), fullNote);
             createTopUpInvoice(key, request, method, bankSnapshot, staffUserId);
+        } else {
+            // ROLE-AUDIT P0-10: ghi lịch sử MỌI lần nạp miễn phí (kể cả chủ trường —
+            // không giới hạn nhưng vẫn cần biết ai/khi nào/bao nhiêu/vì sao).
+            sessionAdjustmentRepository.save(MoovPassSessionAdjustment.builder()
+                    .moovPassKeyId(key.getId())
+                    .partnerId(partnerId)
+                    .additionalSessions(request.additionalSessions())
+                    .reason(request.note() == null ? "" : request.note())
+                    .grantedByUserId(staffUserId)
+                    .build());
         }
 
         log.info("Topped up {} sessions for key={} (total={}, remaining={}), amount={}, bankIndex={}, invoice={}",
                 request.additionalSessions(), key.getId(), key.getTotalSessions(), key.getRemainingSessions(),
                 request.amount(), request.bankAccountIndex(), request.invoiceRequested());
+    }
+
+    /**
+     * ROLE-AUDIT P0-10: nhân viên nạp buổi MIỄN PHÍ tối đa
+     * {@link FinanceSettings#effectiveMaxFreeSessionsPerStaff()} buổi/lần, BẮT BUỘC lý
+     * do (tái dùng {@code request.note()} làm lý do — request này vốn không có field
+     * "lý do" riêng, note đã đúng vai trò đó cho nhánh miễn phí).
+     */
+    private void assertFreeSessionsWithinCap(TopUpSessionsRequest request, Integer partnerId) {
+        if (request.note() == null || request.note().isBlank()) {
+            throw new BusinessException("Vui lòng nhập lý do khi nạp buổi miễn phí.");
+        }
+        int cap = financeSettingsService.getForTree(partnerId).effectiveMaxFreeSessionsPerStaff();
+        if (request.additionalSessions() > cap) {
+            throw new ForbiddenException(
+                    ("Nhân viên chỉ được nạp tối đa %d buổi miễn phí mỗi lần. Vượt quá cần chủ trường thực hiện.")
+                            .formatted(cap));
+        }
+    }
+
+    /**
+     * ROLE-AUDIT P0-11 (phát hiện phụ trong lúc làm P0-10, cùng endpoint): nạp CÓ thu
+     * tiền nhưng {@code amount} thấp hơn giá niêm yết (số buổi × pricePerSession) quá
+     * {@link FinanceSettings#effectiveMaxDiscountPercentForStaff()}% — về bản chất là
+     * giảm giá không giới hạn, phải cùng trần với 2 đường discount đã biết. Không có
+     * giá niêm yết (center chưa cấu hình {@code CenterKeyConfig}) → không áp trần được,
+     * bỏ qua an toàn (không chặn nhầm khi thiếu dữ liệu).
+     */
+    private void assertPaidTopUpWithinDiscountCap(MoovPassKey key, TopUpSessionsRequest request, Integer partnerId) {
+        if (key.getPartnerId() == null) return;
+        Integer centerId = partnerRepository.findById(key.getPartnerId())
+                .map(Partner::resolveCenterId)
+                .orElse(null);
+        if (centerId == null) return;
+        var cfg = keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(centerId, 3).orElse(null);
+        if (cfg == null || cfg.getPricePerSession() == null || cfg.getPricePerSession().signum() <= 0) return;
+
+        BigDecimal baseAmount = cfg.getPricePerSession().multiply(BigDecimal.valueOf(request.additionalSessions()));
+        BigDecimal discount = baseAmount.subtract(request.amount());
+        if (discount.signum() <= 0) return; // amount >= giá niêm yết — không phải giảm giá.
+
+        if (request.note() == null || request.note().isBlank()) {
+            throw new BusinessException("Vui lòng nhập lý do khi giảm giá.");
+        }
+        int maxPercent = financeSettingsService.getForTree(partnerId).effectiveMaxDiscountPercentForStaff();
+        BigDecimal maxDiscount = baseAmount.multiply(BigDecimal.valueOf(maxPercent))
+                .divide(BigDecimal.valueOf(100), java.math.RoundingMode.HALF_UP);
+        if (discount.compareTo(maxDiscount) > 0) {
+            throw new ForbiddenException(
+                    ("Nhân viên chỉ được giảm tối đa %d%% giá niêm yết. Vượt quá cần chủ trường thực hiện.")
+                            .formatted(maxPercent));
+        }
     }
 
     /**
