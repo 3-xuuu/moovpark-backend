@@ -1848,3 +1848,41 @@ hoàn toàn, không còn dữ liệu test nào trên prod.
 
 Deploy xong, kiểm đầy đủ, không cần rollback. Quay lại Lô 3 theo kế hoạch trong log —
 xem mục "CÁC MỤC CHƯA LÀM" (22/09/2026) phía trên để chọn việc tiếp theo.
+
+## 22/09/2026 — Đợt C #0 (ưu tiên cao nhất): hết log mật khẩu plaintext (`5a57f60`)
+
+Grep toàn `src/main` cho mọi `log.info/warn/debug/error/trace` có `password|pwd|otp|
+token|reset|activation|magic-link|verification-code` trong câu log, cộng kiểm tay từng
+nơi tạo mật khẩu/OTP/link reset (`AuthServiceImpl.resetTeacherPasswordByEmail`,
+`resetParentPasswordByEmail`, `resetPasswordWithLink`, `TalentAuthServiceImpl` OTP,
+`EmailServiceImpl.sendPasswordResetEmail`/`sendTeacherPasswordResetEmail`). Chỉ MỘT
+chỗ leak thật: `EmailServiceImpl.sendNewAccountEmail` — block "Fallback log in case
+email sending fails" in nguyên Role/Email/Password ra `log.info`, chạm mọi đường tạo
+tài khoản qua hàm này (Staff/Partner/Center self-register, admin tạo staff...). Đã khai
+thác thật trên prod (mục "Kiểm prod sau Approve" phía trên) — đọc được mật khẩu nguyên
+văn từ `docker logs`.
+
+Sửa: bỏ 5 dòng, thay bằng 1 dòng không lộ secret: `log.info("New account created:
+role={}, username={}", ...)`. Đánh đổi: nếu gửi mail thật thất bại, mật khẩu không còn
+cách nào lấy lại từ log — người dùng phải đi lại đường quên mật khẩu. Chấp nhận đánh
+đổi này — log mật khẩu làm lưới an toàn vận hành là không chấp nhận được.
+
+Test `EmailServiceImplPasswordLogTest`: new trực tiếp `EmailServiceImpl` (bỏ qua proxy
+`@Async` để chạy đồng bộ), gắn `ListAppender` (Logback) vào logger của class, gọi
+`sendNewAccountEmail` với mật khẩu biết trước, assert không log event nào chứa nó —
+canh giữ hồi quy (không phải "không log gì cả"), nên vẫn có ý nghĩa dù sau này method
+log thêm dòng khác. Đỏ trước sửa (assertion fail, tìm thấy mật khẩu trong log bắt
+được), xanh sau sửa.
+
+```
+test: 595 tests, 0 failures, 1 skipped (594 + 1 mới)
+```
+
+**Prod (chỉ đọc, đếm — không in nội dung):** `docker logs moovpark-backend | grep -c
+"Password: "` → **1 dòng**. Đó là tài khoản test tạo lúc kiểm race 409 (mục trên) —
+dòng `users`/`partners` đã xoá khỏi DB, nhưng dòng LOG đó vẫn còn (xoá DB không xoá
+log container). **Retention:** không giới hạn theo thời gian — driver `json-file`,
+`max-size: 10m`, `max-file: 3` (tối đa ~30MB, xoay theo dung lượng); thực tế bị giới
+hạn ngặt hơn bởi lần deploy kế tiếp (`deploy.yml` force-recreate container →
+mất log cũ luôn, không phải rotate). Dòng chứa mật khẩu test hiện tại sẽ tự mất khi
+Đợt C deploy (container recreate).
