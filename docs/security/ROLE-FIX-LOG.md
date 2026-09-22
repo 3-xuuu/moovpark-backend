@@ -2381,3 +2381,75 @@ nhánh mới cùng điểm xuất phát). 2 commit của lượt này (`173ed2c`
 trên nhánh này, TRONG worktree `D:\moovpark\moovpark-backend-security` — thư mục
 `D:\moovpark\moovpark-backend` (có file academy dở dang) không hề bị đụng tới.
 Từ giờ mọi `git add` đều đích danh từng file, không dùng `-A`/`.`.
+
+## 22/09/2026 — Đợt C: Approve, deploy, kiểm prod
+
+### Push + Approve
+
+`git push origin security-devc-continue:main` từ worktree — fast-forward
+`ffe7b2d..8cded0f`, không force. Actions run #622 (commit `8cded0f`): `test`,
+`known-vulnerabilities`, `build-and-push`, `deploy` — cả 4 xanh (ảnh chụp anh gửi).
+Không tự kiểm được Actions qua API (không có `gh`/token, `WebFetch` trả 404 vì repo
+private) — xác nhận dựa vào ảnh chụp anh cung cấp.
+
+### Kiểm prod sau deploy
+
+**Digest:** container đang chạy `sha256:0dd3ec6e...`; pull thử tag
+`tandat883/moovpark-backend:8cded0ffe3d12f9f7b792a6ec7782f939a7b711d` → digest khớp
+chính xác. Health: `{"status":"UP",...}`.
+
+**Dữ liệu test:** không có sẵn tài khoản nào để dùng (đúng như thiết kế — sau khi vá
+lỗ hổng log mật khẩu ở Đợt C #0, không còn cách nào đọc lại mật khẩu tài khoản mới
+tạo từ log nữa, kể cả tài khoản tôi tự tạo để test). Tạo 1 CENTER + 1 zone + 1
+RECEPTION staff + 1 GV, ghi đè trực tiếp cột `password` bằng hash bcrypt tính sẵn ở
+máy local (`$2b$10$...`, tương thích `BCryptPasswordEncoder` — chỉ UPDATE đúng các
+dòng vừa tạo, không đụng dữ liệu thật, không cài thêm extension nào vào DB).
+
+**Kết quả 3 kiểm tra:**
+1. `GET /api/reception/registrations` (cả token owner lẫn RECEPTION) → **404**
+   "No endpoint matches this path." — đúng.
+2. `POST /api/partner/classes` bằng token RECEPTION → **403** "Access denied." —
+   đúng.
+3. `PATCH .../teachers/{id}/status?active=false` cho GV có 1 lịch tương lai (tạo
+   sẵn qua API thật) → **200**, body `{"active":false,"futureSchedules":[{...}]}` —
+   đúng. Mở khoá lại → **200**, `futureSchedules:[]`, DB xác nhận `is_active=true`.
+
+**Sự cố nhỏ trong lúc kiểm, tự phát hiện và sửa:** lần đầu dùng
+`POST /api/auth/web/login` để đăng nhập GV — endpoint đó là cho Staff/Partner/Center,
+KHÔNG phải cho Teacher (Teacher đăng nhập qua `POST /api/auth/app/login` với
+`clientType:"Teacher"`). Login sai endpoint trả `{"success":false,...}` (không có
+field `token`) — `jq -r '.token'` trên response đó ra chuỗi `"null"` (4 ký tự,
+KHÔNG rỗng), nên check `[ -n "$TOKEN" ]` trong script báo nhầm "token acquired: yes".
+Hệ quả: bước kiểm "token GV cũ → 401 ngay" lần đầu **không thực sự kiểm token GV
+thật** — đang gửi chuỗi `"null"` làm Bearer token, nhận 401 "Invalid token." (đúng,
+nhưng vì lý do sai — token không parse được, không phải vì bị khoá tài khoản).
+Phát hiện bằng cách đối chiếu format JSON trả về khớp đúng
+`JwtAuthenticationFilter.writeErrorResponse` (không phải `GlobalExceptionHandler`),
+suy ra lỗi nằm ở tầng parse JWT chứ không phải check `isEnabled`. Làm lại đúng cách
+(login qua `/api/auth/app/login`, xác nhận token thật hoạt động bằng 1 lệnh sanity
+TRƯỚC khi khoá) → kết quả thật: **401 "Account has been deactivated."** — đúng ý
+P1-4, dùng token THẬT chứ không phải chuỗi rác.
+
+**Dọn dẹp:** xoá toàn bộ dữ liệu test theo đúng thứ tự FK (schedule → class →
+course → program → teacher → staff → partners con rồi gốc → user_roles → users).
+Kiểm lại (chỉ đọc) sau khi xoá: toàn bộ 9 bảng liên quan đều còn 0 dòng. Dọn luôn
+file tạm trên VPS (`/tmp/*.json`, `/tmp/*.sql`, script kiểm — có chứa token JWT của
+tài khoản đã xoá, không để lại).
+
+Đợt C: **DEPLOY XONG, kiểm đủ, không có vấn đề gì tồn đọng.**
+
+## 22/09/2026 — Backlog (chưa làm, đợt sau)
+
+**`DelegationGuard.assertDelegated` trả 403 thay vì 400 cho MỌI capability** (không
+chỉ MANAGE_REPORTS như đã sửa riêng cho Report ở đợt này). Việc: sửa 1 chỗ trong
+`DelegationGuard` (khả năng cao là đổi hẳn `assertDelegated` sang ném
+`ForbiddenException`, sau đó có thể xoá `assertDelegatedOrForbidden` vì không còn
+cần phân biệt 2 hàm nữa — hoặc gộp ngược lại thành 1 hàm duy nhất), cập nhật MỌI
+test đang kỳ vọng 400 cho các capability khác (ít nhất: chỗ nào test
+MANAGE_STAFF/MANAGE_MOOVPASS/MANAGE_BANK_ACCOUNTS/MANAGE_RECRUITMENT/
+MANAGE_CERTIFICATES/MANAGE_STUDENTS/MANAGE_PAYMENT_PROVIDER/
+PREPARE_BRANCH_PAYROLL qua delegation guard — cần rà lại từng test, chưa liệt kê
+đủ). **Gộp `ReportTemplateServiceImpl` vào cùng việc này** — hiện đang dùng
+`assertDelegated` cũ (400) cho `MANAGE_REPORTS` ở 5 chỗ, cùng capability nhưng khác
+status với `ReportController` sau khi sửa đợt này — nhất quán hoá khi làm việc
+chung này, không sửa lẻ tẻ trước.
