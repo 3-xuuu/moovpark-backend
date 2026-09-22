@@ -2912,3 +2912,73 @@ without a TuitionCharge (P0-11, Đợt D #5)".
 lại của Đợt D: thay đổi FE ở `moovpark-web` (ẩn/disable 2 nút khi đơn chưa có khoản
 thu), P0-8 (chặn tự duyệt lương chính mình), ghi backlog P1-9, và gộp
 `DelegationGuard` trả 403 cho mọi capability — chưa code.
+
+## 22/09/2026 — P0-8: chặn tự duyệt/tự chi/tự sửa lương chính mình
+
+Giữ nguyên quyết định 11/09/2026 (kế toán root vẫn được duyệt + xác nhận chi bảng
+lương, cùng chủ trường), bổ sung thêm theo yêu cầu lần này: **không ai được duyệt/
+chi 1 kỳ lương CÓ CHỨA phiếu lương của chính mình** — hành động đó lúc đó chỉ chủ
+trường làm được. Cộng thêm: **không ai tự sửa/thêm dòng lương (thưởng/phụ cấp/điều
+chỉnh) cho chính phiếu của mình ở bất kỳ trạng thái kỳ nào.** Chủ trường không giới
+hạn ở cả 2 việc.
+
+Payroll trước giờ **chưa có test nào** — `P08PayrollSelfApprovalIT` là file test
+đầu tiên cho module này.
+
+**Thiết kế:** `PayrollServiceImpl.isSelf(ctx, subjectType, staffId)` — true khi
+`subjectType == STAFF` và `staffId` trùng `CallerContext.staffId()` của caller. Chủ
+trường không phải staff (Partner-owned account) nên `ctx.staffId()` luôn null với
+họ → `isSelf` không bao giờ true cho chủ trường, tự động đúng "chủ trường không giới
+hạn" mà không cần nhánh riêng.
+
+2 guard dựng trên `isSelf`:
+- `assertPeriodHasNoSelfPayslip(ctx, period)` — quét toàn bộ dòng của kỳ, nếu có
+  dòng nào là của chính caller thì chặn. Gắn vào `approvePeriod`
+  (LOCKED→APPROVED) và `markPaid` (APPROVED→PAID) — đúng nghĩa "duyệt/chi cả kỳ".
+- `assertNotEditingSelfPayslip(ctx, subjectType, staffId)` — hẹp hơn, chỉ xét 1
+  chủ thể. Gắn vào `addItem`, `updateItem`, `removeItem` (không giới hạn theo trạng
+  thái kỳ — `addItem` vẫn cho thêm dòng ADJUSTMENT ngay cả khi kỳ đã LOCKED, nên
+  không thể chỉ chặn ở DRAFT), từng dòng khớp tên trong `importItems` (nhập hàng
+  loạt từ Excel — biến thành 1 dòng lỗi `RowStatus.ERROR` bình thường thay vì ném
+  exception, nhất quán với mọi lỗi theo dòng khác của hàm này), và `recordPayout`
+  (xác nhận đã chi cho 1 người trong kỳ APPROVED — hẹp hơn guard theo cả kỳ vì chỉ
+  liên quan tới đúng người đang được ghi chi trả, không phải mọi dòng khác trong
+  kỳ).
+
+**Test đỏ trước (`P08PayrollSelfApprovalIT`, 7 case, dựng `PayrollPeriod`/
+`PayrollItem` thẳng qua repository — chưa có fixture sẵn cho payroll):**
+- a) Kế toán duyệt kỳ LOCKED có dòng BASE của chính mình → trước: 200. Sau: 403.
+- b) Kế toán duyệt kỳ LOCKED không có dòng nào của mình → 200 (không ảnh hưởng).
+- c) Chủ trường duyệt kỳ LOCKED có dòng của kế toán → 200 (không giới hạn, cùng hình
+  dạng kỳ vừa chặn kế toán).
+- d) Kế toán xác nhận chi (mark-paid) kỳ APPROVED có dòng của chính mình → trước:
+  200. Sau: 403.
+- e) Kế toán tự thêm dòng BONUS cho chính mình (kỳ DRAFT) → trước: 200. Sau: 403.
+- f) Kế toán thêm dòng BONUS cho nhân sự KHÁC → 200 (không ảnh hưởng — xác nhận
+  guard chặn đúng "chính mình", không chặn nhầm cả vai trò ACCOUNTANT).
+- g) Kế toán tự ghi nhận đã chi cho chính mình (kỳ APPROVED) → trước: 200. Sau: 403.
+
+Xác nhận đỏ thật: tạm comment cả 6 lời gọi guard, chạy lại — đúng 4 case a/d/e/g
+fail (đúng 4 case do guard chịu trách nhiệm), b/c/f vẫn xanh. Khôi phục lại từ
+backup trước khi commit.
+
+```
+test: 642 tests, 0 failures, 1 skipped (635 + 7 mới)
+```
+
+Commit: `e8b5a87` — "fix(security): block payroll self-approval and self-editing
+(P0-8, Đợt D #6)".
+
+**P0-8 hoàn tất.**
+
+## 22/09/2026 — P1-9: backlog, không sửa code
+
+Theo quyết định "đóng, không thêm field" ở Bước 0 Đợt D: hoàn tiền cho đơn đăng ký
+huỷ tiếp tục đảo ngược ledger ngay lập tức, không đổi gì ở luồng hiện tại (chưa có
+luồng hoàn tiền thật bằng tiền mặt/chuyển khoản).
+
+**Ghi backlog cho tương lai:** khi xây luồng hoàn tiền thực tế (tiền ra khỏi trung
+tâm, không chỉ đảo bút toán ledger), người xác nhận khoản chi hoàn tiền phải KHÁC
+người đã huỷ đơn đăng ký — cùng tinh thần tách vai (separation of duties) đã áp dụng
+cho P0-8 (không tự duyệt lương mình) và P0-11 (không tự đặt giá không giới hạn).
+Chưa có code nào cần sửa ở đợt này.
