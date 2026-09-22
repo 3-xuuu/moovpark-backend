@@ -2982,3 +2982,59 @@ tâm, không chỉ đảo bút toán ledger), người xác nhận khoản chi h
 người đã huỷ đơn đăng ký — cùng tinh thần tách vai (separation of duties) đã áp dụng
 cho P0-8 (không tự duyệt lương mình) và P0-11 (không tự đặt giá không giới hạn).
 Chưa có code nào cần sửa ở đợt này.
+
+## 22/09/2026 — Gộp DelegationGuard: 403 cho MỌI capability (Đợt D)
+
+Theo yêu cầu gộp thêm vào Đợt D: `DelegationGuard.assertDelegated` (400) và
+`assertDelegatedOrForbidden` (403, chỉ dùng riêng cho `MANAGE_REPORTS` từ P0-14) gộp
+lại thành 1 method — `assertDelegated` giờ LUÔN ném `ForbiddenException` (403).
+Javadoc của cả 2 method cũ đã tự ghi chú đây là việc "cân nhắc ở lần dọn dẹp sau" —
+đây chính là lần đó.
+
+Đây là thay đổi THUẦN về loại exception, đứng sau cùng 1 hàm `isDelegated(...)` —
+không đổi AI được/không được uỷ quyền, không đổi danh sách capability, không đổi nội
+dung thông báo. Ảnh hưởng cả 45 call site sẵn có: `StaffServiceImpl`,
+`MoovPassKeyServiceImpl`, `BankAccountServiceImpl`, `JobPostServiceImpl`,
+`JobInterviewServiceImpl`, `JobApplicationServiceImpl`, `CertificateServiceImpl`,
+`CertificateTemplateServiceImpl`, `ReportTemplateServiceImpl`,
+`StudentServiceImpl`, `StudentImportServiceImpl`, `PayrollServiceImpl`,
+`TuitionPaymentProviderController`, `NotificationController` — mọi chỗ chặn "chi
+nhánh chưa được uỷ quyền" giờ trả lời giống nhau: 403, không còn 400.
+
+**Rà soát trước khi sửa (test đỏ trước):** grep toàn bộ test suite tìm chỗ nào đang
+assert 400 gắn với thiếu uỷ quyền chi nhánh. Chỉ có ĐÚNG 1 test thật (end-to-end,
+không mock `DelegationGuard`) — `P014ReportDelegationIT` (đã sẵn 403, không ảnh
+hưởng). Mọi file test khác có nhắc tới `DelegationGuard` đều MOCK nó hoàn toàn, chỉ
+`verify()` method có được gọi hay không, không bao giờ kiểm mã trạng thái HTTP thật
+— nên dù đổi 45 call site, thực tế không có test nào khác cần "cập nhật".
+
+**Test mới — `DelegationGuardForbiddenIT`:** viết 1 test thật đầu tiên cho 1
+capability KHÁC ngoài report (`MANAGE_STAFF`, qua `POST /api/partners/{id}/staff`)
+chạy với `DelegationGuard` bean thật, đại diện cho 43 call site còn lại (cùng 1 dòng
+gọi `DelegationGuard.assertDelegated`, không phải 43 cách triển khai khác nhau — nên
+không cần lặp lại test 45 lần):
+- `branchOwnerWithoutStaffDelegationIsForbidden`: chi nhánh chưa bật
+  `delegatedCapabilities` tạo nhân sự → trước: 400. Sau: 403.
+- `rootOwnerIsNeverBlockedByDelegationGuard`: chủ trường (luôn miễn trừ khỏi branch
+  delegation) tạo nhân sự → không bị 403 (sanity — xác nhận việc gộp không đụng tới
+  nhánh ROOT bypass).
+
+Xác nhận đỏ thật: tạm trả `assertDelegated` về ném `BusinessException` như cũ, chạy
+lại cả `DelegationGuardForbiddenIT` lẫn `P014ReportDelegationIT` — đúng 2 case đòi
+403 cho chi nhánh chưa uỷ quyền đều fail (cả 2 giờ dùng chung 1 method đã gộp), case
+ROOT bypass vẫn xanh. Khôi phục lại từ backup trước khi commit.
+
+Đồng thời cập nhật javadoc `P014ReportDelegationIT` — bản cũ khẳng định "không đổi
+hành vi 400 của các capability khác", giờ không còn đúng nữa, đã sửa lại mô tả việc
+gộp và trỏ sang `DelegationGuardForbiddenIT`.
+
+```
+test: 644 tests, 0 failures, 1 skipped (642 + 2 mới)
+```
+
+Commit: `498a936` — "fix(security): DelegationGuard returns 403, not 400, for
+every capability (Đợt D #7)".
+
+**Việc gộp DelegationGuard hoàn tất.** Còn lại của Đợt D: thay đổi FE ở
+`moovpark-web` (ẩn/disable 2 nút confirmInvoice/createPaymentIntent khi đơn chưa có
+khoản thu) — nằm ở repo khác, chưa làm.
