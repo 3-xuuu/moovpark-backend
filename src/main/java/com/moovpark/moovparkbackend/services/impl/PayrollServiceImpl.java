@@ -645,13 +645,17 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail recordPayout(User caller, Integer periodId, PayoutRequest request) {
-        requireManagerWithPlan(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
             throw new BusinessException("Chỉ ghi nhận chi trả khi kỳ đã được duyệt (APPROVED).");
         }
         PayrollSubjectType type = subjectTypeOrStaff(request.subjectType());
         Subject subject = requireSubject(type, request.staffId(), period.getPartnerId());
+        // Ghi chi trả cho đúng 1 người — chặn ngay ở người đó, không cần xét cả kỳ
+        // (mirror assertPeriodHasNoSelfPayslip nhưng phạm vi hẹp hơn: markPaid/
+        // approvePeriod là hành động CẢ KỲ, còn đây chỉ 1 dòng).
+        assertNotEditingSelfPayslip(ctx, type, subject.id());
         if (payoutRepository.findByPeriodIdAndSubjectTypeAndStaffId(period.getId(), type, subject.id()).isPresent()) {
             throw new BusinessException("Người này đã được ghi nhận chi trả trong kỳ.");
         }
@@ -789,7 +793,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public ItemView updateItem(User caller, Integer periodId, Integer itemId, UpdateItemRequest request) {
-        requireManagerWithPlan(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
             throw new BusinessException("Kỳ lương đã khoá — không sửa được dòng đã ghi, chỉ thêm ADJUSTMENT đối ứng.");
@@ -800,6 +804,7 @@ public class PayrollServiceImpl implements PayrollService {
         if (item.getItemType() == PayrollItemType.BASE || item.getAllowanceId() != null || item.getRuleId() != null || item.getSourceRefId() != null) {
             throw new BusinessException("Dòng sinh tự động — sửa hợp đồng lương thay vì sửa dòng.");
         }
+        assertNotEditingSelfPayslip(ctx, item.getSubjectType(), item.getStaffId());
         if (request.amount() != null) {
             if (request.amount().signum() == 0) throw new BusinessException("Số tiền phải khác 0.");
             item.setAmount(request.amount());
@@ -823,7 +828,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public BulkImportResult importItems(User caller, Integer periodId, MultipartFile file, boolean commit) {
-        requireManagerWithPlan(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
             throw new BusinessException("Kỳ lương đã khoá — chỉ nhập hàng loạt khi còn nháp.");
@@ -883,6 +888,13 @@ public class PayrollServiceImpl implements PayrollService {
                     continue;
                 }
                 Subject subject = matches.get(0);
+                if (!ctx.isOwner() && isSelf(ctx, subject.type(), subject.id())) {
+                    rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", name, typeRaw,
+                            BulkImportResult.RowStatus.ERROR,
+                            "Không thể tự thêm dòng lương cho chính mình — nhờ chủ trường thực hiện."));
+                    errors++;
+                    continue;
+                }
                 toSave.add(PayrollItem.builder()
                         .periodId(period.getId())
                         .partnerId(period.getPartnerId())
@@ -1019,7 +1031,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public ItemView addItem(User caller, Integer periodId, AddItemRequest request) {
-        requireManagerWithPlan(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT && request.itemType() != PayrollItemType.ADJUSTMENT) {
             throw new BusinessException("Kỳ lương đã khoá — chỉ thêm được dòng ADJUSTMENT.");
@@ -1027,6 +1039,7 @@ public class PayrollServiceImpl implements PayrollService {
         if (request.itemType() == PayrollItemType.BASE) {
             throw new BusinessException("Dòng BASE sinh tự động khi tạo kỳ, không thêm tay được.");
         }
+        assertNotEditingSelfPayslip(ctx, request.subjectType(), request.staffId());
         Subject subject = requireSubject(
                 subjectTypeOrStaff(request.subjectType()), request.staffId(), period.getPartnerId());
 
@@ -1052,7 +1065,7 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public void removeItem(User caller, Integer periodId, Integer itemId) {
-        requireManagerWithPlan(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
             throw new BusinessException("Kỳ lương đã khoá — không xoá được dòng đã ghi, chỉ thêm ADJUSTMENT đối ứng.");
@@ -1063,6 +1076,7 @@ public class PayrollServiceImpl implements PayrollService {
         if (item.getItemType() == PayrollItemType.BASE) {
             throw new BusinessException("Không xoá dòng BASE — sửa hợp đồng lương thay vì xoá.");
         }
+        assertNotEditingSelfPayslip(ctx, item.getSubjectType(), item.getStaffId());
         itemRepository.delete(item);
         recomputeTotals(period);
         audit(period.getPartnerId(), period.getId(), itemId, "ITEM_REMOVED", caller,
@@ -1095,11 +1109,12 @@ public class PayrollServiceImpl implements PayrollService {
     @Transactional
     public PeriodDetail approvePeriod(User caller, Integer periodId) {
         // Chủ trường HOẶC kế toán root — user chốt 2026-09-11: kế toán được duyệt + xác nhận chi.
-        requireManagerWithPlan(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.LOCKED) {
             throw new BusinessException("Chỉ duyệt được kỳ đã khoá (LOCKED).");
         }
+        assertPeriodHasNoSelfPayslip(ctx, period);
         period.setStatus(PayrollPeriodStatus.APPROVED);
         period.setApprovedAt(java.time.LocalDateTime.now());
         period.setApprovedBy(caller.getId());
@@ -1114,11 +1129,12 @@ public class PayrollServiceImpl implements PayrollService {
     @Override
     @Transactional
     public PeriodDetail markPaid(User caller, Integer periodId) {
-        requireManagerWithPlan(caller);
+        CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
             throw new BusinessException("Chỉ chi được kỳ đã duyệt (APPROVED).");
         }
+        assertPeriodHasNoSelfPayslip(ctx, period);
         period.setStatus(PayrollPeriodStatus.PAID);
         period.setPaidAt(java.time.LocalDateTime.now());
         period.setPaidBy(caller.getId());
@@ -1262,6 +1278,47 @@ public class PayrollServiceImpl implements PayrollService {
             throw new ForbiddenException("Kỳ lương không thuộc tenant của bạn.");
         }
         return period;
+    }
+
+    /**
+     * ROLE-AUDIT P0-8 (Đợt D, bổ sung 22/09/2026): {@code caller} là chính chủ thể
+     * {@code (subjectType, staffId)} — tách vai (separation of duties) cho kế toán,
+     * người duy nhất ngoài chủ trường được duyệt/chi lương (quyết định 11/09/2026).
+     * Chỉ có nghĩa với STAFF: chủ trường không phải staff nên không bao giờ "tự
+     * duyệt cho mình" qua đường này; TEACHER không tự thao tác bảng lương admin.
+     */
+    private boolean isSelf(CallerContext ctx, PayrollSubjectType subjectType, Integer staffId) {
+        return subjectTypeOrStaff(subjectType) == PayrollSubjectType.STAFF
+                && ctx.staffId() != null && ctx.staffId().equals(staffId);
+    }
+
+    /**
+     * ROLE-AUDIT P0-8: không ai được duyệt/xác nhận chi 1 kỳ lương CÓ CHỨA phiếu
+     * lương của chính mình — hành động đó chỉ chủ trường làm được khi rơi vào
+     * trường hợp này. Chủ trường (owner) không phải staff nên luôn bỏ qua kiểm tra
+     * này (owner không thể "tự duyệt lương cho mình" qua bảng lương staff).
+     */
+    private void assertPeriodHasNoSelfPayslip(CallerContext ctx, PayrollPeriod period) {
+        if (ctx.isOwner() || ctx.staffId() == null) return;
+        boolean containsSelf = itemRepository.findByPeriodIdOrderByStaffIdAscItemTypeAsc(period.getId()).stream()
+                .anyMatch(i -> isSelf(ctx, i.getSubjectType(), i.getStaffId()));
+        if (containsSelf) {
+            throw new ForbiddenException(
+                    "Kỳ lương này có phiếu lương của chính bạn — nhờ chủ trường duyệt/chi kỳ này.");
+        }
+    }
+
+    /**
+     * ROLE-AUDIT P0-8: không ai tự sửa/thêm dòng lương (thưởng/phụ cấp/điều chỉnh)
+     * cho chính phiếu lương của mình, bất kể kỳ đang ở trạng thái nào. Chủ trường
+     * không giới hạn.
+     */
+    private void assertNotEditingSelfPayslip(CallerContext ctx, PayrollSubjectType subjectType, Integer staffId) {
+        if (ctx.isOwner()) return;
+        if (isSelf(ctx, subjectType, staffId)) {
+            throw new ForbiddenException(
+                    "Không thể tự sửa/thêm dòng lương cho chính mình — nhờ chủ trường thực hiện.");
+        }
     }
 
     private void recomputeTotals(PayrollPeriod period) {
