@@ -16,6 +16,26 @@ public class TeacherManagementResponses {
             String fullName
     ) {}
 
+    /**
+     * Kết quả khoá/mở khoá GV (ROLE-AUDIT P1-11, sửa 22/09/2026). Khoá (active=false)
+     * LUÔN thành công ngay (khớp P1-4 — cắt quyền truy cập không phụ thuộc dữ liệu
+     * vận hành) — {@code futureSchedules} chỉ mang tính THÔNG BÁO cho quản lý biết
+     * cần xếp người thay, không chặn hành động khoá. Mở khoá (active=true):
+     * {@code futureSchedules} luôn rỗng (không có ý nghĩa).
+     */
+    public record ToggleTeacherStatusResult(
+            boolean active,
+            List<FutureScheduleSummary> futureSchedules
+    ) {}
+
+    /** 1 buổi học tương lai còn gán cho GV vừa bị khoá — đủ để FE render bảng "cần xếp lại". */
+    public record FutureScheduleSummary(
+            Integer scheduleId,
+            Integer classId,
+            String className,
+            LocalDate date
+    ) {}
+
     /** Danh sách giáo viên — kèm partner name (center-aware). */
     public record TeacherSummary(
             Integer id,

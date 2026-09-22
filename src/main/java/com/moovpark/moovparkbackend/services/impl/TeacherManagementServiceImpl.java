@@ -55,6 +55,7 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     private final PlanQuotaValidator quotaValidator;
     private final FlexibleAddonService flexibleAddonService;
     private final ClassScheduleRepository classScheduleRepository;
+    private final ClassRepository classRepository;
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -158,21 +159,8 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     /** WHY: Bi-directional sync — Teacher.isActive AND User.isActive must stay in sync. */
     @Override
     @Transactional
-    public void toggleStatus(Integer teacherId, boolean active, Integer partnerId) {
+    public ToggleTeacherStatusResult toggleStatus(Integer teacherId, boolean active, Integer partnerId) {
         var teacher = findOwnedTeacher(teacherId, partnerId);
-
-        // ROLE-AUDIT P1-11 (22/09/2026): khoá GV (active=false) đang có buổi học
-        // SCHEDULED từ hôm nay trở đi → chặn. Bật lại (active=true) không cần kiểm —
-        // không có nghịch lý gì khi mở khoá. Kiểm TRƯỚC KHI đổi trạng thái, không sau,
-        // để không phải rollback nếu có buổi học.
-        if (!active && classScheduleRepository.existsByTeacherIdAndDateGreaterThanEqualAndStatus(
-                teacherId, LocalDate.now(),
-                com.moovpark.moovparkbackend.models.enums.ScheduleStatus.SCHEDULED)) {
-            throw new IllegalStateException(
-                    "Teacher still has scheduled classes from today onward. "
-                            + "Reassign or cancel those schedules before deactivating.");
-        }
-
         teacher.setActive(active);
 
         syncUserActiveStatus(teacher.getUserId(), active);
@@ -180,6 +168,28 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         // WHY invalidate khi toggle? getPublicTeachers() filter isActive=true → teacher
         // tat → bien mat khoi landing; bat → xuat hien lai. Cache phai duoc xoa.
         revalidationService.invalidateByPartnerId(partnerId);
+
+        // ROLE-AUDIT P1-11 (22/09/2026, sửa lại cùng ngày sau khi chỉ ra mâu thuẫn với
+        // P1-4): khoá GV (active=false) KHÔNG còn chặn theo lịch tương lai — cắt quyền
+        // truy cập là hành động bảo mật, phải luôn thực hiện được ngay (vd nghi lộ tài
+        // khoản, cần khoá GẤP), không được phụ thuộc vào việc đã xếp lại người dạy hay
+        // chưa. Danh sách lịch tương lai chỉ mang tính THÔNG BÁO — trả về để quản lý tự
+        // xếp người thay, không chặn gì cả. Mở khoá (active=true) không có buổi nào
+        // "mồ côi" cần báo, luôn rỗng.
+        List<FutureScheduleSummary> futureSchedules = List.of();
+        if (!active) {
+            futureSchedules = classScheduleRepository.findByTeacherIdAndDateGreaterThanEqualAndStatus(
+                            teacherId, LocalDate.now(),
+                            com.moovpark.moovparkbackend.models.enums.ScheduleStatus.SCHEDULED)
+                    .stream()
+                    .map(s -> new FutureScheduleSummary(
+                            s.getId(),
+                            s.getClassId(),
+                            classRepository.findById(s.getClassId()).map(ClassEntity::getClassName).orElse(null),
+                            s.getDate()))
+                    .toList();
+        }
+        return new ToggleTeacherStatusResult(active, futureSchedules);
     }
 
     @Override

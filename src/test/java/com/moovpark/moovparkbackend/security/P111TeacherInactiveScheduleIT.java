@@ -19,17 +19,24 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * P1-11 (ROLE-AUDIT PHẦN 4) — hai chiều của cùng một bất biến "giáo viên inactive
- * không được đứng lớp buổi học nào":
+ * P1-11 (ROLE-AUDIT PHẦN 4) — sửa lại 22/09/2026 sau khi anh chỉ ra mâu thuẫn với
+ * P1-4: thao tác CẮT QUYỀN TRUY CẬP (khoá tài khoản) không được phép phụ thuộc/bị
+ * chặn bởi dữ liệu vận hành (lịch dạy) — nếu không, một GV cần khoá GẤP (ví dụ nghi
+ * lộ tài khoản) lại bị kẹt vì còn lịch chưa xếp lại người khác, đúng lúc cấp thiết
+ * nhất lại không khoá được.
  * <ul>
- *   <li>a) Xếp lịch mới cho lớp có chủ nhiệm ĐANG inactive phải bị từ chối.</li>
- *   <li>b) Khoá (deactivate) giáo viên ĐANG có lịch trong tương lai phải bị từ chối
- *       — tránh việc khoá xong để lại buổi học "mồ côi" GV.</li>
+ *   <li>a) Xếp lịch mới cho lớp có chủ nhiệm ĐANG inactive vẫn bị từ chối — giữ
+ *       nguyên như bản trước, không đổi.</li>
+ *   <li>b) Khoá (deactivate) giáo viên ĐANG có lịch trong tương lai LUÔN thành công
+ *       (200) — không còn 409. Trả kèm danh sách lịch tương lai (id, lớp, ngày) để
+ *       quản lý biết cần xếp người thay, thay vì chặn hành động khoá.</li>
  * </ul>
  */
 class P111TeacherInactiveScheduleIT extends RoleAuditTestSupport {
@@ -78,15 +85,16 @@ class P111TeacherInactiveScheduleIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("P1-11b: không khoá được GV đang có lịch trong tương lai")
-    void cannotDeactivateTeacherWithFutureSchedule() throws Exception {
+    @DisplayName("P1-11b: khoá GV đang có lịch tương lai vẫn PHẢI thành công (200) + trả kèm danh sách lịch; token GV cũ 401 ngay")
+    void deactivatingTeacherWithFutureScheduleSucceedsAndListsSchedules() throws Exception {
         Partner center = rootCenter("B");
         User owner = ownerUserOf(center);
         User teacherUser = teacherOf(center);
         Integer teacherId = teacherIdOf(teacherUser);
+        String teacherOldToken = bearer(teacherUser);
         ClassEntity clazz = classOf(center);
 
-        scheduleAt(clazz, teacherId, center.getId(), LocalDate.now().plusDays(3));
+        ClassSchedule schedule = scheduleAt(clazz, teacherId, center.getId(), LocalDate.now().plusDays(3));
 
         MvcResult r = mockMvc.perform(patch("/api/partner/teachers/" + teacherId + "/status")
                         .param("active", "false")
@@ -94,15 +102,28 @@ class P111TeacherInactiveScheduleIT extends RoleAuditTestSupport {
                 .andReturn();
 
         System.out.println("[P1-11b] status=" + r.getResponse().getStatus() + " body=" + body(r));
-        assertEquals(409, r.getResponse().getStatus(),
-                "Không được khoá GV đang có lịch trong tương lai (P1-11) — phải huỷ/chuyển lịch trước.");
-        assertNotEquals(false, teacherRepository.findById(teacherId).orElseThrow().isActive(),
-                "GV không được đổi thành inactive khi bị chặn.");
+        assertEquals(200, r.getResponse().getStatus(),
+                "Khoá GV KHÔNG được phụ thuộc dữ liệu vận hành (mâu thuẫn P1-4: cắt quyền truy cập "
+                        + "phải luôn thực hiện được ngay, kể cả khi còn lịch chưa xếp lại người).");
+        String responseBody = body(r);
+        assertTrue(responseBody.contains(String.valueOf(schedule.getId())),
+                "Response phải kèm id lịch tương lai để quản lý biết cần xếp người thay: " + responseBody);
+        assertTrue(responseBody.contains(clazz.getClassName()),
+                "Response phải kèm tên lớp: " + responseBody);
+        assertFalse(teacherRepository.findById(teacherId).orElseThrow().isActive(),
+                "GV phải thực sự chuyển sang inactive.");
+
+        // P1-4: cắt quyền phải có hiệu lực NGAY — token cũ của GV vừa khoá phải 401.
+        MvcResult afterToken = mockMvc.perform(get("/api/partners/me/capabilities")
+                        .header("Authorization", teacherOldToken))
+                .andReturn();
+        assertEquals(401, afterToken.getResponse().getStatus(),
+                "Token cũ của GV vừa khoá phải bị từ chối ngay (401), khớp P1-4.");
     }
 
     @Test
-    @DisplayName("P1-11c: vẫn khoá được GV KHÔNG có lịch trong tương lai (không siết nhầm)")
-    void canStillDeactivateTeacherWithoutFutureSchedule() throws Exception {
+    @DisplayName("P1-11c: khoá GV KHÔNG có lịch tương lai vẫn 200, danh sách lịch rỗng")
+    void deactivatingTeacherWithoutFutureScheduleReturnsEmptyList() throws Exception {
         Partner center = rootCenter("C");
         User owner = ownerUserOf(center);
         User teacherUser = teacherOf(center);
@@ -113,9 +134,11 @@ class P111TeacherInactiveScheduleIT extends RoleAuditTestSupport {
                         .header("Authorization", bearer(owner)))
                 .andReturn();
 
-        System.out.println("[P1-11c] status=" + r.getResponse().getStatus());
-        assertNotEquals(409, r.getResponse().getStatus(),
+        System.out.println("[P1-11c] status=" + r.getResponse().getStatus() + " body=" + body(r));
+        assertEquals(200, r.getResponse().getStatus(),
                 "GV không có lịch tương lai vẫn phải khoá được bình thường.");
+        assertTrue(body(r).contains("\"futureSchedules\":[]"),
+                "Danh sách lịch tương lai phải rỗng khi GV không có lịch nào: " + body(r));
     }
 
     private Course courseOf(Partner partner) {

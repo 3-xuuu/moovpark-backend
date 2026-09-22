@@ -110,15 +110,15 @@ public class TeacherManagementController {
         return ResponseEntity.ok().build();
     }
 
-    @Operation(summary = "Toggle teacher active/inactive (syncs User.isActive)")
+    @Operation(summary = "Toggle teacher active/inactive (syncs User.isActive); "
+            + "khoá kèm danh sách lịch tương lai còn gán cho GV để quản lý xếp người thay (P1-11)")
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasAnyRole('CENTER','COMPLEX','ACADEMIC','HR')")
-    public ResponseEntity<Void> toggleStatus(
+    public ResponseEntity<ToggleTeacherStatusResult> toggleStatus(
             @PathVariable Integer id,
             @RequestParam boolean active,
             @AuthenticationPrincipal User user) {
-        teacherService.toggleStatus(id, active, getPartnerId(user));
-        return ResponseEntity.ok().build();
+        return ResponseEntity.ok(teacherService.toggleStatus(id, active, getPartnerId(user)));
     }
 
     @Operation(summary = "Toggle teacher visibility on public web (showOnWeb)")

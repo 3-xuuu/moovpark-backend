@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.Invi
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.RequestSummary;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherDetail;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.TeacherSummary;
+import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.ToggleTeacherStatusResult;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
@@ -30,7 +31,7 @@ public interface TeacherManagementService {
     void updateTeacher(Integer teacherId, com.moovpark.moovparkbackend.dto.request.UpdateTeacherRequest request, MultipartFile avatarFile,
                        MultipartFile[] certificateFiles, String[] certificateTitles, Integer partnerId);
     void deleteCertificate(Integer teacherId, Integer certificateId, Integer partnerId);
-    void toggleStatus(Integer teacherId, boolean active, Integer partnerId);
+    ToggleTeacherStatusResult toggleStatus(Integer teacherId, boolean active, Integer partnerId);
     void toggleShowOnWeb(Integer teacherId, boolean showOnWeb, Integer partnerId);
 
     // ──── Invitations (Premium) ────
