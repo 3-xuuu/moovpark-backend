@@ -2453,3 +2453,147 @@ PREPARE_BRANCH_PAYROLL qua delegation guard — cần rà lại từng test, ch�
 `assertDelegated` cũ (400) cho `MANAGE_REPORTS` ở 5 chỗ, cùng capability nhưng khác
 status với `ReportController` sau khi sửa đợt này — nhất quán hoá khi làm việc
 chung này, không sửa lẻ tẻ trước.
+
+## 22/09/2026 — Đợt D, Bước 0: khảo sát (chỉ đọc)
+
+Nhánh mới `security-dot-d`, từ `origin/main` (= `0fb725f`), trong worktree
+`D:\moovpark\moovpark-backend-security` (đã tồn tại từ Đợt C, chỉ đổi nhánh).
+
+### a) P0-12: web có màn hình RECEPTION/SALES dùng bulk-assign/import cột Lớp?
+
+Hai thứ khác nhau, kết quả khác nhau:
+
+- **`POST /api/partner/students/bulk-assign`**: `studentService.bulkAssign()`
+  (`student.service.ts:84-85`) — grep toàn bộ `src/` không tìm thấy nơi nào GỌI hàm
+  này (kể cả nút "Bulk assign schedule" trong `teachers-client.tsx` chỉ trùng tên,
+  gọi API khác). **Dead code ở FE**, giống 2 trường hợp dead code đã gặp ở Đợt C
+  (`getCenterRevenueReport`). An toàn chặn hẳn ở backend — không FE nào đang dùng.
+- **Import học viên (có cột Lớp)**: `StudentController.importStudents`
+  (`/api/partner/students/import`) — Excel có cột `CLASS_NAME`
+  (`StudentImportServiceImpl.java:342`, tự tra lớp theo tên, báo lỗi nếu không tìm
+  thấy/ambiguous). Màn `/admin/students` (`students-client.tsx:266,283`) có nút
+  Import, hiện/ẩn theo `canCreate` từ `useRolePermissions("students")` —
+  RECEPTION/SALES **canCreate = true** cho module "students" (không nằm trong
+  `VIEW_ONLY_MATRIX`, quyết định cũ "RECEPTION/SALES cần tạo Student"). **→
+  RECEPTION/SALES ĐANG THẤY VÀ DÙNG được nút Import này thật, bao gồm cả gán lớp
+  qua cột Lớp.**
+
+**Hệ quả cho quyết định P0-12:** `bulk-assign` chặn thẳng không ảnh hưởng ai. Import
+thì KHÁC — nếu chặn cứng cho RECEPTION/SALES sẽ làm hỏng luồng ghi danh + xếp lớp
+họ đang dùng thật ở quầy. Cần quyết định rõ: (i) chặn cả import (chấp nhận hỏng UX
+hiện tại, có thể phải sửa cả FE ẩn nút), hay (ii) chỉ chặn CỘT LỚP trong import (cho
+tạo học viên nhưng không tự gán lớp, học vụ gán sau) — phức tạp hơn (phải tách
+logic trong `StudentImportServiceImpl`), hay (iii) giữ nguyên vì import ở quầy lúc
+ghi danh gán lớp ngay là nhu cầu thật, chỉ xử lý `bulk-assign` (đơn giản nhất, không
+đụng UX đang chạy).
+
+### b) P0-8: kỳ lương duyệt theo cả kỳ hay từng phiếu?
+
+**Theo CẢ KỲ.** `PayrollPeriod` (1 dòng/tháng/partner, có `status` DRAFT → LOCKED →
+APPROVED → PAID) chứa NHIỀU `PayrollItem` (1 dòng/người nhận lương, có `staffId` +
+`periodId`, KHÔNG có status riêng). `approvePeriod`/`markPaid` thao tác trên TOÀN
+BỘ period cùng lúc — không có khái niệm duyệt/chi từng phiếu riêng lẻ.
+
+**Đề xuất (chưa làm):**
+- **Phương án A — chặn cả kỳ:** kế toán không duyệt/chi được kỳ nào có
+  `PayrollItem.staffId` = chính họ. Đơn giản: 1 query kiểm tra trước khi
+  `approvePeriod`/`markPaid`. Nhược điểm: nếu trung tâm nhỏ chỉ có kế toán xử lý
+  lương, CẢ kỳ (mọi nhân viên khác) bị treo cho tới khi chủ trường vào duyệt.
+- **Phương án B — tách phiếu đó ra:** chỉ giữ lại phiếu của kế toán chờ chủ duyệt
+  riêng, phần còn lại của kỳ vẫn xử lý bình thường. Cần thêm trạng thái Ở CẤP
+  ITEM (hiện chưa có), tách luồng tính tổng/chi hai lần — số điểm chạm lớn hơn
+  nhiều (rủi ro bug thanh toán một phần), không phải sửa nhỏ.
+
+**Khuyến nghị:** Phương án A — khớp triết lý đã chọn cho P0-10/P0-11 trong đợt này
+("vượt giới hạn → đẩy lên chủ", không xây cơ chế tách phức tạp), rủi ro thấp, sửa
+gọn. Phương án B để dành nếu sau này thực tế cho thấy A gây kẹt vận hành thật.
+
+### c) P1-9: có luồng trả tiền thực tế không?
+
+**KHÔNG.** Grep toàn bộ `src/main/java` cho "refund" (không phân biệt hoa
+thường) — không có bất kỳ lệnh gọi API refund nào tới VNPAY/Stripe/PayOS (rỗng ở cả
+3 gateway impl). Chỗ duy nhất liên quan trong `RegistrationServiceImpl` là comment
+tại chính hàm `cancelConfirmed` (dòng ~370): "riêng của Partner (full refund /
+partial / không refund). **Sẽ là** endpoint riêng của kế toán" — thì tương lai,
+CHƯA XÂY. Hiện tại `cancelConfirmed` chỉ ghi 1 dòng đảo sổ vào ledger nội bộ
+(`revenueLedgerService.recordRegistrationReversal`) — không có đồng nào thực sự
+chuyển khoản/hoàn tiền qua cổng thanh toán nào.
+
+**Nói thẳng: P1-9 "khoản trả lại tiền thực tế phải do người khác xác nhận" hiện
+KHÔNG CÓ GÌ ĐỂ LÀM** — không có luồng trả tiền thực tế nào tồn tại để đặt thêm
+người xác nhận vào. Việc duy nhất có thể làm ngay là: giữ nguyên ghi đảo sổ (đã
+đúng theo quyết định 21/09), và nếu muốn "chuẩn bị sẵn" cho khi luồng refund thật
+được xây (item nợ trong TICKET riêng, chưa có kế hoạch), có thể thêm 1 field ghi
+nhận "người huỷ đơn" vào bản ghi reversal ngay bây giờ để sau này dễ so sánh với
+"người xác nhận hoàn tiền" — nhưng đây là chuẩn bị cho tương lai, không phải sửa
+lỗ hổng có thật hôm nay.
+
+### d) P0-10, P0-11: FinanceSettings + liệt kê đủ đường áp giảm giá
+
+**`FinanceSettings`** (`models/FinanceSettings.java`) đã có sẵn — lưu ở cột
+`partners.finance_settings`, kiểu `text` (JSON serialize, KHÔNG phải cột JSONB có
+schema cứng) → **thêm field mới vào record KHÔNG cần Flyway migration** (giống
+cách `confirmRoles` đã làm: field cũ chưa có trong JSON cũ → null →
+`effectiveXxx()` fallback default, y hệt pattern `effectiveConfirmRoles()` đang
+dùng). Có sẵn `CONFIGURABLE_ROLES`/`DEFAULT_CONFIRM_ROLES` làm khuôn mẫu để thêm
+`maxFreeSessionsPerStaff`, `maxDiscountPercentForStaff` theo đúng style.
+
+**Đường áp giảm giá — đúng 2 đường, đã xác minh không sót (đối chiếu ROLE-AUDIT.md
+gốc cũng chỉ liệt kê 2 đường này, khớp độc lập):**
+
+1. `TuitionChargeServiceImpl.generateForRegistration` (dòng ~91-140) — gọi từ
+   `PartnerRegistrationController.generateTuitionCharge`
+   (`POST /api/partner/registrations/{id}/tuition-charge`, "đơn đăng ký" → sinh
+   khoản thu học phí). Xác nhận đây là điểm DUY NHẤT trong
+   `TuitionChargeService` tạo charge có discount (interface chỉ 4 method, 3 method
+   kia là đọc). Hiện chỉ kiểm "giảm giá không vượt giá gốc" (≤100%), KHÔNG có trần
+   %, KHÔNG bắt buộc lý do (`discountReason` là `String` trần, không `@NotBlank`).
+2. `MoovPassTopUpServiceImpl.approve` (dòng ~268-308) — gọi từ
+   `MoovPassTopUpRequestController.approve`
+   (`POST /api/partner/moovpass-topup-requests/{id}/approve`, staff duyệt yêu cầu
+   nạp buổi PHỤ HUYNH tự gửi, có thể kèm giảm giá). Cùng kiểu kiểm: chỉ "không
+   vượt giá gốc", không trần %, không bắt buộc lý do.
+
+**Đường KHÔNG phải P0-11** (đã kiểm, loại trừ rõ ràng khỏi phạm vi): mọi hit khác
+của "discount" trong codebase (`AdminPricingController`, `PromoCode`,
+`SubscriptionServiceImpl`, `AffiliateService`, `FlexibleAddonServiceImpl`,
+`InvoiceSubscription`...) đều thuộc giá SaaS của MoovPark bán CHO trung tâm (system
+admin quyết định), không phải nhân viên trung tâm giảm giá CHO phụ huynh — khác
+tầng, không thuộc P0-11.
+
+**Phát hiện phụ, không phải P0-10:** `MoovPassTopUpServiceImpl.approve` cho
+`discountAmount` lên tới 100% giá gốc → về bản chất một buổi "nạp free" có thể lọt
+qua đường NÀY thay vì đường `MoovPassKeyController.topUpSessions` (đường P0-10 đã
+biết). Nhưng khác P0-10 ở chỗ: `approve()` chỉ chuyển request sang `APPROVED`, PHỤ
+HUYNH vẫn phải tự thanh toán qua cổng riêng (`createPaymentIntentForParent`) —
+không có bước "staff tự xác nhận đã nhận tiền" bị bỏ qua như P0-10 mô tả. Đây là
+vấn đề TRẦN GIẢM GIÁ (P0-11), không phải "xác nhận thanh toán" (P0-10) — nhưng vẫn
+PHẢI tính vào trần 20%/bắt buộc lý do của P0-11, đã liệt kê ở trên (đường #2).
+
+### e) DelegationGuard trong diff `8cded0f`
+
+Đọc lại `git show 397d722 -- .../DelegationGuard.java` (không dựa trí nhớ):
+- **Thêm hàm MỚI** `assertDelegatedOrForbidden` (ném `ForbiddenException`, 403).
+- Hàm cũ `assertDelegated` được TÁI CẤU TRÚC (tách logic dùng chung ra private
+  `isDelegated(...)`) nhưng hành vi quan sát được GIỮ NGUYÊN 100%: vẫn
+  `BusinessException`, vẫn 400, vẫn đúng message cũ — xác nhận qua diff dòng-đối-dòng
+  (De Morgan: `caps == null || !caps.contains(x)` cũ ≡
+  `!(caps != null && caps.contains(x))` mới, tương đương chính xác).
+- `git log ffe7b2d..0fb725f -- DelegationGuard.java` → đúng 1 commit (`397d722`)
+  đụng file này trong toàn Đợt C.
+- Đếm lại chính xác (không phải "~15" ước lượng trong commit message trước): **45**
+  lời gọi `delegationGuard.assertDelegated(...)` (không phải bản Forbidden) rải
+  khắp `NotificationController`, `TuitionPaymentProviderController` (4),
+  `BankAccountServiceImpl` (4), `CertificateServiceImpl` (3),
+  `CertificateTemplateServiceImpl` (3), `JobApplicationServiceImpl`,
+  `JobInterviewServiceImpl`, `JobPostServiceImpl` (6), `MoovPassKeyServiceImpl` (8),
+  `MoovPassServiceImpl`, `PayrollServiceImpl`, `ReportTemplateServiceImpl` (5),
+  `StaffServiceImpl` (5), `StudentImportServiceImpl`, `StudentServiceImpl` — **tất
+  cả 45 chỗ này KHÔNG đổi hành vi**, chỉ đúng 1 lời gọi mới
+  (`ReportController.java:317`) dùng hàm mới.
+
+**→ Xác nhận: KHÔNG có thay đổi hành vi ngoài ý muốn ở 45 chỗ dùng chung.** Backlog
+"đổi 403 cho mọi capability" của Đợt D sẽ đụng vào ĐÚNG 45 chỗ gọi này + 5 chỗ
+`ReportTemplateServiceImpl` (gộp theo yêu cầu) + xoá `assertDelegatedOrForbidden`
+(không cần 2 hàm nữa nếu tất cả đều 403) hoặc giữ cả 2 nếu quyết định giữ khác biệt
+— cần quyết định cụ thể khi làm mục đó.
