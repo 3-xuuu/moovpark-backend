@@ -3228,7 +3228,21 @@ xoá đúng theo thứ tự FK: `moov_pass_session_adjustments` → `moov_pass_k
 khác. Xác nhận lại bằng 1 câu SELECT đếm cả 11 bảng liên quan theo đúng ID: **toàn
 bộ về 0**.
 
-**Đợt D: DEPLOY XONG, kiểm đủ 9/9, dọn sạch, không có vấn đề tồn đọng.** Còn lại
-theo đúng thứ tự đã định: push `moovpark-web` (nhánh `security-payment-buttons`,
-commit `d65ba70`) — sẽ lên production ngay khi push (không cổng duyệt ở tầng repo),
-⛔ chờ anh xác nhận trước khi push.
+**Đợt D: DEPLOY XONG, kiểm đủ 9/9, dọn sạch, không có vấn đề tồn đọng.**
+
+### Việc 4 — Push moovpark-web
+
+Anh xác nhận. `git push origin security-payment-buttons:main` — fast-forward
+`cda0727..d65ba70`, không force. Vercel Git Integration tự build & deploy ngay
+(không cổng duyệt). Sau push: `admin.moovpark.com` và `moovpark.com` đều phản hồi
+HTTP 307 (redirect bình thường, không lỗi 5xx) — chỉ xác nhận site còn sống, KHÔNG
+xác nhận build mới đã lên (không có quyền truy cập Vercel dashboard/API từ phiên
+này để kiểm trạng thái build trực tiếp).
+
+**Còn treo, cần anh tự kiểm bằng trình duyệt thật** (đã ghi từ lúc code xong, nhắc
+lại vì đây là lần đầu code này chạy thật trên prod): đăng nhập RECEPTION/nhân viên
+thật, mở 1 đơn PAID chưa có khoản thu → 2 nút "Xác nhận thanh toán"/"Tạo link thanh
+toán" phải ẩn; đơn PAID đã có khoản thu → 2 nút phải hiện; đăng nhập chủ trường →
+cả 2 trường hợp đều hiện (không bị ẩn).
+
+**Đợt D: HOÀN TẤT CẢ 2 REPO (backend `6b327e6`, web `d65ba70`).**
