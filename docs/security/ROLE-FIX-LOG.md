@@ -3079,3 +3079,47 @@ for the FE button hide (Đợt D #8)".
 
 Tiếp theo: sửa `moovpark-web` (repo khác) — ẩn/disable 2 nút "Xác nhận thanh toán" /
 "Tạo link thanh toán" khi `hasTuitionCharge=false` và caller không phải chủ trường.
+
+## 22/09/2026 — FE (moovpark-web): ẩn 2 nút khi đơn chưa có khoản thu
+
+Việc cuối cùng của Đợt D. Làm trong worktree riêng `D:\moovpark\moovpark-web-security`
+(nhánh `security-payment-buttons`, tạo từ `origin/main` — cùng kỷ luật đã dùng cho
+backend, KHÔNG đụng vào checkout chính `D:\moovpark\moovpark-web`).
+
+Sau khi backend chặn 403 cho staff gõ tay số tiền ở `confirmInvoice`/
+`createPaymentIntent` khi đơn chưa có `TuitionCharge` (P0-11), 2 nút "Xác nhận thanh
+toán" / "Tạo link thanh toán" ở `registrations-client.tsx` vẫn hiện cho mọi role ở
+trạng thái PAID — staff bấm vào sẽ chỉ nhận toast lỗi 403 mà không được dẫn hướng
+đúng (phải bấm "Chọn gói học phí" trước). Ẩn 2 nút đó cho staff khi
+`!row.hasTuitionCharge`, giữ nguyên cho chủ trường (`CENTER`/`COMPLEX`/`PARTNER` —
+tái dùng đúng pattern `isOwnerRole` đã có sẵn ở
+`applications-kanban-client.tsx`, đọc qua `useAuthStore`).
+
+Thay đổi: `RegistrationSummary` (FE) thêm `hasTuitionCharge: boolean` (khớp field
+backend vừa thêm); điều kiện hiện nút đổi từ `row.status === "PAID"` thành
+`row.status === "PAID" && (row.hasTuitionCharge || isOwnerRole)` cho cả 2 nút. Nút
+thứ 3 ("Chọn gói học phí" — `generateTuitionCharge`) không đổi, staff vẫn tự do tạo
+khoản thu.
+
+**Không có test framework nào trong repo này** (không jest/vitest, không file
+`*.test.ts(x)` nào có sẵn) — không có bước "test đỏ trước" theo đúng nghĩa như
+backend. Xác minh bằng:
+- `tsc --noEmit`: 0 lỗi (chạy qua 1 directory junction tạm trỏ tới `node_modules` của
+  checkout chính, vì worktree mới không tự có `node_modules` — xoá junction ngay sau
+  khi xong, không đụng gì tới checkout chính).
+- `eslint` trên 2 file đã sửa: 0 lỗi/warning MỚI — 8 lỗi `catch (e: any)` và 3
+  warning missing-dependency báo ra đều là nợ kỹ thuật có sẵn từ trước, nằm ở dòng
+  không liên quan tới thay đổi lần này.
+
+**Chưa kiểm bằng trình duyệt thật** — cần cả FE lẫn backend chạy cùng lúc với tài
+khoản RECEPTION/PARTNER thật và các đơn ở nhiều trạng thái `TuitionCharge` khác
+nhau; thay đổi chỉ là 1 điều kiện render boolean tái dùng đúng pattern đã có sẵn
+trong code, đã qua type-check + lint sạch, nhưng hành vi hiện/ẩn thật trên trình
+duyệt chưa được xem trực tiếp.
+
+Commit (local, CHƯA push): `d65ba70` — "fix(security): hide payment-amount buttons
+on registrations with no TuitionCharge yet" (branch `security-payment-buttons`).
+
+**Đợt D hoàn tất toàn bộ** (backend: P0-10, P0-11 x5 đường + field
+`hasTuitionCharge`, P0-8, P1-9 backlog, gộp DelegationGuard; FE: ẩn 2 nút). Chờ anh
+duyệt trước khi push/deploy cả 2 repo.
