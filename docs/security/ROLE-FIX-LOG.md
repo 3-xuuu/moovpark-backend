@@ -2842,3 +2842,73 @@ top-up approval (P0-11, Đợt D #4)".
 **P0-11 (2 đường đã biết) hoàn tất.** Còn lại: luồng `ConfirmInvoiceRequest`/
 `CreatePaymentIntentRequest` theo quyết định "đơn không có TuitionCharge → chặn hẳn
 nhân viên, chỉ chủ trường" và việc ẩn 2 nút ở FE (`moovpark-web`) — chưa code.
+
+## 22/09/2026 — P0-11: chặn nhân viên gõ tay số tiền khi đơn chưa có khoản thu
+
+Đóng nốt 2/5 đường "sửa thẳng số tiền" còn lại từ khảo sát trước P0-10/11:
+`ConfirmInvoiceRequest.amount` và `CreatePaymentIntentRequest.amount` (đều ở
+`RegistrationServiceImpl`, gọi từ `PartnerRegistrationController`) — trước đây không
+có trần trên/dưới nào.
+
+Theo đúng quyết định đã chốt ("Đơn CÓ khoản thu (TuitionCharge): nhân viên gõ số tiền
+được, nhưng áp trần 20% so với giá gốc, bắt buộc lý do, vượt thì chỉ chủ trường. Đơn
+KHÔNG có khoản thu: chỉ chủ trường được tự gõ số tiền. Nhân viên bị chặn 403, thông
+báo phải tạo khoản thu trước"):
+
+- Đơn ĐÃ có `TuitionCharge` DUE → có `charge.baseAmount` làm mốc thật để so — áp
+  đúng cùng công thức trần 20% + bắt buộc lý do đã dùng ở 3 đường P0-11 trước.
+- Đơn CHƯA có `TuitionCharge` → không có mốc giá nào để so, và quan trọng hơn: nếu
+  chỉ áp trần cho trường hợp có charge mà bỏ qua trường hợp không có charge, nhân
+  viên chỉ cần KHÔNG bấm "tạo khoản thu" là né được trần hoàn toàn. Nên chọn chặn
+  hẳn (403) nhân viên ở trường hợp này, chỉ chủ trường tự gõ số tiền được.
+
+**Thay đổi kỹ thuật:**
+- `RegistrationServiceImpl` thêm `assertAmountAllowedForRegistration(partnerId,
+  caller, dueCharge, amount, note)` dùng chung cho cả 2 luồng.
+- `confirmInvoice`: gọi guard ngay sau khi đã có `dueCharge` (đọc từ dòng đã khoá
+  `findByRegistrationRequestIdAndStatusForUpdate` sẵn có, không thêm truy vấn).
+  Tham số cuối đổi từ `Integer staffUserId` sang `User caller` để resolve được
+  `CallerContext.isOwner()`; `caller.getId()` thay `staffUserId` cũ khi ghi
+  `Invoice.confirmedBy`.
+- `createPaymentIntent`: thêm 1 lượt đọc KHÔNG khoá mới —
+  `TuitionChargeRepository.findByRegistrationRequestIdAndStatus` (khác bản
+  `ForUpdate` sẵn có ở confirmInvoice: luồng này không mutate charge, khoá bi quan
+  chỉ để biết "có tồn tại hay không" sẽ chặn oan luồng xác nhận tay chạy song song).
+  Thêm tham số cuối `User caller`.
+
+**Test đỏ trước (8 case mới, chia đều 2 file test hiện có, đều Mockito thuần):**
+
+`RegistrationServiceImplConfirmInvoiceTest`:
+- staff, đơn chưa có charge → trước: xác nhận được với số tiền tuỳ ý. Sau:
+  `ForbiddenException`.
+- staff, đơn có charge, số tiền thấp hơn `baseAmount` 30% → trước: xác nhận được.
+  Sau: `ForbiddenException`.
+- staff, đơn có charge, giảm 15% kèm lý do → xác nhận bình thường (invoice được
+  lưu).
+- staff, đơn có charge, giảm giá không lý do → trước: xác nhận được. Sau:
+  `BusinessException`.
+
+`RegistrationServiceImplPaymentIntentTest`: 4 case tương tự, mirror cho
+`createPaymentIntent`.
+
+Xác nhận đỏ thật: tạm thay 2 lời gọi guard mới bằng comment rỗng, chạy lại 2 class
+test — đúng 6 case phụ thuộc hành vi chặn của guard fail, 2 case "trong trần, xác
+nhận được" vẫn xanh (không kiểm tra hành vi chặn nên không phụ thuộc guard), không
+có test cũ nào trong cả 2 file bị ảnh hưởng. Khôi phục từ backup trước khi commit.
+
+Các test cũ (charge chỉ có `totalAmount`, không có `baseAmount`; trường hợp chưa có
+charge) không cần đổi hành vi — chỉ đổi cách truyền tham số cuối thành `User OWNER`
+tĩnh; nhánh `isOwner()` return sớm của guard mới khiến các test này không bị ảnh
+hưởng gì.
+
+```
+test: 635 tests, 0 failures, 1 skipped (627 + 8 mới)
+```
+
+Commit: `883818b` — "fix(security): block staff amount entry on registrations
+without a TuitionCharge (P0-11, Đợt D #5)".
+
+**P0-11 hoàn tất toàn bộ 5/5 đường phát hiện được ở khảo sát trước P0-10/11.** Còn
+lại của Đợt D: thay đổi FE ở `moovpark-web` (ẩn/disable 2 nút khi đơn chưa có khoản
+thu), P0-8 (chặn tự duyệt lương chính mình), ghi backlog P1-9, và gộp
+`DelegationGuard` trả 403 cho mọi capability — chưa code.
