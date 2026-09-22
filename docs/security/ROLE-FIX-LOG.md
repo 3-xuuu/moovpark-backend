@@ -2274,3 +2274,110 @@ xem mục #2 phía trên) — từ đó về sau stage đích danh từng file, 
 tiếp tục nằm ngoài mọi commit của Đợt C.
 
 Đợt C **chưa deploy** — theo kế hoạch, dồn cả 8 mục deploy một lần khi xong.
+
+## 22/09/2026 — 4 việc trước khi Approve Đợt C
+
+### Việc 1 — Kiểm nội dung sắp deploy (chỉ đọc)
+
+`git fetch` + `git log origin/main --oneline -25`: **origin/main chưa hề nhận bất kỳ
+commit Đợt C nào** — tip vẫn là `ffe7b2d` (nguyên trạng từ trước khi bắt đầu Đợt C).
+Không có VSCode auto-sync nào xảy ra lần này.
+
+Commit "P0-6 gộp nhầm" (`e0a34b967d6591fa4515e66efbf7109a9bb25bf5`, trước khi
+`git reset --soft`): `git branch -r --contains e0a34b9...` → **rỗng**, không nằm
+trong bất kỳ ref remote nào. `git ls-remote origin refs/heads/main` khớp chính xác
+`ffe7b2d`. Xác nhận: **không có file academy nào từng lọt lên origin.**
+
+SHA đang chạy trên prod: xác định BẰNG DIGEST (không suy đoán) — CI build gắn cả
+2 tag `:latest` và `:${{ github.sha }}` (xem `deploy.yml:54-56`). Digest ảnh đang
+chạy = `sha256:b5387e44...`. Pull thử tag
+`tandat883/moovpark-backend:ffe7b2d2290fbb9ef73e847ad885803c69daa1b7` → digest trả
+về **khớp chính xác**. → prod đang chạy đúng commit `ffe7b2d` (đã xoá tag test này
+sau khi xác nhận).
+
+`git diff ffe7b2d..origin/main --stat` → **rỗng** (origin/main chính là ffe7b2d) —
+không có gì đang chờ Approve trên GitHub Actions lúc này.
+
+`git diff ffe7b2d..main --stat` (local `main`, 18 commit Đợt C, thứ sẽ đổi khi
+push): 25 file. Đối chiếu từng file — **toàn bộ khớp đúng 9 việc Đợt C** (#0-#8 +
+log), **không có file academy nào lẫn vào**.
+
+→ An toàn, không cần dừng/không cần force push gì.
+
+### Việc 2 — P1-11 sửa lại: khoá GV luôn được phép (`173ed2c`, worktree `security-devc-continue`)
+
+Bỏ chặn 409. `TeacherManagementServiceImpl.toggleStatus` giờ LUÔN thành công, vẫn
+đồng bộ `users.is_active` (P1-4, không đổi); khi `active=false` mới tra thêm lịch
+tương lai (SCHEDULED, từ hôm nay) và trả về DANH SÁCH thay vì chặn — response đổi
+từ `void` sang `ToggleTeacherStatusResult(active, futureSchedules[])`, mỗi phần tử
+`FutureScheduleSummary(scheduleId, classId, className, date)`.
+
+Giữ nguyên: `ScheduleServiceImpl.resolveTeacherForClass` vẫn chặn xếp lịch MỚI cho
+GV đã inactive (409) — chiều này không đổi.
+
+Test (sửa lại `P111TeacherInactiveScheduleIT`):
+- (a) không đổi — GV inactive vẫn không xếp được lịch mới, 409.
+- (b) viết lại: khoá GV có 1 lịch tương lai → 200, body chứa id lịch + tên lớp,
+  `teacher.isActive()`=false thật trong DB, VÀ token cũ của GV bị 401 ngay (khớp
+  P1-4, kiểm lại vì 2 hành vi tương tác nhau).
+- (c) viết lại: khoá GV không có lịch tương lai → 200, `futureSchedules: []`.
+
+```
+test: 611 tests, 0 failures, 1 skipped
+```
+
+### Việc 3 — P0-14: thiếu MANAGE_REPORTS trả 403 (`397d722`)
+
+`DelegationGuard.assertDelegated` dùng chung cho ~15 chỗ khác (MANAGE_STAFF,
+MANAGE_MOOVPASS, MANAGE_BANK_ACCOUNTS, MANAGE_RECRUITMENT,
+MANAGE_CERTIFICATES, MANAGE_STUDENTS...) — đổi thẳng hàm này sẽ đổi luôn status
+code của toàn bộ chỗ đó, ngoài phạm vi được giao. Tách logic kiểm ra hàm private
+`isDelegated(...)` dùng chung, thêm hàm mới `assertDelegatedOrForbidden(...)` ném
+`ForbiddenException` (403) — chỉ `ReportController` chuyển sang gọi hàm mới, mọi
+chỗ khác giữ nguyên `assertDelegated` (400) như cũ.
+
+**Ghi nhận, không tự sửa:** `ReportTemplateServiceImpl` cũng gate 5 endpoint bằng
+`MANAGE_REPORTS` qua `assertDelegated` cũ (400) — cùng capability, khác status với
+`ReportController` (403) sau sửa này. Có thể đáng để MỌI capability đều 403 (bản
+chất luôn là vấn đề quyền, không phải request sai) — để quyết định sau, không tự
+mở rộng phạm vi ở đây.
+
+Test: sửa lại `P014ReportDelegationIT`, đổi assertion 400 → 403. Đỏ trước (vẫn
+400), xanh sau (403, đúng title "Forbidden").
+
+```
+test: 611 tests, 0 failures, 1 skipped (không đổi số lượng — sửa lại assertion có sẵn)
+```
+
+### Việc 4 — Grep web: màn hình RECEPTION/SALES gọi endpoint vừa khoá quyền
+
+**`/api/statistics/center/revenue`:** chỉ có ĐÚNG 1 chỗ trong toàn bộ
+`moovpark-web` — hàm `statisticsService.getCenterRevenueReport()`
+(`src/services/statistics.service.ts:30-38`) — nhưng **không có bất kỳ page/component
+nào gọi hàm này** (`grep -rln "getCenterRevenueReport" src` chỉ trả về chính file
+định nghĩa nó). Trang `/admin/revenue` dùng `revenueService.getSummary()` (endpoint
+KHÁC — `/api/partner/revenue`, đã CENTER/COMPLEX/PARTNER-only từ trước, không đụng
+tới trong Đợt C). → **Dead code, không có màn hình nào cần ẩn.**
+
+**Endpoint ghi lớp/lịch:** kiểm `classes-client.tsx` và `schedules-client.tsx`
+(`/admin/classes`, `/admin/schedules`) — cả hai đã dùng
+`useRolePermissions("classes"|"schedules")`, và `VIEW_ONLY_MATRIX`
+(`src/libs/use-role-permissions.ts:41-46`) đã liệt kê RECEPTION và SALES
+view-only cho đúng 2 module này **từ trước** (comment ghi nhận ngày "V20260516" —
+có trước cả đợt audit này), khớp đúng ý đồ P0-13 vừa sửa ở backend. Nút
+Add/Edit/Delete đã tự ẩn/disable cho 2 role này.
+
+Kiểm thêm `moovpark-staff-web` (repo riêng cho staff) — không gọi bất kỳ endpoint
+nào trong 3 endpoint trên (`grep` rỗng cả 3).
+
+**→ Không có gì cần sửa ở web. Không tạo commit nào ở repo web** (đúng dặn dò —
+chỉ commit khi có thay đổi thật, không tạo thay đổi giả để có việc mà commit).
+
+### Từ giờ làm việc trong worktree riêng
+
+`git worktree add -b security-devc-continue ../moovpark-backend-security main`
+(không dùng lại đúng tên nhánh `main` vì nó đang checkout ở thư mục chính — tạo
+nhánh mới cùng điểm xuất phát). 2 commit của lượt này (`173ed2c`, `397d722`) nằm
+trên nhánh này, TRONG worktree `D:\moovpark\moovpark-backend-security` — thư mục
+`D:\moovpark\moovpark-backend` (có file academy dở dang) không hề bị đụng tới.
+Từ giờ mọi `git add` đều đích danh từng file, không dùng `-A`/`.`.
