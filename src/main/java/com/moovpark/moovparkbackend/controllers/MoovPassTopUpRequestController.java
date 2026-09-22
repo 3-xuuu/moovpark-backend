@@ -44,7 +44,7 @@ public class MoovPassTopUpRequestController {
             @PathVariable Integer id,
             @Valid @RequestBody ApproveRequest request,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(topUpService.approve(id, getPartnerId(user), user.getId(), request));
+        return ResponseEntity.ok(topUpService.approve(id, getPartnerId(user), user, request));
     }
 
     @Operation(summary = "Từ chối — phụ huynh xin lại được")

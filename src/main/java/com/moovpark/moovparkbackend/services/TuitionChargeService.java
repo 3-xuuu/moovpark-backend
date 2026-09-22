@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
 import com.moovpark.moovparkbackend.dto.response.TuitionChargeForParentResponse;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
+import com.moovpark.moovparkbackend.models.User;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -19,9 +20,15 @@ public interface TuitionChargeService {
      * Staff duyệt xong (registration đã PAID) → chọn gói → sinh charge DUE.
      * Idempotent theo registration: đã có charge active (khác CANCELLED) →
      * throw, không tạo dòng 2.
+     *
+     * @param caller ROLE-AUDIT P0-11 (Đợt D): nhân viên giảm giá tối đa
+     *               {@link com.moovpark.moovparkbackend.models.FinanceSettings
+     *               #effectiveMaxDiscountPercentForStaff()}% so với giá gói, bắt buộc lý
+     *               do; vượt trần chỉ chủ trường làm được (không giới hạn).
      */
     TuitionCharge generateForRegistration(Integer registrationRequestId, Integer partnerId,
-                                          Integer tuitionPlanId, BigDecimal discountAmount, String discountReason);
+                                          Integer tuitionPlanId, BigDecimal discountAmount, String discountReason,
+                                          User caller);
 
     /** Khoản DUE của các con thuộc 1 phụ huynh — màn "Học phí" trên app. */
     List<TuitionChargeForParentResponse> listDueForParent(Integer parentId);

@@ -167,7 +167,7 @@ public class PartnerRegistrationController {
             @AuthenticationPrincipal User user) {
         assertCanSettlePayments(user);
         tuitionChargeService.generateForRegistration(id, getPartnerId(user),
-                request.tuitionPlanId(), request.discountAmount(), request.discountReason());
+                request.tuitionPlanId(), request.discountAmount(), request.discountReason(), user);
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 

@@ -5,12 +5,15 @@ import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.Re
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.CenterKeyConfig;
+import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
@@ -23,6 +26,9 @@ import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
@@ -63,8 +69,14 @@ class MoovPassTopUpServiceImplTest {
     private InvoiceRepository invoiceRepository;
     private NotificationRepository notificationRepository;
     private NotificationService notificationService;
+    private CallerContextService callerContextService;
+    private FinanceSettingsService financeSettingsService;
 
     private MoovPassTopUpServiceImpl service;
+
+    /** Mặc định caller trong các test không liên quan tới P0-11 (trần giảm giá). */
+    private static final User STAFF = User.builder().id(55).build();
+    private static final User OWNER = User.builder().id(1).build();
 
     @BeforeEach
     void setUp() {
@@ -79,6 +91,15 @@ class MoovPassTopUpServiceImplTest {
         invoiceRepository = mock(InvoiceRepository.class);
         notificationRepository = mock(NotificationRepository.class);
         notificationService = mock(NotificationService.class);
+        callerContextService = mock(CallerContextService.class);
+        financeSettingsService = mock(FinanceSettingsService.class);
+        // Mặc định caller = staff (id 55, khớp giá trị approvedBy các test cũ đã
+        // dùng). Test riêng cho P0-11 tự stub OWNER khi cần không giới hạn.
+        when(callerContextService.resolve(STAFF)).thenReturn(
+                new CallerContext(PARTNER_ID, PARTNER_ID, true, 99, StaffRole.RECEPTION, false, "Center", "Center"));
+        when(callerContextService.resolve(OWNER)).thenReturn(
+                new CallerContext(PARTNER_ID, PARTNER_ID, true, null, null, true, "Center", "Center"));
+        when(financeSettingsService.getForTree(any())).thenReturn(FinanceSettings.defaults());
 
         TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
         when(gateway.toVendorAmount(any(), any())).thenCallRealMethod();
@@ -88,7 +109,8 @@ class MoovPassTopUpServiceImplTest {
                 keyRepository, partnerRepository, parentRepository, keyConfigRepository,
                 requestRepository, intentRepository, gatewayResolver, revenueLedgerService,
                 invoiceRepository, notificationRepository, notificationService,
-                mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class));
+                mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
+                callerContextService, financeSettingsService);
 
         when(requestRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(keyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -147,7 +169,7 @@ class MoovPassTopUpServiceImplTest {
         when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
                 .thenReturn(Optional.of(sessionConfig("200000")));
 
-        var summary = service.approve(REQUEST_ID, PARTNER_ID, 55, new ApproveRequest(8, null, null));
+        var summary = service.approve(REQUEST_ID, PARTNER_ID, STAFF, new ApproveRequest(8, null, null));
 
         assertThat(summary.status()).isEqualTo("APPROVED");
         assertThat(summary.approvedSessions()).isEqualTo(8);
@@ -167,7 +189,7 @@ class MoovPassTopUpServiceImplTest {
         when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
                 .thenReturn(Optional.of(sessionConfig("200000")));
 
-        var summary = service.approve(REQUEST_ID, PARTNER_ID, 55,
+        var summary = service.approve(REQUEST_ID, PARTNER_ID, STAFF,
                 new ApproveRequest(8, new BigDecimal("100000"), "Học sinh cũ"));
 
         assertThat(summary.baseAmount()).isEqualByComparingTo("1600000");
@@ -184,9 +206,63 @@ class MoovPassTopUpServiceImplTest {
         when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
                 .thenReturn(Optional.of(sessionConfig("200000")));
 
-        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, 55,
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, STAFF,
                 new ApproveRequest(8, new BigDecimal("9999999"), "quá tay")))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    // ── approve: P0-11 (Đợt D) trần giảm giá của nhân viên ─────────────
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: nhân viên giảm giá vượt trần 20% so với giá gốc -> ForbiddenException")
+    void approve_staffDiscountExceedingCap_isForbidden() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(centerPartner()));
+        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
+                .thenReturn(Optional.of(sessionConfig("200000")));
+
+        // Giá gốc = 8 × 200.000 = 1.600.000. Giảm 400.000 = 25% -> vượt trần 20%.
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, STAFF,
+                new ApproveRequest(8, new BigDecimal("400000"), "Ưu đãi lớn")))
+                .isInstanceOf(ForbiddenException.class);
+        verify(requestRepository, never()).save(any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: nhân viên giảm giá không kèm lý do -> BusinessException")
+    void approve_staffDiscountWithoutReason_throws() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(centerPartner()));
+        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
+                .thenReturn(Optional.of(sessionConfig("200000")));
+
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, STAFF,
+                new ApproveRequest(8, new BigDecimal("100000"), null)))
+                .isInstanceOf(BusinessException.class);
+        verify(requestRepository, never()).save(any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11: chủ trường giảm giá vượt 20% vẫn được (không giới hạn)")
+    void approve_ownerDiscountExceedingStaffCap_isNotBlocked() {
+        var request = pendingRequest(10);
+        when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
+        when(keyRepository.findById(KEY_ID)).thenReturn(Optional.of(sessionPassKey(4)));
+        when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(centerPartner()));
+        when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
+                .thenReturn(Optional.of(sessionConfig("200000")));
+
+        // Giảm 800.000 trên giá gốc 1.600.000 = 50% -> vượt xa trần nhân viên,
+        // nhưng chủ trường không bị giới hạn.
+        var summary = service.approve(REQUEST_ID, PARTNER_ID, OWNER,
+                new ApproveRequest(8, new BigDecimal("800000"), "Khuyến mãi khai trương"));
+
+        assertThat(summary.discountAmount()).isEqualByComparingTo("800000");
+        assertThat(summary.totalAmount()).isEqualByComparingTo("800000");
     }
 
     @Test
@@ -198,7 +274,7 @@ class MoovPassTopUpServiceImplTest {
         when(keyConfigRepository.findByCenterIdAndPassTypeAndEffectiveToIsNull(any(), eq(3)))
                 .thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, 55, new ApproveRequest(8, null, null)))
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, STAFF, new ApproveRequest(8, null, null)))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -208,7 +284,7 @@ class MoovPassTopUpServiceImplTest {
         request.setStatus(MoovPassTopUpRequestStatus.APPROVED);
         when(requestRepository.findById(REQUEST_ID)).thenReturn(Optional.of(request));
 
-        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, 55, new ApproveRequest(8, null, null)))
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, PARTNER_ID, STAFF, new ApproveRequest(8, null, null)))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -219,7 +295,7 @@ class MoovPassTopUpServiceImplTest {
         when(partnerRepository.findById(PARTNER_ID)).thenReturn(Optional.of(
                 Partner.builder().id(PARTNER_ID).parentId(null).build()));
 
-        assertThatThrownBy(() -> service.approve(REQUEST_ID, 999, 55, new ApproveRequest(8, null, null)))
+        assertThatThrownBy(() -> service.approve(REQUEST_ID, 999, STAFF, new ApproveRequest(8, null, null)))
                 .isInstanceOf(ForbiddenException.class);
     }
 

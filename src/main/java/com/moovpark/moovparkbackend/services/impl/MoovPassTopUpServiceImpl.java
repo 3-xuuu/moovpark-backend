@@ -14,7 +14,9 @@ import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.MoovPassTopUpRequest;
 import com.moovpark.moovparkbackend.models.Notification;
 import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
 import com.moovpark.moovparkbackend.models.enums.MoovPassTopUpRequestStatus;
@@ -28,6 +30,8 @@ import com.moovpark.moovparkbackend.repositories.NotificationRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.MoovPassTopUpService;
 import com.moovpark.moovparkbackend.services.NotificationService;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
@@ -44,6 +48,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -92,6 +97,8 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     private final NotificationRepository notificationRepository;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
+    private final CallerContextService callerContextService;
+    private final FinanceSettingsService financeSettingsService;
 
     @Value("${app.payos-tuition.return-url}")
     private String returnUrl;
@@ -265,7 +272,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
      */
     @Override
     @Transactional
-    public TopUpRequestSummary approve(Integer requestId, Integer partnerId, Integer staffUserId,
+    public TopUpRequestSummary approve(Integer requestId, Integer partnerId, User caller,
                                         ApproveRequest req) {
         MoovPassTopUpRequest request = findOwnedRequestForStaff(requestId, partnerId);
         if (request.getStatus() != MoovPassTopUpRequestStatus.PENDING) {
@@ -286,6 +293,9 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         if (discount.compareTo(baseAmount) > 0) {
             throw new BusinessException("Số tiền giảm không được vượt quá giá gốc.");
         }
+        if (discount.signum() > 0 && !callerContextService.resolve(caller).isOwner()) {
+            assertDiscountWithinStaffCap(baseAmount, discount, req.discountReason(), partnerId);
+        }
         BigDecimal total = baseAmount.subtract(discount);
 
         request.setApprovedSessions(req.approvedSessions());
@@ -297,7 +307,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         request.setTotalAmount(total);
         request.setStatus(MoovPassTopUpRequestStatus.APPROVED);
         request.setApprovedAt(LocalDateTime.now());
-        request.setApprovedBy(staffUserId);
+        request.setApprovedBy(caller.getId());
         requestRepository.save(request);
 
         notifyParentAboutDecision(request, ParentNotificationI18n.Key.TOPUP_APPROVED_TITLE,
@@ -308,6 +318,27 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         log.info("MoovPass top-up approved: id={}, key={}, approvedSessions={}, total={} {}",
                 requestId, key.getId(), req.approvedSessions(), total, cfg.getCurrencyCode());
         return toSummary(request, key);
+    }
+
+    /**
+     * ROLE-AUDIT P0-11 (Đợt D): nhân viên giảm giá lúc duyệt tối đa
+     * {@link FinanceSettings#effectiveMaxDiscountPercentForStaff()}% so với giá gốc
+     * ({@code baseAmount}), bắt buộc lý do. Chỉ áp cho staff — chủ trường không giới
+     * hạn (đã lọc ở call site qua {@code CallerContext.isOwner()}).
+     */
+    private void assertDiscountWithinStaffCap(BigDecimal baseAmount, BigDecimal discount,
+                                              String discountReason, Integer partnerId) {
+        if (discountReason == null || discountReason.isBlank()) {
+            throw new BusinessException("Vui lòng nhập lý do khi giảm giá.");
+        }
+        int maxPercent = financeSettingsService.getForTree(partnerId).effectiveMaxDiscountPercentForStaff();
+        BigDecimal maxDiscount = baseAmount.multiply(BigDecimal.valueOf(maxPercent))
+                .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP);
+        if (discount.compareTo(maxDiscount) > 0) {
+            throw new ForbiddenException(
+                    ("Nhân viên chỉ được giảm tối đa %d%% giá gốc. Vượt quá cần chủ trường thực hiện.")
+                            .formatted(maxPercent));
+        }
     }
 
     @Override

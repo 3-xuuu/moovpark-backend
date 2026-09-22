@@ -7,11 +7,13 @@ import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
+import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.Student;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.TuitionPlan;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
@@ -22,6 +24,8 @@ import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.TuitionChargeService;
 import com.moovpark.moovparkbackend.services.payment.ManualPaymentApplier;
@@ -35,6 +39,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -71,6 +76,8 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private final PartnerRepository partnerRepository;
     private final NotificationService notificationService;
     private final TenantLanguageService tenantLanguageService;
+    private final CallerContextService callerContextService;
+    private final FinanceSettingsService financeSettingsService;
 
     @Value("${app.payos-tuition.return-url}")
     private String payOsReturnUrl;
@@ -89,7 +96,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     @Transactional
     public TuitionCharge generateForRegistration(Integer registrationRequestId, Integer partnerId,
                                                  Integer tuitionPlanId, BigDecimal discountAmount,
-                                                 String discountReason) {
+                                                 String discountReason, User caller) {
         RegistrationRequest registration = registrationService.getOwnedRequest(registrationRequestId, partnerId);
         if (registration.getStatus() != RegistrationStatus.PAID) {
             throw new BusinessException("Chỉ sinh khoản thu cho đơn đã duyệt (PAID).");
@@ -117,6 +124,9 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
 
         BigDecimal discount = (discountAmount != null && discountAmount.signum() > 0)
                 ? discountAmount : BigDecimal.ZERO;
+        if (discount.signum() > 0 && !callerContextService.resolve(caller).isOwner()) {
+            assertDiscountWithinStaffCap(baseAmount, discount, discountReason, partnerId);
+        }
         BigDecimal total = baseAmount.subtract(discount);
         if (total.signum() < 0) {
             total = BigDecimal.ZERO; // giảm giá không được vượt quá giá gốc
@@ -270,6 +280,27 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
 
     private static String nz(String s) {
         return s == null ? "" : s;
+    }
+
+    /**
+     * ROLE-AUDIT P0-11 (Đợt D): nhân viên giảm giá khi sinh khoản thu tối đa
+     * {@link FinanceSettings#effectiveMaxDiscountPercentForStaff()}% so với giá gói
+     * ({@code baseAmount}), bắt buộc lý do. Chỉ áp cho staff — chủ trường không giới
+     * hạn (đã lọc ở call site qua {@code CallerContext.isOwner()}).
+     */
+    private void assertDiscountWithinStaffCap(BigDecimal baseAmount, BigDecimal discount,
+                                              String discountReason, Integer partnerId) {
+        if (discountReason == null || discountReason.isBlank()) {
+            throw new BusinessException("Vui lòng nhập lý do khi giảm giá.");
+        }
+        int maxPercent = financeSettingsService.getForTree(partnerId).effectiveMaxDiscountPercentForStaff();
+        BigDecimal maxDiscount = baseAmount.multiply(BigDecimal.valueOf(maxPercent))
+                .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP);
+        if (discount.compareTo(maxDiscount) > 0) {
+            throw new ForbiddenException(
+                    ("Nhân viên chỉ được giảm tối đa %d%% giá gói. Vượt quá cần chủ trường thực hiện.")
+                            .formatted(maxPercent));
+        }
     }
 
 

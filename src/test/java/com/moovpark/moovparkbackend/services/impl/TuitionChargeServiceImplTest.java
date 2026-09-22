@@ -4,12 +4,15 @@ import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.ClassEntity;
 import com.moovpark.moovparkbackend.models.ClassTuitionPlan;
+import com.moovpark.moovparkbackend.models.FinanceSettings;
 import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.RegistrationRequest;
 import com.moovpark.moovparkbackend.models.TuitionCharge;
 import com.moovpark.moovparkbackend.models.TuitionPaymentIntent;
 import com.moovpark.moovparkbackend.models.TuitionPlan;
+import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.RegistrationStatus;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeStatus;
 import com.moovpark.moovparkbackend.models.enums.TuitionChargeType;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentIntentStatus;
@@ -21,6 +24,9 @@ import com.moovpark.moovparkbackend.repositories.StudentRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionChargeRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPlanRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.RegistrationService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGateway;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
@@ -55,10 +61,15 @@ class TuitionChargeServiceImplTest {
     private StudentRepository studentRepository;
     private RegistrationService registrationService;
     private TuitionPaymentGatewayResolver tuitionGatewayResolver;
+    private CallerContextService callerContextService;
+    private FinanceSettingsService financeSettingsService;
 
     private TuitionChargeServiceImpl service;
 
     private static final Integer PARTNER_ID = 10;
+    /** Mặc định caller trong các test không liên quan tới P0-11 (trần giảm giá). */
+    private static final User OWNER = User.builder().id(1).build();
+    private static final User STAFF = User.builder().id(2).build();
 
     @BeforeEach
     void setUp() {
@@ -70,6 +81,13 @@ class TuitionChargeServiceImplTest {
         studentRepository = mock(StudentRepository.class);
         registrationService = mock(RegistrationService.class);
         tuitionGatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+        callerContextService = mock(CallerContextService.class);
+        financeSettingsService = mock(FinanceSettingsService.class);
+        // Mặc định caller = chủ trường (không giới hạn) — các test không liên quan tới
+        // P0-11 không phải quan tâm CallerContext. Test riêng cho staff cap tự stub lại.
+        when(callerContextService.resolve(OWNER)).thenReturn(ownerContext());
+        when(callerContextService.resolve(STAFF)).thenReturn(staffContext());
+        when(financeSettingsService.getForTree(any())).thenReturn(FinanceSettings.defaults());
         // applyOnlinePayment quy đổi số tiền qua gateway của CHÍNH đơn (intent.provider).
         // GOTCHA: phải dựng gateway TRƯỚC rồi mới thenReturn — vndGateway() có when()
         // bên trong, gọi lồng trong thenReturn là Mockito ném UnfinishedStubbingException.
@@ -86,7 +104,8 @@ class TuitionChargeServiceImplTest {
                 mock(com.moovpark.moovparkbackend.repositories.ParentRepository.class),
                 mock(com.moovpark.moovparkbackend.repositories.PartnerRepository.class),
                 mock(com.moovpark.moovparkbackend.services.NotificationService.class),
-                mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class));
+                mock(com.moovpark.moovparkbackend.services.TenantLanguageService.class),
+                callerContextService, financeSettingsService);
 
         when(tuitionChargeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(tuitionPaymentIntentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -98,6 +117,14 @@ class TuitionChargeServiceImplTest {
                 .status(RegistrationStatus.PAID).build();
     }
 
+    private static CallerContext ownerContext() {
+        return new CallerContext(PARTNER_ID, PARTNER_ID, true, null, null, true, "Center", "Center");
+    }
+
+    private static CallerContext staffContext() {
+        return new CallerContext(PARTNER_ID, PARTNER_ID, true, 99, StaffRole.RECEPTION, false, "Center", "Center");
+    }
+
     // ── generateForRegistration ─────────────────────────────────────────
 
     @Test
@@ -105,7 +132,7 @@ class TuitionChargeServiceImplTest {
         var reg = RegistrationRequest.builder().id(1).partnerId(PARTNER_ID).status(RegistrationStatus.PENDING).build();
         when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(reg);
 
-        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null))
+        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER))
                 .isInstanceOf(BusinessException.class);
         verify(tuitionChargeRepository, never()).save(any());
     }
@@ -116,7 +143,7 @@ class TuitionChargeServiceImplTest {
         when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(1, TuitionChargeStatus.CANCELLED))
                 .thenReturn(true);
 
-        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null))
+        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER))
                 .isInstanceOf(BusinessException.class);
         verify(tuitionChargeRepository, never()).save(any());
     }
@@ -129,7 +156,7 @@ class TuitionChargeServiceImplTest {
                 .price(BigDecimal.TEN).currencyCode("VND").build();
         when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
 
-        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null))
+        assertThatThrownBy(() -> service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -146,7 +173,7 @@ class TuitionChargeServiceImplTest {
         when(classRepository.findById(20)).thenReturn(Optional.of(classEntity));
         when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.empty());
 
-        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null);
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER);
 
         assertThat(charge.getTotalAmount()).isEqualByComparingTo("2400000");
         assertThat(charge.getBaseAmount()).isEqualByComparingTo("2400000");
@@ -170,7 +197,7 @@ class TuitionChargeServiceImplTest {
                 .priceOverride(BigDecimal.valueOf(2_000_000)).build();
         when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.of(link));
 
-        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null);
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, null, null, OWNER);
 
         assertThat(charge.getBaseAmount()).isEqualByComparingTo("2000000"); // override, not 300k*8=2.4M
     }
@@ -185,10 +212,58 @@ class TuitionChargeServiceImplTest {
         when(classRepository.findById(20)).thenReturn(Optional.of(ClassEntity.builder().id(20).partnerId(PARTNER_ID).build()));
         when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.empty());
 
-        var charge = service.generateForRegistration(1, PARTNER_ID, 5, BigDecimal.valueOf(500_000), "khuyến mãi lớn");
+        var charge = service.generateForRegistration(1, PARTNER_ID, 5, BigDecimal.valueOf(500_000), "khuyến mãi lớn", OWNER);
 
         assertThat(charge.getTotalAmount()).isEqualByComparingTo("0"); // không âm
         assertThat(charge.getDiscountAmount()).isEqualByComparingTo("500000");
+    }
+
+    // ── generateForRegistration: P0-11 (Đợt D) trần giảm giá của nhân viên ──
+
+    private void stubPlanAndClassWithBasePrice(BigDecimal basePrice) {
+        when(registrationService.getOwnedRequest(1, PARTNER_ID)).thenReturn(paidRegistration());
+        when(tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(any(), any())).thenReturn(false);
+        var plan = TuitionPlan.builder().id(5).partnerId(PARTNER_ID).chargeType(TuitionChargeType.ONE_TIME)
+                .price(basePrice).currencyCode("VND").build();
+        when(tuitionPlanRepository.findById(5)).thenReturn(Optional.of(plan));
+        when(classRepository.findById(20)).thenReturn(Optional.of(ClassEntity.builder().id(20).partnerId(PARTNER_ID).build()));
+        when(classTuitionPlanRepository.findByClassIdAndTuitionPlanId(20, 5)).thenReturn(Optional.empty());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11a: nhân viên giảm giá vượt trần 20% so với giá gói -> ForbiddenException")
+    void generateForRegistration_staffDiscountExceedingCap_isForbidden() {
+        stubPlanAndClassWithBasePrice(BigDecimal.valueOf(1_000_000));
+
+        // Giảm 300.000 trên giá gốc 1.000.000 = 30% -> vượt trần 20%.
+        assertThatThrownBy(() -> service.generateForRegistration(
+                1, PARTNER_ID, 5, BigDecimal.valueOf(300_000), "Ưu đãi lớn", STAFF))
+                .isInstanceOf(ForbiddenException.class);
+        verify(tuitionChargeRepository, never()).save(any());
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11b: nhân viên giảm giá trong trần 20% kèm lý do -> tạo được charge")
+    void generateForRegistration_staffDiscountWithinCap_succeeds() {
+        stubPlanAndClassWithBasePrice(BigDecimal.valueOf(1_000_000));
+
+        // Giảm 150.000 trên giá gốc 1.000.000 = 15% -> trong trần 20%.
+        var charge = service.generateForRegistration(
+                1, PARTNER_ID, 5, BigDecimal.valueOf(150_000), "Học sinh cũ", STAFF);
+
+        assertThat(charge.getDiscountAmount()).isEqualByComparingTo("150000");
+        assertThat(charge.getTotalAmount()).isEqualByComparingTo("850000");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("P0-11c: nhân viên giảm giá không kèm lý do -> BusinessException")
+    void generateForRegistration_staffDiscountWithoutReason_throws() {
+        stubPlanAndClassWithBasePrice(BigDecimal.valueOf(1_000_000));
+
+        assertThatThrownBy(() -> service.generateForRegistration(
+                1, PARTNER_ID, 5, BigDecimal.valueOf(150_000), null, STAFF))
+                .isInstanceOf(BusinessException.class);
+        verify(tuitionChargeRepository, never()).save(any());
     }
 
     // ── createPaymentIntentForParent ────────────────────────────────────

@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.request.MoovPassTopUpDecisionRequests.Re
 import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpQuote;
 import com.moovpark.moovparkbackend.dto.response.MoovPassTopUpResponses.TopUpRequestSummary;
 import com.moovpark.moovparkbackend.dto.response.PaymentIntentResponse;
+import com.moovpark.moovparkbackend.models.User;
 
 import java.util.List;
 
@@ -38,8 +39,15 @@ public interface MoovPassTopUpService {
      * Staff chốt số buổi + giá, mở đường cho phụ huynh trả tiền.
      * PENDING → APPROVED. Không cộng buổi ngay — chỉ cộng sau khi cổng xác
      * nhận đã thu tiền (xem {@code applyOnlinePayment}).
+     *
+     * @param caller ROLE-AUDIT P0-11 (Đợt D): nhân viên giảm giá tối đa
+     *               {@link com.moovpark.moovparkbackend.models.FinanceSettings
+     *               #effectiveMaxDiscountPercentForStaff()}% so với giá gốc, bắt buộc lý
+     *               do; vượt trần chỉ chủ trường làm được (không giới hạn). Đổi từ
+     *               {@code Integer staffUserId} vì cần resolve caller có phải chủ
+     *               trường không.
      */
-    TopUpRequestSummary approve(Integer requestId, Integer partnerId, Integer staffUserId, ApproveRequest request);
+    TopUpRequestSummary approve(Integer requestId, Integer partnerId, User caller, ApproveRequest request);
 
     /** PENDING → REJECTED. Phụ huynh xin lại được (tạo request mới). */
     TopUpRequestSummary reject(Integer requestId, Integer partnerId, RejectRequest request);
