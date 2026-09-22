@@ -17,11 +17,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * P0-14 (ROLE-AUDIT PHẦN 4) — ghi/duyệt báo cáo phải qua
- * {@code DelegationGuard.assertDelegated(MANAGE_REPORTS)} cho caller chi nhánh (zone).
- * Trước sửa: {@code ReportController.updateReportApproval} chỉ kiểm role
+ * {@code DelegationGuard.assertDelegatedOrForbidden(MANAGE_REPORTS)} cho caller chi
+ * nhánh (zone). Trước sửa: {@code ReportController.updateReportApproval} chỉ kiểm role
  * ({@code hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')}) + phạm vi tenant
  * ({@code assertReportInScope}) — chủ chi nhánh (PARTNER zone) duyệt được báo cáo dù
  * trung tâm chưa hề bật {@code MANAGE_REPORTS} cho chi nhánh đó.
+ *
+ * <p>Sửa lại 22/09/2026 (đợt 2, theo yêu cầu): thiếu uỷ quyền là vấn đề QUYỀN, phải
+ * 403, không phải 400 — bản đầu dùng {@code delegationGuard.assertDelegated} chung
+ * (ném {@code BusinessException} → 400, giống mọi capability khác trong app). Test
+ * này giờ đòi 403 SPECIFIC cho report — không đổi hành vi của các capability khác
+ * (MANAGE_STAFF, MANAGE_MOOVPASS...), xem {@code DelegationGuard.assertDelegatedOrForbidden}.</p>
  */
 class P014ReportDelegationIT extends RoleAuditTestSupport {
 
@@ -52,9 +58,10 @@ class P014ReportDelegationIT extends RoleAuditTestSupport {
                 .andReturn();
 
         System.out.println("[P0-14] status=" + r.getResponse().getStatus() + " body=" + body(r));
-        assertEquals(400, r.getResponse().getStatus(),
-                "Chi nhánh chưa được uỷ quyền MANAGE_REPORTS phải bị chặn (DelegationGuard -> "
-                        + "BusinessException -> 400, xem GlobalExceptionHandler.handleBusinessException).");
+        assertEquals(403, r.getResponse().getStatus(),
+                "Chi nhánh chưa được uỷ quyền MANAGE_REPORTS phải bị chặn bằng 403 (thiếu quyền), "
+                        + "không phải 400 (như các capability khác) — xem "
+                        + "DelegationGuard.assertDelegatedOrForbidden / GlobalExceptionHandler.handleForbidden.");
         assertEquals("PENDING", reportRepository.findById(report.getId()).orElseThrow().getStatus(),
                 "Báo cáo không được đổi trạng thái khi bị chặn.");
     }

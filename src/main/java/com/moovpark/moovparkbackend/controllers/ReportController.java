@@ -305,10 +305,16 @@ public class ReportController {
      * (ROOT_OWNER/ROOT_STAFF) và TEACHER luôn có {@code branchId == null} →
      * {@code isBranch()} false → bỏ qua, không cần uỷ quyền gì (giáo viên soạn báo
      * cáo là nghiệp vụ chính, không phải branch delegation).
+     *
+     * <p>Dùng {@code assertDelegatedOrForbidden} (403), không phải {@code assertDelegated}
+     * (400) — sửa lại 22/09/2026 đợt 2: thiếu uỷ quyền là vấn đề QUYỀN, không phải
+     * request sai định dạng. Chỉ đổi ở đây (report), không đổi hàm chung
+     * {@code DelegationGuard.assertDelegated} — các capability khác (MANAGE_STAFF,
+     * MANAGE_MOOVPASS...) vẫn 400 như cũ, ngoài phạm vi được giao lần này.</p>
      */
     private void assertReportsDelegated(TemplateScope scope) {
         if (scope.isBranch()) {
-            delegationGuard.assertDelegated(scope.branchId(), DelegatedCapability.MANAGE_REPORTS);
+            delegationGuard.assertDelegatedOrForbidden(scope.branchId(), DelegatedCapability.MANAGE_REPORTS);
         }
     }
 
