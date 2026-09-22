@@ -2001,3 +2001,51 @@ try/catch nuốt exception, không có tín hiệu nào nổi lên được serv
 dấu cờ trên `users` (cần thêm cột, ví dụ `welcome_email_failed`) -> màn quản trị cho
 phép admin bấm "Gửi lại link đặt mật khẩu" cho các tài khoản bị đánh dấu. Không thuộc
 phạm vi Đợt C — để lại đúng như tên gọi: backlog.
+
+## 22/09/2026 — Đợt C #1, #2
+
+### #1 — paths-ignore cho deploy.yml (`9496781`)
+
+Thêm `paths-ignore: [docs/**, *.md]` vào trigger `push` của `deploy.yml`. Không có
+bước "test đỏ" kiểu JUnit áp dụng được (đây là cấu hình CI, không phải code Java) —
+xác nhận bằng parse YAML (`python -c "import yaml; yaml.safe_load(...)"`) thay thế.
+`test.yml` không cần sửa — nó không có trigger `push` riêng, chỉ được gọi qua
+`workflow_call` từ `deploy.yml`, nên nếu `deploy.yml` không chạy thì `test.yml` cũng
+không chạy theo.
+
+### #2 — P0-6: xoá ReceptionController/ReceptionServiceImpl (`0d091e7`)
+
+Grep lại toàn bộ client trước khi xoá — rỗng ở mọi nơi: `moovpark-web`,
+`-center-web`, `-family-web`, `-mobile`, `-mobile-rn`, `-staff-web`, `-teacher-web`,
+`-ai-service`, `caveman`, và nội bộ backend (không controller/service nào khác gọi
+`ReceptionService`/`ReceptionController`). Mọi nghiệp vụ của nó đã có nơi thay thế từ
+lâu: học viên → `StudentController` (`/api/partner/students`), MoovPass →
+`MoovPassKeyController` (`/api/moovpass/keys`), đơn đăng ký →
+`/api/partner/registrations`. `StudentCreateRequest`/`GenerateMoovPassRequest` (2 DTO
+nó dùng chung) vẫn giữ — đang được dùng ở nơi khác.
+
+Test đỏ trước: `ReceptionControllerRemovedIT` gọi `GET /api/reception/registrations`
+bằng JWT thật (CENTER owner) qua toàn bộ filter chain — trước khi xoá: status=200. Xoá
+4 file (`ReceptionController`, `ReceptionServiceImpl`, `ReceptionService`,
+`ReceptionResponses`) + 3 chỗ trong `Endpoints.java`. Nhân tiện phát hiện: entry
+`/api/reception/moovpass` trong `MOOVPASS_ADMIN_ROUTES` đã CHẾT từ trước (bị nhóm
+route rộng hơn `/api/reception/**` trong `REGISTRATION_RECEPTION_ROUTES` — đăng ký
+TRƯỚC trong `SecurityConfig` — nuốt mất, `requestMatchers` khớp theo thứ tự đăng ký,
+không theo độ cụ thể) — ghi lại bằng comment thay vì âm thầm xoá, không phải việc
+được giao nên không sửa gì thêm. Chạy lại: 404 qua `NoResourceFoundException`, không
+phải 401/403 — đúng ý "route không còn tồn tại", không phải "route còn nhưng bị chặn".
+
+```
+test: 596 tests, 0 failures, 1 skipped (595 + 1 mới)
+```
+
+**Sự cố nhỏ, đã tự sửa ngay:** lúc commit #2, dùng `git add -A` theo phản xạ — vô tình
+gộp luôn 6 file KHÔNG liên quan đang dở dang trong working tree (thêm giá trị enum
+`AcademyLessonAccessPolicy.WEBSITE_ROOT` + cập nhật `AcademyAudienceResolver`,
+`AcademyLessonAccessResolver`, `emit-seed.mjs` và 2 test tương ứng — không phải việc
+của Đợt C, không rõ đã xong hay đang sửa dở). Phát hiện ngay sau khi commit (đọc lại
+`git show --stat`), sửa bằng `git reset --soft HEAD^` rồi `git restore --staged` đúng
+6 file đó — không đụng nội dung file trên đĩa, chỉ tách khỏi commit — rồi commit lại
+`0d091e7` chỉ đúng 6 file thuộc phạm vi P0-6. 6 file academy vẫn nằm nguyên, CHƯA
+COMMIT, trong working tree — không phải việc của tôi, không tự ý commit hay đụng vào
+nội dung.
