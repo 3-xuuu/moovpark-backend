@@ -2049,3 +2049,42 @@ của Đợt C, không rõ đã xong hay đang sửa dở). Phát hiện ngay sa
 `0d091e7` chỉ đúng 6 file thuộc phạm vi P0-6. 6 file academy vẫn nằm nguyên, CHƯA
 COMMIT, trong working tree — không phải việc của tôi, không tự ý commit hay đụng vào
 nội dung.
+
+### #3 — P0-13: RECEPTION/SALES mất quyền GHI lớp/lịch (`0e7e17a`)
+
+`CORE_SCHOOL_ROUTES` (SecurityConfig) cho RECEPTION/SALES quyền y hệt
+CENTER/COMPLEX/PARTNER/ACADEMIC trên CẢ `/api/partner/classes/**` VÀ
+`/api/partner/students/**` — đọc/ghi không phân biệt. P0-12 (students, cùng route
+group) KHÔNG đụng theo đúng dặn dò — chỉ sửa classes + schedules.
+
+Vì classes và students dùng chung 1 hằng số route-group, không thể siết thẳng
+`CORE_SCHOOL_ROUTES` (sẽ đụng luôn students). Theo đúng khuôn mẫu đã có sẵn trong
+repo (P0-5 tách `GET`-only `CERTIFICATE_LIST_ROUTES`/`REPORT_LIST_ROUTES`): thêm
+`@PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")` (bỏ
+RECEPTION/SALES) trên TỪNG method GHI, override annotation lớp/route rộng hơn —
+7 method ở `ClassController` (import, import/annotated, create, update, delete,
+close, reopen), 5 method ở `ScheduleController` (create, createWeekly, update,
+delete, deleteByWeek). Method ĐỌC giữ nguyên, vẫn mở cho RECEPTION/SALES.
+
+Test đỏ trước: `P013ClassScheduleWriteRestrictionIT`, 4 case qua filter chain thật.
+- RECEPTION `POST /api/partner/classes` → trước: 400 "Zone selection required"
+  (role lọt qua, dính validate nghiệp vụ — KHÔNG hề bị chặn bởi quyền). Sau: 403,
+  chặn ngay ở `@PreAuthorize` trước khi vào thân method (chứng minh đây là chặn
+  quyền, không phải tình cờ thiếu `zoneId`).
+- RECEPTION `GET /api/partner/classes` → 200 cả trước lẫn sau (đọc còn nguyên,
+  canh không lỡ siết luôn cả nhóm route).
+- SALES `DELETE /api/schedules/{id}` (lịch thật) → trước: 200 "Deleted
+  successfully". Sau: 403.
+- SALES `GET /api/schedules/by-class/{id}` → 200 cả trước lẫn sau.
+
+```
+test: 601 tests, 0 failures, 1 skipped (596 + 4 mới + 1 từ thay đổi
+AcademyLessonAccessResolverTest.java đang dở dang, chưa commit, không thuộc
+phạm vi Đợt C)
+```
+
+**Rút kinh nghiệm từ sự cố #2:** commit lần này KHÔNG dùng `git add -A` nữa — stage
+đích danh đúng 3 file (`ClassController.java`, `ScheduleController.java`, test mới).
+6+ file academy đang dở dang (giờ còn thêm vài file `.mjs`/`.sql` nữa — có vẻ người
+dùng vẫn đang sửa song song trong VSCode) tiếp tục nằm nguyên, chưa commit, không
+đụng tới.
