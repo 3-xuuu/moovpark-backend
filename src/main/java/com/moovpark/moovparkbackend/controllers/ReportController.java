@@ -306,15 +306,13 @@ public class ReportController {
      * {@code isBranch()} false → bỏ qua, không cần uỷ quyền gì (giáo viên soạn báo
      * cáo là nghiệp vụ chính, không phải branch delegation).
      *
-     * <p>Dùng {@code assertDelegatedOrForbidden} (403), không phải {@code assertDelegated}
-     * (400) — sửa lại 22/09/2026 đợt 2: thiếu uỷ quyền là vấn đề QUYỀN, không phải
-     * request sai định dạng. Chỉ đổi ở đây (report), không đổi hàm chung
-     * {@code DelegationGuard.assertDelegated} — các capability khác (MANAGE_STAFF,
-     * MANAGE_MOOVPASS...) vẫn 400 như cũ, ngoài phạm vi được giao lần này.</p>
+     * <p>{@code DelegationGuard.assertDelegated} nay ném 403 cho MỌI capability (Đợt D,
+     * 22/09/2026 — gộp {@code assertDelegatedOrForbidden} cũ vào đây), nên chỗ này
+     * không còn cần gọi method riêng nữa.</p>
      */
     private void assertReportsDelegated(TemplateScope scope) {
         if (scope.isBranch()) {
-            delegationGuard.assertDelegatedOrForbidden(scope.branchId(), DelegatedCapability.MANAGE_REPORTS);
+            delegationGuard.assertDelegated(scope.branchId(), DelegatedCapability.MANAGE_REPORTS);
         }
     }
 

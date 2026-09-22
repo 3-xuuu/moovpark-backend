@@ -17,17 +17,21 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * P0-14 (ROLE-AUDIT PHẦN 4) — ghi/duyệt báo cáo phải qua
- * {@code DelegationGuard.assertDelegatedOrForbidden(MANAGE_REPORTS)} cho caller chi
- * nhánh (zone). Trước sửa: {@code ReportController.updateReportApproval} chỉ kiểm role
+ * {@code DelegationGuard.assertDelegated(MANAGE_REPORTS)} cho caller chi nhánh
+ * (zone). Trước sửa: {@code ReportController.updateReportApproval} chỉ kiểm role
  * ({@code hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')}) + phạm vi tenant
  * ({@code assertReportInScope}) — chủ chi nhánh (PARTNER zone) duyệt được báo cáo dù
  * trung tâm chưa hề bật {@code MANAGE_REPORTS} cho chi nhánh đó.
  *
- * <p>Sửa lại 22/09/2026 (đợt 2, theo yêu cầu): thiếu uỷ quyền là vấn đề QUYỀN, phải
- * 403, không phải 400 — bản đầu dùng {@code delegationGuard.assertDelegated} chung
- * (ném {@code BusinessException} → 400, giống mọi capability khác trong app). Test
- * này giờ đòi 403 SPECIFIC cho report — không đổi hành vi của các capability khác
- * (MANAGE_STAFF, MANAGE_MOOVPASS...), xem {@code DelegationGuard.assertDelegatedOrForbidden}.</p>
+ * <p>Sửa lại 22/09/2026 (đợt 2): thiếu uỷ quyền là vấn đề QUYỀN, phải 403, không
+ * phải 400 — bản đầu dùng {@code delegationGuard.assertDelegated} chung (khi đó vẫn
+ * ném {@code BusinessException} → 400, giống mọi capability khác trong app lúc đó)
+ * nên phải thêm {@code assertDelegatedOrForbidden} riêng CHỈ cho report. Đến Đợt D
+ * (22/09/2026, cùng ngày, đợt sau) — gộp lại: {@code assertDelegated} nay LUÔN ném
+ * 403 cho mọi capability, {@code assertDelegatedOrForbidden} bị xoá,
+ * {@code ReportController} quay về gọi {@code assertDelegated} như cũ nhưng hành vi
+ * (403) không đổi. Xem thêm {@link DelegationGuardForbiddenIT} — kiểm chứng các
+ * capability KHÁC (MANAGE_STAFF...) giờ cũng 403.</p>
  */
 class P014ReportDelegationIT extends RoleAuditTestSupport {
 

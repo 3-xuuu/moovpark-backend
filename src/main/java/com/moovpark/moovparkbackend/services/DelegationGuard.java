@@ -1,6 +1,5 @@
 package com.moovpark.moovparkbackend.services;
 
-import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
@@ -39,31 +38,19 @@ public class DelegationGuard {
      *       {@code delegatedCapabilities} mà root đã bật.</li>
      * </ul>
      *
-     * @throws BusinessException (400 qua advice — giữ nguyên hành vi cũ cho MỌI
-     *         capability khác đang dùng hàm này: MANAGE_STAFF, MANAGE_MOOVPASS,
-     *         MANAGE_BANK_ACCOUNTS, MANAGE_RECRUITMENT, MANAGE_CERTIFICATES,
-     *         MANAGE_STUDENTS...) nếu chi nhánh chưa được uỷ quyền. Chỉ
-     *         {@code MANAGE_REPORTS} qua {@code ReportController} cần 403 riêng — dùng
-     *         {@link #assertDelegatedOrForbidden} cho đúng chỗ đó, KHÔNG đổi hàm này
-     *         (sẽ đổi status code của mọi capability khác, ngoài phạm vi được giao).
+     * @throws ForbiddenException (403) nếu chi nhánh chưa được uỷ quyền — đây luôn là
+     *         vấn đề PHÂN QUYỀN (thiếu capability), không phải request sai định dạng.
+     *         ROLE-AUDIT (Đợt D, 22/09/2026): trước đây method này ném
+     *         {@code BusinessException} (400) cho mọi capability trừ
+     *         {@code MANAGE_REPORTS} (có bản {@code assertDelegatedOrForbidden} riêng
+     *         từ P0-14). Gộp về 403 cho TẤT CẢ 45 call site sẵn có (StaffService,
+     *         MoovPassKeyService, BankAccountService, JobPost/Interview/Application,
+     *         Certificate(Template)Service, ReportTemplateService, StudentService,
+     *         StudentImportService, PayrollService, TuitionPaymentProviderController,
+     *         NotificationController...) — xoá {@code assertDelegatedOrForbidden}, chỉ
+     *         còn 1 method duy nhất.
      */
     public void assertDelegated(Integer callerPartnerId, DelegatedCapability capability) {
-        if (!isDelegated(callerPartnerId, capability)) {
-            throw new BusinessException(missingCapabilityMessage(capability));
-        }
-    }
-
-    /**
-     * Giống {@link #assertDelegated} hệt về logic kiểm — chỉ khác mã lỗi: 403 (thiếu
-     * quyền) thay vì 400 (yêu cầu sai). ROLE-AUDIT P0-14 (22/09/2026, đợt 2): thiếu
-     * uỷ quyền MANAGE_REPORTS bản chất là vấn đề PHÂN QUYỀN, không phải request sai
-     * định dạng — nhưng chỉ đổi cho {@code ReportController} theo đúng phạm vi được
-     * giao; các capability khác (MANAGE_STAFF, MANAGE_MOOVPASS...) vẫn 400 qua
-     * {@link #assertDelegated} như cũ. Ghi nhận: nhất quán hơn nếu MỌI capability
-     * đều 403 (đây vốn luôn là vấn đề quyền, không phải business rule) — cân nhắc ở
-     * lần dọn dẹp sau, không tự ý mở rộng ở đây.
-     */
-    public void assertDelegatedOrForbidden(Integer callerPartnerId, DelegatedCapability capability) {
         if (!isDelegated(callerPartnerId, capability)) {
             throw new ForbiddenException(missingCapabilityMessage(capability));
         }
