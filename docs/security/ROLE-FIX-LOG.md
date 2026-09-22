@@ -1886,3 +1886,118 @@ log container). **Retention:** không giới hạn theo thời gian — driver `
 hạn ngặt hơn bởi lần deploy kế tiếp (`deploy.yml` force-recreate container →
 mất log cũ luôn, không phải rotate). Dòng chứa mật khẩu test hiện tại sẽ tự mất khi
 Đợt C deploy (container recreate).
+
+## 22/09/2026 — Điều tra phạm vi lộ mật khẩu (chỉ đọc, trước khi làm Đợt C #1-8)
+
+### a) Từ commit nào, ngày nào
+
+`git log -S "CREATED ACCOUNT" -- EmailServiceImpl.java` -> đúng 2 lần chạm: thêm ở
+`c4d0a98` ("update teacher"), 05/05/2026 16:56:48 +0700; bỏ ở `5a57f60` (hôm nay).
+Tồn tại liên tục suốt khoảng 4,5 tháng (05/05 -> 22/09/2026).
+
+### b) Ghi mọi lần tạo tài khoản, hay chỉ khi gửi mail thất bại
+
+Mọi lần, vô điều kiện — dù comment ghi "Fallback log in case email sending fails".
+Bản ngay trước `5a57f60` (commit `b2d73a1`), `EmailServiceImpl.java:150-154`: 5 dòng
+`log.info` nằm ở đầu hàm `sendNewAccountEmail`, chạy TRƯỚC khi `sendEmail(...)` (dòng
+180) được gọi — không nằm trong `catch`, không có `if` nào kiểm tra kết quả gửi mail.
+Việc gửi mail thật thành công hay thất bại (quyết định bên trong `sendEmail`, chạy
+`@Async` riêng, chỉ log `ex.getMessage()` khi lỗi) không ảnh hưởng gì tới 5 dòng log
+này — chúng LUÔN chạy.
+
+### c) Trên prod (chỉ đọc, chỉ đếm)
+
+Mốc mới nhất có thể dùng: `min(users.created_at)` toàn bảng = 2026-07-16 07:16:15
+(sớm hơn mốc leak 05/05 — nghĩa là KHÔNG có dữ liệu nào cũ hơn mốc leak, mọi user hiện
+có đều nằm trong cửa sổ rủi ro). `created_at` không NULL ở dòng nào.
+
+Số user tạo từ mốc leak, theo role (JOIN `user_roles`, 1 user có thể nhiều role nên
+không cộng dồn thẳng qua tổng):
+
+| role | số lượng |
+|---|---|
+| PARENT | 11.364 |
+| TEACHER | 80 |
+| SALES | 18 |
+| CENTER | 15 |
+| PARTNER | 14 |
+| GATE_SCANNER | 9 |
+| ACADEMIC | 9 |
+| RECEPTION | 9 |
+| ACCOUNTANT | 7 |
+| SYSTEM_SALES | 4 |
+| HR | 3 |
+| SYSTEM_ACCOUNTANT | 3 |
+| COMPLEX | 2 |
+| SYSTEM_ADMIN | 1 |
+
+Loại PARENT (không qua `sendNewAccountEmail` — `ParentProvisioningServiceImpl` dùng
+luồng activation-link riêng, không sinh mật khẩu ngẫu nhiên để log) -> còn 172 user.
+Trong đó SYSTEM_ADMIN (1): grep toàn bộ `src/main` không tìm thấy bất kỳ chỗ nào GÁN
+role này (chỉ có chỗ kiểm tra `if user.getRoles().contains(SYSTEM_ADMIN)`) — không có
+luồng tạo qua code, rất có thể được tạo tay/seed thẳng vào DB, không qua
+`sendNewAccountEmail`. Đã xác nhận riêng từng nhóm còn lại ĐÚNG là đi qua hàm này:
+TEACHER (`TeacherManagementServiceImpl`, 2 chỗ gọi, luôn kèm `tempPassword` sinh mới),
+STAFF roles (`StaffServiceImpl.createStaff`, nhánh `needsSystemAccount=true`),
+CENTER/COMPLEX/PARTNER (`PartnerServiceImpl.register`/`createUser`),
+SYSTEM_SALES/SYSTEM_ACCOUNTANT (2 service riêng, cùng gọi `sendNewAccountEmail`).
+
+-> Số tài khoản thực sự có khả năng bị lộ mật khẩu qua log: 171 (172 trừ 1
+SYSTEM_ADMIN không rõ nguồn gốc tạo).
+
+Bao nhiêu chưa từng đổi mật khẩu: không biết. Bảng `users` không có cột
+`password_changed_at`, `must_change_password`, hay bất kỳ cột tương đương nào (đã
+`\d users` xác nhận đủ 12 cột, không có cột nào phục vụ việc này). Không có cách nào
+trả lời câu này bằng dữ liệu hiện có.
+
+Bao nhiêu từng đăng nhập: không biết, và gần như không thể suy ra được. Không có cột
+`last_login`. Bảng gần nhất có thể liên quan là `audit_logs` — nhưng đọc
+`AuditLogFilter.java` xác nhận nó CHỈ ghi request GHI (POST/PUT/PATCH/DELETE) của
+request ĐÃ CÓ Bearer JWT hợp lệ, cố tình bỏ qua login/register (comment ngay trong
+class: "Không có JWT (login/register/webhook công khai)... đã có audit riêng phù hợp
+hơn"). Tức là `audit_logs` không hề lưu sự kiện đăng nhập cho bất kỳ ai — kể cả nếu dò
+được, đó chỉ là bằng chứng MỘT CHIỀU (có ghi = chắc chắn đã đăng nhập ít nhất 1 lần vì
+cần JWT để qua được filter; KHÔNG có ghi = không kết luận được gì, có thể đã đăng nhập
+nhưng chỉ đọc, hoặc chưa từng đăng nhập). Hơn nữa `audit_logs.actor_username` lưu
+chuỗi THẬT lấy từ claim JWT (không mã hoá), còn `users.username` lưu MÃ HOÁ (AES-GCM)
+— không thể JOIN thẳng bằng SQL thô để đối chiếu từng user cụ thể, cần giải mã ở tầng
+ứng dụng (Java), không làm được qua `psql`. Không cố suy đoán thêm.
+
+### d) VM prod có agent đẩy log đi đâu không
+
+Có — Google Cloud Ops Agent (`google-cloud-ops-agent-fluent-bit.service`,
+`google-cloud-ops-agent-opentelemetry-collector.service`, cả 2 đang active running,
+version 2.70.0). Không có Fluentd/Filebeat/Datadog/Splunk nào khác (`dpkg -l` sạch).
+
+Nhưng: KHÔNG hút log Docker container. Đọc thẳng config đã sinh
+(`/run/google-cloud-ops-agent-fluent-bit/fluent_bit_main.conf`) — `config.yaml` của
+Ops Agent rỗng (không có `logging:` receiver tuỳ chỉnh nào), nên fluent-bit chỉ có 2
+`[INPUT] tail` DUY NHẤT: log tự thân của chính Ops Agent
+(`subagents/logging-module.log`, `health-checks.log`) — không có input nào trỏ tới
+`/var/lib/docker/containers/**/*.json.log` hay bất kỳ file log nào của
+`moovpark-backend`. `[OUTPUT]` cũng chỉ match đúng 2 tag tự thân đó gửi lên Cloud
+Logging — log ứng dụng không đi đâu cả ngoài local.
+
+Xác nhận chéo bằng `docker-compose.yml` (comment sẵn trong file, dòng 39-40): cố ý ép
+`logging: driver: json-file, max-size: 10m, max-file: 3` — "mặc định Docker KHÔNG giới
+hạn log -> phình đầy disk -> VM chết cứng. Cấp 10m x 3 file = tối đa 30MB/container."
+Không có `driver: syslog`/`journald`/`gcplogs` nào — khớp với phát hiện fluent-bit
+không hút container log.
+
+Kết luận retention (xác nhận lại, chỗ này lượt trước tôi mới suy luận, giờ đã kiểm
+thật): log ứng dụng CHỈ nằm cục bộ trên VM, driver `json-file`, tối đa khoảng 30MB rồi
+xoay theo dung lượng, và trong thực tế bị cắt sớm hơn bởi lần deploy kế tiếp (container
+bị force-recreate -> mất log cũ hoàn toàn). Không có bản sao nào ở Cloud Logging hay
+nơi khác.
+
+### e) Backlog (chưa làm)
+
+Ghi nhận, CHƯA triển khai: "Mail chào mừng gửi thất bại -> đánh dấu tài khoản, admin
+gửi lại link đặt mật khẩu." Bối cảnh: sau khi bỏ log fallback ở mục #0, nếu `sendEmail`
+thật sự thất bại (sandbox/quota hết, domain nhận sai...), mật khẩu sinh ra không còn
+cách nào lấy lại — tài khoản coi như treo cho tới khi ai đó nhận ra và tự đi quên mật
+khẩu. Cần: `sendEmail`/`sendNewAccountEmail` bắt được thất bại (hiện `@Async` +
+try/catch nuốt exception, không có tín hiệu nào nổi lên được service gọi nó) -> đánh
+dấu cờ trên `users` (cần thêm cột, ví dụ `welcome_email_failed`) -> màn quản trị cho
+phép admin bấm "Gửi lại link đặt mật khẩu" cho các tài khoản bị đánh dấu. Không thuộc
+phạm vi Đợt C — để lại đúng như tên gọi: backlog.
