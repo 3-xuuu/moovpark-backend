@@ -132,9 +132,12 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional(readOnly = true)
     public RegistrationResponse.RegisterFormPage listRegisterForm(Integer partnerId) {
-        var rawRequests = registrationRepository.findWithDetailsByPartnerId(partnerId);
-        var requests = new java.util.LinkedHashSet<>(rawRequests)
-                .stream().map(this::toSummary).toList();
+        var rawRequests = new java.util.LinkedHashSet<>(registrationRepository.findWithDetailsByPartnerId(partnerId))
+                .stream().toList();
+        var chargedIds = chargedRegistrationIds(rawRequests.stream().map(RegistrationRequest::getId).toList());
+        var requests = rawRequests.stream()
+                .map(r -> toSummary(r, chargedIds.contains(r.getId())))
+                .toList();
 
         // WHY resolve scope?
         //   -> Caller co the la PARTNER (zone) hoac CENTER/COMPLEX (root).
@@ -174,7 +177,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     @Override
     @Transactional(readOnly = true)
     public RegistrationResponse.RegistrationSummary getRequest(Integer requestId, Integer partnerId) {
-        return toSummary(findOwnedRequest(requestId, partnerId));
+        var r = findOwnedRequest(requestId, partnerId);
+        boolean hasCharge = tuitionChargeRepository
+                .existsByRegistrationRequestIdAndStatusNot(r.getId(), TuitionChargeStatus.CANCELLED);
+        return toSummary(r, hasCharge);
     }
 
     @Override
@@ -205,10 +211,11 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 registrationRepository.findWithDetailsByIdIn(idPage.getContent());
         Map<Integer, RegistrationRequest> byId = requests.stream()
                 .collect(Collectors.toMap(RegistrationRequest::getId, Function.identity()));
+        var chargedIds = chargedRegistrationIds(idPage.getContent());
         List<RegistrationResponse.RegistrationSummary> ordered = idPage.getContent().stream()
                 .map(byId::get)
                 .filter(java.util.Objects::nonNull)
-                .map(this::toSummary)
+                .map(r -> toSummary(r, chargedIds.contains(r.getId())))
                 .toList();
         return new PageImpl<>(ordered, pageable, idPage.getTotalElements());
     }
@@ -1013,7 +1020,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         notificationRepository.save(notification);
     }
 
-    private RegistrationResponse.RegistrationSummary toSummary(RegistrationRequest r) {
+    private RegistrationResponse.RegistrationSummary toSummary(RegistrationRequest r, boolean hasTuitionCharge) {
         return new RegistrationResponse.RegistrationSummary(
                 r.getId(),
                 r.getStudentId(),
@@ -1027,8 +1034,19 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 r.getRequestedAt(),
                 r.getPaidAt(),
                 r.getConfirmedAt(),
-                r.getNote()
+                r.getNote(),
+                hasTuitionCharge
         );
+    }
+
+    /**
+     * Batch check cho {@link #toSummary} — 1 query cho cả trang thay vì gọi
+     * {@code existsBy...} lặp theo từng dòng (ROLE-AUDIT P0-11, Đợt D).
+     */
+    private java.util.Set<Integer> chargedRegistrationIds(java.util.Collection<Integer> registrationRequestIds) {
+        if (registrationRequestIds.isEmpty()) return java.util.Set.of();
+        return new java.util.HashSet<>(tuitionChargeRepository
+                .findRegistrationRequestIdsWithActiveCharge(registrationRequestIds, TuitionChargeStatus.CANCELLED));
     }
 
     /**

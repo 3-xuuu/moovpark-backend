@@ -25,7 +25,16 @@ public class RegistrationResponse {
             LocalDateTime requestedAt,
             LocalDateTime paidAt,
             LocalDateTime confirmedAt,
-            String note
+            String note,
+            /**
+             * Đơn đã có khoản thu (TuitionCharge) đang sống chưa — ROLE-AUDIT P0-11
+             * (Đợt D, 22/09/2026): FE dùng field này để ẩn/disable 2 nút "Xác nhận
+             * thanh toán" / "Tạo link thanh toán" cho staff khi false (staff bị chặn
+             * 403 ở backend nếu vẫn cố gọi — xem
+             * {@code RegistrationServiceImpl.assertAmountAllowedForRegistration}).
+             * Chủ trường không bị ẩn nút vì không bị giới hạn.
+             */
+            Boolean hasTuitionCharge
     ) {}
 
     /** Trang ListRegisterForm — cần thêm dropdown data. */

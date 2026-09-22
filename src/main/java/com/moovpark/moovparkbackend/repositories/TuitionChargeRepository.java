@@ -67,6 +67,17 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
     /** Chặn tạo trùng khi staff bấm 2 lần — mirror DB partial unique index. */
     boolean existsByRegistrationRequestIdAndStatusNot(Integer registrationRequestId, TuitionChargeStatus status);
 
+    /**
+     * Batch cho danh sách đơn (trang registrations) — FE cần biết đơn nào ĐÃ có
+     * khoản thu đang sống (khác CANCELLED) để ẩn/disable nút gõ tay số tiền (ROLE-AUDIT
+     * P0-11, Đợt D). 1 query cho cả trang thay vì N truy vấn lặp theo từng dòng.
+     */
+    @Query("SELECT DISTINCT c.registrationRequestId FROM TuitionCharge c "
+            + "WHERE c.registrationRequestId IN :registrationRequestIds AND c.status <> :excludedStatus")
+    List<Integer> findRegistrationRequestIdsWithActiveCharge(
+            @Param("registrationRequestIds") java.util.Collection<Integer> registrationRequestIds,
+            @Param("excludedStatus") TuitionChargeStatus excludedStatus);
+
     /** Khoản DUE của các con thuộc 1 phụ huynh — màn "Học phí" trên app. */
     List<TuitionCharge> findByParentIdAndStatusOrderByCreatedAtDesc(Integer parentId, TuitionChargeStatus status);
 
