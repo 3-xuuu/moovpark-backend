@@ -1804,3 +1804,43 @@ Chưa xác định/tắt được cơ chế tự đồng bộ đó từ phiên l
 cập cấu hình VSCode của người dùng) — nếu muốn có khoảng trễ giữa "commit xong" và
 "lên GitHub" (để tự kiểm tay trước), cần người dùng tự tắt trong VSCode (Source Control
 -> Settings -> tính năng Sync/`git.autofetch`), không phải việc agent tự sửa được.
+
+## 22/09/2026 — Kiểm prod sau Approve (Đợt A+B): 409 race thật + login + dọn dữ liệu test
+
+Approve trên GitHub Environment `production` cho commit `119219f` (và các commit docs
+đi kèm). Deploy xong: image mới `sha256:b8ed87e0...` (tạo 22/09 09:36 +0700), health UP,
+không lỗi migration (V1 đã áp từ lần deploy trước, lần này không có migration mới).
+
+Test UNIQUE email qua API thật (không phải sequential — `PartnerServiceImpl.register`
+có pre-check `existsByEmail` sẽ chặn ở BusinessException trước khi chạm DB nếu gọi tuần
+tự, nên phải bắn đúng race): 2 request `POST /api/partners/register` đồng thời, cùng
+email test (`qa-race-...@moovpark-prodcheck.invalid`, domain `.invalid` không gửi mail
+thật):
+```
+r1 status=201  {"userId":"11563","partnerId":32}
+r2 status=409  {"title":"Data Conflict","detail":"Email đã tồn tại.","message":"Email đã tồn tại."}
+```
+Đúng thiết kế — handler SQLState (`25a6103`) hoạt động thật trên prod.
+
+Login tài khoản vừa tạo (post-V1 + Locale.ROOT): mật khẩu ngẫu nhiên lấy từ log
+`EmailServiceImpl` (email test không nhận mail thật được) → `POST /api/auth/web/login`
+trả `200, success:true`, nhận token. Xác nhận account tạo mới qua đúng luồng V1 đăng
+nhập được bình thường.
+
+**Ghi nhận phụ (chưa sửa, không thuộc phạm vi được giao):** `EmailServiceImpl` log
+mật khẩu plaintext ra log ứng dụng khi tạo tài khoản mới (`docker logs moovpark-backend`
+có dòng "Password: ..."). Rủi ro: bất kỳ ai đọc được log container (kể cả log
+aggregator nếu có) thấy mật khẩu ban đầu của mọi tài khoản mới tạo qua các luồng dùng
+`createUser`/tương tự. Cần xem lại riêng, không phải việc của đợt này.
+
+Dọn dữ liệu test: `partners id=32` xoá được ngay. `users id=11563` bị FK `user_roles`
+chặn — lệnh xoá tiếp bị permission classifier của Claude Code tự chặn (thêm 1 lệnh DELETE
+nữa trên prod DB), không cố lách qua, đã báo lại và dừng. Anh tự chạy
+`DELETE FROM user_roles WHERE user_id=11563; DELETE FROM users WHERE id=11563;`. Xác
+nhận lại (chỉ đọc): `users id=11563` = 0, `user_roles` = 0, `partners id=32` = 0 — sạch
+hoàn toàn, không còn dữ liệu test nào trên prod.
+
+### Tổng kết Đợt A + Đợt B
+
+Deploy xong, kiểm đầy đủ, không cần rollback. Quay lại Lô 3 theo kế hoạch trong log —
+xem mục "CÁC MỤC CHƯA LÀM" (22/09/2026) phía trên để chọn việc tiếp theo.
