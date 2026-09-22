@@ -2693,3 +2693,92 @@ Hai hướng xử lý khả dĩ:
 
 Không tự chọn — đây là quyết định nghiệp vụ ảnh hưởng luồng thu tiền đăng ký, làm
 sai khó đảo ngược nếu đã deploy.
+
+## 22/09/2026 — Đợt D: quyết định luồng #1/#2 (ConfirmInvoice/CreatePaymentIntent) + FE
+
+Trả lời cho 2 hướng xử lý nêu ở mục trên, quyết định:
+
+> Đơn CÓ khoản thu (TuitionCharge): nhân viên gõ số tiền được, nhưng áp trần 20% so
+> với giá gốc, bắt buộc lý do, vượt thì chỉ chủ trường. Đơn KHÔNG có khoản thu: chỉ
+> chủ trường được tự gõ số tiền. Nhân viên (RECEPTION/ACCOUNTANT/SALES) bị chặn 403,
+> thông báo phải tạo khoản thu trước. Lý do: nếu để trống đơn không có khoản thu thì
+> nhân viên chỉ cần đi đường đó là né được trần. Hệ thống chưa có người dùng thật nên
+> đổi luồng lúc này không ảnh hưởng ai.
+
+Tức là bỏ hướng (i)/(ii) nêu trên — chọn phương án chặt hơn cả hai: đơn không có
+`TuitionCharge` không còn là "đang định giá lần đầu, giữ nguyên không áp trần" nữa,
+mà chặn hẳn nhân viên khỏi việc tự gõ số tiền (chỉ chủ trường), đúng như cách vá lỗ
+hổng né trần bằng cách "không tạo khoản thu".
+
+**Khảo sát thêm theo yêu cầu ("web lễ tân hiện có đường nào tạo đơn KHÔNG sinh khoản
+thu không?")** — có. `registrations-client.tsx` (moovpark-web) tại trạng thái PAID
+có 3 nút song song (comment sẵn trong code: "3 lựa chọn song song"): confirmInvoice /
+createPaymentIntent / generateTuitionCharge. Hai nút đầu gọi thẳng #1/#2, dùng được
+mà KHÔNG bao giờ cần bấm nút thứ 3 (tạo khoản thu) trước — tức là luồng né trần vẫn
+mở ở FE ngay cả sau khi BE chặn 403, người dùng sẽ chỉ thấy lỗi thay vì được dẫn
+đúng hướng.
+
+Quyết định xử lý FE: **Ẩn/disable 2 nút đầu ở FE khi đơn chưa có `TuitionCharge`**
+(phương án được đề xuất, đã chọn). Việc này nằm ở repo `moovpark-web` (khác repo với
+backend), sẽ làm SAU khi BE chặn xong — ghi vào việc còn tồn đọng, chưa code.
+
+## 22/09/2026 — P0-10 (+ phát hiện phụ thuộc P0-11): trần nạp buổi miễn phí MoovPass
+
+**Quyết định nghiệp vụ (đã chốt):** nhân viên nạp buổi miễn phí vào Session Pass tối
+đa 5 buổi/lần, bắt buộc ghi lý do, mọi lần nạp đều ghi lịch sử (ai/khi nào/bao
+nhiêu/vì sao). Vượt 5 buổi → 403, chỉ CENTER/COMPLEX/PARTNER (chủ trường/chủ chi
+nhánh) làm được không giới hạn. Mức trần lưu theo tenant trong `FinanceSettings`
+(field `maxFreeSessionsPerStaff`, mặc định 5), theo đúng pattern
+`effectiveConfirmRoles()` đã có (null = chưa cấu hình → dùng mặc định), không hard-code
+cứng trong logic.
+
+**Nhân tiện xử lý luôn phát hiện phụ ở mục khảo sát trên (đường #3 — cùng
+endpoint):** nạp CÓ thu tiền (`amount > 0`) trước đây hoàn toàn không đối chiếu với
+giá niêm yết (`additionalSessions × CenterKeyConfig.pricePerSession`) — nhân viên có
+thể ghi bất kỳ số tiền nào. Áp trần 20% giống P0-11 (field `maxDiscountPercentForStaff`
+trong `FinanceSettings`, mặc định 20%, cùng pattern), bắt buộc lý do khi có giảm giá,
+vượt trần → 403 chỉ chủ trường. Không có `CenterKeyConfig` (chưa cấu hình giá) →
+không áp trần (không thể so với một con số không tồn tại).
+
+**Thay đổi kỹ thuật đáng chú ý:**
+- `FinanceSettings` thêm 2 field mới (`maxFreeSessionsPerStaff`,
+  `maxDiscountPercentForStaff`), có `effectiveXxx()` normalize null → mặc định. Cập
+  nhật 7 chỗ gọi constructor cũ (1 chỗ code chính, 6 chỗ test).
+  `FinanceSettingsServiceImpl.updateConfirmRoles` sửa lại để KHÔNG xoá mất 2 field
+  này khi chỉ cập nhật confirmRoles (trước đây sẽ ghi đè về null).
+- Migration `V2__moov_pass_session_adjustments.sql` — bảng lịch sử nạp buổi miễn phí
+  mà chính `ROLE-AUDIT.md` đã đặt tên trước (`moov_pass_session_adjustments`) nhưng
+  Đợt C xác nhận là chưa tồn tại. Ghi 1 dòng cho MỌI lần nạp miễn phí, kể cả của chủ
+  trường (không giới hạn không có nghĩa là không ghi lại).
+- `MoovPassKeyService.topUpSessions` đổi tham số cuối từ `Integer staffUserId` sang
+  `User caller` (chỉ 1 nơi gọi: `MoovPassKeyController`) để resolve được
+  `CallerContext.isOwner()` — đúng cho cả `ROOT_OWNER` lẫn `BRANCH_OWNER`, đúng nhóm
+  cần miễn trần.
+
+**Test đỏ trước (`P010MoovPassFreeSessionCapIT`, 6 case, dựng `MoovPassKey` +
+`CenterKeyConfig` thật qua builder, không có fixture sẵn):**
+- a) RECEPTION nạp 6 buổi miễn phí → trước: 204 (chưa có trần). Sau: 403.
+- b) RECEPTION nạp 5 buổi kèm lý do → 204, đúng 1 dòng lịch sử (5 buổi, đúng lý do,
+  đúng người nạp).
+- c) RECEPTION nạp buổi miễn phí KHÔNG lý do → trước: 204 (chưa bắt buộc lý do).
+  Sau: 400.
+- d) Chủ trường (CENTER) nạp 50 buổi miễn phí → không bị 403 (không giới hạn).
+- e) RECEPTION nạp có thu tiền, giảm 30% so giá niêm yết (100k/buổi × 10 buổi =
+  1.000.000đ, trả 700.000đ) → trước: 204 (chưa validate gì). Sau: 403.
+- f) RECEPTION nạp có thu tiền, giảm 15% (trong trần) → 204.
+
+Xác nhận đỏ thật: tạm bỏ 2 lời gọi guard mới (giữ nguyên phần resolve
+`isStaffCaller`), chạy lại — đúng 3 case a/c/e fail (đúng 3 case do 2 guard này chịu
+trách nhiệm), b/d/f vẫn xanh. Khôi phục lại từ backup rồi mới chạy full suite.
+
+```
+test: 621 tests, 0 failures, 1 skipped (615 + 6 mới)
+```
+
+Commit: `b4ba2b0` — "fix(security): cap staff free-session top-ups + surface
+uncapped paid discount (P0-10, Đợt D #3)".
+
+**P0-10 hoàn tất.** Còn lại của P0-11: 2 đường discount đã biết
+(`TuitionChargeServiceImpl.generateForRegistration`,
+`MoovPassTopUpServiceImpl.approve`) và luồng #1/#2 (`ConfirmInvoiceRequest`,
+`CreatePaymentIntentRequest`) theo quyết định ở mục trên — chưa code.
