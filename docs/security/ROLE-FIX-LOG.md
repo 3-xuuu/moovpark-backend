@@ -3952,3 +3952,101 @@ Commit: fix `resolveExpectedRoles` trong `Muc1ContractTestIT.java` (không đổ
 hành vi sản phẩm, chỉ sửa độ chính xác của công cụ kiểm tra).
 
 ---
+
+## Trước deploy (tiếp) — gate CI thật cho "route sót" + đính chính (23/09/2026)
+
+Yêu cầu sau khi duyệt báo cáo trên: (1) test THƯỜNG TRỰC bắt route sót khỏi
+matcher — đúng lỗ hổng contract test tự động KHÔNG bắt được (nêu ở phần trên);
+(2) làm rõ bug `resolveExpectedRoles` đã sửa ở đâu; (3) lệnh đếm baseline 403
+trước deploy.
+
+### `SecurityConfigCoverageTest` — đọc thẳng `AuthorizationManager` thật, không qua bảng tay
+
+Khác `Muc1ContractTestIT`/`Muc2FallbackRouteInventoryIT` (so khớp path với
+`SecurityRuleSnapshot` — bảng CHÉP TAY song song `SecurityConfig`, có thể lệch
+nếu sửa `SecurityConfig` mà quên cập nhật bảng), test mới reflect thẳng
+`RequestMatcherDelegatingAuthorizationManager` THẬT đang chạy trong bean
+`securityFilterChain` (lấy qua `AuthorizationFilter` thật trong
+`SecurityFilterChain.getFilters()`, gỡ thêm 1 lớp bọc
+`ObservationAuthorizationManager` do có Actuator/Micrometer trên classpath).
+Với mỗi endpoint (844, lấy từ `RequestMappingHandlerMapping` thật), giả lập
+request rồi duyệt đúng danh sách `mappings` nội bộ THEO THỨ TỰ ĐĂNG KÝ (match
+đầu thắng — đúng hành vi `RequestMatcherDelegatingAuthorizationManager.check()`
+lúc chạy thật); nếu rule khớp ĐẦU TIÊN là `AnyRequestMatcher.INSTANCE` (singleton
+của `anyRequest()`, chỉ đăng ký được đúng 1 lần, luôn ở cuối theo ràng buộc của
+DSL) thì endpoint đó chắc chắn rơi vào `denyAll()`.
+
+Không cần HTTP/DB/JWT nên chạy mili giây (không phải phút như
+`Muc1ContractTestIT`) — đặt trong task `test` chính, KHÔNG gắn `@Tag`, lỗi ở
+đây CHẶN BUILD thật (khác `contract-baseline`/`known-vulnerabilities`, cả hai
+đều `ignoreFailures = true` nên không chặn gì).
+
+**Kết quả lần đầu:** 844 endpoint kiểm tra (nhiều hơn 795 của
+`Muc1ContractTestIT` vì không cần loại 49 endpoint "khó dựng body" — test này
+không gửi body), **0 endpoint rơi vào `denyAll()` ngoài ý muốn**. Xác nhận lại
+bằng cơ chế ĐỘC LẬP hoàn toàn với `SecurityRuleSnapshot`: MỤC 2 đã khai đủ.
+Chạy full suite `test` sau khi thêm: **691 test (690 + test mới), 0 failure, 0
+error, 1 skipped** — không có gì vỡ.
+
+Commit: thêm `SecurityConfigCoverageTest.java`.
+
+### Đính chính: bug `resolveExpectedRoles` sửa ở đâu, dữ liệu đã báo cáo là bản nào
+
+- **Bug:** `Muc1ContractTestIT.resolveExpectedRoles(...)` — trả về role set của
+  `SecurityRuleSnapshot.Rule` khớp path ĐẦU TIÊN, kể cả khi đó là rule catch-all
+  `AUTHENTICATED_FALLBACK_ROUTES` (`ALL_ROLES`), không kiểm tiếp `@PreAuthorize`
+  thật phía sau.
+- **File:** `src/test/java/.../security/Muc1ContractTestIT.java`, method
+  `resolveExpectedRoles`.
+- **Đã sửa một lần trước** (không backport) ở bản scratch diagnostic dùng cho
+  Task 1 (`ScratchSensitiveEndpointRolesIT.java`) — file đó đã XOÁ sau khi dùng
+  xong, KHÔNG commit, không còn tồn tại trong repo.
+- **Sửa THẬT trong file test chính thức**, commit `ad62fcc`
+  ("fix(security): fix resolveExpectedRoles catch-all priority bug in
+  Muc1ContractTestIT") — đã lên `security-dot-e`.
+- **Dữ liệu 795 endpoint / 11.130 assertion / 1.095 mismatch đã báo cáo là chạy
+  với bản ĐÃ SỬA** — trình tự thật: sửa file → `compileTestJava` xanh → chạy
+  `contractBaseline` (task `bk97t2x96`, ~39 phút) → LẤY kết quả từ log chạy đó →
+  MỚI commit file (không đổi gì thêm sau khi chạy). Đối chiếu lại: commit
+  `ad62fcc` không có diff nào khác ngoài đúng đoạn sửa đã mô tả — dữ liệu đã
+  báo cáo khớp đúng bản trong repo hiện tại, CI không chạy bản lỗi.
+
+### Đính chính báo cáo trước: Caddy KHÔNG log access — không dùng được như đã nói
+
+Báo cáo trước đề xuất "theo dõi log Caddy sau deploy để tìm spike 403" — SAI,
+đã kiểm tra thật qua SSH: `/etc/caddy/Caddyfile` trên VPS chỉ có
+`reverse_proxy`, KHÔNG có block `log` nào — Caddy chỉ log sự kiện TLS/ACME
+(journalctl), KHÔNG log request/status per-request. Không có gì để đếm.
+
+**Thay bằng bảng `audit_logs` (Postgres, đã có sẵn qua `AuditLogFilter`)** —
+ghi MỌI request GHI (POST/PUT/PATCH/DELETE) có Bearer JWT hợp lệ, gồm cả
+status code SAU KHI qua `AuthorizationFilter` (đặt sau trong filter chain nên
+đọc được status 403 do `denyAll()`/role check). Giới hạn: KHÔNG log GET, KHÔNG
+log request thiếu/sai JWT hoàn toàn (401 trước khi tới filter này) — đủ dùng
+cho câu hỏi "route WRITE nào đột nhiên bị denyAll() chặn" nhưng không phủ hết
+mọi trường hợp.
+
+Baseline ĐÃ LẤY (đọc trực tiếp qua SSH, chỉ đọc, 24h gần nhất, 23/09/2026):
+
+```sql
+SELECT status_code, count(*) FROM audit_logs
+WHERE occurred_at > now() - interval '24 hours'
+GROUP BY status_code ORDER BY status_code;
+-- 200:41  201:11  202:1  204:1  400:9  403:7  (0 mã 5xx)
+
+SELECT occurred_at, actor_role, http_method, path FROM audit_logs
+WHERE status_code = 403 AND occurred_at > now() - interval '24 hours'
+ORDER BY occurred_at DESC;
+```
+
+7 case 403 baseline (đều Staff/Partner bị chặn ở nghiệp vụ tiền — payroll
+approve/items, tuition-charge, confirm-invoice, payment-intent, moovpass
+top-up, thêm staff — nhìn hợp lý, không có dấu hiệu bất thường, không điều tra
+thêm). **Cách dùng sau deploy:** chạy lại đúng 2 query trên, so path/actor_role
+trong danh sách 403 — path MỚI xuất hiện (không nằm trong 7 dòng baseline) là
+tín hiệu cần tra ngay (đối chiếu `Endpoints.AUTHENTICATED_FALLBACK_ROUTES` xem
+có sót không). Đồng thời khuyến nghị (chưa làm, cần duyệt riêng vì là thay đổi
+cấu hình prod): thêm block `log` vào Caddyfile để có access log thật, phủ được
+cả GET và request hoàn toàn chưa xác thực — hiện chưa có.
+
+---
