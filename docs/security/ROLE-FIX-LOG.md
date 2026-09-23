@@ -3667,3 +3667,85 @@ Commit: `e003bc5` — "test(security): two-tier URL×role contract test infra fo
 MỤC 1 (Đợt E)".
 
 ---
+
+## 23/09/2026 — MỤC 2: `anyRequest().denyAll()` mặc định (P1-1)
+
+Mục tiêu: đổi dòng cuối `authorizeHttpRequests` từ `.anyRequest().authenticated()`
+sang `.anyRequest().denyAll()` — đóng hẳn lớp lỗi mà MỤC 0/0-A liên tục gặp phải
+(route mới/route bị bỏ sót không khai role → âm thầm mở cho BẤT KỲ ai đăng nhập,
+thay vì đóng kín). Điều kiện bắt buộc trước khi đổi: liệt kê tường minh MỌI route
+đang chỉ sống nhờ dòng catch-all đó, nếu không sẽ vỡ ngay lập tức.
+
+### Lần thử đầu — sai, rút ra bài học quan trọng
+
+Viết `Muc2FallbackRouteInventoryIT` (không gọi HTTP thật — chỉ dùng
+`RequestMappingHandlerMapping` thật của Spring + `SecurityRuleSnapshot` đã có sẵn từ
+MỤC 1) để liệt kê route không khớp rule URL nào. Lần đầu CHỈ lọc route KHÔNG có
+`@PreAuthorize` — ra 23 route, tưởng đủ, thêm vào `Endpoints.java`, đổi
+`denyAll()`, chạy toàn suite: **17 test vỡ ngay lập tức**.
+
+**Bài học:** `@PreAuthorize` là lớp NGOÀI VIỆC, chỉ chạy được SAU KHI request đã
+qua lớp URL-level của `authorizeHttpRequests`. Trước đây lớp URL cho qua nhờ
+`anyRequest().authenticated()` (bất kỳ JWT hợp lệ), `@PreAuthorize` mới thu hẹp
+tiếp theo vai trò — 2 lớp ĐỘC LẬP, không phải 1 lớp thay thế lớp kia. Route nào
+có `@PreAuthorize` nhưng KHÔNG có rule URL tường minh vẫn bị `denyAll()` chặn
+NGAY TẠI TẦNG URL, `@PreAuthorize` không bao giờ có cơ hội chạy — dù annotation
+đó vẫn đúng 100%.
+
+Ví dụ điển hình bắt được: `PartnerController.getStaff` (`GET /api/partners/
+{partnerId}/staff`) có `@org.springframework.security.access.prepost.PreAuthorize(...)`
+— viết ĐỦ TÊN GÓI thay vì dùng import ngắn `@PreAuthorize`. Bug ban đầu (chưa phải
+bug này) từng dùng script bash rà bằng regex text `@PreAuthorize\(` ở MỤC 0 — regex
+đó KHÔNG khớp dạng đủ tên gói này (không có ký tự `@` ngay trước `PreAuthorize`),
+khiến 1 vài route bị đếm nhầm. `Muc2FallbackRouteInventoryIT` dùng reflection
+(`Method.getAnnotation(PreAuthorize.class)`) nên không bị lỗi này — nhưng lần đầu
+lại dùng SAI CHIẾN LƯỢC (bỏ qua route có `@PreAuthorize` thay vì vẫn liệt kê).
+
+### Sửa lại — bỏ điều kiện lọc, liệt kê ĐỦ
+
+Sửa diagnostic: liệt kê MỌI route không khớp rule URL nào, KHÔNG phân biệt có hay
+không `@PreAuthorize` — cả 2 loại đều cần `.authenticated()` ở URL-level để sống
+sót qua `denyAll()` (route có `@PreAuthorize` thì annotation tiếp tục thu hẹp vai
+trò như cũ; route không có thì vẫn mở cho mọi vai trò đã đăng nhập như cũ — hành
+vi không đổi cho AI). Kết quả lần 2: **219 route** (tăng gần 10× so với ước tính
+đầu). Danh sách LẤY THẲNG từ output diagnostic (không chép tay — tránh đúng loại
+lỗi vừa gặp), dán nguyên vào `Endpoints.AUTHENTICATED_FALLBACK_ROUTES` (thay hẳn 2
+mảng tạm/sai ở lần thử đầu).
+
+**1 test phải sửa kỳ vọng (không phải lỗi):** `ReceptionControllerRemovedIT` mong
+`/api/reception/**` trả 404 (chứng minh controller đã xoá hẳn, không còn handler
+nào khớp). Với `denyAll()`, MỌI path không khớp rule nào (kể cả path thật sự không
+tồn tại) đều bị chặn ở TẦNG SECURITY FILTER trước khi Spring MVC kịp tìm handler
+→ 403, không còn tới lượt Spring ném `NoResourceFoundException` (404). Đây là thay
+đổi HÀNH VI CÓ CHỦ Ý và ĐÚNG HƯỚNG bảo mật (không còn phân biệt được qua status
+code "route không tồn tại" khỏi "route tồn tại nhưng bị chặn" — giảm khả năng dò
+URL từ bên ngoài), không phải regression — sửa kỳ vọng test sang 403, giữ nguyên
+mục đích (chứng minh không còn handler/rule riêng nào phục vụ path đó).
+
+**2 route framework xử lý riêng** (không phải nghiệp vụ, không cần đăng nhập):
+`/error` (trang lỗi mặc định Spring Boot — nếu để `denyAll()` chặn, người CHƯA
+đăng nhập gặp lỗi 404 route sai sẽ nhận 403 che mất lỗi thật) và
+`/v3/api-docs.yaml` (biến thể YAML của OpenAPI docs — `/v3/api-docs/**` đã public
+nhưng KHÔNG khớp pattern này do thiếu dấu `/` trước `.yaml`, phát hiện tình cờ khi
+liệt kê). Cả 2 thêm vào `PUBLIC_GET_ENDPOINTS` (permitAll, đồng bộ cả `Endpoints.java`
+lẫn `SecurityRuleSnapshot.java` Tầng 2 — quên đồng bộ Tầng 2 sau khi sửa Tầng 1 lúc
+đầu khiến diagnostic báo nhầm 2 route này vẫn "mồ côi", tự phát hiện và sửa ngay).
+
+### Kết quả
+
+Toàn suite sau khi hoàn tất: **681 test, 0 failures, 0 errors, 1 skipped** — y hệt
+trước khi đổi `denyAll()`, xác nhận không route nào đổi hành vi thật (chỉ ĐÓNG lỗ
+hổng cho route TƯƠNG LAI bị bỏ sót, không mở/đóng gì cho route hiện tại). Không có
+phát hiện mức 🔴.
+
+**Tác dụng thật của thay đổi này** — kiểm bằng ví dụ cụ thể: giả sử sau này ai đó
+thêm 1 controller mới, quên khai role hay `@PreAuthorize`, quên thêm vào
+`AUTHENTICATED_FALLBACK_ROUTES` → TRƯỚC đây route đó tự động mở cho BẤT KỲ ai có
+JWT hợp lệ (đúng lớp lỗi MỤC 0 vừa dọn dẹp 13 trường hợp); TỪ NAY route đó tự
+động CHẶN CỨNG (403) cho tất cả — kể cả người viết code cũng phát hiện ngay khi tự
+test tính năng mới, thay vì lỗi nằm im chờ ai đó phát hiện ra sau.
+
+Commit: `bf40d32` — "fix(security): flip anyRequest() default from authenticated()
+to denyAll() (Đợt E MỤC 2, P1-1)".
+
+---
