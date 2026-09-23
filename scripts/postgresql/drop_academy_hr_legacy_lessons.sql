@@ -1,6 +1,6 @@
--- Xoá lesson HR cũ sau khi gộp thành 3 VIDEO.
+-- Xoá lesson HR cũ sau khi gộp thành 5 VIDEO.
 -- CHẠY TRƯỚC seed_academy_hr_courses_quizzes.sql.
--- Giữ 3 VIDEO + 3 quiz; progress lesson cũ ON DELETE CASCADE.
+-- Giữ 5 VIDEO + 5 quiz; progress lesson cũ ON DELETE CASCADE.
 
 BEGIN;
 
@@ -8,12 +8,16 @@ CREATE TEMP TABLE _hr_keep_lessons (slug TEXT PRIMARY KEY) ON COMMIT DROP;
 
 INSERT INTO _hr_keep_lessons (slug)
 VALUES
-    ('hr-job-posts-and-channels'),
-    ('hr-job-posts-and-channels-check'),
-    ('hr-candidates-interviews-and-handoff'),
-    ('hr-candidates-interviews-and-handoff-check'),
-    ('hr-staff-management'),
-    ('hr-staff-management-check');
+    ('hr-job-posts-channels'),
+    ('hr-candidates-interviews'),
+    ('hr-hire-category-account'),
+    ('hr-teachers-staff'),
+    ('hr-payslip-privacy'),
+    ('hr-job-posts-channels-check'),
+    ('hr-candidates-interviews-check'),
+    ('hr-hire-category-account-check'),
+    ('hr-teachers-staff-check'),
+    ('hr-payslip-privacy-check');
 
 CREATE TEMP TABLE _hr_stale_lessons (
     lesson_id INT PRIMARY KEY,

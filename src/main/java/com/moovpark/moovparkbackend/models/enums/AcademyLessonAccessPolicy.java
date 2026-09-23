@@ -22,5 +22,7 @@ public enum AcademyLessonAccessPolicy {
     /** COMPLEX root only. */
     COMPLEX_ROOT,
     /** COMPLEX root or CENTER Hyper License root. */
-    HYPER_ROOT
+    HYPER_ROOT,
+    /** COMPLEX, CENTER Hyper/Enterprise, or CENTER with an active Website add-on. */
+    WEBSITE_ROOT
 }

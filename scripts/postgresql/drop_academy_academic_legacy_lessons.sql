@@ -1,6 +1,6 @@
--- Xoá lesson ACADEMIC cũ sau khi gộp thành 7 VIDEO.
+-- Xoá lesson ACADEMIC cũ sau khi gộp thành 9 VIDEO.
 -- CHẠY TRƯỚC seed_academy_academic_courses_quizzes.sql.
--- Giữ 7 VIDEO + 7 quiz; progress lesson cũ ON DELETE CASCADE.
+-- Giữ 9 VIDEO + 9 quiz; progress lesson cũ ON DELETE CASCADE.
 
 BEGIN;
 
@@ -8,20 +8,24 @@ CREATE TEMP TABLE _academic_keep_lessons (slug TEXT PRIMARY KEY) ON COMMIT DROP;
 
 INSERT INTO _academic_keep_lessons (slug)
 VALUES
-    ('academic-role-and-content-tree'),
-    ('academic-role-and-content-tree-check'),
-    ('academic-programs-and-courses'),
-    ('academic-programs-and-courses-check'),
-    ('academic-classes-and-scheduling'),
-    ('academic-classes-and-scheduling-check'),
-    ('academic-teacher-assignment'),
-    ('academic-teacher-assignment-check'),
-    ('academic-lessons-and-materials'),
-    ('academic-lessons-and-materials-check'),
-    ('academic-import-and-report-templates'),
-    ('academic-import-and-report-templates-check'),
-    ('academic-students-attendance-certificates-notifications'),
-    ('academic-students-attendance-certificates-notifications-check');
+    ('academic-dashboard-scope'),
+    ('academic-content-management'),
+    ('academic-classes-schedules'),
+    ('academic-teacher-pool'),
+    ('academic-students-import'),
+    ('academic-attendance-quality'),
+    ('academic-reports-approval'),
+    ('academic-reviews-certificates-notifications'),
+    ('academic-handoff-payslip'),
+    ('academic-dashboard-scope-check'),
+    ('academic-content-management-check'),
+    ('academic-classes-schedules-check'),
+    ('academic-teacher-pool-check'),
+    ('academic-students-import-check'),
+    ('academic-attendance-quality-check'),
+    ('academic-reports-approval-check'),
+    ('academic-reviews-certificates-notifications-check'),
+    ('academic-handoff-payslip-check');
 
 CREATE TEMP TABLE _academic_stale_lessons (
     lesson_id INT PRIMARY KEY,

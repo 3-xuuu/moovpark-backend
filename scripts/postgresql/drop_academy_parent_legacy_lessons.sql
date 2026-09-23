@@ -1,4 +1,4 @@
--- Xoá lesson PARENT cũ trước khi chuyển từ 16 ARTICLE/4 quiz sang 6 VIDEO/6 quiz.
+-- Xoá lesson PARENT cũ trước khi chuyển sang 7 VIDEO/7 quiz hiện hành.
 -- CHẠY TRƯỚC seed_academy_parent_courses_quizzes.sql.
 -- Progress của lesson bị xoá đi theo FK ON DELETE CASCADE; last_lesson_id về NULL.
 
@@ -9,16 +9,18 @@ CREATE TEMP TABLE _parent_keep_lessons (slug TEXT PRIMARY KEY) ON COMMIT DROP;
 INSERT INTO _parent_keep_lessons (slug)
 VALUES
     ('parent-account-and-children'),
-    ('parent-account-and-children-check'),
+    ('parent-class-registration-and-tuition-plans'),
     ('parent-schedule-attendance-and-leave'),
-    ('parent-schedule-attendance-and-leave-check'),
     ('parent-assignments-reports-and-certificates'),
-    ('parent-assignments-reports-and-certificates-check'),
-    ('parent-moovpass-wallet-and-reviews'),
-    ('parent-moovpass-wallet-and-reviews-check'),
+    ('parent-tuition-moovpass-and-reviews'),
     ('parent-messages-calls-and-live'),
-    ('parent-messages-calls-and-live-check'),
     ('parent-notifications-assistant-and-security'),
+    ('parent-account-and-children-check'),
+    ('parent-class-registration-and-tuition-plans-check'),
+    ('parent-schedule-attendance-and-leave-check'),
+    ('parent-assignments-reports-and-certificates-check'),
+    ('parent-tuition-moovpass-and-reviews-check'),
+    ('parent-messages-calls-and-live-check'),
     ('parent-notifications-assistant-and-security-check');
 
 CREATE TEMP TABLE _parent_stale_lessons (
@@ -53,4 +55,3 @@ JOIN academy_courses course ON course.id = module.course_id
 WHERE course.slug = 'moovpark-for-parent';
 
 COMMIT;
-

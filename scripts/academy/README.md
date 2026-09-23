@@ -1,5 +1,34 @@
 # Academy content pipeline
 
+## Bản dịch Academy (8 ngôn ngữ)
+
+Academy public hỗ trợ đủ `vi`, `en`, `zh`, `th`, `id`, `ms`, `fr`, `es`.
+Nguồn course vẫn giữ bản viết chính trong `content/*.mjs`; các bản dịch được sinh và
+checkpoint tại `translations/<role>.json`. `audit-content.mjs` và `emit-seed.mjs` tự
+overlay catalog này, đồng thời dừng nếu thiếu ngôn ngữ, catalog đã stale hoặc locale
+khác còn lẫn văn xuôi tiếng Việt.
+
+```bash
+# Xem số field/ký tự cần dịch, không gọi Azure
+node scripts/academy/translate-content.mjs --dry-run
+
+# Bổ sung riêng hai ngôn ngữ mới
+node scripts/academy/translate-content.mjs --new-langs-only
+
+# Sửa zh/th/id/ms của các role từng dùng bản dịch placeholder
+node scripts/academy/translate-content.mjs --repair-existing-only
+
+# Luôn audit trước khi sinh seed
+node scripts/academy/audit-content.mjs operations partner parent teacher sales accountant reception academic hr gate-scanner
+node scripts/academy/emit-seed.mjs operations partner parent teacher sales accountant reception academic hr gate-scanner
+```
+
+Script dịch đọc Azure Translator key từ `.env`, bảo vệ tên sản phẩm/menu/route bằng
+HTML `notranslate`, lưu sau từng batch và giới hạn tốc độ cho tier F0. Không gọi lại
+Azure khi source và catalog không đổi. Kịch bản quay/voice-over là tiếng Việt nên
+không cần sinh lại chỉ vì bổ sung locale; chỉ sinh lại khi nội dung tiếng Việt hoặc
+cấu trúc lesson thay đổi.
+
 ## Course vận hành hợp nhất (CENTER + COMPLEX)
 
 Nguồn `content/operations.mjs` ghép hai nhánh nội dung root thành một course

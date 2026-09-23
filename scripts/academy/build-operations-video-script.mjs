@@ -14,6 +14,7 @@ const PAUSE_FACTOR = 1.15;
 const POLICY_LABEL = {
     ROOT_COMMON: "CENTER Professional/Hyper License hoặc COMPLEX root",
     HYPER_ROOT: "CENTER Hyper License (SCALE-UP) hoặc COMPLEX root",
+    WEBSITE_ROOT: "CENTER Professional có Website add-on, CENTER Hyper License hoặc COMPLEX root",
     COMPLEX_ROOT: "COMPLEX root",
 };
 
@@ -23,16 +24,16 @@ const VIDEO_PREP = {
     "people-records-and-import": "Hai giáo viên, vài học viên thuộc nhiều chi nhánh; một file Excel học viên đúng mẫu và một bản có lỗi.",
     "staff-recruitment-and-training": "Nhân sự demo đủ các role, một tin tuyển dụng có ứng viên và một khoá đào tạo nội bộ ở trạng thái nháp.",
     "attendance-chainwide": "Ít nhất 2 lớp ở 2 chi nhánh có dữ liệu có mặt, vắng và đi trễ trong cùng khoảng ngày.",
-    "moovpass-and-gate-scans": "Một học viên còn lượt, một học viên hết lượt và lịch sử quét gồm cả thành công lẫn bị từ chối.",
+    "moovpass-and-gate-scans": "Dùng CENTER Professional có Website add-on, CENTER Hyper hoặc COMPLEX; chuẩn bị một học viên còn lượt, một học viên hết lượt và lịch sử quét gồm cả thành công lẫn bị từ chối.",
     "bank-and-online-payments": "Một tài khoản ngân hàng root, một tài khoản của chi nhánh và cấu hình cổng thanh toán demo chưa chứa khoá thật.",
     "invoices-and-revenue": "Hoá đơn học phí và hoá đơn gói dịch vụ ở nhiều trạng thái; doanh thu phát sinh ở ít nhất 2 chi nhánh.",
     "payroll-and-plan": "Một kỳ lương nháp, đề xuất từ chi nhánh, lịch sử gói và số liệu hạn mức gần chạm trần.",
-    "hyper-inbox-banner-and-ai": "Inbox có yêu cầu chưa xử lý, một banner nháp và dữ liệu demo để mở Moov AI; dùng tài khoản Hyper/Complex.",
+    "hyper-inbox-banner-and-ai": "Inbox có yêu cầu tư vấn chưa xử lý, một banner nháp và dữ liệu demo để mở Moov AI; nếu quay tab Đơn khách/Sự kiện thì dùng tenant có Website.",
     "targeted-notifications": "Danh sách phụ huynh, giáo viên và lớp demo; soạn sẵn tiêu đề/nội dung thông báo không chứa dữ liệu thật.",
     "reports-certificates-and-reviews": "Một mẫu báo cáo nháp, một mẫu chứng chỉ đã phát hành, học viên hoàn thành khoá và vài đánh giá demo.",
     "complex-tree-foundation": "Một COMPLEX có ít nhất 3 khu ở nhiều trạng thái, quota gần ngưỡng và pool nhân sự root đã có dữ liệu.",
     "zone-delegation-and-guardrails": "Hai khu có capability khác nhau, một tài khoản khu để đối chiếu trước/sau và thông báo nháp theo khu.",
-    "public-tenant-content": "Tenant đã có subdomain, logo, bộ màu demo và quyền Hyper/Complex; chuẩn bị một thay đổi nhỏ ở template, bố cục, Hero và menu để minh hoạ Draft → Preview → Publish.",
+    "public-tenant-content": "Tenant đã có Website entitlement, subdomain, logo và bộ màu demo; ưu tiên quay bằng CENTER Professional có Website add-on để minh hoạ Draft → Preview → Publish.",
     "flagship-complex-map": "Ít nhất 3 khu có địa chỉ/toạ độ demo và một khu thiếu dữ liệu để minh hoạ bước kiểm tra.",
     "complex-finance-control": "Tài khoản ngân hàng root/khu, doanh thu theo 3 khu, hai loại hoá đơn, một kỳ lương nháp và checklist rà soát tháng có người phụ trách/hạn xử lý.",
 };
@@ -40,8 +41,8 @@ const VIDEO_PREP = {
 const MERGE_AUDIT = [
     ["Video 3 + 4", "Cùng ROOT_COMMON", "19 phút, 5 màn và 5 nhóm nghiệp vụ", "Không gộp"],
     ["Video 7 + 8", "Cùng ROOT_COMMON", "17 phút, gồm nhận tiền, cổng thanh toán, hoá đơn và doanh thu", "Không gộp"],
-    ["Video 10 + 11", "Chủ đề truyền thông gần nhau", "Khác HYPER_ROOT và ROOT_COMMON; gộp sẽ khóa sai Center Pro", "Không gộp"],
-    ["Video 16 + 17", "Cùng nhóm tenant công khai", "Khác COMPLEX_ROOT và HYPER_ROOT; gộp sẽ mở sai bản đồ Complex cho Center Hyper", "Không gộp"],
+    ["Video 10 + 11", "Cùng ROOT_COMMON", "Video 10 có nhiều tab theo entitlement Website/AI; Video 11 là quy trình thông báo riêng", "Không gộp"],
+    ["Video 16 + 17", "Cùng nhóm tenant công khai", "Khác COMPLEX_ROOT và WEBSITE_ROOT; gộp sẽ mở sai bản đồ Complex cho Center có Website", "Không gộp"],
 ];
 
 const CUSTOM_TIMELINES = {
@@ -57,7 +58,7 @@ const CUSTOM_TIMELINES = {
             start: 15,
             end: 45,
             action: "Cuộn chậm từ đầu trang để giới thiệu các nhóm cấu hình; chỉ vào URL công khai của tenant.",
-            voice: "Tenant Page là nơi chủ Center Hyper hoặc Complex dựng mặt tiền công khai. Trước khi chỉnh, hãy kiểm đúng tenant và đúng địa chỉ trang, vì mọi thay đổi được xuất bản sẽ ảnh hưởng trực tiếp đến khách truy cập.",
+            voice: "Tenant Page là nơi CENTER có Website add-on, CENTER Hyper hoặc Complex dựng mặt tiền công khai. Trước khi chỉnh, hãy kiểm đúng tenant và đúng địa chỉ trang, vì mọi thay đổi được xuất bản sẽ ảnh hưởng trực tiếp đến khách truy cập.",
             result: "Tên tenant, trạng thái subdomain và các nhóm cấu hình hiện rõ.",
         },
         {

@@ -1,4 +1,5 @@
 import { buildParentVideoCourse } from "../parent-video-course.mjs";
+import { upgradeParentCourse } from "../parent-current-course.mjs";
 
 const source = {
   "role": "PARENT",
@@ -2199,4 +2200,4 @@ const source = {
   ]
 };
 
-export default buildParentVideoCourse(source);
+export default upgradeParentCourse(buildParentVideoCourse(source));

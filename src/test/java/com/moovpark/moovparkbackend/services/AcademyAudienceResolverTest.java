@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
  */
 class AcademyAudienceResolverTest {
 
-    private final AcademyAudienceResolver resolver = new AcademyAudienceResolver(null, null, null, null, null);
+    private final AcademyAudienceResolver resolver = new AcademyAudienceResolver(null, null, null, null, null, null);
 
     private static AcademyCourse course(AcademyAccessMode mode, String roles) {
         AcademyCourse c = new AcademyCourse();
@@ -37,11 +37,11 @@ class AcademyAudienceResolverTest {
 
     private static LearnerAudience staff(String... roles) {
         return new LearnerAudience(Set.of(roles), 1, PartnerType.CENTER,
-                PlanType.PROFESSIONAL, Set.of(), true, false);
+                PlanType.PROFESSIONAL, Set.of(), Set.of(), true, false);
     }
 
     private static LearnerAudience parent() {
-        return new LearnerAudience(Set.of("PARENT"), null, null, null, Set.of(), false, false);
+        return new LearnerAudience(Set.of("PARENT"), null, null, null, Set.of(), Set.of(), false, false);
     }
 
     @Test
@@ -90,7 +90,7 @@ class AcademyAudienceResolverTest {
     @Test
     @DisplayName("SYSTEM_ADMIN xem trước được mọi khoá dù không có hồ sơ vai trò nào")
     void systemAdminBypassesRoleGate() {
-        LearnerAudience admin = new LearnerAudience(Set.of(), null, null, null, Set.of(), false, true);
+        LearnerAudience admin = new LearnerAudience(Set.of(), null, null, null, Set.of(), Set.of(), false, true);
         assertThat(resolver.canAccess(course(AcademyAccessMode.ROLE_LOCKED, "SALES"), admin)).isTrue();
     }
 

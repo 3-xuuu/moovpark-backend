@@ -9,9 +9,9 @@ CREATE TEMP TABLE _gate_scanner_keep_lessons (slug TEXT PRIMARY KEY) ON COMMIT D
 INSERT INTO _gate_scanner_keep_lessons (slug)
 VALUES
     ('gate-scanner-correct-scan-flows'),
-    ('scan-correctly-check'),
     ('gate-scanner-failure-and-recovery'),
-    ('scan-failure-handling-check');
+    ('gate-scanner-correct-scan-flows-check'),
+    ('gate-scanner-failure-and-recovery-check');
 
 CREATE TEMP TABLE _gate_scanner_stale_lessons (
     lesson_id INT PRIMARY KEY,

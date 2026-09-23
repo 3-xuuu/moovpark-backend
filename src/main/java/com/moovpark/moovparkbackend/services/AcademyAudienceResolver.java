@@ -6,6 +6,7 @@ import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.models.enums.AcademyAccessMode;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.models.enums.UserRole;
@@ -59,6 +60,7 @@ public class AcademyAudienceResolver {
     private final StaffRepository staffRepository;
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
+    private final FlexibleAddonService flexibleAddonService;
 
     /**
      * Chân dung người học, dựng bằng ĐÚNG một lượt dò hồ sơ.
@@ -76,6 +78,7 @@ public class AcademyAudienceResolver {
     public record LearnerAudience(Set<String> roles, Integer rootTenantId,
                                   PartnerType rootType, PlanType planType,
                                   Set<DelegatedCapability> delegatedCapabilities,
+                                  Set<FlexibleAddonCode> flexibleAddons,
                                   boolean internal, boolean systemAdmin) {
 
         /** Người NGOÀI tổ chức = có hồ sơ phụ huynh và không có hồ sơ nội bộ nào. */
@@ -98,6 +101,7 @@ public class AcademyAudienceResolver {
         PartnerType rootType = null;
         PlanType planType = null;
         Set<DelegatedCapability> delegatedCapabilities = new LinkedHashSet<>();
+        Set<FlexibleAddonCode> flexibleAddons = new LinkedHashSet<>();
         boolean internal = false;
 
         var partner = partnerRepository.findByUserId(userId);
@@ -158,8 +162,13 @@ public class AcademyAudienceResolver {
             roles.add(ROLE_PARENT);
         }
 
+        if (rootTenantId != null && flexibleAddonService.hasEntitlement(
+                rootTenantId, FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN)) {
+            flexibleAddons.add(FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN);
+        }
+
         return new LearnerAudience(roles, rootTenantId, rootType, planType,
-                delegatedCapabilities, internal, isSystemAdmin(userId));
+                delegatedCapabilities, flexibleAddons, internal, isSystemAdmin(userId));
     }
 
     /**

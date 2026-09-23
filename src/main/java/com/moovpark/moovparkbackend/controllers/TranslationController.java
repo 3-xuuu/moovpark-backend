@@ -61,9 +61,9 @@ public class TranslationController {
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
 
-    // Bam theo contentTranslationLangs (country-locale.json) — ban hardcode cu de lech
-    // khi mo them lang giao dien ma chua bat dich noi dung.
-    private static final Set<String> ACADEMY_LANGS = Set.copyOf(LanguageResolver.contentTranslationLangs());
+    // Academy là nội dung hệ thống dùng chung, không thuộc cấu hình ngôn ngữ của
+    // một tenant cụ thể. Vì vậy backfill phải phủ mọi ngôn ngữ Academy UI hỗ trợ.
+    private static final Set<String> ACADEMY_LANGS = Set.copyOf(LanguageResolver.supportedLangs());
 
     @Operation(summary = "Translate single text to target language (e.g., 'en', 'vi')")
     @GetMapping

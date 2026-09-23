@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.models.AcademyLesson;
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonAccessPolicy;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.services.AcademyAudienceResolver.LearnerAudience;
@@ -30,7 +31,14 @@ class AcademyLessonAccessResolverTest {
 
     private LearnerAudience audience(String role, PartnerType rootType, PlanType plan,
                                      Set<DelegatedCapability> capabilities) {
-        return new LearnerAudience(Set.of(role), 1, rootType, plan, capabilities, true, false);
+        return audience(role, rootType, plan, capabilities, Set.of());
+    }
+
+    private LearnerAudience audience(String role, PartnerType rootType, PlanType plan,
+                                     Set<DelegatedCapability> capabilities,
+                                     Set<FlexibleAddonCode> flexibleAddons) {
+        return new LearnerAudience(Set.of(role), 1, rootType, plan, capabilities,
+                flexibleAddons, true, false);
     }
 
     @Test
@@ -70,6 +78,25 @@ class AcademyLessonAccessResolverTest {
         assertThat(resolver.canAccess(lesson,
                 audience("CENTER", PartnerType.CENTER, PlanType.PROFESSIONAL, Set.of())))
                 .isFalse();
+    }
+
+    @Test
+    void websiteRootLessonIncludesCenterWithWebsiteAddon() {
+        AcademyLesson lesson = lesson(AcademyLessonAccessPolicy.WEBSITE_ROOT, null);
+
+        assertThat(resolver.canAccess(lesson,
+                audience("CENTER", PartnerType.CENTER, PlanType.PROFESSIONAL, Set.of())))
+                .isFalse();
+        assertThat(resolver.canAccess(lesson,
+                audience("CENTER", PartnerType.CENTER, PlanType.PROFESSIONAL, Set.of(),
+                        Set.of(FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN))))
+                .isTrue();
+        assertThat(resolver.canAccess(lesson,
+                audience("CENTER", PartnerType.CENTER, PlanType.HYPER_LICENSE, Set.of())))
+                .isTrue();
+        assertThat(resolver.canAccess(lesson,
+                audience("COMPLEX", PartnerType.COMPLEX, PlanType.PROFESSIONAL, Set.of())))
+                .isTrue();
     }
 
 }

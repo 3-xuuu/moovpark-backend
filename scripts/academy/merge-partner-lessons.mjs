@@ -2,9 +2,10 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import source from "./content/partner.source24.mjs";
 import { buildPartnerFriendlyCourse } from "./partner-friendly-course.mjs";
+import { applyPartnerCurrentCorrections } from "./partner-current-corrections.mjs";
 
 const OUT = join(import.meta.dirname, "content", "partner.mjs");
-const course = buildPartnerFriendlyCourse(source);
+const course = applyPartnerCurrentCorrections(buildPartnerFriendlyCourse(source));
 
 writeFileSync(OUT, `export default ${JSON.stringify(course, null, 2)};\n`, "utf8");
 

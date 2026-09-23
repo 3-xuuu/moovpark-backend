@@ -11,6 +11,7 @@ import { GROUPS } from "./partner-groups.mjs";
 import { partnerVideoNotes } from "./partner-video-notes.mjs";
 
 const OUT = join(import.meta.dirname, "..", "..", "..", "docs", "ACADEMY_PARTNER_VIDEO_SCRIPT.md");
+const VOICE_OUT = join(import.meta.dirname, "..", "..", "..", "docs", "ACADEMY_PARTNER_VOICEOVER.md");
 
 function words(text) {
   return (String(text).match(/[\p{L}\p{N}]+/gu) ?? []).length;
@@ -77,7 +78,7 @@ const out = [
   "",
   "## Chuẩn bị trước khi quay",
   "",
-  "**Hai tài khoản PARTNER demo**: một tài khoản cơ bản (dưới CENTER Professional, chưa uỷ quyền gì thêm) và một tài khoản đã được uỷ quyền đủ các capability cần cho video 4–8 (MANAGE_STUDENTS, MANAGE_BANK_ACCOUNTS, PREPARE_BRANCH_PAYROLL, MANAGE_STAFF, MANAGE_RECRUITMENT, MANAGE_MOOVPASS, MANAGE_NOTIFICATIONS, MANAGE_REPORTS, MANAGE_CERTIFICATES), nằm dưới COMPLEX hoặc CENTER Hyper License để menu Sự kiện hiện ra.",
+  "**Ba trạng thái PARTNER demo**: (1) cơ bản dưới CENTER thường không có Website; (2) dưới CENTER thường + Website add-on, hoặc COMPLEX/CENTER Hyper, có MANAGE_STUDENTS và MANAGE_MOOVPASS để quay Website/Sự kiện/MoovPass; (3) có đủ MANAGE_BANK_ACCOUNTS, MANAGE_PAYMENT_PROVIDER, PREPARE_BRANCH_PAYROLL, MANAGE_STAFF, MANAGE_RECRUITMENT, MANAGE_NOTIFICATIONS, MANAGE_REPORTS, MANAGE_CERTIFICATES và MANAGE_CERTIFICATE_TEMPLATES để quay các phần uỷ quyền.",
   "",
   "**Một tenant demo riêng, dữ liệu giả 100%.** Chuẩn bị 2 chương trình, 3 khoá học, 4 lớp, 5 giáo viên trong pool, đăng ký chờ duyệt, điểm danh, sự kiện, hoá đơn, tài khoản ngân hàng, kỳ lương nháp, đánh giá (đủ 3 loại Teacher/Class/Session), báo cáo tháng và mẫu chứng chỉ đã phát hành.",
   "",
@@ -132,6 +133,27 @@ videos.forEach(({ chapter, lesson, group, notes }, index) => {
 
 writeFileSync(OUT, `${out.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`, "utf8");
 console.log(`wrote ${OUT}`);
+
+const voice = [
+  "# Voiceover Academy — PARTNER",
+  "",
+  `Course: **${course.title.vi}** · **${videos.length} video**.`,
+  "",
+  "Chỉ chứa lời cần đọc hoặc đưa vào TTS. Thao tác quay và kết quả nằm trong `ACADEMY_PARTNER_VIDEO_SCRIPT.md`.",
+  "",
+];
+videos.forEach(({ lesson, notes }, index) => {
+  voice.push(
+    `## Video ${index + 1} — ${lesson.title.vi}`,
+    "",
+    `File: \`${fileName(index, lesson.slug)}\``,
+    "",
+  );
+  notes.timeline.forEach((row) => voice.push(`**${clock(row.from)}–${clock(row.to)}**`, "", speakable(row.narration), ""));
+  voice.push("---", "");
+});
+writeFileSync(VOICE_OUT, `${voice.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`, "utf8");
+console.log(`wrote ${VOICE_OUT}`);
 
 for (const { lesson, group, notes } of videos) {
   console.log(`${lesson.slug} | ${videoWords(notes)}w | ${clock(group.targetSec)}`);
