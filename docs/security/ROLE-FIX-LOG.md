@@ -4519,3 +4519,65 @@ ngoài dự tính (bug chưa biết). Không còn exception MVC/Security/Bean-Va
 nào rơi vào đó vì THIẾU handler — đã rà hết theo bytecode thật, không phải suy đoán.
 
 ---
+
+## F5 — chốt câu (i)/(ii), vá `StudentController` (23/09/2026)
+
+Sau khi có bảng đề xuất (⛔ trước đó, không đụng code), anh trả lời cả 3 câu:
+**(i) chọn (a)**, **(ii) chọn (a)**, **(iii) "có"** (giữ ĐỌC rộng cho SALES/RECEPTION
+xem danh sách giáo viên — premise câu (iii) sai từ đầu, GHI đã đúng sẵn từ trước, không
+cần vá gì, xem bảng đề xuất đã ghi ở tin nhắn trước).
+
+### Vá
+
+`StudentController.java` — thêm `@PreAuthorize("hasAnyRole('CENTER','COMPLEX',
+'PARTNER','ACADEMIC')")` cho đúng 4 method, khớp khuôn `ClassController` đã làm ở
+P0-13 (bỏ RECEPTION/SALES khỏi GHI, giữ nguyên ĐỌC ở `Endpoints.CORE_SCHOOL_ROUTES`):
+
+- `toggleStatus` (`PATCH /{id}/status`) — đổi trạng thái, gồm cả "No longer studying"
+  (cho thôi học) — câu (i).
+- `withdrawClasses` (`POST /withdraw`) — rút khỏi lớp — câu (i).
+- `importStudents` (`POST /import`) — nhập hàng loạt — câu (ii).
+- `annotatedImportFile` (`POST /import/annotated`) — bản soát lỗi trước khi nhập, cùng
+  ngưỡng quyền với `/import` để không có đường lách — câu (ii).
+
+**CỐ Ý KHÔNG đụng** `updateStudent` (`PUT /{id}`, sửa thông tin học viên/phụ huynh) và
+`createStudent` (`POST`, tạo mới) — 2 câu hỏi (i)/(ii) chỉ hỏi về đổi trạng thái/rút
+lớp/nhập hàng loạt, không hỏi về sửa hồ sơ thường hay tạo mới (SALES tạo học viên khi
+chốt ghi danh vẫn là việc của họ) — không tự suy rộng ra ngoài phạm vi đã chốt.
+
+### Phát hiện phụ khi vá — cơ chế P0-12 cũ bị nuốt, 1 test file phải cập nhật
+
+`canAssignClassViaImport()` (P0-12, Đợt D) — cơ chế HẸP hơn, chỉ chặn RIÊNG cột "Lớp"
+trong file import cho RECEPTION/SALES (còn lại vẫn cho import) — giờ nhánh
+RECEPTION/SALES của nó **không ai chạm tới được nữa**: `@PreAuthorize` mới chặn cả
+RECEPTION/SALES ở NGOÀI `importStudents()` hoàn toàn, không tới được bước gọi hàm này.
+Xác nhận KHÔNG suy đoán: `P012StudentImportClassColumnIT` (test cũ viết riêng cho cơ
+chế này) có 2 test dựa trên hành vi cũ — chạy thật thấy đúng như dự đoán, cập nhật cả
+2 (400→403 cho ca "có điền cột Lớp", và ca "không điền cột Lớp" đổi từ "vẫn qua được"
+thành "cũng 403" vì giờ chặn cả endpoint bất kể nội dung file). Test thứ 3 (CENTER/chủ
+trường) không đổi — không nằm trong 4 vai trò bị chặn.
+
+**Chưa dọn (ghi nhận, không phải quên):** `canAssignClassViaImport()` +
+`StudentImportService.Options.canAssignClassViaImport` +
+`StudentImportServiceImpl` dòng 228 vẫn còn nguyên — code ĐÚNG (luôn trả `true` cho 4
+vai trò còn gọi được), chỉ là nhánh `false` giờ chết (không ai kích hoạt được nữa). Để
+nguyên trong đợt này — dọn dead code này chạm thêm 2 file (`StudentImportService.java`,
+`StudentImportServiceImpl.java`) ngoài phạm vi "chỉ hẹp vai trò 4 method" đã chốt, tách
+riêng nếu muốn dọn sau.
+
+**Đính chính 1 comment sai từ trước:** class-level comment của `StudentController` ghi
+"Phân quyền gom về SecurityConfig (Endpoints.STAFF_ROUTES)" — SAI, controller này nằm ở
+`CORE_SCHOOL_ROUTES` (6 vai trò: CENTER/COMPLEX/PARTNER/RECEPTION/SALES/ACADEMIC),
+không phải `STAFF_ROUTES` (8 vai trò, dùng cho kpi/message-templates/chat/...) — có lẽ
+copy nhầm từ controller khác. Sửa lại đúng, kèm ghi chú GHI giờ siết riêng theo method.
+
+### Test đỏ trước → xanh sau vá
+
+`P0F5StudentWriteRestrictionIT` (5 test mới, viết theo đúng khuôn
+`P013ClassScheduleWriteRestrictionIT`): SALES/RECEPTION bị chặn cả 4 method (F5a-d), ĐỌC
+vẫn 200 (F5e, xác nhận không siết nhầm). Chạy riêng 3 file liên quan trước
+(`P0F5StudentWriteRestrictionIT` + `P012StudentImportClassColumnIT` đã sửa +
+`P013ClassScheduleWriteRestrictionIT` để đối chiếu không phá khuôn cũ): **12/12 xanh**
+(5+3+4). Full suite `test`: **733 test (728+5), 0 failure, 0 error, 1 skipped**.
+
+---

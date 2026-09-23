@@ -18,7 +18,6 @@ import java.io.ByteArrayOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -27,6 +26,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * P0-12 (ROLE-AUDIT PHẦN 4, Đợt D, phần 2) — import học viên có điền cột Lớp bị
  * RECEPTION/SALES chặn cả file (400), CENTER/ACADEMIC vẫn dùng bình thường.
+ *
+ * <p><b>Cập nhật (Đợt F5, 23/09/2026):</b> cơ chế trên (chặn RIÊNG cột Lớp,
+ * {@code StudentController.canAssignClassViaImport}) giờ đã bị SUPERSEDE bởi
+ * chặn RỘNG hơn — RECEPTION/SALES bị {@code @PreAuthorize} chặn toàn bộ
+ * {@code POST /import} ngay ở tầng controller (403), không tới được tầng service
+ * để phân biệt "có điền cột Lớp hay không" nữa (quyết định nghiệp vụ (ii), xem
+ * docs/security/ROLE-FIX-LOG.md). 2 test RECEPTION dưới đây cập nhật theo đúng
+ * hành vi mới — {@code canAssignClassViaImport} vẫn còn trong code nhưng nhánh
+ * RECEPTION/SALES của nó giờ không ai chạm tới được nữa (dead, chưa dọn — xem log).</p>
  */
 class P012StudentImportClassColumnIT extends RoleAuditTestSupport {
 
@@ -41,7 +49,7 @@ class P012StudentImportClassColumnIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("P0-12: RECEPTION import file có điền cột Lớp -> 400, từ chối cả file")
+    @DisplayName("P0-12->F5: RECEPTION import file có điền cột Lớp -> 403 (chặn cả endpoint, không còn tới bước đọc cột)")
     void receptionCannotImportWithClassColumnFilled() throws Exception {
         Partner center = rootCenter("A");
         User reception = staffOf(center, StaffRole.RECEPTION);
@@ -55,14 +63,13 @@ class P012StudentImportClassColumnIT extends RoleAuditTestSupport {
                 .andReturn();
 
         System.out.println("[P0-12-import-a] status=" + r.getResponse().getStatus() + " body=" + body(r));
-        assertEquals(400, r.getResponse().getStatus(),
-                "RECEPTION điền cột Lớp trong import phải bị từ chối cả file (P0-12).");
-        assertTrue(body(r).contains("1"),
-                "Thông báo phải liệt kê số dòng có điền lớp: " + body(r));
+        assertEquals(403, r.getResponse().getStatus(),
+                "RECEPTION bị chặn @PreAuthorize ngay tầng controller (Đợt F5) — không còn tới được bước đọc "
+                        + "cột Lớp để trả 400 riêng cho trường hợp này nữa.");
     }
 
     @Test
-    @DisplayName("P0-12: RECEPTION import KHÔNG điền cột Lớp -> vẫn qua được (không phải 400 vì lý do này)")
+    @DisplayName("P0-12->F5: RECEPTION import KHÔNG điền cột Lớp -> VẪN 403 (chặn cả endpoint, không riêng cột Lớp nữa)")
     void receptionCanImportWithoutClassColumn() throws Exception {
         Partner center = rootCenter("B");
         User reception = staffOf(center, StaffRole.RECEPTION);
@@ -76,8 +83,9 @@ class P012StudentImportClassColumnIT extends RoleAuditTestSupport {
                 .andReturn();
 
         System.out.println("[P0-12-import-b] status=" + r.getResponse().getStatus() + " body=" + body(r));
-        assertNotEquals(400, r.getResponse().getStatus(),
-                "RECEPTION không điền cột Lớp thì import vẫn phải dùng được bình thường.");
+        assertEquals(403, r.getResponse().getStatus(),
+                "Trước Đợt F5, không điền cột Lớp thì RECEPTION import được bình thường — giờ KHÔNG còn đúng "
+                        + "nữa, RECEPTION bị chặn toàn bộ /import bất kể nội dung file.");
     }
 
     @Test
