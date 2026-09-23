@@ -187,20 +187,25 @@ public class DocusignService {
                 "yPosition", String.valueOf(yPosition),
                 "scaleValue", "0.5")));
         if (includeIdentityTabs) {
-            tabs.put("fullNameTabs", List.of(positionedTab(yPosition + 18)));
-            Map<String, Object> titleTab = new LinkedHashMap<>(positionedTab(yPosition + 38));
-            titleTab.put("tabLabel", "Investor title");
-            titleTab.put("value", title);
-            titleTab.put("required", "true");
-            titleTab.put("locked", "true");
-            titleTab.put("width", "150");
-            tabs.put("textTabs", List.of(titleTab));
+            Map<String, Object> nameTab = editableTextTab(yPosition + 11, "Investor full name", name);
+            Map<String, Object> titleTab = editableTextTab(yPosition + 31, "Investor title", title);
+            tabs.put("textTabs", List.of(nameTab, titleTab));
         }
-        Map<String, Object> dateTab = new LinkedHashMap<>(positionedTab(yPosition + 56));
+        Map<String, Object> dateTab = new LinkedHashMap<>(positionedTab(yPosition + 49));
         dateTab.put("dateFormat", "dd/MM/yyyy");
         tabs.put("dateSignedTabs", List.of(dateTab));
         signer.put("tabs", tabs);
         return signer;
+    }
+
+    private Map<String, Object> editableTextTab(int yPosition, String label, String value) {
+        Map<String, Object> textTab = new LinkedHashMap<>(positionedTab(yPosition));
+        textTab.put("tabLabel", label);
+        textTab.put("value", value);
+        textTab.put("required", "true");
+        textTab.put("locked", "false");
+        textTab.put("width", "150");
+        return textTab;
     }
 
     private Map<String, Object> positionedTab(int yPosition) {
