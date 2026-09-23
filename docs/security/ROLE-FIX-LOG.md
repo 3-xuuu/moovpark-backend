@@ -4363,3 +4363,159 @@ Full suite `test`: **715 test (701+14: 5 F2 + 4 F3 + 2 F4 + 3
 GlobalExceptionHandlerTest), 0 failure, 0 error, 1 skipped**.
 
 ---
+
+## Truy gốc bộ bắt lỗi chung — exception tự mang status vẫn bị ép 500 (23/09/2026)
+
+Đây là lần THỨ 3 cùng một lớp lỗi bị phát hiện riêng lẻ thay vì một lần cho đủ:
+credit-wallet 401→500 (Đợt E MỤC 0-A) → `ResponseStatusException` bất kỳ →500 (cùng
+MỤC 0-A, phát hiện rộng hơn cùng lúc) → 34 endpoint 400→500 (F6,
+`MissingServletRequestParameterException`/`MultipartException`/
+`HttpMessageNotReadableException`). Cả 3 lần CÙNG MỘT nguyên nhân gốc:
+`GlobalExceptionHandler` là `@RestControllerAdvice` THUẦN (không kế thừa
+`ResponseEntityExceptionHandler`) + `spring.mvc.problemdetails.enabled` KHÔNG bật
+(xác nhận grep toàn repo — 0 kết quả) → Spring KHÔNG tự xử lý bất kỳ exception MVC
+chuẩn nào miễn phí, mọi loại đều cần `@ExceptionHandler` tường minh, thiếu là rơi
+`Exception.class` → 500 kể cả khi bản chất là lỗi 4xx của client.
+
+### Phương pháp — không đoán qua tài liệu, tự kiểm bytecode thật
+
+Dùng `javap` (từ JDK có sẵn) đọc trực tiếp `.class` trong các jar Gradle cache
+(`spring-web-6.2.3.jar`, `spring-webmvc-6.2.3.jar`, `spring-beans-6.2.3.jar`,
+`spring-context-6.2.3.jar`, `spring-security-core-6.4.3.jar`, `jakarta.validation-api-
+3.0.2.jar` — bản đúng theo `build.gradle`: Boot 3.4.3) để xác nhận CHÍNH XÁC: exception
+nào implement interface `ErrorResponse` (Spring 6+, tự mang `getStatusCode()`/
+`getBody()`), exception nào override `getStatusCode()` khác cha, exception nào KHÔNG
+implement interface đó (nghĩa là chắc chắn rơi 500 nếu không có handler tường minh).
+Gợi ý ban đầu "`ErrorResponse`/`ErrorResponseException` gom phần lớn" — ĐÚNG một phần:
+`ErrorResponseException` chỉ là 1 lớp cụ thể (cha của `ResponseStatusException`, đã có
+handler từ MỤC 0-A); phần lớn exception hạ tầng khác (`HttpRequestMethodNotSupportedException`,
+`ServletRequestBindingException` và các lớp con, `HttpMediaTypeException` và các lớp
+con...) implement THẲNG interface `ErrorResponse`, không qua lớp `ErrorResponseException`
+— phải bắt riêng bằng interface, không phải bằng lớp cha đó.
+
+### Kết quả rà — đã có sẵn, đúng (không đụng)
+
+- `ResourceNotFoundException`/`ForbiddenException`/`RateLimitedException`/
+  `BusinessException`/`IllegalArgumentException`/`IllegalStateException`/
+  `DataIntegrityViolationException`(23505)/`MaxUploadSizeExceededException`/
+  `MethodArgumentNotValidException`/`ResponseStatusException`/
+  `NoResourceFoundException`/`MissingServletRequestParameterException`/
+  `MultipartException`/`HttpMessageNotReadableException` — đúng handler, đúng mã.
+- `AccessDeniedException` (method-level `@PreAuthorize`) — đã đúng 403. Kiểm thêm:
+  `AuthorizationDeniedException` (Spring Security 6, lớp thay thế mặc định khi
+  `AuthorizationManager` từ chối) kế thừa THẲNG `AccessDeniedException` (javap xác
+  nhận) — tự động được bắt qua handler sẵn có, không cần thêm gì.
+- `HandlerMethodValidationException` (Bean Validation trên tham số CONTROLLER, vd
+  `@Validated` + `@Min` trên `@RequestParam`) kế thừa THẲNG `ResponseStatusException`
+  (javap xác nhận, mới từ Spring 6.1) — tự động được bắt qua handler MỤC 0-A, không
+  cần thêm.
+- 401/403 ở TẦNG FILTER (URL-level `denyAll()`/role-check, sai/thiếu JWT) đi qua
+  `JwtAuthEntryPoint`/`JwtAccessDeniedHandler` — KHÔNG qua `GlobalExceptionHandler` (2
+  đường xử lý tách biệt, đã đúng từ trước, đọc code xác nhận lại).
+- `TokenController./token` (login): chỉ bắt `BadCredentialsException`/
+  `DisabledException` cục bộ — CHỦ Ý không bắt `AuthenticationServiceException`/
+  `InternalAuthenticationServiceException` (lỗi thật bên trong lúc xác thực, vd
+  `PiiCipher` giải mã lỗi) — những cái đó ĐÚNG là phải rơi 500 (lỗi server thật, không
+  phải sai mật khẩu), không đụng.
+- `AccountExpiredException`/`LockedException`/`CredentialsExpiredException`: `User implements
+  UserDetails` có `isAccountNonExpired()`/`isAccountNonLocked()`/
+  `isCredentialsNonExpired()` đều hard-code `return true` (`User.java`) — 3 exception
+  này KHÔNG THỂ tự ném ra trong app hiện tại (dead path), không cần handler.
+
+### Khoảng trống thật — đã vá, mỗi loại có test riêng
+
+5 handler mới trong `GlobalExceptionHandler.java`
+(`handleTypeMismatch`/`handleConversionNotSupported`/`handleBindException`/
+`handleBeanValidation`/`handleFrameworkErrorResponse`), cụ thể:
+
+1. **`TypeMismatchException`** (và `MethodArgumentTypeMismatchException` kế thừa) → 400.
+   Vd thật: `GET /api/students/abc` khi `{id}` khai kiểu `Long`. Javap xác nhận: lớp
+   này KHÔNG implement `ErrorResponse` — khác biệt với đa số exception MVC khác, đây
+   là kiểu duy nhất KHÔNG tự mang status, chắc chắn rơi 500 trước bản vá.
+2. **`ConversionNotSupportedException`** (lớp con của #1 nhưng nghĩa khác — KHÔNG có
+   Converter đăng ký, lỗi CẤU HÌNH SERVER) → giữ nguyên 500, khai riêng để không bị
+   handler #1 nuốt nhầm qua kế thừa. Đúng quy ước chính Spring dùng
+   (`ResponseEntityExceptionHandler.handleConversionNotSupported` cũng giữ 500).
+3. **`BindException`** thô (bind ngầm vào POJO thường, không `@RequestBody`) → 400.
+   Hiện KHÔNG endpoint nào trong app rơi vào case này (rà grep, toàn dùng
+   `@RequestParam`/`@PathVariable` riêng lẻ hoặc `@RequestBody`+`@Valid`) — vá phòng hờ.
+4. **`ConstraintViolationException`** (jakarta.validation, đường Hibernate Validator cổ
+   điển) + **`MethodValidationException`** (đường mặc định mới Spring 6.1+ cho bean
+   `@Validated` KHÔNG phải controller, vd `@Service`) → 400. Hiện KHÔNG bean nào kích
+   hoạt được (rà grep, `@Validated` chỉ có đúng 1 chỗ —
+   `AdminInvoiceController`, cấp controller, 0 tham số nào gắn ràng buộc thật, nên case
+   controller cũng chưa từng kích hoạt) — vá phòng hờ, tránh lặp lại đúng lớp lỗi này
+   lần thứ 4 khi ai đó thêm `@Min`/`@Positive` sau này.
+5. **Họ `ErrorResponse` còn lại**, DÙNG CHUNG 1 handler (exception tự biết status đúng
+   của nó, không cần viết lại từng lớp): `ServletRequestBindingException` (400 — che
+   luôn 5 lớp con `MissingRequestValueException`/`MissingPathVariableException`/
+   `MissingRequestHeaderException`/`MissingMatrixVariableException`/
+   `MissingRequestCookieException` qua kế thừa, xác nhận qua javap — riêng
+   `MissingServletRequestParameterException` vẫn dùng handler cụ thể hơn có sẵn từ F6),
+   `MissingServletRequestPartException` (400, thiếu file multipart bắt buộc),
+   `HttpMediaTypeException` (415/406 — che cả `HttpMediaTypeNotSupportedException` VÀ
+   `HttpMediaTypeNotAcceptableException`), `HttpRequestMethodNotSupportedException`
+   (405 — vd gọi POST vào route chỉ có GET/PUT), `NoHandlerFoundException` (404, hiện
+   không kích hoạt được vì `spring.mvc.throw-exception-if-no-handler-found` không bật,
+   giữ phòng hờ), `AsyncRequestTimeoutException` (503), `ErrorResponseException` (lưới
+   hứng chung mọi lớp con KHÁC `ResponseStatusException`).
+
+**Cố ý ĐỂ NGUYÊN rơi 500, xác nhận qua javap KHÔNG implement `ErrorResponse`** (đúng
+chủ đích của Spring, không phải lỗ hổng còn sót): `HttpMessageNotWritableException`
+(serialize RESPONSE thất bại — lỗi code, không phải input client) và
+`ConversionNotSupportedException` (đã nói ở #2). Ngoài phạm vi truy gốc lần này (không
+phải "exception status thật bị ép sai") nên không đụng: exception nghiệp vụ tự ném
+qua `ResourceNotFoundException`/`ForbiddenException`/`BusinessException` — vẫn đúng vai
+trò cũ.
+
+### Phát hiện phụ khi vá — 1 test cũ đang PIN đúng lỗ hổng này
+
+`StudentBulkAssignRemovedIT` (P0-12, Đợt D — route bulk-assign xoá hẳn nhưng path
+`bulk-assign` khớp `{id}` của `GET/PUT /{id}` cùng controller nên trả
+`HttpRequestMethodNotSupportedException` thay vì 404) đã ghi nhận rõ trong Javadoc từ
+lúc viết: "405 bị báo thành 500, lỗ hổng nhỏ tiền tồn tại, ngoài phạm vi P0-12, không
+sửa". Bản vá #5 ở trên đóng ĐÚNG lỗ hổng test này pin lại — cập nhật assert từ 500 →
+405 kèm Javadoc giải thích, KHÔNG phải "sửa test cho xanh" che bug (bug đã sửa xong ở
+handler, test cập nhật theo hành vi đúng mới).
+
+### Test đỏ trước → xanh sau vá
+
+13 test mới trong `GlobalExceptionHandlerTest` (unit test thuần như 8 case đã có từ MỤC
+0-A/F6, gọi thẳng method handler): `typeMismatchException_mapsTo400NotUnhandled500`,
+`conversionNotSupportedException_staysAt500_notFalselyDowngradedTo400`,
+`bindException_mapsTo400NotUnhandled500`,
+`constraintViolationException_mapsTo400NotUnhandled500`,
+`methodValidationException_mapsTo400NotUnhandled500`,
+`servletRequestBindingException_mapsTo400NotUnhandled500`,
+`missingServletRequestPartException_mapsTo400NotUnhandled500`,
+`httpMediaTypeNotSupportedException_mapsTo415NotUnhandled500`,
+`httpMediaTypeNotAcceptableException_mapsTo406NotUnhandled500`,
+`httpRequestMethodNotSupportedException_mapsTo405NotUnhandled500`,
+`noHandlerFoundException_mapsTo404NotUnhandled500`,
+`asyncRequestTimeoutException_mapsTo503NotUnhandled500`,
+`errorResponseException_preservesCustomStatus_notUnhandled500`. Chạy suite lần đầu SAU
+khi thêm handler + 13 test mới (trước khi biết `StudentBulkAssignRemovedIT` sẽ đỏ):
+**728 test, 1 failed, 1 skipped** — đúng 1 ca đỏ, chính là
+`StudentBulkAssignRemovedIT.bulkAssignRouteNoLongerExists` (expected 500 nhưng thực tế
+405 — như dự đoán ở trên, không phải regression). Sửa assert xong, chạy lại:
+
+Full suite `test`: **728 test (715+13), 0 failure, 0 error, 1 skipped**.
+
+### Còn loại nào cố ý để rơi 500 không — trả lời rõ câu hỏi gốc
+
+Có, và đều có lý do cụ thể (không phải "quên"):
+1. `HttpMessageNotWritableException` — lỗi SERIALIZE response (Jackson không convert
+   được object trả về), luôn là bug code, không phải input sai.
+2. `ConversionNotSupportedException` — thiếu Converter/PropertyEditor đăng ký, lỗi cấu
+   hình server.
+3. `AuthenticationServiceException`/`InternalAuthenticationServiceException` từ
+   `TokenController./token` — lỗi thật bên trong lúc xác thực (khác sai mật khẩu).
+4. Mọi exception nghiệp vụ KHÔNG có trong danh sách MVC/Security/Bean-Validation chuẩn
+   (NPE, lỗi SQL thật ngoài unique-violation, bug logic...) — đúng vai trò của
+   catch-all, không phải phạm vi truy gốc lần này.
+
+Sau lần này, catch-all `Exception.class` chỉ còn nhận: 4 loại cố ý ở trên + lỗi thật
+ngoài dự tính (bug chưa biết). Không còn exception MVC/Security/Bean-Validation chuẩn
+nào rơi vào đó vì THIẾU handler — đã rà hết theo bytecode thật, không phải suy đoán.
+
+---

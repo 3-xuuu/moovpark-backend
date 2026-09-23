@@ -24,11 +24,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <p>KHÔNG assert 404: {@code StudentController} còn {@code GET/PUT "/{id}"} —
  * "bulk-assign" khớp {@code {id}} của các mapping đó, Spring thấy PATH khớp nhưng
  * METHOD (POST) không khớp → {@code HttpRequestMethodNotSupportedException} (bản
- * chất 405), KHÔNG phải "route không tồn tại" (404). Handler đó chưa có
- * {@code @ExceptionHandler} riêng trong {@code GlobalExceptionHandler} → rơi xuống
- * catch-all {@code Exception.class} → 500. Đây là lỗ hổng nhỏ tiền tồn tại (405 bị
- * báo thành 500), phát hiện khi viết test này — KHÔNG thuộc phạm vi P0-12, không
- * sửa, chỉ ghi nhận (xem ROLE-FIX-LOG.md).</p>
+ * chất 405), KHÔNG phải "route không tồn tại" (404).
+ *
+ * <p><b>Cập nhật (Đợt F truy gốc, 23/09/2026):</b> lúc viết test này (P0-12, Đợt D),
+ * {@code HttpRequestMethodNotSupportedException} chưa có {@code @ExceptionHandler}
+ * riêng trong {@code GlobalExceptionHandler} → rơi catch-all {@code Exception.class}
+ * → 500 (ghi nhận khi đó là lỗ hổng nhỏ tiền tồn tại, ngoài phạm vi P0-12, không sửa
+ * ngay). Đợt F rà lại toàn bộ họ exception Spring MVC tự mang status riêng qua
+ * interface {@code ErrorResponse} và vá một lần cho đủ (xem
+ * {@code GlobalExceptionHandler.handleFrameworkErrorResponse}, docs/security/
+ * ROLE-FIX-LOG.md) — endpoint này giờ trả đúng 405, không còn 500 nữa. Assert cập
+ * nhật theo hành vi đúng.</p>
  */
 class StudentBulkAssignRemovedIT extends RoleAuditTestSupport {
 
@@ -49,9 +55,10 @@ class StudentBulkAssignRemovedIT extends RoleAuditTestSupport {
         System.out.println("[P0-12-bulk] status=" + r.getResponse().getStatus() + " body=" + body(r));
         assertNotEquals(200, r.getResponse().getStatus(),
                 "bulk-assign phải bị xoá hẳn — không còn logic nào gán học viên vào lớp qua đường này.");
-        assertEquals(500, r.getResponse().getStatus(),
-                "Trạng thái thực tế mong đợi: 500 (HttpRequestMethodNotSupportedException chưa có "
-                        + "handler riêng, xem javadoc lớp) — không phải 404, vì \"bulk-assign\" khớp "
-                        + "{id} của GET/PUT /{id} khác trong cùng controller.");
+        assertEquals(405, r.getResponse().getStatus(),
+                "Trạng thái thực tế mong đợi: 405 Method Not Allowed (HttpRequestMethodNotSupportedException, "
+                        + "xem javadoc lớp) — không phải 404, vì \"bulk-assign\" khớp {id} của GET/PUT /{id} "
+                        + "khác trong cùng controller; và không còn là 500 kể từ Đợt F (GlobalExceptionHandler "
+                        + "giờ có handler riêng cho họ exception này).");
     }
 }
