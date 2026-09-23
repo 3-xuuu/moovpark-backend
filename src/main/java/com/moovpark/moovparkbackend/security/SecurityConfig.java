@@ -288,6 +288,12 @@ public class SecurityConfig {
                         .requestMatchers(Endpoints.PAYROLL_SELF_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC",
                                     "ACCOUNTANT", "HR", "TEACHER")
+                        // Đợt F2: domain riêng + bản đồ 2D — cấu hình hạ tầng/thương hiệu
+                        // cả chuỗi, hẹp hơn STAFF_ONLY_ROUTES bên dưới. PHẢI đứng TRƯỚC
+                        // STAFF_ONLY_ROUTES — "/api/partner/tenant-map"/"custom-domain" từng
+                        // nằm trong mảng đó, chuyển ra đây thì phải khai TRƯỚC để không lọt
+                        // xuống rule rộng hơn.
+                        .requestMatchers(Endpoints.TENANT_INFRA_ROUTES).hasAnyRole("CENTER", "COMPLEX")
                         // Staff-only: chặn token mobile gọi API quản trị tenant.
                         .requestMatchers(Endpoints.STAFF_ONLY_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         // Danh sách chứng chỉ / báo cáo (P0-5): path chính xác, không /**, để
@@ -299,6 +305,9 @@ public class SecurityConfig {
                                     "ACCOUNTANT", "HR", "TEACHER")
 
                         // ─── Đợt E MỤC 0: 4 nhóm route "mồ côi" khai tường minh (xem Endpoints.java) ───
+                        // Đợt F3: KB/settings hẹp hơn — PHẢI đứng TRƯỚC AI_ADMIN_ROUTES
+                        // (rule rộng hơn ngay dưới sẽ nuốt nếu để sau).
+                        .requestMatchers(Endpoints.AI_CONTENT_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACADEMIC")
                         .requestMatchers(Endpoints.AI_ADMIN_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
                         .requestMatchers(Endpoints.TENANT_INFO_ROUTES).hasAnyRole("CENTER", "COMPLEX")
                         .requestMatchers(Endpoints.SUPPORT_CHAT_INBOX_ROUTES).hasRole("SYSTEM_ADMIN")

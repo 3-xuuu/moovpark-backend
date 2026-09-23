@@ -3,6 +3,9 @@ package com.moovpark.moovparkbackend.exceptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -64,6 +67,37 @@ class GlobalExceptionHandlerTest {
                 new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Không tạo được phòng live HybeLive."));
 
         assertEquals(502, pd.getStatus());
+    }
+
+    /**
+     * ROLE-AUDIT Đợt F6 (23/09/2026) — phát hiện điều tra 34 endpoint trả 500 "bất
+     * ngờ" trong contract test MỤC 1: cả 34 cùng 1 nguyên nhân — thiếu
+     * {@code @RequestParam} bắt buộc, không phải bug nghiệp vụ riêng lẻ nào. Cùng
+     * lớp lỗi "status thật bị catch-all ép thành 500" đã vá cho
+     * {@link ResponseStatusException} ở MỤC 0-A.
+     */
+    @Test
+    void missingServletRequestParameter_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBadRequestBinding(
+                new MissingServletRequestParameterException("partnerId", "Integer"));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void multipartException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBadRequestBinding(
+                new MultipartException("Current request is not a multipart request"));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void httpMessageNotReadableException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBadRequestBinding(
+                new HttpMessageNotReadableException("Required request body is missing"));
+
+        assertEquals(400, pd.getStatus());
     }
 
     @Test

@@ -4247,3 +4247,119 @@ theo status (giống bản registrations thường đã làm đúng) là việc 
 `moovpark-web`, ngoài phạm vi repo này — cần giao riêng.
 
 ---
+
+## F2 — `custom-domain` + `tenant-map` hẹp còn CENTER/COMPLEX
+
+Trước đây `/api/partner/custom-domain/**` + `/api/partner/tenant-map/**` nằm
+chung `STAFF_ONLY_ROUTES` → mọi role staff (kể cả RECEPTION/SALES/ACCOUNTANT/
+HR) gọi được. Đây là cấu hình hạ tầng/thương hiệu CẢ CHUỖI (domain riêng, bản
+đồ 2D), không phải việc vận hành hàng ngày. Tách sang nhóm riêng
+`Endpoints.TENANT_INFRA_ROUTES`, hẹp còn `hasAnyRole("CENTER","COMPLEX")`,
+đăng ký TRƯỚC `STAFF_ONLY_ROUTES` trong `SecurityConfig`.
+
+**PARTNER (chi nhánh) bị loại — quyết định có chủ đích, không phải sót.**
+`CustomDomainServiceImpl.ALLOWED_TYPES = Set.of(COMPLEX, CENTER)` đã sẵn có
+guard tầng service chỉ cho tenant ROOT gán domain (mirror `assignSlug`) — role
+gate giờ khớp đúng ý đó thay vì để PARTNER lọt qua role-check rồi mới bị
+service từ chối. Không có `DelegatedCapability` nào cho việc này (khác
+`MANAGE_RECRUITMENT` ở RECRUITMENT_ROUTES) — thêm PARTNER vào đây bây giờ
+nghĩa là mọi chi nhánh tự ý đổi domain/bản đồ của chính nó, root không cấp
+phép gì cả. Cùng khuôn với `TENANT_CONTENT_ROUTES` (cũng CENTER/COMPLEX only,
+không PARTNER).
+
+Test đỏ trước (`TenantInfraOwnerOnlyIT`, 5 case, xác nhận qua stash/pop
+tạm thời tách riêng thay đổi role khỏi code để chạy lại đúng bản CŨ): 3/5 đỏ
+đúng dự kiến (RECEPTION/ACCOUNTANT/PARTNER-chi-nhánh bị chặn), 2/5 xanh sẵn
+(owner không đổi hành vi). Xanh cả 5 sau vá.
+
+## F3 — AI settings/KB mở thêm cho ACADEMIC
+
+`AiAdminController` đã có `requireOwner()` chặn ĐÚNG cho KB/settings/sandbox-
+token/usage/credits/cache-invalidate — không phải lỗ hổng thật (khác cảm giác
+ban đầu từ URL layer rộng). Nhưng `AI_ADMIN_ROUTES` (`/api/ai/**`) ở URL vẫn
+khai vội `STAFF_ROLES` từ lúc vá route "mồ côi" gấp ở Đợt E MỤC 0 — rộng hơn
+cần thiết, và ACADEMIC (role có lý do nghiệp vụ thật để soạn nội dung AI —
+tài liệu KB, tone trả lời) lại đang bị `requireOwner()` chặn nhầm cùng với
+RECEPTION/SALES.
+
+Vá 2 lớp: (1) URL — tách `Endpoints.AI_CONTENT_ROUTES`
+(`/api/ai/kb/**`, `/api/ai/settings`) hẹp còn CENTER/COMPLEX/PARTNER/ACADEMIC,
+đăng ký TRƯỚC `AI_ADMIN_ROUTES` rộng hơn; (2) controller — `requireOwner()` →
+`requireOwnerOrAcademic()` cho đúng 5 method (list/upload/delete KB,
+get/put settings) — CHỈ 5 method này, KHÔNG đụng usage/credits/credits-ledger/
+sandbox-token/cache-invalidate (vẫn owner-only, đúng phạm vi "#11,#12" đã nêu,
+không tự mở rộng thêm).
+
+Test đỏ trước (`AiContentAcademicAccessIT`, 4 case, mock `AiServiceClient` để
+cô lập khỏi moovpark-ai-service thật): 2/4 đỏ đúng dự kiến (ACADEMIC bị chặn
+sai ở cả KB và settings), 2/4 xanh sẵn (RECEPTION vẫn chặn, owner không đổi).
+Xanh cả 4 sau vá.
+
+## F4 — #18: `GET /api/partner/tuition-payment-provider` hẹp còn staff
+
+4/5 endpoint trong `TuitionPaymentProviderController` (`POST /payos`,
+`/vnpay`, `/stripe`, `DELETE`) đã có `@PreAuthorize("hasAnyRole('CENTER',
+'COMPLEX','PARTNER')")` + `DelegationGuard` đúng — CHỈ `GET` (xem trạng thái
+kết nối) KHÔNG có `@PreAuthorize` nào, dựa hoàn toàn vào
+`AUTHENTICATED_FALLBACK_ROUTES` (mở cho cả 14 role kể cả PARENT/TEACHER).
+Không lộ credential (`apiKey`/`checksumKey` không có trong response), nhưng
+"trung tâm đang dùng vendor thu tiền nào" vẫn là thông tin vận hành, không
+phải việc của phụ huynh/giáo viên. Thêm `@PreAuthorize` hẹp còn STAFF_ROLES,
+khớp mức độ với phần còn lại của controller.
+
+Test đỏ trước (`TuitionPaymentProviderStatusStaffOnlyIT`, 2 case): PARENT gọi
+được (200) trước vá, 403 sau vá; owner không đổi. Xanh cả 2 sau vá.
+
+**#13/#16/#17 — HOÃN.** Không còn giữ nguyên văn danh sách top-20 đã đánh số
+hôm trước (chỉ còn dữ liệu thô `/tmp/sensitive_filtered.txt` chưa đánh số) —
+hỏi lại, được yêu cầu bỏ qua thay vì đoán, quay lại sau khi có lại ghi chú gốc
+cho 3 mục này. Không tự suy đoán để tránh sửa nhầm việc liên quan tiền/dữ liệu
+học viên.
+
+## F6 — 34 endpoint "expected=403 actual=500": KHÔNG phải 34 bug riêng lẻ, MỘT nguyên nhân chung
+
+Lọc trong dữ liệu contract test MỤC 1 (đã sửa `resolveExpectedRoles`): 324
+dòng mismatch role×endpoint có `actualStatus=5xx`, gộp lại còn **34 endpoint
+duy nhất** (không phải 44 như số nhớ ban đầu — có thể lệch do đã sửa
+`resolveExpectedRoles` từ trước, không ảnh hưởng cách điều tra).
+
+Viết `ScratchF6Investigate500sIT` (SCRATCH, đã xoá sau khi dùng) — gọi lại
+CHÍNH XÁC 34 endpoint đó bằng caller đủ quyền thật (SYSTEM_ADMIN cho
+`/api/admin/**`, chủ trường cho phần còn lại), đọc log server thật
+(`GlobalExceptionHandler` đã `log.error` kèm exception) thay vì đoán qua
+response body (bị che thành "unexpected error"). Kết quả: **CẢ 34 case cùng
+đúng 3 loại exception Spring MVC chuẩn** — 30
+`MissingServletRequestParameterException` (thiếu `@RequestParam` bắt buộc:
+`partnerId`, `fromDate`, `status`, `userId`, `staffId`...), 3
+`MultipartException` (test gửi JSON thay vì multipart cho endpoint nhận file),
+1 `HttpMessageNotReadableException` (`POST /api/translation-reviews/approve-all`
+thiếu hẳn body). **0 case là bug nghiệp vụ/NPE/lỗi SQL thật** — không có gì bí
+ẩn, không phải 34 sự cố khác nhau cần điều tra riêng.
+
+**Nguyên nhân gốc — CÙNG LỚP LỖI đã vá cho `ResponseStatusException` ở MỤC
+0-A:** `GlobalExceptionHandler` là `@RestControllerAdvice` thuần (không kế
+thừa `ResponseEntityExceptionHandler`), nên KHÔNG có handler riêng cho 3
+exception Spring MVC tự map 400 theo mặc định — rơi thẳng xuống
+`@ExceptionHandler(Exception.class)`, ép 500 bất kể bản chất là lỗi client
+(thiếu tham số) chứ không phải server sập. In ra y hệt sự cố credit-wallet
+(MỤC 0-A): "tưởng 500 = server sập", thực ra "sai mã, đúng bản chất 400".
+
+Vá: thêm `GlobalExceptionHandler.handleBadRequestBinding` — 1 handler cho cả
+3 loại (`MissingServletRequestParameterException`, `MultipartException`,
+`HttpMessageNotReadableException`) → 400, log DEBUG (lỗi client, không phải
+bug server). Không đụng `MaxUploadSizeExceededException` (đã có handler
+riêng, cụ thể hơn `MultipartException` — Spring tự chọn handler cụ thể nhất,
+không xung đột).
+
+Test: 3 case mới trong `GlobalExceptionHandlerTest` (unit test thuần, gọi
+thẳng handler — cùng kiểu với 5 case `ResponseStatusException` đã có từ MỤC
+0-A). Xác nhận lại bằng cách chạy lại `ScratchF6Investigate500sIT`: cả 34/34
+endpoint đổi từ `status=500` sang `status=400` — SỬA ĐÚNG CHỖ, ảnh hưởng TOÀN
+APP (mọi endpoint thiếu `@RequestParam` bắt buộc, không riêng 34 cái này).
+
+### Kết quả
+
+Full suite `test`: **715 test (701+14: 5 F2 + 4 F3 + 2 F4 + 3
+GlobalExceptionHandlerTest), 0 failure, 0 error, 1 skipped**.
+
+---

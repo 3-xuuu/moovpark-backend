@@ -6,11 +6,14 @@ import org.postgresql.util.ServerErrorMessage;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -278,6 +281,39 @@ public class GlobalExceptionHandler {
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(status, message);
         problemDetail.setTitle(status.getReasonPhrase());
         problemDetail.setType(URI.create("https://moovpark.com/errors/" + status.value()));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
+        return problemDetail;
+    }
+
+    /**
+     * ROLE-AUDIT Đợt F6 (23/09/2026): phát hiện khi điều tra 34 endpoint trả 500 bất
+     * ngờ trong contract test MỤC 1 — TOÀN BỘ 34 case đều CÙNG một nguyên nhân,
+     * không phải bug nghiệp vụ riêng lẻ nào: thiếu {@code @RequestParam} bắt buộc
+     * (30 case {@link MissingServletRequestParameterException}), gửi JSON thay vì
+     * multipart cho endpoint nhận file (3 case {@link MultipartException}), hoặc
+     * thiếu hẳn request body (1 case {@link HttpMessageNotReadableException}) — cả
+     * 3 lớp exception này Spring MVC tự map 400 theo mặc định, nhưng
+     * {@code @RestControllerAdvice} có {@code @ExceptionHandler(Exception.class)}
+     * BẮT TRƯỚC hành vi mặc định đó (Spring chọn handler khớp kiểu CỤ THỂ nhất
+     * trong số các {@code @ExceptionHandler} đã khai, không phải hành vi framework
+     * chưa bị override) → rơi thẳng xuống {@link #handleGlobalException}, ép 500.
+     * CÙNG LỚP LỖI với {@link ResponseStatusException} đã vá ở Đợt E MỤC 0-A (event
+     * credit-wallet: request thiếu dữ liệu, tưởng "server sập" nhưng thực ra là
+     * "thiếu tham số" — chỉ hiện sai mã, không phải lỗ hổng phân quyền).
+     *
+     * <p>Log DEBUG (client gửi thiếu, không phải bug server) — khác {@code ERROR}
+     * của {@link #handleGlobalException}.</p>
+     */
+    @ExceptionHandler({MissingServletRequestParameterException.class, MultipartException.class,
+            HttpMessageNotReadableException.class})
+    public ProblemDetail handleBadRequestBinding(Exception ex) {
+        String message = "Missing or malformed request data: " + ex.getMessage();
+        log.debug("Bad request binding ({}): {}", ex.getClass().getSimpleName(), ex.getMessage());
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, message);
+        problemDetail.setTitle("Bad Request");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/bad-request"));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", message);
         return problemDetail;

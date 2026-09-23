@@ -216,6 +216,22 @@ public class Endpoints {
     };
 
     /**
+     * ROLE-AUDIT Đợt F3 (23/09/2026): KB + settings của trợ lý AI là nội dung
+     * học vụ (tài liệu tri thức, tone/hướng dẫn trả lời) — hẹp hơn phần còn lại
+     * của {@code AI_ADMIN_ROUTES} (chat history, usage, credit — vẫn
+     * {@code STAFF_ROLES}/owner tuỳ endpoint, xem {@code AiAdminController}).
+     * PHẢI đứng TRƯỚC {@code AI_ADMIN_ROUTES} trong SecurityConfig — nếu để
+     * sau sẽ bị nuốt bởi rule rộng hơn. Role ở đây chỉ là cửa NGOÀI (ai được
+     * thử gọi); {@code requireOwnerOrAcademic} trong controller mới là chốt
+     * thật (owner HOẶC ACADEMIC, RECEPTION/SALES/ACCOUNTANT/HR dù có role đúng
+     * nhóm STAFF_ROLES cũng không qua được tầng đó).
+     */
+    public static final String[] AI_CONTENT_ROUTES = {
+            "/api/ai/kb", "/api/ai/kb/**",
+            "/api/ai/settings",
+    };
+
+    /**
      * Landing page subdomain + trang pháp lý — chỉ chủ trường root. {@code partnerId}
      * LUÔN tự suy từ {@code partnerService.findByUserId(caller)}, không nhận từ
      * client → không có đường IDOR cross-tenant (đã viết test khoá bất biến này,
@@ -563,10 +579,26 @@ public class Endpoints {
             "/api/reports", "/api/reports/page",
     };
 
-    public static final String[] STAFF_ONLY_ROUTES = {
-            "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
+    /**
+     * ROLE-AUDIT Đợt F2 (23/09/2026): domain riêng + bản đồ 2D là cấu hình hạ
+     * tầng/thương hiệu của CẢ CHUỖI, không phải việc vận hành hàng ngày —
+     * trước đây nằm chung {@code STAFF_ONLY_ROUTES} (mọi role staff kể cả
+     * RECEPTION/SALES/ACCOUNTANT/HR gọi được), tách riêng hẹp còn CENTER/
+     * COMPLEX. KHÔNG gồm PARTNER (chi nhánh) — dù {@code CustomDomainServiceImpl}
+     * thao tác trực tiếp trên {@code partnerId} của caller (kỹ thuật cho phép 1
+     * chi nhánh có domain riêng), sản phẩm hiện chưa có cơ chế
+     * {@code DelegatedCapability} nào cho việc này (khác {@code MANAGE_RECRUITMENT}
+     * ở RECRUITMENT_ROUTES) — thêm PARTNER vào đây bây giờ nghĩa là MỌI chi
+     * nhánh tự ý đổi domain/bản đồ của chính nó mà root không cấp phép gì cả.
+     * Cùng khuôn với {@code TENANT_CONTENT_ROUTES} (cũng CENTER/COMPLEX only).
+     */
+    public static final String[] TENANT_INFRA_ROUTES = {
             "/api/partner/tenant-map", "/api/partner/tenant-map/**",
             "/api/partner/custom-domain", "/api/partner/custom-domain/**",
+    };
+
+    public static final String[] STAFF_ONLY_ROUTES = {
+            "/api/partner/moovpass-keys", "/api/partner/moovpass-keys/**",
             "/api/certificate-templates", "/api/certificate-templates/**",
             "/api/moovpass", "/api/moovpass/**",          // non-app: keys/lookup/scan (cards ở /api/app/moovpass đã thuộc MOBILE_APP_ROUTES)
             "/api/partners/*/dashboard", "/api/partners/*/dashboard/**",
