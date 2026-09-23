@@ -11,6 +11,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
@@ -241,6 +242,44 @@ public class GlobalExceptionHandler {
                 errors.put(error.getField(), error.getDefaultMessage()));
         problemDetail.setProperty("invalidParams", errors);
  
+        return problemDetail;
+    }
+
+    /**
+     * {@link ResponseStatusException} mang status THẬT do code chủ động ném (401 sai
+     * service-key ở {@code AiCreditWalletController}/{@code AiContextController}/
+     * {@code AiIntakeController}, 404/409 ở {@code AiSuggestedQuestionServiceImpl}, 502
+     * upstream lỗi ở {@code HybeLiveSessionClient}...). TRƯỚC handler này không tồn tại
+     * → mọi trường hợp trên rơi xuống {@link #handleGlobalException}, bị ép cứng thành
+     * 500 bất kể status thật — phát hiện khi đối chiếu docker log prod: {@code verify()}
+     * ném đúng 401 nhưng client nhận 500 (Đợt E MỤC 0-A, docs/security/ROLE-FIX-LOG.md).
+     *
+     * <p>WHY tách khỏi {@link #handleGlobalException} thay vì chỉ đổi handler đó: Spring
+     * chọn {@code @ExceptionHandler} theo kiểu cụ thể nhất khớp exception, không theo thứ
+     * tự khai báo trong class — {@link ResponseStatusException} sẽ tự khớp handler NÀY
+     * trước {@code Exception.class} dù đặt ở đâu trong file. Đặt trước
+     * {@code handleGlobalException} chỉ để đọc code theo đúng thứ tự ưu tiên logic.</p>
+     *
+     * <p>Log mức DEBUG cho 4xx (client lỗi, không phải bug), ERROR kèm stack trace cho
+     * 5xx (upstream/hệ thống lỗi, cùng mức như {@link #handleGlobalException}) — không
+     * làm ngập log ERROR bằng những request "sai key"/"not found" bình thường.</p>
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ProblemDetail handleResponseStatusException(ResponseStatusException ex) {
+        HttpStatus status = HttpStatus.valueOf(ex.getStatusCode().value());
+        String message = ex.getReason() != null ? ex.getReason() : status.getReasonPhrase();
+
+        if (status.is5xxServerError()) {
+            log.error("ResponseStatusException {}: {}", status.value(), message, ex);
+        } else {
+            log.debug("ResponseStatusException {}: {}", status.value(), message);
+        }
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(status, message);
+        problemDetail.setTitle(status.getReasonPhrase());
+        problemDetail.setType(URI.create("https://moovpark.com/errors/" + status.value()));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
         return problemDetail;
     }
 
