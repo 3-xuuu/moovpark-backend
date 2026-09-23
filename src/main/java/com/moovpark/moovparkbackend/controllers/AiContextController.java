@@ -2,16 +2,14 @@ package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.AiContextResponse;
 import com.moovpark.moovparkbackend.dto.response.AiContextSlice;
+import com.moovpark.moovparkbackend.security.AiServiceKeyGuard;
 import com.moovpark.moovparkbackend.services.AiContextService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -24,9 +22,11 @@ import java.util.List;
  *     Dữ liệu trả về CHỈ là public (như landing) nên không nhạy cảm hơn. Service-
  *     key là lớp chống scrape + để về sau siết/nới không đụng Security config.
  *
- * WHY key optional (blank = bỏ qua)?
- *   → Chưa cấu hình APP_AI_SERVICE_KEY (dev/local) vẫn gọi được để test. Khi set
- *     key ở prod thì bắt buộc khớp header X-AI-Service-Key, sai → 401.
+ * WHY không còn "key rỗng = bỏ qua gate"?
+ *   → Đợt E MỤC 0-A: fail-open khi thiếu cấu hình là chính lỗ hổng bị audit phát
+ *     hiện ở AiCreditWalletController (cùng pattern copy-paste). {@link AiServiceKeyGuard}
+ *     giờ luôn đòi khớp khoá ở tầng request; "cho phép chạy khi chưa có khoá" chỉ còn
+ *     ở tầng KHỞI ĐỘNG ứng dụng (profile dev/test), xem javadoc của guard.
  *
  * WHY tách slice endpoint (programs/teachers/…) thay vì chỉ 1 gói gộp?
  *   → Moov AI thường chỉ cần 1 nhóm dữ liệu cho 1 câu hỏi → gọi đúng slice để
@@ -40,9 +40,7 @@ import java.util.List;
 public class AiContextController {
 
     private final AiContextService aiContextService;
-
-    @Value("${app.ai.service-key:}")
-    private String serviceKey;
+    private final AiServiceKeyGuard serviceKeyGuard;
 
     @Operation(summary = "[Deprecated] Get FULL public AI knowledge bundle. "
             + "Ưu tiên các slice endpoint (/programs, /teachers, …) để giảm token.")
@@ -52,7 +50,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getContext(partnerId, lang));
     }
 
@@ -62,7 +60,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getProfile(partnerId, lang));
     }
 
@@ -72,7 +70,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getPrograms(partnerId, lang));
     }
 
@@ -82,7 +80,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getTeachers(partnerId, lang));
     }
 
@@ -92,7 +90,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getFaqs(partnerId, lang));
     }
 
@@ -102,7 +100,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getPricing(partnerId, lang));
     }
 
@@ -112,7 +110,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getTuitionPlans(partnerId, lang));
     }
 
@@ -122,7 +120,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getReviews(partnerId, lang));
     }
 
@@ -132,7 +130,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getEvents(partnerId, lang));
     }
 
@@ -142,7 +140,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getClasses(partnerId, lang));
     }
 
@@ -155,7 +153,7 @@ public class AiContextController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getSchedule(partnerId, lang, from, to));
     }
 
@@ -165,14 +163,7 @@ public class AiContextController {
             @PathVariable Integer partnerId,
             @RequestParam(required = false) String lang,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(aiContextService.getSuggestedQuestions(partnerId, lang));
-    }
-
-    /** Chỉ enforce khi key đã cấu hình → tránh vỡ dev/local chưa set env. */
-    private void verifyKey(String key) {
-        if (serviceKey != null && !serviceKey.isBlank() && !serviceKey.equals(key)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid AI service key");
-        }
     }
 }

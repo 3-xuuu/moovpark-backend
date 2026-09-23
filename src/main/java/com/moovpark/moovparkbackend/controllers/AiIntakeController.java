@@ -3,16 +3,14 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiHandoffRequest;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadRequest;
 import com.moovpark.moovparkbackend.dto.request.AiIntakeRequests.AiLeadResponse;
+import com.moovpark.moovparkbackend.security.AiServiceKeyGuard;
 import com.moovpark.moovparkbackend.services.LeadService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
@@ -28,6 +26,11 @@ import java.util.Map;
  *   → Form public dedupe/notify/rate-limit theo slug + honeypot cho browser. Luồng AI cần
  *     dedupe 7 ngày theo SĐT + gộp note, và không có browser để honeypot. Tách để hai
  *     luồng không kéo nhau.
+ *
+ * <p>Chưa có rate-limit nào ở 2 endpoint này (chỉ có dedupe 7 ngày theo SĐT/email ở
+ * {@code createLead}, KHÔNG có gì ở {@code handoff}) — service-key rò rỉ có thể bị lạm dụng
+ * để spam lead giả / dội thông báo SALES liên tục. Ghi nhận đề xuất, CHƯA làm (Đợt E
+ * MỤC 0-A việc 2, xem docs/security/ROLE-FIX-LOG.md).</p>
  */
 @RestController
 @RequiredArgsConstructor
@@ -36,16 +39,14 @@ import java.util.Map;
 public class AiIntakeController {
 
     private final LeadService leadService;
-
-    @Value("${app.ai.service-key:}")
-    private String serviceKey;
+    private final AiServiceKeyGuard serviceKeyGuard;
 
     @Operation(summary = "AI tool create_lead → lead source AI_CHAT (dedupe 7 ngày theo SĐT).")
     @PostMapping("/leads")
     public ResponseEntity<AiLeadResponse> createLead(
             @Valid @RequestBody AiLeadRequest request,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         return ResponseEntity.ok(leadService.submitFromAi(request));
     }
 
@@ -54,15 +55,8 @@ public class AiIntakeController {
     public ResponseEntity<Map<String, Object>> handoff(
             @Valid @RequestBody AiHandoffRequest request,
             @RequestHeader(value = "X-AI-Service-Key", required = false) String key) {
-        verifyKey(key);
+        serviceKeyGuard.verify(key);
         leadService.requestAiHandoff(request);
         return ResponseEntity.ok(Map.of("ok", true));
-    }
-
-    /** Giống AiContextController: key blank ở dev = bỏ gate; prod bắt buộc khớp. */
-    private void verifyKey(String key) {
-        if (serviceKey != null && !serviceKey.isBlank() && !serviceKey.equals(key)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid AI service key");
-        }
     }
 }
