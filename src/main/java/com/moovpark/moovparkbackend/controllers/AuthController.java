@@ -4,8 +4,8 @@ import com.moovpark.moovparkbackend.dto.request.AuthRequests.*;
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
-import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.services.AuthService;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.MoovPassService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,7 +40,7 @@ public class AuthController {
     private final AuthService authService;
     private final MoovPassService moovPassService;
     private final PasswordEncoder passwordEncoder;
-    private final StaffRepository staffRepository;
+    private final CallerContextService callerContextService;
 
     // ──────────────────── App Login (Teacher / Parent) ────────────────────
 
@@ -380,9 +380,11 @@ public class AuthController {
     }
 
     private Integer requireSelfStaff(User user, Integer requestedStaffId) {
-        Integer selfId = staffRepository.findByUserId(user.getId())
-                .map(staff -> staff.getId())
-                .orElseThrow(() -> new ForbiddenException("Only staff accounts may scan passes."));
+        // ROLE-AUDIT P1-3: phạm vi của caller chỉ suy qua CallerContextService.
+        Integer selfId = callerContextService.resolve(user).staffId();
+        if (selfId == null) {
+            throw new ForbiddenException("Only staff accounts may scan passes.");
+        }
         if (requestedStaffId != null && !selfId.equals(requestedStaffId)) {
             throw new ForbiddenException("Scanner identity must match the signed-in staff account.");
         }

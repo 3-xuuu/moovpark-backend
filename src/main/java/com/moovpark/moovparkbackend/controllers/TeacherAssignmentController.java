@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.TeacherAssignmentResponses.AssignableTeacherPage;
 import com.moovpark.moovparkbackend.dto.response.TeacherAssignmentResponses.AssignmentDetail;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.TeacherAssignmentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -36,8 +37,8 @@ public class TeacherAssignmentController {
 
     private final TeacherAssignmentService assignmentService;
     private final com.moovpark.moovparkbackend.repositories.PartnerRepository partnerRepository;
-    private final com.moovpark.moovparkbackend.repositories.StaffRepository staffRepository;
     private final com.moovpark.moovparkbackend.repositories.TeacherRepository teacherRepository;
+    private final CallerContextService callerContextService;
 
     @Operation(summary = "List teacher pool cua complex/center kem trang thai assignment cho zone")
     @GetMapping
@@ -107,31 +108,25 @@ public class TeacherAssignmentController {
      *
      * WHY khong dung loadZone cu (parentId != null) cho root caller?
      *   -> Chi check "la zone" chua du; phai check "thuoc dung root cua caller".
+     *
+     * ROLE-AUDIT P1-3: thay 2 lan tu tra partnerRepository/staffRepository.findByUserId
+     * bang CallerContextService.resolve() — chinh no da lam DUNG cung logic nay ben
+     * trong (tenantContext(): node = staff.getPartnerId() hoac partner so huu, isRootNode
+     * = node.getParentId() == null) cho CA partner-owner LAN staff, khong can phan biet
+     * 2 nhanh rieng nua. Hanh vi giu nguyen — xem TeacherAssignmentZoneResolutionIT
+     * (viet TRUOC refactor, xac nhan xanh voi code goc, van xanh sau refactor).
      */
     private Integer resolveZoneId(User user, Integer requestedZoneId) {
-        var partnerOpt = partnerRepository.findByUserId(user.getId());
-        if (partnerOpt.isPresent()) {
-            var partner = partnerOpt.get();
-            // Zone leaf (PARTNER): chinh ho la zone → bo qua param.
-            if (partner.getParentId() != null) return partner.getId();
-            // Root tenant (CENTER/COMPLEX): phai chon zone con.
-            return requireZoneOfRoot(requestedZoneId, partner.getId());
+        var ctx = callerContextService.resolve(user);
+        if (!ctx.persona().isTenant()) {
+            throw new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException(
+                    "No zone context for user " + user.getId());
         }
-        // Staff (ACADEMIC): partnerId co the la ROOT (academic toan chuoi) HOAC
-        //   ZONE leaf (academic uy quyen cho 1 chi nhanh — branch delegation,
-        //   StaffServiceImpl.resolveTargetBranch gan staff.partnerId = zone).
-        Integer staffPartnerId = staffRepository.findByUserId(user.getId())
-                .map(com.moovpark.moovparkbackend.models.Staff::getPartnerId)
-                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException(
-                        "No zone context for user " + user.getId()));
-        var staffPartner = partnerRepository.findById(staffPartnerId)
-                .orElseThrow(() -> new com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException(
-                        "No partner for staff context " + staffPartnerId));
-        // Zone-scoped academic: chinh partner cua ho LA zone → fixed, bo qua param
-        //   (mirror PARTNER leaf case o tren). Khong yeu cau chon chi nhanh.
-        if (staffPartner.getParentId() != null) return staffPartner.getId();
-        // Root academic (toan chuoi): bat buoc chon zone con cua root.
-        return requireZoneOfRoot(requestedZoneId, staffPartnerId);
+        // Zone leaf (PARTNER so huu hoac staff uy quyen 1 chi nhanh): chinh ho la zone
+        //   → bo qua param.
+        if (!ctx.isRootNode()) return ctx.partnerId();
+        // Root tenant (CENTER/COMPLEX so huu, hoac academic toan chuoi): phai chon zone con.
+        return requireZoneOfRoot(requestedZoneId, ctx.partnerId());
     }
 
     /** Bat buoc chon zone + validate la con truc tiep cua root → tra ve zoneId hop le. */

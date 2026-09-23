@@ -168,11 +168,17 @@ public class PartnerController {
         // WHY live-fetch thay vì chỉ dựa claim JWT: claim mint lúc login → root cấp
         //   quyền xong, zone phải đăng nhập lại mới thấy. Đọc thẳng DB → chỉ cần F5.
         //   Root/staff/teacher không có partner-with-parent → trả rỗng (không bị gate).
-        List<String> caps = partnerRepository.findByUserId(user.getId())
-                .map(p -> p.getDelegatedCapabilities() == null
-                        ? List.<String>of()
-                        : p.getDelegatedCapabilities().stream().map(Enum::name).toList())
-                .orElseGet(List::of);
+        // ROLE-AUDIT P1-3: phạm vi của caller chỉ suy qua CallerContextService —
+        //   partnerRepository.findById (không phải findByUserId) chỉ để lấy chi tiết caps
+        //   SAU KHI đã biết chắc caller là chủ (owner), không phải để tự suy caller là ai.
+        var context = callerContextService.resolve(user);
+        List<String> caps = context.isOwner()
+                ? partnerRepository.findById(context.partnerId())
+                        .map(p -> p.getDelegatedCapabilities() == null
+                                ? List.<String>of()
+                                : p.getDelegatedCapabilities().stream().map(Enum::name).toList())
+                        .orElseGet(List::of)
+                : List.of();
         return ResponseEntity.ok(caps);
     }
 

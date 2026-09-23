@@ -351,11 +351,13 @@ public class ChatController {
                     // Nhân viên trường (hoặc chủ trường) nhắn thẳng cho phụ huynh từ danh bạ
                     // school-web — đối phương không nằm ở bảng Teacher lẫn Parent. Rơi vào
                     // nhánh "Teacher" như trước là phụ huynh thấy một "Giáo viên" tên "Unknown".
-                    var staffOpt = staffRepository.findByUserId(otherId);
-                    boolean schoolSide = staffOpt.isPresent() || partnerRepository.findByUserId(otherId).isPresent();
+                    // ROLE-AUDIT P1-3: tra định danh người KHÁC (không phải scope của
+                    // caller) qua ChatUserNameResolver thay vì gọi thẳng repository ở đây.
+                    var staffIdOpt = userNameResolver.staffIdIfStaff(otherId);
+                    boolean schoolSide = userNameResolver.isSchoolSide(otherId, staffIdOpt);
                     return Map.<String, Object>of(
                             "partnerType", schoolSide ? "Staff" : "Teacher",
-                            "partnerId", staffOpt.map(s -> (Object) s.getId()).orElse(0),
+                            "partnerId", staffIdOpt.map(id -> (Object) id).orElse(0),
                             "partnerUserId", otherId,
                             "partnerName", resolveUserName(otherId),
                             "lastMessage", previewFor(msg.getMessageText(), msg),

@@ -93,6 +93,9 @@ dependencies {
     //   ra khoi file de bat loi font (tieng Viet hoa "#"); chi dem byte thi test van xanh.
     //   Ghim dung version transitive (2.0.24): pdfbox 3 doi API (Loader.loadPDF).
     testImplementation 'org.apache.pdfbox:pdfbox:2.0.24'
+    // ArchUnit — ROLE-AUDIT P1-3: khoá kiến trúc "controller không tự tra
+    //   partnerRepository/staffRepository.findByUserId" bằng test, không chỉ bằng quy ước.
+    testImplementation 'com.tngtech.archunit:archunit-junit5:1.3.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 

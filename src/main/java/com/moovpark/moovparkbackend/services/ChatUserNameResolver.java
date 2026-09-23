@@ -4,6 +4,8 @@ import com.moovpark.moovparkbackend.models.Parent;
 import com.moovpark.moovparkbackend.models.Teacher;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
 import com.moovpark.moovparkbackend.repositories.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +31,8 @@ public class ChatUserNameResolver {
     private final TeacherRepository teacherRepository;
     private final ParentRepository parentRepository;
     private final UserRepository userRepository;
+    private final StaffRepository staffRepository;
+    private final PartnerRepository partnerRepository;
 
     /**
      * Tên hiển thị của {@code userId}. Không bao giờ trả null — một bong bóng chat
@@ -40,5 +44,23 @@ public class ChatUserNameResolver {
                 .or(() -> parentRepository.findByUserId(userId).map(Parent::getFullName))
                 .or(() -> userRepository.findById(userId).map(User::getFullName))
                 .orElse("#" + userId);
+    }
+
+    /**
+     * {@code userId} là nhân viên/chủ trường (không phải Teacher/Parent) — dùng để phân
+     * loại "phía trường" trong nhãn hội thoại web (ROLE-AUDIT P1-3, ArchUnit: tra định
+     * danh người KHÁC — không phải phạm vi của caller — nên đặt ở đây thay vì
+     * {@code CallerContextService}, vốn chỉ dành cho "caller là ai").
+     *
+     * @return {@code staffId} nếu {@code userId} có row {@code staffs}; rỗng nếu là chủ
+     *         trường (Partner, không có row Staff) hoặc không thuộc "phía trường" nào cả.
+     */
+    public java.util.Optional<Integer> staffIdIfStaff(Integer userId) {
+        return staffRepository.findByUserId(userId).map(s -> s.getId());
+    }
+
+    /** {@code userId} là nhân viên HOẶC chủ trường (Partner) — "phía trường" nói chung. */
+    public boolean isSchoolSide(Integer userId, java.util.Optional<Integer> staffIdIfStaff) {
+        return staffIdIfStaff.isPresent() || partnerRepository.findByUserId(userId).isPresent();
     }
 }
