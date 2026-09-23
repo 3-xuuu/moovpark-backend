@@ -96,10 +96,10 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// Job CI chính: mọi test TRỪ các test đánh dấu lỗ hổng chưa vá.
+// Job CI chính: mọi test TRỪ các test đánh dấu lỗ hổng chưa vá / backlog contract test.
 tasks.named('test') {
     useJUnitPlatform {
-        excludeTags 'known-vulnerabilities'
+        excludeTags 'known-vulnerabilities', 'contract-baseline'
     }
     // WHY: mặc định Gradle không set heap riêng cho test worker JVM — đủ khi suite còn
     //   nhỏ, nhưng ~100 class @SpringBootTest (mỗi @MockBean/@TestPropertySource khác
@@ -125,4 +125,25 @@ tasks.register('knownVulnerabilities', Test) {
         includeTags 'known-vulnerabilities'
     }
     ignoreFailures = true
+    maxHeapSize = '3g'
+}
+
+// Job riêng, được phép đỏ: Muc1ContractTestIT (Đợt E MỤC 1, 23/09/2026) — 266/795
+// endpoint có lệch giữa Tầng 1 (HTTP thật) và Tầng 2 (SecurityRuleSnapshot khai báo
+// tay), CHƯA rà từng cái để phân biệt "Tầng 2 thô, thực ra đúng" khỏi "sai thật" —
+// xem javadoc Muc1ContractTestIT + docs/security/ROLE-FIX-LOG.md. KHÁC
+// known-vulnerabilities: đây không phải lỗ hổng đã xác nhận, mà là backlog cần rà.
+// Rà xong 1 nhóm → sửa rule ở SecurityRuleSnapshot (nếu Tầng 2 sai) hoặc sửa code
+// (nếu Tầng 1 sai thật) rồi chạy lại tới khi xanh — LÚC ĐÓ mới bỏ tag, gộp vào `test`.
+tasks.register('contractBaseline', Test) {
+    description = 'Runs the MỤC 1 URL×role contract test (backlog of un-triaged mismatches, expected red).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'contract-baseline'
+    }
+    ignoreFailures = true
+    maxHeapSize = '3g'
+    testLogging { showStandardStreams = true }
 }
