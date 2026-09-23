@@ -4580,4 +4580,35 @@ vẫn 200 (F5e, xác nhận không siết nhầm). Chạy riêng 3 file liên qu
 `P013ClassScheduleWriteRestrictionIT` để đối chiếu không phá khuôn cũ): **12/12 xanh**
 (5+3+4). Full suite `test`: **733 test (728+5), 0 failure, 0 error, 1 skipped**.
 
+### Kiểm FE trước khi push — có lỗ hổng UX thật, quyết định: deploy vẫn, nợ FE riêng
+
+Trước khi push, cho 1 subagent đọc `D:\moovpark\moovpark-web-security` (chỉ đọc, không
+sửa) để kiểm 4 endpoint vừa hẹp lại có đang hiện nút cho RECEPTION/SALES không. Kết quả:
+
+- `PATCH .../status` — **có hiện** (`students-client.tsx:351-372`, dropdown đổi trạng
+  thái, gate bằng `canEdit` — `true` cho cả RECEPTION/SALES qua
+  `use-role-permissions.ts`).
+- `POST .../withdraw` — **không hề nối vào UI nào** — `studentService.withdrawClasses`
+  tồn tại nhưng 0 nơi gọi trong toàn bộ FE (dead code có sẵn từ trước, không riêng đợt
+  này) — 0 rủi ro tăng thêm.
+- `POST .../import` — **có hiện** (nút "Import Excel", gate bằng `canCreate` — cũng
+  `true` cho cả 2 role). Đáng chú ý: bấm CHỌN FILE đã tự bắn request dry-run
+  (`commit=false`) ngay, tức là RECEPTION/SALES ăn 403 ngay lúc chọn file, chưa cần bấm
+  "Xác nhận nhập".
+- `POST .../import/annotated` — **có hiện** (nút tải file đã khoanh lỗi, cùng modal, cùng
+  gate `canCreate`).
+
+`use-role-permissions.ts` cấp CRUD "students" trọn gói cho RECEPTION/SALES, kèm comment
+lý do có thật: *"RECEPTION cần create Student khi khách quầy ghi danh"*, *"SALES cần
+create Student/Registration khi chốt sale"* — nhưng đó là lý do cho **TẠO MỚI**
+(`createStudent`, KHÔNG đụng ở Đợt F5), FE chưa từng tách quyền theo TỪNG hành động
+trong "students" — không hẳn là quyết định có chủ đích riêng cho đổi trạng thái/import.
+
+**Hỏi lại trước khi push — anh chọn: "Deploy ngay, ghi nợ sửa FE riêng (khớp F1)".**
+Cùng khuôn với lỗ hổng FE đã ghi nhận ở F1 (`event-registrations/registrations-client.tsx`
+vẫn hiện nút Xoá mọi status) — backend đúng chính sách trước (fail-closed, RECEPTION/SALES
+ăn 403 rõ ràng thay vì âm thầm sai), sửa FE (ẩn nút theo `canEdit`/`canCreate` tinh hơn,
+message rõ hơn cho 403) là việc RIÊNG của repo `moovpark-web`, ngoài phạm vi repo này —
+cần giao riêng.
+
 ---
