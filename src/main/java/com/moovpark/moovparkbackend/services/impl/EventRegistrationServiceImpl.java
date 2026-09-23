@@ -377,21 +377,26 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
                 .build();
     }
 
+    /**
+     * ROLE-AUDIT Đợt F1 (23/09/2026): trước đây xoá CONFIRMED tự động
+     * {@code rejectInvoice} + giảm counter RỒI hard-delete — "tự dọn dẹp" để
+     * xoá "thành công" thay vì chặn lại, mất luôn dấu vết registration đã
+     * CONFIRMED (có invoice/doanh thu gắn vào). FE cũ hiện nút Xoá cho MỌI
+     * status (comment "Always available: Delete"), không có gate client nào.
+     *
+     * <p>Chặn CONFIRMED, trỏ sang {@code POST /{id}/cancel}
+     * ({@link #cancelRegistration}) — soft-cancel đã có sẵn, giảm counter
+     * đúng cách, không đụng invoice. PENDING/REJECTED/CANCELLED không có
+     * invoice/doanh thu gắn vào — hard-delete vẫn an toàn, giữ nguyên.</p>
+     */
     @Override
     @Transactional
     public void deleteRegistration(User caller, Integer registrationId) {
         EventRegistration reg = findRegistrationInCallerScope(caller, registrationId);
 
-        // Neu xoa registration dang CONFIRMED → can decrement counter de tranh drift.
         if (reg.isConfirmed()) {
-            rejectInvoice(reg.getId());
-            Event event = eventRepository.findById(reg.getEventId()).orElse(null);
-            if (event != null) {
-                int decremented = (event.getCurrentBookings() == null ? 0 : event.getCurrentBookings())
-                        - reg.getNumberOfPeople();
-                event.setCurrentBookings(Math.max(0, decremented));
-                eventRepository.save(event);
-            }
+            throw new ForbiddenException(
+                    "Đăng ký đã CONFIRMED không thể xoá trực tiếp — dùng POST /{id}/cancel để huỷ có kiểm soát.");
         }
 
         registrationRepository.delete(reg);

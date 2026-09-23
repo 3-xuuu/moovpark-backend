@@ -4171,3 +4171,79 @@ deploy này. Không tài khoản/dữ liệu mẫu nào được tạo (dừng t
 (b) audit_logs baseline khớp 100%, không phát hiện regression. Bắt đầu Đợt F.
 
 ---
+
+# ĐỢT F — dọn nốt các phát hiện còn treo từ Task 1 (23/09/2026)
+
+Chỉ làm sau khi Đợt E deploy xong (xác nhận ở trên). Thứ tự: F1 (hard-delete) →
+F2 (custom-domain/tenant-map) → F3 (AI settings/KB) → F4 (misc) → F5 (đề xuất
+tách STAFF_ROLES, chỉ đề xuất) → F6 (44 endpoint Type-A lọc 500). Nhóm 4 việc
+"chờ chốt" (#6/#7, #19/#20, #8/#9/#10) KHÔNG đụng tới cho đến khi có quyết định
+riêng.
+
+## F1 — 2 hard-delete: `DELETE /api/partner/registrations/{id}` + `DELETE /api/event-registrations/{id}`
+
+### Hiện trạng trước vá
+
+- `PartnerRegistrationController.deleteRequest`: kế thừa `@PreAuthorize` tầng
+  class — cả 5 role (CENTER/COMPLEX/PARTNER/RECEPTION/SALES) gọi được.
+  `RegistrationServiceImpl.deleteRequest` hard-delete KHÔNG kiểm `status` —
+  xoá được cả đơn PAID (đã thu tiền)/CONFIRMED (đã vào lớp), mất trắng dấu
+  vết. FE (`moovpark-web`, `registrations-client.tsx`) chỉ HIỆN nút Xoá cho
+  PENDING/CANCELLED — giới hạn đó CHỈ ở client, gọi thẳng API vẫn xoá được.
+- `EventRegistrationController.deleteRegistration`: KHÔNG có `@PreAuthorize`
+  riêng nào, dựa hoàn toàn vào URL-level `GUEST_EVENT_ROUTES`
+  (RECEPTION/CENTER/COMPLEX/PARTNER). Còn TỆ HƠN: xoá CONFIRMED thì service tự
+  `rejectInvoice` + giảm `currentBookings` RỒI mới xoá — chủ động "dọn dẹp" để
+  hard-delete "thành công" thay vì chặn lại. FE (`event-registrations/
+  registrations-client.tsx`) hiện nút Xoá cho MỌI status, kể cả CONFIRMED
+  (comment gốc trong code: `// Always available: Delete.`) — không có gate
+  client nào, khác hẳn bản registrations thường.
+
+Cả hai đều đã có sẵn lối soft-cancel đúng cách (`PATCH /api/partner/
+registrations/{id}/cancel` cho CONFIRMED; `POST /api/event-registrations/
+{id}/cancel` cho CONFIRMED) — hard-delete không phải lựa chọn duy nhất, chỉ là
+thiếu chặn.
+
+**Phát hiện phụ (không tự vá ở đợt này):** `RegistrationRequest` có 4 status
+PENDING→PAID→CONFIRMED→CANCELLED nhưng KHÔNG CÓ transition PAID→CANCELLED
+(chỉ `approve`: PENDING→PAID và `confirmInvoice`: PAID→CONFIRMED tồn tại) —
+một đơn đã PAID nhưng chưa CONFIRMED hiện KHÔNG CÓ cách huỷ hợp lệ nào ngoài
+hard-delete. Chặn PAID ở đây (đúng yêu cầu "đã thanh toán → 403") vô tình lộ
+ra lỗ hổng nghiệp vụ này rõ hơn — KHÔNG tự thêm transition mới (chạm ledger/
+revenue, quyết định thuộc về Partner/business, không phải việc bảo mật) — chỉ
+báo rõ trong message lỗi 403, để riêng cho quyết định sau.
+
+### Test đỏ trước
+
+`PartnerRegistrationDeleteGuardIT` (5 case) + `EventRegistrationDeleteGuardIT`
+(4 case) — viết fixture PENDING/PAID/CONFIRMED/CANCELLED trực tiếp qua
+repository (không qua luồng nghiệp vụ đầy đủ, chỉ cần đúng status để kiểm guard).
+Chạy trước khi vá: **6/9 đỏ đúng như dự kiến** (đúng 6 ca lẽ-ra-phải-403), 3 ca
+"vẫn được phép" xanh sẵn (không đổi hành vi những case an toàn).
+
+### Vá
+
+- `PartnerRegistrationController.deleteRequest`: thêm `@PreAuthorize
+  ("hasAnyRole('CENTER','COMPLEX','PARTNER')")` cấp method (hẹp hơn class-level,
+  override đúng cho riêng endpoint này) — bỏ RECEPTION/SALES.
+- `RegistrationServiceImpl.deleteRequest`: thêm guard — `status == CONFIRMED`
+  → `ForbiddenException` (403) trỏ sang `/cancel`; `status == PAID` →
+  `ForbiddenException` (403) nói rõ hiện chưa có API huỷ riêng cho PAID.
+- `EventRegistrationController.deleteRegistration`: thêm `@PreAuthorize
+  ("hasAnyRole('CENTER','COMPLEX','PARTNER')")` — bỏ RECEPTION.
+- `EventRegistrationServiceImpl.deleteRegistration`: bỏ hẳn nhánh
+  "rejectInvoice + giảm counter rồi xoá" cho CONFIRMED, thay bằng
+  `ForbiddenException` (403) trỏ sang `/cancel`. PENDING/REJECTED/CANCELLED
+  không đổi (không có invoice/doanh thu gắn vào, hard-delete vẫn an toàn).
+
+Cả 9 test xanh sau vá. Full suite `test`: **701 test (692+9), 0 failure, 0
+error, 1 skipped**.
+
+**Chưa làm (ghi nhận, không phải quên):** FE `event-registrations/
+registrations-client.tsx` vẫn hiện nút Xoá cho MỌI status — sau vá backend,
+bấm Xoá trên CONFIRMED giờ nhận lỗi 403 (fail-closed, an toàn) thay vì xoá âm
+thầm, nhưng UX chưa đẹp (nút vẫn hiện, chỉ báo lỗi khi bấm). Sửa FE để ẩn nút
+theo status (giống bản registrations thường đã làm đúng) là việc của repo
+`moovpark-web`, ngoài phạm vi repo này — cần giao riêng.
+
+---

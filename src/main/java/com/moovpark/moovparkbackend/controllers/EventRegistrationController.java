@@ -105,7 +105,16 @@ public class EventRegistrationController {
         return ResponseEntity.ok(registrationService.cancelRegistration(user, id));
     }
 
-    @Operation(summary = "[ADMIN] Xoa registration")
+    /**
+     * ROLE-AUDIT Đợt F1 (23/09/2026): hẹp còn owner-only — trước đây không có
+     * {@code @PreAuthorize} riêng, dựa hoàn toàn vào URL-level
+     * {@code GUEST_EVENT_ROUTES} (gồm cả RECEPTION). Hard-delete là hành động
+     * phá huỷ dữ liệu, nặng hơn approve/reject/cancel mà RECEPTION vẫn gọi
+     * được — chỉ chủ trường mới nên gọi. Status guard (CONFIRMED chặn) nằm ở
+     * tầng service, xem {@link EventRegistrationService#deleteRegistration}.
+     */
+    @Operation(summary = "[ADMIN] Xoa registration (owner-only, khong ap dung cho CONFIRMED)")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     @DeleteMapping("/event-registrations/{id}")
     public ResponseEntity<?> deleteRegistration(
             @AuthenticationPrincipal User user,
