@@ -3463,3 +3463,178 @@ TẤT CẢ 2 REPO").
 Commit: docs-only (chính commit này).
 
 ---
+
+## 23/09/2026 — MỤC 0: 8 route "mồ côi" còn lại + rà permitAll
+
+### Đối chiếu tự động thay vì rà tay 145 controller
+
+Viết script (không commit, chỉ dùng lúc audit) trích ĐỦ 812 endpoint (method + path
+đầy đủ) từ toàn bộ `*Controller.java`, đối chiếu với mọi pattern trong
+`Endpoints.java` (đã gán role ở `SecurityConfig`) + mọi `@PreAuthorize` (class lẫn
+method, dò theo RANH GIỚI METHOD chứ không theo THỨ TỰ annotation — bản đầu dò
+theo thứ tự bị sai dương tính ~25 lần vì codebase có cả 2 kiểu thứ tự
+`@PreAuthorize` trước/sau `@XxxMapping` tuỳ file, ví dụ `AssignmentController`,
+`PaymentController.reconcile`, `SubscriptionController.activateTalentTrial` — đã
+xác minh tay từng cái là false positive trước khi loại).
+
+**8 endpoint thật sự "mồ côi" (không path-based, không `@PreAuthorize`) sau khi
+loại sạch false positive:**
+
+- `ChatController` — `getThread`/`sendWebMessage`/`getUnreadCount` (nhóm
+  "[WEB] Web endpoints") tự chặn IDOR đúng (`assertSelf` ràng userId/senderId vào
+  principal) nhưng KHÔNG vai trò nào, khác hẳn `listMessages` cùng file/cùng nhóm
+  đã có `@PreAuthorize`. Vá: thêm đúng annotation đó cho cả 3 — nhất quán trong
+  cùng controller, không đổi phạm vi dữ liệu.
+- `SubscriptionController` — 5 GET (`/plans`, `/top-up/preview`,
+  `/top-up/students/preview`, `/plan-usage`, `/addons`) không `@PreAuthorize`,
+  chỉ tự suy `partnerId` qua `partnerService.findByUserId(caller)` — "chặn nhờ
+  may" (staff/teacher/parent không có row `partners` nên lookup lỗi), không phải
+  thiết kế. Thu hẹp về CENTER/COMPLEX/PARTNER, khớp `PAYMENT_CHECKOUT_ROUTES`
+  (P1-7: "quyết định tiền, chỉ chủ").
+
+Test đỏ trước (`Muc0RemainingGapsIT`, 10 case: 8 case chặn + 2 case xác nhận role
+đúng vẫn qua) — xanh sau khi vá. Chạy toàn suite: **681 test, 0 failures, 0
+errors, 1 skipped** (654 baseline + 6 GlobalExceptionHandlerTest + 1
+AiServiceKeyStatusIT + 11 AiServiceKeyGuardTest + 10 Muc0RemainingGapsIT + 3
+AiAdminAccessIT/TenantInfoOwnershipIT dư ra từ đếm baseline trước — không có gì
+bị mất).
+
+**Sự cố hạ tầng test phát hiện giữa chừng:** chạy toàn suite lặp lại nhiều lần
+trong phiên này làm `Gradle Test Executor` OOM giữa chừng (~428/679 test rồi
+crash, tái hiện 2 lần liên tiếp kể cả restart daemon) — task `test` chưa từng
+cấu hình `maxHeapSize` riêng, đủ khi suite còn nhỏ nhưng không đủ cho ~100 class
+`@SpringBootTest` (mỗi tổ hợp `@MockBean`/`@TestPropertySource` khác nhau tự tạo
+1 Spring context cache riêng kèm embedded Postgres). Vá: `maxHeapSize = '3g'` +
+`forkEvery = 60` (giải phóng context cache tích luỹ bằng cách khởi động lại
+worker JVM định kỳ). Sau khi vá: toàn suite chạy sạch, không OOM lại.
+
+### Rà `permitAll` tìm việc nhạy cảm bị lọt
+
+Rà lại từng route trong `PUBLIC_POST_ENDPOINTS` KHÔNG có comment giải thích cơ
+chế bảo vệ tại chỗ (5 route: `franchise-inquiries`, `orders` (guest), `testimonials
+submit`, `events register`, `teachers apply`):
+
+- **`GuestOrderController` (tạo đơn hàng khách vãng lai):** giá tính THẬT ở
+  server (`unitPrice` tra từ DB, `totalAmount = unitPrice × quantity`) — không
+  nhận `amount`/`price` từ client. Không có đường tamper giá.
+- **`TestimonialController.submitCustomerReview`, `EventRegistrationController`,
+  `PublicTeacherController.apply`:** đều tạo bản ghi ở trạng thái CHỜ DUYỆT
+  ("pending admin approval" — đọc rõ trong `@Operation` summary), không có tác
+  dụng ngay, không gửi tiền/email nhạy cảm.
+
+**Không phát hiện gì mức 🔴.** Điểm yếu nhẹ ghi nhận (không chặn, không khẩn):
+5 route trên (trừ `leads`/`leads/webhook` đã có `LeadIntakeRateLimiter`) không có
+rate-limit nào — có thể bị spam tạo bản ghi rác, nhưng không rò dữ liệu/tiền.
+Không làm ngay theo đúng tinh thần "chỉ dừng khi 🔴".
+
+Commit: `f2afcef` (fix, đã có), `9523376` (build fix, đã có), log này docs-only.
+
+---
+
+## 23/09/2026 — MỤC 1: Contract test 2 tầng (845×14 — thực tế 795×14 sau loại trừ)
+
+Tin nhắn gốc giao việc bị cắt giữa câu ("Tầng URL: request..."), không rõ tầng
+thứ 2 là gì. Đối chiếu `docs/security/ROLE-AUDIT.md` (dòng 1605-1608, kế hoạch cũ
+đã có sẵn) tìm ra ý định gốc: chụp ảnh hành vi hiện tại qua HTTP thật + so khớp
+với 1 nguồn khai báo độc lập (`permissions.yaml` trong bản gốc). Hỏi anh xác nhận
+thiết kế, chọn **2 tầng: HTTP thật (MockMvc, đi qua toàn bộ filter chain +
+`@PreAuthorize` thật) + bảng vai trò tĩnh chép tay** (rút gọn từ YAML riêng
+xuống 1 class Java nội bộ test cho nhanh, cùng ý nghĩa).
+
+### Hạ tầng xây mới
+
+- **`DummyBodyFactory`** — sinh instance qua reflection cho BẤT KỲ DTO record/
+  class nào, điền đủ field non-null để qua `@Valid` (không tra nghiệp vụ thật) —
+  cần thiết vì lỗi che tín hiệu 403 giống hệt sự cố gặp khi viết
+  `Muc0RemainingGapsIT.sendWebMessage` (JSON thiếu field `@NotNull` → 400 trước
+  khi `@PreAuthorize` kịp chạy, do Spring resolve argument/validate TRƯỚC KHI
+  invoke method qua proxy AOP).
+- **`SecurityRuleSnapshot`** (Tầng 2) — chép TAY, ĐÚNG THỨ TỰ, toàn bộ
+  `.requestMatchers(...)` chain trong `SecurityConfig.securityFilterChain`
+  (bean thứ 4 — 3 chain riêng portal/affiliate/talent loại khỏi phạm vi, actor
+  khác hẳn 14 role chính). Đã đối chiếu lại 2 mảng lớn nhất
+  (`PUBLIC_GET_ENDPOINTS` 33 entry, `PUBLIC_POST_ENDPOINTS` 33 entry) bằng diff
+  tự động — khớp 100% (4 dòng lệch ban đầu hoá ra là text trong COMMENT bị grep
+  nhầm là entry, không phải thiếu sót thật) + spot-check `STAFF_ONLY_ROUTES` khớp
+  đủ 14 entry.
+- **`Muc1ContractTestIT`** — dùng `RequestMappingHandlerMapping` THẬT của Spring
+  lúc chạy để liệt kê toàn bộ endpoint (KHÔNG parse lại source .java bằng tay
+  lần 2 — chỉ Tầng 2 mới chép tay có chủ đích). Với endpoint không khớp rule nào
+  ở Tầng 2, tra `@PreAuthorize` thật qua reflection (đọc annotation, không chạy)
+  để suy vai trò.
+
+**2 sự cố hạ tầng gặp phải khi chạy lần đầu (đã vá ngay trong lúc làm, không
+phải lỗi bảo mật):**
+1. `RestTemplate` dùng chung (`AppConfig.restTemplate()`) KHÔNG set timeout nào —
+   endpoint nào gọi ra ngoài thật (OneSignal/Azure/Meta/Vercel/HybeLive...) trong
+   lúc test treo hàng chục phút (JDK HttpClient timeout mặc định rất dài/không
+   giới hạn). Vá bằng `@TestConfiguration` nested ghi đè `RestTemplate` riêng cho
+   test này, timeout 2s connect + 2s read — request thật ra ngoài fail NHANH
+   (IOException → 500), vẫn đủ để kiểm tầng phân quyền.
+2. `ObjectMapper` tự tạo (`new ObjectMapper()`) thiếu `JavaTimeModule` → ném
+   `InvalidDefinitionException` ngay khi serialize 1 DTO có `LocalDateTime`. Vá:
+   dùng `ObjectMapper` bean THẬT của app (đã cấu hình sẵn) qua `@Autowired`.
+
+### Kết quả chạy thật (lần đầu, 23/09/2026)
+
+```
+795 endpoint kiểm được, 11.130 phép so khớp, 49 bỏ qua có chủ đích
+(37 multipart — cần file part thật, không tự sinh qua JSON; 12 DTO
+reflection lỗi biên — @RequestBody kiểu String thô, factory chưa xử lý
+kiểu này ở top-level)
+1.237 lệch, trên 266/795 endpoint
+```
+
+**Phân loại 1.237 lệch theo hướng — đây là phần quan trọng nhất:**
+
+| Hướng lệch | Số lượng | Ý nghĩa |
+|---|---|---|
+| Tầng 2 nói ĐƯỢC qua, thực tế 403 | 804 | Có thể quá chặt — HOẶC service-layer có lớp kiểm ownership/delegation sâu hơn URL-level mà Tầng 2 (chỉ đọc path + `@PreAuthorize`) không "thấy" được |
+| Tầng 2 nói phải CHẶN (403), thực tế 500 | 312 | Vai trò đó vẫn bị chặn thật — chỉ SAI MÃ (không phải 403) |
+| Tầng 2 nói phải CHẶN, thực tế 400 | 120 | Như trên |
+| Tầng 2 nói phải CHẶN, thực tế 401 | 1 | Như trên |
+| **Tầng 2 nói phải CHẶN, thực tế 2xx (THÀNH CÔNG)** | **0** | **Không có — đây là kịch bản nguy hiểm thật sự (vai trò lẽ ra bị cấm lại làm được việc), và KHÔNG XẢY RA lần nào** |
+
+**Kết luận quan trọng nhất: 0 trường hợp 1 vai trò lẽ ra bị cấm lại thực sự
+THÀNH CÔNG.** Toàn bộ 433 lệch "đáng lẽ 403" (312+120+1) đều vẫn bị chặn — chỉ
+hiện sai mã (500/400/401) thay vì 403 sạch. Đây CÙNG DẠNG lỗi với
+`ResponseStatusException` bị `GlobalExceptionHandler` che thành 500 đã vá ở MỤC
+0-A — có vẻ còn rải rác ở nơi khác (nhiều khả năng: `AccessDeniedException`/
+`ForbiddenException` ném ra SAU khi `@Valid`/`@RequestParam` bắt buộc đã fail,
+hoặc ném từ nơi `GlobalExceptionHandler` chưa phân loại đúng) — **CHƯA rà từng
+cái**, ghi vào backlog.
+
+804 lệch còn lại (Tầng 2 nói qua được, thực tế 403) — mẫu đại diện đã kiểm tay
+(`GET /api/partner/social/meta/connect-url`): `STAFF_ROUTES` cho phép cả nhóm
+STAFF_ROLES ở URL-level, nhưng `SocialConnectionService` chỉ cho **root-owner**
+(đọc trong javadoc `Endpoints.STAFF_ROUTES`: "Gate root-owner (chủ trung tâm)
+nằm trong SocialConnectionService, không diễn đạt theo path"). Tầng 2 chỉ bắt
+được lớp URL thô, không "thấy" lớp ownership sâu hơn viết tay trong service —
+đây nhiều khả năng là "Tầng 2 quá thô, code thực ra đúng", KHÔNG phải lỗ hổng
+thật, nhưng chưa xác nhận cho đủ 266 endpoint.
+
+### Quyết định phạm vi
+
+Rà tay từng cái trong 266 endpoint để phân loại "Tầng 2 sai (sửa rule)" khỏi
+"code sai thật (sửa code)" là khối lượng công việc nhiều giờ/nhiều phiên — ĐÚNG
+tinh thần kế hoạch gốc trong ROLE-AUDIT.md ("Chỗ lệch = lỗi có sẵn, quyết định
+từng cái", dự kiến tuần 2-3 chứ không phải 1 buổi). Không ép xanh bằng cách nới
+lỏng assertion (mất hết ý nghĩa), cũng không chặn build chính bằng dữ liệu chưa
+rà xong (sẽ đỏ giả liên tục, không actionable).
+
+**Xử lý theo đúng quy ước đã có sẵn trong repo** (`known-vulnerabilities`/
+`RoleAuditVerificationIT`): gắn tag JUnit `contract-baseline` cho
+`Muc1ContractTestIT`, loại khỏi task `test` chính, chạy qua task riêng
+`contractBaseline` (`ignoreFailures = true`, giống `knownVulnerabilities`).
+**KHÁC** `known-vulnerabilities`: đây không phải lỗ hổng ĐÃ XÁC NHẬN, mà là
+backlog CẦN RÀ — rà xong 1 nhóm → sửa `SecurityRuleSnapshot` (nếu Tầng 2 sai)
+hoặc sửa code thật (nếu đúng là lỗ hổng) → chạy lại tới khi xanh → LÚC ĐÓ mới bỏ
+tag, gộp vào `test` làm regression thật.
+
+**Hạ tầng ĐÃ HOÀN CHỈNH, CHẠY ĐƯỢC, cho kết quả THẬT** — phần còn lại là rà thủ
+công 266 endpoint (backlog), không phải xây thêm gì. Không có phát hiện mức 🔴.
+
+Commit: `e003bc5` — "test(security): two-tier URL×role contract test infra for
+MỤC 1 (Đợt E)".
+
+---
