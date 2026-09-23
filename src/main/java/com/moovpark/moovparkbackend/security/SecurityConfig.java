@@ -298,6 +298,18 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC",
                                     "ACCOUNTANT", "HR", "TEACHER")
 
+                        // ─── Đợt E MỤC 0: 4 nhóm route "mồ côi" khai tường minh (xem Endpoints.java) ───
+                        .requestMatchers(Endpoints.AI_ADMIN_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)
+                        .requestMatchers(Endpoints.TENANT_INFO_ROUTES).hasAnyRole("CENTER", "COMPLEX")
+                        .requestMatchers(Endpoints.SUPPORT_CHAT_INBOX_ROUTES).hasRole("SYSTEM_ADMIN")
+                        .requestMatchers(Endpoints.SUPPORT_CHAT_MY_ROOM_ROUTES)
+                        .hasAnyRole("TEACHER", "PARENT", "CENTER", "COMPLEX", "PARTNER", "RECEPTION",
+                                    "SALES", "ACADEMIC", "ACCOUNTANT", "HR", "GATE_SCANNER")
+                        .requestMatchers(Endpoints.ACADEMY_LEARNER_ROUTES)
+                        .hasAnyRole("TEACHER", "PARENT", "CENTER", "COMPLEX", "PARTNER", "RECEPTION",
+                                    "SALES", "ACADEMIC", "ACCOUNTANT", "HR", "GATE_SCANNER", "SYSTEM_ADMIN",
+                                    "SYSTEM_ACCOUNTANT", "SYSTEM_SALES")
+
                         // Everything else requires authentication
                         .anyRequest().authenticated())
 

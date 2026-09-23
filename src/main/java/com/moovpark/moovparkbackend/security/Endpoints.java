@@ -34,6 +34,12 @@ public class Endpoints {
             "/api/public/stats/**",
             "/api/public/gallery-images/**",
             "/api/public/safety-pillars/**",
+            // Câu hỏi gợi ý AI cho widget chat công khai trên landing page — đọc, keyed
+            //   theo partnerId trong path, cùng mẫu với /api/public/tenants/**. Trước
+            //   Đợt E route này KHÔNG có mặt ở đây, rơi vào anyRequest().authenticated()
+            //   — không sai (chỉ bắt buộc đăng nhập oan cho 1 API công khai) nhưng cũng
+            //   không đúng ý đồ, và là 1 trong 41 route "mồ côi" phát hiện ở Đợt E Bước 1.
+            "/api/public/ai-suggested-questions/**",
             "/api/subscription/ipn/vnpay", // legacy — giữ để không vỡ tích hợp cũ
             "/api/vnpay/ipn",              // legacy
             // VNPAY IPN server-to-server gọi KHÔNG kèm JWT → BẮT BUỘC public ở
@@ -176,6 +182,68 @@ public class Endpoints {
     // endpoint staff. Không cần migration: giá trị enum đã tồn tại trong DB.
     public static final String[] STAFF_ROLES =
             {"CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACADEMIC", "ACCOUNTANT", "HR"};
+
+    // ──────────────────── Đợt E Bước 1: route "mồ côi" tìm thấy, vá tường minh ────────────────────
+    // Cả 4 nhóm dưới đây trước đây KHÔNG khớp bất kỳ nhóm nào ở trên, rơi vào
+    // .anyRequest().authenticated() — nghĩa là JWT hợp lệ của BẤT KỲ vai trò nào
+    // trong 14 vai trò (kể cả TEACHER/PARENT/GATE_SCANNER) gọi được. Không phải mọi
+    // route đó đều là lỗ hổng thật (xem docs/security/ROLE-FIX-LOG.md, Đợt E MỤC 0)
+    // — nhưng khai báo tường minh là điều kiện bắt buộc để Bước 2 (denyAll()) không
+    // vỡ ngầm, nên khai đủ cả 4 dù mức độ rủi ro khác nhau.
+
+    /**
+     * Moov AI — bảng điều khiển phía tenant (KB, settings, sandbox, credits, cache).
+     * Vá thật (P1-2 MỤC 0): trước đây bất kỳ vai trò nào (kể cả TEACHER/PARENT) gọi
+     * được; 10/12 endpoint tự chặn non-owner bằng {@code requireOwner()} nội bộ
+     * (đúng, chỉ thiếu khai báo), nhưng {@code /chats} và {@code /chats/{id}/messages}
+     * KHÔNG có gate nào — nhân viên trường xem được (đúng ý "SALES/lễ tân xem lịch sử
+     * chat"), nhưng GV/PH cũng gọi được, không nên. Thu hẹp về STAFF_ROLES.
+     */
+    public static final String[] AI_ADMIN_ROUTES = {
+            "/api/ai/**",
+    };
+
+    /**
+     * Landing page subdomain + trang pháp lý — chỉ chủ trường root. {@code partnerId}
+     * LUÔN tự suy từ {@code partnerService.findByUserId(caller)}, không nhận từ
+     * client → không có đường IDOR cross-tenant (đã viết test khoá bất biến này,
+     * xem {@code TenantInfoOwnershipIT}), nhưng KHÔNG có vai trò nào được khai —
+     * mọi staff (kể cả GATE_SCANNER) hiện sửa/xuất bản được trang landing của
+     * chính trường mình. Thu hẹp về CENTER/COMPLEX, cùng nhóm với
+     * {@link #TENANT_CONTENT_ROUTES} (nội dung public-site khác đã theo đúng mẫu này).
+     */
+    public static final String[] TENANT_INFO_ROUTES = {
+            "/api/partner/tenant-info/**",
+            "/api/partner/legal-pages",
+            "/api/partner/legal-pages/**",
+    };
+
+    /**
+     * Người học academy.moovpark.com (khoá nội bộ). KHÔNG thu hẹp vai trò — service
+     * {@code AcademyAudienceResolver} đã tự kiểm theo TỪNG khoá (ROLE_LOCKED/OPEN,
+     * PARENT chỉ vào khoá khai PARENT, SYSTEM_ADMIN bypass) và luôn scope theo
+     * {@code user.getId()} của caller, không nhận id người khác từ client. Khai
+     * tường minh đủ cả 14 vai trò — hành vi KHÔNG đổi, chỉ để không còn "mồ côi".
+     */
+    public static final String[] ACADEMY_LEARNER_ROUTES = {
+            "/api/academy/**",
+    };
+
+    /** Kênh hỗ trợ Trung tâm ↔ MoovPark — 2 route, 2 mức quyền khác hẳn nhau. */
+    public static final String[] SUPPORT_CHAT_MY_ROOM_ROUTES = {
+            "/api/support/chat/my-room",
+    };
+    /**
+     * Hộp thư hỗ trợ MoovPark — code đã tự chặn đúng ({@code ChatMembershipService.
+     * isSystemAdmin}, ném {@code ForbiddenException} nếu không phải SYSTEM_ADMIN).
+     * Khai lại ở URL không đổi hành vi cho người gọi hợp lệ, chỉ chặn sớm hơn (trước
+     * khi vào controller) cho vai trò khác — và là bằng chứng cho MỤC 1: đây đúng
+     * là 1 trong các "kiểm tra vai trò viết tay bên trong service" mà contract test
+     * URL/@PreAuthorize không tự bắt được nếu không khai ở đây.
+     */
+    public static final String[] SUPPORT_CHAT_INBOX_ROUTES = {
+            "/api/support/chat/inbox",
+    };
 
     /** Student/class operations used by admissions, reception and academic staff. */
     public static final String[] CORE_SCHOOL_ROUTES = {
