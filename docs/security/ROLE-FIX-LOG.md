@@ -3261,6 +3261,13 @@ Việc cần làm/kiểm trước khi ra mắt chính thức, chưa cần chặn
   đã thay bằng GCS), `APP_PRICING_EUR_TO_VND_RATE`, `ONESIGNAL_REST_KEY_CENTER`
   (2 cái sau có vẻ dự tính cho tính năng chưa triển khai — xác nhận với anh trước
   khi xoá, tránh xoá nhầm thứ sắp dùng).
+- [ ] **Bật access log trong Caddyfile (có query string), xác định thời gian
+  lưu.** Xác nhận thật (23/09/2026, trước deploy Đợt E): `/etc/caddy/Caddyfile`
+  trên VPS hiện KHÔNG có block `log` nào — chỉ log sự kiện TLS/ACME, không log
+  request/status per-request nào cả. `audit_logs` (Postgres) tạm thay được một
+  phần (WRITE + JWT hợp lệ, có status code) nhưng không phủ GET và không phủ
+  request hoàn toàn chưa xác thực — access log Caddy thật mới phủ đủ, cần thêm
+  cả query string (không chỉ path) để soi được tham số khi điều tra sự cố.
 
 **Đợt D: HOÀN TẤT CẢ 2 REPO (backend `6b327e6`, web `d65ba70`).**
 
@@ -4047,6 +4054,64 @@ trong danh sách 403 — path MỚI xuất hiện (không nằm trong 7 dòng ba
 tín hiệu cần tra ngay (đối chiếu `Endpoints.AUTHENTICATED_FALLBACK_ROUTES` xem
 có sót không). Đồng thời khuyến nghị (chưa làm, cần duyệt riêng vì là thay đổi
 cấu hình prod): thêm block `log` vào Caddyfile để có access log thật, phủ được
-cả GET và request hoàn toàn chưa xác thực — hiện chưa có.
+cả GET và request hoàn toàn chưa xác thực — hiện chưa có. Đã ghi vào DANH SÁCH
+TRƯỚC RA MẮT (mục ngay đầu file).
+
+---
+
+## Deploy Đợt E lên `main` (23/09/2026)
+
+### `origin/main` lệch — merge trước khi push
+
+Lúc chuẩn bị `git push origin security-dot-e:main` (fast-forward, không
+force), phát hiện `origin/main` đã có 2 commit KHÔNG có trên `security-dot-e`:
+`be381de` ("fix(docusign): allow editing signer identity fields") +
+`5c18b43` (merge commit), cùng tài khoản `TanDat883`, đẩy thẳng lên `main`
+sáng 23/09/2026, không liên quan bảo mật — không phải fast-forward thuần như
+dự tính ban đầu. Hỏi lại, chọn merge `origin/main` vào `security-dot-e`
+(thay vì rebase — rebase sẽ đổi SHA cả 18 commit bảo mật đã dẫn trong log/báo
+cáo trước đó, ví dụ `ad62fcc`/`2c7aba4`). Merge sạch, không conflict, chạy lại
+full suite `test`: **692 test, 0 failure, 0 error, 1 skipped**. Push:
+
+```
+5c18b43..60a8270  security-dot-e -> main   (fast-forward TỪ ĐIỂM MERGE)
+```
+
+**SHA lên `main`: `60a8270ef963180bae35f9a9d23db7af410f0cf` (`60a8270`).**
+Trigger workflow `deploy.yml` — job `test` chạy lại trên CI (cổng deploy, đỏ
+thì không build/deploy gì), rồi `build-and-push` (image
+`tandat883/moovpark-backend:latest` + `tandat883/moovpark-backend:60a8270...`),
+rồi `deploy` — cần duyệt thủ công qua GitHub Environment `production`
+("Required reviewers"). Không kiểm được trạng thái Actions từ máy đang làm
+việc (không có `gh` CLI, repo private, không có token) — chờ xác nhận từ
+người duyệt.
+
+### Lệnh rollback (ghi sẵn — không phải nghĩ lúc sự cố)
+
+Đọc `deploy.yml`: mỗi build được tag CẢ `:latest` LẪN `:${{ github.sha }}` —
+đúng mục đích rollback không cần revert commit/build lại
+(`docker-compose.yml` service `backend-app` LUÔN trỏ `:latest`, không tự đổi
+theo SHA). Baseline trước Đợt E: `6b327e6666a6e0e556c703267c069b65ab22dcb7`.
+
+```bash
+# SSH vào VPS
+gcloud compute ssh instance-20260716-024820 --zone=asia-southeast1-c
+
+cd /home/moovpark/moovpark
+sudo docker pull tandat883/moovpark-backend:6b327e6666a6e0e556c703267c069b65ab22dcb7
+sudo docker tag tandat883/moovpark-backend:6b327e6666a6e0e556c703267c069b65ab22dcb7 \
+    tandat883/moovpark-backend:latest
+sudo docker compose up -d --force-recreate backend-app
+
+# Xác nhận đã về đúng image cũ
+sudo docker inspect moovpark-backend --format '{{.Config.Image}}' # phải là :latest
+sudo docker inspect moovpark-backend --format '{{.Image}}'        # so digest với image :6b327e6... vừa pull
+curl -s http://localhost:8080/actuator/health
+```
+
+Retag `:latest` CHỈ trên local Docker của VPS (không đụng Docker Hub, không
+sửa `docker-compose.yml`) — lần deploy tiếp theo `docker compose pull
+backend-app` sẽ tự kéo `:latest` mới nhất từ Docker Hub về lại, không bị kẹt
+ở bản rollback.
 
 ---
