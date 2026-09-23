@@ -454,6 +454,25 @@ public class Endpoints {
     };
 
     /**
+     * CENTER/COMPLEX/PARTNER — Branch Matrix (Executive Dashboard): so sánh chi
+     * nhánh nhiều trục (doanh thu/công nợ quá hạn/sĩ số ròng) — xem
+     * docs/EXECUTIVE_DASHBOARD_PLAN.md.
+     *
+     * WHY PARTNER (chủ chi nhánh) cũng được phép, giống REVENUE_ROUTES?
+     * -> ExecutiveDashboardServiceImpl tự giới hạn scope về đúng
+     *    {@code CallerContext.visiblePartnerIds()} của caller — BRANCH_OWNER gọi
+     *    vào chỉ nhận ma trận 1 dòng (chính họ), không rò dữ liệu chi nhánh khác.
+     *    Chặn PARTNER ở tầng route là chặn oan chủ chi nhánh xem lại số của họ.
+     *
+     * WHY prefix riêng {@code /api/executive/**} không đụng route nào khác?
+     * -> Không phải con của bất kỳ pattern nào đã đăng ký (khác REVENUE_ROUTES —
+     *    xem comment ROLE-AUDIT P1-6 ở trên) nên không có rủi ro thứ tự match.
+     */
+    public static final String[] EXECUTIVE_DASHBOARD_ROUTES = {
+            "/api/executive/**",
+    };
+
+    /**
      * Khởi tạo checkout (nâng gói, mua thêm slot, AI addon/credits...) — quyết định
      * TIỀN của trung tâm, chỉ chủ (ROLE-AUDIT P1-7, 22/09/2026). Trước đây không khớp
      * nhóm route nào, rơi xuống {@code anyRequest().authenticated()} — mọi role đăng

@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.services;
 import com.moovpark.moovparkbackend.models.AcademyLesson;
 import com.moovpark.moovparkbackend.models.enums.AcademyLessonAccessPolicy;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import org.springframework.stereotype.Component;
 
@@ -37,10 +38,12 @@ public class AcademyLessonAccessResolver {
             case CENTER_HYPER -> center && hyper;
             case COMPLEX_ROOT -> complex;
             case HYPER_ROOT -> complex || (center && hyper);
+            case WEBSITE_ROOT -> complex || (center && (hyper || audience.flexibleAddons()
+                    .contains(FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN)));
         };
         if (!policyAllowed) {
             return AccessDecision.deny(switch (policy) {
-                case CENTER_SELF_SERVICE, CENTER_HYPER, HYPER_ROOT -> "PLAN";
+                case CENTER_SELF_SERVICE, CENTER_HYPER, HYPER_ROOT, WEBSITE_ROOT -> "PLAN";
                 default -> "ROLE";
             });
         }

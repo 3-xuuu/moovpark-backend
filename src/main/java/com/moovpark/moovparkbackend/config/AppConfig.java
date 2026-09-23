@@ -141,6 +141,34 @@ public class AppConfig {
     }
 
     /**
+     * Thread pool riêng cho ExecutiveDashboardServiceImpl chạy song song các
+     * BranchMetricProvider (Revenue/Receivable/Enrollment...) — xem
+     * docs/EXECUTIVE_DASHBOARD_PLAN.md §3.4.
+     *
+     * WHY tách pool riêng thay vì dùng chung ForkJoinPool.commonPool()?
+     * -> commonPool() còn phục vụ parallel stream ở khắp app — nhiều CEO mở
+     *    dashboard cùng lúc có thể làm đói pool chung, ảnh hưởng cả những chỗ
+     *    không liên quan. Pool riêng cô lập rủi ro đó.
+     *
+     * WHY core/max nhỏ (4/8)?
+     * -> Mỗi request chỉ fan-out tối đa số provider đã đăng ký (3 ở Đợt A, tối đa
+     *    8 khi đủ Đợt B) — 1 CEO mở dashboard tốn tối đa 8 task ngắn (~100-200ms
+     *    mỗi query). Queue nhỏ (20) vì task không nên xếp hàng lâu — request đang
+     *    chờ đồng bộ (join()), xếp hàng dài chỉ kéo dài latency vô ích thay vì bảo
+     *    vệ gì cả.
+     */
+    @Bean(name = "executiveExecutor")
+    public TaskExecutor executiveExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(4);
+        executor.setMaxPoolSize(8);
+        executor.setQueueCapacity(20);
+        executor.setThreadNamePrefix("executive-");
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * MAIN app UserDetailsService — CHỈ resolve User (bảng users) theo username.
      *
      * WHY tách investor ra: trước đây bean này lookup users TRƯỚC, nếu miss mới

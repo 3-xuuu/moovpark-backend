@@ -55,7 +55,7 @@ export const GROUPS = {
     {
       slug: "partner-registrations-students-attendance-and-events",
       practicePath: "/admin/registrations",
-      screens: ["/admin/registrations", "/admin/students", "/admin/attendance", "/admin/events"],
+      screens: ["/admin/registrations", "/admin/tuition-plans", "/admin/students", "/admin/attendance", "/admin/inbox", "/admin/events"],
       targetSec: 420,
       title: {
         vi: "Đăng ký, học viên, điểm danh và sự kiện",
@@ -71,7 +71,7 @@ export const GROUPS = {
     {
       slug: "partner-finance-and-reconciliation",
       practicePath: "/admin/revenue",
-      screens: ["/admin/revenue", "/admin/invoices", "/admin/bank-accounts", "/admin/payroll-prepare"],
+      screens: ["/admin/receivables", "/admin/transactions", "/admin/invoices", "/admin/revenue", "/admin/bank-accounts", "/admin/payment-provider", "/admin/payroll-prepare"],
       targetSec: 420,
       title: {
         vi: "Tài chính, đối soát và chuẩn bị lương nháp",

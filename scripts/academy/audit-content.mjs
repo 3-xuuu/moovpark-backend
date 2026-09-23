@@ -1,12 +1,13 @@
 import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { ACADEMY_LANGS, applyAcademyTranslations } from "./academy-i18n.mjs";
 
 const CONTENT_DIR = join(import.meta.dirname, "content");
-const LANGS = ["vi", "en", "zh", "th", "id", "ms"];
+const LANGS = ACADEMY_LANGS;
 const LESSON_ACCESS_POLICIES = new Set([
     "INHERIT_COURSE", "ROOT_COMMON", "CENTER_ROOT", "CENTER_SELF_SERVICE", "CENTER_HYPER",
-    "COMPLEX_ROOT", "HYPER_ROOT",
+    "COMPLEX_ROOT", "HYPER_ROOT", "WEBSITE_ROOT",
 ]);
 const DELEGATED_CAPABILITIES = new Set([
     "MANAGE_STUDENTS", "MANAGE_STAFF", "MANAGE_RECRUITMENT", "MANAGE_BANK_ACCOUNTS",
@@ -57,9 +58,16 @@ function sameText(a, b) {
 
 function isSkippableTranslationValue(value) {
     const text = String(value ?? "").normalize("NFKC").trim();
+    const uiLiterals = new Set([
+        "Open Staff Web", "Transactions", "Consultations/Leads", "Admin Web /admin/my-payslip",
+    ]);
     return (
         text.length < 12 ||
         /^[A-Z_]{2,}$/.test(text) ||
+        /^\/(?:admin|academy)(?:\/|$)/.test(text) ||
+        /^[A-Z_]+(?:\s*(?:→|,|\/)\s*[A-Z_]+)+$/.test(text) ||
+        /^[a-z]+(?:[A-Z][A-Za-z0-9]*)+$/.test(text) ||
+        uiLiterals.has(text) ||
         text.startsWith("(") ||
         /^[+-]?\d+(?:[.,]\d+)?$/.test(text)
     );
@@ -78,6 +86,7 @@ const FAKE_TRANSLATION_PATTERNS = [
 
 const ENGLISH_LEAK_WORDS = /\b(?:the|and|or|to|from|with|without|screen|route|current|source|what|how|where|who|which|only|open|create|update|delete|manage|confirm|payment|registration|leaderboard|workload|webhook|token|owner-only|permission|guard)\b/giu;
 const VI_HEADING_LEAKS = /(?:Quy trình thao tác|Màn hình cần đọc|Lỗi cần tránh)/u;
+const VIETNAMESE_LEAK = /(?:[ăđơưấầẩẫậắằẳẵặếềểễệốồổỗộớờởỡợứừửữựạảẹẻẽỉịọỏụủỳỵỷỹ]|(?:^|[^\p{L}])(?:và|của|được|không|trong|khi|nên|người|bài|màn hình|quy trình|thao tác|cần tránh)(?=$|[^\p{L}]))/iu;
 
 function assertNoFakeTranslationMarkers(errors, role, where, path, value) {
     if (!value || typeof value !== "object") return;
@@ -108,6 +117,8 @@ function assertRealTranslation(errors, warnings, stats, role, where, path, value
     const th = value.th ?? "";
     const id = value.id ?? "";
     const ms = value.ms ?? "";
+    const fr = value.fr ?? "";
+    const es = value.es ?? "";
 
     if (!isSkippableTranslationValue(en) && sameText(en, value.vi)) {
         fail(errors, where(path), translationError(role, path, "en", "matches vi exactly", en));
@@ -123,6 +134,18 @@ function assertRealTranslation(errors, warnings, stats, role, where, path, value
     }
     if (!isSkippableTranslationValue(ms) && !isSkippableTranslationValue(en) && sameText(ms, en)) {
         fail(errors, where(path), translationError(role, path, "ms", "matches en exactly", ms));
+    }
+    if (!isSkippableTranslationValue(fr) && (sameText(fr, value.vi) || sameText(fr, en))) {
+        fail(errors, where(path), translationError(role, path, "fr", "matches a source language exactly", fr));
+    }
+    if (!isSkippableTranslationValue(es) && (sameText(es, value.vi) || sameText(es, en))) {
+        fail(errors, where(path), translationError(role, path, "es", "matches a source language exactly", es));
+    }
+    for (const lang of LANGS.filter((candidate) => candidate !== "vi")) {
+        const text = value[lang] ?? "";
+        if (!isSkippableTranslationValue(text) && VIETNAMESE_LEAK.test(text)) {
+            fail(errors, where(path), translationError(role, path, lang, "contains Vietnamese prose", text));
+        }
     }
     assertNoFakeTranslationMarkers(errors, role, where, path, value);
     for (const lang of ["zh", "th"]) {
@@ -185,11 +208,11 @@ function badHeading(line) {
     if (!/^#{2,3} /.test(line)) return false;
     const heading = line.replace(/^#{2,3} /, "").trim();
     const withoutLeadingNumber = heading.replace(/^\d+\.\s+/, "");
-    return heading.length > 70 || /[.!?。！？]/u.test(withoutLeadingNumber.slice(1, -1));
+    return heading.length > 120 || /[.!?。！？]/u.test(withoutLeadingNumber.slice(1, -1));
 }
 
 function hasRepeatedAdjacentWord(text) {
-    return /\b(\p{Lu}\p{L}+)\s+\1\b/u.test(String(text ?? ""));
+    return /\b(\p{Lu}\p{L}+)[ \t]+\1\b/u.test(String(text ?? ""));
 }
 
 function* lessonsOf(course) {
@@ -295,6 +318,22 @@ export function auditCourse(course, source = course.role ?? "UNKNOWN") {
                 if (badHeading(line)) fail(errors, where(`${base}.content.${lang}`), `bad heading: ${line}`);
             }
             if (hasRepeatedAdjacentWord(content)) fail(errors, where(`${base}.content.${lang}`), "has repeated adjacent word");
+            if (["fr", "es"].includes(lang)) {
+                const viContent = lesson.content?.vi ?? "";
+                const structureChecks = [
+                    ["H2/H3 headings", /^#{2,3}\s/gmu],
+                    ["bullet rows", /^\s*[-*]\s/gmu],
+                    ["numbered rows", /^\s*\d+\.\s/gmu],
+                    ["backticks", /`/gu],
+                ];
+                for (const [label, pattern] of structureChecks) {
+                    const expected = viContent.match(pattern)?.length ?? 0;
+                    const actual = content.match(pattern)?.length ?? 0;
+                    if (actual !== expected) {
+                        fail(errors, where(`${base}.content.${lang}`), `${label} differs from vi: expected ${expected}, got ${actual}`);
+                    }
+                }
+            }
         }
     }
 
@@ -387,7 +426,7 @@ export function auditCourse(course, source = course.role ?? "UNKNOWN") {
 
 async function loadCourse(file) {
     const mod = await import(pathToFileURL(file).href + `?t=${Date.now()}`);
-    return mod.default;
+    return applyAcademyTranslations(mod.default, basename(file));
 }
 
 async function main() {

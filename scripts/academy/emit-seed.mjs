@@ -1,8 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { ACADEMY_LANGS, applyAcademyTranslations } from "./academy-i18n.mjs";
 
-const LANGS = ["vi", "en", "zh", "th", "id", "ms"];
+const LANGS = ACADEMY_LANGS;
 const CONTENT_DIR = join(import.meta.dirname, "content");
 const SEED_DIR = join(import.meta.dirname, "..", "postgresql");
 const QUIZ_TITLE = {
@@ -12,6 +13,8 @@ const QUIZ_TITLE = {
     th: "แบบทดสอบท้ายบท",
     id: "Kuis bab",
     ms: "Kuiz bab",
+    fr: "Quiz du chapitre",
+    es: "Cuestionario del capítulo",
 };
 const SORT_ORDER = {
     OPERATIONS: 10,
@@ -30,12 +33,13 @@ const SORT_ORDER = {
 const COURSE_ACCESS_MODES = new Set(["OPEN", "ROLE_LOCKED"]);
 const LESSON_ACCESS_POLICIES = new Set([
     "INHERIT_COURSE", "ROOT_COMMON", "CENTER_ROOT", "CENTER_SELF_SERVICE", "CENTER_HYPER",
-    "COMPLEX_ROOT", "HYPER_ROOT",
+    "COMPLEX_ROOT", "HYPER_ROOT", "WEBSITE_ROOT",
 ]);
 const DELEGATED_CAPABILITIES = new Set([
     "MANAGE_STUDENTS", "MANAGE_STAFF", "MANAGE_RECRUITMENT", "MANAGE_BANK_ACCOUNTS",
     "PREPARE_BRANCH_PAYROLL", "MANAGE_NOTIFICATIONS", "MANAGE_REPORTS",
-    "MANAGE_CERTIFICATES", "MANAGE_MOOVPASS",
+    "MANAGE_CERTIFICATES", "MANAGE_CERTIFICATE_TEMPLATES", "MANAGE_MOOVPASS",
+    "MANAGE_PAYMENT_PROVIDER",
 ]);
 
 function hasAllLangs(value) {
@@ -49,9 +53,16 @@ function assertI18n(where, value) {
 
 function isSkippableTranslationValue(value) {
     const text = String(value ?? "").normalize("NFKC").trim();
+    const uiLiterals = new Set([
+        "Open Staff Web", "Transactions", "Consultations/Leads", "Admin Web /admin/my-payslip",
+    ]);
     return (
         text.length < 12 ||
         /^[A-Z_]{2,}$/.test(text) ||
+        /^\/(?:admin|academy)(?:\/|$)/.test(text) ||
+        /^[A-Z_]+(?:\s*(?:→|,|\/)\s*[A-Z_]+)+$/.test(text) ||
+        /^[a-z]+(?:[A-Z][A-Za-z0-9]*)+$/.test(text) ||
+        uiLiterals.has(text) ||
         text.startsWith("(") ||
         /^[+-]?\d+(?:[.,]\d+)?$/.test(text)
     );
@@ -68,6 +79,7 @@ const FAKE_TRANSLATION_PATTERNS = [
     /\bBahasa Melayu:\s*[A-Z]/u,
 ];
 const VI_HEADING_LEAKS = /(?:Quy trình thao tác|Màn hình cần đọc|Lỗi cần tránh)/u;
+const VIETNAMESE_LEAK = /(?:[ăđơưấầẩẫậắằẳẵặếềểễệốồổỗộớờởỡợứừửữựạảẹẻẽỉịọỏụủỳỵỷỹ]|(?:^|[^\p{L}])(?:và|của|được|không|trong|khi|nên|người|bài|màn hình|quy trình|thao tác|cần tránh)(?=$|[^\p{L}]))/iu;
 
 function assertScriptI18n(where, value) {
     if (isSkippableTranslationValue(value.vi)) return;
@@ -79,6 +91,9 @@ function assertScriptI18n(where, value) {
         if (lang !== "vi" && VI_HEADING_LEAKS.test(text)) {
             throw new Error(`${where}.${lang} contains an untranslated Vietnamese heading: "${sample(text)}"`);
         }
+        if (lang !== "vi" && !isSkippableTranslationValue(text) && VIETNAMESE_LEAK.test(text)) {
+            throw new Error(`${where}.${lang} contains Vietnamese prose: "${sample(text)}"`);
+        }
         if (lang === "th" && /\p{Script=Han}/u.test(text)) {
             throw new Error(`${where}.${lang} contains Han characters inside Thai text: "${sample(text)}"`);
         }
@@ -88,6 +103,14 @@ function assertScriptI18n(where, value) {
     }
     if (!isSkippableTranslationValue(value.th) && !/\p{Script=Thai}/u.test(value.th)) {
         throw new Error(`${where}.th has no Thai character: "${sample(value.th)}"`);
+    }
+    for (const lang of ["fr", "es"]) {
+        if (!isSkippableTranslationValue(value[lang]) && (
+            String(value[lang]).normalize("NFKC").trim() === String(value.vi).normalize("NFKC").trim()
+            || String(value[lang]).normalize("NFKC").trim() === String(value.en).normalize("NFKC").trim()
+        )) {
+            throw new Error(`${where}.${lang} matches a source language exactly: "${sample(value[lang])}"`);
+        }
     }
 }
 
@@ -668,7 +691,7 @@ SELECT
         JOIN ${prefix}_courses s ON s.slug=c.slug
         WHERE l.access_policy NOT IN (
             'INHERIT_COURSE', 'ROOT_COMMON', 'CENTER_ROOT', 'CENTER_SELF_SERVICE', 'CENTER_HYPER',
-            'COMPLEX_ROOT', 'HYPER_ROOT'
+            'COMPLEX_ROOT', 'HYPER_ROOT', 'WEBSITE_ROOT'
         ) OR EXISTS (
             SELECT 1 FROM unnest(string_to_array(COALESCE(l.required_capabilities, ''), ',')) capability
             WHERE trim(capability) <> '' AND trim(capability) NOT IN (
@@ -690,7 +713,7 @@ async function emitRole(roleArg) {
     const role = roleArg.toLowerCase();
     const contentPath = join(CONTENT_DIR, `${role}.mjs`);
     const mod = await import(pathToFileURL(contentPath).href + `?t=${Date.now()}`);
-    const course = mod.default;
+    const course = applyAcademyTranslations(mod.default, role);
     const sql = buildSql(course);
     mkdirSync(SEED_DIR, { recursive: true });
     const seedRole = role.replace(/-/g, "_");

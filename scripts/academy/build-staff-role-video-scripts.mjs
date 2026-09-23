@@ -5,21 +5,54 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { STAFF_ROLE_GROUPS, STAFF_ROLE_LABELS } from "./staff-role-groups.mjs";
 import { applyStaffRoleSourceCorrections } from "./staff-role-source-corrections.mjs";
+import { currentSalesCourse } from "./sales-current-course.mjs";
+import { currentAccountantCourse } from "./accountant-current-course.mjs";
+import { currentReceptionCourse } from "./reception-current-course.mjs";
+import { currentAcademicCourse } from "./academic-current-course.mjs";
+import { currentGateScannerCourse } from "./gate-scanner-current-course.mjs";
+import { currentHrCourse } from "./hr-current-course.mjs";
 
 const requested = process.argv.slice(2).map((role) => role.toLowerCase());
 const roles = requested.length ? requested : Object.keys(STAFF_ROLE_GROUPS);
 
 const ROLE_RECORDING_PREP = {
   accountant: [
-    "Chuẩn bị 2 tài khoản demo: ACCOUNTANT tại root và ACCOUNTANT tại chi nhánh đã được cấp PREPARE_BRANCH_PAYROLL.",
-    "Chi nhánh cần có ít nhất 1 staff active và 1 đề xuất payroll demo để quay lịch sử trạng thái.",
+    "Chuẩn bị ACCOUNTANT root, ACCOUNTANT chi nhánh có PREPARE_BRANCH_PAYROLL và một tài khoản ACCOUNTANT không có quyền xác nhận tiền để quay trạng thái chỉ đọc.",
+    "Chuẩn bị khoản phải thu DUE/OVERDUE/PAID; giao dịch ONLINE PENDING/FAILED/SUCCEEDED; proof MANUAL PENDING/REJECTED/CONFIRMED.",
+    "Chuẩn bị hóa đơn học phí/MoovPass, VAT Request pending/issued, purchase subscription và thông tin VAT tenant.",
+    "Payroll cần một đề xuất chi nhánh, kỳ DRAFT/LOCKED/APPROVED/PAID và phiếu lương cá nhân đã công bố.",
   ],
   sales: [
-    "Admin Web: 1 học viên demo, 1 lớp còn mở, 1 Consultation có đủ tên/SĐT/note, 1 Guest Order, 1 Event Registration và 1 Registration PENDING.",
+    "Admin Web: 1 học viên demo, 1 lớp còn mở, 2 Tuition Plans chỉ đọc, 1 Consultation có đủ tên/SĐT/note và 1 Registration PENDING.",
     "Center Workspace: 1 khách chưa có người phụ trách, 1 khách đã quá hẹn liên hệ lại, 1 khách chưa đặt lịch chăm sóc tiếp và 1 khách đã sẵn sàng đăng ký.",
     "Khách dùng để quay bước chốt đăng ký cần có tên trẻ, email phụ huynh hợp lệ và một lớp còn mở để chọn. Chỉ quay thao tác này một lần vì nó tạo đơn đăng ký demo mới.",
     "Center Inbox: chuẩn bị 1 hội thoại phụ huynh, 1 phòng ban và ít nhất 1 mẫu tin nhắn đang dùng được.",
     "Ở màn Registrations, tài khoản SALES chỉ quay đọc trạng thái, ghi chú và bàn giao. Không bấm các nút xử lý thanh toán bằng tài khoản SALES.",
+  ],
+  reception: [
+    "Chuẩn bị RECEPTION có Website add-on/MoovPass entitlement và dữ liệu Guest/Event; có thể thêm tài khoản tenant không có nguồn public để quay menu điều kiện.",
+    "Chuẩn bị tài khoản có và không có canConfirmPayments để thể hiện thao tác xác nhận và trạng thái chỉ đọc.",
+    "Dữ liệu gồm registration, tuition charge DUE/OVERDUE/PAID, giao dịch ONLINE/MANUAL nhiều trạng thái và proof chờ duyệt.",
+    "MoovPass có key còn lượt/hết lượt, top-up request pending/completed và scan history; My Payslip có kỳ APPROVED/PAID.",
+  ],
+  academic: [
+    "Chuẩn bị ACADEMIC root có ít nhất hai chi nhánh để quay bước chọn zone và một ACADEMIC chi nhánh để đối chiếu phạm vi.",
+    "Chuẩn bị giáo viên trong pool, một đơn ứng tuyển, một giáo viên chưa gán và một giáo viên đã có lớp/lịch tại chi nhánh.",
+    "Chuẩn bị Tuition Plan chỉ đọc; attendance đủ bốn tab và một buổi thiếu check-in; file import đúng/sai mẫu.",
+    "Chuẩn bị report/certificate template DRAFT và PUBLISHED, report PENDING và APPROVED, review đủ ba loại, notification theo audience và My Payslip cá nhân.",
+  ],
+  "gate-scanner": [
+    "Chuẩn bị GATE_SCANNER demo trên Staff Web/PWA, camera permission, mạng ổn định và dữ liệu Dashboard/History trong 7 ngày.",
+    "Chuẩn bị pass theo buổi/ngày/lượt vào; một pass còn lượt, một pass hết lượt, một trường hợp sai lớp/ca và class selector để Tất cả lớp.",
+    "Chuẩn bị QR lookup và QR event nhóm có checkedInNow; chỉ dùng dữ liệu demo, không quay thông tin liên hệ thật.",
+    "Mô phỏng lỗi mạng an toàn rồi khôi phục kết nối để kiểm History; không gửi lặp request check-in thật.",
+  ],
+  hr: [
+    "Chuẩn bị HR demo thấy đủ Recruitment, Teachers, Staff và My Payslip; không dùng Students, Sales Pipeline hoặc Payroll tổng.",
+    "Chuẩn bị Job Post DRAFT/PUBLISHED, ứng viên ở NEW/SCREENING/INTERVIEW/OFFER và một batch có terminal record để quay moved/skipped.",
+    "Chuẩn bị category track Teacher, Staff cần account và Staff không cần account; Hire chỉ thực hiện trên ứng viên demo.",
+    "Chuẩn bị Teacher có chứng chỉ/lịch tương lai/đơn ứng tuyển và Staff toàn chuỗi/chi nhánh; role HR/ACCOUNTANT chỉ dùng minh họa giới hạn.",
+    "Chuẩn bị một My Payslip cá nhân APPROVED hoặc PAID; CV, export và PDF đều là dữ liệu demo.",
   ],
 };
 
@@ -155,10 +188,16 @@ for (const role of roles) {
   if (!specs) throw new Error(`unknown staff role: ${role}`);
   const contentDir = join(import.meta.dirname, "content");
   const merged = (await import(pathToFileURL(join(contentDir, `${role}.mjs`)).href + `?t=${Date.now()}`)).default;
-  const source = applyStaffRoleSourceCorrections(
+  let source = applyStaffRoleSourceCorrections(
     (await import(pathToFileURL(join(contentDir, `${role}.source.mjs`)).href + `?t=${Date.now()}`)).default,
     role,
   );
+  if (role === "sales") source = currentSalesCourse(source);
+  if (role === "accountant") source = currentAccountantCourse(source);
+  if (role === "reception") source = currentReceptionCourse(source);
+  if (role === "academic") source = currentAcademicCourse(source);
+  if (role === "gate-scanner") source = currentGateScannerCourse(source);
+  if (role === "hr") source = currentHrCourse(source);
   if (merged.chapters.length !== specs.length || source.chapters.length !== specs.length) {
     throw new Error(`${role}: chapter/group count mismatch`);
   }

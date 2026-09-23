@@ -1,6 +1,6 @@
--- Xoá lesson SALES cũ sau khi gộp thành 4 VIDEO.
+-- Xoá lesson SALES cũ sau khi gộp thành 5 VIDEO.
 -- CHẠY TRƯỚC seed_academy_sales_courses_quizzes.sql.
--- Giữ 4 VIDEO + 4 quiz; progress lesson cũ ON DELETE CASCADE.
+-- Giữ 5 VIDEO + 5 quiz; progress lesson cũ ON DELETE CASCADE.
 
 BEGIN;
 
@@ -9,13 +9,15 @@ CREATE TEMP TABLE _sales_keep_lessons (slug TEXT PRIMARY KEY) ON COMMIT DROP;
 INSERT INTO _sales_keep_lessons (slug)
 VALUES
     ('sales-scope-and-daily-rhythm'),
-    ('sales-scope-check'),
     ('sales-inbox-to-registration'),
-    ('sales-inbox-registration-check'),
     ('sales-lead-pipeline'),
-    ('sales-lead-pipeline-check'),
-    ('sales-targets-ranking-and-sla'),
-    ('sales-targets-ranking-check');
+    ('sales-conversion-and-handoff'),
+    ('sales-priorities-and-self-service'),
+    ('sales-scope-catalog-check'),
+    ('sales-consultation-intake-check'),
+    ('sales-pipeline-followup-check'),
+    ('sales-conversion-handoff-check'),
+    ('sales-priorities-self-service-check');
 
 CREATE TEMP TABLE _sales_stale_lessons (
     lesson_id INT PRIMARY KEY,

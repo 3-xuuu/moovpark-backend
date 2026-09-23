@@ -96,4 +96,46 @@ public interface TuitionChargeRepository extends JpaRepository<TuitionCharge, In
     Optional<TuitionCharge> findFirstByStudentIdAndPartnerIdInAndStatusAndPaidAtBeforeOrderByPaidAtDesc(
             Integer studentId, List<Integer> partnerIds, TuitionChargeStatus status,
             java.time.LocalDateTime before);
+
+    // ──────────────────── Executive Dashboard (docs/EXECUTIVE_DASHBOARD_PLAN.md) ────────────────────
+
+    /**
+     * Cong no qua han theo branch — SNAPSHOT tai 2 moc (asOfFrom/asOfTo), nguon cua
+     * ReceivableMetricProvider.
+     * <p>
+     * WHY snapshot bang due_date thay vi trang thai OVERDUE luu san: xem
+     * {@link TuitionChargeStatus} doc comment — "qua han" la ham dan xuat
+     * (dueDate < moc && status = DUE), khong phai trang thai luu.
+     * <p>
+     * WHY day KHONG phai 1 chi so "flow" nhu Revenue (khong FILTER theo occurred_at
+     * trong khoang [from,to]): cong no la SO DU (stock), khong phai dong tien phat
+     * sinh trong ky. curValue = tong dang qua han TINH DEN THOI DIEM :asOfTo.
+     * prevValue = tong qua han TINH DEN THOI DIEM :asOfFrom — dung de FE ve delta,
+     * NHUNG ca 2 deu loc theo status HIEN TAI (khong co lich su trang thai). Charge
+     * qua han o :asOfFrom nhung da duoc thu tien sau do se KHONG con tinh vao
+     * prevValue nua (status da chuyen PAID) → delta thien ve "cai thien" nhieu hon
+     * thuc te thu hoi duoc trong ky. Chap nhan duoc cho muc dich xep hang chi nhanh,
+     * KHONG dung con so nay cho bao cao ke toan chinh xac tuyet doi.
+     */
+    @Query(value = """
+            SELECT c.partner_id                                                             AS branchId,
+                   COALESCE(SUM(c.total_amount) FILTER (WHERE c.due_date < :asOfTo), 0)      AS curValue,
+                   COALESCE(SUM(c.total_amount) FILTER (WHERE c.due_date < :asOfFrom), 0)    AS prevValue
+            FROM tuition_charges c
+            WHERE c.partner_id IN (:branchIds)
+              AND c.status = 'DUE'
+            GROUP BY c.partner_id
+            """, nativeQuery = true)
+    List<BranchAmountRow> aggregateOverdueSnapshotByBranch(
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("asOfFrom") java.time.LocalDate asOfFrom,
+            @Param("asOfTo") java.time.LocalDate asOfTo
+    );
+
+    /** Projection tien te: [branchId, curValue, prevValue]. */
+    interface BranchAmountRow {
+        Integer getBranchId();
+        java.math.BigDecimal getCurValue();
+        java.math.BigDecimal getPrevValue();
+    }
 }

@@ -1,6 +1,6 @@
--- Xoá lesson RECEPTION cũ sau khi gộp thành 6 VIDEO.
+-- Xoá lesson RECEPTION cũ sau khi gộp thành 8 VIDEO.
 -- CHẠY TRƯỚC seed_academy_reception_courses_quizzes.sql.
--- Giữ 6 VIDEO + 6 quiz; progress lesson cũ ON DELETE CASCADE.
+-- Giữ 8 VIDEO + 8 quiz; progress lesson cũ ON DELETE CASCADE.
 
 BEGIN;
 
@@ -8,18 +8,22 @@ CREATE TEMP TABLE _reception_keep_lessons (slug TEXT PRIMARY KEY) ON COMMIT DROP
 
 INSERT INTO _reception_keep_lessons (slug)
 VALUES
-    ('reception-role-and-daily-rhythm'),
-    ('reception-role-and-daily-rhythm-check'),
-    ('reception-students-and-parents'),
-    ('reception-students-and-parents-check'),
-    ('reception-registrations-and-payments'),
-    ('reception-registrations-and-payment-confirmation-check'),
-    ('reception-moovpass-and-gate-issues'),
-    ('reception-moovpass-and-gate-issues-check'),
-    ('reception-inbox-and-parent-communication'),
-    ('reception-inbox-and-communication-check'),
-    ('reception-boundaries-and-escalation'),
-    ('reception-scope-boundaries-and-escalation-check');
+    ('reception-daily-dashboard'),
+    ('reception-student-lookup'),
+    ('reception-registration-receivable'),
+    ('reception-transactions'),
+    ('reception-moovpass-topup'),
+    ('reception-scan-troubleshooting'),
+    ('reception-public-inbox'),
+    ('reception-handoff-payslip'),
+    ('reception-daily-dashboard-check'),
+    ('reception-student-lookup-check'),
+    ('reception-registration-receivable-check'),
+    ('reception-transactions-check'),
+    ('reception-moovpass-topup-check'),
+    ('reception-scan-troubleshooting-check'),
+    ('reception-public-inbox-check'),
+    ('reception-handoff-payslip-check');
 
 CREATE TEMP TABLE _reception_stale_lessons (
     lesson_id INT PRIMARY KEY,

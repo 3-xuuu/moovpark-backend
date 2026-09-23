@@ -5,6 +5,13 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { STAFF_ROLE_GROUPS } from "./staff-role-groups.mjs";
 import { applyStaffRoleSourceCorrections } from "./staff-role-source-corrections.mjs";
+import { upgradeTeacherCourse } from "./teacher-current-course.mjs";
+import { currentSalesCourse } from "./sales-current-course.mjs";
+import { currentAccountantCourse } from "./accountant-current-course.mjs";
+import { currentReceptionCourse } from "./reception-current-course.mjs";
+import { currentAcademicCourse } from "./academic-current-course.mjs";
+import { currentGateScannerCourse } from "./gate-scanner-current-course.mjs";
+import { currentHrCourse } from "./hr-current-course.mjs";
 
 const LANGS = ["vi", "en", "zh", "th", "id", "ms"];
 const requested = process.argv.slice(2).map((role) => role.toLowerCase());
@@ -78,15 +85,21 @@ for (const role of roles) {
   const specs = STAFF_ROLE_GROUPS[role];
   if (!specs) throw new Error(`unknown staff role: ${role}`);
   const sourcePath = join(import.meta.dirname, "content", `${role}.source.mjs`);
-  const source = applyStaffRoleSourceCorrections(
+  let source = applyStaffRoleSourceCorrections(
     (await import(pathToFileURL(sourcePath).href + `?t=${Date.now()}`)).default,
     role,
   );
+  if (role === "sales") source = currentSalesCourse(source);
+  if (role === "accountant") source = currentAccountantCourse(source);
+  if (role === "reception") source = currentReceptionCourse(source);
+  if (role === "academic") source = currentAcademicCourse(source);
+  if (role === "gate-scanner") source = currentGateScannerCourse(source);
+  if (role === "hr") source = currentHrCourse(source);
   if (source.chapters.length !== specs.length) {
     throw new Error(`${role}: ${source.chapters.length} chapters but ${specs.length} groups`);
   }
 
-  const merged = {
+  let merged = {
     ...source,
     chapters: source.chapters.map((chapter, index) => {
       const spec = specs[index];
@@ -110,6 +123,7 @@ for (const role of roles) {
       };
     }),
   };
+  if (role === "teacher") merged = upgradeTeacherCourse(merged);
 
   const outPath = join(import.meta.dirname, "content", `${role}.mjs`);
   writeFileSync(outPath, `export default ${JSON.stringify(merged, null, 2)};\n`, "utf8");

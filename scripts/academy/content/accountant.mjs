@@ -6,1390 +6,2755 @@ export default {
   "level": "BEGINNER",
   "sortOrder": 70,
   "title": {
-    "vi": "Kế toán vận hành hóa đơn, VAT và bảng lương",
-    "en": "Accounting operations for invoices, VAT, and payroll",
-    "zh": "发票、VAT 与工资的会计操作",
-    "th": "งานบัญชีสำหรับใบแจ้งหนี้ VAT และ payroll",
-    "id": "Operasi akuntansi untuk invoice, VAT, dan payroll",
-    "ms": "Operasi akaun untuk invois, VAT dan payroll"
+    "vi": "Kế toán vận hành thu tiền, hóa đơn và bảng lương",
+    "en": "Collection, invoice, and payroll operations",
+    "zh": "会计培训：Kế toán vận hành thu tiền, hóa đơn và bảng lương",
+    "th": "บทเรียนบัญชี: Kế toán vận hành thu tiền, hóa đơn và bảng lương",
+    "id": "Pelatihan akuntan: Kế toán vận hành thu tiền, hóa đơn và bảng lương",
+    "ms": "Latihan akauntan: Kế toán vận hành thu tiền, hóa đơn và bảng lương"
   },
   "summary": {
-    "vi": "Học cách tra cứu hóa đơn, kiểm thông tin VAT, theo dõi gói cước và chuẩn bị bảng lương bằng ngôn ngữ dễ hiểu.",
-    "en": "Learn how to look up invoices, check VAT details, review subscriptions, and prepare payroll in simple language.",
-    "zh": "学习用简单语言查询发票、核对 VAT 信息、查看订阅记录并准备工资表。",
-    "th": "เรียนรู้การค้นหาใบแจ้งหนี้ ตรวจข้อมูล VAT ดูแพ็กเกจ และเตรียม payroll ด้วยภาษาง่าย",
-    "id": "Pelajari cara melihat invoice, memeriksa VAT, meninjau subscription, dan menyiapkan payroll dengan bahasa sederhana.",
-    "ms": "Pelajari cara melihat invois, menyemak VAT, meninjau subscription dan menyediakan payroll dengan bahasa mudah."
+    "vi": "Đối chiếu khoản phải thu, giao dịch, VAT và payroll đúng phạm vi.",
+    "en": "Reconcile receivables, transactions, VAT, and payroll within permission.",
+    "zh": "会计培训：Đối chiếu khoản phải thu, giao dịch, VAT và payroll đúng phạm vi.",
+    "th": "บทเรียนบัญชี: Đối chiếu khoản phải thu, giao dịch, VAT và payroll đúng phạm vi.",
+    "id": "Pelatihan akuntan: Đối chiếu khoản phải thu, giao dịch, VAT và payroll đúng phạm vi.",
+    "ms": "Latihan akauntan: Đối chiếu khoản phải thu, giao dịch, VAT và payroll đúng phạm vi."
   },
   "description": {
-    "vi": "Khóa này dành cho kế toán của trung tâm. Nội dung không yêu cầu hiểu kỹ thuật: hóa đơn là chứng từ cần đối chiếu, VAT là thông tin thuế cần kiểm đúng, gói cước là chi phí dịch vụ của trung tâm, còn bảng lương là nơi gom số tiền cần chi trả cho nhân sự. Kế toán tập trung kiểm tra chứng từ, ghi nhận rõ ràng và không làm thay phần mua gói, thu tiền hoặc duyệt ngoài phạm vi.",
-    "en": "This course is for center accountants. It does not require technical knowledge: invoices are documents to reconcile, VAT is tax information to verify, subscriptions are service costs, and payroll gathers staff payments. Accountants focus on checking evidence, recording clearly, and not taking over plan purchases, payment collection, or approvals outside scope.",
-    "zh": "本课程面向中心会计，不要求技术背景。发票是需要核对的单据，VAT 是需要确认的税务信息，订阅是中心的服务费用，工资表用于汇总员工应付款。会计的重点是核对凭证、记录清楚，不代替他人购买套餐、收款或进行超出范围的审批。",
-    "th": "คอร์สนี้สำหรับนักบัญชีของศูนย์ ไม่ต้องมีพื้นฐานเทคนิค ใบแจ้งหนี้คือเอกสารที่ต้องตรวจ VAT คือข้อมูลภาษีที่ต้องถูกต้อง subscription คือค่าใช้บริการของศูนย์ และ payroll คือที่รวมยอดจ่ายให้พนักงาน นักบัญชีเน้นตรวจหลักฐาน บันทึกให้ชัด และไม่ทำแทนงานซื้อแพ็กเกจ รับเงิน หรืออนุมัตินอกขอบเขต",
-    "id": "Kursus ini untuk akuntan pusat. Tidak perlu pengetahuan teknis: invoice adalah dokumen untuk dicocokkan, VAT adalah data pajak yang perlu benar, subscription adalah biaya layanan pusat, dan payroll mengumpulkan pembayaran staf. Akuntan fokus memeriksa bukti, mencatat jelas, dan tidak mengambil alih pembelian paket, penerimaan uang, atau approval di luar cakupan.",
-    "ms": "Kursus ini untuk akauntan pusat. Tidak perlu pengetahuan teknikal: invois ialah dokumen untuk dipadankan, VAT ialah data cukai yang perlu betul, subscription ialah kos perkhidmatan pusat dan payroll mengumpulkan bayaran staf. Akauntan fokus menyemak bukti, mencatat jelas dan tidak mengambil alih pembelian pakej, penerimaan wang atau kelulusan di luar skop."
+    "vi": "Khóa ACCOUNTANT tenant về Hub Thu tiền, hóa đơn/VAT, subscription, payroll root/chi nhánh và phiếu lương cá nhân; không trộn với SYSTEM_ACCOUNTANT.",
+    "en": "Tenant ACCOUNTANT training for collection, invoices/VAT, subscription, root/branch payroll, and personal payslips without mixing SYSTEM_ACCOUNTANT duties.",
+    "zh": "会计培训：Khóa ACCOUNTANT tenant về Hub Thu tiền, hóa đơn/VAT, subscription, payroll root/chi nhánh và phiếu lương cá nhân; không trộn với SYSTEM_ACCOUNTANT.",
+    "th": "บทเรียนบัญชี: Khóa ACCOUNTANT tenant về Hub Thu tiền, hóa đơn/VAT, subscription, payroll root/chi nhánh và phiếu lương cá nhân; không trộn với SYSTEM_ACCOUNTANT.",
+    "id": "Pelatihan akuntan: Khóa ACCOUNTANT tenant về Hub Thu tiền, hóa đơn/VAT, subscription, payroll root/chi nhánh và phiếu lương cá nhân; không trộn với SYSTEM_ACCOUNTANT.",
+    "ms": "Latihan akauntan: Khóa ACCOUNTANT tenant về Hub Thu tiền, hóa đơn/VAT, subscription, payroll root/chi nhánh và phiếu lương cá nhân; không trộn với SYSTEM_ACCOUNTANT."
   },
   "chapters": [
     {
-      "slug": "accountant-tuition-and-moovpass-invoices",
+      "slug": "accountant-receivables",
       "title": {
-        "vi": "Tra cứu hóa đơn học phí và MoovPass",
-        "en": "Look up tuition and MoovPass invoices",
-        "zh": "查询学费与 MoovPass 发票",
-        "th": "ค้นหาใบแจ้งหนี้ค่าเรียนและ MoovPass",
-        "id": "Melihat invoice biaya belajar dan MoovPass",
-        "ms": "Melihat invois yuran dan MoovPass"
+        "vi": "Phạm vi kế toán và khoản phải thu",
+        "en": "Accounting scope and receivables",
+        "zh": "会计培训：Phạm vi kế toán và khoản phải thu",
+        "th": "บทเรียนบัญชี: Phạm vi kế toán và khoản phải thu",
+        "id": "Pelatihan akuntan: Phạm vi kế toán và khoản phải thu",
+        "ms": "Latihan akauntan: Phạm vi kế toán và khoản phải thu"
       },
       "lessons": [
         {
-          "slug": "accountant-tuition-and-moovpass-invoices",
+          "slug": "accountant-receivables",
           "title": {
-            "vi": "Tra cứu hóa đơn học phí và MoovPass",
-            "en": "Look up tuition and MoovPass invoices",
-            "zh": "查询学费与 MoovPass 发票",
-            "th": "ค้นหาใบแจ้งหนี้ค่าเรียนและ MoovPass",
-            "id": "Melihat invoice biaya belajar dan MoovPass",
-            "ms": "Melihat invois yuran dan MoovPass"
+            "vi": "Phạm vi kế toán và khoản phải thu",
+            "en": "Accounting scope and receivables",
+            "zh": "会计培训：Phạm vi kế toán và khoản phải thu",
+            "th": "บทเรียนบัญชี: Phạm vi kế toán và khoản phải thu",
+            "id": "Pelatihan akuntan: Phạm vi kế toán và khoản phải thu",
+            "ms": "Latihan akauntan: Phạm vi kế toán và khoản phải thu"
           },
           "lessonType": "VIDEO",
           "content": {
-            "vi": "## Tra cứu hóa đơn học phí và MoovPass\n\n### Đọc hóa đơn như một chứng từ\n\nVới kế toán, trang Hóa đơn không phải nơi bấm cho nhanh mà là nơi đọc chứng từ. Mỗi dòng cần được xem như một hồ sơ nhỏ: ai trả tiền, trả cho nội dung gì, số tiền bao nhiêu, đã yêu cầu VAT chưa và trạng thái hiện tại là gì. Khi nhìn theo cách này, người mới không cần biết hệ thống chạy ra sao phía sau; chỉ cần biết chứng từ nào cần kiểm trước và chứng từ nào cần hỏi lại.\n\n#### Thông tin cần kiểm tra\n\nƯu tiên đọc người trả, học viên hoặc MoovPass liên quan, loại hóa đơn, số tiền, ngày phát sinh, yêu cầu VAT và trạng thái. Nếu thông tin chưa khớp với chứng từ bên ngoài, đừng vội đánh dấu hoàn tất.\n\n#### Quy trình thao tác\n\n- Mở trang Hóa đơn.\n- Lọc đúng loại chứng từ cần kiểm.\n- Mở chi tiết để đối chiếu số tiền và người trả.\n- Nếu có VAT, kiểm đủ tên công ty, mã số thuế và thông tin liên hệ.\n- Ghi nhận điểm cần hỏi lại cho người phụ trách thu thập chứng từ.\n\n### Lỗi cần tránh\n\n- Đừng dùng trang Hóa đơn để thay người khác xác nhận thu tiền.",
-            "en": "## Look up tuition and MoovPass invoices\n\n### Read invoices as documents\n\nFor accountants, the Invoices page is not a place to click quickly; it is where documents are read. Each row is a small record: who paid, what it was for, how much, whether VAT was requested, and the current status. With this view, new staff do not need to know how the system works behind the scenes; they only need to know which document to check first and which document needs clarification.\n\n#### What to check\n\nCheck payer, related student or MoovPass, invoice type, amount, date, VAT request, and status. If the information does not match outside evidence, do not mark it complete yet.\n\n#### Operating steps\n\n- Open the Invoices page.\n- Filter the document type to review.\n- Open details and reconcile amount and payer.\n- If VAT is requested, check company name, tax code, and contact details.\n- Record any missing point for the person collecting evidence.\n\n#### Mistake to avoid\n\nDo not use the Invoices page to confirm payment on behalf of another role. If payment evidence is missing or belongs to another process, hand it back instead of changing status to make numbers look neat.",
-            "zh": "## 查询学费与 MoovPass 发票\n\n### 把发票当作单据来读\n\n对会计来说，发票页面不是快速点击的地方，而是阅读单据的地方。每一行都是一份小记录：谁付款、为什么付款、金额多少、是否要求 VAT、当前状态是什么。这样理解后，新同事不需要知道系统背后的技术，只要知道哪张单据先检查，哪张单据需要追问。\n\n#### 需要核对的信息\n\n优先查看付款人、相关学员或 MoovPass、发票类型、金额、日期、VAT 请求和状态。如果信息与外部凭证不一致，不要急着标记完成。\n\n#### 操作步骤\n\n- 打开发票页面。\n- 筛选需要核对的单据类型。\n- 打开详情，核对金额和付款人。\n- 如果要求 VAT，检查公司名称、税号和联系方式。\n- 记录缺失点，交给收集凭证的负责人。\n\n#### 需要避免的错误\n\n不要用发票页面代替其他角色确认收款。如果付款凭证缺失，或属于其他流程，应交回合适人员，而不是为了让数字好看而改状态。",
-            "th": "## ค้นหาใบแจ้งหนี้ค่าเรียนและ MoovPass\n\n### อ่านใบแจ้งหนี้เหมือนเอกสารหลักฐาน\n\nสำหรับนักบัญชี หน้าใบแจ้งหนี้ไม่ใช่ที่กดให้เร็ว แต่เป็นที่อ่านเอกสาร แต่ละแถวคือบันทึกเล็ก ๆ ว่าใครจ่าย จ่ายเรื่องอะไร จำนวนเท่าไร ขอ VAT หรือไม่ และสถานะตอนนี้คืออะไร เมื่อมองแบบนี้ พนักงานใหม่ไม่ต้องรู้เบื้องหลังเทคนิค แค่รู้ว่าเอกสารใดต้องตรวจก่อนและเอกสารใดต้องถามเพิ่ม\n\n#### ข้อมูลที่ต้องตรวจ\n\nให้ดูผู้จ่าย นักเรียนหรือ MoovPass ที่เกี่ยวข้อง ประเภทใบแจ้งหนี้ ยอดเงิน วันที่ คำขอ VAT และสถานะก่อน หากข้อมูลไม่ตรงกับหลักฐานภายนอก อย่าเพิ่งทำเครื่องหมายเสร็จ\n\n#### ขั้นตอนการทำงาน\n\n- เปิดหน้าใบแจ้งหนี้\n- กรองประเภทเอกสารที่ต้องตรวจ\n- เปิดรายละเอียดเพื่อตรวจยอดเงินและผู้จ่าย\n- ถ้ามี VAT ให้ตรวจชื่อบริษัท เลขภาษี และข้อมูลติดต่อ\n- บันทึกจุดที่ต้องถามเพิ่มให้ผู้รวบรวมหลักฐาน\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าใช้หน้าใบแจ้งหนี้เพื่อยืนยันการรับเงินแทนบทบาทอื่น หากหลักฐานการจ่ายยังขาดหรือเป็นขั้นตอนของคนอื่น ให้ส่งกลับคนที่ถูกต้อง ไม่ใช่เปลี่ยนสถานะให้ตัวเลขดูดี",
-            "id": "## Melihat invoice biaya belajar dan MoovPass\n\n### Membaca invoice sebagai dokumen\n\nBagi akuntan, halaman Invoice bukan tempat klik cepat, tetapi tempat membaca dokumen. Setiap baris adalah catatan kecil: siapa membayar, untuk apa, berapa nominalnya, apakah meminta VAT, dan status saat ini. Dengan cara pandang ini, staf baru tidak perlu tahu teknis di belakang sistem; cukup tahu dokumen mana dicek dulu dan mana yang perlu ditanyakan.\n\n#### Informasi yang perlu diperiksa\n\nPeriksa pembayar, siswa atau MoovPass terkait, jenis invoice, nominal, tanggal, permintaan VAT, dan status. Jika informasi belum cocok dengan bukti luar, jangan tandai selesai.\n\n#### Langkah kerja\n\n- Buka halaman Invoice.\n- Filter jenis dokumen yang perlu diperiksa.\n- Buka detail untuk mencocokkan nominal dan pembayar.\n- Jika ada VAT, cek nama perusahaan, nomor pajak, dan kontak.\n- Catat bagian yang perlu ditanyakan ke penanggung jawab bukti.\n\n#### Kesalahan yang perlu dihindari\n\nJangan memakai halaman Invoice untuk mengonfirmasi pembayaran atas nama role lain. Jika bukti pembayaran kurang atau milik proses lain, serahkan kembali alih-alih mengubah status agar angka terlihat rapi.",
-            "ms": "## Melihat invois yuran dan MoovPass\n\n### Membaca invois sebagai dokumen\n\nBagi akauntan, halaman Invois bukan tempat klik cepat, tetapi tempat membaca dokumen. Setiap baris ialah rekod kecil: siapa membayar, untuk apa, berapa jumlahnya, sama ada meminta VAT dan status semasa. Dengan cara ini, staf baru tidak perlu tahu teknikal belakang sistem; cukup tahu dokumen mana disemak dahulu dan mana yang perlu ditanya semula.\n\n#### Maklumat yang perlu disemak\n\nSemak pembayar, pelajar atau MoovPass berkaitan, jenis invois, jumlah, tarikh, permintaan VAT dan status. Jika maklumat belum padan dengan bukti luar, jangan tanda selesai.\n\n#### Langkah kerja\n\n- Buka halaman Invois.\n- Tapis jenis dokumen yang perlu disemak.\n- Buka butiran untuk memadankan jumlah dan pembayar.\n- Jika ada VAT, semak nama syarikat, nombor cukai dan kontak.\n- Catat bahagian yang perlu ditanya kepada penanggungjawab bukti.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan gunakan halaman Invois untuk mengesahkan bayaran bagi pihak role lain. Jika bukti bayaran kurang atau milik proses lain, serahkan semula dan jangan ubah status hanya supaya angka kelihatan kemas."
+            "vi": "## Phạm vi kế toán và khoản phải thu\n\n### Đọc khoản phải thu đúng trạng thái\n\n#### Mục tiêu\n\nACCOUNTANT tenant bắt đầu ở nhóm Tài chính, không có dashboard nghiệp vụ riêng. Khoản phải thu là nơi theo dõi tuition charge theo học viên, phụ huynh, lớp, gói, hạn thanh toán và chi nhánh. Màn này giúp biết số tiền cần thu và mức độ ưu tiên, không phải nơi tự sửa học phí hay xác nhận tiền.\n\n#### Màn hình và dữ liệu\n\nĐọc các trạng thái DRAFT, DUE, PAID và CANCELLED. OVERDUE là khoản DUE đã quá hạn, không phải một trạng thái thanh toán mới. Phần tổng hợp cho biết số lượng và tổng tiền đến hạn, quá hạn, đã trả. Dấu pendingProof và pendingIntent cho biết đang có bằng chứng chuyển khoản hoặc giao dịch online chờ xử lý.\n\n#### Quy trình thao tác\n\n- Chọn đúng chi nhánh nếu tài khoản root đang xem cả cây.\n- Lọc DUE và OVERDUE để ưu tiên đối chiếu.\n- Tìm theo học viên, phụ huynh hoặc thông tin khoản thu.\n- Kiểm tra pending proof/pending intent trước khi kết luận chưa trả.\n- Chuyển sang Giao dịch để xem lần thanh toán cụ thể.\n\n### Lỗi cần tránh\n\n- Không đổi một khoản thành PAID chỉ vì phụ huynh báo đã chuyển.",
+            "en": "## Accounting scope and receivables\n\n### Read receivables by status\n\n#### Goal\n\nTenant ACCOUNTANT starts in Finance rather than a role dashboard. Receivables tracks tuition charges by learner, parent, class, plan, due date, and branch. It shows what should be collected but is not the place to edit tuition or confirm money.\n\n#### Screen and data\n\nRead DRAFT, DUE, PAID, and CANCELLED. OVERDUE means a DUE charge past its due date. Summary cards show due, overdue, and paid counts and totals. pendingProof and pendingIntent indicate manual evidence or an online attempt waiting for resolution.\n\n#### Operating workflow\n\n- Select the correct branch when root scope covers the tree.\n- Filter DUE and OVERDUE.\n- Search by learner, parent, or charge.\n- Check pending evidence before concluding unpaid.\n- Open Transactions for the payment attempt.\n\n#### Mistakes to avoid\n\nDo not mark a charge paid because a parent says money was sent. Do not treat an image as final proof or create a replacement charge before understanding the source record.",
+            "zh": "## 会计培训：Phạm vi kế toán và khoản phải thu\n\n### 会计培训：Đọc khoản phải thu đúng trạng thái\n\n#### 目标\n\nACCOUNTANT tenant bắt đầu ở nhóm Tài chính, không có dashboard nghiệp vụ riêng. Khoản phải thu là nơi theo dõi tuition charge theo học viên, phụ huynh, lớp, gói, hạn thanh toán và chi nhánh. Màn này giúp biết số tiền cần thu và mức độ ưu tiên, không phải nơi tự sửa học phí hay xác nhận tiền.\n\n#### 页面与数据\n\nĐọc các trạng thái DRAFT, DUE, PAID và CANCELLED. OVERDUE là khoản DUE đã quá hạn, không phải một trạng thái thanh toán mới. Phần tổng hợp cho biết số lượng và tổng tiền đến hạn, quá hạn, đã trả. Dấu pendingProof và pendingIntent cho biết đang có bằng chứng chuyển khoản hoặc giao dịch online chờ xử lý.\n\n#### 操作流程\n\n- Chọn đúng chi nhánh nếu tài khoản root đang xem cả cây.\n- Lọc DUE và OVERDUE để ưu tiên đối chiếu.\n- Tìm theo học viên, phụ huynh hoặc thông tin khoản thu.\n- Kiểm tra pending proof/pending intent trước khi kết luận chưa trả.\n- Chuyển sang Giao dịch để xem lần thanh toán cụ thể.\n\n#### 应避免的错误\n\nKhông đổi một khoản thành PAID chỉ vì phụ huynh báo đã chuyển. Không lấy ảnh chụp làm kết luận cuối và không tạo thêm khoản phải thu để bù cho dữ liệu chưa hiểu rõ. Hãy đối chiếu giao dịch và sao kê trước.",
+            "th": "## บทเรียนบัญชี: Phạm vi kế toán và khoản phải thu\n\n### บทเรียนบัญชี: Đọc khoản phải thu đúng trạng thái\n\n#### เป้าหมาย\n\nACCOUNTANT tenant bắt đầu ở nhóm Tài chính, không có dashboard nghiệp vụ riêng. Khoản phải thu là nơi theo dõi tuition charge theo học viên, phụ huynh, lớp, gói, hạn thanh toán và chi nhánh. Màn này giúp biết số tiền cần thu và mức độ ưu tiên, không phải nơi tự sửa học phí hay xác nhận tiền.\n\n#### หน้าจอและข้อมูล\n\nĐọc các trạng thái DRAFT, DUE, PAID và CANCELLED. OVERDUE là khoản DUE đã quá hạn, không phải một trạng thái thanh toán mới. Phần tổng hợp cho biết số lượng và tổng tiền đến hạn, quá hạn, đã trả. Dấu pendingProof và pendingIntent cho biết đang có bằng chứng chuyển khoản hoặc giao dịch online chờ xử lý.\n\n#### ขั้นตอนการทำงาน\n\n- Chọn đúng chi nhánh nếu tài khoản root đang xem cả cây.\n- Lọc DUE và OVERDUE để ưu tiên đối chiếu.\n- Tìm theo học viên, phụ huynh hoặc thông tin khoản thu.\n- Kiểm tra pending proof/pending intent trước khi kết luận chưa trả.\n- Chuyển sang Giao dịch để xem lần thanh toán cụ thể.\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nKhông đổi một khoản thành PAID chỉ vì phụ huynh báo đã chuyển. Không lấy ảnh chụp làm kết luận cuối và không tạo thêm khoản phải thu để bù cho dữ liệu chưa hiểu rõ. Hãy đối chiếu giao dịch và sao kê trước.",
+            "id": "## Pelatihan akuntan: Phạm vi kế toán và khoản phải thu\n\n### Pelatihan akuntan: Đọc khoản phải thu đúng trạng thái\n\n#### Tujuan\n\nACCOUNTANT tenant bắt đầu ở nhóm Tài chính, không có dashboard nghiệp vụ riêng. Khoản phải thu là nơi theo dõi tuition charge theo học viên, phụ huynh, lớp, gói, hạn thanh toán và chi nhánh. Màn này giúp biết số tiền cần thu và mức độ ưu tiên, không phải nơi tự sửa học phí hay xác nhận tiền.\n\n#### Layar dan data\n\nĐọc các trạng thái DRAFT, DUE, PAID và CANCELLED. OVERDUE là khoản DUE đã quá hạn, không phải một trạng thái thanh toán mới. Phần tổng hợp cho biết số lượng và tổng tiền đến hạn, quá hạn, đã trả. Dấu pendingProof và pendingIntent cho biết đang có bằng chứng chuyển khoản hoặc giao dịch online chờ xử lý.\n\n#### Alur kerja\n\n- Chọn đúng chi nhánh nếu tài khoản root đang xem cả cây.\n- Lọc DUE và OVERDUE để ưu tiên đối chiếu.\n- Tìm theo học viên, phụ huynh hoặc thông tin khoản thu.\n- Kiểm tra pending proof/pending intent trước khi kết luận chưa trả.\n- Chuyển sang Giao dịch để xem lần thanh toán cụ thể.\n\n#### Kesalahan yang dihindari\n\nKhông đổi một khoản thành PAID chỉ vì phụ huynh báo đã chuyển. Không lấy ảnh chụp làm kết luận cuối và không tạo thêm khoản phải thu để bù cho dữ liệu chưa hiểu rõ. Hãy đối chiếu giao dịch và sao kê trước.",
+            "ms": "## Latihan akauntan: Phạm vi kế toán và khoản phải thu\n\n### Latihan akauntan: Đọc khoản phải thu đúng trạng thái\n\n#### Matlamat\n\nACCOUNTANT tenant bắt đầu ở nhóm Tài chính, không có dashboard nghiệp vụ riêng. Khoản phải thu là nơi theo dõi tuition charge theo học viên, phụ huynh, lớp, gói, hạn thanh toán và chi nhánh. Màn này giúp biết số tiền cần thu và mức độ ưu tiên, không phải nơi tự sửa học phí hay xác nhận tiền.\n\n#### Skrin dan data\n\nĐọc các trạng thái DRAFT, DUE, PAID và CANCELLED. OVERDUE là khoản DUE đã quá hạn, không phải một trạng thái thanh toán mới. Phần tổng hợp cho biết số lượng và tổng tiền đến hạn, quá hạn, đã trả. Dấu pendingProof và pendingIntent cho biết đang có bằng chứng chuyển khoản hoặc giao dịch online chờ xử lý.\n\n#### Aliran kerja\n\n- Chọn đúng chi nhánh nếu tài khoản root đang xem cả cây.\n- Lọc DUE và OVERDUE để ưu tiên đối chiếu.\n- Tìm theo học viên, phụ huynh hoặc thông tin khoản thu.\n- Kiểm tra pending proof/pending intent trước khi kết luận chưa trả.\n- Chuyển sang Giao dịch để xem lần thanh toán cụ thể.\n\n#### Kesilapan yang dielakkan\n\nKhông đổi một khoản thành PAID chỉ vì phụ huynh báo đã chuyển. Không lấy ảnh chụp làm kết luận cuối và không tạo thêm khoản phải thu để bù cho dữ liệu chưa hiểu rõ. Hãy đối chiếu giao dịch và sao kê trước."
+          },
+          "practicePath": "/admin/receivables",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open the practice screen",
+            "zh": "会计培训：Mở màn hình thực hành",
+            "th": "บทเรียนบัญชี: Mở màn hình thực hành",
+            "id": "Pelatihan akuntan: Mở màn hình thực hành",
+            "ms": "Latihan akauntan: Mở màn hình thực hành"
+          },
+          "durationSec": 240
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "OVERDUE nghĩa là gì?",
+              "en": "What does OVERDUE mean?",
+              "zh": "会计培训：OVERDUE nghĩa là gì?",
+              "th": "บทเรียนบัญชี: OVERDUE nghĩa là gì?",
+              "id": "Pelatihan akuntan: OVERDUE nghĩa là gì?",
+              "ms": "Latihan akauntan: OVERDUE nghĩa là gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Khoản DUE đã quá hạn",
+                  "en": "A DUE charge past its due date",
+                  "zh": "会计培训：Khoản DUE đã quá hạn",
+                  "th": "บทเรียนบัญชี: Khoản DUE đã quá hạn",
+                  "id": "Pelatihan akuntan: Khoản DUE đã quá hạn",
+                  "ms": "Latihan akauntan: Khoản DUE đã quá hạn"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 1: Khoản DUE đã quá hạn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 1: A DUE charge past its due date is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 1: Khoản DUE đã quá hạn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 1: Khoản DUE đã quá hạn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 1: Khoản DUE đã quá hạn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 1: Khoản DUE đã quá hạn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "pendingProof cho biết gì?",
+              "en": "What does pendingProof indicate?",
+              "zh": "会计培训：pendingProof cho biết gì?",
+              "th": "บทเรียนบัญชี: pendingProof cho biết gì?",
+              "id": "Pelatihan akuntan: pendingProof cho biết gì?",
+              "ms": "Latihan akauntan: pendingProof cho biết gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Có bằng chứng chuyển khoản đang chờ xử lý",
+                  "en": "Manual payment evidence is waiting",
+                  "zh": "会计培训：Có bằng chứng chuyển khoản đang chờ xử lý",
+                  "th": "บทเรียนบัญชี: Có bằng chứng chuyển khoản đang chờ xử lý",
+                  "id": "Pelatihan akuntan: Có bằng chứng chuyển khoản đang chờ xử lý",
+                  "ms": "Latihan akauntan: Có bằng chứng chuyển khoản đang chờ xử lý"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 2: Có bằng chứng chuyển khoản đang chờ xử lý là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 2: Manual payment evidence is waiting is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 2: Có bằng chứng chuyển khoản đang chờ xử lý là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 2: Có bằng chứng chuyển khoản đang chờ xử lý là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 2: Có bằng chứng chuyển khoản đang chờ xử lý là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 2: Có bằng chứng chuyển khoản đang chờ xử lý là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Muốn xem lần thanh toán cụ thể nên đi đâu?",
+              "en": "Where are payment attempts inspected?",
+              "zh": "会计培训：Muốn xem lần thanh toán cụ thể nên đi đâu?",
+              "th": "บทเรียนบัญชี: Muốn xem lần thanh toán cụ thể nên đi đâu?",
+              "id": "Pelatihan akuntan: Muốn xem lần thanh toán cụ thể nên đi đâu?",
+              "ms": "Latihan akauntan: Muốn xem lần thanh toán cụ thể nên đi đâu?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Giao dịch",
+                  "en": "Transactions",
+                  "zh": "会计培训：Giao dịch",
+                  "th": "บทเรียนบัญชี: Giao dịch",
+                  "id": "Pelatihan akuntan: Giao dịch",
+                  "ms": "Latihan akauntan: Giao dịch"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 3: Giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 3: Transactions is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 3: Giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 3: Giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 3: Giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 3: Giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Receivables dùng để làm gì?",
+              "en": "What is Receivables for?",
+              "zh": "会计培训：Receivables dùng để làm gì?",
+              "th": "บทเรียนบัญชี: Receivables dùng để làm gì?",
+              "id": "Pelatihan akuntan: Receivables dùng để làm gì?",
+              "ms": "Latihan akauntan: Receivables dùng để làm gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Theo dõi nghĩa vụ thu và trạng thái",
+                  "en": "Track collection obligations and status",
+                  "zh": "会计培训：Theo dõi nghĩa vụ thu và trạng thái",
+                  "th": "บทเรียนบัญชี: Theo dõi nghĩa vụ thu và trạng thái",
+                  "id": "Pelatihan akuntan: Theo dõi nghĩa vụ thu và trạng thái",
+                  "ms": "Latihan akauntan: Theo dõi nghĩa vụ thu và trạng thái"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 4: Theo dõi nghĩa vụ thu và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 4: Track collection obligations and status is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 4: Theo dõi nghĩa vụ thu và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 4: Theo dõi nghĩa vụ thu và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 4: Theo dõi nghĩa vụ thu và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 4: Theo dõi nghĩa vụ thu và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Tài khoản root cần kiểm gì trước khi đọc số liệu?",
+              "en": "What should root scope check first?",
+              "zh": "会计培训：Tài khoản root cần kiểm gì trước khi đọc số liệu?",
+              "th": "บทเรียนบัญชี: Tài khoản root cần kiểm gì trước khi đọc số liệu?",
+              "id": "Pelatihan akuntan: Tài khoản root cần kiểm gì trước khi đọc số liệu?",
+              "ms": "Latihan akauntan: Tài khoản root cần kiểm gì trước khi đọc số liệu?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Chi nhánh đang chọn",
+                  "en": "The selected branch",
+                  "zh": "会计培训：Chi nhánh đang chọn",
+                  "th": "บทเรียนบัญชี: Chi nhánh đang chọn",
+                  "id": "Pelatihan akuntan: Chi nhánh đang chọn",
+                  "ms": "Latihan akauntan: Chi nhánh đang chọn"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 5: Chi nhánh đang chọn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 5: The selected branch is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 5: Chi nhánh đang chọn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 5: Chi nhánh đang chọn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 5: Chi nhánh đang chọn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 5: Chi nhánh đang chọn là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Phụ huynh báo đã chuyển tiền thì làm gì?",
+              "en": "What follows a parent's payment claim?",
+              "zh": "会计培训：Phụ huynh báo đã chuyển tiền thì làm gì?",
+              "th": "บทเรียนบัญชี: Phụ huynh báo đã chuyển tiền thì làm gì?",
+              "id": "Pelatihan akuntan: Phụ huynh báo đã chuyển tiền thì làm gì?",
+              "ms": "Latihan akauntan: Phụ huynh báo đã chuyển tiền thì làm gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Đối chiếu giao dịch và sao kê",
+                  "en": "Reconcile the transaction and bank statement",
+                  "zh": "会计培训：Đối chiếu giao dịch và sao kê",
+                  "th": "บทเรียนบัญชี: Đối chiếu giao dịch và sao kê",
+                  "id": "Pelatihan akuntan: Đối chiếu giao dịch và sao kê",
+                  "ms": "Latihan akauntan: Đối chiếu giao dịch và sao kê"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 6: Đối chiếu giao dịch và sao kê là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 6: Reconcile the transaction and bank statement is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 6: Đối chiếu giao dịch và sao kê là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 6: Đối chiếu giao dịch và sao kê là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 6: Đối chiếu giao dịch và sao kê là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 6: Đối chiếu giao dịch và sao kê là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "accountant-transactions",
+      "title": {
+        "vi": "Đối chiếu giao dịch và chuyển khoản tay",
+        "en": "Transactions and manual transfers",
+        "zh": "会计培训：Đối chiếu giao dịch và chuyển khoản tay",
+        "th": "บทเรียนบัญชี: Đối chiếu giao dịch và chuyển khoản tay",
+        "id": "Pelatihan akuntan: Đối chiếu giao dịch và chuyển khoản tay",
+        "ms": "Latihan akauntan: Đối chiếu giao dịch và chuyển khoản tay"
+      },
+      "lessons": [
+        {
+          "slug": "accountant-transactions",
+          "title": {
+            "vi": "Đối chiếu giao dịch và chuyển khoản tay",
+            "en": "Transactions and manual transfers",
+            "zh": "会计培训：Đối chiếu giao dịch và chuyển khoản tay",
+            "th": "บทเรียนบัญชี: Đối chiếu giao dịch và chuyển khoản tay",
+            "id": "Pelatihan akuntan: Đối chiếu giao dịch và chuyển khoản tay",
+            "ms": "Latihan akauntan: Đối chiếu giao dịch và chuyển khoản tay"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Đối chiếu giao dịch và chuyển khoản tay\n\n### Đọc giao dịch online và manual\n\n#### Mục tiêu\n\nHub Giao dịch hợp nhất các lần thanh toán online và chuyển khoản tay. ACCOUNTANT đọc loại ONLINE hoặc MANUAL, nguồn phát sinh, người trả, số tiền, phương thức, tham chiếu, chi nhánh và thời điểm để dựng lại chính xác điều đã xảy ra.\n\n#### Màn hình và dữ liệu\n\nTab Tất cả có các trạng thái PENDING, SUCCEEDED, FAILED, EXPIRED, CANCELLED và REJECTED. Tab Chuyển khoản tay là hàng chờ ảnh bằng chứng. Route /admin/manual-payments chỉ còn phục vụ deep-link; khi quay và đào tạo nên đi từ tab trong /admin/transactions.\n\n#### Quy trình thao tác\n\n- Lọc loại và trạng thái giao dịch.\n- Mở đúng khoản gốc và mã tham chiếu.\n- Với online, chỉ SUCCEEDED mới thể hiện thành công.\n- Với manual, mở ảnh và đối chiếu sao kê, số tiền, tài khoản nhận, người gửi.\n- Xác nhận hoặc từ chối theo quyền; từ chối phải ghi lý do.\n\n### Lỗi cần tránh\n\n- PENDING không phải đã thu tiền.",
+            "en": "## Transactions and manual transfers\n\n### Read online and manual transactions\n\n#### Goal\n\nTransactions combines online attempts and manual transfers. ACCOUNTANT reads kind, source, payer, amount, method, reference, branch, and time to reconstruct the payment accurately.\n\n#### Screen and data\n\nAll includes PENDING, SUCCEEDED, FAILED, EXPIRED, CANCELLED, and REJECTED. Manual Transfer is the evidence queue. The old manual-payments route remains only as a deep link; training should enter through Transactions.\n\n#### Operating workflow\n\n- Filter kind and status.\n- Open the source charge and reference.\n- Treat only online SUCCEEDED as success.\n- For manual evidence, reconcile image, statement, amount, receiving account, and sender.\n- Confirm or reject only within permission and provide a rejection reason.\n\n#### Mistakes to avoid\n\nPENDING is not paid. An image can be forged, mismatched, or duplicate an online success. Never confirm manual evidence when the source was already paid through another channel.",
+            "zh": "## 会计培训：Đối chiếu giao dịch và chuyển khoản tay\n\n### 会计培训：Đọc giao dịch online và manual\n\n#### 目标\n\nHub Giao dịch hợp nhất các lần thanh toán online và chuyển khoản tay. ACCOUNTANT đọc loại ONLINE hoặc MANUAL, nguồn phát sinh, người trả, số tiền, phương thức, tham chiếu, chi nhánh và thời điểm để dựng lại chính xác điều đã xảy ra.\n\n#### 页面与数据\n\nTab Tất cả có các trạng thái PENDING, SUCCEEDED, FAILED, EXPIRED, CANCELLED và REJECTED. Tab Chuyển khoản tay là hàng chờ ảnh bằng chứng. Route /admin/manual-payments chỉ còn phục vụ deep-link; khi quay và đào tạo nên đi từ tab trong /admin/transactions.\n\n#### 操作流程\n\n- Lọc loại và trạng thái giao dịch.\n- Mở đúng khoản gốc và mã tham chiếu.\n- Với online, chỉ SUCCEEDED mới thể hiện thành công.\n- Với manual, mở ảnh và đối chiếu sao kê, số tiền, tài khoản nhận, người gửi.\n- Xác nhận hoặc từ chối theo quyền; từ chối phải ghi lý do.\n\n#### 应避免的错误\n\nPENDING không phải đã thu tiền. Ảnh chuyển khoản có thể giả, sai số tiền hoặc trùng giao dịch online. Nếu khoản gốc đã được thanh toán bằng kênh khác, không xác nhận proof lần nữa.",
+            "th": "## บทเรียนบัญชี: Đối chiếu giao dịch và chuyển khoản tay\n\n### บทเรียนบัญชี: Đọc giao dịch online và manual\n\n#### เป้าหมาย\n\nHub Giao dịch hợp nhất các lần thanh toán online và chuyển khoản tay. ACCOUNTANT đọc loại ONLINE hoặc MANUAL, nguồn phát sinh, người trả, số tiền, phương thức, tham chiếu, chi nhánh và thời điểm để dựng lại chính xác điều đã xảy ra.\n\n#### หน้าจอและข้อมูล\n\nTab Tất cả có các trạng thái PENDING, SUCCEEDED, FAILED, EXPIRED, CANCELLED và REJECTED. Tab Chuyển khoản tay là hàng chờ ảnh bằng chứng. Route /admin/manual-payments chỉ còn phục vụ deep-link; khi quay và đào tạo nên đi từ tab trong /admin/transactions.\n\n#### ขั้นตอนการทำงาน\n\n- Lọc loại và trạng thái giao dịch.\n- Mở đúng khoản gốc và mã tham chiếu.\n- Với online, chỉ SUCCEEDED mới thể hiện thành công.\n- Với manual, mở ảnh và đối chiếu sao kê, số tiền, tài khoản nhận, người gửi.\n- Xác nhận hoặc từ chối theo quyền; từ chối phải ghi lý do.\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nPENDING không phải đã thu tiền. Ảnh chuyển khoản có thể giả, sai số tiền hoặc trùng giao dịch online. Nếu khoản gốc đã được thanh toán bằng kênh khác, không xác nhận proof lần nữa.",
+            "id": "## Pelatihan akuntan: Đối chiếu giao dịch và chuyển khoản tay\n\n### Pelatihan akuntan: Đọc giao dịch online và manual\n\n#### Tujuan\n\nHub Giao dịch hợp nhất các lần thanh toán online và chuyển khoản tay. ACCOUNTANT đọc loại ONLINE hoặc MANUAL, nguồn phát sinh, người trả, số tiền, phương thức, tham chiếu, chi nhánh và thời điểm để dựng lại chính xác điều đã xảy ra.\n\n#### Layar dan data\n\nTab Tất cả có các trạng thái PENDING, SUCCEEDED, FAILED, EXPIRED, CANCELLED và REJECTED. Tab Chuyển khoản tay là hàng chờ ảnh bằng chứng. Route /admin/manual-payments chỉ còn phục vụ deep-link; khi quay và đào tạo nên đi từ tab trong /admin/transactions.\n\n#### Alur kerja\n\n- Lọc loại và trạng thái giao dịch.\n- Mở đúng khoản gốc và mã tham chiếu.\n- Với online, chỉ SUCCEEDED mới thể hiện thành công.\n- Với manual, mở ảnh và đối chiếu sao kê, số tiền, tài khoản nhận, người gửi.\n- Xác nhận hoặc từ chối theo quyền; từ chối phải ghi lý do.\n\n#### Kesalahan yang dihindari\n\nPENDING không phải đã thu tiền. Ảnh chuyển khoản có thể giả, sai số tiền hoặc trùng giao dịch online. Nếu khoản gốc đã được thanh toán bằng kênh khác, không xác nhận proof lần nữa.",
+            "ms": "## Latihan akauntan: Đối chiếu giao dịch và chuyển khoản tay\n\n### Latihan akauntan: Đọc giao dịch online và manual\n\n#### Matlamat\n\nHub Giao dịch hợp nhất các lần thanh toán online và chuyển khoản tay. ACCOUNTANT đọc loại ONLINE hoặc MANUAL, nguồn phát sinh, người trả, số tiền, phương thức, tham chiếu, chi nhánh và thời điểm để dựng lại chính xác điều đã xảy ra.\n\n#### Skrin dan data\n\nTab Tất cả có các trạng thái PENDING, SUCCEEDED, FAILED, EXPIRED, CANCELLED và REJECTED. Tab Chuyển khoản tay là hàng chờ ảnh bằng chứng. Route /admin/manual-payments chỉ còn phục vụ deep-link; khi quay và đào tạo nên đi từ tab trong /admin/transactions.\n\n#### Aliran kerja\n\n- Lọc loại và trạng thái giao dịch.\n- Mở đúng khoản gốc và mã tham chiếu.\n- Với online, chỉ SUCCEEDED mới thể hiện thành công.\n- Với manual, mở ảnh và đối chiếu sao kê, số tiền, tài khoản nhận, người gửi.\n- Xác nhận hoặc từ chối theo quyền; từ chối phải ghi lý do.\n\n#### Kesilapan yang dielakkan\n\nPENDING không phải đã thu tiền. Ảnh chuyển khoản có thể giả, sai số tiền hoặc trùng giao dịch online. Nếu khoản gốc đã được thanh toán bằng kênh khác, không xác nhận proof lần nữa."
+          },
+          "practicePath": "/admin/transactions",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open the practice screen",
+            "zh": "会计培训：Mở màn hình thực hành",
+            "th": "บทเรียนบัญชี: Mở màn hình thực hành",
+            "id": "Pelatihan akuntan: Mở màn hình thực hành",
+            "ms": "Latihan akauntan: Mở màn hình thực hành"
+          },
+          "durationSec": 300
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Trạng thái online nào thể hiện thành công?",
+              "en": "Which online status means success?",
+              "zh": "会计培训：Trạng thái online nào thể hiện thành công?",
+              "th": "บทเรียนบัญชี: Trạng thái online nào thể hiện thành công?",
+              "id": "Pelatihan akuntan: Trạng thái online nào thể hiện thành công?",
+              "ms": "Latihan akauntan: Trạng thái online nào thể hiện thành công?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "SUCCEEDED",
+                  "en": "SUCCEEDED",
+                  "zh": "会计培训：SUCCEEDED",
+                  "th": "บทเรียนบัญชี: SUCCEEDED",
+                  "id": "Pelatihan akuntan: SUCCEEDED",
+                  "ms": "Latihan akauntan: SUCCEEDED"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 7: SUCCEEDED là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 7: SUCCEEDED is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 7: SUCCEEDED là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 7: SUCCEEDED là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 7: SUCCEEDED là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 7: SUCCEEDED là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "PENDING có nghĩa đã nhận tiền chưa?",
+              "en": "Does PENDING mean money was received?",
+              "zh": "会计培训：PENDING có nghĩa đã nhận tiền chưa?",
+              "th": "บทเรียนบัญชี: PENDING có nghĩa đã nhận tiền chưa?",
+              "id": "Pelatihan akuntan: PENDING có nghĩa đã nhận tiền chưa?",
+              "ms": "Latihan akauntan: PENDING có nghĩa đã nhận tiền chưa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Chưa",
+                  "en": "No",
+                  "zh": "会计培训：Chưa",
+                  "th": "บทเรียนบัญชี: Chưa",
+                  "id": "Pelatihan akuntan: Chưa",
+                  "ms": "Latihan akauntan: Chưa"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 8: Chưa là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 8: No is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 8: Chưa là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 8: Chưa là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 8: Chưa là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 8: Chưa là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Tab Chuyển khoản tay chứa gì?",
+              "en": "What is in Manual Transfer?",
+              "zh": "会计培训：Tab Chuyển khoản tay chứa gì?",
+              "th": "บทเรียนบัญชี: Tab Chuyển khoản tay chứa gì?",
+              "id": "Pelatihan akuntan: Tab Chuyển khoản tay chứa gì?",
+              "ms": "Latihan akauntan: Tab Chuyển khoản tay chứa gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Hàng chờ bằng chứng chuyển khoản",
+                  "en": "The manual evidence queue",
+                  "zh": "会计培训：Hàng chờ bằng chứng chuyển khoản",
+                  "th": "บทเรียนบัญชี: Hàng chờ bằng chứng chuyển khoản",
+                  "id": "Pelatihan akuntan: Hàng chờ bằng chứng chuyển khoản",
+                  "ms": "Latihan akauntan: Hàng chờ bằng chứng chuyển khoản"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 9: Hàng chờ bằng chứng chuyển khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 9: The manual evidence queue is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 9: Hàng chờ bằng chứng chuyển khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 9: Hàng chờ bằng chứng chuyển khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 9: Hàng chờ bằng chứng chuyển khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 9: Hàng chờ bằng chứng chuyển khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Trước khi xác nhận ảnh cần làm gì?",
+              "en": "What precedes confirming an image?",
+              "zh": "会计培训：Trước khi xác nhận ảnh cần làm gì?",
+              "th": "บทเรียนบัญชี: Trước khi xác nhận ảnh cần làm gì?",
+              "id": "Pelatihan akuntan: Trước khi xác nhận ảnh cần làm gì?",
+              "ms": "Latihan akauntan: Trước khi xác nhận ảnh cần làm gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Khớp sao kê, số tiền và tài khoản nhận",
+                  "en": "Match statement, amount, and receiving account",
+                  "zh": "会计培训：Khớp sao kê, số tiền và tài khoản nhận",
+                  "th": "บทเรียนบัญชี: Khớp sao kê, số tiền và tài khoản nhận",
+                  "id": "Pelatihan akuntan: Khớp sao kê, số tiền và tài khoản nhận",
+                  "ms": "Latihan akauntan: Khớp sao kê, số tiền và tài khoản nhận"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 10: Khớp sao kê, số tiền và tài khoản nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 10: Match statement, amount, and receiving account is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 10: Khớp sao kê, số tiền và tài khoản nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 10: Khớp sao kê, số tiền và tài khoản nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 10: Khớp sao kê, số tiền và tài khoản nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 10: Khớp sao kê, số tiền và tài khoản nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi từ chối proof cần gì?",
+              "en": "What is required to reject evidence?",
+              "zh": "会计培训：Khi từ chối proof cần gì?",
+              "th": "บทเรียนบัญชี: Khi từ chối proof cần gì?",
+              "id": "Pelatihan akuntan: Khi từ chối proof cần gì?",
+              "ms": "Latihan akauntan: Khi từ chối proof cần gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Lý do rõ ràng",
+                  "en": "A clear reason",
+                  "zh": "会计培训：Lý do rõ ràng",
+                  "th": "บทเรียนบัญชี: Lý do rõ ràng",
+                  "id": "Pelatihan akuntan: Lý do rõ ràng",
+                  "ms": "Latihan akauntan: Lý do rõ ràng"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 11: Lý do rõ ràng là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 11: A clear reason is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 11: Lý do rõ ràng là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 11: Lý do rõ ràng là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 11: Lý do rõ ràng là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 11: Lý do rõ ràng là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Khoản đã trả online thì xử lý proof chờ thế nào?",
+              "en": "What happens to pending evidence after online payment?",
+              "zh": "会计培训：Khoản đã trả online thì xử lý proof chờ thế nào?",
+              "th": "บทเรียนบัญชี: Khoản đã trả online thì xử lý proof chờ thế nào?",
+              "id": "Pelatihan akuntan: Khoản đã trả online thì xử lý proof chờ thế nào?",
+              "ms": "Latihan akauntan: Khoản đã trả online thì xử lý proof chờ thế nào?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Không xác nhận trùng và từ chối phù hợp",
+                  "en": "Avoid duplicate confirmation and reject appropriately",
+                  "zh": "会计培训：Không xác nhận trùng và từ chối phù hợp",
+                  "th": "บทเรียนบัญชี: Không xác nhận trùng và từ chối phù hợp",
+                  "id": "Pelatihan akuntan: Không xác nhận trùng và từ chối phù hợp",
+                  "ms": "Latihan akauntan: Không xác nhận trùng và từ chối phù hợp"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 12: Không xác nhận trùng và từ chối phù hợp là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 12: Avoid duplicate confirmation and reject appropriately is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 12: Không xác nhận trùng và từ chối phù hợp là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 12: Không xác nhận trùng và từ chối phù hợp là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 12: Không xác nhận trùng và từ chối phù hợp là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 12: Không xác nhận trùng và từ chối phù hợp là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "accountant-invoices-vat",
+      "title": {
+        "vi": "Hóa đơn và yêu cầu VAT",
+        "en": "Invoices and VAT requests",
+        "zh": "会计培训：Hóa đơn và yêu cầu VAT",
+        "th": "บทเรียนบัญชี: Hóa đơn và yêu cầu VAT",
+        "id": "Pelatihan akuntan: Hóa đơn và yêu cầu VAT",
+        "ms": "Latihan akauntan: Hóa đơn và yêu cầu VAT"
+      },
+      "lessons": [
+        {
+          "slug": "accountant-invoices-and-vat",
+          "title": {
+            "vi": "Hóa đơn và yêu cầu VAT",
+            "en": "Invoices and VAT requests",
+            "zh": "会计培训：Hóa đơn và yêu cầu VAT",
+            "th": "บทเรียนบัญชี: Hóa đơn và yêu cầu VAT",
+            "id": "Pelatihan akuntan: Hóa đơn và yêu cầu VAT",
+            "ms": "Latihan akauntan: Hóa đơn và yêu cầu VAT"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Hóa đơn và yêu cầu VAT\n\n### Đối chiếu hóa đơn và đánh dấu VAT đã xuất\n\n#### Mục tiêu\n\nTrang Hóa đơn hiện là một hub gồm tab Invoices và VAT Requests. Invoices dùng để đọc hóa đơn học phí/MoovPass, nguồn, người trả, số tiền, trạng thái và bằng chứng. VAT Requests gom yêu cầu từ Guest Order và Event Registration để kế toán phát hành chứng từ ngoài hệ thống.\n\n#### Màn hình và dữ liệu\n\nỞ yêu cầu VAT, kiểm tên doanh nghiệp, mã số thuế, địa chỉ, email nhận hóa đơn, nguồn và tham chiếu. MoovPark chưa tự tạo hóa đơn điện tử hợp pháp có seri và chữ ký số; nút đánh dấu đã xuất chỉ ghi nhận kế toán đã hoàn tất trên phần mềm hóa đơn bên ngoài.\n\n#### Quy trình thao tác\n\n- Chọn tab và phạm vi chi nhánh đúng.\n- Đối chiếu hóa đơn với khoản thu/giao dịch liên quan.\n- Với VAT, kiểm đủ thông tin doanh nghiệp.\n- Phát hành hóa đơn thật ở hệ thống chuyên dụng.\n- Chỉ sau đó mới đánh dấu Issued trên MoovPark.\n\n### Lỗi cần tránh\n\n- ACCOUNTANT được xử lý VAT request nhưng không vì vậy có quyền vận hành Guest Order hoặc Event Registration.",
+            "en": "## Invoices and VAT requests\n\n### Reconcile invoices and mark VAT issued\n\n#### Goal\n\nInvoices is now a hub with Invoices and VAT Requests. Invoices shows tuition/MoovPass documents, source, payer, amount, status, and evidence. VAT Requests collects requests originating from Guest Orders and Event Registrations for external issuance.\n\n#### Screen and data\n\nVerify company name, tax code, address, delivery email, source, and reference. MoovPark does not generate a legally signed e-invoice; marking issued records completion in an external invoicing product.\n\n#### Operating workflow\n\n- Select the correct tab and branch.\n- Reconcile the invoice with its charge and transaction.\n- Verify company details.\n- Issue the legal document externally.\n- Then mark Issued in MoovPark.\n\n#### Mistakes to avoid\n\nAccess to VAT requests does not grant operational access to Guest Orders or Event Registrations. Never mark Issued merely to clear the queue.",
+            "zh": "## 会计培训：Hóa đơn và yêu cầu VAT\n\n### 会计培训：Đối chiếu hóa đơn và đánh dấu VAT đã xuất\n\n#### 目标\n\nTrang Hóa đơn hiện là một hub gồm tab Invoices và VAT Requests. Invoices dùng để đọc hóa đơn học phí/MoovPass, nguồn, người trả, số tiền, trạng thái và bằng chứng. VAT Requests gom yêu cầu từ Guest Order và Event Registration để kế toán phát hành chứng từ ngoài hệ thống.\n\n#### 页面与数据\n\nỞ yêu cầu VAT, kiểm tên doanh nghiệp, mã số thuế, địa chỉ, email nhận hóa đơn, nguồn và tham chiếu. MoovPark chưa tự tạo hóa đơn điện tử hợp pháp có seri và chữ ký số; nút đánh dấu đã xuất chỉ ghi nhận kế toán đã hoàn tất trên phần mềm hóa đơn bên ngoài.\n\n#### 操作流程\n\n- Chọn tab và phạm vi chi nhánh đúng.\n- Đối chiếu hóa đơn với khoản thu/giao dịch liên quan.\n- Với VAT, kiểm đủ thông tin doanh nghiệp.\n- Phát hành hóa đơn thật ở hệ thống chuyên dụng.\n- Chỉ sau đó mới đánh dấu Issued trên MoovPark.\n\n#### 应避免的错误\n\nACCOUNTANT được xử lý VAT request nhưng không vì vậy có quyền vận hành Guest Order hoặc Event Registration. Không đánh dấu Issued để dọn hàng chờ khi hóa đơn thật chưa phát hành.",
+            "th": "## บทเรียนบัญชี: Hóa đơn và yêu cầu VAT\n\n### บทเรียนบัญชี: Đối chiếu hóa đơn và đánh dấu VAT đã xuất\n\n#### เป้าหมาย\n\nTrang Hóa đơn hiện là một hub gồm tab Invoices và VAT Requests. Invoices dùng để đọc hóa đơn học phí/MoovPass, nguồn, người trả, số tiền, trạng thái và bằng chứng. VAT Requests gom yêu cầu từ Guest Order và Event Registration để kế toán phát hành chứng từ ngoài hệ thống.\n\n#### หน้าจอและข้อมูล\n\nỞ yêu cầu VAT, kiểm tên doanh nghiệp, mã số thuế, địa chỉ, email nhận hóa đơn, nguồn và tham chiếu. MoovPark chưa tự tạo hóa đơn điện tử hợp pháp có seri và chữ ký số; nút đánh dấu đã xuất chỉ ghi nhận kế toán đã hoàn tất trên phần mềm hóa đơn bên ngoài.\n\n#### ขั้นตอนการทำงาน\n\n- Chọn tab và phạm vi chi nhánh đúng.\n- Đối chiếu hóa đơn với khoản thu/giao dịch liên quan.\n- Với VAT, kiểm đủ thông tin doanh nghiệp.\n- Phát hành hóa đơn thật ở hệ thống chuyên dụng.\n- Chỉ sau đó mới đánh dấu Issued trên MoovPark.\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nACCOUNTANT được xử lý VAT request nhưng không vì vậy có quyền vận hành Guest Order hoặc Event Registration. Không đánh dấu Issued để dọn hàng chờ khi hóa đơn thật chưa phát hành.",
+            "id": "## Pelatihan akuntan: Hóa đơn và yêu cầu VAT\n\n### Pelatihan akuntan: Đối chiếu hóa đơn và đánh dấu VAT đã xuất\n\n#### Tujuan\n\nTrang Hóa đơn hiện là một hub gồm tab Invoices và VAT Requests. Invoices dùng để đọc hóa đơn học phí/MoovPass, nguồn, người trả, số tiền, trạng thái và bằng chứng. VAT Requests gom yêu cầu từ Guest Order và Event Registration để kế toán phát hành chứng từ ngoài hệ thống.\n\n#### Layar dan data\n\nỞ yêu cầu VAT, kiểm tên doanh nghiệp, mã số thuế, địa chỉ, email nhận hóa đơn, nguồn và tham chiếu. MoovPark chưa tự tạo hóa đơn điện tử hợp pháp có seri và chữ ký số; nút đánh dấu đã xuất chỉ ghi nhận kế toán đã hoàn tất trên phần mềm hóa đơn bên ngoài.\n\n#### Alur kerja\n\n- Chọn tab và phạm vi chi nhánh đúng.\n- Đối chiếu hóa đơn với khoản thu/giao dịch liên quan.\n- Với VAT, kiểm đủ thông tin doanh nghiệp.\n- Phát hành hóa đơn thật ở hệ thống chuyên dụng.\n- Chỉ sau đó mới đánh dấu Issued trên MoovPark.\n\n#### Kesalahan yang dihindari\n\nACCOUNTANT được xử lý VAT request nhưng không vì vậy có quyền vận hành Guest Order hoặc Event Registration. Không đánh dấu Issued để dọn hàng chờ khi hóa đơn thật chưa phát hành.",
+            "ms": "## Latihan akauntan: Hóa đơn và yêu cầu VAT\n\n### Latihan akauntan: Đối chiếu hóa đơn và đánh dấu VAT đã xuất\n\n#### Matlamat\n\nTrang Hóa đơn hiện là một hub gồm tab Invoices và VAT Requests. Invoices dùng để đọc hóa đơn học phí/MoovPass, nguồn, người trả, số tiền, trạng thái và bằng chứng. VAT Requests gom yêu cầu từ Guest Order và Event Registration để kế toán phát hành chứng từ ngoài hệ thống.\n\n#### Skrin dan data\n\nỞ yêu cầu VAT, kiểm tên doanh nghiệp, mã số thuế, địa chỉ, email nhận hóa đơn, nguồn và tham chiếu. MoovPark chưa tự tạo hóa đơn điện tử hợp pháp có seri và chữ ký số; nút đánh dấu đã xuất chỉ ghi nhận kế toán đã hoàn tất trên phần mềm hóa đơn bên ngoài.\n\n#### Aliran kerja\n\n- Chọn tab và phạm vi chi nhánh đúng.\n- Đối chiếu hóa đơn với khoản thu/giao dịch liên quan.\n- Với VAT, kiểm đủ thông tin doanh nghiệp.\n- Phát hành hóa đơn thật ở hệ thống chuyên dụng.\n- Chỉ sau đó mới đánh dấu Issued trên MoovPark.\n\n#### Kesilapan yang dielakkan\n\nACCOUNTANT được xử lý VAT request nhưng không vì vậy có quyền vận hành Guest Order hoặc Event Registration. Không đánh dấu Issued để dọn hàng chờ khi hóa đơn thật chưa phát hành."
           },
           "practicePath": "/admin/invoices",
           "practiceLabel": {
             "vi": "Mở màn hình thực hành",
-            "en": "Open practice screen",
-            "zh": "打开练习页面",
-            "th": "เปิดหน้าฝึกปฏิบัติ",
-            "id": "Buka layar praktik",
-            "ms": "Buka skrin latihan"
+            "en": "Open the practice screen",
+            "zh": "会计培训：Mở màn hình thực hành",
+            "th": "บทเรียนบัญชี: Mở màn hình thực hành",
+            "id": "Pelatihan akuntan: Mở màn hình thực hành",
+            "ms": "Latihan akauntan: Mở màn hình thực hành"
           },
-          "durationSec": 420
+          "durationSec": 240
         }
       ],
       "quiz": {
         "questions": [
           {
             "question": {
-              "vi": "Kế toán bắt đầu kiểm hóa đơn học phí ở đâu?",
-              "en": "Where should accountants start checking tuition invoices?",
-              "zh": "会计应从哪里开始核对学费发票？",
-              "th": "นักบัญชีควรเริ่มตรวจใบแจ้งหนี้ค่าเรียนที่ไหน?",
-              "id": "Di mana akuntan mulai memeriksa invoice biaya belajar?",
-              "ms": "Di mana akauntan mula menyemak invois yuran?"
+              "vi": "Trang Invoices hiện có những tab nào?",
+              "en": "Which tabs are in Invoices?",
+              "zh": "会计培训：Trang Invoices hiện có những tab nào?",
+              "th": "บทเรียนบัญชี: Trang Invoices hiện có những tab nào?",
+              "id": "Pelatihan akuntan: Trang Invoices hiện có những tab nào?",
+              "ms": "Latihan akauntan: Trang Invoices hiện có những tab nào?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Trang Hóa đơn",
-                  "en": "The Invoices page",
-                  "zh": "发票页面",
-                  "th": "หน้าใบแจ้งหนี้",
-                  "id": "Halaman Invoice",
-                  "ms": "Halaman Invois"
+                  "vi": "Invoices và VAT Requests",
+                  "en": "Invoices and VAT Requests",
+                  "zh": "会计培训：Invoices và VAT Requests",
+                  "th": "บทเรียนบัญชี: Invoices và VAT Requests",
+                  "id": "Pelatihan akuntan: Invoices và VAT Requests",
+                  "ms": "Latihan akauntan: Invoices và VAT Requests"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Lịch dạy giáo viên",
-                  "en": "Teacher schedule",
-                  "zh": "教师课表",
-                  "th": "ตารางสอนครู",
-                  "id": "Jadwal guru",
-                  "ms": "Jadual guru"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Cấu hình quảng cáo",
-                  "en": "Advertising settings",
-                  "zh": "广告设置",
-                  "th": "การตั้งค่าโฆษณา",
-                  "id": "Pengaturan iklan",
-                  "ms": "Tetapan iklan"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Bảng điểm học viên",
-                  "en": "Student scorebook",
-                  "zh": "学生成绩册",
-                  "th": "สมุดคะแนนนักเรียน",
-                  "id": "Buku nilai siswa",
-                  "ms": "Buku markah pelajar"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giúp kế toán đối chiếu chứng từ rõ ràng: xem đúng màn hình, kiểm đủ thông tin và chuyển việc ngoài phạm vi cho đúng người. Kế toán bắt đầu kiểm hóa đơn học phí ở đâu?",
-              "en": "The correct answer helps accountants reconcile documents clearly: use the right screen, check enough information, and hand off work outside scope. Where should accountants start checking tuition invoices?",
-              "zh": "正确答案会帮助会计清楚核对单据：进入正确页面、检查足够信息，并把超出范围的事项交给合适人员。 会计应从哪里开始核对学费发票？",
-              "th": "คำตอบที่ถูกช่วยให้นักบัญชีตรวจเอกสารชัดเจน: ใช้หน้าจอที่ถูก ตรวจข้อมูลให้ครบ และส่งต่องานนอกขอบเขตให้คนที่เหมาะสม นักบัญชีควรเริ่มตรวจใบแจ้งหนี้ค่าเรียนที่ไหน?",
-              "id": "Jawaban benar membantu akuntan mencocokkan dokumen dengan jelas: buka layar yang tepat, periksa informasi cukup, dan serahkan pekerjaan di luar cakupan. Di mana akuntan mulai memeriksa invoice biaya belajar?",
-              "ms": "Jawapan betul membantu akauntan memadankan dokumen dengan jelas: buka skrin yang betul, semak maklumat cukup dan serahkan kerja di luar skop. Di mana akauntan mula menyemak invois yuran?"
+              "vi": "Tình huống 13: Invoices và VAT Requests là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 13: Invoices and VAT Requests is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 13: Invoices và VAT Requests là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 13: Invoices và VAT Requests là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 13: Invoices và VAT Requests là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 13: Invoices và VAT Requests là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Khi xem một hóa đơn, thông tin nào cần đối chiếu trước?",
-              "en": "When opening an invoice, what should be checked first?",
-              "zh": "打开一张发票时，先核对什么？",
-              "th": "เมื่อเปิดใบแจ้งหนี้ ควรตรวจอะไรก่อน?",
-              "id": "Saat membuka invoice, apa yang perlu dicek dulu?",
-              "ms": "Apabila membuka invois, apa yang perlu disemak dahulu?"
+              "vi": "MoovPark có tự phát hành hóa đơn VAT hợp pháp không?",
+              "en": "Does MoovPark issue the legal VAT invoice?",
+              "zh": "会计培训：MoovPark có tự phát hành hóa đơn VAT hợp pháp không?",
+              "th": "บทเรียนบัญชี: MoovPark có tự phát hành hóa đơn VAT hợp pháp không?",
+              "id": "Pelatihan akuntan: MoovPark có tự phát hành hóa đơn VAT hợp pháp không?",
+              "ms": "Latihan akauntan: MoovPark có tự phát hành hóa đơn VAT hợp pháp không?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Người trả, số tiền, loại hóa đơn và trạng thái",
-                  "en": "Payer, amount, invoice type, and status",
-                  "zh": "付款人、金额、发票类型和状态",
-                  "th": "ผู้จ่าย ยอดเงิน ประเภทใบแจ้งหนี้ และสถานะ",
-                  "id": "Pembayar, nominal, jenis invoice, dan status",
-                  "ms": "Pembayar, jumlah, jenis invois dan status"
+                  "vi": "Không, hiện chỉ theo dõi trạng thái",
+                  "en": "No, it currently tracks status",
+                  "zh": "会计培训：Không, hiện chỉ theo dõi trạng thái",
+                  "th": "บทเรียนบัญชี: Không, hiện chỉ theo dõi trạng thái",
+                  "id": "Pelatihan akuntan: Không, hiện chỉ theo dõi trạng thái",
+                  "ms": "Latihan akauntan: Không, hiện chỉ theo dõi trạng thái"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Màu nền của màn hình",
-                  "en": "The screen background color",
-                  "zh": "页面背景颜色",
-                  "th": "สีพื้นหลังของหน้าจอ",
-                  "id": "Warna latar layar",
-                  "ms": "Warna latar skrin"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Mật khẩu của phụ huynh",
-                  "en": "Parent password",
-                  "zh": "家长密码",
-                  "th": "รหัสผ่านผู้ปกครอง",
-                  "id": "Kata sandi orang tua",
-                  "ms": "Kata laluan ibu bapa"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Số buổi điểm danh hôm nay",
-                  "en": "Today attendance count",
-                  "zh": "今天的考勤次数",
-                  "th": "จำนวนเช็กชื่อวันนี้",
-                  "id": "Jumlah absensi hari ini",
-                  "ms": "Jumlah kehadiran hari ini"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giúp kế toán đối chiếu chứng từ rõ ràng: xem đúng màn hình, kiểm đủ thông tin và chuyển việc ngoài phạm vi cho đúng người. Khi xem một hóa đơn, thông tin nào cần đối chiếu trước?",
-              "en": "The correct answer helps accountants reconcile documents clearly: use the right screen, check enough information, and hand off work outside scope. When opening an invoice, what should be checked first?",
-              "zh": "正确答案会帮助会计清楚核对单据：进入正确页面、检查足够信息，并把超出范围的事项交给合适人员。 打开一张发票时，先核对什么？",
-              "th": "คำตอบที่ถูกช่วยให้นักบัญชีตรวจเอกสารชัดเจน: ใช้หน้าจอที่ถูก ตรวจข้อมูลให้ครบ และส่งต่องานนอกขอบเขตให้คนที่เหมาะสม เมื่อเปิดใบแจ้งหนี้ ควรตรวจอะไรก่อน?",
-              "id": "Jawaban benar membantu akuntan mencocokkan dokumen dengan jelas: buka layar yang tepat, periksa informasi cukup, dan serahkan pekerjaan di luar cakupan. Saat membuka invoice, apa yang perlu dicek dulu?",
-              "ms": "Jawapan betul membantu akauntan memadankan dokumen dengan jelas: buka skrin yang betul, semak maklumat cukup dan serahkan kerja di luar skop. Apabila membuka invois, apa yang perlu disemak dahulu?"
+              "vi": "Tình huống 14: Không, hiện chỉ theo dõi trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 14: No, it currently tracks status is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 14: Không, hiện chỉ theo dõi trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 14: Không, hiện chỉ theo dõi trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 14: Không, hiện chỉ theo dõi trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 14: Không, hiện chỉ theo dõi trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Bộ lọc nguồn hóa đơn giúp phân biệt điều gì?",
-              "en": "What does the invoice source filter distinguish?",
-              "zh": "发票来源筛选用来区分什么？",
-              "th": "ตัวกรองแหล่งใบแจ้งหนี้ช่วยแยกอะไร?",
-              "id": "Filter sumber invoice membedakan apa?",
-              "ms": "Penapis sumber invois membezakan apa?"
+              "vi": "Khi nào đánh dấu Issued?",
+              "en": "When is Issued marked?",
+              "zh": "会计培训：Khi nào đánh dấu Issued?",
+              "th": "บทเรียนบัญชี: Khi nào đánh dấu Issued?",
+              "id": "Pelatihan akuntan: Khi nào đánh dấu Issued?",
+              "ms": "Latihan akauntan: Khi nào đánh dấu Issued?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Học phí đăng ký và nạp MoovPass",
-                  "en": "Tuition registration and MoovPass top-up",
-                  "zh": "报名学费和 MoovPass 充值",
-                  "th": "ค่าเรียนจากการสมัครและการเติม MoovPass",
-                  "id": "Biaya registrasi dan top-up MoovPass",
-                  "ms": "Yuran pendaftaran dan tambah nilai MoovPass"
+                  "vi": "Sau khi hóa đơn thật đã phát hành",
+                  "en": "After the legal invoice is issued",
+                  "zh": "会计培训：Sau khi hóa đơn thật đã phát hành",
+                  "th": "บทเรียนบัญชี: Sau khi hóa đơn thật đã phát hành",
+                  "id": "Pelatihan akuntan: Sau khi hóa đơn thật đã phát hành",
+                  "ms": "Latihan akauntan: Sau khi hóa đơn thật đã phát hành"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Giáo viên và nhân sự",
-                  "en": "Teachers and staff",
-                  "zh": "教师和员工",
-                  "th": "ครูและพนักงาน",
-                  "id": "Guru dan staf",
-                  "ms": "Guru dan staf"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Chiến dịch quảng cáo",
-                  "en": "Advertising campaigns",
-                  "zh": "广告活动",
-                  "th": "แคมเปญโฆษณา",
-                  "id": "Kampanye iklan",
-                  "ms": "Kempen iklan"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Lớp học online và offline",
-                  "en": "Online and offline classes",
-                  "zh": "线上和线下课程",
-                  "th": "คลาสออนไลน์และออฟไลน์",
-                  "id": "Kelas online dan offline",
-                  "ms": "Kelas dalam talian dan fizikal"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giúp kế toán đối chiếu chứng từ rõ ràng: xem đúng màn hình, kiểm đủ thông tin và chuyển việc ngoài phạm vi cho đúng người. Bộ lọc nguồn hóa đơn giúp phân biệt điều gì?",
-              "en": "The correct answer helps accountants reconcile documents clearly: use the right screen, check enough information, and hand off work outside scope. What does the invoice source filter distinguish?",
-              "zh": "正确答案会帮助会计清楚核对单据：进入正确页面、检查足够信息，并把超出范围的事项交给合适人员。 发票来源筛选用来区分什么？",
-              "th": "คำตอบที่ถูกช่วยให้นักบัญชีตรวจเอกสารชัดเจน: ใช้หน้าจอที่ถูก ตรวจข้อมูลให้ครบ และส่งต่องานนอกขอบเขตให้คนที่เหมาะสม ตัวกรองแหล่งใบแจ้งหนี้ช่วยแยกอะไร?",
-              "id": "Jawaban benar membantu akuntan mencocokkan dokumen dengan jelas: buka layar yang tepat, periksa informasi cukup, dan serahkan pekerjaan di luar cakupan. Filter sumber invoice membedakan apa?",
-              "ms": "Jawapan betul membantu akauntan memadankan dokumen dengan jelas: buka skrin yang betul, semak maklumat cukup dan serahkan kerja di luar skop. Penapis sumber invois membezakan apa?"
+              "vi": "Tình huống 15: Sau khi hóa đơn thật đã phát hành là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 15: After the legal invoice is issued is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 15: Sau khi hóa đơn thật đã phát hành là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 15: Sau khi hóa đơn thật đã phát hành là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 15: Sau khi hóa đơn thật đã phát hành là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 15: Sau khi hóa đơn thật đã phát hành là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Nếu hóa đơn yêu cầu VAT nhưng thiếu thông tin công ty, kế toán nên làm gì?",
-              "en": "If a VAT invoice lacks company details, what should accountants do?",
-              "zh": "如果 VAT 发票缺少公司信息，会计应怎么做？",
-              "th": "ถ้าใบแจ้งหนี้ VAT ขาดข้อมูลบริษัท นักบัญชีควรทำอย่างไร?",
-              "id": "Jika invoice VAT kurang data perusahaan, apa yang akuntan lakukan?",
-              "ms": "Jika invois VAT kurang maklumat syarikat, apa yang akauntan lakukan?"
+              "vi": "VAT request cần kiểm thông tin nào?",
+              "en": "What should a VAT request verify?",
+              "zh": "会计培训：VAT request cần kiểm thông tin nào?",
+              "th": "บทเรียนบัญชี: VAT request cần kiểm thông tin nào?",
+              "id": "Pelatihan akuntan: VAT request cần kiểm thông tin nào?",
+              "ms": "Latihan akauntan: VAT request cần kiểm thông tin nào?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Giữ lại để kiểm tra và nhờ người phụ trách bổ sung",
-                  "en": "Hold it for checking and ask the owner to add details",
-                  "zh": "先保留核对，并请负责人补充资料",
-                  "th": "พักไว้เพื่อตรวจและขอให้ผู้รับผิดชอบเติมข้อมูล",
-                  "id": "Tahan untuk dicek dan minta penanggung jawab melengkapi",
-                  "ms": "Tahan untuk semakan dan minta penanggungjawab lengkapkan"
+                  "vi": "Doanh nghiệp, mã số thuế, địa chỉ và email",
+                  "en": "Company, tax code, address, and email",
+                  "zh": "会计培训：Doanh nghiệp, mã số thuế, địa chỉ và email",
+                  "th": "บทเรียนบัญชี: Doanh nghiệp, mã số thuế, địa chỉ và email",
+                  "id": "Pelatihan akuntan: Doanh nghiệp, mã số thuế, địa chỉ và email",
+                  "ms": "Latihan akauntan: Doanh nghiệp, mã số thuế, địa chỉ và email"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Tự điền đại mã số thuế",
-                  "en": "Enter a random tax code",
-                  "zh": "随便填写税号",
-                  "th": "ใส่เลขภาษีแบบสุ่ม",
-                  "id": "Mengisi kode pajak sembarang",
-                  "ms": "Mengisi nombor cukai rawak"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Đánh dấu đã xuất ngay",
-                  "en": "Mark it issued immediately",
-                  "zh": "马上标记已开具",
-                  "th": "ทำเครื่องหมายออกแล้วทันที",
-                  "id": "Menandai sudah diterbitkan",
-                  "ms": "Menanda sudah dikeluarkan"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Xóa hóa đơn khỏi danh sách",
-                  "en": "Remove the invoice from the list",
-                  "zh": "从列表删除发票",
-                  "th": "ลบใบแจ้งหนี้จากรายการ",
-                  "id": "Menghapus invoice dari daftar",
-                  "ms": "Memadam invois daripada senarai"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ chứng từ VAT sạch: chỉ ghi nhận khi thông tin hợp lệ và không tự ý sửa nội dung thuộc người thu tiền hoặc chủ trung tâm. Nếu hóa đơn yêu cầu VAT nhưng thiếu thông tin công ty, kế toán nên làm gì?",
-              "en": "The correct answer keeps VAT records clean: record only valid information and do not change work owned by payment handlers or owners. If a VAT invoice lacks company details, what should accountants do?",
-              "zh": "正确答案会保持税务资料干净：只记录有效信息，不擅自修改收款人员或负责人负责的内容。 如果 VAT 发票缺少公司信息，会计应怎么做？",
-              "th": "คำตอบที่ถูกช่วยให้ข้อมูลภาษีเรียบร้อย: บันทึกเฉพาะข้อมูลที่ถูกต้อง และไม่แก้งานของผู้รับเงินหรือเจ้าของศูนย์เอง ถ้าใบแจ้งหนี้ VAT ขาดข้อมูลบริษัท นักบัญชีควรทำอย่างไร?",
-              "id": "Jawaban benar menjaga data pajak tetap rapi: catat hanya informasi valid dan jangan mengubah pekerjaan milik penerima pembayaran atau pemilik pusat. Jika invoice VAT kurang data perusahaan, apa yang akuntan lakukan?",
-              "ms": "Jawapan betul menjaga data cukai kemas: catat hanya maklumat sah dan jangan ubah kerja milik penerima bayaran atau pemilik pusat. Jika invois VAT kurang maklumat syarikat, apa yang akauntan lakukan?"
+              "vi": "Tình huống 16: Doanh nghiệp, mã số thuế, địa chỉ và email là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 16: Company, tax code, address, and email is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 16: Doanh nghiệp, mã số thuế, địa chỉ và email là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 16: Doanh nghiệp, mã số thuế, địa chỉ và email là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 16: Doanh nghiệp, mã số thuế, địa chỉ và email là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 16: Doanh nghiệp, mã số thuế, địa chỉ và email là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Khi nào mới đánh dấu hóa đơn VAT là đã xuất?",
-              "en": "When should a VAT invoice be marked as issued?",
-              "zh": "什么时候才把 VAT 发票标记为已开具？",
-              "th": "ควรทำเครื่องหมายใบแจ้งหนี้ VAT ว่าออกแล้วเมื่อใด?",
-              "id": "Kapan invoice VAT ditandai sudah diterbitkan?",
-              "ms": "Bila invois VAT ditanda sudah dikeluarkan?"
+              "vi": "Kế toán có vận hành Guest Order không?",
+              "en": "Does Accounting operate Guest Orders?",
+              "zh": "会计培训：Kế toán có vận hành Guest Order không?",
+              "th": "บทเรียนบัญชี: Kế toán có vận hành Guest Order không?",
+              "id": "Pelatihan akuntan: Kế toán có vận hành Guest Order không?",
+              "ms": "Latihan akauntan: Kế toán có vận hành Guest Order không?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Sau khi chứng từ điện tử đã phát hành thành công",
-                  "en": "After the electronic invoice is issued successfully",
-                  "zh": "电子发票成功开具之后",
-                  "th": "หลังจากเอกสารอิเล็กทรอนิกส์ออกสำเร็จแล้ว",
-                  "id": "Setelah e-invoice berhasil diterbitkan",
-                  "ms": "Selepas e-invois berjaya dikeluarkan"
+                  "vi": "Không, chỉ xử lý yêu cầu VAT phát sinh",
+                  "en": "No, it only handles the resulting VAT request",
+                  "zh": "会计培训：Không, chỉ xử lý yêu cầu VAT phát sinh",
+                  "th": "บทเรียนบัญชี: Không, chỉ xử lý yêu cầu VAT phát sinh",
+                  "id": "Pelatihan akuntan: Không, chỉ xử lý yêu cầu VAT phát sinh",
+                  "ms": "Latihan akauntan: Không, chỉ xử lý yêu cầu VAT phát sinh"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Ngay khi khách vừa hỏi",
-                  "en": "As soon as the customer asks",
-                  "zh": "客户刚提出时",
-                  "th": "ทันทีที่ลูกค้าถาม",
-                  "id": "Begitu pelanggan meminta",
-                  "ms": "Sebaik pelanggan meminta"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Trước khi kiểm số tiền",
-                  "en": "Before checking the amount",
-                  "zh": "核对金额之前",
-                  "th": "ก่อนตรวจยอดเงิน",
-                  "id": "Sebelum mengecek nominal",
-                  "ms": "Sebelum menyemak jumlah"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Khi chưa có thông tin công ty",
-                  "en": "When company details are missing",
-                  "zh": "公司信息缺失时",
-                  "th": "เมื่อยังไม่มีข้อมูลบริษัท",
-                  "id": "Saat data perusahaan belum ada",
-                  "ms": "Apabila maklumat syarikat belum ada"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ chứng từ VAT sạch: chỉ ghi nhận khi thông tin hợp lệ và không tự ý sửa nội dung thuộc người thu tiền hoặc chủ trung tâm. Khi nào mới đánh dấu hóa đơn VAT là đã xuất?",
-              "en": "The correct answer keeps VAT records clean: record only valid information and do not change work owned by payment handlers or owners. When should a VAT invoice be marked as issued?",
-              "zh": "正确答案会保持税务资料干净：只记录有效信息，不擅自修改收款人员或负责人负责的内容。 什么时候才把 VAT 发票标记为已开具？",
-              "th": "คำตอบที่ถูกช่วยให้ข้อมูลภาษีเรียบร้อย: บันทึกเฉพาะข้อมูลที่ถูกต้อง และไม่แก้งานของผู้รับเงินหรือเจ้าของศูนย์เอง ควรทำเครื่องหมายใบแจ้งหนี้ VAT ว่าออกแล้วเมื่อใด?",
-              "id": "Jawaban benar menjaga data pajak tetap rapi: catat hanya informasi valid dan jangan mengubah pekerjaan milik penerima pembayaran atau pemilik pusat. Kapan invoice VAT ditandai sudah diterbitkan?",
-              "ms": "Jawapan betul menjaga data cukai kemas: catat hanya maklumat sah dan jangan ubah kerja milik penerima bayaran atau pemilik pusat. Bila invois VAT ditanda sudah dikeluarkan?"
+              "vi": "Tình huống 17: Không, chỉ xử lý yêu cầu VAT phát sinh là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 17: No, it only handles the resulting VAT request is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 17: Không, chỉ xử lý yêu cầu VAT phát sinh là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 17: Không, chỉ xử lý yêu cầu VAT phát sinh là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 17: Không, chỉ xử lý yêu cầu VAT phát sinh là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 17: Không, chỉ xử lý yêu cầu VAT phát sinh là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Trang Hóa đơn có phải nơi xác nhận tiền học phí không?",
-              "en": "Is the Invoices page where tuition payment is confirmed?",
-              "zh": "发票页面是不是确认学费收款的地方？",
-              "th": "หน้าใบแจ้งหนี้เป็นที่ยืนยันเงินค่าเรียนหรือไม่?",
-              "id": "Apakah halaman Invoice tempat mengonfirmasi pembayaran biaya belajar?",
-              "ms": "Adakah halaman Invois tempat mengesahkan bayaran yuran?"
+              "vi": "Route VAT riêng nên dùng thế nào khi quay?",
+              "en": "How should the separate VAT route be treated in recording?",
+              "zh": "会计培训：Route VAT riêng nên dùng thế nào khi quay?",
+              "th": "บทเรียนบัญชี: Route VAT riêng nên dùng thế nào khi quay?",
+              "id": "Pelatihan akuntan: Route VAT riêng nên dùng thế nào khi quay?",
+              "ms": "Latihan akauntan: Route VAT riêng nên dùng thế nào khi quay?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Không, trang này dùng để tra cứu và kiểm chứng từ",
-                  "en": "No, it is for lookup and document checking",
-                  "zh": "不是，它用于查询和核对单据",
-                  "th": "ไม่ใช่ ใช้สำหรับค้นหาและตรวจเอกสาร",
-                  "id": "Tidak, halaman ini untuk melihat dan memeriksa dokumen",
-                  "ms": "Tidak, halaman ini untuk rujukan dan semakan dokumen"
+                  "vi": "Dùng tab VAT trong Invoices làm luồng chính",
+                  "en": "Use the VAT tab in Invoices as the main flow",
+                  "zh": "会计培训：Dùng tab VAT trong Invoices làm luồng chính",
+                  "th": "บทเรียนบัญชี: Dùng tab VAT trong Invoices làm luồng chính",
+                  "id": "Pelatihan akuntan: Dùng tab VAT trong Invoices làm luồng chính",
+                  "ms": "Latihan akauntan: Dùng tab VAT trong Invoices làm luồng chính"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Có, bấm xác nhận tại đó",
-                  "en": "Yes, confirm there",
-                  "zh": "是，在那里确认",
-                  "th": "ใช่ ยืนยันที่นั่น",
-                  "id": "Ya, konfirmasi di sana",
-                  "ms": "Ya, sahkan di situ"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Có, nhưng chỉ khi là MoovPass",
-                  "en": "Yes, but only for MoovPass",
-                  "zh": "是，但只限 MoovPass",
-                  "th": "ใช่ แต่เฉพาะ MoovPass",
-                  "id": "Ya, tetapi hanya MoovPass",
-                  "ms": "Ya, tetapi hanya MoovPass"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Có, nếu đổi màu trạng thái",
-                  "en": "Yes, if the status color changes",
-                  "zh": "是，如果状态颜色改变",
-                  "th": "ใช่ ถ้าสีสถานะเปลี่ยน",
-                  "id": "Ya, jika warna status berubah",
-                  "ms": "Ya, jika warna status berubah"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giúp kế toán đối chiếu chứng từ rõ ràng: xem đúng màn hình, kiểm đủ thông tin và chuyển việc ngoài phạm vi cho đúng người. Trang Hóa đơn có phải nơi xác nhận tiền học phí không?",
-              "en": "The correct answer helps accountants reconcile documents clearly: use the right screen, check enough information, and hand off work outside scope. Is the Invoices page where tuition payment is confirmed?",
-              "zh": "正确答案会帮助会计清楚核对单据：进入正确页面、检查足够信息，并把超出范围的事项交给合适人员。 发票页面是不是确认学费收款的地方？",
-              "th": "คำตอบที่ถูกช่วยให้นักบัญชีตรวจเอกสารชัดเจน: ใช้หน้าจอที่ถูก ตรวจข้อมูลให้ครบ และส่งต่องานนอกขอบเขตให้คนที่เหมาะสม หน้าใบแจ้งหนี้เป็นที่ยืนยันเงินค่าเรียนหรือไม่?",
-              "id": "Jawaban benar membantu akuntan mencocokkan dokumen dengan jelas: buka layar yang tepat, periksa informasi cukup, dan serahkan pekerjaan di luar cakupan. Apakah halaman Invoice tempat mengonfirmasi pembayaran biaya belajar?",
-              "ms": "Jawapan betul membantu akauntan memadankan dokumen dengan jelas: buka skrin yang betul, semak maklumat cukup dan serahkan kerja di luar skop. Adakah halaman Invois tempat mengesahkan bayaran yuran?"
+              "vi": "Tình huống 18: Dùng tab VAT trong Invoices làm luồng chính là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 18: Use the VAT tab in Invoices as the main flow is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 18: Dùng tab VAT trong Invoices làm luồng chính là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 18: Dùng tab VAT trong Invoices làm luồng chính là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 18: Dùng tab VAT trong Invoices làm luồng chính là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 18: Dùng tab VAT trong Invoices làm luồng chính là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           }
         ]
       }
     },
     {
-      "slug": "accountant-subscription-and-vat",
+      "slug": "accountant-subscription",
       "title": {
-        "vi": "Theo dõi gói cước và hóa đơn VAT",
-        "en": "Review subscriptions and VAT invoices",
-        "zh": "查看订阅与 VAT 发票",
-        "th": "ตรวจ subscription และใบแจ้งหนี้ VAT",
-        "id": "Meninjau subscription dan invoice VAT",
-        "ms": "Menyemak subscription dan invois VAT"
+        "vi": "Subscription và VAT của gói nền tảng",
+        "en": "Subscription and platform-plan VAT",
+        "zh": "会计培训：Subscription và VAT của gói nền tảng",
+        "th": "บทเรียนบัญชี: Subscription và VAT của gói nền tảng",
+        "id": "Pelatihan akuntan: Subscription và VAT của gói nền tảng",
+        "ms": "Latihan akauntan: Subscription và VAT của gói nền tảng"
       },
       "lessons": [
         {
-          "slug": "accountant-subscription-and-vat",
+          "slug": "accountant-subscription",
           "title": {
-            "vi": "Theo dõi gói cước và hóa đơn VAT",
-            "en": "Review subscriptions and VAT invoices",
-            "zh": "查看订阅与 VAT 发票",
-            "th": "ตรวจ subscription และใบแจ้งหนี้ VAT",
-            "id": "Meninjau subscription dan invoice VAT",
-            "ms": "Menyemak subscription dan invois VAT"
+            "vi": "Subscription và VAT của gói nền tảng",
+            "en": "Subscription and platform-plan VAT",
+            "zh": "会计培训：Subscription và VAT của gói nền tảng",
+            "th": "บทเรียนบัญชี: Subscription và VAT của gói nền tảng",
+            "id": "Pelatihan akuntan: Subscription và VAT của gói nền tảng",
+            "ms": "Latihan akauntan: Subscription và VAT của gói nền tảng"
           },
           "lessonType": "VIDEO",
           "content": {
-            "vi": "## Theo dõi gói cước và hóa đơn VAT\n\n### Kiểm lịch sử mua gói của trung tâm\n\nGói cước là phần chi phí dịch vụ của trung tâm, khác với học phí của học viên. Khi quay hoặc hướng dẫn kế toán, hãy nói đơn giản: trang này cho biết trung tâm đã mua gói nào, thanh toán lúc nào, hóa đơn VAT đang ở trạng thái nào và thông tin nào còn cần bổ sung. Kế toán đọc để đối chiếu, không biến bài học thành hướng dẫn mua gói hay cấu hình hệ thống.\n\n#### Thông tin cần kiểm tra\n\nĐọc tên gói, kỳ hạn, số tiền, ngày thanh toán, trạng thái hóa đơn và thông tin VAT. Nếu đơn còn cho cập nhật hóa đơn, kế toán có thể bổ sung thông tin đúng chứng từ.\n\n#### Quy trình thao tác\n\n- Mở trang Gói cước.\n- Vào phần lịch sử mua hoặc hóa đơn.\n- Đối chiếu số tiền và ngày thanh toán với chứng từ.\n- Kiểm trạng thái VAT và thông tin công ty.\n- Nếu không còn sửa được, ghi nhận và báo người phụ trách thay vì tự xử lý vòng ngoài.\n\n### Lỗi cần tránh\n\n- Đừng trộn hóa đơn gói cước với hóa đơn học phí.",
-            "en": "## Review subscriptions and VAT invoices\n\n### Check center subscription history\n\nA subscription is the center's service cost, different from student tuition. When recording or training accountants, keep it simple: this page shows which plan the center bought, when it was paid, the VAT invoice status, and what information still needs completion. Accountants review and reconcile; this lesson should not become a guide for purchasing plans or configuring the system.\n\n#### What to check\n\nRead plan name, period, amount, payment date, invoice status, and VAT details. If the order still allows invoice updates, accountants may complete details based on valid evidence.\n\n#### Operating steps\n\n- Open the Subscription page.\n- Go to purchase history or invoices.\n- Reconcile amount and payment date with evidence.\n- Check VAT status and company details.\n- If it is no longer editable, record the issue and report it instead of forcing a workaround.\n\n#### Mistake to avoid\n\nDo not mix subscription invoices with tuition invoices. One is the center's service cost; the other is income from parents or students. Mixing them makes the lesson confusing.",
-            "zh": "## 查看订阅与 VAT 发票\n\n### 核对中心订阅购买历史\n\n订阅是中心的服务费用，不同于学生学费。录制或培训会计时，请简单说明：这个页面显示中心购买了哪个套餐、何时付款、VAT 发票处于什么状态，以及哪些信息还需要补充。会计负责查看和核对，本课不应变成购买套餐或设置系统的教程。\n\n#### 需要核对的信息\n\n查看套餐名称、周期、金额、付款日期、发票状态和 VAT 信息。如果订单仍允许更新发票，会计可以根据有效凭证补充资料。\n\n#### 操作步骤\n\n- 打开订阅页面。\n- 进入购买历史或发票区域。\n- 用凭证核对金额和付款日期。\n- 检查 VAT 状态和公司信息。\n- 如果不能再编辑，记录问题并报告负责人，不要强行绕过。\n\n#### 需要避免的错误\n\n不要混淆订阅发票和学费发票。前者是中心的服务费用，后者是来自家长或学生的收入；混在一起会让学习者很困惑。",
-            "th": "## ตรวจ subscription และใบแจ้งหนี้ VAT\n\n### ตรวจประวัติซื้อแพ็กเกจของศูนย์\n\nsubscription คือค่าใช้บริการของศูนย์ ไม่ใช่ค่าเรียนของนักเรียน เวลาถ่ายหรือสอนนักบัญชี ให้พูดง่าย ๆ ว่าหน้านี้บอกว่าศูนย์ซื้อแพ็กเกจใด จ่ายเมื่อไร ใบแจ้งหนี้ VAT อยู่สถานะใด และข้อมูลใดยังต้องเติม นักบัญชีมีหน้าที่ตรวจและเทียบ ไม่ใช่สอนซื้อแพ็กเกจหรือตั้งค่าระบบ\n\n#### ข้อมูลที่ต้องตรวจ\n\nดูชื่อแพ็กเกจ รอบเวลา ยอดเงิน วันที่จ่าย สถานะใบแจ้งหนี้ และข้อมูล VAT หากคำสั่งซื้อยังให้อัปเดตใบแจ้งหนี้ได้ นักบัญชีเติมข้อมูลตามหลักฐานที่ถูกต้องได้\n\n#### ขั้นตอนการทำงาน\n\n- เปิดหน้า Subscription\n- เข้าไปดูประวัติซื้อหรือใบแจ้งหนี้\n- ตรวจยอดเงินและวันที่จ่ายกับหลักฐาน\n- ตรวจสถานะ VAT และข้อมูลบริษัท\n- ถ้าแก้ไม่ได้แล้ว ให้บันทึกปัญหาและแจ้งผู้รับผิดชอบ ไม่ต้องหาทางลัดเอง\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าสับสนใบแจ้งหนี้ subscription กับใบแจ้งหนี้ค่าเรียน อย่างแรกคือค่าบริการของศูนย์ อย่างหลังคือรายรับจากผู้ปกครองหรือนักเรียน ถ้าปนกันผู้เรียนจะงงมาก",
-            "id": "## Meninjau subscription dan invoice VAT\n\n### Memeriksa riwayat subscription pusat\n\nSubscription adalah biaya layanan pusat, berbeda dari biaya belajar siswa. Saat merekam atau melatih akuntan, jelaskan sederhana: halaman ini menunjukkan paket yang dibeli pusat, kapan dibayar, status invoice VAT, dan informasi apa yang masih perlu dilengkapi. Akuntan membaca dan mencocokkan; pelajaran ini bukan panduan membeli paket atau mengatur sistem.\n\n#### Informasi yang perlu diperiksa\n\nBaca nama paket, periode, nominal, tanggal bayar, status invoice, dan detail VAT. Jika order masih bisa memperbarui invoice, akuntan boleh melengkapi berdasarkan bukti valid.\n\n#### Langkah kerja\n\n- Buka halaman Subscription.\n- Masuk ke riwayat pembelian atau invoice.\n- Cocokkan nominal dan tanggal bayar dengan bukti.\n- Cek status VAT dan data perusahaan.\n- Jika tidak bisa diedit lagi, catat masalah dan laporkan, jangan memaksa jalan pintas.\n\n#### Kesalahan yang perlu dihindari\n\nJangan mencampur invoice subscription dengan invoice biaya belajar. Yang satu biaya layanan pusat, yang lain pemasukan dari orang tua atau siswa. Jika dicampur, materi jadi membingungkan.",
-            "ms": "## Menyemak subscription dan invois VAT\n\n### Menyemak sejarah subscription pusat\n\nSubscription ialah kos perkhidmatan pusat, berbeza daripada yuran pelajar. Semasa merakam atau melatih akauntan, terangkan mudah: halaman ini menunjukkan pakej yang dibeli pusat, bila dibayar, status invois VAT dan maklumat apa masih perlu dilengkapkan. Akauntan membaca dan memadankan; pelajaran ini bukan panduan membeli pakej atau menetapkan sistem.\n\n#### Maklumat yang perlu disemak\n\nBaca nama pakej, tempoh, jumlah, tarikh bayaran, status invois dan butiran VAT. Jika pesanan masih boleh kemas kini invois, akauntan boleh melengkapkan berdasarkan bukti sah.\n\n#### Langkah kerja\n\n- Buka halaman Subscription.\n- Masuk ke sejarah pembelian atau invois.\n- Padankan jumlah dan tarikh bayaran dengan bukti.\n- Semak status VAT dan data syarikat.\n- Jika tidak boleh diedit lagi, catat isu dan laporkan, jangan paksa jalan pintas.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan campur invois subscription dengan invois yuran. Satu ialah kos perkhidmatan pusat, satu lagi ialah pendapatan daripada ibu bapa atau pelajar. Jika dicampur, pelajaran jadi mengelirukan."
+            "vi": "## Subscription và VAT của gói nền tảng\n\n### Đối chiếu lịch sử mua gói\n\n#### Mục tiêu\n\nSubscription là chi phí tenant mua gói sử dụng MoovPark, khác hoàn toàn khoản phải thu học phí/MoovPass của phụ huynh. ACCOUNTANT tenant dùng màn này để đọc gói, kỳ hạn, số tiền, trạng thái mua và lịch sử chứng từ/VAT của chính tenant.\n\n#### Màn hình và dữ liệu\n\nĐọc Purchase History theo thời điểm, gói, số tiền và trạng thái. Khi có yêu cầu VAT, kiểm thông tin doanh nghiệp của tenant và trạng thái xử lý. Đây không phải màn hóa đơn subscription toàn nền tảng của SYSTEM_ACCOUNTANT.\n\n#### Quy trình thao tác\n\n- Mở lịch sử mua đúng giao dịch.\n- Khớp gói, kỳ hạn, số tiền và trạng thái.\n- Kiểm thông tin VAT tenant đã cung cấp.\n- Ghi nhận hoặc bàn giao sai lệch với mã giao dịch.\n- Không dùng lịch sử subscription để kết luận học phí đã trả.\n\n### Lỗi cần tránh\n\n- Không trộn chi phí phần mềm với khoản thu của học viên.",
+            "en": "## Subscription and platform-plan VAT\n\n### Reconcile subscription purchases\n\n#### Goal\n\nSubscription is the tenant's MoovPark plan cost, separate from family tuition and MoovPass receivables. Tenant ACCOUNTANT uses it to read plan, term, amount, purchase status, and the tenant's VAT history.\n\n#### Screen and data\n\nRead Purchase History by time, plan, amount, and status. Verify tenant company details and VAT processing. This is not the platform-wide subscription invoice screen owned by SYSTEM_ACCOUNTANT.\n\n#### Operating workflow\n\n- Open the correct purchase.\n- Match plan, term, amount, and status.\n- Verify tenant VAT data.\n- Report a mismatch with its reference.\n- Never infer tuition payment from subscription history.\n\n#### Mistakes to avoid\n\nDo not mix software expense with student collections or train tenant ACCOUNTANT to access platform revenue, SYSTEM_ACCOUNTANT tools, or another tenant's invoice.",
+            "zh": "## 会计培训：Subscription và VAT của gói nền tảng\n\n### 会计培训：Đối chiếu lịch sử mua gói\n\n#### 目标\n\nSubscription là chi phí tenant mua gói sử dụng MoovPark, khác hoàn toàn khoản phải thu học phí/MoovPass của phụ huynh. ACCOUNTANT tenant dùng màn này để đọc gói, kỳ hạn, số tiền, trạng thái mua và lịch sử chứng từ/VAT của chính tenant.\n\n#### 页面与数据\n\nĐọc Purchase History theo thời điểm, gói, số tiền và trạng thái. Khi có yêu cầu VAT, kiểm thông tin doanh nghiệp của tenant và trạng thái xử lý. Đây không phải màn hóa đơn subscription toàn nền tảng của SYSTEM_ACCOUNTANT.\n\n#### 操作流程\n\n- Mở lịch sử mua đúng giao dịch.\n- Khớp gói, kỳ hạn, số tiền và trạng thái.\n- Kiểm thông tin VAT tenant đã cung cấp.\n- Ghi nhận hoặc bàn giao sai lệch với mã giao dịch.\n- Không dùng lịch sử subscription để kết luận học phí đã trả.\n\n#### 应避免的错误\n\nKhông trộn chi phí phần mềm với khoản thu của học viên. Không dạy ACCOUNTANT tenant truy cập doanh thu toàn nền tảng, tài khoản SYSTEM_ACCOUNTANT hoặc hóa đơn của tenant khác.",
+            "th": "## บทเรียนบัญชี: Subscription và VAT của gói nền tảng\n\n### บทเรียนบัญชี: Đối chiếu lịch sử mua gói\n\n#### เป้าหมาย\n\nSubscription là chi phí tenant mua gói sử dụng MoovPark, khác hoàn toàn khoản phải thu học phí/MoovPass của phụ huynh. ACCOUNTANT tenant dùng màn này để đọc gói, kỳ hạn, số tiền, trạng thái mua và lịch sử chứng từ/VAT của chính tenant.\n\n#### หน้าจอและข้อมูล\n\nĐọc Purchase History theo thời điểm, gói, số tiền và trạng thái. Khi có yêu cầu VAT, kiểm thông tin doanh nghiệp của tenant và trạng thái xử lý. Đây không phải màn hóa đơn subscription toàn nền tảng của SYSTEM_ACCOUNTANT.\n\n#### ขั้นตอนการทำงาน\n\n- Mở lịch sử mua đúng giao dịch.\n- Khớp gói, kỳ hạn, số tiền và trạng thái.\n- Kiểm thông tin VAT tenant đã cung cấp.\n- Ghi nhận hoặc bàn giao sai lệch với mã giao dịch.\n- Không dùng lịch sử subscription để kết luận học phí đã trả.\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nKhông trộn chi phí phần mềm với khoản thu của học viên. Không dạy ACCOUNTANT tenant truy cập doanh thu toàn nền tảng, tài khoản SYSTEM_ACCOUNTANT hoặc hóa đơn của tenant khác.",
+            "id": "## Pelatihan akuntan: Subscription và VAT của gói nền tảng\n\n### Pelatihan akuntan: Đối chiếu lịch sử mua gói\n\n#### Tujuan\n\nSubscription là chi phí tenant mua gói sử dụng MoovPark, khác hoàn toàn khoản phải thu học phí/MoovPass của phụ huynh. ACCOUNTANT tenant dùng màn này để đọc gói, kỳ hạn, số tiền, trạng thái mua và lịch sử chứng từ/VAT của chính tenant.\n\n#### Layar dan data\n\nĐọc Purchase History theo thời điểm, gói, số tiền và trạng thái. Khi có yêu cầu VAT, kiểm thông tin doanh nghiệp của tenant và trạng thái xử lý. Đây không phải màn hóa đơn subscription toàn nền tảng của SYSTEM_ACCOUNTANT.\n\n#### Alur kerja\n\n- Mở lịch sử mua đúng giao dịch.\n- Khớp gói, kỳ hạn, số tiền và trạng thái.\n- Kiểm thông tin VAT tenant đã cung cấp.\n- Ghi nhận hoặc bàn giao sai lệch với mã giao dịch.\n- Không dùng lịch sử subscription để kết luận học phí đã trả.\n\n#### Kesalahan yang dihindari\n\nKhông trộn chi phí phần mềm với khoản thu của học viên. Không dạy ACCOUNTANT tenant truy cập doanh thu toàn nền tảng, tài khoản SYSTEM_ACCOUNTANT hoặc hóa đơn của tenant khác.",
+            "ms": "## Latihan akauntan: Subscription và VAT của gói nền tảng\n\n### Latihan akauntan: Đối chiếu lịch sử mua gói\n\n#### Matlamat\n\nSubscription là chi phí tenant mua gói sử dụng MoovPark, khác hoàn toàn khoản phải thu học phí/MoovPass của phụ huynh. ACCOUNTANT tenant dùng màn này để đọc gói, kỳ hạn, số tiền, trạng thái mua và lịch sử chứng từ/VAT của chính tenant.\n\n#### Skrin dan data\n\nĐọc Purchase History theo thời điểm, gói, số tiền và trạng thái. Khi có yêu cầu VAT, kiểm thông tin doanh nghiệp của tenant và trạng thái xử lý. Đây không phải màn hóa đơn subscription toàn nền tảng của SYSTEM_ACCOUNTANT.\n\n#### Aliran kerja\n\n- Mở lịch sử mua đúng giao dịch.\n- Khớp gói, kỳ hạn, số tiền và trạng thái.\n- Kiểm thông tin VAT tenant đã cung cấp.\n- Ghi nhận hoặc bàn giao sai lệch với mã giao dịch.\n- Không dùng lịch sử subscription để kết luận học phí đã trả.\n\n#### Kesilapan yang dielakkan\n\nKhông trộn chi phí phần mềm với khoản thu của học viên. Không dạy ACCOUNTANT tenant truy cập doanh thu toàn nền tảng, tài khoản SYSTEM_ACCOUNTANT hoặc hóa đơn của tenant khác."
           },
           "practicePath": "/admin/subscription",
           "practiceLabel": {
             "vi": "Mở màn hình thực hành",
-            "en": "Open practice screen",
-            "zh": "打开练习页面",
-            "th": "เปิดหน้าฝึกปฏิบัติ",
-            "id": "Buka layar praktik",
-            "ms": "Buka skrin latihan"
+            "en": "Open the practice screen",
+            "zh": "会计培训：Mở màn hình thực hành",
+            "th": "บทเรียนบัญชี: Mở màn hình thực hành",
+            "id": "Pelatihan akuntan: Mở màn hình thực hành",
+            "ms": "Latihan akauntan: Mở màn hình thực hành"
           },
-          "durationSec": 360
+          "durationSec": 240
         }
       ],
       "quiz": {
         "questions": [
           {
             "question": {
-              "vi": "Trang Gói cước giúp kế toán xem gì?",
-              "en": "What does the Subscription page help accountants see?",
-              "zh": "订阅页面帮助会计查看什么？",
-              "th": "หน้าสมัครแพ็กเกจช่วยให้นักบัญชีดูอะไร?",
-              "id": "Halaman Subscription membantu akuntan melihat apa?",
-              "ms": "Halaman Subscription membantu akauntan melihat apa?"
+              "vi": "Subscription trong khóa này là gì?",
+              "en": "What is Subscription in this course?",
+              "zh": "会计培训：Subscription trong khóa này là gì?",
+              "th": "บทเรียนบัญชี: Subscription trong khóa này là gì?",
+              "id": "Pelatihan akuntan: Subscription trong khóa này là gì?",
+              "ms": "Latihan akauntan: Subscription trong khóa này là gì?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Lịch sử mua gói và thông tin VAT",
-                  "en": "Purchase history and VAT details",
-                  "zh": "购买历史和 VAT 信息",
-                  "th": "ประวัติการซื้อแพ็กเกจและข้อมูล VAT",
-                  "id": "Riwayat pembelian dan detail VAT",
-                  "ms": "Sejarah pembelian dan butiran VAT"
+                  "vi": "Gói phần mềm của tenant",
+                  "en": "The tenant's software plan",
+                  "zh": "会计培训：Gói phần mềm của tenant",
+                  "th": "บทเรียนบัญชี: Gói phần mềm của tenant",
+                  "id": "Pelatihan akuntan: Gói phần mềm của tenant",
+                  "ms": "Latihan akauntan: Gói phần mềm của tenant"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Danh sách học viên vắng",
-                  "en": "Absent student list",
-                  "zh": "缺勤学生名单",
-                  "th": "รายชื่อนักเรียนขาดเรียน",
-                  "id": "Daftar siswa absen",
-                  "ms": "Senarai pelajar tidak hadir"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Nguồn khách tuyển sinh",
-                  "en": "Admissions lead sources",
-                  "zh": "招生客户来源",
-                  "th": "แหล่งลูกค้ารับสมัคร",
-                  "id": "Sumber lead penerimaan",
-                  "ms": "Sumber lead kemasukan"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Lịch phỏng vấn giáo viên",
-                  "en": "Teacher interview schedule",
-                  "zh": "教师面试日程",
-                  "th": "ตารางสัมภาษณ์ครู",
-                  "id": "Jadwal wawancara guru",
-                  "ms": "Jadual temu duga guru"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ chứng từ VAT sạch: chỉ ghi nhận khi thông tin hợp lệ và không tự ý sửa nội dung thuộc người thu tiền hoặc chủ trung tâm. Trang Gói cước giúp kế toán xem gì?",
-              "en": "The correct answer keeps VAT records clean: record only valid information and do not change work owned by payment handlers or owners. What does the Subscription page help accountants see?",
-              "zh": "正确答案会保持税务资料干净：只记录有效信息，不擅自修改收款人员或负责人负责的内容。 订阅页面帮助会计查看什么？",
-              "th": "คำตอบที่ถูกช่วยให้ข้อมูลภาษีเรียบร้อย: บันทึกเฉพาะข้อมูลที่ถูกต้อง และไม่แก้งานของผู้รับเงินหรือเจ้าของศูนย์เอง หน้าสมัครแพ็กเกจช่วยให้นักบัญชีดูอะไร?",
-              "id": "Jawaban benar menjaga data pajak tetap rapi: catat hanya informasi valid dan jangan mengubah pekerjaan milik penerima pembayaran atau pemilik pusat. Halaman Subscription membantu akuntan melihat apa?",
-              "ms": "Jawapan betul menjaga data cukai kemas: catat hanya maklumat sah dan jangan ubah kerja milik penerima bayaran atau pemilik pusat. Halaman Subscription membantu akauntan melihat apa?"
+              "vi": "Tình huống 19: Gói phần mềm của tenant là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 19: The tenant's software plan is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 19: Gói phần mềm của tenant là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 19: Gói phần mềm của tenant là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 19: Gói phần mềm của tenant là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 19: Gói phần mềm của tenant là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Hóa đơn học phí và hóa đơn gói cước có nên xử lý chung một chỗ không?",
-              "en": "Should tuition invoices and subscription invoices be handled in one place?",
-              "zh": "学费发票和订阅发票应不应该在同一处处理？",
-              "th": "ควรจัดการใบแจ้งหนี้ค่าเรียนและแพ็กเกจรวมกันไหม?",
-              "id": "Apakah invoice biaya belajar dan subscription ditangani di satu tempat?",
-              "ms": "Adakah invois yuran dan subscription diurus di satu tempat?"
+              "vi": "Subscription có phải học phí không?",
+              "en": "Is Subscription tuition?",
+              "zh": "会计培训：Subscription có phải học phí không?",
+              "th": "บทเรียนบัญชี: Subscription có phải học phí không?",
+              "id": "Pelatihan akuntan: Subscription có phải học phí không?",
+              "ms": "Latihan akauntan: Subscription có phải học phí không?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Không, mỗi loại có màn hình và người chịu trách nhiệm riêng",
-                  "en": "No, each type has its own screen and owner",
-                  "zh": "不应该，每种都有自己的页面和负责人",
-                  "th": "ไม่ควร แต่ละแบบมีหน้าจอและผู้รับผิดชอบของตัวเอง",
-                  "id": "Tidak, tiap jenis punya layar dan penanggung jawab sendiri",
-                  "ms": "Tidak, setiap jenis ada skrin dan pemilik kerja sendiri"
+                  "vi": "Không",
+                  "en": "No",
+                  "zh": "会计培训：Không",
+                  "th": "บทเรียนบัญชี: Không",
+                  "id": "Pelatihan akuntan: Không",
+                  "ms": "Latihan akauntan: Không"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Có, cứ gom hết vào bảng lương",
-                  "en": "Yes, put all into payroll",
-                  "zh": "应该，全部放进工资表",
-                  "th": "ควรรวมทั้งหมดเข้า payroll",
-                  "id": "Ya, masukkan semua ke payroll",
-                  "ms": "Ya, masukkan semua ke payroll"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Có, miễn cùng số tiền",
-                  "en": "Yes, if the amount is the same",
-                  "zh": "应该，只要金额一样",
-                  "th": "ควรถ้ายอดเงินเท่ากัน",
-                  "id": "Ya, asal nominal sama",
-                  "ms": "Ya, asalkan jumlah sama"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Có, nếu phụ huynh yêu cầu",
-                  "en": "Yes, if the parent requests it",
-                  "zh": "应该，如果家长要求",
-                  "th": "ควรถ้าผู้ปกครองขอ",
-                  "id": "Ya, jika orang tua meminta",
-                  "ms": "Ya, jika ibu bapa meminta"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giúp kế toán đối chiếu chứng từ rõ ràng: xem đúng màn hình, kiểm đủ thông tin và chuyển việc ngoài phạm vi cho đúng người. Hóa đơn học phí và hóa đơn gói cước có nên xử lý chung một chỗ không?",
-              "en": "The correct answer helps accountants reconcile documents clearly: use the right screen, check enough information, and hand off work outside scope. Should tuition invoices and subscription invoices be handled in one place?",
-              "zh": "正确答案会帮助会计清楚核对单据：进入正确页面、检查足够信息，并把超出范围的事项交给合适人员。 学费发票和订阅发票应不应该在同一处处理？",
-              "th": "คำตอบที่ถูกช่วยให้นักบัญชีตรวจเอกสารชัดเจน: ใช้หน้าจอที่ถูก ตรวจข้อมูลให้ครบ และส่งต่องานนอกขอบเขตให้คนที่เหมาะสม ควรจัดการใบแจ้งหนี้ค่าเรียนและแพ็กเกจรวมกันไหม?",
-              "id": "Jawaban benar membantu akuntan mencocokkan dokumen dengan jelas: buka layar yang tepat, periksa informasi cukup, dan serahkan pekerjaan di luar cakupan. Apakah invoice biaya belajar dan subscription ditangani di satu tempat?",
-              "ms": "Jawapan betul membantu akauntan memadankan dokumen dengan jelas: buka skrin yang betul, semak maklumat cukup dan serahkan kerja di luar skop. Adakah invois yuran dan subscription diurus di satu tempat?"
+              "vi": "Tình huống 20: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 20: No is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 20: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 20: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 20: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 20: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Nếu thông tin VAT của đơn gói cước còn sửa được, kế toán có thể làm gì?",
-              "en": "If VAT details on a subscription order are still editable, what may accountants do?",
-              "zh": "如果订阅订单的 VAT 信息仍可编辑，会计可以做什么？",
-              "th": "ถ้าข้อมูล VAT ของคำสั่งซื้อแพ็กเกจยังแก้ได้ นักบัญชีทำอะไรได้?",
-              "id": "Jika detail VAT order subscription masih bisa diedit, apa yang akuntan boleh lakukan?",
-              "ms": "Jika butiran VAT pesanan subscription masih boleh diedit, apa yang akauntan boleh lakukan?"
+              "vi": "Purchase History cần đối chiếu gì?",
+              "en": "What is reconciled in Purchase History?",
+              "zh": "会计培训：Purchase History cần đối chiếu gì?",
+              "th": "บทเรียนบัญชี: Purchase History cần đối chiếu gì?",
+              "id": "Pelatihan akuntan: Purchase History cần đối chiếu gì?",
+              "ms": "Latihan akauntan: Purchase History cần đối chiếu gì?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Gửi yêu cầu hóa đơn hoặc cập nhật thông tin hóa đơn",
-                  "en": "Request an invoice or update invoice details",
-                  "zh": "申请发票或更新发票信息",
-                  "th": "ขอใบกำกับภาษีหรืออัปเดตข้อมูลใบแจ้งหนี้",
-                  "id": "Meminta invoice atau memperbarui detail invoice",
-                  "ms": "Meminta invois atau mengemas kini butiran invois"
+                  "vi": "Gói, kỳ hạn, số tiền và trạng thái",
+                  "en": "Plan, term, amount, and status",
+                  "zh": "会计培训：Gói, kỳ hạn, số tiền và trạng thái",
+                  "th": "บทเรียนบัญชี: Gói, kỳ hạn, số tiền và trạng thái",
+                  "id": "Pelatihan akuntan: Gói, kỳ hạn, số tiền và trạng thái",
+                  "ms": "Latihan akauntan: Gói, kỳ hạn, số tiền và trạng thái"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Đổi giá gói cước",
-                  "en": "Change plan pricing",
-                  "zh": "修改套餐价格",
-                  "th": "เปลี่ยนราคาแพ็กเกจ",
-                  "id": "Mengubah harga paket",
-                  "ms": "Mengubah harga pakej"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Tạo lớp học mới",
-                  "en": "Create a new class",
-                  "zh": "新建班级",
-                  "th": "สร้างคลาสใหม่",
-                  "id": "Membuat kelas baru",
-                  "ms": "Mencipta kelas baru"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Duyệt bảng lương",
-                  "en": "Approve payroll",
-                  "zh": "审批工资表",
-                  "th": "อนุมัติ payroll",
-                  "id": "Menyetujui payroll",
-                  "ms": "Meluluskan payroll"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ chứng từ VAT sạch: chỉ ghi nhận khi thông tin hợp lệ và không tự ý sửa nội dung thuộc người thu tiền hoặc chủ trung tâm. Nếu thông tin VAT của đơn gói cước còn sửa được, kế toán có thể làm gì?",
-              "en": "The correct answer keeps VAT records clean: record only valid information and do not change work owned by payment handlers or owners. If VAT details on a subscription order are still editable, what may accountants do?",
-              "zh": "正确答案会保持税务资料干净：只记录有效信息，不擅自修改收款人员或负责人负责的内容。 如果订阅订单的 VAT 信息仍可编辑，会计可以做什么？",
-              "th": "คำตอบที่ถูกช่วยให้ข้อมูลภาษีเรียบร้อย: บันทึกเฉพาะข้อมูลที่ถูกต้อง และไม่แก้งานของผู้รับเงินหรือเจ้าของศูนย์เอง ถ้าข้อมูล VAT ของคำสั่งซื้อแพ็กเกจยังแก้ได้ นักบัญชีทำอะไรได้?",
-              "id": "Jawaban benar menjaga data pajak tetap rapi: catat hanya informasi valid dan jangan mengubah pekerjaan milik penerima pembayaran atau pemilik pusat. Jika detail VAT order subscription masih bisa diedit, apa yang akuntan boleh lakukan?",
-              "ms": "Jawapan betul menjaga data cukai kemas: catat hanya maklumat sah dan jangan ubah kerja milik penerima bayaran atau pemilik pusat. Jika butiran VAT pesanan subscription masih boleh diedit, apa yang akauntan boleh lakukan?"
+              "vi": "Tình huống 21: Gói, kỳ hạn, số tiền và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 21: Plan, term, amount, and status is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 21: Gói, kỳ hạn, số tiền và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 21: Gói, kỳ hạn, số tiền và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 21: Gói, kỳ hạn, số tiền và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 21: Gói, kỳ hạn, số tiền và trạng thái là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Ai thường quyết định mua hoặc nâng gói dịch vụ?",
-              "en": "Who usually decides to buy or upgrade a service plan?",
-              "zh": "通常谁决定购买或升级服务套餐？",
-              "th": "โดยปกติใครตัดสินใจซื้อหรืออัปเกรดแพ็กเกจ?",
-              "id": "Siapa biasanya memutuskan membeli atau menaikkan paket layanan?",
-              "ms": "Siapa biasanya memutuskan membeli atau menaik taraf pakej?"
+              "vi": "Khóa này có dạy SYSTEM_ACCOUNTANT không?",
+              "en": "Does this course train SYSTEM_ACCOUNTANT?",
+              "zh": "会计培训：Khóa này có dạy SYSTEM_ACCOUNTANT không?",
+              "th": "บทเรียนบัญชี: Khóa này có dạy SYSTEM_ACCOUNTANT không?",
+              "id": "Pelatihan akuntan: Khóa này có dạy SYSTEM_ACCOUNTANT không?",
+              "ms": "Latihan akauntan: Khóa này có dạy SYSTEM_ACCOUNTANT không?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Chủ trung tâm hoặc người quản lý được giao quyền",
-                  "en": "The center owner or authorized manager",
-                  "zh": "中心负责人或被授权的管理人员",
-                  "th": "เจ้าของศูนย์หรือผู้จัดการที่ได้รับสิทธิ์",
-                  "id": "Pemilik pusat atau manajer yang diberi izin",
-                  "ms": "Pemilik pusat atau pengurus yang diberi kebenaran"
+                  "vi": "Không",
+                  "en": "No",
+                  "zh": "会计培训：Không",
+                  "th": "บทเรียนบัญชี: Không",
+                  "id": "Pelatihan akuntan: Không",
+                  "ms": "Latihan akauntan: Không"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Bất kỳ kế toán nào",
-                  "en": "Any accountant",
-                  "zh": "任何会计",
-                  "th": "นักบัญชีคนใดก็ได้",
-                  "id": "Akuntan siapa saja",
-                  "ms": "Mana-mana akauntan"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Học viên",
-                  "en": "Student",
-                  "zh": "学生",
-                  "th": "นักเรียน",
-                  "id": "Siswa",
-                  "ms": "Pelajar"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Người quét cổng",
-                  "en": "Gate scanner",
-                  "zh": "门禁扫码员",
-                  "th": "ผู้สแกนประตู",
-                  "id": "Pemindai gerbang",
-                  "ms": "Pengimbas pintu"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giúp kế toán đối chiếu chứng từ rõ ràng: xem đúng màn hình, kiểm đủ thông tin và chuyển việc ngoài phạm vi cho đúng người. Ai thường quyết định mua hoặc nâng gói dịch vụ?",
-              "en": "The correct answer helps accountants reconcile documents clearly: use the right screen, check enough information, and hand off work outside scope. Who usually decides to buy or upgrade a service plan?",
-              "zh": "正确答案会帮助会计清楚核对单据：进入正确页面、检查足够信息，并把超出范围的事项交给合适人员。 通常谁决定购买或升级服务套餐？",
-              "th": "คำตอบที่ถูกช่วยให้นักบัญชีตรวจเอกสารชัดเจน: ใช้หน้าจอที่ถูก ตรวจข้อมูลให้ครบ และส่งต่องานนอกขอบเขตให้คนที่เหมาะสม โดยปกติใครตัดสินใจซื้อหรืออัปเกรดแพ็กเกจ?",
-              "id": "Jawaban benar membantu akuntan mencocokkan dokumen dengan jelas: buka layar yang tepat, periksa informasi cukup, dan serahkan pekerjaan di luar cakupan. Siapa biasanya memutuskan membeli atau menaikkan paket layanan?",
-              "ms": "Jawapan betul membantu akauntan memadankan dokumen dengan jelas: buka skrin yang betul, semak maklumat cukup dan serahkan kerja di luar skop. Siapa biasanya memutuskan membeli atau menaik taraf pakej?"
+              "vi": "Tình huống 22: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 22: No is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 22: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 22: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 22: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 22: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Khi đối chiếu một đơn gói cước, thông tin nào nên xem cùng nhau?",
-              "en": "When reconciling a subscription order, what should be reviewed together?",
-              "zh": "核对订阅订单时，应一起查看哪些信息？",
-              "th": "เมื่อตรวจคำสั่งซื้อแพ็กเกจ ควรดูข้อมูลใดร่วมกัน?",
-              "id": "Saat mencocokkan order subscription, informasi apa yang dicek bersama?",
-              "ms": "Semasa memadankan pesanan subscription, maklumat apa yang disemak bersama?"
+              "vi": "Sai lệch purchase nên báo kèm gì?",
+              "en": "What identifies a purchase discrepancy?",
+              "zh": "会计培训：Sai lệch purchase nên báo kèm gì?",
+              "th": "บทเรียนบัญชี: Sai lệch purchase nên báo kèm gì?",
+              "id": "Pelatihan akuntan: Sai lệch purchase nên báo kèm gì?",
+              "ms": "Latihan akauntan: Sai lệch purchase nên báo kèm gì?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Gói đã mua, số tiền, ngày thanh toán và trạng thái VAT",
-                  "en": "Purchased plan, amount, payment date, and VAT status",
-                  "zh": "已购套餐、金额、付款日期和 VAT 状态",
-                  "th": "แพ็กเกจที่ซื้อ ยอดเงิน วันที่จ่าย และสถานะ VAT",
-                  "id": "Paket yang dibeli, nominal, tanggal bayar, dan status VAT",
-                  "ms": "Pakej dibeli, jumlah, tarikh bayaran dan status VAT"
+                  "vi": "Mã giao dịch",
+                  "en": "The transaction reference",
+                  "zh": "会计培训：Mã giao dịch",
+                  "th": "บทเรียนบัญชี: Mã giao dịch",
+                  "id": "Pelatihan akuntan: Mã giao dịch",
+                  "ms": "Latihan akauntan: Mã giao dịch"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Màu logo của trung tâm",
-                  "en": "Center logo color",
-                  "zh": "中心标志颜色",
-                  "th": "สีโลโก้ของศูนย์",
-                  "id": "Warna logo pusat",
-                  "ms": "Warna logo pusat"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Lịch nghỉ của giáo viên",
-                  "en": "Teacher leave calendar",
-                  "zh": "教师休假日历",
-                  "th": "ปฏิทินลาครู",
-                  "id": "Kalender cuti guru",
-                  "ms": "Kalendar cuti guru"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Tin nhắn tuyển sinh",
-                  "en": "Admissions messages",
-                  "zh": "招生消息",
-                  "th": "ข้อความรับสมัคร",
-                  "id": "Pesan penerimaan",
-                  "ms": "Mesej kemasukan"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ chứng từ VAT sạch: chỉ ghi nhận khi thông tin hợp lệ và không tự ý sửa nội dung thuộc người thu tiền hoặc chủ trung tâm. Khi đối chiếu một đơn gói cước, thông tin nào nên xem cùng nhau?",
-              "en": "The correct answer keeps VAT records clean: record only valid information and do not change work owned by payment handlers or owners. When reconciling a subscription order, what should be reviewed together?",
-              "zh": "正确答案会保持税务资料干净：只记录有效信息，不擅自修改收款人员或负责人负责的内容。 核对订阅订单时，应一起查看哪些信息？",
-              "th": "คำตอบที่ถูกช่วยให้ข้อมูลภาษีเรียบร้อย: บันทึกเฉพาะข้อมูลที่ถูกต้อง และไม่แก้งานของผู้รับเงินหรือเจ้าของศูนย์เอง เมื่อตรวจคำสั่งซื้อแพ็กเกจ ควรดูข้อมูลใดร่วมกัน?",
-              "id": "Jawaban benar menjaga data pajak tetap rapi: catat hanya informasi valid dan jangan mengubah pekerjaan milik penerima pembayaran atau pemilik pusat. Saat mencocokkan order subscription, informasi apa yang dicek bersama?",
-              "ms": "Jawapan betul menjaga data cukai kemas: catat hanya maklumat sah dan jangan ubah kerja milik penerima bayaran atau pemilik pusat. Semasa memadankan pesanan subscription, maklumat apa yang disemak bersama?"
+              "vi": "Tình huống 23: Mã giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 23: The transaction reference is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 23: Mã giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 23: Mã giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 23: Mã giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 23: Mã giao dịch là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Nếu đơn gói cước đã khóa không còn cho sửa thông tin hóa đơn, kế toán nên làm gì?",
-              "en": "If a subscription order is locked and invoice details cannot be edited, what should accountants do?",
-              "zh": "如果订阅订单已锁定且不能修改发票信息，会计应怎么做？",
-              "th": "ถ้าคำสั่งซื้อแพ็กเกจถูกล็อกและแก้ข้อมูลใบแจ้งหนี้ไม่ได้ นักบัญชีควรทำอย่างไร?",
-              "id": "Jika order subscription terkunci dan detail invoice tidak bisa diedit, apa yang akuntan lakukan?",
-              "ms": "Jika pesanan subscription dikunci dan butiran invois tidak boleh diedit, apa yang akauntan lakukan?"
+              "vi": "Có dùng subscription để kết luận học phí đã trả không?",
+              "en": "Can subscription history prove tuition payment?",
+              "zh": "会计培训：Có dùng subscription để kết luận học phí đã trả không?",
+              "th": "บทเรียนบัญชี: Có dùng subscription để kết luận học phí đã trả không?",
+              "id": "Pelatihan akuntan: Có dùng subscription để kết luận học phí đã trả không?",
+              "ms": "Latihan akauntan: Có dùng subscription để kết luận học phí đã trả không?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Không sửa bừa; báo người phụ trách xử lý theo quy trình",
-                  "en": "Do not force changes; report it to the responsible person",
-                  "zh": "不要强行修改；报告负责人按流程处理",
-                  "th": "อย่าฝืนแก้ ให้แจ้งผู้รับผิดชอบตามขั้นตอน",
-                  "id": "Jangan memaksa ubah; laporkan ke penanggung jawab",
-                  "ms": "Jangan paksa ubah; laporkan kepada penanggungjawab"
+                  "vi": "Không",
+                  "en": "No",
+                  "zh": "会计培训：Không",
+                  "th": "บทเรียนบัญชี: Không",
+                  "id": "Pelatihan akuntan: Không",
+                  "ms": "Latihan akauntan: Không"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Đổi sang tên công ty khác",
-                  "en": "Change to another company name",
-                  "zh": "改成另一家公司名",
-                  "th": "เปลี่ยนเป็นชื่อบริษัทอื่น",
-                  "id": "Mengganti nama perusahaan lain",
-                  "ms": "Menukar kepada nama syarikat lain"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Tạo đơn mới để thay thế",
-                  "en": "Create a new order to replace it",
-                  "zh": "新建订单替代",
-                  "th": "สร้างคำสั่งซื้อใหม่แทน",
-                  "id": "Membuat order baru pengganti",
-                  "ms": "Mencipta pesanan baru sebagai ganti"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Đánh dấu đã trả tiền lần nữa",
-                  "en": "Mark paid again",
-                  "zh": "再次标记已付款",
-                  "th": "ทำเครื่องหมายจ่ายแล้วอีกครั้ง",
-                  "id": "Menandai dibayar lagi",
-                  "ms": "Menanda dibayar sekali lagi"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ chứng từ VAT sạch: chỉ ghi nhận khi thông tin hợp lệ và không tự ý sửa nội dung thuộc người thu tiền hoặc chủ trung tâm. Nếu đơn gói cước đã khóa không còn cho sửa thông tin hóa đơn, kế toán nên làm gì?",
-              "en": "The correct answer keeps VAT records clean: record only valid information and do not change work owned by payment handlers or owners. If a subscription order is locked and invoice details cannot be edited, what should accountants do?",
-              "zh": "正确答案会保持税务资料干净：只记录有效信息，不擅自修改收款人员或负责人负责的内容。 如果订阅订单已锁定且不能修改发票信息，会计应怎么做？",
-              "th": "คำตอบที่ถูกช่วยให้ข้อมูลภาษีเรียบร้อย: บันทึกเฉพาะข้อมูลที่ถูกต้อง และไม่แก้งานของผู้รับเงินหรือเจ้าของศูนย์เอง ถ้าคำสั่งซื้อแพ็กเกจถูกล็อกและแก้ข้อมูลใบแจ้งหนี้ไม่ได้ นักบัญชีควรทำอย่างไร?",
-              "id": "Jawaban benar menjaga data pajak tetap rapi: catat hanya informasi valid dan jangan mengubah pekerjaan milik penerima pembayaran atau pemilik pusat. Jika order subscription terkunci dan detail invoice tidak bisa diedit, apa yang akuntan lakukan?",
-              "ms": "Jawapan betul menjaga data cukai kemas: catat hanya maklumat sah dan jangan ubah kerja milik penerima bayaran atau pemilik pusat. Jika pesanan subscription dikunci dan butiran invois tidak boleh diedit, apa yang akauntan lakukan?"
+              "vi": "Tình huống 24: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 24: No is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 24: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 24: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 24: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 24: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           }
         ]
       }
     },
     {
-      "slug": "accountant-root-payroll",
+      "slug": "accountant-payroll-scope",
       "title": {
-        "vi": "Chuẩn bị bảng lương đúng phạm vi",
-        "en": "Prepare payroll within scope",
-        "zh": "在职责范围内准备工资表",
-        "th": "เตรียม payroll ตามขอบเขตงาน",
-        "id": "Menyiapkan payroll sesuai cakupan",
-        "ms": "Menyediakan payroll mengikut skop"
+        "vi": "Payroll root và đề xuất chi nhánh",
+        "en": "Root payroll and branch proposals",
+        "zh": "会计培训：Payroll root và đề xuất chi nhánh",
+        "th": "บทเรียนบัญชี: Payroll root và đề xuất chi nhánh",
+        "id": "Pelatihan akuntan: Payroll root và đề xuất chi nhánh",
+        "ms": "Latihan akauntan: Payroll root và đề xuất chi nhánh"
       },
       "lessons": [
         {
-          "slug": "accountant-root-payroll",
+          "slug": "accountant-payroll-root-and-branch",
           "title": {
-            "vi": "Chuẩn bị bảng lương đúng phạm vi",
-            "en": "Prepare payroll within scope",
-            "zh": "在职责范围内准备工资表",
-            "th": "เตรียม payroll ตามขอบเขตงาน",
-            "id": "Menyiapkan payroll sesuai cakupan",
-            "ms": "Menyediakan payroll mengikut skop"
+            "vi": "Payroll root và đề xuất chi nhánh",
+            "en": "Root payroll and branch proposals",
+            "zh": "会计培训：Payroll root và đề xuất chi nhánh",
+            "th": "บทเรียนบัญชี: Payroll root và đề xuất chi nhánh",
+            "id": "Pelatihan akuntan: Payroll root và đề xuất chi nhánh",
+            "ms": "Latihan akauntan: Payroll root và đề xuất chi nhánh"
           },
           "lessonType": "VIDEO",
           "content": {
-            "vi": "## Chuẩn bị bảng lương đúng phạm vi\n\n### Bảng lương: kiểm số trước khi duyệt\n\nBảng lương là phần nhạy cảm vì liên quan trực tiếp đến tiền của nhân sự. Cách giải thích dễ hiểu nhất là: trước khi ai đó được trả lương, kế toán cần gom đúng số liệu, kiểm khoản cộng trừ, chắc chắn người nhận và số tiền đúng, rồi mới đi qua các bước duyệt. Nếu tài khoản ở chi nhánh chỉ được giao chuẩn bị số liệu, hãy nói rõ đó là chuẩn bị, không phải quyền duyệt cuối cùng.\n\n#### Thông tin cần kiểm tra\n\nĐọc kỳ lương, danh sách người nhận, tổng tiền, khoản cộng, khoản trừ, trạng thái duyệt và trạng thái chi trả. Một dòng lương chỉ nên đi tiếp khi có lý do rõ ràng và có thể kiểm lại.\n\n#### Quy trình thao tác\n\n- Mở bảng lương đúng kỳ.\n- Kiểm danh sách người nhận và số tiền từng người.\n- Xem kỹ khoản cộng, khoản trừ và lý do.\n- Nếu số liệu ổn, chuyển qua bước duyệt theo đúng quyền.\n- Chỉ đánh dấu đã trả khi tiền đã chuyển thật và có căn cứ đối chiếu.\n\n### Lỗi cần tránh\n\n- Đừng duyệt bảng lương chỉ vì muốn đóng kỳ cho xong.",
-            "en": "## Prepare payroll within scope\n\n### Payroll: check numbers before approval\n\nPayroll is sensitive because it directly affects staff money. The simplest explanation is: before anyone is paid, accountants gather the right figures, check additions and deductions, make sure the payee and amount are correct, and then move through approval steps. If a branch account is only assigned to prepare figures, make clear that this is preparation, not final approval.\n\n#### What to check\n\nRead the pay period, payees, total amount, additions, deductions, approval status, and payment status. A payroll row should move forward only when the reason is clear and reviewable.\n\n#### Operating steps\n\n- Open the correct pay period.\n- Check each payee and amount.\n- Review additions, deductions, and reasons.\n- If figures are correct, move to approval according to permission.\n- Mark paid only after money has actually been transferred and can be reconciled.\n\n#### Mistake to avoid\n\nDo not approve payroll just to close the period. With staff pay, even a small error can damage trust; if a number looks unusual, pause and verify first.",
-            "zh": "## 在职责范围内准备工资表\n\n### 工资表：审批前先核对数字\n\n工资表很敏感，因为它直接关系到员工收入。最简单的解释是：在任何人拿到工资前，会计要汇总正确数据、核对增减项、确认收款人和金额正确，然后再进入审批步骤。如果分支账号只被分配准备数据，要说明这是准备工作，不是最终审批权。\n\n#### 需要核对的信息\n\n查看工资期、收款人、总额、增项、扣项、审批状态和支付状态。只有原因清楚且可复查时，一行工资才应继续推进。\n\n#### 操作步骤\n\n- 打开正确的工资期。\n- 核对每位收款人和金额。\n- 仔细查看增项、扣项和原因。\n- 如果数字正确，按权限进入审批。\n- 只有实际转账且可核对后，才标记已支付。\n\n#### 需要避免的错误\n\n不要为了结束周期而审批工资表。工资哪怕小错也会影响员工信任；如果数字看起来异常，先暂停并核实。",
-            "th": "## เตรียม payroll ตามขอบเขตงาน\n\n### Payroll: ตรวจตัวเลขก่อนอนุมัติ\n\nPayroll เป็นเรื่องละเอียดอ่อนเพราะเกี่ยวกับเงินของพนักงานโดยตรง วิธีอธิบายง่ายที่สุดคือ ก่อนจ่ายเงินให้ใคร นักบัญชีต้องรวมตัวเลขให้ถูก ตรวจรายการเพิ่มหัก ให้แน่ใจว่าผู้รับและยอดเงินถูก แล้วค่อยผ่านขั้นอนุมัติ หากบัญชีสาขาถูกมอบหมายแค่เตรียมตัวเลข ต้องพูดให้ชัดว่านั่นคือการเตรียม ไม่ใช่สิทธิ์อนุมัติสุดท้าย\n\n#### ข้อมูลที่ต้องตรวจ\n\nดูรอบเงินเดือน ผู้รับเงิน ยอดรวม รายการเพิ่ม รายการหัก สถานะอนุมัติ และสถานะจ่ายเงิน แถวเงินเดือนควรไปต่อเมื่อเหตุผลชัดเจนและตรวจย้อนหลังได้\n\n#### ขั้นตอนการทำงาน\n\n- เปิดรอบเงินเดือนที่ถูกต้อง\n- ตรวจผู้รับเงินและยอดเงินแต่ละคน\n- ดูรายการเพิ่ม รายการหัก และเหตุผลให้ละเอียด\n- ถ้าตัวเลขถูก ให้เข้าสู่ขั้นอนุมัติตามสิทธิ์\n- ทำเครื่องหมายจ่ายแล้วเฉพาะหลังโอนเงินจริงและตรวจสอบได้\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าอนุมัติ payroll เพียงเพราะอยากปิดรอบให้เสร็จ เรื่องเงินเดือน ผิดเล็กน้อยก็ทำให้พนักงานเสียความเชื่อใจ ถ้าตัวเลขแปลก ให้หยุดและตรวจสอบก่อน",
-            "id": "## Menyiapkan payroll sesuai cakupan\n\n### Payroll: cek angka sebelum persetujuan\n\nPayroll sensitif karena langsung terkait uang staf. Penjelasan paling mudah: sebelum seseorang dibayar, akuntan mengumpulkan angka yang benar, memeriksa tambahan dan potongan, memastikan penerima serta nominal tepat, lalu masuk ke langkah persetujuan. Jika akun cabang hanya diberi tugas menyiapkan angka, jelaskan bahwa itu persiapan, bukan hak approval akhir.\n\n#### Informasi yang perlu diperiksa\n\nBaca periode payroll, penerima, total, tambahan, potongan, status persetujuan, dan status pembayaran. Satu baris payroll hanya maju jika alasannya jelas dan bisa diperiksa ulang.\n\n#### Langkah kerja\n\n- Buka periode payroll yang benar.\n- Cek setiap penerima dan nominalnya.\n- Tinjau tambahan, potongan, dan alasannya.\n- Jika angka benar, lanjut ke persetujuan sesuai izin.\n- Tandai dibayar hanya setelah uang benar-benar ditransfer dan bisa dicocokkan.\n\n#### Kesalahan yang perlu dihindari\n\nJangan menyetujui payroll hanya agar periode selesai. Dalam urusan gaji, kesalahan kecil bisa merusak kepercayaan staf; jika angka terlihat aneh, berhenti dan verifikasi dulu.",
-            "ms": "## Menyediakan payroll mengikut skop\n\n### Payroll: semak angka sebelum kelulusan\n\nPayroll sensitif kerana berkait langsung dengan wang staf. Penjelasan paling mudah: sebelum seseorang dibayar, akauntan mengumpulkan angka betul, menyemak tambahan dan potongan, memastikan penerima serta jumlah tepat, lalu masuk ke langkah kelulusan. Jika akaun cawangan hanya diberi tugas menyediakan angka, jelaskan bahawa itu persediaan, bukan hak kelulusan akhir.\n\n#### Maklumat yang perlu disemak\n\nBaca tempoh payroll, penerima, jumlah, tambahan, potongan, status kelulusan dan status bayaran. Satu baris payroll hanya maju jika sebabnya jelas dan boleh disemak semula.\n\n#### Langkah kerja\n\n- Buka tempoh payroll yang betul.\n- Semak setiap penerima dan jumlahnya.\n- Semak tambahan, potongan dan sebabnya.\n- Jika angka betul, lanjut ke kelulusan mengikut kebenaran.\n- Tanda dibayar hanya selepas wang benar-benar dipindahkan dan boleh dipadankan.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan luluskan payroll hanya supaya tempoh selesai. Dalam gaji staf, kesalahan kecil boleh merosakkan kepercayaan; jika angka kelihatan pelik, berhenti dan sahkan dahulu."
+            "vi": "## Payroll root và đề xuất chi nhánh\n\n### Quản lý bảng lương tại root\n\n#### Mục tiêu\n\nACCOUNTANT gắn tại root dùng Payroll để quản hợp đồng lương, kỳ lương, khoản cộng/trừ, đề xuất chi nhánh và phiếu lương trong phạm vi tenant. Các thao tác ghi yêu cầu gói có feature PAYROLL; nếu gói không có feature, dữ liệu cũ có thể đọc nhưng không tạo hoặc sửa mới.\n\n#### Màn hình và dữ liệu\n\nChuỗi kỳ lương là DRAFT, LOCKED, APPROVED rồi PAID. Root ACCOUNTANT được quản lý, duyệt LOCKED thành APPROVED và đánh dấu APPROVED thành PAID. PAID chỉ dùng sau khi tiền đã chuyển thật. Khoản cộng/trừ phải có nhãn và lý do kiểm lại được.\n\n#### Quy trình thao tác\n\n- Kiểm hợp đồng lương và đề xuất chi nhánh.\n- Tạo đúng kỳ và rà người nhận.\n- Hoàn thiện khoản cộng/trừ khi còn DRAFT.\n- Khóa kỳ sau khi số liệu ổn.\n- Duyệt rồi đánh dấu PAID theo chứng từ chuyển tiền.\n\n### Gửi đề xuất lương từ chi nhánh\n\n#### Mục tiêu\n\nACCOUNTANT tại chi nhánh không quản kỳ lương tổng. Khi root cấp capability PREPARE_BRANCH_PAYROLL, tài khoản dùng Payroll Preparation để gửi khoản đề xuất cho nhân sự thuộc chi nhánh và theo dõi kết quả duyệt.\n\n#### Màn hình và dữ liệu\n\nMỗi đề xuất có nhân sự, kỳ, loại khoản, số tiền, nhãn, ghi chú và trạng thái PENDING, APPROVED hoặc REJECTED. Đề xuất không tự trở thành tiền lương đã duyệt; root ACCOUNTANT hoặc chủ trung tâm xem xét trước khi đưa vào kỳ tổng.\n\n#### Quy trình thao tác\n\n- Chọn đúng nhân sự và kỳ.\n- Chọn loại khoản và nhập số tiền hợp lệ.\n- Ghi nhãn cùng lý do đủ đối chiếu.\n- Gửi một lần rồi theo dõi trạng thái.\n- Sửa nghiệp vụ theo phản hồi thay vì gửi bản trùng.\n\n### Lỗi cần tránh\n\n- Không sửa dòng sau khi kỳ đã khóa bằng đường vòng, không duyệt để đóng việc và không đánh dấu PAID trước khi chuyển tiền.\n- Không nói kế toán chi nhánh được khóa, duyệt hoặc chi kỳ lương.",
+            "en": "## Root payroll and branch proposals\n\n### Manage payroll at root\n\n#### Goal\n\nA root ACCOUNTANT manages compensation, periods, additions, deductions, branch proposals, and payslips within the tenant. Writes require the PAYROLL plan feature; without it, existing data may remain readable while new writes are blocked.\n\n#### Screen and data\n\nThe period sequence is DRAFT, LOCKED, APPROVED, then PAID. Root ACCOUNTANT can manage, approve LOCKED, and mark APPROVED as PAID only after actual transfer. Every adjustment needs a reviewable label and reason.\n\n#### Operating workflow\n\n- Verify compensation and branch proposals.\n- Generate the correct period and payees.\n- Complete DRAFT adjustments.\n- Lock after reconciliation.\n- Approve and mark paid against transfer evidence.\n\n#### Mistakes to avoid\n\nDo not bypass a lock, approve merely to close work, or mark paid before transfer. Sensitive changes need a clear source and actor.\n\n### Submit payroll proposals from a branch\n\n#### Goal\n\nA branch ACCOUNTANT does not manage the master payroll period. With PREPARE_BRANCH_PAYROLL delegated by root, Payroll Preparation submits proposed items for branch staff and tracks review.\n\n#### Screen and data\n\nA proposal includes staff, period, item type, amount, label, note, and PENDING, APPROVED, or REJECTED status. It is not an approved payroll item until root review.\n\n#### Operating workflow\n\n- Select the right staff and period.\n- Choose item type and valid amount.\n- Add a reviewable label and reason.\n- Submit once and track status.\n- Respond to review rather than duplicate the proposal.\n\n#### Mistakes to avoid\n\nDo not claim branch Accounting can lock, approve, or pay the master period. A missing capability is correct authorization behavior.",
+            "zh": "## 会计培训：Payroll root và đề xuất chi nhánh\n\n### 会计培训：Quản lý bảng lương tại root\n\n#### 目标\n\nACCOUNTANT gắn tại root dùng Payroll để quản hợp đồng lương, kỳ lương, khoản cộng/trừ, đề xuất chi nhánh và phiếu lương trong phạm vi tenant. Các thao tác ghi yêu cầu gói có feature PAYROLL; nếu gói không có feature, dữ liệu cũ có thể đọc nhưng không tạo hoặc sửa mới.\n\n#### 页面与数据\n\nChuỗi kỳ lương là DRAFT, LOCKED, APPROVED rồi PAID. Root ACCOUNTANT được quản lý, duyệt LOCKED thành APPROVED và đánh dấu APPROVED thành PAID. PAID chỉ dùng sau khi tiền đã chuyển thật. Khoản cộng/trừ phải có nhãn và lý do kiểm lại được.\n\n#### 操作流程\n\n- Kiểm hợp đồng lương và đề xuất chi nhánh.\n- Tạo đúng kỳ và rà người nhận.\n- Hoàn thiện khoản cộng/trừ khi còn DRAFT.\n- Khóa kỳ sau khi số liệu ổn.\n- Duyệt rồi đánh dấu PAID theo chứng từ chuyển tiền.\n\n#### 应避免的错误\n\nKhông sửa dòng sau khi kỳ đã khóa bằng đường vòng, không duyệt để đóng việc và không đánh dấu PAID trước khi chuyển tiền. Mọi thay đổi nhạy cảm phải có nguồn và người thực hiện rõ ràng.\n\n### 会计培训：Gửi đề xuất lương từ chi nhánh\n\n#### 目标\n\nACCOUNTANT tại chi nhánh không quản kỳ lương tổng. Khi root cấp capability PREPARE_BRANCH_PAYROLL, tài khoản dùng Payroll Preparation để gửi khoản đề xuất cho nhân sự thuộc chi nhánh và theo dõi kết quả duyệt.\n\n#### 页面与数据\n\nMỗi đề xuất có nhân sự, kỳ, loại khoản, số tiền, nhãn, ghi chú và trạng thái PENDING, APPROVED hoặc REJECTED. Đề xuất không tự trở thành tiền lương đã duyệt; root ACCOUNTANT hoặc chủ trung tâm xem xét trước khi đưa vào kỳ tổng.\n\n#### 操作流程\n\n- Chọn đúng nhân sự và kỳ.\n- Chọn loại khoản và nhập số tiền hợp lệ.\n- Ghi nhãn cùng lý do đủ đối chiếu.\n- Gửi một lần rồi theo dõi trạng thái.\n- Sửa nghiệp vụ theo phản hồi thay vì gửi bản trùng.\n\n#### 应避免的错误\n\nKhông nói kế toán chi nhánh được khóa, duyệt hoặc chi kỳ lương. Nếu không có capability, việc bị chặn là phân quyền đúng, không phải lỗi hệ thống.",
+            "th": "## บทเรียนบัญชี: Payroll root và đề xuất chi nhánh\n\n### บทเรียนบัญชี: Quản lý bảng lương tại root\n\n#### เป้าหมาย\n\nACCOUNTANT gắn tại root dùng Payroll để quản hợp đồng lương, kỳ lương, khoản cộng/trừ, đề xuất chi nhánh và phiếu lương trong phạm vi tenant. Các thao tác ghi yêu cầu gói có feature PAYROLL; nếu gói không có feature, dữ liệu cũ có thể đọc nhưng không tạo hoặc sửa mới.\n\n#### หน้าจอและข้อมูล\n\nChuỗi kỳ lương là DRAFT, LOCKED, APPROVED rồi PAID. Root ACCOUNTANT được quản lý, duyệt LOCKED thành APPROVED và đánh dấu APPROVED thành PAID. PAID chỉ dùng sau khi tiền đã chuyển thật. Khoản cộng/trừ phải có nhãn và lý do kiểm lại được.\n\n#### ขั้นตอนการทำงาน\n\n- Kiểm hợp đồng lương và đề xuất chi nhánh.\n- Tạo đúng kỳ và rà người nhận.\n- Hoàn thiện khoản cộng/trừ khi còn DRAFT.\n- Khóa kỳ sau khi số liệu ổn.\n- Duyệt rồi đánh dấu PAID theo chứng từ chuyển tiền.\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nKhông sửa dòng sau khi kỳ đã khóa bằng đường vòng, không duyệt để đóng việc và không đánh dấu PAID trước khi chuyển tiền. Mọi thay đổi nhạy cảm phải có nguồn và người thực hiện rõ ràng.\n\n### บทเรียนบัญชี: Gửi đề xuất lương từ chi nhánh\n\n#### เป้าหมาย\n\nACCOUNTANT tại chi nhánh không quản kỳ lương tổng. Khi root cấp capability PREPARE_BRANCH_PAYROLL, tài khoản dùng Payroll Preparation để gửi khoản đề xuất cho nhân sự thuộc chi nhánh và theo dõi kết quả duyệt.\n\n#### หน้าจอและข้อมูล\n\nMỗi đề xuất có nhân sự, kỳ, loại khoản, số tiền, nhãn, ghi chú và trạng thái PENDING, APPROVED hoặc REJECTED. Đề xuất không tự trở thành tiền lương đã duyệt; root ACCOUNTANT hoặc chủ trung tâm xem xét trước khi đưa vào kỳ tổng.\n\n#### ขั้นตอนการทำงาน\n\n- Chọn đúng nhân sự và kỳ.\n- Chọn loại khoản và nhập số tiền hợp lệ.\n- Ghi nhãn cùng lý do đủ đối chiếu.\n- Gửi một lần rồi theo dõi trạng thái.\n- Sửa nghiệp vụ theo phản hồi thay vì gửi bản trùng.\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nKhông nói kế toán chi nhánh được khóa, duyệt hoặc chi kỳ lương. Nếu không có capability, việc bị chặn là phân quyền đúng, không phải lỗi hệ thống.",
+            "id": "## Pelatihan akuntan: Payroll root và đề xuất chi nhánh\n\n### Pelatihan akuntan: Quản lý bảng lương tại root\n\n#### Tujuan\n\nACCOUNTANT gắn tại root dùng Payroll để quản hợp đồng lương, kỳ lương, khoản cộng/trừ, đề xuất chi nhánh và phiếu lương trong phạm vi tenant. Các thao tác ghi yêu cầu gói có feature PAYROLL; nếu gói không có feature, dữ liệu cũ có thể đọc nhưng không tạo hoặc sửa mới.\n\n#### Layar dan data\n\nChuỗi kỳ lương là DRAFT, LOCKED, APPROVED rồi PAID. Root ACCOUNTANT được quản lý, duyệt LOCKED thành APPROVED và đánh dấu APPROVED thành PAID. PAID chỉ dùng sau khi tiền đã chuyển thật. Khoản cộng/trừ phải có nhãn và lý do kiểm lại được.\n\n#### Alur kerja\n\n- Kiểm hợp đồng lương và đề xuất chi nhánh.\n- Tạo đúng kỳ và rà người nhận.\n- Hoàn thiện khoản cộng/trừ khi còn DRAFT.\n- Khóa kỳ sau khi số liệu ổn.\n- Duyệt rồi đánh dấu PAID theo chứng từ chuyển tiền.\n\n#### Kesalahan yang dihindari\n\nKhông sửa dòng sau khi kỳ đã khóa bằng đường vòng, không duyệt để đóng việc và không đánh dấu PAID trước khi chuyển tiền. Mọi thay đổi nhạy cảm phải có nguồn và người thực hiện rõ ràng.\n\n### Pelatihan akuntan: Gửi đề xuất lương từ chi nhánh\n\n#### Tujuan\n\nACCOUNTANT tại chi nhánh không quản kỳ lương tổng. Khi root cấp capability PREPARE_BRANCH_PAYROLL, tài khoản dùng Payroll Preparation để gửi khoản đề xuất cho nhân sự thuộc chi nhánh và theo dõi kết quả duyệt.\n\n#### Layar dan data\n\nMỗi đề xuất có nhân sự, kỳ, loại khoản, số tiền, nhãn, ghi chú và trạng thái PENDING, APPROVED hoặc REJECTED. Đề xuất không tự trở thành tiền lương đã duyệt; root ACCOUNTANT hoặc chủ trung tâm xem xét trước khi đưa vào kỳ tổng.\n\n#### Alur kerja\n\n- Chọn đúng nhân sự và kỳ.\n- Chọn loại khoản và nhập số tiền hợp lệ.\n- Ghi nhãn cùng lý do đủ đối chiếu.\n- Gửi một lần rồi theo dõi trạng thái.\n- Sửa nghiệp vụ theo phản hồi thay vì gửi bản trùng.\n\n#### Kesalahan yang dihindari\n\nKhông nói kế toán chi nhánh được khóa, duyệt hoặc chi kỳ lương. Nếu không có capability, việc bị chặn là phân quyền đúng, không phải lỗi hệ thống.",
+            "ms": "## Latihan akauntan: Payroll root và đề xuất chi nhánh\n\n### Latihan akauntan: Quản lý bảng lương tại root\n\n#### Matlamat\n\nACCOUNTANT gắn tại root dùng Payroll để quản hợp đồng lương, kỳ lương, khoản cộng/trừ, đề xuất chi nhánh và phiếu lương trong phạm vi tenant. Các thao tác ghi yêu cầu gói có feature PAYROLL; nếu gói không có feature, dữ liệu cũ có thể đọc nhưng không tạo hoặc sửa mới.\n\n#### Skrin dan data\n\nChuỗi kỳ lương là DRAFT, LOCKED, APPROVED rồi PAID. Root ACCOUNTANT được quản lý, duyệt LOCKED thành APPROVED và đánh dấu APPROVED thành PAID. PAID chỉ dùng sau khi tiền đã chuyển thật. Khoản cộng/trừ phải có nhãn và lý do kiểm lại được.\n\n#### Aliran kerja\n\n- Kiểm hợp đồng lương và đề xuất chi nhánh.\n- Tạo đúng kỳ và rà người nhận.\n- Hoàn thiện khoản cộng/trừ khi còn DRAFT.\n- Khóa kỳ sau khi số liệu ổn.\n- Duyệt rồi đánh dấu PAID theo chứng từ chuyển tiền.\n\n#### Kesilapan yang dielakkan\n\nKhông sửa dòng sau khi kỳ đã khóa bằng đường vòng, không duyệt để đóng việc và không đánh dấu PAID trước khi chuyển tiền. Mọi thay đổi nhạy cảm phải có nguồn và người thực hiện rõ ràng.\n\n### Latihan akauntan: Gửi đề xuất lương từ chi nhánh\n\n#### Matlamat\n\nACCOUNTANT tại chi nhánh không quản kỳ lương tổng. Khi root cấp capability PREPARE_BRANCH_PAYROLL, tài khoản dùng Payroll Preparation để gửi khoản đề xuất cho nhân sự thuộc chi nhánh và theo dõi kết quả duyệt.\n\n#### Skrin dan data\n\nMỗi đề xuất có nhân sự, kỳ, loại khoản, số tiền, nhãn, ghi chú và trạng thái PENDING, APPROVED hoặc REJECTED. Đề xuất không tự trở thành tiền lương đã duyệt; root ACCOUNTANT hoặc chủ trung tâm xem xét trước khi đưa vào kỳ tổng.\n\n#### Aliran kerja\n\n- Chọn đúng nhân sự và kỳ.\n- Chọn loại khoản và nhập số tiền hợp lệ.\n- Ghi nhãn cùng lý do đủ đối chiếu.\n- Gửi một lần rồi theo dõi trạng thái.\n- Sửa nghiệp vụ theo phản hồi thay vì gửi bản trùng.\n\n#### Kesilapan yang dielakkan\n\nKhông nói kế toán chi nhánh được khóa, duyệt hoặc chi kỳ lương. Nếu không có capability, việc bị chặn là phân quyền đúng, không phải lỗi hệ thống."
           },
           "practicePath": "/admin/payroll",
           "practiceLabel": {
             "vi": "Mở màn hình thực hành",
-            "en": "Open practice screen",
-            "zh": "打开练习页面",
-            "th": "เปิดหน้าฝึกปฏิบัติ",
-            "id": "Buka layar praktik",
-            "ms": "Buka skrin latihan"
+            "en": "Open the practice screen",
+            "zh": "会计培训：Mở màn hình thực hành",
+            "th": "บทเรียนบัญชี: Mở màn hình thực hành",
+            "id": "Pelatihan akuntan: Mở màn hình thực hành",
+            "ms": "Latihan akauntan: Mở màn hình thực hành"
           },
-          "durationSec": 540
+          "durationSec": 600
         }
       ],
       "quiz": {
         "questions": [
           {
             "question": {
-              "vi": "Bảng lương dành cho kế toán dùng để làm gì?",
-              "en": "What is payroll used for by accountants?",
-              "zh": "会计使用工资表来做什么？",
-              "th": "นักบัญชีใช้ payroll เพื่ออะไร?",
-              "id": "Untuk apa payroll digunakan oleh akuntan?",
-              "ms": "Untuk apa payroll digunakan oleh akauntan?"
+              "vi": "Ai dùng bảng lương tổng tại root?",
+              "en": "Who uses master payroll at root?",
+              "zh": "会计培训：Ai dùng bảng lương tổng tại root?",
+              "th": "บทเรียนบัญชี: Ai dùng bảng lương tổng tại root?",
+              "id": "Pelatihan akuntan: Ai dùng bảng lương tổng tại root?",
+              "ms": "Latihan akauntan: Ai dùng bảng lương tổng tại root?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Tổng hợp lương, khoản cộng trừ và trạng thái chi trả",
-                  "en": "Summarize pay, additions, deductions, and payment status",
-                  "zh": "汇总薪资、增减项和支付状态",
-                  "th": "สรุปเงินเดือน รายการเพิ่ม รายการหัก และสถานะการจ่าย",
-                  "id": "Merangkum gaji, tambahan, potongan, dan status pembayaran",
-                  "ms": "Meringkaskan gaji, tambahan, potongan dan status bayaran"
+                  "vi": "Chủ trung tâm hoặc ACCOUNTANT root",
+                  "en": "The center owner or root ACCOUNTANT",
+                  "zh": "会计培训：Chủ trung tâm hoặc ACCOUNTANT root",
+                  "th": "บทเรียนบัญชี: Chủ trung tâm hoặc ACCOUNTANT root",
+                  "id": "Pelatihan akuntan: Chủ trung tâm hoặc ACCOUNTANT root",
+                  "ms": "Latihan akauntan: Chủ trung tâm hoặc ACCOUNTANT root"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Tạo khách tuyển sinh",
-                  "en": "Create admissions leads",
-                  "zh": "创建招生客户",
-                  "th": "สร้าง lead รับสมัคร",
-                  "id": "Membuat lead penerimaan",
-                  "ms": "Mencipta lead kemasukan"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Điểm danh học viên",
-                  "en": "Take student attendance",
-                  "zh": "学生点名",
-                  "th": "เช็กชื่อนักเรียน",
-                  "id": "Mengabsen siswa",
-                  "ms": "Mengambil kehadiran pelajar"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Sửa giáo án",
-                  "en": "Edit lesson plans",
-                  "zh": "编辑教案",
-                  "th": "แก้แผนการสอน",
-                  "id": "Mengubah rencana pelajaran",
-                  "ms": "Mengubah rancangan pelajaran"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ bảng lương có thể kiểm lại: chuẩn bị số liệu, kiểm khoản cộng trừ, duyệt đúng bước và chỉ đánh dấu đã trả sau khi tiền đã chuyển thật. Bảng lương dành cho kế toán dùng để làm gì?",
-              "en": "The correct answer keeps payroll reviewable: prepare figures, check additions and deductions, approve in order, and mark paid only after transfer. What is payroll used for by accountants?",
-              "zh": "正确答案会让工资表可复查：准备数据、核对增减项、按顺序审批，并且只在实际转账后标记已支付。 会计使用工资表来做什么？",
-              "th": "คำตอบที่ถูกทำให้เงินเดือนตรวจย้อนหลังได้: เตรียมตัวเลข ตรวจรายการเพิ่มหัก อนุมัติตามลำดับ และทำเครื่องหมายจ่ายแล้วหลังโอนจริง นักบัญชีใช้ payroll เพื่ออะไร?",
-              "id": "Jawaban benar membuat payroll mudah diperiksa ulang: siapkan angka, cek tambahan dan potongan, setujui berurutan, dan tandai dibayar setelah transfer. Untuk apa payroll digunakan oleh akuntan?",
-              "ms": "Jawapan betul membuat payroll mudah disemak semula: sediakan angka, semak tambahan dan potongan, luluskan ikut urutan dan tanda dibayar selepas pindahan. Untuk apa payroll digunakan oleh akauntan?"
+              "vi": "Tình huống 25: Chủ trung tâm hoặc ACCOUNTANT root là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 25: The center owner or root ACCOUNTANT is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 25: Chủ trung tâm hoặc ACCOUNTANT root là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 25: Chủ trung tâm hoặc ACCOUNTANT root là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 25: Chủ trung tâm hoặc ACCOUNTANT root là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 25: Chủ trung tâm hoặc ACCOUNTANT root là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Khoản cộng trừ lương nên được nhập thế nào?",
-              "en": "How should payroll additions and deductions be entered?",
-              "zh": "工资增减项应如何录入？",
-              "th": "ควรใส่รายการเพิ่มหักเงินเดือนอย่างไร?",
-              "id": "Bagaimana tambahan dan potongan payroll dimasukkan?",
-              "ms": "Bagaimana tambahan dan potongan payroll dimasukkan?"
+              "vi": "Chuỗi trạng thái kỳ lương đúng là gì?",
+              "en": "What is the payroll status sequence?",
+              "zh": "会计培训：Chuỗi trạng thái kỳ lương đúng là gì?",
+              "th": "บทเรียนบัญชี: Chuỗi trạng thái kỳ lương đúng là gì?",
+              "id": "Pelatihan akuntan: Chuỗi trạng thái kỳ lương đúng là gì?",
+              "ms": "Latihan akauntan: Chuỗi trạng thái kỳ lương đúng là gì?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Có lý do rõ ràng và kiểm được lại",
-                  "en": "With a clear reason that can be reviewed",
-                  "zh": "写明可复查的原因",
-                  "th": "มีเหตุผลชัดเจนและตรวจย้อนหลังได้",
-                  "id": "Dengan alasan jelas dan bisa diperiksa ulang",
-                  "ms": "Dengan sebab jelas dan boleh disemak semula"
+                  "vi": "DRAFT → LOCKED → APPROVED → PAID",
+                  "en": "DRAFT to LOCKED to APPROVED to PAID",
+                  "zh": "会计培训：DRAFT → LOCKED → APPROVED → PAID",
+                  "th": "บทเรียนบัญชี: DRAFT → LOCKED → APPROVED → PAID",
+                  "id": "Pelatihan akuntan: DRAFT → LOCKED → APPROVED → PAID",
+                  "ms": "Latihan akauntan: DRAFT → LOCKED → APPROVED → PAID"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Nhập tròn số cho nhanh",
-                  "en": "Round numbers for speed",
-                  "zh": "为了快而随意取整",
-                  "th": "ปัดตัวเลขเพื่อความเร็ว",
-                  "id": "Membulatkan angka agar cepat",
-                  "ms": "Membulatkan angka supaya cepat"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Nhập theo cảm tính",
-                  "en": "Enter by feeling",
-                  "zh": "凭感觉录入",
-                  "th": "ใส่ตามความรู้สึก",
-                  "id": "Mengisi berdasarkan perasaan",
-                  "ms": "Mengisi mengikut rasa"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Không cần ghi chú",
-                  "en": "No note is needed",
-                  "zh": "不需要备注",
-                  "th": "ไม่ต้องมีหมายเหตุ",
-                  "id": "Tidak perlu catatan",
-                  "ms": "Tidak perlu nota"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ bảng lương có thể kiểm lại: chuẩn bị số liệu, kiểm khoản cộng trừ, duyệt đúng bước và chỉ đánh dấu đã trả sau khi tiền đã chuyển thật. Khoản cộng trừ lương nên được nhập thế nào?",
-              "en": "The correct answer keeps payroll reviewable: prepare figures, check additions and deductions, approve in order, and mark paid only after transfer. How should payroll additions and deductions be entered?",
-              "zh": "正确答案会让工资表可复查：准备数据、核对增减项、按顺序审批，并且只在实际转账后标记已支付。 工资增减项应如何录入？",
-              "th": "คำตอบที่ถูกทำให้เงินเดือนตรวจย้อนหลังได้: เตรียมตัวเลข ตรวจรายการเพิ่มหัก อนุมัติตามลำดับ และทำเครื่องหมายจ่ายแล้วหลังโอนจริง ควรใส่รายการเพิ่มหักเงินเดือนอย่างไร?",
-              "id": "Jawaban benar membuat payroll mudah diperiksa ulang: siapkan angka, cek tambahan dan potongan, setujui berurutan, dan tandai dibayar setelah transfer. Bagaimana tambahan dan potongan payroll dimasukkan?",
-              "ms": "Jawapan betul membuat payroll mudah disemak semula: sediakan angka, semak tambahan dan potongan, luluskan ikut urutan dan tanda dibayar selepas pindahan. Bagaimana tambahan dan potongan payroll dimasukkan?"
+              "vi": "Tình huống 26: DRAFT → LOCKED → APPROVED → PAID là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 26: DRAFT to LOCKED to APPROVED to PAID is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 26: DRAFT → LOCKED → APPROVED → PAID là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 26: DRAFT → LOCKED → APPROVED → PAID là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 26: DRAFT → LOCKED → APPROVED → PAID là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 26: DRAFT → LOCKED → APPROVED → PAID là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Trước khi duyệt bảng lương, bước quan trọng nhất là gì?",
-              "en": "Before approving payroll, what is the most important step?",
-              "zh": "审批工资表前，最重要的步骤是什么？",
-              "th": "ก่อนอนุมัติ payroll ขั้นตอนสำคัญที่สุดคืออะไร?",
-              "id": "Sebelum menyetujui payroll, langkah terpenting apa?",
-              "ms": "Sebelum meluluskan payroll, langkah paling penting apa?"
+              "vi": "Khi nào đánh dấu PAID?",
+              "en": "When is PAID marked?",
+              "zh": "会计培训：Khi nào đánh dấu PAID?",
+              "th": "บทเรียนบัญชี: Khi nào đánh dấu PAID?",
+              "id": "Pelatihan akuntan: Khi nào đánh dấu PAID?",
+              "ms": "Latihan akauntan: Khi nào đánh dấu PAID?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Kiểm tổng tiền, người nhận và các khoản cộng trừ",
-                  "en": "Check total amount, payee, additions, and deductions",
-                  "zh": "核对总额、收款人和增减项",
-                  "th": "ตรวจยอดรวม ผู้รับเงิน รายการเพิ่ม และรายการหัก",
-                  "id": "Cek total, penerima, tambahan, dan potongan",
-                  "ms": "Semak jumlah, penerima, tambahan dan potongan"
+                  "vi": "Sau khi tiền đã chuyển thật",
+                  "en": "After money was actually transferred",
+                  "zh": "会计培训：Sau khi tiền đã chuyển thật",
+                  "th": "บทเรียนบัญชี: Sau khi tiền đã chuyển thật",
+                  "id": "Pelatihan akuntan: Sau khi tiền đã chuyển thật",
+                  "ms": "Latihan akauntan: Sau khi tiền đã chuyển thật"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Đổi màu trạng thái cho đẹp",
-                  "en": "Change status color for appearance",
-                  "zh": "为了好看改状态颜色",
-                  "th": "เปลี่ยนสีสถานะให้สวย",
-                  "id": "Mengubah warna status agar bagus",
-                  "ms": "Menukar warna status supaya cantik"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Xóa dòng khó hiểu",
-                  "en": "Delete unclear rows",
-                  "zh": "删除看不懂的行",
-                  "th": "ลบแถวที่ไม่เข้าใจ",
-                  "id": "Menghapus baris yang membingungkan",
-                  "ms": "Memadam baris yang mengelirukan"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Gửi cho học viên xác nhận",
-                  "en": "Send to students for confirmation",
-                  "zh": "发给学生确认",
-                  "th": "ส่งให้นักเรียนยืนยัน",
-                  "id": "Mengirim ke siswa untuk konfirmasi",
-                  "ms": "Menghantar kepada pelajar untuk pengesahan"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ bảng lương có thể kiểm lại: chuẩn bị số liệu, kiểm khoản cộng trừ, duyệt đúng bước và chỉ đánh dấu đã trả sau khi tiền đã chuyển thật. Trước khi duyệt bảng lương, bước quan trọng nhất là gì?",
-              "en": "The correct answer keeps payroll reviewable: prepare figures, check additions and deductions, approve in order, and mark paid only after transfer. Before approving payroll, what is the most important step?",
-              "zh": "正确答案会让工资表可复查：准备数据、核对增减项、按顺序审批，并且只在实际转账后标记已支付。 审批工资表前，最重要的步骤是什么？",
-              "th": "คำตอบที่ถูกทำให้เงินเดือนตรวจย้อนหลังได้: เตรียมตัวเลข ตรวจรายการเพิ่มหัก อนุมัติตามลำดับ และทำเครื่องหมายจ่ายแล้วหลังโอนจริง ก่อนอนุมัติ payroll ขั้นตอนสำคัญที่สุดคืออะไร?",
-              "id": "Jawaban benar membuat payroll mudah diperiksa ulang: siapkan angka, cek tambahan dan potongan, setujui berurutan, dan tandai dibayar setelah transfer. Sebelum menyetujui payroll, langkah terpenting apa?",
-              "ms": "Jawapan betul membuat payroll mudah disemak semula: sediakan angka, semak tambahan dan potongan, luluskan ikut urutan dan tanda dibayar selepas pindahan. Sebelum meluluskan payroll, langkah paling penting apa?"
+              "vi": "Tình huống 27: Sau khi tiền đã chuyển thật là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 27: After money was actually transferred is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 27: Sau khi tiền đã chuyển thật là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 27: Sau khi tiền đã chuyển thật là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 27: Sau khi tiền đã chuyển thật là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 27: Sau khi tiền đã chuyển thật là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Khi nào được đánh dấu bảng lương là đã trả?",
-              "en": "When may payroll be marked as paid?",
-              "zh": "什么时候可以把工资表标记为已支付？",
-              "th": "เมื่อใดจึงทำเครื่องหมาย payroll ว่าจ่ายแล้วได้?",
-              "id": "Kapan payroll boleh ditandai sudah dibayar?",
-              "ms": "Bila payroll boleh ditanda sudah dibayar?"
+              "vi": "ACCOUNTANT chi nhánh cần gì để chuẩn bị payroll?",
+              "en": "What enables branch payroll preparation?",
+              "zh": "会计培训：ACCOUNTANT chi nhánh cần gì để chuẩn bị payroll?",
+              "th": "บทเรียนบัญชี: ACCOUNTANT chi nhánh cần gì để chuẩn bị payroll?",
+              "id": "Pelatihan akuntan: ACCOUNTANT chi nhánh cần gì để chuẩn bị payroll?",
+              "ms": "Latihan akauntan: ACCOUNTANT chi nhánh cần gì để chuẩn bị payroll?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Sau khi tiền đã chuyển thật và có thể đối chiếu",
-                  "en": "After money has actually been transferred and can be reconciled",
-                  "zh": "实际转账且可以核对之后",
-                  "th": "หลังโอนเงินจริงและตรวจสอบได้",
-                  "id": "Setelah uang benar-benar ditransfer dan bisa dicocokkan",
-                  "ms": "Selepas wang benar-benar dipindahkan dan boleh dipadankan"
+                  "vi": "PREPARE_BRANCH_PAYROLL",
+                  "en": "The PREPARE_BRANCH_PAYROLL capability",
+                  "zh": "会计培训：PREPARE_BRANCH_PAYROLL",
+                  "th": "บทเรียนบัญชี: PREPARE_BRANCH_PAYROLL",
+                  "id": "Pelatihan akuntan: PREPARE_BRANCH_PAYROLL",
+                  "ms": "Latihan akauntan: PREPARE_BRANCH_PAYROLL"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Ngay khi tạo kỳ lương",
-                  "en": "As soon as the pay period is created",
-                  "zh": "刚创建工资期时",
-                  "th": "ทันทีที่สร้างรอบเงินเดือน",
-                  "id": "Begitu periode payroll dibuat",
-                  "ms": "Sebaik tempoh payroll dibuat"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Khi còn thiếu chứng từ",
-                  "en": "When documents are still missing",
-                  "zh": "资料仍缺失时",
-                  "th": "เมื่อเอกสารยังขาด",
-                  "id": "Saat dokumen masih kurang",
-                  "ms": "Apabila dokumen masih kurang"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Khi giáo viên hỏi lương",
-                  "en": "When a teacher asks about pay",
-                  "zh": "老师询问工资时",
-                  "th": "เมื่อครูถามเรื่องเงินเดือน",
-                  "id": "Saat guru bertanya gaji",
-                  "ms": "Apabila guru bertanya gaji"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ bảng lương có thể kiểm lại: chuẩn bị số liệu, kiểm khoản cộng trừ, duyệt đúng bước và chỉ đánh dấu đã trả sau khi tiền đã chuyển thật. Khi nào được đánh dấu bảng lương là đã trả?",
-              "en": "The correct answer keeps payroll reviewable: prepare figures, check additions and deductions, approve in order, and mark paid only after transfer. When may payroll be marked as paid?",
-              "zh": "正确答案会让工资表可复查：准备数据、核对增减项、按顺序审批，并且只在实际转账后标记已支付。 什么时候可以把工资表标记为已支付？",
-              "th": "คำตอบที่ถูกทำให้เงินเดือนตรวจย้อนหลังได้: เตรียมตัวเลข ตรวจรายการเพิ่มหัก อนุมัติตามลำดับ และทำเครื่องหมายจ่ายแล้วหลังโอนจริง เมื่อใดจึงทำเครื่องหมาย payroll ว่าจ่ายแล้วได้?",
-              "id": "Jawaban benar membuat payroll mudah diperiksa ulang: siapkan angka, cek tambahan dan potongan, setujui berurutan, dan tandai dibayar setelah transfer. Kapan payroll boleh ditandai sudah dibayar?",
-              "ms": "Jawapan betul membuat payroll mudah disemak semula: sediakan angka, semak tambahan dan potongan, luluskan ikut urutan dan tanda dibayar selepas pindahan. Bila payroll boleh ditanda sudah dibayar?"
+              "vi": "Tình huống 28: PREPARE_BRANCH_PAYROLL là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 28: The PREPARE_BRANCH_PAYROLL capability is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 28: PREPARE_BRANCH_PAYROLL là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 28: PREPARE_BRANCH_PAYROLL là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 28: PREPARE_BRANCH_PAYROLL là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 28: PREPARE_BRANCH_PAYROLL là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Kế toán chi nhánh nên hiểu phần bảng lương thế nào?",
-              "en": "How should branch accountants understand payroll work?",
-              "zh": "分支会计应如何理解工资工作？",
-              "th": "นักบัญชีสาขาควรเข้าใจงาน payroll อย่างไร?",
-              "id": "Bagaimana akuntan cabang memahami pekerjaan payroll?",
-              "ms": "Bagaimana akauntan cawangan memahami kerja payroll?"
+              "vi": "Đề xuất PENDING có phải kỳ đã duyệt không?",
+              "en": "Is a PENDING proposal approved payroll?",
+              "zh": "会计培训：Đề xuất PENDING có phải kỳ đã duyệt không?",
+              "th": "บทเรียนบัญชี: Đề xuất PENDING có phải kỳ đã duyệt không?",
+              "id": "Pelatihan akuntan: Đề xuất PENDING có phải kỳ đã duyệt không?",
+              "ms": "Latihan akauntan: Đề xuất PENDING có phải kỳ đã duyệt không?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Chuẩn bị số liệu trong phạm vi được giao và chờ cấp phù hợp duyệt",
-                  "en": "Prepare assigned figures and wait for the proper level to approve",
-                  "zh": "准备被分配范围内的数据，并等待相应层级审批",
-                  "th": "เตรียมตัวเลขในขอบเขตที่ได้รับมอบหมายและรอระดับที่เหมาะสมอนุมัติ",
-                  "id": "Menyiapkan angka sesuai tugas dan menunggu level yang tepat menyetujui",
-                  "ms": "Menyediakan angka mengikut tugasan dan menunggu tahap sesuai meluluskan"
+                  "vi": "Không",
+                  "en": "No",
+                  "zh": "会计培训：Không",
+                  "th": "บทเรียนบัญชี: Không",
+                  "id": "Pelatihan akuntan: Không",
+                  "ms": "Latihan akauntan: Không"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Tự duyệt toàn bộ trung tâm",
-                  "en": "Approve the whole center alone",
-                  "zh": "自行审批整个中心",
-                  "th": "อนุมัติทั้งศูนย์เอง",
-                  "id": "Menyetujui seluruh pusat sendiri",
-                  "ms": "Meluluskan seluruh pusat sendiri"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Bỏ qua bước kiểm số",
-                  "en": "Skip number checking",
-                  "zh": "跳过核对数字",
-                  "th": "ข้ามการตรวจตัวเลข",
-                  "id": "Melewati pengecekan angka",
-                  "ms": "Melangkau semakan angka"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Đổi gói dịch vụ để mở quyền",
-                  "en": "Change service plan to unlock permission",
-                  "zh": "通过更改服务套餐开权限",
-                  "th": "เปลี่ยนแพ็กเกจเพื่อเปิดสิทธิ์",
-                  "id": "Mengubah paket untuk membuka izin",
-                  "ms": "Mengubah pakej untuk membuka kebenaran"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ bảng lương có thể kiểm lại: chuẩn bị số liệu, kiểm khoản cộng trừ, duyệt đúng bước và chỉ đánh dấu đã trả sau khi tiền đã chuyển thật. Kế toán chi nhánh nên hiểu phần bảng lương thế nào?",
-              "en": "The correct answer keeps payroll reviewable: prepare figures, check additions and deductions, approve in order, and mark paid only after transfer. How should branch accountants understand payroll work?",
-              "zh": "正确答案会让工资表可复查：准备数据、核对增减项、按顺序审批，并且只在实际转账后标记已支付。 分支会计应如何理解工资工作？",
-              "th": "คำตอบที่ถูกทำให้เงินเดือนตรวจย้อนหลังได้: เตรียมตัวเลข ตรวจรายการเพิ่มหัก อนุมัติตามลำดับ และทำเครื่องหมายจ่ายแล้วหลังโอนจริง นักบัญชีสาขาควรเข้าใจงาน payroll อย่างไร?",
-              "id": "Jawaban benar membuat payroll mudah diperiksa ulang: siapkan angka, cek tambahan dan potongan, setujui berurutan, dan tandai dibayar setelah transfer. Bagaimana akuntan cabang memahami pekerjaan payroll?",
-              "ms": "Jawapan betul membuat payroll mudah disemak semula: sediakan angka, semak tambahan dan potongan, luluskan ikut urutan dan tanda dibayar selepas pindahan. Bagaimana akauntan cawangan memahami kerja payroll?"
+              "vi": "Tình huống 29: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 29: No is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 29: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 29: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 29: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 29: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           },
           {
             "question": {
-              "vi": "Nếu phát hiện số lương sai sau khi kiểm, kế toán nên làm gì?",
-              "en": "If payroll numbers look wrong after checking, what should accountants do?",
-              "zh": "如果检查后发现工资数字不对，会计应怎么做？",
-              "th": "ถ้าพบว่าตัวเลข payroll ผิดหลังตรวจ นักบัญชีควรทำอย่างไร?",
-              "id": "Jika angka payroll terlihat salah setelah dicek, apa yang akuntan lakukan?",
-              "ms": "Jika angka payroll kelihatan salah selepas disemak, apa yang akauntan lakukan?"
+              "vi": "Thao tác ghi payroll phụ thuộc gì?",
+              "en": "What gates payroll writes?",
+              "zh": "会计培训：Thao tác ghi payroll phụ thuộc gì?",
+              "th": "บทเรียนบัญชี: Thao tác ghi payroll phụ thuộc gì?",
+              "id": "Pelatihan akuntan: Thao tác ghi payroll phụ thuộc gì?",
+              "ms": "Latihan akauntan: Thao tác ghi payroll phụ thuộc gì?"
             },
             "options": [
               {
                 "key": "A",
                 "text": {
-                  "vi": "Dừng duyệt, ghi rõ điểm sai và nhờ người liên quan xác nhận lại",
-                  "en": "Pause approval, record the issue, and ask the related person to confirm",
-                  "zh": "暂停审批、记录问题，并请相关人员重新确认",
-                  "th": "หยุดอนุมัติ บันทึกจุดผิด และขอให้ผู้เกี่ยวข้องยืนยันอีกครั้ง",
-                  "id": "Tunda persetujuan, catat masalah, dan minta pihak terkait memastikan ulang",
-                  "ms": "Tangguh kelulusan, catat isu dan minta pihak berkaitan sahkan semula"
+                  "vi": "Feature PAYROLL của gói",
+                  "en": "The plan's PAYROLL feature",
+                  "zh": "会计培训：Feature PAYROLL của gói",
+                  "th": "บทเรียนบัญชี: Feature PAYROLL của gói",
+                  "id": "Pelatihan akuntan: Feature PAYROLL của gói",
+                  "ms": "Latihan akauntan: Feature PAYROLL của gói"
                 },
                 "correct": true
               },
               {
                 "key": "B",
                 "text": {
-                  "vi": "Duyệt trước rồi sửa sau",
-                  "en": "Approve first and fix later",
-                  "zh": "先审批再修正",
-                  "th": "อนุมัติก่อนแล้วค่อยแก้",
-                  "id": "Setujui dulu lalu perbaiki nanti",
-                  "ms": "Luluskan dahulu lalu betulkan kemudian"
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
                 },
                 "correct": false
               },
               {
                 "key": "C",
                 "text": {
-                  "vi": "Xóa cả kỳ lương",
-                  "en": "Delete the whole pay period",
-                  "zh": "删除整个工资期",
-                  "th": "ลบรอบเงินเดือนทั้งหมด",
-                  "id": "Menghapus seluruh periode payroll",
-                  "ms": "Memadam seluruh tempoh payroll"
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
                 },
                 "correct": false
               },
               {
                 "key": "D",
                 "text": {
-                  "vi": "Đổi tên người nhận",
-                  "en": "Change the payee name",
-                  "zh": "更改收款人姓名",
-                  "th": "เปลี่ยนชื่อผู้รับเงิน",
-                  "id": "Mengganti nama penerima",
-                  "ms": "Menukar nama penerima"
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
                 },
                 "correct": false
               }
             ],
             "explanation": {
-              "vi": "Câu đúng là câu giữ bảng lương có thể kiểm lại: chuẩn bị số liệu, kiểm khoản cộng trừ, duyệt đúng bước và chỉ đánh dấu đã trả sau khi tiền đã chuyển thật. Nếu phát hiện số lương sai sau khi kiểm, kế toán nên làm gì?",
-              "en": "The correct answer keeps payroll reviewable: prepare figures, check additions and deductions, approve in order, and mark paid only after transfer. If payroll numbers look wrong after checking, what should accountants do?",
-              "zh": "正确答案会让工资表可复查：准备数据、核对增减项、按顺序审批，并且只在实际转账后标记已支付。 如果检查后发现工资数字不对，会计应怎么做？",
-              "th": "คำตอบที่ถูกทำให้เงินเดือนตรวจย้อนหลังได้: เตรียมตัวเลข ตรวจรายการเพิ่มหัก อนุมัติตามลำดับ และทำเครื่องหมายจ่ายแล้วหลังโอนจริง ถ้าพบว่าตัวเลข payroll ผิดหลังตรวจ นักบัญชีควรทำอย่างไร?",
-              "id": "Jawaban benar membuat payroll mudah diperiksa ulang: siapkan angka, cek tambahan dan potongan, setujui berurutan, dan tandai dibayar setelah transfer. Jika angka payroll terlihat salah setelah dicek, apa yang akuntan lakukan?",
-              "ms": "Jawapan betul membuat payroll mudah disemak semula: sediakan angka, semak tambahan dan potongan, luluskan ikut urutan dan tanda dibayar selepas pindahan. Jika angka payroll kelihatan salah selepas disemak, apa yang akauntan lakukan?"
+              "vi": "Tình huống 30: Feature PAYROLL của gói là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 30: The plan's PAYROLL feature is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 30: Feature PAYROLL của gói là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 30: Feature PAYROLL của gói là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 30: Feature PAYROLL của gói là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 30: Feature PAYROLL của gói là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "slug": "accountant-my-payslip",
+      "title": {
+        "vi": "Phiếu lương cá nhân và bảo mật",
+        "en": "Personal payslip and privacy",
+        "zh": "会计培训：Phiếu lương cá nhân và bảo mật",
+        "th": "บทเรียนบัญชี: Phiếu lương cá nhân và bảo mật",
+        "id": "Pelatihan akuntan: Phiếu lương cá nhân và bảo mật",
+        "ms": "Latihan akauntan: Phiếu lương cá nhân và bảo mật"
+      },
+      "lessons": [
+        {
+          "slug": "accountant-my-payslip",
+          "title": {
+            "vi": "Phiếu lương cá nhân và bảo mật",
+            "en": "Personal payslip and privacy",
+            "zh": "会计培训：Phiếu lương cá nhân và bảo mật",
+            "th": "บทเรียนบัญชี: Phiếu lương cá nhân và bảo mật",
+            "id": "Pelatihan akuntan: Phiếu lương cá nhân và bảo mật",
+            "ms": "Latihan akauntan: Phiếu lương cá nhân và bảo mật"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Phiếu lương cá nhân và bảo mật\n\n### Xem và tải phiếu lương của mình\n\n#### Mục tiêu\n\nACCOUNTANT cũng là nhân viên nên có màn My Payslip riêng. Đây là nơi xem thu nhập của chính mình, tách khỏi Payroll dùng để quản lý lương của tenant. Danh sách chỉ công bố các kỳ phù hợp; dữ liệu người khác không được mở từ màn tự phục vụ.\n\n#### Màn hình và dữ liệu\n\nMở đúng tháng và đối chiếu lương cơ bản, phụ cấp, hoa hồng, thưởng, điều chỉnh, khấu trừ, tổng thu nhập và thực nhận. APPROVED nghĩa số liệu đã duyệt nhưng chưa khẳng định tiền đã chuyển; PAID mới ghi nhận đã trả.\n\n#### Quy trình thao tác\n\n- Mở My Payslip thay vì Payroll tổng.\n- Chọn đúng kỳ và đọc trạng thái.\n- Đối chiếu từng dòng với tổng gross/net.\n- Tải PDF khi thật sự cần.\n- Báo sai lệch bằng kỳ lương và tên khoản cụ thể.\n\n### Lỗi cần tránh\n\n- Phiếu lương là dữ liệu riêng tư.",
+            "en": "## Personal payslip and privacy\n\n### View and download my payslip\n\n#### Goal\n\nACCOUNTANT is also an employee and has a separate My Payslip screen. It shows the signed-in user's income and is distinct from tenant payroll management. Self-service does not expose another person's payslip.\n\n#### Screen and data\n\nOpen the correct month and reconcile base pay, allowance, commission, bonus, adjustment, deduction, gross, and net. APPROVED means figures were approved; PAID records payment.\n\n#### Operating workflow\n\n- Use My Payslip rather than master Payroll.\n- Select the period and read status.\n- Reconcile each item and gross/net.\n- Download PDF only when needed.\n- Report the period and item for a discrepancy.\n\n#### Mistakes to avoid\n\nPayslips are private. Do not share them, access another person's record, or leave a file on a shared device. Delete it and sign out after public-device use.",
+            "zh": "## 会计培训：Phiếu lương cá nhân và bảo mật\n\n### 会计培训：Xem và tải phiếu lương của mình\n\n#### 目标\n\nACCOUNTANT cũng là nhân viên nên có màn My Payslip riêng. Đây là nơi xem thu nhập của chính mình, tách khỏi Payroll dùng để quản lý lương của tenant. Danh sách chỉ công bố các kỳ phù hợp; dữ liệu người khác không được mở từ màn tự phục vụ.\n\n#### 页面与数据\n\nMở đúng tháng và đối chiếu lương cơ bản, phụ cấp, hoa hồng, thưởng, điều chỉnh, khấu trừ, tổng thu nhập và thực nhận. APPROVED nghĩa số liệu đã duyệt nhưng chưa khẳng định tiền đã chuyển; PAID mới ghi nhận đã trả.\n\n#### 操作流程\n\n- Mở My Payslip thay vì Payroll tổng.\n- Chọn đúng kỳ và đọc trạng thái.\n- Đối chiếu từng dòng với tổng gross/net.\n- Tải PDF khi thật sự cần.\n- Báo sai lệch bằng kỳ lương và tên khoản cụ thể.\n\n#### 应避免的错误\n\nPhiếu lương là dữ liệu riêng tư. Không gửi vào nhóm chat, không mở của người khác và không để file trên máy dùng chung. Sau khi tải trên thiết bị công cộng, xóa file và đăng xuất.",
+            "th": "## บทเรียนบัญชี: Phiếu lương cá nhân và bảo mật\n\n### บทเรียนบัญชี: Xem và tải phiếu lương của mình\n\n#### เป้าหมาย\n\nACCOUNTANT cũng là nhân viên nên có màn My Payslip riêng. Đây là nơi xem thu nhập của chính mình, tách khỏi Payroll dùng để quản lý lương của tenant. Danh sách chỉ công bố các kỳ phù hợp; dữ liệu người khác không được mở từ màn tự phục vụ.\n\n#### หน้าจอและข้อมูล\n\nMở đúng tháng và đối chiếu lương cơ bản, phụ cấp, hoa hồng, thưởng, điều chỉnh, khấu trừ, tổng thu nhập và thực nhận. APPROVED nghĩa số liệu đã duyệt nhưng chưa khẳng định tiền đã chuyển; PAID mới ghi nhận đã trả.\n\n#### ขั้นตอนการทำงาน\n\n- Mở My Payslip thay vì Payroll tổng.\n- Chọn đúng kỳ và đọc trạng thái.\n- Đối chiếu từng dòng với tổng gross/net.\n- Tải PDF khi thật sự cần.\n- Báo sai lệch bằng kỳ lương và tên khoản cụ thể.\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nPhiếu lương là dữ liệu riêng tư. Không gửi vào nhóm chat, không mở của người khác và không để file trên máy dùng chung. Sau khi tải trên thiết bị công cộng, xóa file và đăng xuất.",
+            "id": "## Pelatihan akuntan: Phiếu lương cá nhân và bảo mật\n\n### Pelatihan akuntan: Xem và tải phiếu lương của mình\n\n#### Tujuan\n\nACCOUNTANT cũng là nhân viên nên có màn My Payslip riêng. Đây là nơi xem thu nhập của chính mình, tách khỏi Payroll dùng để quản lý lương của tenant. Danh sách chỉ công bố các kỳ phù hợp; dữ liệu người khác không được mở từ màn tự phục vụ.\n\n#### Layar dan data\n\nMở đúng tháng và đối chiếu lương cơ bản, phụ cấp, hoa hồng, thưởng, điều chỉnh, khấu trừ, tổng thu nhập và thực nhận. APPROVED nghĩa số liệu đã duyệt nhưng chưa khẳng định tiền đã chuyển; PAID mới ghi nhận đã trả.\n\n#### Alur kerja\n\n- Mở My Payslip thay vì Payroll tổng.\n- Chọn đúng kỳ và đọc trạng thái.\n- Đối chiếu từng dòng với tổng gross/net.\n- Tải PDF khi thật sự cần.\n- Báo sai lệch bằng kỳ lương và tên khoản cụ thể.\n\n#### Kesalahan yang dihindari\n\nPhiếu lương là dữ liệu riêng tư. Không gửi vào nhóm chat, không mở của người khác và không để file trên máy dùng chung. Sau khi tải trên thiết bị công cộng, xóa file và đăng xuất.",
+            "ms": "## Latihan akauntan: Phiếu lương cá nhân và bảo mật\n\n### Latihan akauntan: Xem và tải phiếu lương của mình\n\n#### Matlamat\n\nACCOUNTANT cũng là nhân viên nên có màn My Payslip riêng. Đây là nơi xem thu nhập của chính mình, tách khỏi Payroll dùng để quản lý lương của tenant. Danh sách chỉ công bố các kỳ phù hợp; dữ liệu người khác không được mở từ màn tự phục vụ.\n\n#### Skrin dan data\n\nMở đúng tháng và đối chiếu lương cơ bản, phụ cấp, hoa hồng, thưởng, điều chỉnh, khấu trừ, tổng thu nhập và thực nhận. APPROVED nghĩa số liệu đã duyệt nhưng chưa khẳng định tiền đã chuyển; PAID mới ghi nhận đã trả.\n\n#### Aliran kerja\n\n- Mở My Payslip thay vì Payroll tổng.\n- Chọn đúng kỳ và đọc trạng thái.\n- Đối chiếu từng dòng với tổng gross/net.\n- Tải PDF khi thật sự cần.\n- Báo sai lệch bằng kỳ lương và tên khoản cụ thể.\n\n#### Kesilapan yang dielakkan\n\nPhiếu lương là dữ liệu riêng tư. Không gửi vào nhóm chat, không mở của người khác và không để file trên máy dùng chung. Sau khi tải trên thiết bị công cộng, xóa file và đăng xuất."
+          },
+          "practicePath": "/admin/my-payslip",
+          "practiceLabel": {
+            "vi": "Mở màn hình thực hành",
+            "en": "Open the practice screen",
+            "zh": "会计培训：Mở màn hình thực hành",
+            "th": "บทเรียนบัญชี: Mở màn hình thực hành",
+            "id": "Pelatihan akuntan: Mở màn hình thực hành",
+            "ms": "Latihan akauntan: Mở màn hình thực hành"
+          },
+          "durationSec": 240
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "ACCOUNTANT xem phiếu lương cá nhân ở đâu?",
+              "en": "Where does ACCOUNTANT view a personal payslip?",
+              "zh": "会计培训：ACCOUNTANT xem phiếu lương cá nhân ở đâu?",
+              "th": "บทเรียนบัญชี: ACCOUNTANT xem phiếu lương cá nhân ở đâu?",
+              "id": "Pelatihan akuntan: ACCOUNTANT xem phiếu lương cá nhân ở đâu?",
+              "ms": "Latihan akauntan: ACCOUNTANT xem phiếu lương cá nhân ở đâu?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "/admin/my-payslip",
+                  "en": "Admin Web at /admin/my-payslip",
+                  "zh": "会计培训：/admin/my-payslip",
+                  "th": "บทเรียนบัญชี: /admin/my-payslip",
+                  "id": "Pelatihan akuntan: /admin/my-payslip",
+                  "ms": "Latihan akauntan: /admin/my-payslip"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 31: /admin/my-payslip là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 31: Admin Web at /admin/my-payslip is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 31: /admin/my-payslip là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 31: /admin/my-payslip là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 31: /admin/my-payslip là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 31: /admin/my-payslip là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "APPROVED có nghĩa đã trả chưa?",
+              "en": "Does APPROVED mean paid?",
+              "zh": "会计培训：APPROVED có nghĩa đã trả chưa?",
+              "th": "บทเรียนบัญชี: APPROVED có nghĩa đã trả chưa?",
+              "id": "Pelatihan akuntan: APPROVED có nghĩa đã trả chưa?",
+              "ms": "Latihan akauntan: APPROVED có nghĩa đã trả chưa?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Chưa, PAID mới xác nhận",
+                  "en": "No, PAID confirms payment",
+                  "zh": "会计培训：Chưa, PAID mới xác nhận",
+                  "th": "บทเรียนบัญชี: Chưa, PAID mới xác nhận",
+                  "id": "Pelatihan akuntan: Chưa, PAID mới xác nhận",
+                  "ms": "Latihan akauntan: Chưa, PAID mới xác nhận"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 32: Chưa, PAID mới xác nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 32: No, PAID confirms payment is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 32: Chưa, PAID mới xác nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 32: Chưa, PAID mới xác nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 32: Chưa, PAID mới xác nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 32: Chưa, PAID mới xác nhận là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "My Payslip có xem phiếu người khác không?",
+              "en": "Can My Payslip show another person's record?",
+              "zh": "会计培训：My Payslip có xem phiếu người khác không?",
+              "th": "บทเรียนบัญชี: My Payslip có xem phiếu người khác không?",
+              "id": "Pelatihan akuntan: My Payslip có xem phiếu người khác không?",
+              "ms": "Latihan akauntan: My Payslip có xem phiếu người khác không?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Không",
+                  "en": "No",
+                  "zh": "会计培训：Không",
+                  "th": "บทเรียนบัญชี: Không",
+                  "id": "Pelatihan akuntan: Không",
+                  "ms": "Latihan akauntan: Không"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 33: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 33: No is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 33: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 33: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 33: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 33: Không là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi thấy sai lệch cần báo gì?",
+              "en": "What identifies a payslip discrepancy?",
+              "zh": "会计培训：Khi thấy sai lệch cần báo gì?",
+              "th": "บทเรียนบัญชี: Khi thấy sai lệch cần báo gì?",
+              "id": "Pelatihan akuntan: Khi thấy sai lệch cần báo gì?",
+              "ms": "Latihan akauntan: Khi thấy sai lệch cần báo gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Kỳ lương và tên khoản",
+                  "en": "The payroll period and item",
+                  "zh": "会计培训：Kỳ lương và tên khoản",
+                  "th": "บทเรียนบัญชี: Kỳ lương và tên khoản",
+                  "id": "Pelatihan akuntan: Kỳ lương và tên khoản",
+                  "ms": "Latihan akauntan: Kỳ lương và tên khoản"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 34: Kỳ lương và tên khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 34: The payroll period and item is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 34: Kỳ lương và tên khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 34: Kỳ lương và tên khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 34: Kỳ lương và tên khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 34: Kỳ lương và tên khoản là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "PDF phiếu lương là dữ liệu gì?",
+              "en": "What kind of data is a payslip PDF?",
+              "zh": "会计培训：PDF phiếu lương là dữ liệu gì?",
+              "th": "บทเรียนบัญชี: PDF phiếu lương là dữ liệu gì?",
+              "id": "Pelatihan akuntan: PDF phiếu lương là dữ liệu gì?",
+              "ms": "Latihan akauntan: PDF phiếu lương là dữ liệu gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Dữ liệu riêng tư",
+                  "en": "Private data",
+                  "zh": "会计培训：Dữ liệu riêng tư",
+                  "th": "บทเรียนบัญชี: Dữ liệu riêng tư",
+                  "id": "Pelatihan akuntan: Dữ liệu riêng tư",
+                  "ms": "Latihan akauntan: Dữ liệu riêng tư"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 35: Dữ liệu riêng tư là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 35: Private data is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 35: Dữ liệu riêng tư là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 35: Dữ liệu riêng tư là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 35: Dữ liệu riêng tư là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 35: Dữ liệu riêng tư là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
+            }
+          },
+          {
+            "question": {
+              "vi": "Dùng máy chung sau khi tải PDF cần làm gì?",
+              "en": "What follows a shared-device download?",
+              "zh": "会计培训：Dùng máy chung sau khi tải PDF cần làm gì?",
+              "th": "บทเรียนบัญชี: Dùng máy chung sau khi tải PDF cần làm gì?",
+              "id": "Pelatihan akuntan: Dùng máy chung sau khi tải PDF cần làm gì?",
+              "ms": "Latihan akauntan: Dùng máy chung sau khi tải PDF cần làm gì?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Xóa file và đăng xuất",
+                  "en": "Delete the file and sign out",
+                  "zh": "会计培训：Xóa file và đăng xuất",
+                  "th": "บทเรียนบัญชี: Xóa file và đăng xuất",
+                  "id": "Pelatihan akuntan: Xóa file và đăng xuất",
+                  "ms": "Latihan akauntan: Xóa file và đăng xuất"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Tự sửa dữ liệu nguồn",
+                  "en": "Edit source data directly",
+                  "zh": "会计培训：Tự sửa dữ liệu nguồn",
+                  "th": "บทเรียนบัญชี: Tự sửa dữ liệu nguồn",
+                  "id": "Pelatihan akuntan: Tự sửa dữ liệu nguồn",
+                  "ms": "Latihan akauntan: Tự sửa dữ liệu nguồn"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Ghi riêng ngoài hệ thống",
+                  "en": "Keep it outside the system",
+                  "zh": "会计培训：Ghi riêng ngoài hệ thống",
+                  "th": "บทเรียนบัญชี: Ghi riêng ngoài hệ thống",
+                  "id": "Pelatihan akuntan: Ghi riêng ngoài hệ thống",
+                  "ms": "Latihan akauntan: Ghi riêng ngoài hệ thống"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bỏ qua trạng thái",
+                  "en": "Ignore the status",
+                  "zh": "会计培训：Bỏ qua trạng thái",
+                  "th": "บทเรียนบัญชี: Bỏ qua trạng thái",
+                  "id": "Pelatihan akuntan: Bỏ qua trạng thái",
+                  "ms": "Latihan akauntan: Bỏ qua trạng thái"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Tình huống 36: Xóa file và đăng xuất là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "en": "Scenario 36: Delete the file and sign out is permission-safe and preserves an auditable record.",
+              "zh": "会计培训：Tình huống 36: Xóa file và đăng xuất là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "th": "บทเรียนบัญชี: Tình huống 36: Xóa file và đăng xuất là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "id": "Pelatihan akuntan: Tình huống 36: Xóa file và đăng xuất là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu.",
+              "ms": "Latihan akauntan: Tình huống 36: Xóa file và đăng xuất là cách xử lý đúng phạm vi và giữ được dấu vết đối chiếu."
             }
           }
         ]

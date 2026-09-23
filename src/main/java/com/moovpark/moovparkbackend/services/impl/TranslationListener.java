@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.TenantLanguageService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.TranslationService;
+import com.moovpark.moovparkbackend.utils.LanguageResolver;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -110,10 +111,14 @@ public class TranslationListener {
         // partner cung null (which mean DB chua migrate).
         String fromLang = resolveSourceLang(event);
 
-        // Target list do TENANT quyet dinh (khong con hang so toan cuc), da tru source lang.
-        // WHY: tenant nao khong ban o thi truong do thi khong nen tra phi Azure cho ngon
-        // ngu do — xem docs/TRANSLATION_OPT_IN_PLAN.md.
-        List<String> toLangs = tenantLanguageService.targetLangsFor(event.partnerId(), fromLang);
+        // Academy la noi dung he thong dung chung cho Academy UI, nen phai dich du
+        // moi ngon ngu giao dien. Cac entity tenant van ton trong cau hinh opt-in
+        // rieng de khong phat sinh chi phi dich cho thi truong ho khong su dung.
+        List<String> toLangs = event.entityType().startsWith("academy_")
+                ? LanguageResolver.supportedLangs().stream()
+                        .filter(lang -> !lang.equalsIgnoreCase(fromLang))
+                        .toList()
+                : tenantLanguageService.targetLangsFor(event.partnerId(), fromLang);
 
         if (toLangs.isEmpty()) {
             // Tenant chi bat dung ngon ngu nguon → khong co gi de dich. Van ghi i18n

@@ -1,6 +1,6 @@
--- Xoá lesson ACCOUNTANT cũ sau khi gộp thành 3 VIDEO.
+-- Xoá lesson ACCOUNTANT cũ sau khi gộp thành 6 VIDEO.
 -- CHẠY TRƯỚC seed_academy_accountant_courses_quizzes.sql.
--- Giữ 3 VIDEO + 3 quiz; progress lesson cũ ON DELETE CASCADE.
+-- Giữ 6 VIDEO + 6 quiz; progress lesson cũ ON DELETE CASCADE.
 
 BEGIN;
 
@@ -8,12 +8,18 @@ CREATE TEMP TABLE _accountant_keep_lessons (slug TEXT PRIMARY KEY) ON COMMIT DRO
 
 INSERT INTO _accountant_keep_lessons (slug)
 VALUES
-    ('accountant-tuition-and-moovpass-invoices'),
-    ('accountant-tuition-and-moovpass-invoices-check'),
-    ('accountant-subscription-and-vat'),
-    ('accountant-subscription-and-vat-check'),
-    ('accountant-root-payroll'),
-    ('accountant-root-payroll-check');
+    ('accountant-receivables'),
+    ('accountant-transactions'),
+    ('accountant-invoices-and-vat'),
+    ('accountant-subscription'),
+    ('accountant-payroll-root-and-branch'),
+    ('accountant-my-payslip'),
+    ('accountant-receivables-check'),
+    ('accountant-transactions-check'),
+    ('accountant-invoices-vat-check'),
+    ('accountant-subscription-check'),
+    ('accountant-payroll-scope-check'),
+    ('accountant-my-payslip-check');
 
 CREATE TEMP TABLE _accountant_stale_lessons (
     lesson_id INT PRIMARY KEY,

@@ -2302,6 +2302,461 @@ export default {
       }
     },
     {
+      "slug": "teacher-payslip",
+      "title": {
+        "vi": "Đọc và tải Phiếu lương",
+        "en": "Read and download payslips",
+        "zh": "查看并下载工资单",
+        "th": "ดูและดาวน์โหลดสลิปเงินเดือน",
+        "id": "Membaca dan mengunduh slip gaji",
+        "ms": "Membaca dan memuat turun slip gaji"
+      },
+      "lessons": [
+        {
+          "slug": "teacher-payslip",
+          "title": {
+            "vi": "Đọc và tải Phiếu lương",
+            "en": "Read and download payslips",
+            "zh": "查看并下载工资单",
+            "th": "ดูและดาวน์โหลดสลิปเงินเดือน",
+            "id": "Membaca dan mengunduh slip gaji",
+            "ms": "Membaca dan memuat turun slip gaji"
+          },
+          "lessonType": "VIDEO",
+          "content": {
+            "vi": "## Đọc và tải Phiếu lương\n\n### Quy trình hiện tại\n\nMở Phiếu lương từ Drawer. Danh sách chỉ hiển thị kỳ đã được trung tâm chốt ở trạng thái APPROVED hoặc PAID; kỳ nháp và kỳ đang chuẩn bị không xuất hiện. Mở đúng tháng để đối chiếu tổng thu nhập, lương cơ bản, phụ cấp, hoa hồng, thưởng, điều chỉnh, khấu trừ và số thực nhận. APPROVED nghĩa là số liệu đã được duyệt, chưa đồng nghĩa tiền đã được trả; PAID mới là trạng thái đã trả. Giáo viên chỉ xem và tải PDF, không sửa các khoản trên app. Khi có sai lệch, gửi kỳ lương và tên khoản cụ thể cho trung tâm. File PDF chứa dữ liệu riêng tư: không tải trên máy dùng chung hoặc phải xóa file và đăng xuất sau khi dùng.",
+            "en": "## Read and download payslips\n\n### Current workflow\n\nOpen Payslips from the drawer. Only APPROVED or PAID periods are visible; drafts and preparation periods are hidden. Open the correct month and compare base pay, allowances, commission, bonus, adjustments, deductions, gross, and net. APPROVED means the figures were approved, not that money was paid; PAID confirms payment. Teachers can view and download PDF only. Report a discrepancy with the period and item name, and protect downloaded files on shared devices.",
+            "zh": "## 查看并下载工资单\n\n### 当前流程\n\n从抽屉打开工资单。仅显示 APPROVED 或 PAID 的期间；草稿和准备中的期间不可见。打开正确月份，核对基本工资、津贴、佣金、奖金、调整、扣款、总额和实发额。APPROVED 表示数据已审核，不代表已付款；PAID 才表示已支付。教师只能查看和下载 PDF。发现差异时应提供期间和具体项目，并在共用设备上保护下载文件。",
+            "th": "## ดูและดาวน์โหลดสลิปเงินเดือน\n\n### ขั้นตอนปัจจุบัน\n\nเปิดสลิปเงินเดือนจาก Drawer จะแสดงเฉพาะงวด APPROVED หรือ PAID ไม่แสดงร่าง เปิดเดือนที่ถูกและเทียบเงินพื้นฐาน เบี้ยเลี้ยง คอมมิชชั่น โบนัส การปรับ รายการหัก ยอดรวมและสุทธิ APPROVED คืออนุมัติตัวเลข ยังไม่ใช่จ่ายแล้ว; PAID คือจ่ายแล้ว ครูดูและดาวน์โหลด PDF เท่านั้น หากผิดให้แจ้งงวดและรายการ และปกป้องไฟล์บนเครื่องร่วม",
+            "id": "## Membaca dan mengunduh slip gaji\n\n### Alur saat ini\n\nBuka Slip gaji dari Drawer. Hanya periode APPROVED atau PAID yang terlihat; draf disembunyikan. Buka bulan yang benar dan cocokkan gaji dasar, tunjangan, komisi, bonus, penyesuaian, potongan, bruto, dan neto. APPROVED berarti angka disetujui, bukan sudah dibayar; PAID berarti dibayar. Guru hanya melihat dan mengunduh PDF. Laporkan periode dan item bila ada selisih serta lindungi file pada perangkat bersama.",
+            "ms": "## Membaca dan memuat turun slip gaji\n\n### Aliran semasa\n\nBuka Slip gaji dari Drawer. Hanya tempoh APPROVED atau PAID dipaparkan; draf disembunyikan. Buka bulan yang betul dan padankan gaji asas, elaun, komisen, bonus, pelarasan, potongan, kasar dan bersih. APPROVED bermakna angka diluluskan, bukan sudah dibayar; PAID bermakna dibayar. Guru hanya melihat dan memuat turun PDF. Laporkan tempoh dan item jika ada perbezaan serta lindungi fail pada peranti kongsi."
+          },
+          "practicePath": "/payslip",
+          "practiceLabel": {
+            "vi": "Mở Phiếu lương",
+            "en": "Open payslips",
+            "zh": "打开工资单",
+            "th": "เปิดสลิปเงินเดือน",
+            "id": "Buka slip gaji",
+            "ms": "Buka slip gaji"
+          },
+          "durationSec": 360
+        }
+      ],
+      "quiz": {
+        "questions": [
+          {
+            "question": {
+              "vi": "Giáo viên thấy kỳ lương nào?",
+              "en": "Which payroll periods can teachers see?",
+              "zh": "教师能看到哪些工资期间？",
+              "th": "ครูเห็นงวดใด?",
+              "id": "Periode mana yang terlihat?",
+              "ms": "Tempoh mana yang terlihat?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "APPROVED hoặc PAID",
+                  "en": "APPROVED or PAID",
+                  "zh": "APPROVED 或 PAID",
+                  "th": "APPROVED หรือ PAID",
+                  "id": "APPROVED atau PAID",
+                  "ms": "APPROVED atau PAID"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Mọi kỳ nháp",
+                  "en": "All drafts",
+                  "zh": "所有草稿",
+                  "th": "ทุกร่าง",
+                  "id": "Semua draf",
+                  "ms": "Semua draf"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Kỳ của người khác",
+                  "en": "Other staff periods",
+                  "zh": "其他员工期间",
+                  "th": "งวดของคนอื่น",
+                  "id": "Periode staf lain",
+                  "ms": "Tempoh staf lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Không kỳ nào",
+                  "en": "No periods",
+                  "zh": "没有",
+                  "th": "ไม่มี",
+                  "id": "Tidak ada",
+                  "ms": "Tiada"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đọc đúng kỳ, trạng thái và từng khoản trước khi hỏi trung tâm. Giáo viên thấy kỳ lương nào?",
+              "en": "Read the period, status, and items before contacting the center. Which payroll periods can teachers see?",
+              "zh": "联系中心前核对期间、状态和项目。 教师能看到哪些工资期间？",
+              "th": "ตรวจงวด สถานะ และรายการก่อนถามศูนย์ ครูเห็นงวดใด?",
+              "id": "Periksa periode, status, dan item sebelum menghubungi pusat. Periode mana yang terlihat?",
+              "ms": "Semak tempoh, status dan item sebelum menghubungi pusat. Tempoh mana yang terlihat?"
+            }
+          },
+          {
+            "question": {
+              "vi": "APPROVED có nghĩa là gì?",
+              "en": "What does APPROVED mean?",
+              "zh": "APPROVED 表示什么？",
+              "th": "APPROVED หมายถึงอะไร?",
+              "id": "Apa arti APPROVED?",
+              "ms": "Apa maksud APPROVED?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Số liệu đã duyệt, chưa chắc đã trả",
+                  "en": "Figures approved, not necessarily paid",
+                  "zh": "数据已审核，不一定已付款",
+                  "th": "อนุมัติตัวเลข ยังไม่แน่ว่าจ่ายแล้ว",
+                  "id": "Angka disetujui, belum tentu dibayar",
+                  "ms": "Angka diluluskan, belum tentu dibayar"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Đã trả tiền",
+                  "en": "Paid",
+                  "zh": "已付款",
+                  "th": "จ่ายแล้ว",
+                  "id": "Sudah dibayar",
+                  "ms": "Sudah dibayar"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Đang nháp",
+                  "en": "Draft",
+                  "zh": "草稿",
+                  "th": "ร่าง",
+                  "id": "Draf",
+                  "ms": "Draf"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Bị hủy",
+                  "en": "Cancelled",
+                  "zh": "已取消",
+                  "th": "ยกเลิก",
+                  "id": "Dibatalkan",
+                  "ms": "Dibatalkan"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đọc đúng kỳ, trạng thái và từng khoản trước khi hỏi trung tâm. APPROVED có nghĩa là gì?",
+              "en": "Read the period, status, and items before contacting the center. What does APPROVED mean?",
+              "zh": "联系中心前核对期间、状态和项目。 APPROVED 表示什么？",
+              "th": "ตรวจงวด สถานะ และรายการก่อนถามศูนย์ APPROVED หมายถึงอะไร?",
+              "id": "Periksa periode, status, dan item sebelum menghubungi pusat. Apa arti APPROVED?",
+              "ms": "Semak tempoh, status dan item sebelum menghubungi pusat. Apa maksud APPROVED?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Trạng thái nào xác nhận đã trả?",
+              "en": "Which status confirms payment?",
+              "zh": "哪个状态确认已付款？",
+              "th": "สถานะใดยืนยันว่าจ่ายแล้ว?",
+              "id": "Status mana mengonfirmasi pembayaran?",
+              "ms": "Status mana mengesahkan pembayaran?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "PAID",
+                  "en": "PAID",
+                  "zh": "PAID",
+                  "th": "PAID",
+                  "id": "PAID",
+                  "ms": "PAID"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "APPROVED",
+                  "en": "APPROVED",
+                  "zh": "APPROVED",
+                  "th": "APPROVED",
+                  "id": "APPROVED",
+                  "ms": "APPROVED"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "DRAFT",
+                  "en": "DRAFT",
+                  "zh": "DRAFT",
+                  "th": "DRAFT",
+                  "id": "DRAFT",
+                  "ms": "DRAFT"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "OPEN",
+                  "en": "OPEN",
+                  "zh": "OPEN",
+                  "th": "OPEN",
+                  "id": "OPEN",
+                  "ms": "OPEN"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đọc đúng kỳ, trạng thái và từng khoản trước khi hỏi trung tâm. Trạng thái nào xác nhận đã trả?",
+              "en": "Read the period, status, and items before contacting the center. Which status confirms payment?",
+              "zh": "联系中心前核对期间、状态和项目。 哪个状态确认已付款？",
+              "th": "ตรวจงวด สถานะ และรายการก่อนถามศูนย์ สถานะใดยืนยันว่าจ่ายแล้ว?",
+              "id": "Periksa periode, status, dan item sebelum menghubungi pusat. Status mana mengonfirmasi pembayaran?",
+              "ms": "Semak tempoh, status dan item sebelum menghubungi pusat. Status mana mengesahkan pembayaran?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Giáo viên có sửa khoản lương trong app không?",
+              "en": "Can teachers edit payroll items?",
+              "zh": "教师能修改工资项目吗？",
+              "th": "ครูแก้รายการเงินเดือนได้ไหม?",
+              "id": "Bisakah guru mengubah item gaji?",
+              "ms": "Bolehkah guru mengubah item gaji?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Không, chỉ xem và tải PDF",
+                  "en": "No, view and download PDF only",
+                  "zh": "不能，只能查看和下载 PDF",
+                  "th": "ไม่ได้ ดูและดาวน์โหลด PDF เท่านั้น",
+                  "id": "Tidak, hanya melihat dan mengunduh PDF",
+                  "ms": "Tidak, hanya melihat dan memuat turun PDF"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Có thể sửa mọi khoản",
+                  "en": "Edit everything",
+                  "zh": "可以修改全部",
+                  "th": "แก้ได้ทั้งหมด",
+                  "id": "Bisa mengubah semua",
+                  "ms": "Boleh ubah semua"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Có thể thêm thưởng",
+                  "en": "Add bonuses",
+                  "zh": "可添加奖金",
+                  "th": "เพิ่มโบนัสได้",
+                  "id": "Bisa menambah bonus",
+                  "ms": "Boleh tambah bonus"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Có thể xóa khấu trừ",
+                  "en": "Delete deductions",
+                  "zh": "可删除扣款",
+                  "th": "ลบรายการหักได้",
+                  "id": "Bisa menghapus potongan",
+                  "ms": "Boleh padam potongan"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đọc đúng kỳ, trạng thái và từng khoản trước khi hỏi trung tâm. Giáo viên có sửa khoản lương trong app không?",
+              "en": "Read the period, status, and items before contacting the center. Can teachers edit payroll items?",
+              "zh": "联系中心前核对期间、状态和项目。 教师能修改工资项目吗？",
+              "th": "ตรวจงวด สถานะ และรายการก่อนถามศูนย์ ครูแก้รายการเงินเดือนได้ไหม?",
+              "id": "Periksa periode, status, dan item sebelum menghubungi pusat. Bisakah guru mengubah item gaji?",
+              "ms": "Semak tempoh, status dan item sebelum menghubungi pusat. Bolehkah guru mengubah item gaji?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Khi số liệu sai nên gửi gì?",
+              "en": "What should be sent for a discrepancy?",
+              "zh": "数据有误时应发送什么？",
+              "th": "ถ้าตัวเลขผิดควรส่งอะไร?",
+              "id": "Apa yang dikirim saat ada selisih?",
+              "ms": "Apa dihantar jika ada perbezaan?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Kỳ lương và tên khoản cụ thể",
+                  "en": "Payroll period and specific item",
+                  "zh": "工资期间和具体项目",
+                  "th": "งวดและชื่อรายการ",
+                  "id": "Periode dan item spesifik",
+                  "ms": "Tempoh dan item khusus"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Mật khẩu",
+                  "en": "Password",
+                  "zh": "密码",
+                  "th": "รหัสผ่าน",
+                  "id": "Password",
+                  "ms": "Kata laluan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Dữ liệu người khác",
+                  "en": "Another person's data",
+                  "zh": "他人资料",
+                  "th": "ข้อมูลคนอื่น",
+                  "id": "Data orang lain",
+                  "ms": "Data orang lain"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Tự sửa PDF",
+                  "en": "Edit the PDF",
+                  "zh": "自行修改 PDF",
+                  "th": "แก้ PDF เอง",
+                  "id": "Mengubah PDF",
+                  "ms": "Mengubah PDF"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đọc đúng kỳ, trạng thái và từng khoản trước khi hỏi trung tâm. Khi số liệu sai nên gửi gì?",
+              "en": "Read the period, status, and items before contacting the center. What should be sent for a discrepancy?",
+              "zh": "联系中心前核对期间、状态和项目。 数据有误时应发送什么？",
+              "th": "ตรวจงวด สถานะ และรายการก่อนถามศูนย์ ถ้าตัวเลขผิดควรส่งอะไร?",
+              "id": "Periksa periode, status, dan item sebelum menghubungi pusat. Apa yang dikirim saat ada selisih?",
+              "ms": "Semak tempoh, status dan item sebelum menghubungi pusat. Apa dihantar jika ada perbezaan?"
+            }
+          },
+          {
+            "question": {
+              "vi": "Dùng máy chung sau khi tải PDF nên làm gì?",
+              "en": "What should be done after downloading on a shared device?",
+              "zh": "在共用设备下载后怎么办？",
+              "th": "ดาวน์โหลดบนเครื่องร่วมแล้วควรทำอะไร?",
+              "id": "Apa yang dilakukan setelah mengunduh di perangkat bersama?",
+              "ms": "Apa dibuat selepas muat turun pada peranti kongsi?"
+            },
+            "options": [
+              {
+                "key": "A",
+                "text": {
+                  "vi": "Xóa file và đăng xuất",
+                  "en": "Delete the file and sign out",
+                  "zh": "删除文件并退出登录",
+                  "th": "ลบไฟล์และออกจากระบบ",
+                  "id": "Hapus file dan keluar",
+                  "ms": "Padam fail dan log keluar"
+                },
+                "correct": true
+              },
+              {
+                "key": "B",
+                "text": {
+                  "vi": "Để nguyên",
+                  "en": "Leave it",
+                  "zh": "保留不管",
+                  "th": "ปล่อยไว้",
+                  "id": "Biarkan",
+                  "ms": "Biarkan"
+                },
+                "correct": false
+              },
+              {
+                "key": "C",
+                "text": {
+                  "vi": "Gửi nhóm chat",
+                  "en": "Send to group chat",
+                  "zh": "发到群聊",
+                  "th": "ส่งกลุ่มแชต",
+                  "id": "Kirim ke grup",
+                  "ms": "Hantar ke kumpulan"
+                },
+                "correct": false
+              },
+              {
+                "key": "D",
+                "text": {
+                  "vi": "Đăng công khai",
+                  "en": "Post publicly",
+                  "zh": "公开发布",
+                  "th": "โพสต์สาธารณะ",
+                  "id": "Publikasikan",
+                  "ms": "Siarkan umum"
+                },
+                "correct": false
+              }
+            ],
+            "explanation": {
+              "vi": "Đọc đúng kỳ, trạng thái và từng khoản trước khi hỏi trung tâm. Dùng máy chung sau khi tải PDF nên làm gì?",
+              "en": "Read the period, status, and items before contacting the center. What should be done after downloading on a shared device?",
+              "zh": "联系中心前核对期间、状态和项目。 在共用设备下载后怎么办？",
+              "th": "ตรวจงวด สถานะ และรายการก่อนถามศูนย์ ดาวน์โหลดบนเครื่องร่วมแล้วควรทำอะไร?",
+              "id": "Periksa periode, status, dan item sebelum menghubungi pusat. Apa yang dilakukan setelah mengunduh di perangkat bersama?",
+              "ms": "Semak tempoh, status dan item sebelum menghubungi pusat. Apa dibuat selepas muat turun pada peranti kongsi?"
+            }
+          }
+        ]
+      }
+    },
+    {
       "slug": "teacher-notifications-live-and-security",
       "title": {
         "vi": "Thông báo, HybeLive và an toàn tài khoản",
@@ -2324,12 +2779,12 @@ export default {
           },
           "lessonType": "VIDEO",
           "content": {
-            "vi": "## Thông báo, HybeLive và an toàn tài khoản\n\n### Theo dõi thông báo, dạy trực tuyến và bảo vệ tài khoản\n\nNgoài lớp học trực tiếp, giáo viên còn cần chú ý thông báo, lớp trực tuyến và an toàn tài khoản. Thông báo giúp biết thay đổi lịch hoặc việc cần làm. HybeLive giúp dạy từ xa khi lớp cần học trực tuyến. An toàn tài khoản giúp bảo vệ thông tin học viên, phụ huynh và nội dung lớp. Ba việc này nghe nhỏ, nhưng nếu bỏ qua sẽ dễ gây nhầm lịch, lộ dữ liệu hoặc làm gián đoạn buổi học.\n\n#### Thông tin cần nhìn\n\nKiểm tra thông báo mới, lịch lớp trực tuyến, đúng lớp trên HybeLive, thiết bị dạy học và trạng thái đăng nhập. Khi dùng máy chung, luôn đăng xuất sau khi dạy và không lưu mật khẩu.\n\n#### Quy trình thao tác\n\n- Đọc thông báo đầu ngày hoặc trước buổi dạy.\n- Nếu có lớp trực tuyến, kiểm tra đúng lớp và giờ.\n- Chuẩn bị camera, micro, tài liệu và đường truyền.\n- Sau buổi học, ghi lại điểm cần theo dõi như lớp thường.\n- Đăng xuất khỏi thiết bị chung và báo quản lý nếu nghi ngờ tài khoản bị lộ.\n\n### Lỗi cần tránh\n\n- Đừng gửi đường vào lớp, hình ảnh học viên hoặc thông tin lớp cho người không liên quan.",
-            "en": "## Notices, HybeLive, and account safety\n\n### Follow notices, teach online, and protect the account\n\nBesides in-person class, teachers must watch notices, online classes, and account safety. Notices show schedule changes or required actions. HybeLive supports remote teaching when a class meets online. Account safety protects student, family, and class information. These sound small, but ignoring them can cause schedule confusion, data exposure, or class interruption.\n\n#### What to check\n\nCheck new notices, online class timing, the correct HybeLive class, teaching device, and sign-in state. On shared devices, always sign out after teaching and never save the password.\n\n#### Operating steps\n\n- Read notices at the start of the day or before class.\n- For online class, check the correct class and time.\n- Prepare camera, microphone, materials, and connection.\n- After class, record follow-up points as with regular class.\n- Sign out of shared devices and notify a manager if the account may be exposed.\n\n#### Mistake to avoid\n\nDo not send class access, student images, or class information to unrelated people. Online class is still real class, so privacy matters just as much as in-person teaching.",
-            "zh": "## 通知、HybeLive 和账号安全\n\n### 跟进通知、线上教学并保护账号\n\n除了线下课堂，教师还要关注通知、线上课堂和账号安全。通知说明课表变化或待办事项。HybeLive 支持需要线上学习的班级。账号安全保护学生、家长和班级信息。这些看似小事，但忽略后可能造成课表混乱、资料泄露或课堂中断。\n\n#### 需要查看的信息\n\n检查新通知、线上课堂时间、正确的 HybeLive 班级、教学设备和登录状态。使用共用设备时，课后一定退出账号，不要保存密码。\n\n#### 操作步骤\n\n- 在每天开始或上课前阅读通知。\n- 如有线上课，确认班级和时间正确。\n- 准备摄像头、麦克风、资料和网络。\n- 课后像普通课堂一样记录跟进事项。\n- 退出共用设备；如怀疑账号泄露，通知管理者。\n\n#### 需要避免的错误\n\n不要把课堂入口、学生照片或班级信息发给无关人员。线上课堂仍然是真实课堂，隐私保护和线下教学一样重要。",
-            "th": "## ประกาศ HybeLive และความปลอดภัยบัญชี\n\n### ติดตามประกาศ สอนออนไลน์ และปกป้องบัญชี\n\nนอกจากคลาสเจอหน้ากัน ครูยังต้องใส่ใจประกาศ คลาสออนไลน์ และความปลอดภัยบัญชี ประกาศช่วยให้รู้การเปลี่ยนตารางหรือสิ่งที่ต้องทำ HybeLive ช่วยสอนทางไกลเมื่อคลาสเรียนออนไลน์ ความปลอดภัยบัญชีช่วยปกป้องข้อมูลนักเรียน ครอบครัว และเนื้อหาคลาส เรื่องเหล่านี้ดูเล็ก แต่ถ้าละเลยอาจทำให้ตารางสับสน ข้อมูลรั่ว หรือคาบเรียนสะดุด\n\n#### ข้อมูลที่ต้องดู\n\nตรวจประกาศใหม่ เวลาเรียนออนไลน์ คลาส HybeLive ให้ถูก อุปกรณ์สอน และสถานะเข้าสู่ระบบ เมื่อใช้เครื่องร่วม ให้ออกจากระบบหลังสอนและไม่บันทึกรหัสผ่าน\n\n#### ขั้นตอนการทำงาน\n\n- อ่านประกาศตอนเริ่มวันหรือก่อนสอน\n- ถ้ามีคลาสออนไลน์ ตรวจคลาสและเวลาให้ถูก\n- เตรียมกล้อง ไมค์ เอกสาร และสัญญาณ\n- หลังเรียน บันทึกสิ่งที่ต้องติดตามเหมือนคลาสปกติ\n- ออกจากระบบบนเครื่องร่วม และแจ้งผู้จัดการหากสงสัยว่าบัญชีรั่วไหล\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าส่งทางเข้าคลาส รูปนักเรียน หรือข้อมูลคลาสให้คนที่ไม่เกี่ยวข้อง คลาสออนไลน์ก็เป็นคลาสจริง จึงต้องรักษาความเป็นส่วนตัวเหมือนการสอนต่อหน้า",
-            "id": "## Pemberitahuan, HybeLive, dan keamanan akun\n\n### Ikuti pemberitahuan, mengajar online, dan jaga akun\n\nSelain kelas tatap muka, guru perlu memperhatikan pemberitahuan, kelas online, dan keamanan akun. Pemberitahuan memberi tahu perubahan jadwal atau tindakan yang perlu. HybeLive membantu mengajar jarak jauh saat kelas online. Keamanan akun melindungi data siswa, keluarga, dan isi kelas. Hal kecil ini bisa menyebabkan jadwal kacau, data terbuka, atau kelas terganggu jika diabaikan.\n\n#### Informasi yang perlu dilihat\n\nCek pemberitahuan baru, waktu kelas online, kelas HybeLive yang tepat, perangkat mengajar, dan status masuk. Pada perangkat bersama, selalu keluar setelah mengajar dan jangan simpan kata sandi.\n\n#### Langkah kerja\n\n- Baca pemberitahuan awal hari atau sebelum kelas.\n- Untuk kelas online, cek kelas dan waktu yang tepat.\n- Siapkan kamera, mikrofon, materi, dan koneksi.\n- Setelah kelas, catat tindak lanjut seperti kelas biasa.\n- Keluar dari perangkat bersama dan beri tahu manajer jika akun mungkin bocor.\n\n#### Kesalahan yang perlu dihindari\n\nJangan mengirim akses kelas, foto siswa, atau informasi kelas ke orang yang tidak terkait. Kelas online tetap kelas nyata, jadi privasi sama pentingnya dengan tatap muka.",
-            "ms": "## Notis, HybeLive dan keselamatan akaun\n\n### Ikuti notis, mengajar dalam talian dan jaga akaun\n\nSelain kelas bersemuka, guru perlu memberi perhatian kepada notis, kelas dalam talian dan keselamatan akaun. Notis memberitahu perubahan jadual atau tindakan perlu. HybeLive membantu mengajar jarak jauh semasa kelas dalam talian. Keselamatan akaun melindungi data pelajar, keluarga dan kandungan kelas. Perkara kecil ini boleh menyebabkan jadual keliru, data terdedah atau kelas terganggu jika diabaikan.\n\n#### Maklumat yang perlu dilihat\n\nSemak notis baru, masa kelas dalam talian, kelas HybeLive yang tepat, peranti mengajar dan status log masuk. Pada peranti bersama, sentiasa log keluar selepas mengajar dan jangan simpan kata laluan.\n\n#### Langkah kerja\n\n- Baca notis awal hari atau sebelum kelas.\n- Untuk kelas dalam talian, semak kelas dan masa yang tepat.\n- Sediakan kamera, mikrofon, bahan dan sambungan.\n- Selepas kelas, catat susulan seperti kelas biasa.\n- Log keluar daripada peranti bersama dan beritahu pengurus jika akaun mungkin terdedah.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan hantar akses kelas, gambar pelajar atau maklumat kelas kepada orang tidak berkaitan. Kelas dalam talian tetap kelas sebenar, jadi privasi sama penting seperti kelas bersemuka."
+            "vi": "## Thông báo, HybeLive và an toàn tài khoản\n\n### Theo dõi thông báo, dạy trực tuyến và bảo vệ tài khoản\n\nNgoài lớp học trực tiếp, giáo viên còn cần chú ý thông báo, lớp trực tuyến và an toàn tài khoản. Thông báo giúp biết thay đổi lịch hoặc việc cần làm. HybeLive giúp dạy từ xa khi lớp cần học trực tuyến. An toàn tài khoản giúp bảo vệ thông tin học viên, phụ huynh và nội dung lớp. Ba việc này nghe nhỏ, nhưng nếu bỏ qua sẽ dễ gây nhầm lịch, lộ dữ liệu hoặc làm gián đoạn buổi học.\n\n#### Thông tin cần nhìn\n\nKiểm tra thông báo mới, lịch lớp trực tuyến, đúng lớp trên HybeLive, thiết bị dạy học và trạng thái đăng nhập. Khi dùng máy chung, luôn đăng xuất sau khi dạy và không lưu mật khẩu.\n\n#### Quy trình thao tác\n\n- Đọc thông báo đầu ngày hoặc trước buổi dạy.\n- Nếu có lớp trực tuyến, kiểm tra đúng lớp và giờ.\n- Chuẩn bị camera, micro, tài liệu và đường truyền.\n- Sau buổi học, ghi lại điểm cần theo dõi như lớp thường.\n- Đăng xuất khỏi thiết bị chung và báo quản lý nếu nghi ngờ tài khoản bị lộ.\n\n### Lỗi cần tránh\n\n- Đừng gửi đường vào lớp, hình ảnh học viên hoặc thông tin lớp cho người không liên quan.\n\n## Realtime và cài ứng dụng\n\nTab Tin nhắn có badge số tin chưa đọc và cập nhật realtime. Chuông cho phép đọc từng thông báo hoặc đánh dấu tất cả. Teacher Web có thể cài dạng PWA: Chromium dùng Install, iOS dùng Add to Home Screen. Cài app không tự cấp quyền push; giáo viên vẫn phải cho phép thông báo đúng thiết bị. Drawer có đổi ngôn ngữ, sáng/tối, Phiếu lương và Đăng xuất.",
+            "en": "## Notices, HybeLive, and account safety\n\n### Follow notices, teach online, and protect the account\n\nBesides in-person class, teachers must watch notices, online classes, and account safety. Notices show schedule changes or required actions. HybeLive supports remote teaching when a class meets online. Account safety protects student, family, and class information. These sound small, but ignoring them can cause schedule confusion, data exposure, or class interruption.\n\n#### What to check\n\nCheck new notices, online class timing, the correct HybeLive class, teaching device, and sign-in state. On shared devices, always sign out after teaching and never save the password.\n\n#### Operating steps\n\n- Read notices at the start of the day or before class.\n- For online class, check the correct class and time.\n- Prepare camera, microphone, materials, and connection.\n- After class, record follow-up points as with regular class.\n- Sign out of shared devices and notify a manager if the account may be exposed.\n\n#### Mistake to avoid\n\nDo not send class access, student images, or class information to unrelated people. Online class is still real class, so privacy matters just as much as in-person teaching.\n\n## Realtime and app installation\n\nMessages shows a realtime unread badge. The bell supports reading one or marking all notifications. Teacher Web installs as a PWA through Install on Chromium or Add to Home Screen on iOS. Installation does not grant push permission automatically. The drawer includes language, theme, Payslips, and Sign out.",
+            "zh": "## 通知、HybeLive 和账号安全\n\n### 跟进通知、线上教学并保护账号\n\n除了线下课堂，教师还要关注通知、线上课堂和账号安全。通知说明课表变化或待办事项。HybeLive 支持需要线上学习的班级。账号安全保护学生、家长和班级信息。这些看似小事，但忽略后可能造成课表混乱、资料泄露或课堂中断。\n\n#### 需要查看的信息\n\n检查新通知、线上课堂时间、正确的 HybeLive 班级、教学设备和登录状态。使用共用设备时，课后一定退出账号，不要保存密码。\n\n#### 操作步骤\n\n- 在每天开始或上课前阅读通知。\n- 如有线上课，确认班级和时间正确。\n- 准备摄像头、麦克风、资料和网络。\n- 课后像普通课堂一样记录跟进事项。\n- 退出共用设备；如怀疑账号泄露，通知管理者。\n\n#### 需要避免的错误\n\n不要把课堂入口、学生照片或班级信息发给无关人员。线上课堂仍然是真实课堂，隐私保护和线下教学一样重要。\n\n## 实时与安装应用\n\n消息标签实时显示未读数。铃铛可读取单条或全部标记已读。Teacher Web 可作为 PWA 安装：Chromium 使用 Install，iOS 使用 Add to Home Screen。安装不会自动授予推送权限。抽屉包含语言、主题、工资单和退出登录。",
+            "th": "## ประกาศ HybeLive และความปลอดภัยบัญชี\n\n### ติดตามประกาศ สอนออนไลน์ และปกป้องบัญชี\n\nนอกจากคลาสเจอหน้ากัน ครูยังต้องใส่ใจประกาศ คลาสออนไลน์ และความปลอดภัยบัญชี ประกาศช่วยให้รู้การเปลี่ยนตารางหรือสิ่งที่ต้องทำ HybeLive ช่วยสอนทางไกลเมื่อคลาสเรียนออนไลน์ ความปลอดภัยบัญชีช่วยปกป้องข้อมูลนักเรียน ครอบครัว และเนื้อหาคลาส เรื่องเหล่านี้ดูเล็ก แต่ถ้าละเลยอาจทำให้ตารางสับสน ข้อมูลรั่ว หรือคาบเรียนสะดุด\n\n#### ข้อมูลที่ต้องดู\n\nตรวจประกาศใหม่ เวลาเรียนออนไลน์ คลาส HybeLive ให้ถูก อุปกรณ์สอน และสถานะเข้าสู่ระบบ เมื่อใช้เครื่องร่วม ให้ออกจากระบบหลังสอนและไม่บันทึกรหัสผ่าน\n\n#### ขั้นตอนการทำงาน\n\n- อ่านประกาศตอนเริ่มวันหรือก่อนสอน\n- ถ้ามีคลาสออนไลน์ ตรวจคลาสและเวลาให้ถูก\n- เตรียมกล้อง ไมค์ เอกสาร และสัญญาณ\n- หลังเรียน บันทึกสิ่งที่ต้องติดตามเหมือนคลาสปกติ\n- ออกจากระบบบนเครื่องร่วม และแจ้งผู้จัดการหากสงสัยว่าบัญชีรั่วไหล\n\n#### ข้อผิดพลาดที่ควรหลีกเลี่ยง\n\nอย่าส่งทางเข้าคลาส รูปนักเรียน หรือข้อมูลคลาสให้คนที่ไม่เกี่ยวข้อง คลาสออนไลน์ก็เป็นคลาสจริง จึงต้องรักษาความเป็นส่วนตัวเหมือนการสอนต่อหน้า\n\n## Realtime และการติดตั้ง\n\nแท็บข้อความมี badge ยังไม่อ่านแบบ realtime กระดิ่งอ่านทีละรายการหรือทั้งหมดได้ Teacher Web ติดตั้งเป็น PWA ผ่าน Install บน Chromium หรือ Add to Home Screen บน iOS การติดตั้งไม่อนุญาต push อัตโนมัติ Drawer มีภาษา ธีม สลิปเงินเดือน และออกจากระบบ",
+            "id": "## Pemberitahuan, HybeLive, dan keamanan akun\n\n### Ikuti pemberitahuan, mengajar online, dan jaga akun\n\nSelain kelas tatap muka, guru perlu memperhatikan pemberitahuan, kelas online, dan keamanan akun. Pemberitahuan memberi tahu perubahan jadwal atau tindakan yang perlu. HybeLive membantu mengajar jarak jauh saat kelas online. Keamanan akun melindungi data siswa, keluarga, dan isi kelas. Hal kecil ini bisa menyebabkan jadwal kacau, data terbuka, atau kelas terganggu jika diabaikan.\n\n#### Informasi yang perlu dilihat\n\nCek pemberitahuan baru, waktu kelas online, kelas HybeLive yang tepat, perangkat mengajar, dan status masuk. Pada perangkat bersama, selalu keluar setelah mengajar dan jangan simpan kata sandi.\n\n#### Langkah kerja\n\n- Baca pemberitahuan awal hari atau sebelum kelas.\n- Untuk kelas online, cek kelas dan waktu yang tepat.\n- Siapkan kamera, mikrofon, materi, dan koneksi.\n- Setelah kelas, catat tindak lanjut seperti kelas biasa.\n- Keluar dari perangkat bersama dan beri tahu manajer jika akun mungkin bocor.\n\n#### Kesalahan yang perlu dihindari\n\nJangan mengirim akses kelas, foto siswa, atau informasi kelas ke orang yang tidak terkait. Kelas online tetap kelas nyata, jadi privasi sama pentingnya dengan tatap muka.\n\n## Realtime dan instalasi\n\nTab Pesan memiliki badge belum dibaca realtime. Lonceng dapat membaca satu atau menandai semua. Teacher Web dipasang sebagai PWA melalui Install di Chromium atau Add to Home Screen di iOS. Instalasi tidak otomatis memberi izin push. Drawer berisi bahasa, tema, Slip gaji, dan Keluar.",
+            "ms": "## Notis, HybeLive dan keselamatan akaun\n\n### Ikuti notis, mengajar dalam talian dan jaga akaun\n\nSelain kelas bersemuka, guru perlu memberi perhatian kepada notis, kelas dalam talian dan keselamatan akaun. Notis memberitahu perubahan jadual atau tindakan perlu. HybeLive membantu mengajar jarak jauh semasa kelas dalam talian. Keselamatan akaun melindungi data pelajar, keluarga dan kandungan kelas. Perkara kecil ini boleh menyebabkan jadual keliru, data terdedah atau kelas terganggu jika diabaikan.\n\n#### Maklumat yang perlu dilihat\n\nSemak notis baru, masa kelas dalam talian, kelas HybeLive yang tepat, peranti mengajar dan status log masuk. Pada peranti bersama, sentiasa log keluar selepas mengajar dan jangan simpan kata laluan.\n\n#### Langkah kerja\n\n- Baca notis awal hari atau sebelum kelas.\n- Untuk kelas dalam talian, semak kelas dan masa yang tepat.\n- Sediakan kamera, mikrofon, bahan dan sambungan.\n- Selepas kelas, catat susulan seperti kelas biasa.\n- Log keluar daripada peranti bersama dan beritahu pengurus jika akaun mungkin terdedah.\n\n#### Kesilapan yang perlu dielakkan\n\nJangan hantar akses kelas, gambar pelajar atau maklumat kelas kepada orang tidak berkaitan. Kelas dalam talian tetap kelas sebenar, jadi privasi sama penting seperti kelas bersemuka.\n\n## Realtime dan pemasangan\n\nTab Mesej mempunyai badge belum dibaca realtime. Loceng boleh membaca satu atau menanda semua. Teacher Web dipasang sebagai PWA melalui Install pada Chromium atau Add to Home Screen pada iOS. Pemasangan tidak memberi izin push secara automatik. Drawer mengandungi bahasa, tema, Slip gaji dan Log keluar."
           },
           "practicePath": "/",
           "practiceLabel": {
