@@ -215,7 +215,16 @@ class Muc1ContractTestIT extends RoleAuditTestSupport {
             if (rule.method() != null && rule.method() != method) continue;
             for (String rulePattern : rule.patterns()) {
                 if (antMatch(rulePattern, pattern)) {
-                    return rule.roles();
+                    // Đợt E MỤC 2 sau khi bài này viết: AUTHENTICATED_FALLBACK_ROUTES
+                    // (.authenticated(), ALL_ROLES) là lớp URL — @PreAuthorize (nếu có)
+                    // vẫn áp ĐỘC LẬP phía sau, THU HẸP tiếp, không phải "khớp path là
+                    // xong". Bug này gây ~2047 "regression" giả khi so sánh trước/sau
+                    // denyAll() (23/09/2026) — chỉ coi role set của rule là CUỐI CÙNG khi
+                    // nó ĐÃ hẹp hơn ALL_ROLES (rule thật từ SecurityConfig).
+                    if (!rule.roles().equals(SecurityRuleSnapshot.ALL_ROLES)) {
+                        return rule.roles();
+                    }
+                    break;
                 }
             }
         }
@@ -225,7 +234,8 @@ class Muc1ContractTestIT extends RoleAuditTestSupport {
         if (effective == null) {
             return SecurityRuleSnapshot.ALL_ROLES;
         }
-        return parseRoles(effective.value());
+        Set<String> parsed = parseRoles(effective.value());
+        return parsed != null ? parsed : SecurityRuleSnapshot.ALL_ROLES;
     }
 
     private String preAuthorizeExpression(Method javaMethod) {

@@ -3902,3 +3902,53 @@ Còn lại trong backlog (không phải quên): 266 endpoint MỤC 1 cần rà t
 phần web.
 
 ---
+
+## Post-Đợt-E: 2 việc trước deploy (23/09/2026)
+
+Theo yêu cầu, trước khi deploy Đợt E: (1) làm rõ 266 endpoint gắn cờ ở MỤC 1 —
+đã báo cáo riêng, không lặp lại ở đây; (2) báo cáo trước-deploy — phần dưới.
+
+### Bug thứ 2 trong `resolveExpectedRoles` (Muc1ContractTestIT)
+
+Khi chạy lại contract test SAU `denyAll()` để so sánh với bản trước, thấy
+~2.047 "regression" — nghi ngờ ngay vì con số quá lớn so với 219 route đã khai
+tường minh. Nguyên nhân: `Muc1ContractTestIT.resolveExpectedRoles` có ĐÚNG lỗi
+đã tìm thấy một lần ở bản scratch diagnostic (Task 1) nhưng CHƯA backport vào
+file test thật — trả về role set của rule khớp path ĐẦU TIÊN kể cả khi đó là
+`AUTHENTICATED_FALLBACK_ROUTES` (rule catch-all, `ALL_ROLES`), không kiểm tiếp
+`@PreAuthorize` thật phía sau. Đã vá (chỉ coi role set của rule là cuối cùng khi
+nó hẹp hơn `ALL_ROLES`), chạy lại: 795 endpoint, 11.130 assertion, 49 skip —
+1.095 mismatch (giảm từ ~2.047 giả).
+
+Trong 1.095 mismatch còn lại:
+- **0 case "expected=403 nhưng actual=2xx"** — bất biến an toàn quan trọng nhất
+  giữ nguyên: không role nào lọt qua được chỗ lẽ ra phải chặn.
+- 445 case "expected=403 nhưng actual≠2xx/403" (400/401/404/500...) — cùng loại
+  "Type A" đã biết từ Task 1 (validation chạy trước phân quyền), không phải lỗ
+  hổng.
+- 650 case "expected=PASS nhưng actual=403" — kiểm tay vài mẫu
+  (`/api/partner/payroll/deduction-rules`, `/api/partners/me/capabilities`,
+  `/api/partner/students`...) thì route ĐỀU nằm trong matcher tường minh
+  (`STAFF_ONLY_ROUTES`, `PAYROLL_SELF_ROUTES`...), không phải fallback —
+  nghĩa là tầng URL cho qua y hệt trước/sau `denyAll()`. 403 thực tế đến từ
+  tầng service (ownership/tenant check phản ứng với ID giả trong body/path do
+  test không gửi dữ liệu thật — đúng chủ đích MỤC 1) hoặc do
+  `SecurityRuleSnapshot` (tầng 2, bảng tay) khai role RỘNG hơn `@PreAuthorize`
+  thật. Cả hai đều KHÔNG liên quan tới việc đổi `anyRequest()` sang
+  `denyAll()`. Đây là giới hạn cố hữu của cách test "không gửi body/path thật":
+  không phân biệt được 403-do-role với 403-do-business-logic.
+
+**Kết luận:** contract test tự động không tìm ra route nào thật sự regressed
+do `denyAll()`. Lý do cấu trúc: `SecurityConfig` đăng ký
+`AUTHENTICATED_FALLBACK_ROUTES` (219 route, khai đúng bằng
+`.authenticated()` — y hệt hành vi cũ) TRƯỚC dòng `anyRequest().denyAll()`
+(xem `SecurityConfig.java:320,330`) — route nào đã có trong danh sách này thì
+`denyAll()` không chạm tới. Rủi ro còn lại duy nhất là SÓT một route khỏi danh
+sách 219 khi generate — việc này contract test không phát hiện được (vì nó
+test theo role, không test theo "route có tồn tại trong matcher không"); xem
+báo cáo trước-deploy để biết cách kiểm còn lại (log Caddy sau deploy).
+
+Commit: fix `resolveExpectedRoles` trong `Muc1ContractTestIT.java` (không đổi
+hành vi sản phẩm, chỉ sửa độ chính xác của công cụ kiểm tra).
+
+---
