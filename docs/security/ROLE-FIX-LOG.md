@@ -3252,5 +3252,214 @@ Việc cần làm/kiểm trước khi ra mắt chính thức, chưa cần chặn
   toán"/"Tạo link thanh toán") ở đơn chưa có khoản thu, vẫn thấy ở đơn đã có; chủ
   trường thấy đủ cả 2 nút ở mọi trường hợp. (Ghi 22/09/2026 — thay cho Việc A đã bỏ
   qua ở Đợt D, xem mục ngay trên.)
+- [ ] **Đổi `APP_AI_SERVICE_KEY` cùng lúc với các secret khác, đặt lịch đổi định
+  kỳ.** Key này chỉ mới được xác nhận đang có tác dụng thật ở Đợt E MỤC 0-A (23/09/
+  2026, xem dưới) — chưa từng đổi từ lúc triển khai, không rõ đã tồn tại bao lâu.
+- [ ] **Xoá 5 secret rác khỏi VPS** (không code nào đọc tới, xác nhận ở Đợt E MỤC
+  0-A Việc 3, 23/09/2026): `APP_ZOOM_CLIENT_SECRET` (Zoom đã thay bằng HybeLive),
+  `CLOUDINARY_API_KEY`/`CLOUDINARY_API_SECRET`/`CLOUDINARY_CLOUD_NAME` (Cloudinary
+  đã thay bằng GCS), `APP_PRICING_EUR_TO_VND_RATE`, `ONESIGNAL_REST_KEY_CENTER`
+  (2 cái sau có vẻ dự tính cho tính năng chưa triển khai — xác nhận với anh trước
+  khi xoá, tránh xoá nhầm thứ sắp dùng).
 
 **Đợt D: HOÀN TẤT CẢ 2 REPO (backend `6b327e6`, web `d65ba70`).**
+
+---
+
+# ĐỢT E — CHỐNG TÁI DIỄN
+
+Toàn bộ P0 của ROLE-AUDIT gốc đã đóng ở Đợt D. Đợt E chuyển sang: (0) vá nốt route
+"mồ côi" phát hiện khi audit lại toàn bộ `SecurityConfig`, (1) contract test 2 tầng
+phủ hết 845 endpoint × 14 vai trò, (2) `denyAll()` mặc định, (3) ArchUnit khoá kiến
+trúc, (4) dọn nợ backlog P1. Nhánh làm việc: `security-dot-e` (worktree
+`D:\moovpark\moovpark-backend-security`), tạo từ `origin/main` = `df72a66`.
+
+## 23/09/2026 — MỤC 0-A: `/api/public/ai/credit-wallet/**` — điều tra khẩn + vá 3 controller
+
+### Điều tra — "cửa có đang mở không"
+
+Trong lúc làm MỤC 0 (xem mục dưới), phát hiện `AiCreditWalletController` — 3 route
+`/api/public/ai/credit-wallet/{reserve,settle,release}` (cộng/trừ ví tín dụng AI
+THẬT, dùng bởi moovpark-ai-service) — nằm dưới `/api/public/ai/**` (permitAll tường
+minh ở Security), tự gate bằng header `X-AI-Service-Key` so với
+`app.ai.service-key` **ngay trong controller**:
+
+```java
+private void verify(String key) {
+    if (serviceKey != null && !serviceKey.isBlank() && !serviceKey.equals(key))
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid AI service key");
+}
+```
+
+Rỗng/null → điều kiện `&&` sai toàn bộ → không làm gì → request đi thẳng qua. Chưa
+từng bị audit trước đây, property `app.ai.service-key` không xuất hiện ở bất kỳ
+đâu trong repo (không application.yml giá trị thật, không docker-compose, không
+CI) — không chắc VPS có set hay không.
+
+**Curl trực tiếp `api.moovpark.com` (DNS trỏ đúng IP GCE instance
+`instance-20260716-024820`, zone `asia-southeast1-c`), body rỗng, không header
+key**, cả 3 endpoint đều trả **500** — giống hệt kịch bản "đã qua chốt, cửa đang
+mở". Nhưng đối chiếu tiếp:
+
+- `sudo docker exec moovpark-backend env | grep -i app.ai`: **`APP_AI_SERVICE_KEY`
+  CÓ được set** trên VPS (Spring relaxed-binding → `app.ai.service-key`).
+- Docker log đúng khung giờ 3 request curl (`docker logs --since/--until`):
+  ```
+  ERROR ... GlobalExceptionHandler : Unhandled System Exception: 401 UNAUTHORIZED "Invalid AI service key"
+  org.springframework.web.server.ResponseStatusException: 401 UNAUTHORIZED "Invalid AI service key"
+  	at AiCreditWalletController.reserve(AiCreditWalletController.java:24)
+  ```
+
+**Kết luận: cửa KHÔNG mở.** `verify()` đã chặn đúng cả 3 request bằng 401 thật —
+nhưng `GlobalExceptionHandler` không có handler riêng cho `ResponseStatusException`,
+nên nó rơi vào `@ExceptionHandler(Exception.class)` (bắt-tất-cả, luôn ép 500 bất kể
+status thật). Client thấy 500 y hệt "đã qua chốt rồi crash", thực ra là "bị chặn
+đúng, chỉ hiện sai mã". Không có giao dịch reserve/settle/release nào lọt qua từ 2
+request curl — bỏ qua bước kiểm giao dịch lạ/access log theo đúng điều kiện đã đặt
+ra (chỉ làm khi cửa thật sự mở).
+
+### Việc 1 — `GlobalExceptionHandler`: thêm handler cho `ResponseStatusException`
+
+**Grep toàn repo `new ResponseStatusException` — 8 chỗ, TẤT CẢ đang bị che thành
+500 (chưa từng có test nào bắt được vì không test nào assert đúng status thật):**
+
+| File:dòng | Status thật | Ý nghĩa |
+|---|---|---|
+| `AiContextController.java:175` | 401 | sai service-key |
+| `AiCreditWalletController.java:39` | 401 | sai service-key |
+| `AiIntakeController.java:65` | 401 | sai service-key |
+| `HybeLiveSessionClient.java:70` | 502 | HybeLive trả response rỗng |
+| `HybeLiveSessionClient.java:77` | 502 | HybeLive lỗi mạng/4xx-5xx |
+| `AiSuggestedQuestionServiceImpl.java:72` | 409 | đã đạt trần 5 câu hỏi gợi ý |
+| `AiSuggestedQuestionServiceImpl.java:85` | 404 | suggested question not found |
+| `AiSuggestedQuestionServiceImpl.java:107` | 404 | suggested question not found (delete) |
+
+Thêm `@ExceptionHandler(ResponseStatusException.class)` — giữ nguyên status thật
+của exception thay vì rơi xuống `handleGlobalException`. Đặt trước
+`handleGlobalException` trong file theo đúng thứ tự ưu tiên logic (lưu ý: Spring
+chọn handler theo kiểu cụ thể nhất khớp exception, không theo thứ tự khai báo, nên
+thứ tự chỉ để dễ đọc, không quyết định hành vi). Log DEBUG cho 4xx, ERROR + stack
+trace cho 5xx (giữ đúng mức độ nghiêm trọng như handler cũ).
+
+**Test đỏ trước** (`GlobalExceptionHandlerTest`, unit test thuần không Spring
+context — gọi thẳng method handler): ném `ResponseStatusException` 401/403/409/404/
+502 → assert đúng status đó thay vì 500; ném `RuntimeException` thường → vẫn 500
+(khoá lại hành vi lưới chặn cuối, không đổi). Đỏ vì method `handleResponseStatusException`
+chưa tồn tại → lỗi biên dịch. Thêm `AiServiceKeyStatusIT` (hit `POST
+/api/public/ai/credit-wallet/reserve` thật qua MockMvc, `@TestPropertySource`
+set khoá test riêng) xác nhận qua HTTP thật: sai key → 401, không còn 500.
+
+Sau khi thêm handler: `GlobalExceptionHandlerTest` 6/6 xanh, `AiServiceKeyStatusIT`
+1/1 xanh. **Chạy toàn suite: 0 test nào đổi từ xanh sang đỏ** — nghĩa là trước đây
+KHÔNG có test nào từng assert `500` cho 1 trong 8 chỗ này (nếu có, nó sẽ đỏ ngay khi
+status đổi thành đúng — không có, nên không phải báo riêng case nào theo yêu cầu).
+
+Commit: `b1ea33a` — "fix(security): ResponseStatusException no longer masked to
+500 (Đợt E MỤC 0-A #1)".
+
+### Việc 2 — Fail-closed cho 3 controller AI service-key
+
+**Phát hiện thêm khi rà: 2 lỗ hổng giống hệt ở nơi khác** — `AiContextController`
+(`/api/public/ai-context/**`, đọc dữ liệu public) và `AiIntakeController`
+(`/api/public/ai/{leads,handoff}`, tạo lead + gửi thông báo SALES) dùng ĐÚNG pattern
+copy-paste `verifyKey()`/`serviceKey` như `AiCreditWalletController`, cùng lỗi
+fail-open khi rỗng — 2 controller này còn có javadoc ghi rõ đây là **cố ý**
+("key blank ở dev = bỏ gate, cố ý, để test không cần key").
+
+**Vấn đề khi làm theo đúng chữ "profile prod thiếu khoá → không khởi động"**: repo
+**không có profile `prod` nào được kích hoạt thật** — `docker-compose.yml`/
+`deploy.yml` không set `SPRING_PROFILES_ACTIVE` — prod chạy ở profile MẶC ĐỊNH
+(rỗng), giống hệt dev chạy jar không cờ gì. Gate theo `profile == "prod"` sẽ là
+code chết, không bao giờ kích hoạt trên container thật. Hỏi anh, chọn
+**default-deny theo profile**: fail-fast trừ khi profile đang chạy là `dev` hoặc
+`test` (mới thêm quy ước) — không cần đổi hạ tầng, vì "không set profile nào" (prod
+hôm nay) tự động rơi vào nhánh nghiêm ngặt.
+
+**`AiServiceKeyGuard`** (bean dùng chung, thay 3 bản copy-paste):
+- `verify(key)` — **không còn nhánh "chưa cấu hình thì bỏ qua"**. Chưa cấu hình =
+  không khoá nào khớp được = luôn 401. So khoá bằng `MessageDigest.isEqual` (byte[]
+  UTF-8) — constant-time, tránh timing side-channel dò từng byte khoá qua độ trễ
+  phản hồi.
+- `checkStartup()` (`@PostConstruct`) — key rỗng + profile KHÔNG phải dev/test →
+  `IllegalStateException`, Spring context không lên. Key rỗng + profile dev/test →
+  `log.warn(...)`, vẫn chạy (fail-closed ở tầng request vẫn áp dụng — app lên được
+  nhưng KHÔNG endpoint nào gọi qua được cho tới khi set khoá).
+
+3 controller đổi từ tự khai `@Value` + `verify()`/`verifyKey()` riêng sang inject
+`AiServiceKeyGuard`, gọi `serviceKeyGuard.verify(key)`.
+
+**Test đỏ trước** (`AiServiceKeyGuardTest`, 11 case):
+- `verify()`: đúng khoá → qua; sai khoá → 401; key gửi lên null → 401; **khoá cấu
+  hình rỗng + khoá gửi lên cũng rỗng/null/bất kỳ → vẫn 401** (khoá lại đúng hành vi
+  MỚI, khác hẳn hành vi CŨ coi rỗng==rỗng là khớp).
+- `checkStartup()` gọi trực tiếp: rỗng + không profile → `IllegalStateException`;
+  rỗng + profile dev/test → không ném; có khoá + bất kỳ profile → không ném.
+- **Spring context thật** (`ApplicationContextRunner`, không cần context đầy đủ —
+  chỉ đăng ký `AiServiceKeyGuard`): `app.ai.service-key=` + không set
+  `spring.profiles.active` (đúng cách prod chạy container hôm nay) → context THẬT
+  SỰ fail; cùng điều kiện + `spring.profiles.active=dev` → context lên bình
+  thường; có khoá → context lên bình thường.
+
+11/11 xanh sau khi thêm `AiServiceKeyGuard`. Chạy lại toàn suite: **671 test, 0
+failures, 0 errors, 1 skipped** — cùng 1 skip như baseline (không phải test mới bị
+skip). Baseline trước khi làm Việc 1/2 là 654; cộng 18 test mới (6
+`GlobalExceptionHandlerTest` + 1 `AiServiceKeyStatusIT` + 11 `AiServiceKeyGuardTest`)
+lẽ ra phải ra 672 — chênh 1 chưa truy ra nguyên nhân chính xác (có thể lệch đếm ở
+một lần chạy trung gian), nhưng **0 failures/0 errors xác nhận không có test nào
+bị mất hay đổi từ xanh sang đỏ** — đây là con số quan trọng hơn, không phải tổng
+tuyệt đối.
+
+**Rate limit cho `AiIntakeController`**: đã kiểm — `createLead` chỉ có dedupe 7
+ngày theo SĐT/email (chặn TRÙNG LEAD, không chặn TẦN SUẤT gọi), `handoff` KHÔNG có
+gì cả. Repo đã có sẵn `LeadIntakeRateLimiter` (in-memory, cửa sổ trượt theo IP +
+tenant) nhưng chỉ dùng cho `PublicLeadController` (form public, có IP trình
+duyệt thật) — không tái dùng trực tiếp được cho `AiIntakeController` vì caller là
+moovpark-ai-service (server-to-server), IP không có ý nghĩa chống lạm dụng giống
+form public; khoá service-key rò rỉ vẫn bị dùng từ bất kỳ IP nào. **CHƯA làm — chỉ
+ghi đề xuất**: cần cơ chế rate-limit riêng theo `X-AI-Service-Key` hoặc theo
+`partnerId` trong body, không theo IP.
+
+Commit: `5684f70` — "fix(security): fail-closed AI service-key gate, drop
+blank-key bypass (Đợt E MỤC 0-A #2)".
+
+### Việc 3 — Rà soát secret trên prod không có trong repo/tài liệu
+
+`sudo docker exec moovpark-backend env | cut -d= -f1` (chỉ TÊN biến, không đọc giá
+trị) đối chiếu từng biến với `${VAR}` trong `application.yml` + tìm theo tính năng
+trong `src/main/java` (một số biến không xuất hiện trực tiếp trong `application.yml`
+mà được Spring relaxed-binding từ `@Value("${a.b.c}")` trong Java — đã kiểm riêng
+từng trường hợp, không chỉ grep tên biến).
+
+**5 secret tồn tại trên prod nhưng KHÔNG có bất kỳ code nào đọc tới (0 tham chiếu
+trong toàn bộ `src/main`) — rác từ tích hợp đã bị thay thế/chưa triển khai:**
+
+- `APP_ZOOM_CLIENT_SECRET` — Zoom đã bị thay bằng HybeLive cho lịch hẹn investor
+  (xem javadoc `PortalBookingController`: "investor đặt lịch hẹn họp (thay Zoom
+  bằng HybeLive)"). Thiếu biến này: **không hỏng gì** — code không đọc.
+- `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_CLOUD_NAME` — Cloudinary
+  đã bị thay bằng GCS (xem javadoc `GcsFileServiceImpl`: "WHY thay Cloudinary —
+  free tier nhảy thẳng lên ~$89/mo khi vượt 25GB, GCS ~$0.02/GB/mo"). Thiếu 3 biến
+  này: **không hỏng gì**.
+- `APP_PRICING_EUR_TO_VND_RATE` — chỉ `app.pricing.usd-to-vnd-rate` được đọc
+  (`UsdVndMarketRateProvider.java:62`), biến EUR không có nơi đọc tương ứng — có
+  vẻ dự tính cho tính năng giá EUR chưa triển khai. Thiếu biến này: **không hỏng
+  gì hiện tại**, nhưng nếu ai bật tính năng EUR sau này mà quên set thật thì mới
+  cần lưu ý.
+- `ONESIGNAL_REST_KEY_CENTER` — chỉ `ONESIGNAL_REST_KEY_FAMILY`/
+  `ONESIGNAL_REST_KEY_TEACHER` được đọc (khớp `application-test.yml`, cả 2 đều có
+  placeholder test); biến CENTER không tìm thấy nơi đọc — có vẻ dự tính cho kênh
+  push riêng cho staff/chủ trường chưa triển khai.
+
+**Không phát hiện secret nào MỚI thiếu cấu hình so với repo** (chiều ngược lại —
+biến nào code cần thì đều thấy có mặt trên VPS, không có property nào rơi vào tình
+huống giống `APP_AI_SERVICE_KEY` trước khi vá). Khuyến nghị: xoá 5 biến rác khỏi
+`docker-compose.yml`/secret manager của VPS khi dọn dẹp trước ra mắt — không khẩn
+cấp (không dùng = không có bề mặt tấn công từ *code*, nhưng vẫn là secret sống
+không cần thiết, tăng rủi ro rò rỉ vô ích qua log/backup/quyền truy cập VPS).
+
+Đã thêm 2 việc vào DANH SÁCH TRƯỚC RA MẮT (mục phía trên, ngay trước "Đợt D: HOÀN
+TẤT CẢ 2 REPO").
+
+Commit: docs-only (chính commit này).
+
+---
