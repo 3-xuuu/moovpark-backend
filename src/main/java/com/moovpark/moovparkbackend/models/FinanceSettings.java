@@ -29,8 +29,17 @@ public record FinanceSettings(List<StaffRole> confirmRoles, Integer maxFreeSessi
 
     public static final Set<StaffRole> CONFIGURABLE_ROLES = Set.of(StaffRole.RECEPTION, StaffRole.ACCOUNTANT);
 
-    /** Hành vi trước đợt B: lễ tân duyệt ở quầy, kế toán đối chiếu sổ. */
-    public static final List<StaffRole> DEFAULT_CONFIRM_ROLES = List.of(StaffRole.RECEPTION, StaffRole.ACCOUNTANT);
+    /**
+     * ROLE-AUDIT P1-12 (Đợt E MỤC 4, 23/09/2026): CHỈ RECEPTION — kế toán mặc định chỉ
+     * đối chiếu sổ (soát), không tự xác nhận đã nhận tiền (tách vai trò/SoD: người ghi
+     * sổ không nên cũng là người xác nhận khoản thu). Trước đó mặc định gồm cả
+     * ACCOUNTANT — đối chiếu prod (23/09/2026): toàn bộ 18 tenant active đều đang ở
+     * mặc định (0 tenant tự cấu hình confirmRoles), nên đổi mặc định ảnh hưởng NGAY tới
+     * hành vi thật, không phải lý thuyết. Root nào thật sự cần kế toán xác nhận vẫn tự
+     * bật lại qua chính {@code PUT /api/partner/finance-settings} — không cần thay đổi
+     * backend nào khác, tự phục vụ.
+     */
+    public static final List<StaffRole> DEFAULT_CONFIRM_ROLES = List.of(StaffRole.RECEPTION);
 
     public static final int DEFAULT_MAX_FREE_SESSIONS_PER_STAFF = 5;
     public static final int DEFAULT_MAX_DISCOUNT_PERCENT_FOR_STAFF = 20;

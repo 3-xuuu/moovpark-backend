@@ -52,9 +52,14 @@ class FinanceSettingsServiceImplTest {
     }
 
     @Test
-    void defaults_whenNotConfigured_receptionAndAccountant() {
+    void defaults_whenNotConfigured_receptionOnly() {
+        // ROLE-AUDIT P1-12 (Đợt E MỤC 4, 23/09/2026): mặc định KHÔNG còn gồm ACCOUNTANT —
+        // kế toán chỉ nên đối chiếu sổ (soát), không tự xác nhận đã nhận tiền (tách vai
+        // trò/SoD: người ghi sổ không nên cũng là người xác nhận khoản thu). Root nào
+        // thật sự cần kế toán xác nhận vẫn tự bật lại qua chính API này (self-service,
+        // không cần thay đổi backend nào khác) — xem docs/security/ROLE-FIX-LOG.md.
         assertThat(service.getForTree(ZONE).effectiveConfirmRoles())
-                .containsExactly(StaffRole.RECEPTION, StaffRole.ACCOUNTANT);
+                .containsExactly(StaffRole.RECEPTION);
     }
 
     @Test
