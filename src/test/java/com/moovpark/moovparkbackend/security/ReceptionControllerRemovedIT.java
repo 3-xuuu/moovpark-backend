@@ -20,14 +20,24 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p>Test này canh giữ VIỆC XOÁ, không phải nghiệp vụ: gọi một route cũ của
  * {@code ReceptionController} bằng JWT hợp lệ (CENTER owner) — trước khi xoá, route tồn tại
- * (không phải 404); sau khi xoá, route biến mất hẳn khỏi ứng dụng → 404 qua
- * {@code NoResourceFoundException} handler (không phải 401/403 — đó là còn route, chỉ chặn
- * quyền; ở đây phải là KHÔNG CÒN route nào khớp).</p>
+ * (không phải 404).</p>
+ *
+ * <p><b>Cập nhật Đợt E MỤC 2 (23/09/2026):</b> từ khi {@code anyRequest()} đổi từ
+ * {@code authenticated()} sang {@code denyAll()}, MỌI path không khớp
+ * {@code requestMatchers} nào đều bị chặn 403 NGAY Ở TẦNG SECURITY FILTER — trước khi
+ * Spring MVC kịp tìm handler và tự ném {@code NoResourceFoundException} (404). Điều
+ * này đúng ra CÀNG TỐT cho bảo mật (không còn phân biệt được qua status code "route
+ * không tồn tại" khỏi "route tồn tại nhưng bị chặn" — giảm khả năng dò URL), nhưng có
+ * nghĩa test này không còn phân biệt được "route đã xoá hẳn" khỏi "route tồn tại
+ * nhưng thiếu khai role" chỉ bằng status code nữa. Đổi kỳ vọng sang 403 — vẫn đủ
+ * chứng minh {@code ReceptionController} không có handler nào phục vụ path này (nếu
+ * còn handler thật, response sẽ không phải 403 "denyAll cứng" mà phụ thuộc rule cụ
+ * thể của route đó).</p>
  */
 class ReceptionControllerRemovedIT extends RoleAuditTestSupport {
 
     @Test
-    @DisplayName("P0-6: /api/reception/** không còn tồn tại — 404, không phải 401/403/200")
+    @DisplayName("P0-6: /api/reception/** không còn tồn tại — 403 (denyAll, không có rule/handler nào khớp)")
     void receptionRoutesNoLongerExist() throws Exception {
         Partner center = rootCenter("ReceptionGone");
         User owner = ownerUserOf(center);
@@ -37,9 +47,9 @@ class ReceptionControllerRemovedIT extends RoleAuditTestSupport {
                 .andReturn();
 
         System.out.println("[P0-6] status=" + r.getResponse().getStatus() + " body=" + body(r));
-        assertEquals(404, r.getResponse().getStatus(),
-                "ReceptionController phải bị xoá hẳn — mọi request tới /api/reception/** "
-                        + "phải rơi vào NoResourceFoundException (404), không có handler nào "
-                        + "còn khớp đường dẫn này nữa.");
+        assertEquals(403, r.getResponse().getStatus(),
+                "ReceptionController phải bị xoá hẳn — /api/reception/** không khớp bất kỳ "
+                        + "requestMatchers nào -> rơi vào anyRequest().denyAll() (403), không có "
+                        + "handler/rule riêng nào còn phục vụ path này.");
     }
 }

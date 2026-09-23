@@ -310,8 +310,24 @@ public class SecurityConfig {
                                     "SALES", "ACADEMIC", "ACCOUNTANT", "HR", "GATE_SCANNER", "SYSTEM_ADMIN",
                                     "SYSTEM_ACCOUNTANT", "SYSTEM_SALES")
 
-                        // Everything else requires authentication
-                        .anyRequest().authenticated())
+                        // Đợt E MỤC 2: 219 route trước đây CHỈ sống nhờ anyRequest().authenticated()
+                        // — khai tường minh (xem javadoc Endpoints.AUTHENTICATED_FALLBACK_ROUTES, gồm
+                        // cả WHY danh sách này lấy từ RequestMappingHandlerMapping thật chứ không chép
+                        // tay) để đổi mặc định bên dưới sang denyAll() mà không vỡ các route này.
+                        // .authenticated() (không hasAnyRole liệt kê cứng) giữ ĐÚNG hành vi hiện tại —
+                        // route có @PreAuthorize thì annotation đó tiếp tục thu hẹp vai trò, route
+                        // không có thì vẫn mở cho mọi JWT hợp lệ y hệt trước giờ.
+                        .requestMatchers(Endpoints.AUTHENTICATED_FALLBACK_ROUTES).authenticated()
+
+                        // Đợt E MỤC 2 (P1-1): mặc định đổi từ authenticated() sang denyAll() — route
+                        // nào lọt qua khỏi TẤT CẢ rule tường minh ở trên giờ bị chặn CỨNG, không còn
+                        // âm thầm rơi vào "bất kỳ ai đăng nhập đều gọi được" như trước (chính là lớp
+                        // lỗi các MỤC 0/0-A đã vá: route mới thêm mà quên khai role sẽ mở toang thay vì
+                        // đóng kín). Điều kiện tiên quyết: MỤC 0 đã vá hết route "mồ côi" phát hiện
+                        // được + MỤC 2 vừa khai tường minh 219 route fallback hợp lệ ở trên — nếu bỏ
+                        // sót route nào, nó sẽ vỡ NGAY (403 cứng, phát hiện được ngay khi test/dùng
+                        // thử), không âm thầm mở như hướng lỗi cũ.
+                        .anyRequest().denyAll())
 
                 // 6. Authentication provider
                 .authenticationProvider(authenticationProvider)

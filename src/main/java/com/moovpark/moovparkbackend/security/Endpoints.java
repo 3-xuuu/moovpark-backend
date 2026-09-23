@@ -56,12 +56,24 @@ public class Endpoints {
             // duong subscription; xem javadoc TuitionPaymentProviderController.vnpayWebhook.
             "/api/partner/tuition-payment-provider/webhook/vnpay/{partnerId}",
             "/v3/api-docs/**",
+            // "/v3/api-docs/**" KHÔNG khớp biến thể YAML (path chính xác
+            //   "/v3/api-docs.yaml", không có "/" trước ".yaml") — phát hiện ở Đợt E
+            //   MỤC 2 khi liệt kê route rơi vào anyRequest().authenticated() để chuẩn
+            //   bị đổi mặc định sang denyAll(). Không nhạy cảm (cùng dữ liệu OpenAPI
+            //   JSON đã public), chỉ là thiếu sót khiến Swagger UI xin YAML bị đòi login.
+            "/v3/api-docs.yaml",
             "/swagger-ui/**",
             // Thiếu dấu "/" đầu thì Spring Security log WARN mỗi lần khởi động và
             //   bản sau sẽ ném exception. Đuôi "/" thừa cũng khiến pattern không
             //   khớp chính "/swagger-ui.html".
             "/swagger-ui.html",
             "/actuator/health",
+            // Trang lỗi mặc định của Spring Boot (BasicErrorController) — request lỗi
+            //   (404/500...) forward nội bộ tới "/error" để dựng response, filter chain
+            //   security vẫn chạy lại cho forward này. Đợt E MỤC 2: nếu để rơi vào
+            //   denyAll() mặc định, người dùng CHƯA đăng nhập gặp lỗi (vd 404 route sai)
+            //   sẽ nhận 403 che mất lỗi thật thay vì đúng mã lỗi ban đầu.
+            "/error",
             "/api/public/passes/**",
             // Meta webhook GET verify challenge (Facebook/Instagram). POST event ở
             // PUBLIC_POST_ENDPOINTS. Bao mat = verify-token (GET) + X-Hub-Signature-256
@@ -564,6 +576,276 @@ public class Endpoints {
             // KHÔNG đụng. Đây là path admin /api/<x>/* (by-partner + create/update/delete) —
             // chỉ moovpark-web gọi, family/teacher app không đụng → siết staff.
             // (Gate chi tiết "tenant page = COMPLEX only" vẫn ở service layer.)
+    };
+
+    /**
+     * Đợt E MỤC 2 — 219 route trước đây CHỈ sống nhờ {@code anyRequest().authenticated()}
+     * ở tầng URL (không path rule nào ở trên khớp) — khai tường minh ở đây để
+     * {@code anyRequest()} đổi được thành {@code denyAll()} mà không vỡ các route này.
+     *
+     * <p><b>Danh sách này lấy từ đâu:</b> KHÔNG chép tay — {@code Muc2FallbackRouteInventoryIT}
+     * (src/test) dùng {@code RequestMappingHandlerMapping} THẬT của Spring lúc chạy, đối
+     * chiếu với {@code SecurityRuleSnapshot} (bản khai Tầng 2 của MỤC 1), in ra đúng danh
+     * sách route không khớp rule nào. Chạy 1 lần đầu chỉ lọc "không @PreAuthorize" (23
+     * route) — THIẾU, vì {@code @PreAuthorize} chỉ là lớp NGOÀI VIỆC chạy SAU lớp URL:
+     * route có {@code @PreAuthorize} nhưng KHÔNG có rule URL vẫn bị {@code denyAll()} chặn
+     * trước khi {@code @PreAuthorize} kịp chạy — phát hiện bằng cách đau (17 test vỡ ngay
+     * khi đổi {@code denyAll()} lần đầu, trong đó có {@code PartnerController.getStaff}
+     * dùng {@code @org.springframework.security.access.prepost.PreAuthorize} viết đủ tên
+     * gói thay vì import ngắn — 1 script bash rà bằng regex text trước đó bị sót đúng
+     * kiểu này). Sửa: bỏ điều kiện lọc, liệt kê ĐỦ mọi route không khớp rule URL nào,
+     * không phân biệt có/không {@code @PreAuthorize} — cả 2 loại đều cần
+     * {@code .authenticated()} ở đây để sống sót qua {@code denyAll()}.</p>
+     *
+     * <p><b>KHÔNG đổi hành vi/phạm vi dữ liệu nào:</b> {@code .authenticated()} (không
+     * {@code hasAnyRole}) giữ ĐÚNG mức hiện tại — route nào có {@code @PreAuthorize} thì
+     * annotation đó tiếp tục thu hẹp vai trò y hệt trước giờ; route nào không có thì vẫn
+     * mở cho mọi vai trò đã đăng nhập y hệt trước giờ (đa số tự kiểm ownership theo chính
+     * người gọi bên trong — đọc điểm/chứng chỉ/báo cáo của con mình, ví/token/mật khẩu của
+     * chính mình...). Chi tiết đối chiếu xem docs/security/ROLE-FIX-LOG.md Đợt E MỤC 2.</p>
+     */
+    public static final String[] AUTHENTICATED_FALLBACK_ROUTES = {
+            "/api/academic/attachments/{id}",
+            "/api/academic/courses",
+            "/api/academic/courses/{courseId}/lessons",
+            "/api/academic/courses/{id}",
+            "/api/academic/courses/{id}/clone",
+            "/api/academic/courses/{id}/visibility",
+            "/api/academic/import",
+            "/api/academic/import/annotated",
+            "/api/academic/import/template",
+            "/api/academic/lessons/{id}",
+            "/api/academic/lessons/{id}/visibility",
+            "/api/academic/lessons/{lessonId}/attachments",
+            "/api/academic/programs",
+            "/api/academic/programs/{id}",
+            "/api/academic/programs/{id}/clone",
+            "/api/academic/programs/{id}/visibility",
+            "/api/academic/programs/{programId}/courses",
+
+            "/api/admin/affiliate/accounts",
+            "/api/admin/affiliate/accounts/{id}",
+            "/api/admin/affiliate/accounts/{id}/approve",
+            "/api/admin/affiliate/accounts/{id}/balance",
+            "/api/admin/affiliate/accounts/{id}/commissions",
+            "/api/admin/affiliate/accounts/{id}/documents",
+            "/api/admin/affiliate/accounts/{id}/kyc",
+            "/api/admin/affiliate/accounts/{id}/referrals",
+            "/api/admin/affiliate/accounts/{id}/reject",
+            "/api/admin/affiliate/commissions",
+            "/api/admin/affiliate/commissions/bulk-approve",
+            "/api/admin/affiliate/commissions/{id}/approve",
+            "/api/admin/affiliate/commissions/{id}/reject",
+            "/api/admin/affiliate/diagnose",
+            "/api/admin/affiliate/documents/{docId}/reject",
+            "/api/admin/affiliate/documents/{docId}/verify",
+            "/api/admin/affiliate/payouts",
+            "/api/admin/affiliate/payouts/{id}",
+            "/api/admin/affiliate/payouts/{id}/mark-paid",
+            "/api/admin/affiliate/pending-counts",
+            "/api/admin/affiliate/rules",
+            "/api/admin/affiliate/rules/{id}/expire",
+            "/api/admin/bookings",
+            "/api/admin/bookings/{id}/host-token",
+            "/api/admin/bookings/{id}/room",
+            "/api/admin/bookings/{id}/status",
+            "/api/admin/investments",
+            "/api/admin/investments/comments/{commentId}/resolve",
+            "/api/admin/investments/reassign-unassigned",
+            "/api/admin/investments/{id}",
+            "/api/admin/investments/{id}/approve",
+            "/api/admin/investments/{id}/assigned-sales",
+            "/api/admin/investments/{id}/comments/{type}",
+            "/api/admin/investments/{id}/comments/{type}/reply",
+            "/api/admin/investments/{id}/contract/signature-certificate",
+            "/api/admin/investments/{id}/countersign",
+            "/api/admin/investments/{id}/countersign/draw",
+            "/api/admin/investments/{id}/country",
+            "/api/admin/investments/{id}/documents/{type}/versions",
+            "/api/admin/investments/{id}/docusign/download",
+            "/api/admin/investments/{id}/docusign/status",
+            "/api/admin/investments/{id}/finance-review",
+            "/api/admin/investments/{id}/initialize-center",
+            "/api/admin/investments/{id}/journey/go-live",
+            "/api/admin/investments/{id}/negotiations/{negotiationId}/respond",
+            "/api/admin/investments/{id}/payments",
+            "/api/admin/investments/{id}/physical-contract/upload",
+            "/api/admin/investments/{id}/reject",
+            "/api/admin/investments/{id}/timeline",
+            "/api/admin/investments/{id}/timeline/{milestoneKey}",
+            "/api/admin/job-categories",
+            "/api/admin/job-categories/{id}",
+            "/api/admin/plan-limits",
+            "/api/admin/plan-limits/{planId}",
+            "/api/admin/revenue",
+            "/api/admin/royalty/eligible-partners",
+            "/api/admin/royalty/fee-rules",
+            "/api/admin/royalty/fee-rules/{id}/expire",
+            "/api/admin/royalty/periods",
+            "/api/admin/royalty/periods/{id}/adjustments",
+            "/api/admin/royalty/periods/{id}/close",
+            "/api/admin/royalty/periods/{id}/collect",
+            "/api/admin/royalty/periods/{id}/refresh",
+            "/api/admin/staff-territories",
+            "/api/admin/staff-territories/{userId}/{country}/{role}",
+            "/api/admin/subscription/invoices",
+            "/api/admin/subscription/invoices/stats",
+            "/api/admin/subscription/invoices/{orderId}/einvoice",
+            "/api/admin/subscription/plans",
+            "/api/admin/subscription/plans/{planId}",
+            "/api/admin/subscription/plans/{planId}/pricing",
+            "/api/admin/subscription/plans/{planId}/pricing-history",
+            "/api/admin/subscription/pricing/{pricingId}/expire",
+            "/api/admin/subscription/promo-codes",
+            "/api/admin/subscription/promo-codes/{id}",
+            "/api/admin/system-accountants",
+            "/api/admin/system-accountants/{id}/toggle-active",
+            "/api/admin/system-sales",
+            "/api/admin/system-sales/{id}/toggle-active",
+            "/api/admin/system/audit-logs",
+
+            "/api/assignments",
+            "/api/assignments/{id}",
+
+            "/api/auth/change-password",
+            "/api/auth/checkin",
+            "/api/auth/checkin-history",
+            "/api/auth/checkin-history/today",
+            "/api/auth/getListClass",
+            "/api/auth/token/info",
+
+            "/api/certificates",
+            "/api/certificates/class/{classId}/certified-students",
+            "/api/certificates/issue",
+            "/api/certificates/{id}",
+            "/api/certificates/{id}/certificate.pdf",
+
+            "/api/event-check-in/events/{eventId}",
+            "/api/event-check-in/history",
+            "/api/event-check-in/scan",
+
+            "/api/events",
+            "/api/events/{id}",
+            "/api/events/{id}/toggle",
+
+            "/api/hybelive/call-cancel-push",
+            "/api/hybelive/call-push",
+            "/api/hybelive/call-reject",
+            "/api/hybelive/live-announce",
+            "/api/hybelive/sessions",
+            "/api/hybelive/token",
+
+            "/api/messages",
+            "/api/messages/thread",
+            "/api/messages/unread-count",
+
+            "/api/notifications",
+            "/api/notifications/all",
+            "/api/notifications/classes",
+            "/api/notifications/read-all",
+            "/api/notifications/send",
+            "/api/notifications/unread-count",
+            "/api/notifications/{id}/read",
+
+            "/api/partner/tuition-payment-provider",
+            "/api/partner/tuition-payment-provider/payos",
+            "/api/partner/tuition-payment-provider/stripe",
+            "/api/partner/tuition-payment-provider/vnpay",
+
+            "/api/partners/accounts",
+            "/api/partners/active",
+            "/api/partners/by-user/{userId}",
+            "/api/partners/me/capabilities",
+            "/api/partners/siblings",
+            "/api/partners/zones",
+            "/api/partners/{id}",
+            "/api/partners/{id}/profile-completed",
+            "/api/partners/{id}/status",
+            "/api/partners/{parentId}/sub-partners",
+            "/api/partners/{parentId}/sub-partners/{zoneId}/capabilities",
+            "/api/partners/{parentId}/sub-partners/{zoneId}/geo",
+            "/api/partners/{partnerId}/banners",
+            "/api/partners/{partnerId}/banners/{id}",
+            "/api/partners/{partnerId}/banners/{id}/toggle-active",
+            "/api/partners/{partnerId}/key-configs",
+            "/api/partners/{partnerId}/key-configs/{configId}/disable",
+            "/api/partners/{partnerId}/registration-requests",
+            "/api/partners/{partnerId}/registration-requests/{requestId}/approve",
+            "/api/partners/{partnerId}/registration-requests/{requestId}/reject",
+            "/api/partners/{partnerId}/staff",
+            "/api/partners/{partnerId}/staff/{staffId}",
+            "/api/partners/{partnerId}/staff/{staffId}/toggle-status",
+            "/api/partners/{partnerId}/wallet",
+            "/api/partners/{partnerId}/wallet/deposits",
+            "/api/partners/{partnerId}/wallet/statistics",
+            "/api/partners/{partnerId}/wallet/transactions",
+            "/api/partners/{partnerId}/wallet/transfers",
+            "/api/partners/{partnerId}/wallet/withdrawals",
+
+            "/api/payments/reconcile/{orderId}",
+
+            "/api/report-templates",
+            "/api/report-templates/by-course",
+            "/api/report-templates/structured",
+            "/api/report-templates/{id}",
+            "/api/report-templates/{id}/detail",
+            "/api/report-templates/{id}/preview.pdf",
+            "/api/report-templates/{id}/structured",
+
+            "/api/reports",
+            "/api/reports/ai-draft",
+            "/api/reports/ai-entitlement",
+            "/api/reports/previous-section-scores",
+            "/api/reports/{id}",
+            "/api/reports/{id}/approval",
+            "/api/reports/{id}/report.pdf",
+
+            "/api/reviews/by-partner",
+
+            "/api/schedules",
+            "/api/schedules/by-class/{classId}",
+            "/api/schedules/by-partner/{partnerId}",
+            "/api/schedules/by-teacher/{teacherId}",
+            "/api/schedules/by-week",
+            "/api/schedules/lessons/{courseId}",
+            "/api/schedules/weekly",
+            "/api/schedules/{id}",
+
+            "/api/statistics/students",
+            "/api/statistics/teachers",
+
+            "/api/subscription/addons",
+            "/api/subscription/addons/talent/trial",
+            "/api/subscription/addons/{addonCode}/cancel",
+            "/api/subscription/invoices",
+            "/api/subscription/invoices/{orderId}/invoice-request",
+            "/api/subscription/plan-usage",
+            "/api/subscription/plans",
+            "/api/subscription/top-up/preview",
+            "/api/subscription/top-up/students/preview",
+
+            "/api/training-materials",
+            "/api/training-materials/{id}",
+            "/api/training-materials/{id}/mandatory",
+
+            "/api/translate",
+            "/api/translate/backfill",
+            "/api/translate/backfill-academy",
+            "/api/translate/multiple",
+
+            "/api/translation-reviews",
+            "/api/translation-reviews/all",
+            "/api/translation-reviews/approve-all",
+            "/api/translation-reviews/backfill",
+            "/api/translation-reviews/count",
+            "/api/translation-reviews/{id}",
+            "/api/translation-reviews/{id}/retry",
+
+            "/api/upload/chat-document",
+            "/api/upload/chat-image",
+            "/api/upload/document",
+            "/api/upload/image",
+            "/api/upload/media",
     };
 
     // ──────────────────── AUTHENTICATED BASE PATHS (For reference) ────────────────────

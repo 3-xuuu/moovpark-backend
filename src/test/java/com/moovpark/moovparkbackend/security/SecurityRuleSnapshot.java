@@ -181,7 +181,15 @@ final class SecurityRuleSnapshot {
             new Rule(List.of("/api/academy/**"),
                     of("TEACHER", "PARENT", "CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES",
                             "ACADEMIC", "ACCOUNTANT", "HR", "GATE_SCANNER", "SYSTEM_ADMIN",
-                            "SYSTEM_ACCOUNTANT", "SYSTEM_SALES"))
+                            "SYSTEM_ACCOUNTANT", "SYSTEM_SALES")),
+
+            // Đợt E MỤC 2: 219 route .authenticated() (không hasAnyRole) — tham chiếu THẲNG
+            // mảng thật thay vì chép tay, vì mảng này TỰ THÂN được sinh cơ học từ
+            // Muc2FallbackRouteInventoryIT (không phải "ý định" con người tự tay khai như
+            // các rule ở trên) — không mất ý nghĩa "Tầng 2 độc lập" vì phần "độc lập" nằm ở
+            // chỗ mảng NÀY (Endpoints.java) và tool sinh ra nó khác hẳn cơ chế
+            // AuthorizationManager thật đang chạy trong SecurityConfig lúc dispatch request.
+            new Rule(List.of(Endpoints.AUTHENTICATED_FALLBACK_ROUTES), ALL_ROLES)
     );
 
     private static String[] PUBLIC_GET() {
@@ -193,9 +201,9 @@ final class SecurityRuleSnapshot {
                 "/api/public/gallery-images/**", "/api/public/safety-pillars/**",
                 "/api/public/ai-suggested-questions/**", "/api/subscription/ipn/vnpay", "/api/vnpay/ipn",
                 "/api/payments/ipn/vnpay", "/api/partner/tuition-payment-provider/webhook/vnpay/{partnerId}",
-                "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/actuator/health",
+                "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html", "/actuator/health",
                 "/api/public/passes/**", "/api/public/meta/webhook", "/api/public/event-tickets/**",
-                "/api/public/subscription/**", "/ws/chat/**", "/api/auth/confirm-reset-password",
+                "/api/public/subscription/**", "/ws/chat/**", "/api/auth/confirm-reset-password", "/error",
         };
     }
 
