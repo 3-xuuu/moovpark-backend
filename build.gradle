@@ -101,6 +101,16 @@ tasks.named('test') {
     useJUnitPlatform {
         excludeTags 'known-vulnerabilities'
     }
+    // WHY: mặc định Gradle không set heap riêng cho test worker JVM — đủ khi suite còn
+    //   nhỏ, nhưng ~100 class @SpringBootTest (mỗi @MockBean/@TestPropertySource khác
+    //   nhau tự tạo 1 context cache riêng, embedded Postgres kèm theo) giờ OOM giữa
+    //   chừng (Đợt E, 23/09/2026 — "Gradle Test Executor ... Caused by:
+    //   java.lang.OutOfMemoryError: Java heap space", ~428/679 test rồi crash, tái hiện
+    //   2 lần liên tiếp kể cả sau khi restart daemon). forkEvery giải phóng bớt context
+    //   cache tích luỹ bằng cách khởi động lại worker JVM định kỳ, heap lớn hơn chịu
+    //   được phần còn tích luỹ giữa các lần fork.
+    maxHeapSize = '3g'
+    forkEvery = 60
 }
 
 // Job riêng, được phép đỏ: các test trong RoleAuditVerificationIT assert hành vi AN TOÀN
