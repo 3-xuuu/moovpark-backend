@@ -3816,3 +3816,89 @@ Commit: `fc2eb4f` — "fix(security): migrate 4 controllers off ad-hoc scope
 resolution + ArchUnit gate (Đợt E MỤC 3, P1-3)".
 
 ---
+
+## 23/09/2026 — MỤC 4: backlog P1-5, P1-12, P1-13
+
+### P1-5 — `MANAGE_STUDENTS` cho staff: backend đã quyết định rõ từ trước, phần còn lại ở web
+
+Yêu cầu gốc: "MANAGE_STUDENTS quyết định rõ (áp nhân viên hay ghi là ngoại lệ)".
+Đối chiếu `StudentServiceImpl.java:59-60` + `StudentController.getAccessContext`:
+`requiresBranchDelegation = user.getRoles().contains(UserRole.PARTNER)` — CHỈ áp
+delegation-gate cho tài khoản CHỦ CHI NHÁNH (role PARTNER); nhân viên (RECEPTION/
+SALES/ACADEMIC...) được MIỄN, kèm comment sẵn trong code giải thích rõ lý do:
+"Operational staff (including SALES) are authorized by their staff role and must
+not be rejected by the owner's delegated-capability switch." Đây CHÍNH LÀ quyết
+định rõ ràng mà audit yêu cầu — đã có sẵn, không phải quyết định mới.
+
+**Phần còn thiếu (đã xác nhận ở phiên trước, `ROLE-FIX-LOG.md` dòng 1740):**
+`STAFF_SCOPED_CAPABILITIES` trong `role-routes.ts` (repo **moovpark-web**, KHÔNG
+phải backend) chỉ có 2 phần tử (`MANAGE_MOOVPASS`, `MANAGE_BANK_ACCOUNTS`), thiếu
+`MANAGE_STUDENTS`. Đây là việc CROSS-REPO — worktree hiện tại
+(`moovpark-backend-security`) không chạm được file web. **Không làm trong phiên
+này** — ghi vào backlog, cần mở worktree `moovpark-web-security` riêng (theo đúng
+kỷ luật đã dùng cho Đợt D FE fix) để làm.
+
+### P1-12 — Mặc định `confirmRoles`
+
+`FinanceSettings.DEFAULT_CONFIRM_ROLES` đổi từ `[RECEPTION, ACCOUNTANT]` sang
+CHỈ `[RECEPTION]` — tách vai trò (SoD): kế toán mặc định chỉ đối chiếu sổ, không
+tự xác nhận đã nhận tiền. Trước khi đổi, kiểm prod (chỉ đọc): **18/18 tenant
+active đang ở mặc định (0 tenant tự cấu hình `confirmRoles`)** — đổi mặc định ảnh
+hưởng NGAY tới hành vi thật của toàn bộ khách hàng hiện tại, không phải lý thuyết.
+Chấp nhận được vì: (1) rủi ro nêu trong audit ("trung tâm nhỏ chỉ có kế toán thu
+tiền") tự giải quyết được qua `PUT /api/partner/finance-settings` đã có sẵn, tự
+phục vụ, không cần thêm backend; (2) 0 tenant đang chủ động dựa vào hành vi cũ.
+
+Test đỏ trước (`FinanceSettingsServiceImplTest.defaults_whenNotConfigured_receptionOnly`,
+đổi kỳ vọng từ `[RECEPTION, ACCOUNTANT]`) — xanh sau khi đổi default.
+
+Commit: `ae4e526` — "fix(security): default payment-confirm roles to RECEPTION
+only, drop ACCOUNTANT (Đợt E MỤC 4, P1-12)".
+
+### P1-13 — GATE_SCANNER scan-dashboard
+
+2 phần trong audit gốc:
+1. "GATE_SCANNER xem phiếu lương trên staff-web" — kiểm `PAYROLL_SELF_ROUTES`
+   (`Endpoints.java`): role list hiện tại KHÔNG có GATE_SCANNER (chỉ CENTER/
+   COMPLEX/PARTNER/RECEPTION/SALES/ACADEMIC/ACCOUNTANT/HR/TEACHER) — backend ĐÃ
+   chặn đúng, GATE_SCANNER không gọi được `/api/partner/payroll/me/**`. Nếu
+   staff-web vẫn hiện menu/link phiếu lương cho GATE_SCANNER, đó là việc FE
+   (menu hiện nhưng bấm vào sẽ 403) — không phải lỗ hổng backend, không có gì để
+   sửa ở đây.
+2. "dashboard quét giới hạn 'của mình'" — XÁC NHẬN LÀ LỖ HỔNG THẬT: `GET
+   /api/moovpass/scan-dashboard` trước đây chỉ chặn cross-tenant
+   (`ownsNode`), KHÔNG ép `staffId` cho GATE_SCANNER — bỏ trống hoặc truyền
+   `staffId` của đồng nghiệp vẫn được dashboard TỔNG cả trung tâm, gồm danh sách
+   vé quét gần đây kèm TÊN nhân viên đã quét (`ScannedTicketDto.staffName`) —
+   thấy được hoạt động của đồng nghiệp cùng trung tâm (không phải cross-tenant,
+   nhưng cũng không đúng khung "dashboard ca của tôi" mà vai trò này hướng tới).
+
+Vá: `context.role() == GATE_SCANNER` → ép `staffId = context.staffId()`, bỏ qua
+tham số client gửi lên. RECEPTION/chủ trường không đổi — vẫn xem tổng hoặc lọc
+theo bất kỳ staffId nào trong phạm vi tenant như cũ.
+
+Chưa có test nào cho endpoint này. Viết `P113GateScannerDashboardScopeIT` qua
+`@MockBean MoovPassService` (kiểm controller truyền ĐÚNG `staffId` xuống service,
+không cần dựng dữ liệu scan log thật) — đỏ đúng 2 case GATE_SCANNER trước khi vá,
+case RECEPTION (không đổi hành vi) xanh xuyên suốt.
+
+Commit: `b8ed50d` — "fix(security): GATE_SCANNER's scan dashboard forced to own
+staffId (Đợt E MỤC 4, P1-13)".
+
+### Kết quả
+
+Toàn suite: **690 test** (687 + 3 `P113GateScannerDashboardScopeIT`), **0
+failures, 0 errors, 1 skipped**. Không có phát hiện mức 🔴.
+
+**Đợt E — CẢ 4 MỤC (+ MỤC 0-A khẩn) hoàn tất:** 0-A (điều tra + vá credit-wallet/
+AI service-key fail-closed), 0 (13 route mồ côi vá + rà permitAll), 1 (hạ tầng
+contract test 2 tầng, backlog 266 endpoint cần rà), 2 (`denyAll()` mặc định, 219
+route khai tường minh), 3 (ArchUnit + 4 controller dọn `CallerContextService`), 4
+(P1-5 backend đã đúng từ trước + P1-12 + P1-13). 16 commit trên nhánh
+`security-dot-e` (15 tính tới trước commit docs này), toàn suite chính 690
+test/0 failures xuyên suốt các đợt validate.
+Còn lại trong backlog (không phải quên): 266 endpoint MỤC 1 cần rà tay, đại tu
+"một nguồn sự thật" MỤC 3 (permissions.yaml, nhiều tuần theo ước tính gốc), P1-5
+phần web.
+
+---
