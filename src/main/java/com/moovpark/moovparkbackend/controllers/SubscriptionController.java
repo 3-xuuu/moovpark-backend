@@ -44,6 +44,7 @@ public class SubscriptionController {
 
     @Operation(summary = "Get subscription overview: current plan + all available plans with pricing")
     @GetMapping("/plans")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     public ResponseEntity<SubscriptionOverview> getPlans(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(subscriptionService.getOverview(getPartnerId(user)));
     }
@@ -56,6 +57,7 @@ public class SubscriptionController {
      */
     @Operation(summary = "Preview prorated cost for adding Partner slots (read-only)")
     @GetMapping("/top-up/preview")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     public ResponseEntity<TopUpPreview> previewTopUp(
             @RequestParam int additionalPartners,
             @AuthenticationPrincipal User user) {
@@ -65,6 +67,7 @@ public class SubscriptionController {
 
     @Operation(summary = "Preview prorated cost for adding student blocks (500 students each, read-only)")
     @GetMapping("/top-up/students/preview")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     public ResponseEntity<StudentTopUpPreview> previewStudentTopUp(
             @RequestParam int additionalBlocks,
             @AuthenticationPrincipal User user) {
@@ -78,6 +81,7 @@ public class SubscriptionController {
      */
     @Operation(summary = "Get current plan usage vs limits (for FE quota mirror)")
     @GetMapping("/plan-usage")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     public ResponseEntity<PlanUsageResponse> getPlanUsage(@AuthenticationPrincipal User user) {
         Integer partnerId = getPartnerId(user);
         return ResponseEntity.ok(PlanUsageResponse.from(
@@ -88,6 +92,7 @@ public class SubscriptionController {
 
     @Operation(summary = "Get Website/Talent add-on entitlement status for the current tenant")
     @GetMapping("/addons")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     public ResponseEntity<List<EntitlementView>> getAddons(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(flexibleAddonService.getEntitlements(getPartnerId(user)));
     }

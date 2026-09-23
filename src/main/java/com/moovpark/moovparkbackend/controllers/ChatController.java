@@ -123,6 +123,7 @@ public class ChatController {
 
     @Operation(summary = "[WEB] Get conversation thread between two users")
     @GetMapping("/api/messages/thread")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT')")
     public ResponseEntity<List<MessageSummary>> getThread(
             @AuthenticationPrincipal User principal,
             @RequestParam Integer userId1,
@@ -137,6 +138,7 @@ public class ChatController {
 
     @Operation(summary = "[WEB] Send a message")
     @PostMapping("/api/messages")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT')")
     public ResponseEntity<MessageSummary> sendWebMessage(
             @AuthenticationPrincipal User principal,
             @Valid @RequestBody SendMessageRequest request,
@@ -153,6 +155,7 @@ public class ChatController {
 
     @Operation(summary = "[WEB] Get unread message count for a user")
     @GetMapping("/api/messages/unread-count")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT')")
     public ResponseEntity<UnreadCount> getUnreadCount(
             @AuthenticationPrincipal User principal,
             @RequestParam Integer userId) {
