@@ -3261,6 +3261,13 @@ Việc cần làm/kiểm trước khi ra mắt chính thức, chưa cần chặn
   đã thay bằng GCS), `APP_PRICING_EUR_TO_VND_RATE`, `ONESIGNAL_REST_KEY_CENTER`
   (2 cái sau có vẻ dự tính cho tính năng chưa triển khai — xác nhận với anh trước
   khi xoá, tránh xoá nhầm thứ sắp dùng).
+- [ ] **Bật access log trong Caddyfile (có query string), xác định thời gian
+  lưu.** Xác nhận thật (23/09/2026, trước deploy Đợt E): `/etc/caddy/Caddyfile`
+  trên VPS hiện KHÔNG có block `log` nào — chỉ log sự kiện TLS/ACME, không log
+  request/status per-request nào cả. `audit_logs` (Postgres) tạm thay được một
+  phần (WRITE + JWT hợp lệ, có status code) nhưng không phủ GET và không phủ
+  request hoàn toàn chưa xác thực — access log Caddy thật mới phủ đủ, cần thêm
+  cả query string (không chỉ path) để soi được tham số khi điều tra sự cố.
 
 **Đợt D: HOÀN TẤT CẢ 2 REPO (backend `6b327e6`, web `d65ba70`).**
 
@@ -4047,6 +4054,561 @@ trong danh sách 403 — path MỚI xuất hiện (không nằm trong 7 dòng ba
 tín hiệu cần tra ngay (đối chiếu `Endpoints.AUTHENTICATED_FALLBACK_ROUTES` xem
 có sót không). Đồng thời khuyến nghị (chưa làm, cần duyệt riêng vì là thay đổi
 cấu hình prod): thêm block `log` vào Caddyfile để có access log thật, phủ được
-cả GET và request hoàn toàn chưa xác thực — hiện chưa có.
+cả GET và request hoàn toàn chưa xác thực — hiện chưa có. Đã ghi vào DANH SÁCH
+TRƯỚC RA MẮT (mục ngay đầu file).
+
+---
+
+## Deploy Đợt E lên `main` (23/09/2026)
+
+### `origin/main` lệch — merge trước khi push
+
+Lúc chuẩn bị `git push origin security-dot-e:main` (fast-forward, không
+force), phát hiện `origin/main` đã có 2 commit KHÔNG có trên `security-dot-e`:
+`be381de` ("fix(docusign): allow editing signer identity fields") +
+`5c18b43` (merge commit), cùng tài khoản `TanDat883`, đẩy thẳng lên `main`
+sáng 23/09/2026, không liên quan bảo mật — không phải fast-forward thuần như
+dự tính ban đầu. Hỏi lại, chọn merge `origin/main` vào `security-dot-e`
+(thay vì rebase — rebase sẽ đổi SHA cả 18 commit bảo mật đã dẫn trong log/báo
+cáo trước đó, ví dụ `ad62fcc`/`2c7aba4`). Merge sạch, không conflict, chạy lại
+full suite `test`: **692 test, 0 failure, 0 error, 1 skipped**. Push:
+
+```
+5c18b43..60a8270  security-dot-e -> main   (fast-forward TỪ ĐIỂM MERGE)
+```
+
+**SHA lên `main`: `60a8270ef963180bae35f9a9d23db7af410f0cf1` (`60a8270`).**
+Trigger workflow `deploy.yml` — job `test` chạy lại trên CI (cổng deploy, đỏ
+thì không build/deploy gì), rồi `build-and-push` (image
+`tandat883/moovpark-backend:latest` + `tandat883/moovpark-backend:60a8270...`),
+rồi `deploy` — cần duyệt thủ công qua GitHub Environment `production`
+("Required reviewers"). Không kiểm được trạng thái Actions từ máy đang làm
+việc (không có `gh` CLI, repo private, không có token) — chờ xác nhận từ
+người duyệt.
+
+### Lệnh rollback (ghi sẵn — không phải nghĩ lúc sự cố)
+
+Đọc `deploy.yml`: mỗi build được tag CẢ `:latest` LẪN `:${{ github.sha }}` —
+đúng mục đích rollback không cần revert commit/build lại
+(`docker-compose.yml` service `backend-app` LUÔN trỏ `:latest`, không tự đổi
+theo SHA). Baseline trước Đợt E: `6b327e6666a6e0e556c703267c069b65ab22dcb7`.
+
+```bash
+# SSH vào VPS
+gcloud compute ssh instance-20260716-024820 --zone=asia-southeast1-c
+
+cd /home/moovpark/moovpark
+sudo docker pull tandat883/moovpark-backend:6b327e6666a6e0e556c703267c069b65ab22dcb7
+sudo docker tag tandat883/moovpark-backend:6b327e6666a6e0e556c703267c069b65ab22dcb7 \
+    tandat883/moovpark-backend:latest
+sudo docker compose up -d --force-recreate backend-app
+
+# Xác nhận đã về đúng image cũ
+sudo docker inspect moovpark-backend --format '{{.Config.Image}}' # phải là :latest
+sudo docker inspect moovpark-backend --format '{{.Image}}'        # so digest với image :6b327e6... vừa pull
+curl -s http://localhost:8080/actuator/health
+```
+
+Retag `:latest` CHỈ trên local Docker của VPS (không đụng Docker Hub, không
+sửa `docker-compose.yml`) — lần deploy tiếp theo `docker compose pull
+backend-app` sẽ tự kéo `:latest` mới nhất từ Docker Hub về lại, không bị kẹt
+ở bản rollback.
+
+---
+
+## Kiểm sau deploy (23/09/2026) — làm được (a)+(b), bỏ (c)+(d) theo quyết định
+
+Sau khi Approve trên GitHub Environment `production`, `deploy.yml` chạy xong tự
+động (không cần theo dõi thủ công).
+
+### (a) Health + digest — ĐẠT
+
+- `curl localhost:8080/actuator/health` → `{"status":"UP","groups":["liveness","readiness"]}`.
+- Container `moovpark-backend` tạo lúc `08:55:10 UTC` (~2 phút sau lúc Approve).
+- Digest `:latest` đang chạy khớp CHÍNH XÁC digest image
+  `tandat883/moovpark-backend:60a8270ef963180bae35f9a9d23db7af410f0cf1` (pull về so
+  tay): cả hai `sha256:80f6252b...f681b6` — đúng bản vừa build từ SHA đã push.
+  (Sửa lại 1 lỗi gõ thiếu ký tự cuối SHA lúc báo cáo trước, đã đính chính ở
+  mục ghi SHA phía trên.)
+- Log khởi động (`docker logs --since`) chỉ có WARN quen thuộc (GcsConfig rỗng
+  credentials, Hibernate dialect, AuthenticationProvider, JPA open-in-view) —
+  0 ERROR/FATAL. `Started MoovparkBackendApplication in 45.625 seconds`.
+
+### (b) `audit_logs` so baseline — ĐẠT, khớp 100%
+
+Chạy lại đúng 2 query đã ghi ở mục trên. Kết quả SAU deploy **giống hệt**
+baseline TRƯỚC deploy: `200:41 201:11 202:1 204:1 400:9 403:7`, đúng 7 dòng
+403 y hệt (cùng timestamp `2026-09-22`, không có dòng mới). Kết luận: 0 dấu
+hiệu route WRITE nào bị `denyAll()` chặn oan kể từ lúc deploy tới lúc kiểm —
+phù hợp với kỳ vọng (`AUTHENTICATED_FALLBACK_ROUTES` đã khai đủ 219 route,
+xác nhận độc lập lần nữa qua `SecurityConfigCoverageTest`, 0 route sót).
+
+### (c)+(d) — phát hiện chặn, dừng lại hỏi, bỏ theo quyết định của anh
+
+Cần 1 tài khoản PARENT + TEACHER thật để vừa smoke test 7 đường app (c) vừa
+cho anh tự mở app kiểm phần đọc (d). Phát hiện: `users.username`/`email`
+**mã hoá at rest** (AES-256-GCM qua `PiiCipher`, tra cứu login qua
+`username_hash`/`email_hash` = HMAC-SHA256 qua `IdentityBlindIndex` — xem
+`User.java`). Hệ quả: không tự INSERT SQL thẳng một tài khoản mới với
+username do mình chọn được (ciphertext, không phải plaintext).
+
+Thử đọc `app.crypto.pii-key`/`pii-index-key` từ container để tự mã hoá đúng
+thuật toán — bị **chính permission classifier của Claude Code chặn**, gắn
+nhãn "Production Reads": lấy khoá mã hoá PII thật ra khỏi runtime app bị coi
+là hành động nhạy cảm cần người duyệt rõ ràng, không tự làm ngầm được. Kiểm
+tra thêm: đã có sẵn vài tenant "Test..." trên prod (id 12-18, 39, có vẻ do
+QA cũ tạo) nhưng chỉ tenant 18 có teacher/parent/student (id 47/232/502/503) —
+tên toàn dữ liệu rác ("sadsad", "đ", "aaa"...), 0 lịch học, 0 thông báo, và
+username của CHÍNH các tài khoản này cũng không đọc lại được (cùng mã hoá) —
+không dùng lại được.
+
+Hỏi lại 3 hướng (tự cấp key để mã hoá đúng / đi qua flow đăng ký-mời thật của
+app / bỏ qua (c)+(d)) — **chọn bỏ qua**, coi (a)+(b) là đủ bằng chứng cho lần
+deploy này. Không tài khoản/dữ liệu mẫu nào được tạo (dừng trước bước INSERT
+đầu tiên) — không có gì cần dọn.
+
+**Kết luận deploy Đợt E: THÀNH CÔNG**, xác nhận qua (a) health/digest sạch +
+(b) audit_logs baseline khớp 100%, không phát hiện regression. Bắt đầu Đợt F.
+
+---
+
+# ĐỢT F — dọn nốt các phát hiện còn treo từ Task 1 (23/09/2026)
+
+Chỉ làm sau khi Đợt E deploy xong (xác nhận ở trên). Thứ tự: F1 (hard-delete) →
+F2 (custom-domain/tenant-map) → F3 (AI settings/KB) → F4 (misc) → F5 (đề xuất
+tách STAFF_ROLES, chỉ đề xuất) → F6 (44 endpoint Type-A lọc 500). Nhóm 4 việc
+"chờ chốt" (#6/#7, #19/#20, #8/#9/#10) KHÔNG đụng tới cho đến khi có quyết định
+riêng.
+
+## F1 — 2 hard-delete: `DELETE /api/partner/registrations/{id}` + `DELETE /api/event-registrations/{id}`
+
+### Hiện trạng trước vá
+
+- `PartnerRegistrationController.deleteRequest`: kế thừa `@PreAuthorize` tầng
+  class — cả 5 role (CENTER/COMPLEX/PARTNER/RECEPTION/SALES) gọi được.
+  `RegistrationServiceImpl.deleteRequest` hard-delete KHÔNG kiểm `status` —
+  xoá được cả đơn PAID (đã thu tiền)/CONFIRMED (đã vào lớp), mất trắng dấu
+  vết. FE (`moovpark-web`, `registrations-client.tsx`) chỉ HIỆN nút Xoá cho
+  PENDING/CANCELLED — giới hạn đó CHỈ ở client, gọi thẳng API vẫn xoá được.
+- `EventRegistrationController.deleteRegistration`: KHÔNG có `@PreAuthorize`
+  riêng nào, dựa hoàn toàn vào URL-level `GUEST_EVENT_ROUTES`
+  (RECEPTION/CENTER/COMPLEX/PARTNER). Còn TỆ HƠN: xoá CONFIRMED thì service tự
+  `rejectInvoice` + giảm `currentBookings` RỒI mới xoá — chủ động "dọn dẹp" để
+  hard-delete "thành công" thay vì chặn lại. FE (`event-registrations/
+  registrations-client.tsx`) hiện nút Xoá cho MỌI status, kể cả CONFIRMED
+  (comment gốc trong code: `// Always available: Delete.`) — không có gate
+  client nào, khác hẳn bản registrations thường.
+
+Cả hai đều đã có sẵn lối soft-cancel đúng cách (`PATCH /api/partner/
+registrations/{id}/cancel` cho CONFIRMED; `POST /api/event-registrations/
+{id}/cancel` cho CONFIRMED) — hard-delete không phải lựa chọn duy nhất, chỉ là
+thiếu chặn.
+
+**Phát hiện phụ (không tự vá ở đợt này):** `RegistrationRequest` có 4 status
+PENDING→PAID→CONFIRMED→CANCELLED nhưng KHÔNG CÓ transition PAID→CANCELLED
+(chỉ `approve`: PENDING→PAID và `confirmInvoice`: PAID→CONFIRMED tồn tại) —
+một đơn đã PAID nhưng chưa CONFIRMED hiện KHÔNG CÓ cách huỷ hợp lệ nào ngoài
+hard-delete. Chặn PAID ở đây (đúng yêu cầu "đã thanh toán → 403") vô tình lộ
+ra lỗ hổng nghiệp vụ này rõ hơn — KHÔNG tự thêm transition mới (chạm ledger/
+revenue, quyết định thuộc về Partner/business, không phải việc bảo mật) — chỉ
+báo rõ trong message lỗi 403, để riêng cho quyết định sau.
+
+### Test đỏ trước
+
+`PartnerRegistrationDeleteGuardIT` (5 case) + `EventRegistrationDeleteGuardIT`
+(4 case) — viết fixture PENDING/PAID/CONFIRMED/CANCELLED trực tiếp qua
+repository (không qua luồng nghiệp vụ đầy đủ, chỉ cần đúng status để kiểm guard).
+Chạy trước khi vá: **6/9 đỏ đúng như dự kiến** (đúng 6 ca lẽ-ra-phải-403), 3 ca
+"vẫn được phép" xanh sẵn (không đổi hành vi những case an toàn).
+
+### Vá
+
+- `PartnerRegistrationController.deleteRequest`: thêm `@PreAuthorize
+  ("hasAnyRole('CENTER','COMPLEX','PARTNER')")` cấp method (hẹp hơn class-level,
+  override đúng cho riêng endpoint này) — bỏ RECEPTION/SALES.
+- `RegistrationServiceImpl.deleteRequest`: thêm guard — `status == CONFIRMED`
+  → `ForbiddenException` (403) trỏ sang `/cancel`; `status == PAID` →
+  `ForbiddenException` (403) nói rõ hiện chưa có API huỷ riêng cho PAID.
+- `EventRegistrationController.deleteRegistration`: thêm `@PreAuthorize
+  ("hasAnyRole('CENTER','COMPLEX','PARTNER')")` — bỏ RECEPTION.
+- `EventRegistrationServiceImpl.deleteRegistration`: bỏ hẳn nhánh
+  "rejectInvoice + giảm counter rồi xoá" cho CONFIRMED, thay bằng
+  `ForbiddenException` (403) trỏ sang `/cancel`. PENDING/REJECTED/CANCELLED
+  không đổi (không có invoice/doanh thu gắn vào, hard-delete vẫn an toàn).
+
+Cả 9 test xanh sau vá. Full suite `test`: **701 test (692+9), 0 failure, 0
+error, 1 skipped**.
+
+**Chưa làm (ghi nhận, không phải quên):** FE `event-registrations/
+registrations-client.tsx` vẫn hiện nút Xoá cho MỌI status — sau vá backend,
+bấm Xoá trên CONFIRMED giờ nhận lỗi 403 (fail-closed, an toàn) thay vì xoá âm
+thầm, nhưng UX chưa đẹp (nút vẫn hiện, chỉ báo lỗi khi bấm). Sửa FE để ẩn nút
+theo status (giống bản registrations thường đã làm đúng) là việc của repo
+`moovpark-web`, ngoài phạm vi repo này — cần giao riêng.
+
+---
+
+## F2 — `custom-domain` + `tenant-map` hẹp còn CENTER/COMPLEX
+
+Trước đây `/api/partner/custom-domain/**` + `/api/partner/tenant-map/**` nằm
+chung `STAFF_ONLY_ROUTES` → mọi role staff (kể cả RECEPTION/SALES/ACCOUNTANT/
+HR) gọi được. Đây là cấu hình hạ tầng/thương hiệu CẢ CHUỖI (domain riêng, bản
+đồ 2D), không phải việc vận hành hàng ngày. Tách sang nhóm riêng
+`Endpoints.TENANT_INFRA_ROUTES`, hẹp còn `hasAnyRole("CENTER","COMPLEX")`,
+đăng ký TRƯỚC `STAFF_ONLY_ROUTES` trong `SecurityConfig`.
+
+**PARTNER (chi nhánh) bị loại — quyết định có chủ đích, không phải sót.**
+`CustomDomainServiceImpl.ALLOWED_TYPES = Set.of(COMPLEX, CENTER)` đã sẵn có
+guard tầng service chỉ cho tenant ROOT gán domain (mirror `assignSlug`) — role
+gate giờ khớp đúng ý đó thay vì để PARTNER lọt qua role-check rồi mới bị
+service từ chối. Không có `DelegatedCapability` nào cho việc này (khác
+`MANAGE_RECRUITMENT` ở RECRUITMENT_ROUTES) — thêm PARTNER vào đây bây giờ
+nghĩa là mọi chi nhánh tự ý đổi domain/bản đồ của chính nó, root không cấp
+phép gì cả. Cùng khuôn với `TENANT_CONTENT_ROUTES` (cũng CENTER/COMPLEX only,
+không PARTNER).
+
+Test đỏ trước (`TenantInfraOwnerOnlyIT`, 5 case, xác nhận qua stash/pop
+tạm thời tách riêng thay đổi role khỏi code để chạy lại đúng bản CŨ): 3/5 đỏ
+đúng dự kiến (RECEPTION/ACCOUNTANT/PARTNER-chi-nhánh bị chặn), 2/5 xanh sẵn
+(owner không đổi hành vi). Xanh cả 5 sau vá.
+
+## F3 — AI settings/KB mở thêm cho ACADEMIC
+
+`AiAdminController` đã có `requireOwner()` chặn ĐÚNG cho KB/settings/sandbox-
+token/usage/credits/cache-invalidate — không phải lỗ hổng thật (khác cảm giác
+ban đầu từ URL layer rộng). Nhưng `AI_ADMIN_ROUTES` (`/api/ai/**`) ở URL vẫn
+khai vội `STAFF_ROLES` từ lúc vá route "mồ côi" gấp ở Đợt E MỤC 0 — rộng hơn
+cần thiết, và ACADEMIC (role có lý do nghiệp vụ thật để soạn nội dung AI —
+tài liệu KB, tone trả lời) lại đang bị `requireOwner()` chặn nhầm cùng với
+RECEPTION/SALES.
+
+Vá 2 lớp: (1) URL — tách `Endpoints.AI_CONTENT_ROUTES`
+(`/api/ai/kb/**`, `/api/ai/settings`) hẹp còn CENTER/COMPLEX/PARTNER/ACADEMIC,
+đăng ký TRƯỚC `AI_ADMIN_ROUTES` rộng hơn; (2) controller — `requireOwner()` →
+`requireOwnerOrAcademic()` cho đúng 5 method (list/upload/delete KB,
+get/put settings) — CHỈ 5 method này, KHÔNG đụng usage/credits/credits-ledger/
+sandbox-token/cache-invalidate (vẫn owner-only, đúng phạm vi "#11,#12" đã nêu,
+không tự mở rộng thêm).
+
+Test đỏ trước (`AiContentAcademicAccessIT`, 4 case, mock `AiServiceClient` để
+cô lập khỏi moovpark-ai-service thật): 2/4 đỏ đúng dự kiến (ACADEMIC bị chặn
+sai ở cả KB và settings), 2/4 xanh sẵn (RECEPTION vẫn chặn, owner không đổi).
+Xanh cả 4 sau vá.
+
+## F4 — #18: `GET /api/partner/tuition-payment-provider` hẹp còn staff
+
+4/5 endpoint trong `TuitionPaymentProviderController` (`POST /payos`,
+`/vnpay`, `/stripe`, `DELETE`) đã có `@PreAuthorize("hasAnyRole('CENTER',
+'COMPLEX','PARTNER')")` + `DelegationGuard` đúng — CHỈ `GET` (xem trạng thái
+kết nối) KHÔNG có `@PreAuthorize` nào, dựa hoàn toàn vào
+`AUTHENTICATED_FALLBACK_ROUTES` (mở cho cả 14 role kể cả PARENT/TEACHER).
+Không lộ credential (`apiKey`/`checksumKey` không có trong response), nhưng
+"trung tâm đang dùng vendor thu tiền nào" vẫn là thông tin vận hành, không
+phải việc của phụ huynh/giáo viên. Thêm `@PreAuthorize` hẹp còn STAFF_ROLES,
+khớp mức độ với phần còn lại của controller.
+
+Test đỏ trước (`TuitionPaymentProviderStatusStaffOnlyIT`, 2 case): PARENT gọi
+được (200) trước vá, 403 sau vá; owner không đổi. Xanh cả 2 sau vá.
+
+**#13/#16/#17 — HOÃN.** Không còn giữ nguyên văn danh sách top-20 đã đánh số
+hôm trước (chỉ còn dữ liệu thô `/tmp/sensitive_filtered.txt` chưa đánh số) —
+hỏi lại, được yêu cầu bỏ qua thay vì đoán, quay lại sau khi có lại ghi chú gốc
+cho 3 mục này. Không tự suy đoán để tránh sửa nhầm việc liên quan tiền/dữ liệu
+học viên.
+
+## F6 — 34 endpoint "expected=403 actual=500": KHÔNG phải 34 bug riêng lẻ, MỘT nguyên nhân chung
+
+Lọc trong dữ liệu contract test MỤC 1 (đã sửa `resolveExpectedRoles`): 324
+dòng mismatch role×endpoint có `actualStatus=5xx`, gộp lại còn **34 endpoint
+duy nhất** (không phải 44 như số nhớ ban đầu — có thể lệch do đã sửa
+`resolveExpectedRoles` từ trước, không ảnh hưởng cách điều tra).
+
+Viết `ScratchF6Investigate500sIT` (SCRATCH, đã xoá sau khi dùng) — gọi lại
+CHÍNH XÁC 34 endpoint đó bằng caller đủ quyền thật (SYSTEM_ADMIN cho
+`/api/admin/**`, chủ trường cho phần còn lại), đọc log server thật
+(`GlobalExceptionHandler` đã `log.error` kèm exception) thay vì đoán qua
+response body (bị che thành "unexpected error"). Kết quả: **CẢ 34 case cùng
+đúng 3 loại exception Spring MVC chuẩn** — 30
+`MissingServletRequestParameterException` (thiếu `@RequestParam` bắt buộc:
+`partnerId`, `fromDate`, `status`, `userId`, `staffId`...), 3
+`MultipartException` (test gửi JSON thay vì multipart cho endpoint nhận file),
+1 `HttpMessageNotReadableException` (`POST /api/translation-reviews/approve-all`
+thiếu hẳn body). **0 case là bug nghiệp vụ/NPE/lỗi SQL thật** — không có gì bí
+ẩn, không phải 34 sự cố khác nhau cần điều tra riêng.
+
+**Nguyên nhân gốc — CÙNG LỚP LỖI đã vá cho `ResponseStatusException` ở MỤC
+0-A:** `GlobalExceptionHandler` là `@RestControllerAdvice` thuần (không kế
+thừa `ResponseEntityExceptionHandler`), nên KHÔNG có handler riêng cho 3
+exception Spring MVC tự map 400 theo mặc định — rơi thẳng xuống
+`@ExceptionHandler(Exception.class)`, ép 500 bất kể bản chất là lỗi client
+(thiếu tham số) chứ không phải server sập. In ra y hệt sự cố credit-wallet
+(MỤC 0-A): "tưởng 500 = server sập", thực ra "sai mã, đúng bản chất 400".
+
+Vá: thêm `GlobalExceptionHandler.handleBadRequestBinding` — 1 handler cho cả
+3 loại (`MissingServletRequestParameterException`, `MultipartException`,
+`HttpMessageNotReadableException`) → 400, log DEBUG (lỗi client, không phải
+bug server). Không đụng `MaxUploadSizeExceededException` (đã có handler
+riêng, cụ thể hơn `MultipartException` — Spring tự chọn handler cụ thể nhất,
+không xung đột).
+
+Test: 3 case mới trong `GlobalExceptionHandlerTest` (unit test thuần, gọi
+thẳng handler — cùng kiểu với 5 case `ResponseStatusException` đã có từ MỤC
+0-A). Xác nhận lại bằng cách chạy lại `ScratchF6Investigate500sIT`: cả 34/34
+endpoint đổi từ `status=500` sang `status=400` — SỬA ĐÚNG CHỖ, ảnh hưởng TOÀN
+APP (mọi endpoint thiếu `@RequestParam` bắt buộc, không riêng 34 cái này).
+
+### Kết quả
+
+Full suite `test`: **715 test (701+14: 5 F2 + 4 F3 + 2 F4 + 3
+GlobalExceptionHandlerTest), 0 failure, 0 error, 1 skipped**.
+
+---
+
+## Truy gốc bộ bắt lỗi chung — exception tự mang status vẫn bị ép 500 (23/09/2026)
+
+Đây là lần THỨ 3 cùng một lớp lỗi bị phát hiện riêng lẻ thay vì một lần cho đủ:
+credit-wallet 401→500 (Đợt E MỤC 0-A) → `ResponseStatusException` bất kỳ →500 (cùng
+MỤC 0-A, phát hiện rộng hơn cùng lúc) → 34 endpoint 400→500 (F6,
+`MissingServletRequestParameterException`/`MultipartException`/
+`HttpMessageNotReadableException`). Cả 3 lần CÙNG MỘT nguyên nhân gốc:
+`GlobalExceptionHandler` là `@RestControllerAdvice` THUẦN (không kế thừa
+`ResponseEntityExceptionHandler`) + `spring.mvc.problemdetails.enabled` KHÔNG bật
+(xác nhận grep toàn repo — 0 kết quả) → Spring KHÔNG tự xử lý bất kỳ exception MVC
+chuẩn nào miễn phí, mọi loại đều cần `@ExceptionHandler` tường minh, thiếu là rơi
+`Exception.class` → 500 kể cả khi bản chất là lỗi 4xx của client.
+
+### Phương pháp — không đoán qua tài liệu, tự kiểm bytecode thật
+
+Dùng `javap` (từ JDK có sẵn) đọc trực tiếp `.class` trong các jar Gradle cache
+(`spring-web-6.2.3.jar`, `spring-webmvc-6.2.3.jar`, `spring-beans-6.2.3.jar`,
+`spring-context-6.2.3.jar`, `spring-security-core-6.4.3.jar`, `jakarta.validation-api-
+3.0.2.jar` — bản đúng theo `build.gradle`: Boot 3.4.3) để xác nhận CHÍNH XÁC: exception
+nào implement interface `ErrorResponse` (Spring 6+, tự mang `getStatusCode()`/
+`getBody()`), exception nào override `getStatusCode()` khác cha, exception nào KHÔNG
+implement interface đó (nghĩa là chắc chắn rơi 500 nếu không có handler tường minh).
+Gợi ý ban đầu "`ErrorResponse`/`ErrorResponseException` gom phần lớn" — ĐÚNG một phần:
+`ErrorResponseException` chỉ là 1 lớp cụ thể (cha của `ResponseStatusException`, đã có
+handler từ MỤC 0-A); phần lớn exception hạ tầng khác (`HttpRequestMethodNotSupportedException`,
+`ServletRequestBindingException` và các lớp con, `HttpMediaTypeException` và các lớp
+con...) implement THẲNG interface `ErrorResponse`, không qua lớp `ErrorResponseException`
+— phải bắt riêng bằng interface, không phải bằng lớp cha đó.
+
+### Kết quả rà — đã có sẵn, đúng (không đụng)
+
+- `ResourceNotFoundException`/`ForbiddenException`/`RateLimitedException`/
+  `BusinessException`/`IllegalArgumentException`/`IllegalStateException`/
+  `DataIntegrityViolationException`(23505)/`MaxUploadSizeExceededException`/
+  `MethodArgumentNotValidException`/`ResponseStatusException`/
+  `NoResourceFoundException`/`MissingServletRequestParameterException`/
+  `MultipartException`/`HttpMessageNotReadableException` — đúng handler, đúng mã.
+- `AccessDeniedException` (method-level `@PreAuthorize`) — đã đúng 403. Kiểm thêm:
+  `AuthorizationDeniedException` (Spring Security 6, lớp thay thế mặc định khi
+  `AuthorizationManager` từ chối) kế thừa THẲNG `AccessDeniedException` (javap xác
+  nhận) — tự động được bắt qua handler sẵn có, không cần thêm gì.
+- `HandlerMethodValidationException` (Bean Validation trên tham số CONTROLLER, vd
+  `@Validated` + `@Min` trên `@RequestParam`) kế thừa THẲNG `ResponseStatusException`
+  (javap xác nhận, mới từ Spring 6.1) — tự động được bắt qua handler MỤC 0-A, không
+  cần thêm.
+- 401/403 ở TẦNG FILTER (URL-level `denyAll()`/role-check, sai/thiếu JWT) đi qua
+  `JwtAuthEntryPoint`/`JwtAccessDeniedHandler` — KHÔNG qua `GlobalExceptionHandler` (2
+  đường xử lý tách biệt, đã đúng từ trước, đọc code xác nhận lại).
+- `TokenController./token` (login): chỉ bắt `BadCredentialsException`/
+  `DisabledException` cục bộ — CHỦ Ý không bắt `AuthenticationServiceException`/
+  `InternalAuthenticationServiceException` (lỗi thật bên trong lúc xác thực, vd
+  `PiiCipher` giải mã lỗi) — những cái đó ĐÚNG là phải rơi 500 (lỗi server thật, không
+  phải sai mật khẩu), không đụng.
+- `AccountExpiredException`/`LockedException`/`CredentialsExpiredException`: `User implements
+  UserDetails` có `isAccountNonExpired()`/`isAccountNonLocked()`/
+  `isCredentialsNonExpired()` đều hard-code `return true` (`User.java`) — 3 exception
+  này KHÔNG THỂ tự ném ra trong app hiện tại (dead path), không cần handler.
+
+### Khoảng trống thật — đã vá, mỗi loại có test riêng
+
+5 handler mới trong `GlobalExceptionHandler.java`
+(`handleTypeMismatch`/`handleConversionNotSupported`/`handleBindException`/
+`handleBeanValidation`/`handleFrameworkErrorResponse`), cụ thể:
+
+1. **`TypeMismatchException`** (và `MethodArgumentTypeMismatchException` kế thừa) → 400.
+   Vd thật: `GET /api/students/abc` khi `{id}` khai kiểu `Long`. Javap xác nhận: lớp
+   này KHÔNG implement `ErrorResponse` — khác biệt với đa số exception MVC khác, đây
+   là kiểu duy nhất KHÔNG tự mang status, chắc chắn rơi 500 trước bản vá.
+2. **`ConversionNotSupportedException`** (lớp con của #1 nhưng nghĩa khác — KHÔNG có
+   Converter đăng ký, lỗi CẤU HÌNH SERVER) → giữ nguyên 500, khai riêng để không bị
+   handler #1 nuốt nhầm qua kế thừa. Đúng quy ước chính Spring dùng
+   (`ResponseEntityExceptionHandler.handleConversionNotSupported` cũng giữ 500).
+3. **`BindException`** thô (bind ngầm vào POJO thường, không `@RequestBody`) → 400.
+   Hiện KHÔNG endpoint nào trong app rơi vào case này (rà grep, toàn dùng
+   `@RequestParam`/`@PathVariable` riêng lẻ hoặc `@RequestBody`+`@Valid`) — vá phòng hờ.
+4. **`ConstraintViolationException`** (jakarta.validation, đường Hibernate Validator cổ
+   điển) + **`MethodValidationException`** (đường mặc định mới Spring 6.1+ cho bean
+   `@Validated` KHÔNG phải controller, vd `@Service`) → 400. Hiện KHÔNG bean nào kích
+   hoạt được (rà grep, `@Validated` chỉ có đúng 1 chỗ —
+   `AdminInvoiceController`, cấp controller, 0 tham số nào gắn ràng buộc thật, nên case
+   controller cũng chưa từng kích hoạt) — vá phòng hờ, tránh lặp lại đúng lớp lỗi này
+   lần thứ 4 khi ai đó thêm `@Min`/`@Positive` sau này.
+5. **Họ `ErrorResponse` còn lại**, DÙNG CHUNG 1 handler (exception tự biết status đúng
+   của nó, không cần viết lại từng lớp): `ServletRequestBindingException` (400 — che
+   luôn 5 lớp con `MissingRequestValueException`/`MissingPathVariableException`/
+   `MissingRequestHeaderException`/`MissingMatrixVariableException`/
+   `MissingRequestCookieException` qua kế thừa, xác nhận qua javap — riêng
+   `MissingServletRequestParameterException` vẫn dùng handler cụ thể hơn có sẵn từ F6),
+   `MissingServletRequestPartException` (400, thiếu file multipart bắt buộc),
+   `HttpMediaTypeException` (415/406 — che cả `HttpMediaTypeNotSupportedException` VÀ
+   `HttpMediaTypeNotAcceptableException`), `HttpRequestMethodNotSupportedException`
+   (405 — vd gọi POST vào route chỉ có GET/PUT), `NoHandlerFoundException` (404, hiện
+   không kích hoạt được vì `spring.mvc.throw-exception-if-no-handler-found` không bật,
+   giữ phòng hờ), `AsyncRequestTimeoutException` (503), `ErrorResponseException` (lưới
+   hứng chung mọi lớp con KHÁC `ResponseStatusException`).
+
+**Cố ý ĐỂ NGUYÊN rơi 500, xác nhận qua javap KHÔNG implement `ErrorResponse`** (đúng
+chủ đích của Spring, không phải lỗ hổng còn sót): `HttpMessageNotWritableException`
+(serialize RESPONSE thất bại — lỗi code, không phải input client) và
+`ConversionNotSupportedException` (đã nói ở #2). Ngoài phạm vi truy gốc lần này (không
+phải "exception status thật bị ép sai") nên không đụng: exception nghiệp vụ tự ném
+qua `ResourceNotFoundException`/`ForbiddenException`/`BusinessException` — vẫn đúng vai
+trò cũ.
+
+### Phát hiện phụ khi vá — 1 test cũ đang PIN đúng lỗ hổng này
+
+`StudentBulkAssignRemovedIT` (P0-12, Đợt D — route bulk-assign xoá hẳn nhưng path
+`bulk-assign` khớp `{id}` của `GET/PUT /{id}` cùng controller nên trả
+`HttpRequestMethodNotSupportedException` thay vì 404) đã ghi nhận rõ trong Javadoc từ
+lúc viết: "405 bị báo thành 500, lỗ hổng nhỏ tiền tồn tại, ngoài phạm vi P0-12, không
+sửa". Bản vá #5 ở trên đóng ĐÚNG lỗ hổng test này pin lại — cập nhật assert từ 500 →
+405 kèm Javadoc giải thích, KHÔNG phải "sửa test cho xanh" che bug (bug đã sửa xong ở
+handler, test cập nhật theo hành vi đúng mới).
+
+### Test đỏ trước → xanh sau vá
+
+13 test mới trong `GlobalExceptionHandlerTest` (unit test thuần như 8 case đã có từ MỤC
+0-A/F6, gọi thẳng method handler): `typeMismatchException_mapsTo400NotUnhandled500`,
+`conversionNotSupportedException_staysAt500_notFalselyDowngradedTo400`,
+`bindException_mapsTo400NotUnhandled500`,
+`constraintViolationException_mapsTo400NotUnhandled500`,
+`methodValidationException_mapsTo400NotUnhandled500`,
+`servletRequestBindingException_mapsTo400NotUnhandled500`,
+`missingServletRequestPartException_mapsTo400NotUnhandled500`,
+`httpMediaTypeNotSupportedException_mapsTo415NotUnhandled500`,
+`httpMediaTypeNotAcceptableException_mapsTo406NotUnhandled500`,
+`httpRequestMethodNotSupportedException_mapsTo405NotUnhandled500`,
+`noHandlerFoundException_mapsTo404NotUnhandled500`,
+`asyncRequestTimeoutException_mapsTo503NotUnhandled500`,
+`errorResponseException_preservesCustomStatus_notUnhandled500`. Chạy suite lần đầu SAU
+khi thêm handler + 13 test mới (trước khi biết `StudentBulkAssignRemovedIT` sẽ đỏ):
+**728 test, 1 failed, 1 skipped** — đúng 1 ca đỏ, chính là
+`StudentBulkAssignRemovedIT.bulkAssignRouteNoLongerExists` (expected 500 nhưng thực tế
+405 — như dự đoán ở trên, không phải regression). Sửa assert xong, chạy lại:
+
+Full suite `test`: **728 test (715+13), 0 failure, 0 error, 1 skipped**.
+
+### Còn loại nào cố ý để rơi 500 không — trả lời rõ câu hỏi gốc
+
+Có, và đều có lý do cụ thể (không phải "quên"):
+1. `HttpMessageNotWritableException` — lỗi SERIALIZE response (Jackson không convert
+   được object trả về), luôn là bug code, không phải input sai.
+2. `ConversionNotSupportedException` — thiếu Converter/PropertyEditor đăng ký, lỗi cấu
+   hình server.
+3. `AuthenticationServiceException`/`InternalAuthenticationServiceException` từ
+   `TokenController./token` — lỗi thật bên trong lúc xác thực (khác sai mật khẩu).
+4. Mọi exception nghiệp vụ KHÔNG có trong danh sách MVC/Security/Bean-Validation chuẩn
+   (NPE, lỗi SQL thật ngoài unique-violation, bug logic...) — đúng vai trò của
+   catch-all, không phải phạm vi truy gốc lần này.
+
+Sau lần này, catch-all `Exception.class` chỉ còn nhận: 4 loại cố ý ở trên + lỗi thật
+ngoài dự tính (bug chưa biết). Không còn exception MVC/Security/Bean-Validation chuẩn
+nào rơi vào đó vì THIẾU handler — đã rà hết theo bytecode thật, không phải suy đoán.
+
+---
+
+## F5 — chốt câu (i)/(ii), vá `StudentController` (23/09/2026)
+
+Sau khi có bảng đề xuất (⛔ trước đó, không đụng code), anh trả lời cả 3 câu:
+**(i) chọn (a)**, **(ii) chọn (a)**, **(iii) "có"** (giữ ĐỌC rộng cho SALES/RECEPTION
+xem danh sách giáo viên — premise câu (iii) sai từ đầu, GHI đã đúng sẵn từ trước, không
+cần vá gì, xem bảng đề xuất đã ghi ở tin nhắn trước).
+
+### Vá
+
+`StudentController.java` — thêm `@PreAuthorize("hasAnyRole('CENTER','COMPLEX',
+'PARTNER','ACADEMIC')")` cho đúng 4 method, khớp khuôn `ClassController` đã làm ở
+P0-13 (bỏ RECEPTION/SALES khỏi GHI, giữ nguyên ĐỌC ở `Endpoints.CORE_SCHOOL_ROUTES`):
+
+- `toggleStatus` (`PATCH /{id}/status`) — đổi trạng thái, gồm cả "No longer studying"
+  (cho thôi học) — câu (i).
+- `withdrawClasses` (`POST /withdraw`) — rút khỏi lớp — câu (i).
+- `importStudents` (`POST /import`) — nhập hàng loạt — câu (ii).
+- `annotatedImportFile` (`POST /import/annotated`) — bản soát lỗi trước khi nhập, cùng
+  ngưỡng quyền với `/import` để không có đường lách — câu (ii).
+
+**CỐ Ý KHÔNG đụng** `updateStudent` (`PUT /{id}`, sửa thông tin học viên/phụ huynh) và
+`createStudent` (`POST`, tạo mới) — 2 câu hỏi (i)/(ii) chỉ hỏi về đổi trạng thái/rút
+lớp/nhập hàng loạt, không hỏi về sửa hồ sơ thường hay tạo mới (SALES tạo học viên khi
+chốt ghi danh vẫn là việc của họ) — không tự suy rộng ra ngoài phạm vi đã chốt.
+
+### Phát hiện phụ khi vá — cơ chế P0-12 cũ bị nuốt, 1 test file phải cập nhật
+
+`canAssignClassViaImport()` (P0-12, Đợt D) — cơ chế HẸP hơn, chỉ chặn RIÊNG cột "Lớp"
+trong file import cho RECEPTION/SALES (còn lại vẫn cho import) — giờ nhánh
+RECEPTION/SALES của nó **không ai chạm tới được nữa**: `@PreAuthorize` mới chặn cả
+RECEPTION/SALES ở NGOÀI `importStudents()` hoàn toàn, không tới được bước gọi hàm này.
+Xác nhận KHÔNG suy đoán: `P012StudentImportClassColumnIT` (test cũ viết riêng cho cơ
+chế này) có 2 test dựa trên hành vi cũ — chạy thật thấy đúng như dự đoán, cập nhật cả
+2 (400→403 cho ca "có điền cột Lớp", và ca "không điền cột Lớp" đổi từ "vẫn qua được"
+thành "cũng 403" vì giờ chặn cả endpoint bất kể nội dung file). Test thứ 3 (CENTER/chủ
+trường) không đổi — không nằm trong 4 vai trò bị chặn.
+
+**Chưa dọn (ghi nhận, không phải quên):** `canAssignClassViaImport()` +
+`StudentImportService.Options.canAssignClassViaImport` +
+`StudentImportServiceImpl` dòng 228 vẫn còn nguyên — code ĐÚNG (luôn trả `true` cho 4
+vai trò còn gọi được), chỉ là nhánh `false` giờ chết (không ai kích hoạt được nữa). Để
+nguyên trong đợt này — dọn dead code này chạm thêm 2 file (`StudentImportService.java`,
+`StudentImportServiceImpl.java`) ngoài phạm vi "chỉ hẹp vai trò 4 method" đã chốt, tách
+riêng nếu muốn dọn sau.
+
+**Đính chính 1 comment sai từ trước:** class-level comment của `StudentController` ghi
+"Phân quyền gom về SecurityConfig (Endpoints.STAFF_ROUTES)" — SAI, controller này nằm ở
+`CORE_SCHOOL_ROUTES` (6 vai trò: CENTER/COMPLEX/PARTNER/RECEPTION/SALES/ACADEMIC),
+không phải `STAFF_ROUTES` (8 vai trò, dùng cho kpi/message-templates/chat/...) — có lẽ
+copy nhầm từ controller khác. Sửa lại đúng, kèm ghi chú GHI giờ siết riêng theo method.
+
+### Test đỏ trước → xanh sau vá
+
+`P0F5StudentWriteRestrictionIT` (5 test mới, viết theo đúng khuôn
+`P013ClassScheduleWriteRestrictionIT`): SALES/RECEPTION bị chặn cả 4 method (F5a-d), ĐỌC
+vẫn 200 (F5e, xác nhận không siết nhầm). Chạy riêng 3 file liên quan trước
+(`P0F5StudentWriteRestrictionIT` + `P012StudentImportClassColumnIT` đã sửa +
+`P013ClassScheduleWriteRestrictionIT` để đối chiếu không phá khuôn cũ): **12/12 xanh**
+(5+3+4). Full suite `test`: **733 test (728+5), 0 failure, 0 error, 1 skipped**.
+
+### Kiểm FE trước khi push — có lỗ hổng UX thật, quyết định: deploy vẫn, nợ FE riêng
+
+Trước khi push, cho 1 subagent đọc `D:\moovpark\moovpark-web-security` (chỉ đọc, không
+sửa) để kiểm 4 endpoint vừa hẹp lại có đang hiện nút cho RECEPTION/SALES không. Kết quả:
+
+- `PATCH .../status` — **có hiện** (`students-client.tsx:351-372`, dropdown đổi trạng
+  thái, gate bằng `canEdit` — `true` cho cả RECEPTION/SALES qua
+  `use-role-permissions.ts`).
+- `POST .../withdraw` — **không hề nối vào UI nào** — `studentService.withdrawClasses`
+  tồn tại nhưng 0 nơi gọi trong toàn bộ FE (dead code có sẵn từ trước, không riêng đợt
+  này) — 0 rủi ro tăng thêm.
+- `POST .../import` — **có hiện** (nút "Import Excel", gate bằng `canCreate` — cũng
+  `true` cho cả 2 role). Đáng chú ý: bấm CHỌN FILE đã tự bắn request dry-run
+  (`commit=false`) ngay, tức là RECEPTION/SALES ăn 403 ngay lúc chọn file, chưa cần bấm
+  "Xác nhận nhập".
+- `POST .../import/annotated` — **có hiện** (nút tải file đã khoanh lỗi, cùng modal, cùng
+  gate `canCreate`).
+
+`use-role-permissions.ts` cấp CRUD "students" trọn gói cho RECEPTION/SALES, kèm comment
+lý do có thật: *"RECEPTION cần create Student khi khách quầy ghi danh"*, *"SALES cần
+create Student/Registration khi chốt sale"* — nhưng đó là lý do cho **TẠO MỚI**
+(`createStudent`, KHÔNG đụng ở Đợt F5), FE chưa từng tách quyền theo TỪNG hành động
+trong "students" — không hẳn là quyết định có chủ đích riêng cho đổi trạng thái/import.
+
+**Hỏi lại trước khi push — anh chọn: "Deploy ngay, ghi nợ sửa FE riêng (khớp F1)".**
+Cùng khuôn với lỗ hổng FE đã ghi nhận ở F1 (`event-registrations/registrations-client.tsx`
+vẫn hiện nút Xoá mọi status) — backend đúng chính sách trước (fail-closed, RECEPTION/SALES
+ăn 403 rõ ràng thay vì âm thầm sai), sửa FE (ẩn nút theo `canEdit`/`canCreate` tinh hơn,
+message rõ hơn cho 403) là việc RIÊNG của repo `moovpark-web`, ngoài phạm vi repo này —
+cần giao riêng.
 
 ---

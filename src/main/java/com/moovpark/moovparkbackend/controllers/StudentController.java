@@ -22,6 +22,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -31,7 +32,11 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/partner/students")
 @RequiredArgsConstructor
-// Phân quyền gom về SecurityConfig (Endpoints.STAFF_ROUTES).
+// ĐỌC: gom về SecurityConfig (Endpoints.CORE_SCHOOL_ROUTES — CENTER/COMPLEX/
+// PARTNER/RECEPTION/SALES/ACADEMIC, không phải STAFF_ROUTES). GHI nhạy cảm
+// (đổi trạng thái/cho thôi học/nhập hàng loạt) siết riêng bằng @PreAuthorize
+// trên từng method bên dưới — cùng khuôn ClassController đã làm ở P0-13, áp
+// dụng cho students sau khi chốt nghiệp vụ (ROLE-AUDIT Đợt F5, 23/09/2026).
 @Tag(name = "Partner - Students", description = "Student management for Partner")
 public class StudentController {
 
@@ -160,7 +165,15 @@ public class StudentController {
      *   -> Stateless, khong ton bo nho/temp-file + TTL. Re-validate luc commit con la
      *      diem CONG: bat duoc thay doi data giua 2 pha (vd PH vua duoc tao boi admin khac).
      */
+    /**
+     * ROLE-AUDIT Đợt F5 (23/09/2026): trước đây RECEPTION/SALES gọi được nhập
+     * hàng loạt y hệt CENTER/COMPLEX/PARTNER/ACADEMIC (chỉ cột "Lớp" trong file bị
+     * chặn riêng qua {@link #canAssignClassViaImport}, P0-12) — hẹp lại khớp
+     * {@code ClassController} đã làm cho lớp ở P0-13, theo quyết định nghiệp vụ
+     * (i)/(ii) của anh: SALES không tự nhập hàng loạt học viên được nữa.
+     */
     @Operation(summary = "Import students from Excel (commit=false = preview, true = apply)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<StudentImportResult> importStudents(
             @RequestPart("file") MultipartFile file,
@@ -181,8 +194,13 @@ public class StudentController {
         return !user.getRoles().contains(UserRole.RECEPTION) && !user.getRoles().contains(UserRole.SALES);
     }
 
-    /** File goc + cot Ket qua/Ly do, to mau dong loi — user sua tai cho roi upload lai. Khong ghi DB. */
+    /**
+     * File goc + cot Ket qua/Ly do, to mau dong loi — user sua tai cho roi upload lai. Khong ghi DB.
+     * Cung nguong quyen voi {@link #importStudents} (Dot F5) — day la buoc soat loi
+     * TRUOC khi nhap that, khong tach rieng de tranh RECEPTION/SALES lach qua duong nay.
+     */
     @Operation(summary = "Return the uploaded file annotated with per-row import result (no write)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PostMapping(value = "/import/annotated", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<byte[]> annotatedImportFile(
             @RequestPart("file") MultipartFile file,
@@ -206,7 +224,14 @@ public class StudentController {
         return ResponseEntity.ok().build();
     }
 
+    /**
+     * ROLE-AUDIT Đợt F5 (23/09/2026): đổi trạng thái gồm cả "No longer studying"
+     * (cho thôi học) — trước đây RECEPTION/SALES gọi được y hệt CENTER/COMPLEX/
+     * PARTNER/ACADEMIC, không có gì phân biệt. Hẹp lại theo quyết định nghiệp vụ
+     * (i) của anh, khớp khuôn {@code ClassController} đã làm ở P0-13.
+     */
     @Operation(summary = "Toggle student status")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PatchMapping("/{id}/status")
     public ResponseEntity<Void> toggleStatus(
             @PathVariable Integer id,
@@ -218,7 +243,12 @@ public class StudentController {
 
     // bulk-assign xoá hẳn (ROLE-AUDIT P0-12, Đợt D, 22/09/2026) — 0 client.
 
+    /**
+     * ROLE-AUDIT Đợt F5 (23/09/2026): rút học viên khỏi lớp — cùng lý do với
+     * {@link #toggleStatus}, hẹp lại theo quyết định nghiệp vụ (i) của anh.
+     */
     @Operation(summary = "Withdraw student from classes")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','ACADEMIC')")
     @PostMapping("/withdraw")
     public ResponseEntity<Void> withdrawClasses(
             @Valid @RequestBody WithdrawRequest request,

@@ -1,9 +1,29 @@
 package com.moovpark.moovparkbackend.exceptions;
 
+import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.ConversionNotSupportedException;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.BindException;
+import org.springframework.validation.method.MethodValidationException;
+import org.springframework.validation.method.MethodValidationResult;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -66,6 +86,37 @@ class GlobalExceptionHandlerTest {
         assertEquals(502, pd.getStatus());
     }
 
+    /**
+     * ROLE-AUDIT Đợt F6 (23/09/2026) — phát hiện điều tra 34 endpoint trả 500 "bất
+     * ngờ" trong contract test MỤC 1: cả 34 cùng 1 nguyên nhân — thiếu
+     * {@code @RequestParam} bắt buộc, không phải bug nghiệp vụ riêng lẻ nào. Cùng
+     * lớp lỗi "status thật bị catch-all ép thành 500" đã vá cho
+     * {@link ResponseStatusException} ở MỤC 0-A.
+     */
+    @Test
+    void missingServletRequestParameter_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBadRequestBinding(
+                new MissingServletRequestParameterException("partnerId", "Integer"));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void multipartException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBadRequestBinding(
+                new MultipartException("Current request is not a multipart request"));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void httpMessageNotReadableException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBadRequestBinding(
+                new HttpMessageNotReadableException("Required request body is missing"));
+
+        assertEquals(400, pd.getStatus());
+    }
+
     @Test
     void genericException_stillMapsTo500() {
         // Lỗi thật (không chủ động ném status) vẫn phải rơi xuống handleGlobalException -> 500.
@@ -73,5 +124,122 @@ class GlobalExceptionHandlerTest {
         ProblemDetail pd = handler.handleGlobalException(new RuntimeException("unexpected boom"));
 
         assertEquals(500, pd.getStatus());
+    }
+
+    /*
+     * ROLE-AUDIT Đợt F, truy gốc (23/09/2026) — rà lại toàn bộ exception Spring MVC / Spring
+     * Security / Bean Validation tự sinh kèm status riêng, đối chiếu bytecode thật (javap trên
+     * spring-web/webmvc/beans-6.2.3.jar). Mỗi loại bổ sung dưới đây có đúng 1 test khẳng định
+     * đúng mã, không phải 500 — xem docs/security/ROLE-FIX-LOG.md để biết vì sao từng loại.
+     */
+
+    @Test
+    void typeMismatchException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleTypeMismatch(
+                new TypeMismatchException("abc", Long.class));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void conversionNotSupportedException_staysAt500_notFalselyDowngradedTo400() {
+        // Lớp con của TypeMismatchException nhưng nghĩa khác hẳn: KHÔNG có Converter đăng ký —
+        // lỗi cấu hình của server, không phải giá trị sai của client. Phải giữ 500.
+        ProblemDetail pd = handler.handleConversionNotSupported(
+                new ConversionNotSupportedException("abc", Long.class, new RuntimeException("no converter")));
+
+        assertEquals(500, pd.getStatus());
+    }
+
+    @Test
+    void bindException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBindException(
+                new BindException(new Object(), "target"));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void constraintViolationException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBeanValidation(
+                new ConstraintViolationException("size must be between 1 and 100", Set.of()));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void methodValidationException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleBeanValidation(
+                new MethodValidationException(MethodValidationResult.emptyResult()));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void servletRequestBindingException_mapsTo400NotUnhandled500() {
+        // Che luôn MissingRequestValueException/MissingPathVariableException/
+        // MissingRequestHeaderException/MissingMatrixVariableException/MissingRequestCookieException
+        // qua kế thừa (xác nhận qua javap, không unit-test riêng từng lớp con — cùng handler).
+        ProblemDetail pd = handler.handleFrameworkErrorResponse(
+                new ServletRequestBindingException("Missing required value"));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void missingServletRequestPartException_mapsTo400NotUnhandled500() {
+        ProblemDetail pd = handler.handleFrameworkErrorResponse(
+                new MissingServletRequestPartException("file"));
+
+        assertEquals(400, pd.getStatus());
+    }
+
+    @Test
+    void httpMediaTypeNotSupportedException_mapsTo415NotUnhandled500() {
+        ProblemDetail pd = handler.handleFrameworkErrorResponse(
+                new HttpMediaTypeNotSupportedException("Content-Type not supported"));
+
+        assertEquals(415, pd.getStatus());
+    }
+
+    @Test
+    void httpMediaTypeNotAcceptableException_mapsTo406NotUnhandled500() {
+        ProblemDetail pd = handler.handleFrameworkErrorResponse(
+                new HttpMediaTypeNotAcceptableException("No acceptable representation"));
+
+        assertEquals(406, pd.getStatus());
+    }
+
+    @Test
+    void httpRequestMethodNotSupportedException_mapsTo405NotUnhandled500() {
+        ProblemDetail pd = handler.handleFrameworkErrorResponse(
+                new HttpRequestMethodNotSupportedException("DELETE"));
+
+        assertEquals(405, pd.getStatus());
+    }
+
+    @Test
+    void noHandlerFoundException_mapsTo404NotUnhandled500() {
+        ProblemDetail pd = handler.handleFrameworkErrorResponse(
+                new NoHandlerFoundException("GET", "/api/does-not-exist", new HttpHeaders()));
+
+        assertEquals(404, pd.getStatus());
+    }
+
+    @Test
+    void asyncRequestTimeoutException_mapsTo503NotUnhandled500() {
+        ProblemDetail pd = handler.handleFrameworkErrorResponse(new AsyncRequestTimeoutException());
+
+        assertEquals(503, pd.getStatus());
+    }
+
+    @Test
+    void errorResponseException_preservesCustomStatus_notUnhandled500() {
+        // Lưới hứng chung cho lớp con trực tiếp KHÁC ResponseStatusException (đã có handler
+        // riêng cụ thể hơn, vẫn thắng đúng — xem responseStatusException* ở trên).
+        ProblemDetail pd = handler.handleFrameworkErrorResponse(
+                new ErrorResponseException(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertEquals(503, pd.getStatus());
     }
 }

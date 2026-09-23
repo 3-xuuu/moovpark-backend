@@ -1,17 +1,34 @@
 package com.moovpark.moovparkbackend.exceptions;
 
+import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
+import org.springframework.beans.ConversionNotSupportedException;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.validation.BindException;
+import org.springframework.validation.method.MethodValidationException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.net.URI;
@@ -19,6 +36,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * GlobalExceptionHandler - RFC 7807 Problem Detail (Spring 6)
@@ -277,6 +295,218 @@ public class GlobalExceptionHandler {
 
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(status, message);
         problemDetail.setTitle(status.getReasonPhrase());
+        problemDetail.setType(URI.create("https://moovpark.com/errors/" + status.value()));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
+        return problemDetail;
+    }
+
+    /**
+     * ROLE-AUDIT Đợt F6 (23/09/2026): phát hiện khi điều tra 34 endpoint trả 500 bất
+     * ngờ trong contract test MỤC 1 — TOÀN BỘ 34 case đều CÙNG một nguyên nhân,
+     * không phải bug nghiệp vụ riêng lẻ nào: thiếu {@code @RequestParam} bắt buộc
+     * (30 case {@link MissingServletRequestParameterException}), gửi JSON thay vì
+     * multipart cho endpoint nhận file (3 case {@link MultipartException}), hoặc
+     * thiếu hẳn request body (1 case {@link HttpMessageNotReadableException}) — cả
+     * 3 lớp exception này Spring MVC tự map 400 theo mặc định, nhưng
+     * {@code @RestControllerAdvice} có {@code @ExceptionHandler(Exception.class)}
+     * BẮT TRƯỚC hành vi mặc định đó (Spring chọn handler khớp kiểu CỤ THỂ nhất
+     * trong số các {@code @ExceptionHandler} đã khai, không phải hành vi framework
+     * chưa bị override) → rơi thẳng xuống {@link #handleGlobalException}, ép 500.
+     * CÙNG LỚP LỖI với {@link ResponseStatusException} đã vá ở Đợt E MỤC 0-A (event
+     * credit-wallet: request thiếu dữ liệu, tưởng "server sập" nhưng thực ra là
+     * "thiếu tham số" — chỉ hiện sai mã, không phải lỗ hổng phân quyền).
+     *
+     * <p>Log DEBUG (client gửi thiếu, không phải bug server) — khác {@code ERROR}
+     * của {@link #handleGlobalException}.</p>
+     */
+    @ExceptionHandler({MissingServletRequestParameterException.class, MultipartException.class,
+            HttpMessageNotReadableException.class})
+    public ProblemDetail handleBadRequestBinding(Exception ex) {
+        String message = "Missing or malformed request data: " + ex.getMessage();
+        log.debug("Bad request binding ({}): {}", ex.getClass().getSimpleName(), ex.getMessage());
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, message);
+        problemDetail.setTitle("Bad Request");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/bad-request"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
+        return problemDetail;
+    }
+
+    /**
+     * ROLE-AUDIT Đợt F, truy gốc (23/09/2026): rà LẠI TOÀN BỘ danh sách exception Spring MVC /
+     * Spring Security / Bean Validation tự sinh kèm status riêng, đối chiếu bytecode thật
+     * (javap trên spring-web/webmvc/beans-6.2.3.jar, KHÔNG đoán qua tài liệu) để tìm nốt những
+     * gì còn rơi vào {@link #handleGlobalException}. Đây là lần thứ 3 cùng một lớp lỗi bị phát
+     * hiện riêng lẻ (credit-wallet 401→500 ở MỤC 0-A, rồi 34 endpoint ở F6) — làm một lần cho đủ
+     * thay vì vá tiếp từng cái khi bị phát hiện.
+     *
+     * <p>{@code TypeMismatchException}: ném khi giá trị {@code @PathVariable}/{@code @RequestParam}
+     * không convert được sang kiểu khai báo (vd {@code GET /api/students/abc} với {id} kiểu
+     * {@code Long}) — lỗi CỦA CLIENT. Xác nhận qua javap: lớp này (và
+     * {@code MethodArgumentTypeMismatchException} kế thừa nó) KHÔNG implement {@code ErrorResponse}
+     * — khác với phần lớn exception MVC khác đã được Spring 6 gắn sẵn status, lớp này hoàn toàn
+     * không tự mang status nào, dựa vào quy ước xử lý riêng của
+     * {@code ResponseEntityExceptionHandler} (app này không kế thừa lớp đó — xem class Javadoc) —
+     * nên trước bản vá này chắc chắn rơi thẳng xuống catch-all.</p>
+     */
+    @ExceptionHandler(TypeMismatchException.class)
+    public ProblemDetail handleTypeMismatch(TypeMismatchException ex) {
+        String message = "Invalid value" + (ex.getPropertyName() != null ? " for '" + ex.getPropertyName() + "'" : "")
+                + ": " + ex.getValue();
+        log.debug("Type mismatch: {}", message);
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, message);
+        problemDetail.setTitle("Bad Request");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/bad-request"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
+        return problemDetail;
+    }
+
+    /**
+     * {@code ConversionNotSupportedException} kế thừa {@link TypeMismatchException} nhưng bản
+     * chất khác hẳn: KHÔNG có Converter/PropertyEditor nào đăng ký cho kiểu đích — lỗi cấu hình
+     * CỦA SERVER, không phải giá trị sai của client. Giữ 500, đúng quy ước
+     * {@code ResponseEntityExceptionHandler.handleConversionNotSupported} của chính Spring (khác
+     * {@code handleTypeMismatch} ở trên). Khai riêng để KHÔNG bị rơi vào handler 400 phía trên qua
+     * kế thừa — Spring chọn handler khớp kiểu cụ thể nhất với type thật của exception, nên khai
+     * tường minh ở đây luôn thắng {@code TypeMismatchException} cho đúng riêng lớp con này.
+     */
+    @ExceptionHandler(ConversionNotSupportedException.class)
+    public ProblemDetail handleConversionNotSupported(ConversionNotSupportedException ex) {
+        return handleGlobalException(ex);
+    }
+
+    /**
+     * {@code BindException} thô — request bind vào một object thường (implicit
+     * {@code @ModelAttribute} cho param không phải {@code @RequestBody}) mà không có tham số
+     * {@code BindingResult} theo sau để tự bắt lỗi. {@link MethodArgumentNotValidException} (case
+     * {@code @Valid @RequestBody}, đã có handler riêng phía trên) là lớp con của chính
+     * {@code BindException} — handler cụ thể hơn đó vẫn thắng cho đúng case của nó, đây chỉ bắt
+     * phần còn lại. Hiện KHÔNG có endpoint nào trong app dùng kiểu bind ngầm này (rà bằng grep,
+     * toàn bộ dùng {@code @RequestParam}/{@code @PathVariable} riêng lẻ hoặc {@code @RequestBody}
+     * + {@code @Valid}) — thêm phòng hờ, cùng lý do với {@link #handleBeanValidation}.
+     */
+    @ExceptionHandler(BindException.class)
+    public ProblemDetail handleBindException(BindException ex) {
+        String defaultMsg = "Validation failed for request parameters.";
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, defaultMsg);
+        problemDetail.setTitle("Validation Error");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/validation-error"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", defaultMsg);
+
+        Map<String, String> errors = new HashMap<>();
+        ex.getBindingResult().getFieldErrors().forEach(error ->
+                errors.put(error.getField(), error.getDefaultMessage()));
+        problemDetail.setProperty("invalidParams", errors);
+
+        return problemDetail;
+    }
+
+    /**
+     * Bean Validation trên tham số PHƯƠNG THỨC của một bean Spring quản lý (vd {@code @Validated}
+     * trên {@code @Service}/{@code @Component} kèm {@code @Min}/{@code @Positive}...) — KHÁC với
+     * validate tham số controller (case đó ra {@code HandlerMethodValidationException}, đã có
+     * handler qua {@link #handleResponseStatusException} vì lớp đó kế thừa thẳng
+     * {@link ResponseStatusException}, xác nhận qua javap). Cả
+     * {@code jakarta.validation.ConstraintViolationException} (đường Hibernate Validator cổ điển)
+     * lẫn {@code MethodValidationException} (đường mặc định mới của Spring 6.1+ cho bean thường)
+     * đều KHÔNG implement {@code ErrorResponse} — không có handler thì rơi thẳng 500 cho một lỗi
+     * rõ ràng là CỦA CLIENT (giá trị không đạt ràng buộc), giống hệt lớp lỗi đã vá 2 lần trước.
+     *
+     * <p>Hiện KHÔNG có bean nào trong app kích hoạt được 2 exception này — rà bằng grep,
+     * {@code @Validated} chỉ xuất hiện đúng 1 chỗ ({@code AdminInvoiceController}, cấp
+     * controller, 0 tham số nào gắn ràng buộc thật) — thêm phòng hờ để người sau gắn
+     * {@code @Min}/{@code @Positive} vào một bean {@code @Validated} không lặp lại đúng lớp lỗi
+     * này lần thứ 4.</p>
+     */
+    @ExceptionHandler({ConstraintViolationException.class, MethodValidationException.class})
+    public ProblemDetail handleBeanValidation(Exception ex) {
+        String message = "Validation failed for method parameters.";
+        if (ex instanceof ConstraintViolationException cve && !cve.getConstraintViolations().isEmpty()) {
+            message = cve.getConstraintViolations().stream()
+                    .map(v -> v.getPropertyPath() + ": " + v.getMessage())
+                    .collect(Collectors.joining("; "));
+        }
+        log.debug("Bean validation failure ({}): {}", ex.getClass().getSimpleName(), message);
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, message);
+        problemDetail.setTitle("Validation Error");
+        problemDetail.setType(URI.create("https://moovpark.com/errors/validation-error"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        problemDetail.setProperty("message", message);
+        return problemDetail;
+    }
+
+    /**
+     * <p>Cả họ exception hạ tầng Spring MVC còn lại tự mang status riêng qua interface
+     * {@link ErrorResponse} (Spring 6+) nhưng chưa có handler nào ở trên bắt riêng — CÙNG NGUYÊN
+     * NHÂN với {@link ResponseStatusException} (MỤC 0-A) và
+     * {@code MissingServletRequestParameterException}/{@code MultipartException}/
+     * {@code HttpMessageNotReadableException} (F6): app này KHÔNG bật
+     * {@code spring.mvc.problemdetails.enabled} (xác nhận grep toàn repo — 0 kết quả) và
+     * {@code GlobalExceptionHandler} là {@code @RestControllerAdvice} thuần, không kế thừa
+     * {@code ResponseEntityExceptionHandler} — nên KHÔNG exception MVC chuẩn nào được Spring tự
+     * xử lý miễn phí, MỌI loại đều cần {@code @ExceptionHandler} tường minh hoặc rơi thẳng
+     * catch-all. Một handler DÙNG CHUNG interface {@code ErrorResponse} (thay vì viết lại status
+     * cho từng lớp — exception đã tự biết status đúng của nó rồi) đóng cả họ này một lần:</p>
+     *
+     * <ul>
+     *   <li>{@link ServletRequestBindingException} (400) — che luôn { {@code MissingRequestValueException},
+     *   {@code MissingPathVariableException}, {@code MissingRequestHeaderException},
+     *   {@code MissingMatrixVariableException}, {@code MissingRequestCookieException} } qua kế
+     *   thừa (xác nhận qua javap: cả 5 lớp con đều kế thừa thẳng lớp này, không lớp nào override
+     *   {@code getStatusCode()} riêng — trừ {@code MissingServletRequestParameterException}, lớp
+     *   con duy nhất ĐÃ có handler cụ thể hơn ở {@link #handleBadRequestBinding}, vẫn thắng đúng
+     *   theo độ cụ thể).</li>
+     *   <li>{@link MissingServletRequestPartException} (400) — thiếu file multipart bắt buộc.</li>
+     *   <li>{@link HttpMediaTypeException} (415/406) — che luôn {@code HttpMediaTypeNotSupportedException}
+     *   VÀ {@code HttpMediaTypeNotAcceptableException} qua kế thừa.</li>
+     *   <li>{@link HttpRequestMethodNotSupportedException} (405) — gọi sai HTTP method (vd DELETE
+     *   vào route chỉ có GET/POST).</li>
+     *   <li>{@link NoHandlerFoundException} (404) — chỉ thật sự ném ra khi
+     *   {@code spring.mvc.throw-exception-if-no-handler-found=true} (app này KHÔNG bật, dùng
+     *   {@link NoResourceFoundException} — đã có handler riêng phía trên); giữ ở đây để không lặp
+     *   lại lỗ hổng nếu cấu hình đó đổi sau này.</li>
+     *   <li>{@link AsyncRequestTimeoutException} (503) — request async (SSE/DeferredResult) quá
+     *   giờ.</li>
+     *   <li>{@link ErrorResponseException} — lưới hứng chung cho MỌI lớp con trực tiếp KHÁC
+     *   {@link ResponseStatusException} (đã có handler cụ thể hơn ở
+     *   {@link #handleResponseStatusException}, vẫn thắng đúng theo độ cụ thể) — phòng hờ Spring
+     *   phiên bản sau thêm lớp con mới.</li>
+     * </ul>
+     *
+     * <p>ĐÃ KIỂM, KHÔNG đưa vào đây vì đúng là phải giữ 500 (server lỗi thật, không phải input
+     * sai của client): {@code HttpMessageNotWritableException} (serialize response thất bại) và
+     * {@code ConversionNotSupportedException} (ở trên, không có Converter đăng ký) — xác nhận qua
+     * javap cả hai KHÔNG implement {@code ErrorResponse}, đúng chủ đích của Spring.</p>
+     */
+    @ExceptionHandler({
+            ServletRequestBindingException.class,
+            MissingServletRequestPartException.class,
+            HttpMediaTypeException.class,
+            HttpRequestMethodNotSupportedException.class,
+            NoHandlerFoundException.class,
+            AsyncRequestTimeoutException.class,
+            ErrorResponseException.class
+    })
+    public ProblemDetail handleFrameworkErrorResponse(ErrorResponse ex) {
+        HttpStatusCode status = ex.getStatusCode();
+        ProblemDetail body = ex.getBody();
+        String message = body.getDetail() != null ? body.getDetail() : status.toString();
+
+        if (status.is5xxServerError()) {
+            log.error("Framework ErrorResponse {} ({}): {}", status, ex.getClass().getSimpleName(), message,
+                    (Throwable) ex);
+        } else {
+            log.debug("Framework ErrorResponse {} ({}): {}", status, ex.getClass().getSimpleName(), message);
+        }
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(status, message);
+        problemDetail.setTitle(body.getTitle() != null ? body.getTitle() : status.toString());
         problemDetail.setType(URI.create("https://moovpark.com/errors/" + status.value()));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("message", message);

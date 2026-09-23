@@ -250,10 +250,33 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         log.info("Registration saved: student={}, class={}", req.studentId(), req.classId());
     }
 
+    /**
+     * ROLE-AUDIT Đợt F1 (23/09/2026): trước đây hard-delete BẤT KỲ status nào —
+     * xoá xong 1 đơn PAID/CONFIRMED là mất dấu tiền đã thu / đã vào lớp vĩnh
+     * viễn, không audit trail nào giữ lại (FE chỉ ẩn nút Xoá cho PENDING/
+     * CANCELLED, KHÔNG phải backend enforce — gọi thẳng API vẫn xoá được).
+     *
+     * <p>CONFIRMED đã có lối thoát đúng: {@code PATCH /{id}/cancel}
+     * ({@link #cancelConfirmed}) — huỷ có kiểm soát (revoke pass, mark
+     * withdrawn, ghi reversal ledger). PAID hiện CHƯA có transition huỷ nào
+     * (chỉ {@code approve}: PENDING→PAID và {@code confirmInvoice}:
+     * PAID→CONFIRMED) — đây là khoảng trống nghiệp vụ có sẵn từ trước, KHÔNG
+     * tự thêm transition mới ở đây (chạm ledger/revenue, cần quyết định riêng
+     * của Partner) — chỉ chặn xoá, báo rõ trong message.</p>
+     */
     @Override
     @Transactional
     public void deleteRequest(Integer requestId, Integer partnerId) {
         var request = findOwnedRequest(requestId, partnerId);
+        if (request.getStatus() == RegistrationStatus.CONFIRMED) {
+            throw new ForbiddenException(
+                    "Đơn đã CONFIRMED không thể xoá trực tiếp — dùng PATCH /{id}/cancel để huỷ có kiểm soát.");
+        }
+        if (request.getStatus() == RegistrationStatus.PAID) {
+            throw new ForbiddenException(
+                    "Đơn đã PAID (đã thu tiền) không thể xoá trực tiếp. Hiện chưa có API huỷ riêng cho " +
+                            "trạng thái PAID — liên hệ kỹ thuật nếu cần huỷ đơn này.");
+        }
         registrationRepository.delete(request);
     }
 

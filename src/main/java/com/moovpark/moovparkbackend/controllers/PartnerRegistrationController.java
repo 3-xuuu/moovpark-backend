@@ -90,7 +90,16 @@ public class PartnerRegistrationController {
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
-    @Operation(summary = "Delete a registration request")
+    /**
+     * ROLE-AUDIT Đợt F1 (23/09/2026): hẹp còn owner-only — trước đây kế thừa
+     * class-level {@code @PreAuthorize} (gồm cả RECEPTION/SALES). Hard-delete
+     * đơn đăng ký là hành động phá huỷ dữ liệu, nặng hơn các thao tác khác của
+     * RECEPTION/SALES trong controller này (xem/tạo/duyệt) — chỉ chủ trường mới
+     * nên gọi được. Status guard (PAID/CONFIRMED chặn) nằm ở tầng service, xem
+     * {@link RegistrationService#deleteRequest}.
+     */
+    @Operation(summary = "Delete a registration request (owner-only, PENDING/CANCELLED chỉ)")
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteRequest(
             @PathVariable Integer id,

@@ -58,8 +58,18 @@ public class TuitionPaymentProviderController {
     private final TuitionPaymentApplyDispatcher applyDispatcher;
     private final DelegationGuard delegationGuard;
 
+    /**
+     * ROLE-AUDIT Đợt F4 (23/09/2026): trước đây KHÔNG có {@code @PreAuthorize}
+     * nào (khác 4 endpoint còn lại trong controller này) — dựa hoàn toàn vào
+     * URL-level {@code AUTHENTICATED_FALLBACK_ROUTES} (mở cho cả 14 role, kể
+     * cả PARENT/TEACHER). Không lộ credential thật, nhưng "trung tâm có đang
+     * dùng vendor thu tiền nào" vẫn là thông tin vận hành, không phải việc của
+     * phụ huynh/giáo viên — hẹp còn STAFF_ROLES, khớp mức độ với phần còn lại
+     * của controller (owner+delegation cho ghi, staff cho đọc).
+     */
     @Operation(summary = "Trạng thái kết nối hiện tại (không lộ apiKey/checksumKey)")
     @GetMapping
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACADEMIC','ACCOUNTANT','HR')")
     public ResponseEntity<ProviderStatus> getStatus(@AuthenticationPrincipal User user) {
         return ResponseEntity.ok(providerService.getStatus(getPartnerId(user)));
     }
