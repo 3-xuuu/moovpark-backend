@@ -3529,6 +3529,35 @@ Không làm ngay theo đúng tinh thần "chỉ dừng khi 🔴".
 
 Commit: `f2afcef` (fix, đã có), `9523376` (build fix, đã có), log này docs-only.
 
+### Bảng đủ — route "mồ côi" đã vá (yêu cầu gốc: "42 route", đối chiếu tự động ra 13)
+
+Ước tính "42" từ audit trước là mức route/nhóm chưa đối chiếu tự động. Sau khi
+dựng script đối chiếu 812 endpoint × mọi rule ở `SecurityConfig`/`@PreAuthorize`
+(xem trên) và loại sạch false-positive do bug thứ tự annotation, số route THẬT
+SỰ không có kiểm vai trò nào là **13** (5 nhóm route + 8 endpoint lẻ) — chênh
+lệch vì nhiều route trong phạm vi "42" ước tính ban đầu hoá ra ĐÃ có
+`@PreAuthorize` (chỉ đặt SAU `@XxxMapping` thay vì trước, khiến rà mắt thường
+dễ tưởng thiếu). Bảng dưới liệt kê ĐỦ 13, đúng 3 cột yêu cầu:
+
+| Route | Cần đăng nhập? | Kiểm tenant/sở hữu bên trong? | Ai NÊN gọi | Vá ở |
+|---|---|---|---|---|
+| `/api/ai/**` (AiAdminController, 12 endpoint) | Có | 10/12 có `requireOwner()` nội bộ; `/chats`, `/chats/{id}/messages` KHÔNG có gì | STAFF_ROLES (chủ trường + nhân viên trường) | `bfa1cb6` |
+| `/api/partner/tenant-info/**`, `/api/partner/legal-pages(/**)` | Có | Có — `partnerId` luôn tự suy từ caller, không nhận từ client (không có đường IDOR cross-tenant) | CENTER, COMPLEX | `bfa1cb6` |
+| `/api/academy/**` (phía người học) | Có | Có — `AcademyAudienceResolver` tự kiểm theo TỪNG khoá (ROLE_LOCKED/OPEN), scope theo `user.getId()` caller | Cả 14 vai trò (đúng thiết kế — audience khác nhau theo từng khoá) | `bfa1cb6` |
+| `/api/support/chat/my-room` | Có | Có — scope theo phòng của chính caller | Staff + TEACHER + PARENT | `bfa1cb6` |
+| `/api/support/chat/inbox` | Có | Có — `ChatMembershipService.isSystemAdmin` | SYSTEM_ADMIN | `bfa1cb6` |
+| `GET /api/messages/thread` | Có | Có — `assertSelf` (caller phải là 1 trong 2 đầu hội thoại) | Cùng nhóm `listMessages`: CENTER/COMPLEX/PARTNER/RECEPTION/SALES/ACADEMIC/ACCOUNTANT | `f2afcef` |
+| `POST /api/messages` | Có | Có — `assertSelf(senderId)` + `canDirectMessage` | Như trên | `f2afcef` |
+| `GET /api/messages/unread-count` | Có | Có — `assertSelf(userId)` | Như trên | `f2afcef` |
+| `GET /api/subscription/plans` | Có | Một phần — `partnerId` tự suy qua `findByUserId`, KHÔNG tường minh (chặn nhờ may với non-owner, không phải thiết kế) | CENTER, COMPLEX, PARTNER | `f2afcef` |
+| `GET /api/subscription/top-up/preview` | Có | Như trên | Như trên | `f2afcef` |
+| `GET /api/subscription/top-up/students/preview` | Có | Như trên | Như trên | `f2afcef` |
+| `GET /api/subscription/plan-usage` | Có | Như trên | Như trên | `f2afcef` |
+| `GET /api/subscription/addons` | Có | Như trên | Như trên | `f2afcef` |
+
+Toàn bộ 13 đã vá + test đỏ-trước-rồi-xanh, nằm trong 2 commit `bfa1cb6` (5 nhóm
+đầu, làm ở phiên trước) và `f2afcef` (8 endpoint lẻ, làm ở phiên này).
+
 ---
 
 ## 23/09/2026 — MỤC 1: Contract test 2 tầng (845×14 — thực tế 795×14 sau loại trừ)
