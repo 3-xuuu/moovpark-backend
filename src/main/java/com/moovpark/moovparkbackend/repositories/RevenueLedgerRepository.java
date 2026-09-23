@@ -204,4 +204,87 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to
     );
+
+    // ──────────────────── Executive Dashboard (docs/EXECUTIVE_DASHBOARD_PLAN.md) ────────────────────
+
+    /**
+     * Gross revenue theo branch, ca ky hien tai lan ky truoc trong 1 round-trip
+     * (FILTER) — nguon cua RevenueMetricProvider.
+     * <p>
+     * WHY COALESCE(zone_id, complex_id) lam khoa nhom: doanh thu Complex root phat
+     * hanh truc tiep (MoovPass standalone) co zone_id NULL — gan ve rootId de root
+     * xuat hien nhu 1 "branch" trong ma tran thay vi bien mat. Mirror
+     * {@link #partnerBreakdownComplex} (service gan ten root cho dong nay).
+     * <p>
+     * WHY loai REGISTRATION_REVERSAL: mirror partnerBreakdownComplex — view doanh
+     * thu chi phan anh tien thu vao. Reversal la tin hieu CHURN (dem so luong),
+     * duoc tinh rieng o {@link #aggregateReversalCountByBranch}, khong phai tin
+     * hieu tien nen khong tru vao gross o day.
+     * <p>
+     * WHY vua loc {@code complex_id = :rootId} VUA {@code IN (:branchIds)}: rootId
+     * gioi han dung 1 cay tenant (COALESCE zone_id/complex_id chi dung nghia trong
+     * 1 cay); branchIds la {@code CallerContext.visiblePartnerIds()} — BRANCH_OWNER
+     * chi co 1 phan tu. Loc o SQL (khong phai loc lai o Java sau khi nhan ve) de
+     * caller chi-1-branch KHONG BAO GIO nhan du lieu cua branch anh em tu tang
+     * DB — dung nguyen tac "intersect vao cau truc query" o
+     * docs/EXECUTIVE_DASHBOARD_PLAN.md §3.6.
+     */
+    @Query(value = """
+            SELECT COALESCE(r.zone_id, r.complex_id)                                                       AS branchId,
+                   COALESCE(SUM(r.gross_amount) FILTER (WHERE r.occurred_at BETWEEN :from AND :to), 0)     AS curValue,
+                   COALESCE(SUM(r.gross_amount) FILTER (WHERE r.occurred_at BETWEEN :prevFrom AND :prevTo), 0) AS prevValue
+            FROM revenue_ledger r
+            WHERE r.complex_id = :rootId
+              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+              AND r.source_type <> 'REGISTRATION_REVERSAL'
+              AND r.occurred_at BETWEEN :prevFrom AND :to
+            GROUP BY COALESCE(r.zone_id, r.complex_id)
+            """, nativeQuery = true)
+    List<BranchAmountRow> aggregateGrossByBranch(
+            @Param("rootId") Integer rootId,
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("prevFrom") LocalDateTime prevFrom,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to,
+            @Param("prevTo") LocalDateTime prevTo
+    );
+
+    /**
+     * So luong REGISTRATION_REVERSAL theo branch — tin hieu "hoc sinh nghi hoc"
+     * cho EnrollmentMetricProvider (xem doc comment RevenueSourceType.REGISTRATION_REVERSAL).
+     * Cung quy uoc COALESCE zone_id/complex_id + loc branchIds nhu {@link #aggregateGrossByBranch}.
+     */
+    @Query(value = """
+            SELECT COALESCE(r.zone_id, r.complex_id)                                          AS branchId,
+                   COUNT(*) FILTER (WHERE r.occurred_at BETWEEN :from AND :to)                 AS curValue,
+                   COUNT(*) FILTER (WHERE r.occurred_at BETWEEN :prevFrom AND :prevTo)         AS prevValue
+            FROM revenue_ledger r
+            WHERE r.complex_id = :rootId
+              AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
+              AND r.source_type = 'REGISTRATION_REVERSAL'
+              AND r.occurred_at BETWEEN :prevFrom AND :to
+            GROUP BY COALESCE(r.zone_id, r.complex_id)
+            """, nativeQuery = true)
+    List<BranchCountRow> aggregateReversalCountByBranch(
+            @Param("rootId") Integer rootId,
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("prevFrom") LocalDateTime prevFrom,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to,
+            @Param("prevTo") LocalDateTime prevTo
+    );
+
+    /** Projection tien te: [branchId, curValue, prevValue] — dung cho BigDecimal. */
+    interface BranchAmountRow {
+        Integer getBranchId();
+        BigDecimal getCurValue();
+        BigDecimal getPrevValue();
+    }
+
+    /** Projection dem: [branchId, curValue, prevValue] — dung cho so luong (COUNT). */
+    interface BranchCountRow {
+        Integer getBranchId();
+        Long getCurValue();
+        Long getPrevValue();
+    }
 }

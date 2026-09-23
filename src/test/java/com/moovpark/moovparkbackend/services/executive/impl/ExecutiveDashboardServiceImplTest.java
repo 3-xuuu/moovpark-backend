@@ -1,0 +1,149 @@
+package com.moovpark.moovparkbackend.services.executive.impl;
+
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.BranchMatrixResponse;
+import com.moovpark.moovparkbackend.models.Partner;
+import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.CallerContext;
+import com.moovpark.moovparkbackend.services.CallerContextService;
+import com.moovpark.moovparkbackend.services.executive.ExecutiveMatrixAssembler;
+import com.moovpark.moovparkbackend.services.executive.ExecutiveScope;
+import com.moovpark.moovparkbackend.services.executive.MetricCell;
+import com.moovpark.moovparkbackend.services.executive.MetricDirection;
+import com.moovpark.moovparkbackend.services.executive.MetricKey;
+import com.moovpark.moovparkbackend.services.executive.metrics.BranchMetricProvider;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * Khoá bất biến bảo mật duy nhất của module: scope Branch Matrix LUÔN bằng
+ * {@code CallerContext.visiblePartnerIds()}, không phụ thuộc bất kỳ tham số nào
+ * từ client (endpoint không có param branchId — xem
+ * docs/EXECUTIVE_DASHBOARD_PLAN.md §3.6). BRANCH_OWNER PHẢI luôn nhận đúng 1
+ * dòng, dù provider trả về dữ liệu của cả cây (mirror ROLE-AUDIT H11-R3).
+ */
+class ExecutiveDashboardServiceImplTest {
+
+    private CallerContextService callerContextService;
+    private PartnerRepository partnerRepository;
+    private ExecutiveDashboardServiceImpl service;
+
+    private static final User CALLER = mock(User.class);
+
+    @BeforeEach
+    void setUp() {
+        callerContextService = mock(CallerContextService.class);
+        partnerRepository = mock(PartnerRepository.class);
+
+        FakeRevenueProvider fakeProvider = new FakeRevenueProvider();
+        service = new ExecutiveDashboardServiceImpl(
+                callerContextService,
+                partnerRepository,
+                new ExecutiveMatrixAssembler(),
+                List.of(fakeProvider),
+                new ExecutiveMetricRunner());
+    }
+
+    private static CallerContext rootOwnerCtx(Integer rootId, List<Integer> children) {
+        return new CallerContext(CallerContext.Persona.ROOT_OWNER, rootId, rootId, true,
+                null, null, true, "Root", "Root", children, null, null, List.of());
+    }
+
+    private static CallerContext branchOwnerCtx(Integer branchId, Integer rootId) {
+        return new CallerContext(CallerContext.Persona.BRANCH_OWNER, branchId, rootId, false,
+                null, null, true, "Zone", "Root", List.of(), null, null, List.of());
+    }
+
+    private static Partner partner(int id, String name, String country) {
+        return Partner.builder().id(id).name(name).country(country).build();
+    }
+
+    @Test
+    void rootOwner_matrixIncludesRootPlusAllChildren() {
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101, 102)));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+        when(partnerRepository.findAllById(List.of(100, 101, 102))).thenReturn(List.of(
+                partner(100, "HQ", "VN"), partner(101, "Zone A", "VN"), partner(102, "Zone B", "VN")));
+
+        BranchMatrixResponse response = service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
+
+        assertThat(response.rows()).extracting("branchId").containsExactlyInAnyOrder(100, 101, 102);
+    }
+
+    @Test
+    void branchOwner_matrixHasExactlyOneRow_theirOwnBranch_regardlessOfProviderData() {
+        // Persona chi nhánh: visiblePartnerIds() CHỈ có đúng node của họ (101) dù
+        // rootId (100) vẫn dùng để scope query ở tầng SQL cho COALESCE zone/complex.
+        when(callerContextService.resolve(CALLER)).thenReturn(branchOwnerCtx(101, 100));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+        when(partnerRepository.findAllById(List.of(101))).thenReturn(List.of(partner(101, "Zone A", "VN")));
+
+        BranchMatrixResponse response = service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
+
+        // FakeRevenueProvider (bên dưới) CỐ Ý trả về dữ liệu cho branch 999 (giả lập
+        // 1 provider bug/branch anh em lọt vào) — service KHÔNG được để lọt nó ra
+        // ngoài vì assembler chỉ pivot theo scope.branchIds().
+        assertThat(response.rows()).hasSize(1);
+        assertThat(response.rows().get(0).branchId()).isEqualTo(101);
+    }
+
+    @Test
+    void currencyCode_resolvedFromRootPartnerCountry_notFromCallerBranch() {
+        when(callerContextService.resolve(CALLER)).thenReturn(branchOwnerCtx(101, 100));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "SG")));
+        when(partnerRepository.findAllById(List.of(101))).thenReturn(List.of(partner(101, "Zone A", "SG")));
+
+        BranchMatrixResponse response = service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
+
+        assertThat(response.currencyCode()).isEqualTo("SGD");
+    }
+
+    @Test
+    void invalidSortKey_fallsBackToRevenue_doesNotThrow() {
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of()));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+        when(partnerRepository.findAllById(List.of(100))).thenReturn(List.of(partner(100, "HQ", "VN")));
+
+        BranchMatrixResponse response = service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), MetricKey.RECEIVABLE_OVERDUE, true);
+
+        // Chỉ FakeRevenueProvider được đăng ký (REVENUE) — cột RECEIVABLE_OVERDUE
+        // không tồn tại trong raw map nên service phải fallback, không NPE.
+        assertThat(response.columns()).extracting("key").containsExactly(MetricKey.REVENUE);
+    }
+
+    /** Fake provider cố tình "rò" dữ liệu của 1 branch NGOÀI scope để test guard. */
+    private static class FakeRevenueProvider implements BranchMetricProvider {
+        @Override
+        public MetricKey key() {
+            return MetricKey.REVENUE;
+        }
+
+        @Override
+        public MetricDirection direction() {
+            return MetricDirection.HIGHER_IS_BETTER;
+        }
+
+        @Override
+        public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
+            Map<Integer, MetricCell> out = new java.util.HashMap<>();
+            for (Integer id : scope.branchIds()) {
+                out.put(id, MetricCell.of(new BigDecimal("100"), BigDecimal.ZERO));
+            }
+            out.put(999, MetricCell.of(new BigDecimal("999999"), BigDecimal.ZERO)); // branch "lạ"
+            return out;
+        }
+    }
+}

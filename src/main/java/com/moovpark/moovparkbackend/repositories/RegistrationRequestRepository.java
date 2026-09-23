@@ -98,4 +98,42 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
             ORDER BY r.createdAt DESC
             """)
     List<RegistrationRequest> findWithDetailsByIdIn(@Param("ids") List<Integer> ids);
+
+    // ──────────────────── Executive Dashboard (docs/EXECUTIVE_DASHBOARD_PLAN.md) ────────────────────
+
+    /**
+     * So dang ky moi vao lop (status=CONFIRMED) theo branch, ca ky hien tai lan
+     * ky truoc trong 1 round-trip (FILTER) — 1 trong 2 nguon cua
+     * EnrollmentMetricProvider (nguon con lai: RevenueLedgerRepository.aggregateReversalCountByBranch
+     * cho tin hieu churn). Tach 2 query thay vi UNION/OUTER JOIN 2 bang khong
+     * chung khoa tu nhien — 2 query ro rang hon 1 query gion.
+     * <p>
+     * WHY partner_id truc tiep (khong can COALESCE nhu RevenueLedger): moi
+     * registration luon thuoc ve 1 zone/branch cu the (partner_id NOT NULL o
+     * entity) — khong co "root bucket" nhu doanh thu MoovPass standalone.
+     */
+    @Query(value = """
+            SELECT r.partner_id                                                              AS branchId,
+                   COUNT(*) FILTER (WHERE r.confirmed_at BETWEEN :from AND :to)               AS curValue,
+                   COUNT(*) FILTER (WHERE r.confirmed_at BETWEEN :prevFrom AND :prevTo)       AS prevValue
+            FROM registration_requests r
+            WHERE r.partner_id IN (:branchIds)
+              AND r.status = 'CONFIRMED'
+              AND r.confirmed_at BETWEEN :prevFrom AND :to
+            GROUP BY r.partner_id
+            """, nativeQuery = true)
+    List<BranchCountRow> countNewConfirmedByBranch(
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("prevFrom") java.time.LocalDateTime prevFrom,
+            @Param("from") java.time.LocalDateTime from,
+            @Param("to") java.time.LocalDateTime to,
+            @Param("prevTo") java.time.LocalDateTime prevTo
+    );
+
+    /** Projection dem: [branchId, curValue, prevValue]. */
+    interface BranchCountRow {
+        Integer getBranchId();
+        Long getCurValue();
+        Long getPrevValue();
+    }
 }
