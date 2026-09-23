@@ -3,6 +3,7 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.response.MoovPassResponses;
 import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.models.enums.StaffRole;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.services.CallerContextService;
@@ -190,7 +191,15 @@ public class MoovPassController {
         if (!callerContextService.ownsNode(context, partnerId)) {
             throw new ForbiddenException("Cannot view another tenant's scan dashboard.");
         }
-        if (staffId != null && !callerContextService.staffInScope(context, staffId)) {
+        // ROLE-AUDIT P1-13 (Đợt E MỤC 4, 23/09/2026): trước đây chỉ chặn cross-tenant —
+        // GATE_SCANNER bỏ trống staffId (hoặc truyền staffId đồng nghiệp) vẫn thấy dashboard
+        // TỔNG cả trung tâm, gồm danh sách vé quét gần đây kèm TÊN nhân viên khác đã quét
+        // (ScannedTicketDto.staffName). Ép staffId = chính mình cho GATE_SCANNER, bỏ qua
+        // tham số client gửi lên — vai trò khác (RECEPTION/chủ trường) không đổi, vẫn xem
+        // được dashboard tổng hoặc lọc theo bất kỳ staffId nào trong phạm vi tenant.
+        if (context.role() == StaffRole.GATE_SCANNER) {
+            staffId = context.staffId();
+        } else if (staffId != null && !callerContextService.staffInScope(context, staffId)) {
             throw new ForbiddenException("Staff filter is outside your tenant scope.");
         }
 
