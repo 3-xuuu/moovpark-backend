@@ -3749,3 +3749,70 @@ Commit: `bf40d32` — "fix(security): flip anyRequest() default from authenticat
 to denyAll() (Đợt E MỤC 2, P1-1)".
 
 ---
+
+## 23/09/2026 — MỤC 3: ArchUnit khoá "phạm vi caller chỉ qua CallerContextService" (P1-3)
+
+### Phạm vi thật so với kế hoạch gốc
+
+`ROLE-AUDIT.md` mục 4.2 mô tả P1-3 là 1 phần của cuộc đại tu "một nguồn sự thật cho
+phân quyền" — thay hẳn `Endpoints.java` + 198 `@PreAuthorize` bằng 1
+`permissions.yaml` khai báo, `PermissionRegistry` nạp lúc khởi động, xoá
+`TemplateScopeResolver`/`ZoneScopeResolver`, xuất `authz.generated.json` cho FE —
+lộ trình gốc ước tính **tuần 7-8** (giai đoạn CUỐI của roadmap 8 tuần), với 24 file
+controller cần dọn "theo lô, mỗi lô có contract test chạy trước/sau". Việc đó KHÔNG
+làm trong phiên này — quá lớn để làm an toàn trong 1 lượt (đổi core authorization
+logic, rủi ro rò chéo tenant nếu sai một chỗ).
+
+**Chỉ làm phần lõi, tự khép kín, đo được:** ArchUnit rule P1-3 + dọn sạch vi phạm
+HIỆN TẠI của rule đó. Kiểm tra trước khi bắt tay: chỉ còn **4 file, 6 chỗ gọi**
+`partnerRepository.findByUserId`/`staffRepository.findByUserId` trực tiếp trong
+`controllers/` — KHÔNG phải 24 file như ước tính gốc (các phiên trước đã dọn phần
+lớn rồi, việc này chỉ còn phần đuôi).
+
+### 4 controller dọn
+
+- **`AuthController.requireSelfStaff`** — đổi sang `callerContextService.resolve(user).staffId()`,
+  giữ nguyên fail-closed (staffId null → `ForbiddenException`).
+- **`PartnerController.myCapabilities`** — `resolve(user).isOwner()` gate rồi mới
+  `partnerRepository.findById(ctx.partnerId())` (findById KHÔNG bị cấm — rule chỉ cấm
+  đúng nghĩa "tự suy caller là ai", không cấm tra theo id đã biết).
+- **`ChatController`** — chỗ này KHÁC 3 chỗ kia: tra danh tính NGƯỜI KHÁC (đối
+  phương trong hội thoại), không phải phạm vi của caller — không thuộc trách nhiệm
+  của `CallerContextService`. Chuyển sang `ChatUserNameResolver` (service đã có sẵn,
+  đúng đúng nơi "tra định danh người khác cho chat").
+- **`TeacherAssignmentController.resolveZoneId`** — phức tạp nhất, ~20 dòng tự phân
+  biệt "root phải chọn zone" / "zone-leaf cố định", cho CẢ partner-owner LẪN staff
+  riêng biệt. Phát hiện: `CallerContextService.tenantContext()` (nơi build
+  `CallerContext` cho cả 2 loại) ĐÃ tính đúng `isRootNode` theo CHÍNH XÁC cùng công
+  thức (`node.getParentId() == null`) — thay được toàn bộ bằng `ctx.isRootNode()` +
+  `ctx.partnerId()`, không cần phân 2 nhánh nữa. **Không có test nào cho controller
+  này từ trước** — nằm ngay trên biên IDOR cross-tenant (root caller chỉ định
+  `zoneId` bất kỳ). Viết `TeacherAssignmentZoneResolutionIT` (5 case: zone-leaf bỏ
+  qua param, root thiếu param → 400, root với zone đúng cây → 200, root với zone
+  CHÉO TENANT → 400, academic uỷ quyền 1 chi nhánh bỏ qua param) TRƯỚC, xác nhận
+  xanh với code GỐC (characterization test), rồi mới refactor, chạy lại — vẫn xanh
+  nguyên, không đổi hành vi.
+
+### ArchUnit
+
+Thêm dependency `com.tngtech.archunit:archunit-junit5:1.3.0`.
+`CallerScopeArchitectureTest` — rule `noClasses().that().resideInAPackage
+("..controllers..").should().callMethod(PartnerRepository, "findByUserId", ...)
+.orShould().callMethod(StaffRepository, "findByUserId", ...)`. `CallerContextService`
+chính nó KHÔNG bị cấm (nó là nơi DUY NHẤT được phép làm việc này). Chạy sạch ngay
+sau khi dọn xong 4 file — không còn vi phạm nào.
+
+### Kết quả
+
+Toàn suite: **687 test** (681 + 5 `TeacherAssignmentZoneResolutionIT` + 1
+`CallerScopeArchitectureTest`), **0 failures, 0 errors**. Không có phát hiện mức 🔴.
+
+**Còn lại NGOÀI phạm vi phiên này** (ghi vào backlog, không phải quên): toàn bộ
+phần "một nguồn sự thật" (`permissions.yaml`, xoá `Endpoints.java`/`@PreAuthorize`,
+xuất JSON cho FE) — đúng như `ROLE-AUDIT.md` đã ước tính, đây là việc nhiều tuần,
+cần làm theo lô có kiểm soát riêng, không phải phần mở rộng tự nhiên của phiên này.
+
+Commit: `fc2eb4f` — "fix(security): migrate 4 controllers off ad-hoc scope
+resolution + ArchUnit gate (Đợt E MỤC 3, P1-3)".
+
+---
