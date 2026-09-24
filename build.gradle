@@ -102,7 +102,7 @@ dependencies {
 // Job CI chính: mọi test TRỪ các test đánh dấu lỗ hổng chưa vá / backlog contract test.
 tasks.named('test') {
     useJUnitPlatform {
-        excludeTags 'known-vulnerabilities', 'contract-baseline'
+        excludeTags 'known-vulnerabilities', 'contract-baseline', 'perf'
     }
     // WHY: mặc định Gradle không set heap riêng cho test worker JVM — đủ khi suite còn
     //   nhỏ, nhưng ~100 class @SpringBootTest (mỗi @MockBean/@TestPropertySource khác
@@ -138,6 +138,23 @@ tasks.register('knownVulnerabilities', Test) {
 // known-vulnerabilities: đây không phải lỗ hổng đã xác nhận, mà là backlog cần rà.
 // Rà xong 1 nhóm → sửa rule ở SecurityRuleSnapshot (nếu Tầng 2 sai) hoặc sửa code
 // (nếu Tầng 1 sai thật) rồi chạy lại tới khi xanh — LÚC ĐÓ mới bỏ tag, gộp vào `test`.
+// Job rieng: benchmark EXPLAIN ANALYZE cua Branch Matrix tren dataset prod-like
+// (20 chi nhanh x 12 thang) — muc DoD §6 cua docs/EXECUTIVE_DASHBOARD_PLAN.md.
+// WHY tach khoi `test`: seed ~200k dong moi lan chay, cham; va no do HIEU NANG chu
+// khong kiem HANH VI — de lan vao job chinh se lam CI cham di ma khong bat them bug
+// logic nao. Chay khi doi query/index cua module executive: ./gradlew perfBenchmark
+tasks.register('perfBenchmark', Test) {
+    description = 'Runs the executive dashboard query benchmark (prod-like volume, §6 budget 500ms).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'perf'
+    }
+    maxHeapSize = '2g'
+    testLogging { showStandardStreams = true }
+}
+
 tasks.register('contractBaseline', Test) {
     description = 'Runs the MỤC 1 URL×role contract test (backlog of un-triaged mismatches, expected red).'
     group = 'verification'
