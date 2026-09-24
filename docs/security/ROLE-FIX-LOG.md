@@ -4771,3 +4771,58 @@ quyết đúng phần "GET không được ghi", là phần chặn Việc 1. Hai
 lại cho đợt sau nếu cần, tách riêng vì khác bản chất (masking mật khẩu/ảnh, dung lượng log).
 
 ---
+
+## 24/09/2026 — Chạy lại `contractBaseline` (MỤC 1), đối chiếu với baseline 23/09/2026
+
+Không sửa code — chỉ chạy lại test backlog 266 endpoint (Đợt E MỤC 1) để xem đã tự thay
+đổi bao nhiêu sau các đợt F/F1-F6 (không đợt nào trong đó chủ đích nhắm vào bucket này).
+Đọc kết quả từ `build/test-results/contractBaseline/TEST-...Muc1ContractTestIT.xml` (XML
+report), KHÔNG dùng console log — lần chạy đầu vô tình pipe qua `tail -400`, cắt mất dòng
+tóm tắt vì output quá dài (log ứng dụng thật xen vào, gồm cả stack trace 401 Azure
+Translator — vô hại, chỉ là service ngoài fail nhanh do timeout cố ý 2s của test).
+
+### Số liệu
+
+| | 23/09/2026 (gốc) | 24/09/2026 (lần này) |
+|---|---|---|
+| Endpoint kiểm được | 795 | 795 (khớp tuyệt đối) |
+| Phép so khớp | 11.130 | 11.130 (khớp tuyệt đối) |
+| Bỏ qua có chủ đích | 49 | 49 (khớp tuyệt đối) |
+| **Tổng lệch** | **1.237** | **1.095 (giảm 142)** |
+| "đáng lẽ qua, thực tế 403" | 804 | 650 (giảm 154) |
+| "đáng lẽ 403, thực tế 500" | 312 | 324 (**tăng 12**) |
+| "đáng lẽ 403, thực tế 400" | 120 | 120 (không đổi) |
+| "đáng lẽ 403, thực tế 401" | 1 | 1 (không đổi) |
+| **"đáng lẽ 403, thực tế 2xx (nguy hiểm)"** | **0** | **0 (vẫn 0)** |
+
+Endpoint/assertion/skip khớp tuyệt đối 2 lần chạy → không có route nào mới lọt vào hay
+biến mất khỏi phạm vi kiểm, chênh lệch 100% đến từ hành vi thật đổi giữa 2 mốc thời gian,
+không phải nhiễu đo đạc.
+
+**Quan trọng nhất: vẫn 0 trường hợp nguy hiểm** (vai trò đáng lẽ bị cấm lại thành công) —
+xác nhận lại lần nữa, không có hồi quy loại này.
+
+### Diễn giải 2 hướng đổi
+
+- **-154 "đáng lẽ qua, thực tế 403":** cải thiện thật — nhiều khả năng đến từ Đợt E MỤC 2
+  (`denyAll()` mặc định, 219 route khai tường minh) và các lô F1-F5 (hẹp lại quyền RECEPTION/
+  SALES ở registrations/students/event-registrations) làm Tầng 2 (SecurityRuleSnapshot) và
+  hành vi thật khớp nhau hơn — CHƯA xác nhận cơ chế chính xác từng dòng (không lưu lại danh
+  sách 1.237 dòng gốc để so trực tiếp), chỉ so được tổng.
+- **+12 "đáng lẽ 403, thực tế 500":** mẫu đại diện (`grep` 15 endpoint xuất hiện nhiều lần
+  nhất trong bucket này) toàn nằm ở `/api/admin/investments/**`, `/api/admin/subscription/
+  invoices/**/einvoice`, `/api/admin/affiliate/diagnose`, `/api/academic/programs|courses/**`
+  (clone/publish/visibility), `/api/auth/getListClass`, `/api/auth/checkin-history**` — đối
+  chiếu `git log` thì `AdminInvestmentController` có TỪ TRƯỚC cả audit gốc (tính năng investor
+  portal, không liên quan bảo mật) — nhiều khả năng đây là 1 phần của 312 case GỐC, chưa từng
+  được rà, KHÔNG phải hồi quy mới do Đợt F gây ra. Không kết luận chắc (không có danh sách gốc
+  để đối chiếu từng dòng) — ghi rõ đây là suy luận, không phải xác nhận.
+
+### Việc CHƯA làm (giữ nguyên quyết định phạm vi 23/09/2026)
+
+Rà tay 1.095 dòng để tách "Tầng 2 thô, thực ra đúng" khỏi "sai thật" vẫn là khối lượng
+nhiều giờ/nhiều phiên như đã ghi nhận ở lần trước — KHÔNG làm trong lượt này, chỉ re-baseline
+để có số liệu mới nhất. Việc tiếp theo — rà theo module/bucket nào trước — cần quyết định
+riêng, không tự chọn.
+
+---
