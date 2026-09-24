@@ -58,6 +58,11 @@ final class SecurityRuleSnapshot {
             new Rule(List.of("/api/partner/revenue", "/api/partner/revenue/**",
                     "/api/statistics/center/revenue"), of("CENTER", "COMPLEX", "PARTNER")),
 
+            // docs/EXECUTIVE_DASHBOARD_PLAN.md đợt A (24/09/2026): EXECUTIVE_DASHBOARD_ROUTES
+            // đứng NGAY SAU REVENUE_ROUTES và TRƯỚC PAYMENT_CHECKOUT_ROUTES trong
+            // SecurityConfig (dòng ~191) — giữ đúng thứ tự đó ở đây.
+            new Rule(List.of("/api/executive/**"), of("CENTER", "COMPLEX", "PARTNER")),
+
             new Rule(List.of("/api/payments/checkout/**"), of("CENTER", "COMPLEX", "PARTNER")),
 
             new Rule(List.of("/api/statistics/center/**", "/api/partners/center/**"),
