@@ -4826,3 +4826,53 @@ nhiều giờ/nhiều phiên như đã ghi nhận ở lần trước — KHÔNG 
 riêng, không tự chọn.
 
 ---
+
+## DỪNG Ở ĐÂY — 24/09/2026
+
+Theo yêu cầu, dừng phiên làm việc theo `ROLE-FIX-PLAN.md` tại đây. Ghi lại để ai đọc sau
+(kể cả chính mình ở phiên khác) không phải dò lại từ đầu.
+
+### Đã xong, an toàn để dừng
+
+**Toàn bộ P0 (14/14 lỗ hổng rò dữ liệu/tiền) đã vá và đã deploy prod** — đây là phần duy
+nhất thực sự nguy hiểm trong toàn bộ audit gốc, xong từ Đợt D (22/09/2026). Không có lỗ
+hổng nào đang mở tại thời điểm dừng.
+
+P1-10 (mục cuối cùng làm trong phiên này, 24/09/2026) cũng đã xong và đã push lên `main`
+(commit `b387557`/`29e9285`/`c1cd606`, qua merge `5247b05`) — `AuditLogFilter` giờ ghi cả
+GET, đóng lại lý do khiến Việc 1 (tra access log quá khứ) không bao giờ kết luận được.
+
+### Còn lại — CHƯA làm, không chặn gì, làm khi nào có nhịp
+
+| Việc | Trạng thái | Vì sao chưa làm |
+|---|---|---|
+| P1-2 — contract test MỤC 1 | Hạ tầng xong, backlog **1.095 dòng lệch** (24/09) chưa rà tay | Nhiều giờ/nhiều phiên, cần rà từng dòng phân biệt "rule tĩnh thô" khỏi "sai thật" |
+| P1-3 — gom resolver về `CallerContextService` | Lô 0/1/2/2b xong, Lô 3/4/5/5b/6 chưa | `ZoneScopeResolver`/`PartnerScopeResolver`/`AcademicScopeResolver` vẫn còn — xác nhận lại 24/09: cách dùng hiện tại AN TOÀN (đều xuất phát từ `callerContextService.resolve()` trước khi vào resolver), chỉ là kiến trúc chưa gọn, KHÔNG phải lỗ hổng |
+| P1-5 — web khớp hành vi backend | Backend đúng từ trước, web (`role-routes.ts`) chưa khớp | Việc của repo `moovpark-web`, ngoài phạm vi backend |
+| P1-9 — quy trình hoàn tiền khi huỷ đơn | Có quyết định nghiệp vụ đối lập trong code (ghi reversal thẳng, không qua `refund_request` chờ duyệt) | Cần CHỐT CHỦ TRƯƠNG trước, không phải việc code đơn thuần |
+| P2-1 → P2-6 | 0/6 | Nâng cấp kiến trúc nhiều tuần (`permissions.yaml`, `PermissionRegistry`, role `AUDITOR`, bảng `delegations`, dual-control, hồ sơ rút gọn cho kế toán) |
+| Danh sách trước ra mắt (4 mục) | 0/4 | Cần vào được VPS (đổi/xoá secret, bật access log Caddy) hoặc trình duyệt thật (kiểm 2 nút tiền) — ngoài khả năng làm từ repo |
+
+### Ai muốn tiếp thì đọc từ đâu
+
+1. **`docs/security/ROLE-FIX-PLAN.md`** — kế hoạch gốc, đọc trước để hiểu bối cảnh 3 tài
+   liệu nguồn (`ROLE-MAP.md`, `ROLE-AUDIT.md`, `ROLE-AUDIT-VERIFY.md`).
+2. **File này (`ROLE-FIX-LOG.md`), mục "22/09/2026 — CÁC MỤC CHƯA LÀM"** — bảng đối
+   chiếu P0/P1/P2 đầy đủ với bằng chứng code thật (đã cũ so với bảng trên — bảng trên
+   mới hơn, ưu tiên đọc bảng trên).
+3. **Mục này (DỪNG Ở ĐÂY)** — bảng "còn lại" phía trên là điểm vào nhanh nhất.
+4. Nếu muốn làm tiếp P1-2 (contract test): endpoint đại diện đã thử tay ở mục ngay trên
+   (403→500) cho kết quả 400 khi gọi lại tay (không tái hiện được 500 với cùng
+   role/endpoint) — nghi do tải (11.130 request tuần tự trong 1 test), CHƯA xác nhận,
+   dừng giữa chừng theo yêu cầu — xem 2 mục "24/09/2026" ngay phía trên mục này.
+
+### Việc ngoài phạm vi repo này, còn treo
+
+- Worktree `D:\moovpark\moovpark-web-security` (nhánh `security-payment-buttons`) có 1
+  commit **CHƯA PUSH**, không nằm ở đâu khác (`21b400f` — ẩn nút đổi trạng thái/import
+  Excel cho RECEPTION/SALES, F5 phần FE). KHÔNG xoá worktree đó cho tới khi commit này
+  được push hoặc chủ động bỏ.
+- Migration `V3__audit_log_query_string.sql` (P1-10) và `V4__executive_dashboard_indexes.sql`
+  (việc khác, "feat(executive)") — đã tự tránh đụng số đúng như cảnh báo lúc trước.
+
+---
