@@ -64,6 +64,10 @@ public class TenantMapPin extends BaseEntity {
     @Column(name = "custom_label", length = 120, columnDefinition = "VARCHAR(120)")
     private String customLabel;
 
+    @Column(name = "custom_label_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> customLabelI18n;
+
     /**
      * Icon archetype hint cho FE: "lab" | "gym" | "sports" | "lawn" | ...
      * Null -> FE auto suy ra tu Zone.type hoac fallback default.

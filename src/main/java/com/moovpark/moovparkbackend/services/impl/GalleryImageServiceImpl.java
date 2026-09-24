@@ -39,7 +39,8 @@ public class GalleryImageServiceImpl implements GalleryImageService {
                     dto.setId(g.getId());
                     dto.setPartnerId(g.getPartnerId());
                     dto.setUrl(g.getUrl());
-                    dto.setAlt(g.getAlt());
+                    dto.setAlt(LocalizationHelper.pick(
+                            g.getAltI18n(), g.getAlt(), targetLang, sourceLang));
                     dto.setCaption(LocalizationHelper.pick(
                             g.getCaptionI18n(), g.getCaption(), targetLang, sourceLang));
                     dto.setDisplayOrder(g.getDisplayOrder());
@@ -72,6 +73,7 @@ public class GalleryImageServiceImpl implements GalleryImageService {
         GalleryImage saved = galleryImageRepository.save(image);
         String srcLang = resolveSourceLang(saved.getPartnerId());
         publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang, saved.getPartnerId());
+        publishTranslate(saved.getId(), "alt", saved.getAlt(), srcLang, saved.getPartnerId());
         return saved;
     }
 
@@ -84,8 +86,8 @@ public class GalleryImageServiceImpl implements GalleryImageService {
         tenantService.assertCanManageTenantPage(existing.getPartnerId());
 
         boolean captionChanged = image.getCaption() != null
-                && !image.getCaption().equals(existing.getCaption())
-                && !image.getCaption().isBlank();
+                && !image.getCaption().equals(existing.getCaption());
+        boolean altChanged = image.getAlt() != null && !image.getAlt().equals(existing.getAlt());
 
         if (image.getUrl() != null) existing.setUrl(image.getUrl());
         if (image.getAlt() != null) existing.setAlt(image.getAlt());
@@ -97,6 +99,10 @@ public class GalleryImageServiceImpl implements GalleryImageService {
         if (captionChanged) {
             String srcLang = resolveSourceLang(saved.getPartnerId());
             publishTranslate(saved.getId(), "caption", saved.getCaption(), srcLang, saved.getPartnerId());
+        }
+        if (altChanged) {
+            String srcLang = resolveSourceLang(saved.getPartnerId());
+            publishTranslate(saved.getId(), "alt", saved.getAlt(), srcLang, saved.getPartnerId());
         }
         return saved;
     }
@@ -115,7 +121,6 @@ public class GalleryImageServiceImpl implements GalleryImageService {
     }
 
     private void publishTranslate(Integer imageId, String field, String text, String sourceLang, Integer partnerId) {
-        if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                 "galleryImage", imageId, field, text, sourceLang, partnerId));
     }

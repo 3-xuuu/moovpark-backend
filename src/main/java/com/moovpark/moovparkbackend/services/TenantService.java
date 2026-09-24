@@ -15,7 +15,7 @@ public interface TenantService {
     List<PublicProgramResponse> getPublicCourses(String slug, String lang);
 
     /** Public API: lấy danh sách teachers active cho visitor xem landing page. */
-    List<PublicTeacherResponse> getPublicTeachers(String slug);
+    List<PublicTeacherResponse> getPublicTeachers(String slug, String lang);
 
     /**
      * Public API: aggregated landing payload — tenant + programs + teachers trong 1 call.

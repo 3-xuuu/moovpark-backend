@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
@@ -23,6 +24,18 @@ import java.util.Optional;
  */
 @Repository
 public interface TeacherRepository extends JpaRepository<Teacher, Integer> {
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Teacher t SET t.degreeI18n = :i18n WHERE t.id = :id")
+    int updateDegreeI18n(@Param("id") Integer id, @Param("i18n") java.util.Map<String, String> i18n);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Teacher t SET t.areaOfExpertiseI18n = :i18n WHERE t.id = :id")
+    int updateAreaOfExpertiseI18n(@Param("id") Integer id, @Param("i18n") java.util.Map<String, String> i18n);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Teacher t SET t.yearsOfExperienceI18n = :i18n WHERE t.id = :id")
+    int updateYearsOfExperienceI18n(@Param("id") Integer id, @Param("i18n") java.util.Map<String, String> i18n);
 
     Optional<Teacher> findByUserId(Integer userId);
 

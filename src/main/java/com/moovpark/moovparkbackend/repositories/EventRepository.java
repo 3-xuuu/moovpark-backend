@@ -78,4 +78,12 @@ public interface EventRepository extends JpaRepository<Event, Integer> {
     @Modifying(clearAutomatically = true)
     @Query("UPDATE Event e SET e.ctaTextI18n = :i18n WHERE e.id = :id")
     int updateCtaTextI18n(@Param("id") Integer id, @Param("i18n") Map<String, String> i18n);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Event e SET e.tagI18n = :i18n WHERE e.id = :id")
+    int updateTagI18n(@Param("id") Integer id, @Param("i18n") Map<String, String> i18n);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Event e SET e.locationI18n = :i18n WHERE e.id = :id")
+    int updateLocationI18n(@Param("id") Integer id, @Param("i18n") Map<String, String> i18n);
 }

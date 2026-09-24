@@ -14,9 +14,12 @@ import com.moovpark.moovparkbackend.repositories.TenantMapRepository;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TenantMapService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.utils.LocalizationHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -54,6 +57,7 @@ public class TenantMapServiceImpl implements TenantMapService {
     private final PartnerRepository partnerRepository;
     private final FileService fileService;
     private final RevalidationService revalidationService;
+    private final ApplicationEventPublisher eventPublisher;
 
     // ==========================================
     // PUBLIC READ — embed vao landing
@@ -61,13 +65,15 @@ public class TenantMapServiceImpl implements TenantMapService {
 
     @Override
     @Transactional(readOnly = true)
-    public TenantMapBrief getBriefByPartnerId(Integer partnerId) {
+    public TenantMapBrief getBriefByPartnerId(Integer partnerId, String lang) {
         TenantMap map = mapRepository.findByPartnerId(partnerId).orElse(null);
         if (map == null) return null;
         // mode = NONE: partner chu dong khong muon hien map -> tra null cho FE
         // skip section.
         if (map.getMode() == MapRenderMode.NONE) return null;
 
+        String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
+        String sourceLang = partnerRepository.findById(partnerId).map(Partner::getSourceLang).orElse(null);
         List<MapPinBrief> pins = map.getPins().stream()
                 .sorted(Comparator.comparing(TenantMapPin::getDisplayOrder))
                 .map(p -> new MapPinBrief(
@@ -75,7 +81,7 @@ public class TenantMapServiceImpl implements TenantMapService {
                         p.getZonePartnerId(),
                         p.getXPercent().doubleValue(),
                         p.getYPercent().doubleValue(),
-                        p.getCustomLabel(),
+                        LocalizationHelper.pick(p.getCustomLabelI18n(), p.getCustomLabel(), targetLang, sourceLang),
                         p.getIconKey(),
                         p.getDisplayOrder() == null ? 0 : p.getDisplayOrder()
                 ))
@@ -160,6 +166,9 @@ public class TenantMapServiceImpl implements TenantMapService {
 
         map.setMode(mode);
         TenantMap saved = mapRepository.save(map);
+        String sourceLang = partnerRepository.findById(partnerId).map(Partner::getSourceLang).orElse(null);
+        saved.getPins().forEach(pin -> eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                "tenant_map_pin", pin.getId(), "customLabel", pin.getCustomLabel(), sourceLang, partnerId)));
         revalidationService.invalidateByPartnerId(partnerId);
         return toAdminResponse(saved);
     }

@@ -16,6 +16,7 @@ import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
 import com.moovpark.moovparkbackend.services.FlexibleAddonService;
+import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.quota.PlanQuotaValidator;
 import com.moovpark.moovparkbackend.services.quota.QuotaResource;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -56,6 +58,13 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     private final FlexibleAddonService flexibleAddonService;
     private final ClassScheduleRepository classScheduleRepository;
     private final ClassRepository classRepository;
+    private final ApplicationEventPublisher eventPublisher;
+
+    private void publishTeacherTranslation(Teacher teacher, String field, String text, Integer partnerId) {
+        String sourceLang = partnerRepository.findById(partnerId).map(Partner::getSourceLang).orElse(null);
+        eventPublisher.publishEvent(new TranslatableContentSavedEvent(
+                "teacher", teacher.getId(), field, text, sourceLang, partnerId));
+    }
 
     // ══════════════════════════════════════════════════════════
     //                         CRUD
@@ -139,6 +148,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         var user = createUserAccount(request, tempPassword);
         var avatarUrl = uploadAvatar(avatarFile);
         var teacher = createTeacherRecord(request, user.getId(), partnerId, avatarUrl);
+        publishTeacherTranslation(teacher, "degree", teacher.getDegree(), partnerId);
+        publishTeacherTranslation(teacher, "areaOfExpertise", teacher.getAreaOfExpertise(), partnerId);
+        publishTeacherTranslation(teacher, "yearsOfExperience", teacher.getYearsOfExperience(), partnerId);
         uploadCertificates(teacher.getId(), certificateFiles, certificateTitles);
 
         // WHY gửi email SAU persist: đảm bảo teacher tồn tại trong DB trước khi gửi credential.
@@ -207,6 +219,9 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
     public void updateTeacher(Integer teacherId, UpdateTeacherRequest request, MultipartFile avatarFile,
                               MultipartFile[] certificateFiles, String[] certificateTitles, Integer partnerId) {
         var teacher = findOwnedTeacher(teacherId, partnerId);
+        boolean degreeChanged = !Objects.equals(request.degree(), teacher.getDegree());
+        boolean expertiseChanged = !Objects.equals(request.areaOfExpertise(), teacher.getAreaOfExpertise());
+        boolean yearsChanged = !Objects.equals(request.yearsOfExperience(), teacher.getYearsOfExperience());
         
         teacher.setFullName(request.fullName());
         teacher.setEmail(request.email());
@@ -233,7 +248,10 @@ public class TeacherManagementServiceImpl implements TeacherManagementService {
         user.setEmail(request.email());
         user.setFullName(request.fullName());
         userRepository.save(user);
-        teacherRepository.save(teacher);
+        Teacher savedTeacher = teacherRepository.save(teacher);
+        if (degreeChanged) publishTeacherTranslation(savedTeacher, "degree", savedTeacher.getDegree(), partnerId);
+        if (expertiseChanged) publishTeacherTranslation(savedTeacher, "areaOfExpertise", savedTeacher.getAreaOfExpertise(), partnerId);
+        if (yearsChanged) publishTeacherTranslation(savedTeacher, "yearsOfExperience", savedTeacher.getYearsOfExperience(), partnerId);
 
         log.info("Teacher updated: id={}, partnerId={}", teacherId, partnerId);
         revalidationService.invalidateByPartnerId(partnerId);

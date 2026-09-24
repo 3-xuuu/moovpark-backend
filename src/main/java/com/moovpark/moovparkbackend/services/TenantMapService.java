@@ -23,7 +23,7 @@ public interface TenantMapService {
      * Caller (TenantServiceImpl) dung null check de quyet dinh co set field
      * map vao PublicTenantResponse hay khong.
      */
-    TenantMapBrief getBriefByPartnerId(Integer partnerId);
+    TenantMapBrief getBriefByPartnerId(Integer partnerId, String lang);
 
     /** Admin GET — luon tra ve (lazy create record neu chua co). */
     TenantMapResponse getAdminMap(Integer partnerId);

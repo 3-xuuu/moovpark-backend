@@ -184,7 +184,7 @@ public class TenantServiceImpl implements TenantService {
                 .map(c -> toTicketBrief(c, targetLang, sourceLang))
                 .toList();
 
-        List<PublicTeacherResponse> teachers = buildPublicTeachers(partner);
+        List<PublicTeacherResponse> teachers = buildPublicTeachers(partner, targetLang);
 
         BrandingTheme theme = toBrandingTheme(partner.getTenantSetting(), targetLang, sourceLang, preview);
 
@@ -192,7 +192,7 @@ public class TenantServiceImpl implements TenantService {
         //   - Partner khong phai COMPLEX (CENTER khong co section map trong template).
         //   - Partner COMPLEX chua upload, hoac mode=NONE (service tu tra null).
         TenantMapBrief mapBrief = partner.getType() == PartnerType.COMPLEX
-                ? tenantMapService.getBriefByPartnerId(partner.getId())
+                ? tenantMapService.getBriefByPartnerId(partner.getId(), targetLang)
                 : null;
 
         // Localize introduction theo target lang. Fallback chain: i18n[lang] → i18n[source] → raw.
@@ -471,10 +471,10 @@ public class TenantServiceImpl implements TenantService {
                 LocalizationHelper.pick(e.getTitleI18n(), e.getTitle(), targetLang, sourceLang),
                 LocalizationHelper.pick(e.getDescriptionI18n(), e.getDescription(), targetLang, sourceLang),
                 e.getCoverImage(),
-                e.getTag(),
+                LocalizationHelper.pick(e.getTagI18n(), e.getTag(), targetLang, sourceLang),
                 e.getStartDate() != null ? e.getStartDate().toString() : null,
                 e.getEndDate() != null ? e.getEndDate().toString() : null,
-                e.getLocation(),
+                LocalizationHelper.pick(e.getLocationI18n(), e.getLocation(), targetLang, sourceLang),
                 LocalizationHelper.pick(e.getCtaTextI18n(), e.getCtaText(), targetLang, sourceLang),
                 e.getCtaPhone(),
                 e.getCapacity(),
@@ -950,7 +950,7 @@ public class TenantServiceImpl implements TenantService {
         return new PublicLandingResponse(
                 buildPublicTenant(partner, lang, true),
                 buildPublicCourses(partner, lang),
-                buildPublicTeachers(partner)
+                buildPublicTeachers(partner, lang)
         );
     }
 
@@ -1259,13 +1259,14 @@ public class TenantServiceImpl implements TenantService {
                                 return new PublicCourseResponse(
                                         course.getId(),
                                         LocalizationHelper.pick(course.getTitleI18n(), course.getTitle(), targetLang, sourceLang),
-                                        course.getLevel(),
+                                        LocalizationHelper.pick(course.getLevelI18n(), course.getLevel(), targetLang, sourceLang),
                                         course.getTotalLessons(),
                                         cd != null ? cd.getImageUrl() : null,
                                         cd != null ? cd.getGallery() : null,
                                         cd != null ? LocalizationHelper.pick(
                                                 cd.getIntroductionI18n(), cd.getIntroduction(), targetLang, sourceLang) : null,
-                                        cd != null ? cd.getExtraFields() : null,
+                                        cd != null ? com.moovpark.moovparkbackend.utils.CourseExtraFieldsI18n.localize(
+                                                cd.getExtraFields(), cd.getExtraFieldsI18n(), targetLang, sourceLang) : null,
                                         lessonsByCourse.getOrDefault(course.getId(), List.of())
                                 );
                             })
@@ -1285,10 +1286,10 @@ public class TenantServiceImpl implements TenantService {
 
     @Override
     @Transactional(readOnly = true)
-    @Cacheable(value = CacheConfig.PUBLIC_TEACHERS, key = "#slug",
+    @Cacheable(value = CacheConfig.PUBLIC_TEACHERS, key = "#slug + ':' + (#lang ?: 'default')",
                unless = "#result == null")
-    public List<PublicTeacherResponse> getPublicTeachers(String slug) {
-        return buildPublicTeachers(resolveTenantRoot(slug));
+    public List<PublicTeacherResponse> getPublicTeachers(String slug, String lang) {
+        return buildPublicTeachers(resolveTenantRoot(slug), lang);
     }
 
     /**
@@ -1313,24 +1314,26 @@ public class TenantServiceImpl implements TenantService {
         return new PublicLandingResponse(
                 buildPublicTenant(partner, lang),
                 buildPublicCourses(partner, lang),
-                buildPublicTeachers(partner)
+                buildPublicTeachers(partner, lang)
         );
     }
 
-    private List<PublicTeacherResponse> buildPublicTeachers(Partner partner) {
+    private List<PublicTeacherResponse> buildPublicTeachers(Partner partner, String lang) {
         // WHY don gian sau V20260514?
         //   -> Cu phai aggregate teacher tu CENTER + tat ca PARTNER con vi teacher.partnerId
         //      tro vao leaf. Gio teacher.rootTenantId LUON la root -> 1 query la xong.
         //   -> COMPLEX root + CENTER root behavior dong nhat — teacher pool nam o root.
+        String targetLang = (lang == null || lang.isBlank()) ? LocalizationHelper.DEFAULT_LANG : lang;
+        String sourceLang = partner.getSourceLang();
         return teacherRepository.findByRootTenantId(partner.getId()).stream()
                 .filter(t -> t.isActive() && t.isShowOnWeb())
                 .map(t -> new PublicTeacherResponse(
                         t.getId(),
                         t.getFullName(),
                         t.getAvatar(),
-                        t.getDegree(),
-                        t.getAreaOfExpertise(),
-                        t.getYearsOfExperience(),
+                        LocalizationHelper.pick(t.getDegreeI18n(), t.getDegree(), targetLang, sourceLang),
+                        LocalizationHelper.pick(t.getAreaOfExpertiseI18n(), t.getAreaOfExpertise(), targetLang, sourceLang),
+                        LocalizationHelper.pick(t.getYearsOfExperienceI18n(), t.getYearsOfExperience(), targetLang, sourceLang),
                         t.isShowOnWeb()
                 ))
                 .toList();

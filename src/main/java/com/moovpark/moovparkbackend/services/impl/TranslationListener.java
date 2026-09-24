@@ -68,6 +68,8 @@ public class TranslationListener {
     private final TestimonialRepository testimonialRepository;
     private final SafetyPillarRepository safetyPillarRepository;
     private final GalleryImageRepository galleryImageRepository;
+    private final TeacherRepository teacherRepository;
+    private final TenantMapPinRepository tenantMapPinRepository;
     private final StatRepository statRepository;
     private final CenterKeyConfigRepository centerKeyConfigRepository;
     private final SubscriptionPlanRepository subscriptionPlanRepository;
@@ -468,6 +470,8 @@ public class TranslationListener {
                     case "title" -> eventRepository.updateTitleI18n(event.entityId(), i18n);
                     case "description" -> eventRepository.updateDescriptionI18n(event.entityId(), i18n);
                     case "ctaText" -> eventRepository.updateCtaTextI18n(event.entityId(), i18n);
+                    case "tag" -> eventRepository.updateTagI18n(event.entityId(), i18n);
+                    case "location" -> eventRepository.updateLocationI18n(event.entityId(), i18n);
                     default -> { log.warn("Unknown field '{}' on event", event.fieldName()); yield -1; }
                 };
                 if (rows == 0) warnNotFound("Event", event);
@@ -483,23 +487,46 @@ public class TranslationListener {
                 else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "academic_program", event.entityId(), i18n.size());
             }
             case "course" -> {
-                // Course chi co 1 field translatable → khong race, giu nguyen pattern cu de
-                // tranh phai them @Modifying query khong can thiet.
-                Course c = courseRepository.findById(event.entityId()).orElse(null);
-                if (c == null) { warnNotFound("Course", event); return; }
-                if ("title".equals(event.fieldName())) {
-                    c.setTitleI18n(i18n);
-                    courseRepository.save(c);
-                    logUpdated("title_i18n", "course", event.entityId(), i18n.size());
-                }
+                // title + level use targeted updates because translation events run concurrently.
+                int rows = switch (event.fieldName()) {
+                    case "title" -> courseRepository.updateTitleI18n(event.entityId(), i18n);
+                    case "level" -> courseRepository.updateLevelI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on course", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("Course", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "course", event.entityId(), i18n.size());
             }
             case "course_data" -> {
-                int rows = switch (event.fieldName()) {
-                    case "introduction" -> courseDataRepository.updateIntroductionI18n(event.entityId(), i18n);
-                    default -> { log.warn("Unknown field '{}' on course_data", event.fieldName()); yield -1; }
-                };
+                if (!"introduction".equals(event.fieldName())) {
+                    CourseData cd = courseDataRepository.findByIdForTranslationUpdate(event.entityId()).orElse(null);
+                    if (cd == null) { warnNotFound("CourseData", event); return; }
+                    Map<String, Map<String, String>> all = cd.getExtraFieldsI18n() == null
+                            ? new HashMap<>() : new HashMap<>(cd.getExtraFieldsI18n());
+                    all.put(event.fieldName(), i18n);
+                    cd.setExtraFieldsI18n(all);
+                    courseDataRepository.save(cd);
+                    logUpdated("extra_fields_i18n[" + event.fieldName() + "]", "course_data", event.entityId(), i18n.size());
+                    return;
+                }
+                int rows = courseDataRepository.updateIntroductionI18n(event.entityId(), i18n);
                 if (rows == 0) warnNotFound("CourseData", event);
                 else if (rows > 0) logUpdated("introduction_i18n", "course_data", event.entityId(), i18n.size());
+            }
+            case "teacher" -> {
+                int rows = switch (event.fieldName()) {
+                    case "degree" -> teacherRepository.updateDegreeI18n(event.entityId(), i18n);
+                    case "areaOfExpertise" -> teacherRepository.updateAreaOfExpertiseI18n(event.entityId(), i18n);
+                    case "yearsOfExperience" -> teacherRepository.updateYearsOfExperienceI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on teacher", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("Teacher", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "teacher", event.entityId(), i18n.size());
+            }
+            case "tenant_map_pin" -> {
+                int rows = "customLabel".equals(event.fieldName())
+                        ? tenantMapPinRepository.updateCustomLabelI18n(event.entityId(), i18n) : -1;
+                if (rows == 0) warnNotFound("TenantMapPin", event);
+                else if (rows > 0) logUpdated("custom_label_i18n", "tenant_map_pin", event.entityId(), i18n.size());
             }
             case "lesson" -> {
                 // 3 field translatable → targeted UPDATE tránh race (như blog).
@@ -600,13 +627,13 @@ public class TranslationListener {
                 else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "safetyPillar", event.entityId(), i18n.size());
             }
             case "galleryImage" -> {
-                GalleryImage gi = galleryImageRepository.findById(event.entityId()).orElse(null);
-                if (gi == null) { warnNotFound("GalleryImage", event); return; }
-                if ("caption".equals(event.fieldName())) {
-                    gi.setCaptionI18n(i18n);
-                    galleryImageRepository.save(gi);
-                    logUpdated("caption_i18n", "galleryImage", event.entityId(), i18n.size());
-                }
+                int rows = switch (event.fieldName()) {
+                    case "caption" -> galleryImageRepository.updateCaptionI18n(event.entityId(), i18n);
+                    case "alt" -> galleryImageRepository.updateAltI18n(event.entityId(), i18n);
+                    default -> { log.warn("Unknown field '{}' on galleryImage", event.fieldName()); yield -1; }
+                };
+                if (rows == 0) warnNotFound("GalleryImage", event);
+                else if (rows > 0) logUpdated(event.fieldName() + "_i18n", "galleryImage", event.entityId(), i18n.size());
             }
             case "stat" -> {
                 Stat st = statRepository.findById(event.entityId()).orElse(null);
@@ -755,6 +782,8 @@ public class TranslationListener {
                 case "title" -> e.getTitleI18n();
                 case "description" -> e.getDescriptionI18n();
                 case "ctaText" -> e.getCtaTextI18n();
+                case "tag" -> e.getTagI18n();
+                case "location" -> e.getLocationI18n();
                 default -> null;
             }).orElse(Map.of());
             case "academic_program" -> programRepository.findById(entityId).map(ap -> switch (fieldName) {
@@ -762,12 +791,24 @@ public class TranslationListener {
                 case "description" -> ap.getDescriptionI18n();
                 default -> null;
             }).orElse(Map.of());
-            case "course" -> courseRepository.findById(entityId)
-                    .filter(c -> "title".equals(fieldName))
-                    .map(Course::getTitleI18n).orElse(Map.of());
-            case "course_data" -> courseDataRepository.findById(entityId)
-                    .filter(cd -> "introduction".equals(fieldName))
-                    .map(CourseData::getIntroductionI18n).orElse(Map.of());
+            case "course" -> courseRepository.findById(entityId).map(c -> switch (fieldName) {
+                case "title" -> c.getTitleI18n();
+                case "level" -> c.getLevelI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "course_data" -> courseDataRepository.findById(entityId).map(cd ->
+                    "introduction".equals(fieldName) ? cd.getIntroductionI18n()
+                            : cd.getExtraFieldsI18n() == null ? null : cd.getExtraFieldsI18n().get(fieldName)
+            ).orElse(Map.of());
+            case "teacher" -> teacherRepository.findById(entityId).map(t -> switch (fieldName) {
+                case "degree" -> t.getDegreeI18n();
+                case "areaOfExpertise" -> t.getAreaOfExpertiseI18n();
+                case "yearsOfExperience" -> t.getYearsOfExperienceI18n();
+                default -> null;
+            }).orElse(Map.of());
+            case "tenant_map_pin" -> tenantMapPinRepository.findById(entityId)
+                    .filter(pin -> "customLabel".equals(fieldName))
+                    .map(TenantMapPin::getCustomLabelI18n).orElse(Map.of());
             case "lesson" -> lessonRepository.findById(entityId).map(l -> switch (fieldName) {
                 case "title" -> l.getTitleI18n();
                 case "content" -> l.getContentI18n();
@@ -831,9 +872,11 @@ public class TranslationListener {
                 case "description" -> sp.getDescriptionI18n();
                 default -> null;
             }).orElse(Map.of());
-            case "galleryImage" -> galleryImageRepository.findById(entityId)
-                    .filter(gi -> "caption".equals(fieldName))
-                    .map(GalleryImage::getCaptionI18n).orElse(Map.of());
+            case "galleryImage" -> galleryImageRepository.findById(entityId).map(gi -> switch (fieldName) {
+                case "caption" -> gi.getCaptionI18n();
+                case "alt" -> gi.getAltI18n();
+                default -> null;
+            }).orElse(Map.of());
             case "stat" -> statRepository.findById(entityId)
                     .filter(st -> "label".equals(fieldName))
                     .map(Stat::getLabelI18n).orElse(Map.of());

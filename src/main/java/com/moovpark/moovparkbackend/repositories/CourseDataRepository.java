@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.CourseData;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
@@ -37,4 +38,8 @@ public interface CourseDataRepository extends JpaRepository<CourseData, Integer>
     @Modifying(clearAutomatically = true)
     @Query("UPDATE CourseData cd SET cd.introductionI18n = :i18n WHERE cd.id = :id")
     int updateIntroductionI18n(@Param("id") Integer id, @Param("i18n") Map<String, String> i18n);
+
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT cd FROM CourseData cd WHERE cd.id = :id")
+    Optional<CourseData> findByIdForTranslationUpdate(@Param("id") Integer id);
 }

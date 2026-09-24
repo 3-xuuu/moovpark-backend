@@ -38,7 +38,6 @@ public class EventServiceImpl implements EventService {
     }
 
     private void publishTranslate(Integer eventId, String field, String text, String sourceLang, Integer partnerId) {
-        if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                 "event", eventId, field, text, sourceLang, partnerId));
     }
@@ -85,6 +84,8 @@ public class EventServiceImpl implements EventService {
         publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, partnerId);
         publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang, partnerId);
         publishTranslate(saved.getId(), "ctaText", saved.getCtaText(), srcLang, partnerId);
+        publishTranslate(saved.getId(), "tag", saved.getTag(), srcLang, partnerId);
+        publishTranslate(saved.getId(), "location", saved.getLocation(), srcLang, partnerId);
         return saved;
     }
 
@@ -98,22 +99,30 @@ public class EventServiceImpl implements EventService {
         boolean titleChanged = false;
         boolean descChanged = false;
         boolean ctaTextChanged = false;
+        boolean tagChanged = false;
+        boolean locationChanged = false;
 
         if (request.title() != null) {
-            titleChanged = !request.title().equals(event.getTitle()) && !request.title().isBlank();
+            titleChanged = !request.title().equals(event.getTitle());
             event.setTitle(request.title());
         }
         if (request.description() != null) {
-            descChanged = !request.description().equals(event.getDescription()) && !request.description().isBlank();
+            descChanged = !request.description().equals(event.getDescription());
             event.setDescription(request.description());
         }
         if (request.coverImage() != null) event.setCoverImage(request.coverImage());
-        if (request.tag() != null) event.setTag(request.tag());
+        if (request.tag() != null) {
+            tagChanged = !request.tag().equals(event.getTag());
+            event.setTag(request.tag());
+        }
         if (request.startDate() != null) event.setStartDate(request.startDate());
         if (request.endDate() != null) event.setEndDate(request.endDate());
-        if (request.location() != null) event.setLocation(request.location());
+        if (request.location() != null) {
+            locationChanged = !request.location().equals(event.getLocation());
+            event.setLocation(request.location());
+        }
         if (request.ctaText() != null) {
-            ctaTextChanged = !request.ctaText().equals(event.getCtaText()) && !request.ctaText().isBlank();
+            ctaTextChanged = !request.ctaText().equals(event.getCtaText());
             event.setCtaText(request.ctaText());
         }
         if (request.ctaPhone() != null) event.setCtaPhone(request.ctaPhone());
@@ -142,6 +151,8 @@ public class EventServiceImpl implements EventService {
         if (titleChanged) publishTranslate(saved.getId(), "title", saved.getTitle(), srcLang, saved.getPartnerId());
         if (descChanged) publishTranslate(saved.getId(), "description", saved.getDescription(), srcLang, saved.getPartnerId());
         if (ctaTextChanged) publishTranslate(saved.getId(), "ctaText", saved.getCtaText(), srcLang, saved.getPartnerId());
+        if (tagChanged) publishTranslate(saved.getId(), "tag", saved.getTag(), srcLang, saved.getPartnerId());
+        if (locationChanged) publishTranslate(saved.getId(), "location", saved.getLocation(), srcLang, saved.getPartnerId());
 
         return saved;
     }

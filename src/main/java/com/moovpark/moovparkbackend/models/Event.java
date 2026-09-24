@@ -45,6 +45,10 @@ public class Event extends BaseEntity {
     @Nationalized
     private String tag; // e.g. "Summer Camp", "Workshop"
 
+    @Column(name = "tag_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> tagI18n;
+
     @Column(name = "start_date")
     private LocalDateTime startDate;
 
@@ -53,6 +57,10 @@ public class Event extends BaseEntity {
 
     @Nationalized
     private String location;
+
+    @Column(name = "location_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> locationI18n;
 
     @Nationalized
     @Column(name = "cta_text")

@@ -33,9 +33,13 @@ public class GalleryImage extends BaseEntity {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String url;
 
-    /** Alt text cho a11y/SEO (KHONG i18n). */
+    /** Alt text cho a11y/SEO. */
     @Column(columnDefinition = "VARCHAR(255)")
     private String alt;
+
+    @Column(name = "alt_i18n", columnDefinition = "TEXT")
+    @jakarta.persistence.Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> altI18n;
 
     /** Caption hover/lightbox. CO i18n. */
     @Column(columnDefinition = "VARCHAR(255)")

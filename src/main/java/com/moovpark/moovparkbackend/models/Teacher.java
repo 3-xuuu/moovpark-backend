@@ -48,6 +48,10 @@ public class Teacher extends BaseEntity {
     @Nationalized
     private String degree;
 
+    @Column(name = "degree_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> degreeI18n;
+
     @Column(name = "is_active")
     @Builder.Default
     private boolean isActive = true;
@@ -103,6 +107,10 @@ public class Teacher extends BaseEntity {
     @Column(name = "area_of_expertise")
     private String areaOfExpertise;
 
+    @Column(name = "area_of_expertise_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> areaOfExpertiseI18n;
+
     /**
      * Chức danh (khối/nghề, vd "Giáo viên", "PT", "HLV bộ môn") — lọc
      * /admin/teachers theo taxonomy. NULL = chưa gán (data cũ). Xem
@@ -114,6 +122,10 @@ public class Teacher extends BaseEntity {
     @Nationalized
     @Column(name = "years_of_experience")
     private String yearsOfExperience;
+
+    @Column(name = "years_of_experience_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> yearsOfExperienceI18n;
 
     @Column(name = "portfolio_url")
     private String portfolioUrl;

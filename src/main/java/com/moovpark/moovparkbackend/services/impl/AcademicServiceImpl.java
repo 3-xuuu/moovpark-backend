@@ -47,7 +47,6 @@ public class AcademicServiceImpl implements AcademicService {
     }
 
     private void publishTranslate(String entityType, Integer id, String field, String text, String sourceLang, Integer partnerId) {
-        if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                 entityType, id, field, text, sourceLang, partnerId));
     }
@@ -294,6 +293,7 @@ public class AcademicServiceImpl implements AcademicService {
 
         Course saved = courseRepository.save(course);
         publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId), partnerId);
+        publishTranslate("course", saved.getId(), "level", saved.getLevel(), resolveSourceLang(partnerId), partnerId);
         revalidationService.invalidateByPartnerId(partnerId);
         return toCourseSummary(saved);
     }
@@ -304,8 +304,8 @@ public class AcademicServiceImpl implements AcademicService {
         Course course = findCourseOrThrow(id, partnerId);
 
         boolean titleChanged = request.title() != null
-                && !request.title().equals(course.getTitle())
-                && !request.title().isBlank();
+                && !request.title().equals(course.getTitle());
+        boolean levelChanged = request.level() != null && !request.level().equals(course.getLevel());
 
         course.setTitle(request.title());
         course.setLevel(request.level());
@@ -319,6 +319,7 @@ public class AcademicServiceImpl implements AcademicService {
 
         Course saved = courseRepository.save(course);
         if (titleChanged) publishTranslate("course", saved.getId(), "title", saved.getTitle(), resolveSourceLang(partnerId), partnerId);
+        if (levelChanged) publishTranslate("course", saved.getId(), "level", saved.getLevel(), resolveSourceLang(partnerId), partnerId);
         revalidationService.invalidateByPartnerId(partnerId);
         return toCourseSummary(saved);
     }
@@ -523,6 +524,7 @@ public class AcademicServiceImpl implements AcademicService {
 
         String srcLang = resolveSourceLang(partnerId);
         publishTranslate("course", cloned.getId(), "title", cloned.getTitle(), srcLang, partnerId);
+        publishTranslate("course", cloned.getId(), "level", cloned.getLevel(), srcLang, partnerId);
 
         for (Lesson sourceLesson : lessonRepository.findByCourseId(source.getId())) {
             Lesson clonedLesson = lessonRepository.save(Lesson.builder()

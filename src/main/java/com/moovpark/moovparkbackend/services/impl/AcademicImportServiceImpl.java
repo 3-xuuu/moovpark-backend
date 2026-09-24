@@ -528,6 +528,7 @@ public class AcademicImportServiceImpl implements AcademicImportService {
                         .build());
                 ctx.courseIdByKey.put(key, saved.getId());
                 publishTranslate(ctx, "course", saved.getId(), "title", saved.getTitle());
+                publishTranslate(ctx, "course", saved.getId(), "level", saved.getLevel());
             }
 
             ctx.create(sheetName, rowNo, KIND_COURSE, title, programName, Key.MSG_CREATE_COURSE);

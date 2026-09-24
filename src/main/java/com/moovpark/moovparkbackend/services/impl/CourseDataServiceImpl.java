@@ -12,6 +12,7 @@ import com.moovpark.moovparkbackend.services.CourseDataService;
 import com.moovpark.moovparkbackend.services.FileService;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.utils.CourseExtraFieldsI18n;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -42,7 +46,6 @@ public class CourseDataServiceImpl implements CourseDataService {
     }
 
     private void publishTranslate(Integer courseDataId, String field, String text, String sourceLang, Integer partnerId) {
-        if (text == null || text.isBlank()) return;
         eventPublisher.publishEvent(new TranslatableContentSavedEvent(
                 "course_data", courseDataId, field, text, sourceLang, partnerId));
     }
@@ -95,6 +98,8 @@ public class CourseDataServiceImpl implements CourseDataService {
         // Fanout dich introduction (neu co) — async sau commit, khong giu API request.
         String srcLang = resolveSourceLang(partnerId);
         publishTranslate(savedEntity.getId(), "introduction", savedEntity.getIntroduction(), srcLang, partnerId);
+        CourseExtraFieldsI18n.translatableTexts(savedEntity.getExtraFields()).forEach((field, text) ->
+                publishTranslate(savedEntity.getId(), field, text, srcLang, partnerId));
         return toResponse(savedEntity);
     }
 
@@ -106,9 +111,9 @@ public class CourseDataServiceImpl implements CourseDataService {
         // Track field translatable thay doi → publish sau khi save de tranh dich khi user
         // chi update image/category. Compare truoc khi setter de detect change.
         boolean introChanged = false;
+        Map<String, String> oldExtraTexts = CourseExtraFieldsI18n.translatableTexts(courseData.getExtraFields());
         if (request.introduction() != null) {
-            introChanged = !request.introduction().equals(courseData.getIntroduction())
-                    && !request.introduction().isBlank();
+            introChanged = !request.introduction().equals(courseData.getIntroduction());
             courseData.setIntroduction(request.introduction());
         }
         if (request.categoryId() != null) courseData.setCategoryId(request.categoryId());
@@ -142,6 +147,14 @@ public class CourseDataServiceImpl implements CourseDataService {
         if (introChanged) {
             String srcLang = resolveSourceLang(partnerId);
             publishTranslate(savedEntity.getId(), "introduction", savedEntity.getIntroduction(), srcLang, partnerId);
+        }
+        if (request.extraFields() != null) {
+            String srcLang = resolveSourceLang(partnerId);
+            Map<String, String> newExtraTexts = CourseExtraFieldsI18n.translatableTexts(savedEntity.getExtraFields());
+            HashSet<String> keys = new HashSet<>(oldExtraTexts.keySet());
+            keys.addAll(newExtraTexts.keySet());
+            keys.stream().filter(key -> !Objects.equals(oldExtraTexts.get(key), newExtraTexts.get(key)))
+                    .forEach(key -> publishTranslate(savedEntity.getId(), key, newExtraTexts.get(key), srcLang, partnerId));
         }
         return toResponse(savedEntity);
     }

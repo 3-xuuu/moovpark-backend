@@ -4,6 +4,7 @@ import com.moovpark.moovparkbackend.models.*;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.services.TenantTranslationCatalog;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
+import com.moovpark.moovparkbackend.utils.CourseExtraFieldsI18n;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,8 @@ public class DatabaseTenantTranslationCatalog implements TenantTranslationCatalo
     private final StatRepository statRepository;
     private final AiSuggestedQuestionRepository aiSuggestedQuestionRepository;
     private final CenterKeyConfigRepository centerKeyConfigRepository;
+    private final TeacherRepository teacherRepository;
+    private final TenantMapRepository tenantMapRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -46,21 +49,36 @@ public class DatabaseTenantTranslationCatalog implements TenantTranslationCatalo
             add(out, "event", e.getId(), "title", e.getTitle(), sourceLang, partnerId);
             add(out, "event", e.getId(), "description", e.getDescription(), sourceLang, partnerId);
             add(out, "event", e.getId(), "ctaText", e.getCtaText(), sourceLang, partnerId);
+            add(out, "event", e.getId(), "tag", e.getTag(), sourceLang, partnerId);
+            add(out, "event", e.getId(), "location", e.getLocation(), sourceLang, partnerId);
         });
         programRepository.findByPartnerId(partnerId).forEach(p -> {
             add(out, "academic_program", p.getId(), "name", p.getName(), sourceLang, partnerId);
             add(out, "academic_program", p.getId(), "description", p.getDescription(), sourceLang, partnerId);
         });
-        List<Course> courses = courseRepository.findByPartnerId(partnerId);
-        courses.forEach(c -> add(out, "course", c.getId(), "title", c.getTitle(), sourceLang, partnerId));
+        List<Course> courses = courseRepository.findByPartnerIdIn(List.of(partnerId));
+        courses.forEach(c -> {
+            add(out, "course", c.getId(), "title", c.getTitle(), sourceLang, partnerId);
+            add(out, "course", c.getId(), "level", c.getLevel(), sourceLang, partnerId);
+        });
         List<Integer> courseIds = courses.stream().map(Course::getId).toList();
         if (!courseIds.isEmpty()) lessonRepository.findByCourseIdIn(courseIds).forEach(l -> {
             add(out, "lesson", l.getId(), "title", l.getTitle(), sourceLang, partnerId);
             add(out, "lesson", l.getId(), "content", l.getContent(), sourceLang, partnerId);
             add(out, "lesson", l.getId(), "description", l.getDescription(), sourceLang, partnerId);
         });
-        courseDataRepository.findByPartnerId(partnerId).forEach(c ->
-                add(out, "course_data", c.getId(), "introduction", c.getIntroduction(), sourceLang, partnerId));
+        courseDataRepository.findByPartnerId(partnerId).forEach(c -> {
+            add(out, "course_data", c.getId(), "introduction", c.getIntroduction(), sourceLang, partnerId);
+            CourseExtraFieldsI18n.translatableTexts(c.getExtraFields()).forEach((field, text) ->
+                    add(out, "course_data", c.getId(), field, text, sourceLang, partnerId));
+        });
+        teacherRepository.findByRootTenantId(partnerId).forEach(t -> {
+            add(out, "teacher", t.getId(), "degree", t.getDegree(), sourceLang, partnerId);
+            add(out, "teacher", t.getId(), "areaOfExpertise", t.getAreaOfExpertise(), sourceLang, partnerId);
+            add(out, "teacher", t.getId(), "yearsOfExperience", t.getYearsOfExperience(), sourceLang, partnerId);
+        });
+        tenantMapRepository.findByPartnerId(partnerId).ifPresent(map -> map.getPins().forEach(pin ->
+                add(out, "tenant_map_pin", pin.getId(), "customLabel", pin.getCustomLabel(), sourceLang, partnerId)));
         faqRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId).forEach(f -> {
             add(out, "faq", f.getId(), "question", f.getQuestion(), sourceLang, partnerId);
             add(out, "faq", f.getId(), "answer", f.getAnswer(), sourceLang, partnerId);
@@ -81,8 +99,8 @@ public class DatabaseTenantTranslationCatalog implements TenantTranslationCatalo
             add(out, "safetyPillar", s.getId(), "description", s.getDescription(), sourceLang, partnerId);
         });
         galleryImageRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId).forEach(g -> {
-            add(out, "galleryImage", g.getId(), "alt", g.getAlt(), sourceLang, partnerId);
             add(out, "galleryImage", g.getId(), "caption", g.getCaption(), sourceLang, partnerId);
+            add(out, "galleryImage", g.getId(), "alt", g.getAlt(), sourceLang, partnerId);
         });
         statRepository.findByPartnerIdOrderByDisplayOrderAsc(partnerId).forEach(s ->
                 add(out, "stat", s.getId(), "label", s.getLabel(), sourceLang, partnerId));
@@ -92,6 +110,8 @@ public class DatabaseTenantTranslationCatalog implements TenantTranslationCatalo
             add(out, "center_key_config", c.getId(), "marketingName", c.getMarketingName(), sourceLang, partnerId);
             add(out, "center_key_config", c.getId(), "marketingFeatures", c.getMarketingFeatures(), sourceLang, partnerId);
         });
+        // Landing page cua root aggregate noi dung cac chi nhanh/zone con.
+        partnerRepository.findByParentId(partnerId).forEach(child -> out.addAll(scan(child.getId())));
         return out;
     }
 
@@ -126,6 +146,8 @@ public class DatabaseTenantTranslationCatalog implements TenantTranslationCatalo
         add(out, "franchise_page", page.getId(), "heroSubtitle", page.getHeroSubtitle(), lang, pid);
         add(out, "franchise_page", page.getId(), "content", page.getContent(), lang, pid);
         add(out, "franchise_page", page.getId(), "ctaHeading", page.getCtaHeading(), lang, pid);
+        add(out, "franchise_section", page.getId(), "video.heading", page.getVideoHeading(), lang, pid);
+        add(out, "franchise_section", page.getId(), "video.body", page.getVideoBody(), lang, pid);
         List.of(safe(page.getStats()), safe(page.getFeatures()), safe(page.getSteps()), safe(page.getTestimonials()))
                 .forEach(items -> items.forEach(item -> item.translatableTexts().forEach((field, text) ->
                         add(out, "franchise_section", page.getId(), item.getId() + "." + field, text, lang, pid))));

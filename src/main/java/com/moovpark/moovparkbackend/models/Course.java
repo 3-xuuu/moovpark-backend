@@ -36,6 +36,10 @@ public class Course extends BaseEntity {
     @Nationalized
     private String level;
 
+    @Column(name = "level_i18n", columnDefinition = "TEXT")
+    @Convert(converter = com.moovpark.moovparkbackend.utils.JsonMapConverter.class)
+    private java.util.Map<String, String> levelI18n;
+
     @Column(name = "file_url")
     private String fileUrl;
 

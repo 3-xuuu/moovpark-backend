@@ -58,6 +58,11 @@ public class CourseData extends BaseEntity {
     @Builder.Default
     private Map<String, List<String>> extraFields = new HashMap<>();
 
+    /** i18n cache keyed by CourseExtraFieldsI18n composite field keys. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "extra_fields_i18n", columnDefinition = "TEXT")
+    private Map<String, Map<String, String>> extraFieldsI18n;
+
     // --- Relationships ---
 
     @ManyToOne(fetch = FetchType.LAZY)

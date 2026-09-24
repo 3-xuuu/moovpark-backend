@@ -61,8 +61,13 @@ public class PublicTenantController {
 
     @Operation(summary = "Get active teachers for tenant landing page (public, no auth)")
     @GetMapping("/api/public/tenants/{slug}/teachers")
-    public ResponseEntity<List<PublicTeacherResponse>> getPublicTeachers(@PathVariable String slug) {
-        return ResponseEntity.ok(tenantService.getPublicTeachers(slug));
+    public ResponseEntity<List<PublicTeacherResponse>> getPublicTeachers(
+            @PathVariable String slug,
+            @RequestParam(required = false) String lang,
+            @RequestHeader(value = HttpHeaders.ACCEPT_LANGUAGE, required = false) String acceptLanguage) {
+        String resolved = (lang != null && !lang.isBlank())
+                ? lang : LocalizationHelper.resolveLang(acceptLanguage);
+        return ResponseEntity.ok(tenantService.getPublicTeachers(slug, resolved));
     }
 
     /**

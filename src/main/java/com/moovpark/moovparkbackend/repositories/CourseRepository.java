@@ -2,6 +2,7 @@ package com.moovpark.moovparkbackend.repositories;
 
 import com.moovpark.moovparkbackend.models.Course;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -11,6 +12,14 @@ import java.util.Optional;
 
 @Repository
 public interface CourseRepository extends JpaRepository<Course, Integer> {
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Course c SET c.titleI18n = :i18n WHERE c.id = :id")
+    int updateTitleI18n(@Param("id") Integer id, @Param("i18n") java.util.Map<String, String> i18n);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Course c SET c.levelI18n = :i18n WHERE c.id = :id")
+    int updateLevelI18n(@Param("id") Integer id, @Param("i18n") java.util.Map<String, String> i18n);
 
     @Query("SELECT c FROM Course c WHERE c.partnerId = :partnerId OR c.partner.parentId = :partnerId")
     List<Course> findByPartnerId(@Param("partnerId") Integer partnerId);
