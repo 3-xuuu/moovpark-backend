@@ -59,7 +59,7 @@ public class AdminAuditLogController {
         return new AuditLogItem(
                 log.getId(), log.getOccurredAt(),
                 log.getActorUsername(), log.getActorRole(), log.getActorPartnerId(),
-                log.getRootPartnerId(), log.getHttpMethod(), log.getPath(),
+                log.getRootPartnerId(), log.getHttpMethod(), log.getPath(), log.getQueryString(),
                 log.getStatusCode(), log.getIpAddress());
     }
 }

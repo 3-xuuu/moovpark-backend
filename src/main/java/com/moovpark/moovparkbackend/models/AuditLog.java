@@ -6,9 +6,9 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 /**
- * AuditLog — vết 1 thao tác ghi (POST/PUT/PATCH/DELETE) trên hệ thống.
- * Ghi bởi {@link com.moovpark.moovparkbackend.security.AuditLogFilter}, đọc
- * qua {@link com.moovpark.moovparkbackend.services.AuditLogService}.
+ * AuditLog — vết 1 request GHI (POST/PUT/PATCH/DELETE) hoặc ĐỌC (GET) có JWT hợp lệ
+ * trên hệ thống. Ghi bởi {@link com.moovpark.moovparkbackend.security.AuditLogFilter},
+ * đọc qua {@link com.moovpark.moovparkbackend.services.AuditLogService}.
  *
  * WHY không map entity/action bị tác động (kiểu "Student #42 updated")?
  * -> Filter chạy ở tầng HTTP, không biết controller bên dưới đụng entity nào.
@@ -50,6 +50,10 @@ public class AuditLog {
 
     @Column(name = "path", nullable = false, length = 500)
     private String path;
+
+    /** Query string thô (vd "partnerId=5&status=ACTIVE") — null nếu không có, xem V3 migration. */
+    @Column(name = "query_string", length = 2000)
+    private String queryString;
 
     @Column(name = "status_code", nullable = false)
     private Integer statusCode;
