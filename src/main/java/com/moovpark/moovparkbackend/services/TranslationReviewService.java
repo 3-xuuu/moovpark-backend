@@ -50,8 +50,8 @@ public interface TranslationReviewService {
     void retry(Integer reviewId);
 
     /**
-     * Dich bo sung cho tenant sau khi ho bat them ngon ngu. Chi ton phi cho ngon ngu con
-     * thieu (listener tu so sanh source text). Tra ve so field da xep hang.
+     * Dich bo sung cho tenant sau khi ho bat them ngon ngu. Quet truc tiep cac bang noi
+     * dung (khong phu thuoc translation_reviews); listener chi dich ngon ngu con thieu.
      */
     int backfillForTenant(Integer partnerId);
 

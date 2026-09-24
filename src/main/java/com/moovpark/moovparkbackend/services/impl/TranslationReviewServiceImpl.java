@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.models.enums.TranslationStatus;
 import com.moovpark.moovparkbackend.repositories.TranslationReviewRepository;
 import com.moovpark.moovparkbackend.services.TranslatableContentSavedEvent;
 import com.moovpark.moovparkbackend.services.TranslationReviewService;
+import com.moovpark.moovparkbackend.services.TenantTranslationCatalog;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +41,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
     private final TranslationReviewRepository reviewRepository;
     private final TranslationListener translationListener;
     private final ApplicationEventPublisher eventPublisher;
+    private final TenantTranslationCatalog tenantTranslationCatalog;
 
     @Override
     @Transactional(readOnly = true)
@@ -187,7 +189,7 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
     }
 
     /**
-     * Dich bo sung cho tenant: ban lai event cho MOI field da tung dich cua tenant do.
+     * Dich bo sung cho tenant: ban lai event cho MOI field dang ton tai trong source catalog.
      *
      * <p>WHY duyet tren bang translation_reviews thay vi quet tung repository?
      *   → Moi field tung di qua pipeline deu de lai dung mot hang o day, kem san
@@ -206,17 +208,11 @@ public class TranslationReviewServiceImpl implements TranslationReviewService {
     public int backfillForTenant(Integer partnerId) {
         if (partnerId == null) return 0;
 
-        List<TranslationReview> rows = reviewRepository.findByPartnerIdOrderByCreatedAtDesc(partnerId);
-        int queued = 0;
-        for (TranslationReview row : rows) {
-            if (row.getSourceText() == null || row.getSourceText().isBlank()) continue;
-            eventPublisher.publishEvent(new TranslatableContentSavedEvent(
-                    row.getEntityType(), row.getEntityId(), row.getFieldName(),
-                    row.getSourceText(), row.getSourceLang(), row.getPartnerId()));
-            queued++;
-        }
-        log.info("Backfill dich bo sung cho partner#{}: xep hang {}/{} field", partnerId, queued, rows.size());
-        return queued;
+        List<TranslatableContentSavedEvent> fields = tenantTranslationCatalog.scan(partnerId);
+        fields.forEach(eventPublisher::publishEvent);
+        log.info("Backfill dich bo sung cho partner#{}: xep hang {} field tu source catalog",
+                partnerId, fields.size());
+        return fields.size();
     }
 
     @Override
