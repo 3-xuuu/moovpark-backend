@@ -123,19 +123,28 @@ public class AppConfig {
      * -> Ghi audit log KHÔNG được làm chậm response thật của request — filter
      *    submit task rồi trả response ngay, INSERT chạy nền.
      *
-     * WHY queue lớn (2000) + core/max thấp (2/4)?
+     * WHY queue lớn (5000) + core/max thấp (3/6)?
      * -> Audit log là fire-and-forget, mất vài record lúc traffic đỉnh chấp
      *    nhận được (khác payment — không dùng cho reconciliation tài chính).
      *    Queue lớn hấp thụ burst thay vì tạo thread mới liên tục; core/max thấp
-     *    vì mỗi task chỉ là 1 INSERT đơn, không cần nhiều luồng song song.
+     *    vì mỗi task chỉ là 1 INSERT đơn, không cần nhiều luồng song song. Từ
+     *    P1-10 (docs/security/ROLE-FIX-LOG.md), AuditLogFilter ghi thêm cả GET
+     *    — lưu lượng qua pool này tăng đáng kể so với lúc chỉ ghi WRITE, nên
+     *    nâng cả queue (2000 → 5000) lẫn core/max (2/4 → 3/6) so với trước.
+     *
+     * WHY setRejectedExecutionHandler riêng thay vì để mặc định (AbortPolicy)?
+     * -> Xem javadoc {@link AuditLogTaskRejectionHandler} — mặc định sẽ ném
+     *    exception ngay trên luồng request thật khi queue đầy, đúng lúc traffic
+     *    cao nhất là lúc không nên xảy ra chuyện đó.
      */
     @Bean(name = "auditLogExecutor")
     public TaskExecutor auditLogExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(2);
-        executor.setMaxPoolSize(4);
-        executor.setQueueCapacity(2000);
+        executor.setCorePoolSize(3);
+        executor.setMaxPoolSize(6);
+        executor.setQueueCapacity(5000);
         executor.setThreadNamePrefix("audit-log-");
+        executor.setRejectedExecutionHandler(new AuditLogTaskRejectionHandler());
         executor.initialize();
         return executor;
     }

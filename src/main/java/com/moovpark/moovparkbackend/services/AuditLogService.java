@@ -11,7 +11,8 @@ import org.springframework.stereotype.Service;
 
 /**
  * AuditLogService — ghi 1 dòng audit log, gọi từ
- * {@link com.moovpark.moovparkbackend.security.AuditLogFilter} sau mỗi request ghi.
+ * {@link com.moovpark.moovparkbackend.security.AuditLogFilter} sau mỗi request GHI hoặc
+ * ĐỌC (GET) có JWT hợp lệ.
  *
  * WHY tách khỏi filter?
  * -> Filter không phải Spring-managed proxy target chuẩn cho @Async (self-invocation
@@ -28,7 +29,7 @@ public class AuditLogService {
 
     @Async("auditLogExecutor")
     public void record(String actorUsername, String actorRole, Integer actorPartnerId,
-                        String httpMethod, String path, int statusCode, String ipAddress) {
+                        String httpMethod, String path, String queryString, int statusCode, String ipAddress) {
         try {
             AuditLog entry = AuditLog.builder()
                     .actorUsername(actorUsername)
@@ -37,6 +38,7 @@ public class AuditLogService {
                     .rootPartnerId(resolveRootPartnerId(actorPartnerId))
                     .httpMethod(httpMethod)
                     .path(path)
+                    .queryString(queryString)
                     .statusCode(statusCode)
                     .ipAddress(ipAddress)
                     .build();

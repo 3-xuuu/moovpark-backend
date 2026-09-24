@@ -14,6 +14,7 @@ public class AuditLogResponses {
             Integer rootPartnerId,
             String httpMethod,
             String path,
+            String queryString,
             int statusCode,
             String ipAddress
     ) {}
