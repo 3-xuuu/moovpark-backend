@@ -4687,3 +4687,87 @@ chỉ là cách viết hơi quá tay của người tạo file, nhưng đoạn �
 thêm/sửa file này và lúc nào.
 
 ---
+
+## 24/09/2026 — P1-10: `AuditLogFilter` ghi cả GET (không chỉ WRITE)
+
+Sau khi Đợt E/F deploy xong, chọn tiếp P1-10 trong backlog (đối chiếu PHẦN 4 ROLE-AUDIT.md
+22/09/2026): lý do chọn là gốc rễ của việc Việc 1 (ROLE-FIX-PLAN.md — tra access log xem
+quá khứ có bị khai thác chưa) không bao giờ kết luận được. Nhánh `security-p1-10-audit-get`,
+worktree `D:\moovpark\moovpark-backend-security`, base `origin/main` = `2f27af8`.
+
+### Vì sao đây là gốc của Việc 1
+
+`AuditLogFilter.java` trước đợt này chỉ ghi POST/PUT/PATCH/DELETE (`WRITE_METHODS`). Cả 4
+lỗ hổng rò chéo tenant ở `ROLE-AUDIT-VERIFY.md` đều là GET (`GET /api/certificates?partnerId=B`
+và tương tự) — nghĩa là dù có vá xong cả 6 lỗ hổng, **hệ thống vẫn không để lại dấu vết nào**
+cho đúng LOẠI lỗ hổng nguy hiểm nhất nếu nó tái diễn ở chỗ khác. Đồng thời xác nhận lại
+(23/09/2026, "DANH SÁCH TRƯỚC RA MẮT") Caddy trên VPS không log access request nào — audit
+log ở tầng ứng dụng là chỗ DUY NHẤT còn lại có thể tự chủ được, không phụ thuộc hạ tầng.
+
+### Vá
+
+- `V3__audit_log_query_string.sql` (migration mới) — thêm cột `audit_logs.query_string`
+  (varchar 2000, nullable). Path một mình không đủ — tham số rò rỉ luôn nằm ở query string.
+- `AuditLog.java`, `AuditLogService.java` — thêm field/param `queryString`, truyền xuyên suốt.
+- `AuditLogFilter.java` — `WRITE_METHODS` → `LOGGED_METHODS` (+ GET), lấy
+  `request.getQueryString()` truyền vào `record(...)`. Không thêm HEAD/OPTIONS (không mang ý
+  nghĩa nghiệp vụ, preflight có thể rất nhiều lần/request thật — chỉ tạo nhiễu).
+- Vẫn giữ nguyên gate "chỉ log có JWT hợp lệ" cho GET giống WRITE — kiểm riêng: endpoint GET
+  duy nhất mang dữ liệu nhạy cảm qua query string là `GET /api/auth/confirm-reset-password?token=`
+  (link email, KHÔNG có Authorization header) — vẫn bị gate loại như trước, không có rò rỉ mới
+  từ việc thêm query string.
+- **Phát hiện phụ, sửa kèm:** thêm GET tăng lưu lượng qua `auditLogExecutor` (bean async) đáng
+  kể so với lúc chỉ ghi WRITE, mà executor đang dùng `AbortPolicy` mặc định (không cấu hình
+  riêng) — queue đầy sẽ ném `RejectedExecutionException` NGAY trên luồng request thật (submit
+  task vào queue của `@Async` chạy đồng bộ, chỉ phần BODY chạy nền), đúng lúc traffic cao nhất
+  là lúc không nên xảy ra, và `AuditLogFilter` cố ý không try/catch quanh lời gọi ghi log (filter
+  audit thuần). Thêm `AuditLogTaskRejectionHandler` (chỉ log WARN, không throw) + nâng
+  queue 2000→5000, core/max 2/4→3/6.
+- `AuditLogResponses.java`, `AdminAuditLogController.java`, `PartnerAuditLogController.java` —
+  thêm `queryString` vào response để SYSTEM_ADMIN và chủ tenant tự xem đều thấy được tham số
+  khi điều tra. **`PartnerAuditLogController` bị bỏ sót ở lượt grep đầu** (chỉ tìm theo tên
+  `AuditLogService`, không tìm theo `AuditLogItem`) — bắt được ngay ở bước compile đầu tiên
+  (lỗi rõ ràng, không phải chạy test mới lộ), sửa trong cùng đợt.
+
+### Test mới
+
+- `AuditLogFilterTest` (unit, mock `JwtService`/`AuditLogService`, gọi `doFilter` thật qua
+  `OncePerRequestFilter`) — 6 case: GET+JWT có log kèm query string, GET+JWT không query
+  string → `queryString=null`, GET không JWT → không log nhưng vẫn qua filter chain, GET JWT
+  hỏng → không log, HEAD+JWT vẫn KHÔNG log (xác nhận không mở rộng quá GET), POST+JWT vẫn log
+  như cũ (regression).
+- `AuditLogTaskRejectionHandlerTest` (unit, `ThreadPoolExecutor` thật, queue nhỏ) — xác nhận
+  `rejectedExecution(...)` không ném gì lên luồng gọi, kể cả khi dồn nhiều task rớt queue liên
+  tiếp.
+- `AuditLogGetLoggingIT` (end-to-end thật, `RoleAuditTestSupport` — JWT thật, `SecurityConfig`
+  thật, `auditLogExecutor` @Async thật, Postgres test thật) — GET có JWT thật sự tạo 1 dòng
+  trong `audit_logs` với `queryString` đúng nguyên văn; GET không JWT không tạo dòng nào (đợi
+  300ms rồi so đếm, loại trừ false-negative do async chưa kịp chạy). **Phát hiện phụ:** trước
+  đợt này KHÔNG có test nào — kể cả cho nhánh WRITE cũ, từ lúc `AuditLogFilter` được tạo — từng
+  assert trực tiếp vào bảng `audit_logs`; hành vi ghi log trước giờ chỉ được suy luận đúng qua
+  đọc code, chưa từng được chứng minh bằng 1 dòng thật.
+
+### Kết quả chạy thật
+
+Lần chạy đầu (baseline trước sửa, chạy nền trong lúc vẫn đang sửa file) — **không dùng được**:
+Gradle báo `compileJava UP-TO-DATE`, tức là daemon đã chụp snapshot code giữa lúc còn đang viết
+dở các file mới, không phản ánh state nào có thật (không phải trước, cũng không hẳn là sau).
+Bỏ số đó, không dùng làm baseline.
+
+Chạy lại sạch (`--rerun`) sau khi toàn bộ 11 file đã đứng yên: **compile lỗi** —
+`PartnerAuditLogController.java:67` gọi constructor `AuditLogItem` cũ (10 tham số, thiếu
+`queryString`). Sửa file đó (bên trên), chạy lại lần 3:
+
+**BUILD SUCCESSFUL, 767 test, 0 failure, 0 error, 1 skipped**
+(`FakeSourceFilesExportTest` — skip có từ trước, không liên quan đợt này). 10 test mới (6+2+2)
+xanh 100%. Baseline trước đợt này ghi trong log là 733 (22/09/2026) — chênh 24 test ngoài phần
+mình thêm, đến từ 2 commit tính năng khác đã lên `main` sau Đợt F (`feat(executive)`,
+`feat(academy)`), không phải hồi quy của đợt này.
+
+**Chưa commit, chưa push** — worktree `D:\moovpark\moovpark-backend-security`, nhánh
+`security-p1-10-audit-get`. Ghi nợ: phần gốc P1-10 trong ROLE-AUDIT.md (ghi BODY request cho
+route tài chính + ghi `reset-password` dù không JWT) KHÔNG nằm trong đợt này — đợt này chỉ giải
+quyết đúng phần "GET không được ghi", là phần chặn Việc 1. Hai phần còn lại của P1-10 gốc để
+lại cho đợt sau nếu cần, tách riêng vì khác bản chất (masking mật khẩu/ảnh, dung lượng log).
+
+---
