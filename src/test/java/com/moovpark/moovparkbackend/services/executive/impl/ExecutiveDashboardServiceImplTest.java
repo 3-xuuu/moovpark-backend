@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.executive.impl;
 
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.BranchMatrixResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -122,6 +124,57 @@ class ExecutiveDashboardServiceImplTest {
         // Chỉ FakeRevenueProvider được đăng ký (REVENUE) — cột RECEIVABLE_OVERDUE
         // không tồn tại trong raw map nên service phải fallback, không NPE.
         assertThat(response.columns()).extracting("key").containsExactly(MetricKey.REVENUE);
+    }
+
+    // ──────── Guard đa tiền tệ (PLAN §8.2 + rủi ro số 1 ở §7) ────────
+
+    @Test
+    void mixedCurrencyChain_throwsInsteadOfReturningASilentlyWrongMatrix() {
+        // Root VN (VND) nhưng có 1 zone SG (SGD). revenue_ledger KHÔNG có cột currency
+        // nên SUM() sẽ cộng thẳng VND với SGD rồi gắn nhãn "VND" — mọi thứ hạng sai.
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101, 102)));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+        when(partnerRepository.findAllById(List.of(100, 101, 102))).thenReturn(List.of(
+                partner(100, "HQ", "VN"), partner(101, "Zone VN", "VN"), partner(102, "Zone SG", "SG")));
+
+        assertThatThrownBy(() -> service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Zone SG")
+                .hasMessageContaining("SGD");
+    }
+
+    @Test
+    void branchWithoutCountry_inheritsRootCurrency_doesNotTripTheGuard() {
+        // Thiếu country là THIẾU DỮ LIỆU, không phải bằng chứng về tiền tệ khác.
+        // Nếu guard coi null → "SGD" (default của CurrencyResolver) thì một chuỗi VN
+        // chỉ cần 1 chi nhánh quên điền country là vỡ toàn bộ dashboard.
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101)));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "VN")));
+        when(partnerRepository.findAllById(List.of(100, 101))).thenReturn(List.of(
+                partner(100, "HQ", "VN"), partner(101, "Zone chưa khai country", null)));
+
+        BranchMatrixResponse response = service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
+
+        assertThat(response.currencyCode()).isEqualTo("VND");
+        assertThat(response.rows()).extracting("branchId").containsExactlyInAnyOrder(100, 101);
+    }
+
+    @Test
+    void singleCurrencyChain_passesGuard_soTodaysTenantsAreUnaffected() {
+        // Kiểm trên prod 24/09/2026: KHÔNG chuỗi nào vượt quá 1 quốc gia (root 5 toàn SG,
+        // root 4 toàn VN...). Test này khoá lại điều đó: guard KHÔNG được chặn ai hiện tại.
+        when(callerContextService.resolve(CALLER)).thenReturn(rootOwnerCtx(100, List.of(101, 102)));
+        when(partnerRepository.findById(100)).thenReturn(java.util.Optional.of(partner(100, "HQ", "SG")));
+        when(partnerRepository.findAllById(List.of(100, 101, 102))).thenReturn(List.of(
+                partner(100, "HQ", "SG"), partner(101, "Zone 1", "SG"), partner(102, "Zone 2", "SG")));
+
+        BranchMatrixResponse response = service.getBranchMatrix(
+                CALLER, LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30), null, true);
+
+        assertThat(response.currencyCode()).isEqualTo("SGD");
+        assertThat(response.rows()).hasSize(3);
     }
 
     /** Fake provider cố tình "rò" dữ liệu của 1 branch NGOÀI scope để test guard. */

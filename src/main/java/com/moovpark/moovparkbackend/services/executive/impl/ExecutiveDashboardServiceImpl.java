@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.executive.impl;
 
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.BranchMatrixResponse;
+import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.MetricColumn;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
@@ -63,6 +64,10 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         Partner root = partnerRepository.findById(rootId).orElse(null);
         String currencyCode = CurrencyResolver.fromCountry(root != null ? root.getCountry() : null);
 
+        // 1 query duy nhat cho ca guard tien te LAN ten hien thi (xem resolveBranchNames).
+        List<Partner> branches = partnerRepository.findAllById(branchIds);
+        guardSingleCurrency(branches, currencyCode);
+
         ExecutiveScope scope = ExecutiveScope.of(rootId, branchIds, from, to, currencyCode);
 
         // Fan-out song song trên executiveExecutor (xem ExecutiveMetricRunner), rồi
@@ -75,7 +80,7 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                 .map(CompletableFuture::join)
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
 
-        Map<Integer, String> branchNames = resolveBranchNames(branchIds, root);
+        Map<Integer, String> branchNames = resolveBranchNames(branches, root);
         List<BranchMatrixRow> rows = assembler.assemble(scope, raw, branchNames);
 
         MetricKey effectiveSortKey = (sortKey != null && raw.containsKey(sortKey)) ? sortKey : MetricKey.REVENUE;
@@ -92,6 +97,46 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
         return new BranchMatrixResponse(columns, rows, currencyCode, from, to, Instant.now());
     }
 
+    /**
+     * Chặn ma trận đa tiền tệ — docs/EXECUTIVE_DASHBOARD_PLAN.md §8.2 + rủi ro số 1 ở §7.
+     *
+     * <p><b>VẤN ĐỀ:</b> {@code revenue_ledger} KHÔNG có cột currency — {@code SUM(gross_amount)}
+     * cộng thẳng mọi dòng bất kể chi nhánh nằm ở nước nào, rồi response gắn nhãn
+     * currency của root. Với chuỗi VND + SGD thì mọi con số và mọi thứ hạng đều sai —
+     * không lỗi, không cảnh báo, chỉ là số sai. Đây là dạng bug tệ nhất cho dashboard
+     * điều hành: CEO ra quyết định dựa trên nó mà không biết nó sai.
+     *
+     * <p><b>WHY ném lỗi chứ không quy đổi tỷ giá ở đây:</b> quy đổi là quyết định KINH DOANH
+     * (§8.2 (a) tách bảng theo currency hay (b) quỹ đổi theo tỷ giá snapshot), cần nguồn tỷ
+     * giá + lưu snapshot để số cũ không đổi khi tỷ giá đổi. Tự chọn một cách ở tầng service
+     * là giấu mất quyết định đó vào code. Chặn lại = buộc phải chốt trước khi onboard
+     * chuỗi đa quốc gia đầu tiên, thay vì âm thầm trả số sai.
+     *
+     * <p><b>WHY bỏ qua branch không khai country:</b> {@link CurrencyResolver#fromCountry}
+     * trả "SGD" cho null/rỗng. Nếu coi đó là "currency khác" thì một chuỗi VN chỉ cần
+     * có 1 chi nhánh quên điền country là vỡ toàn bộ dashboard. Không khai country là
+     * THIẾU DỮ LIỆU, không phải BẰNG CHỨNG về một tiền tệ khác — mặc định theo root.
+     * (Kiểm trên prod 24/09/2026: 0/32 partner thiếu country, nên nhánh này hiện không
+     * chạm tới ai — nó là phòng thủ cho dữ liệu tương lai.)
+     */
+    private void guardSingleCurrency(List<Partner> branches, String rootCurrency) {
+        List<String> offenders = branches.stream()
+                .filter(b -> b.getCountry() != null && !b.getCountry().isBlank())
+                .filter(b -> !CurrencyResolver.fromCountry(b.getCountry()).equals(rootCurrency))
+                .map(b -> b.getName() + " (" + b.getCountry() + " → "
+                        + CurrencyResolver.fromCountry(b.getCountry()) + ")")
+                .toList();
+
+        if (!offenders.isEmpty()) {
+            throw new BusinessException(
+                    "Chuỗi này có chi nhánh dùng tiền tệ khác " + rootCurrency
+                            + " nên chưa so sánh được trên cùng một ma trận: "
+                            + String.join(", ", offenders)
+                            + ". Cần chốt cách xử lý đa tiền tệ (tách bảng theo tiền tệ hay quy đổi "
+                            + "theo tỷ giá) trước khi bật màn hình này cho chuỗi đa quốc gia.");
+        }
+    }
+
     private MetricDirection providerDirection(MetricKey key) {
         return providers.stream()
                 .filter(p -> p.key() == key)
@@ -105,8 +150,8 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
      * -> CallerContext chỉ mang tên NODE của caller (partnerName/rootName), không
      *    có tên từng zone con — cần load cả danh sách branchIds trong 1 query.
      */
-    private Map<Integer, String> resolveBranchNames(List<Integer> branchIds, Partner root) {
-        Map<Integer, String> names = partnerRepository.findAllById(branchIds).stream()
+    private Map<Integer, String> resolveBranchNames(List<Partner> branches, Partner root) {
+        Map<Integer, String> names = branches.stream()
                 .collect(Collectors.toMap(Partner::getId, Partner::getName));
         if (root != null) {
             names.putIfAbsent(root.getId(), root.getName());
