@@ -135,7 +135,10 @@ function assertMarkdownStructure(source, translated, where, lang) {
 
 function targetsFor(role, mode) {
     if (mode === "new-langs") return NEW_LANGS;
-    if (mode === "repair-existing") return RETRANSLATE_LANGS.has(role) ? ["zh", "th", "id", "ms"] : [];
+    if (mode === "repair-existing") {
+        if (role === "operations") return REPAIRED_LANGS;
+        return RETRANSLATE_LANGS.has(role) ? ["zh", "th", "id", "ms"] : [];
+    }
     return RETRANSLATE_LANGS.has(role) ? REPAIRED_LANGS : NEW_LANGS;
 }
 
@@ -260,6 +263,14 @@ async function translateRole(role, config, dryRun, mode) {
             if (typeof value[lang] === "string" && value[lang].trim()) translations[lang] = value[lang];
         }
         if (old?.source === source) Object.assign(translations, old.translations);
+        // New OPERATIONS fields may intentionally use the English authoring copy as
+        // a temporary placeholder for the four legacy locales. Repair only those
+        // identical placeholders; keep every existing translated field untouched.
+        if (mode === "repair-existing" && role === "operations") {
+            for (const lang of ["zh", "th", "id", "ms"]) {
+                if (translations[lang] === translations.en && source !== translations.en) delete translations[lang];
+            }
+        }
         entries[path] = { source, translations };
         const missing = targets.filter((lang) => !translations[lang]?.trim());
         if (missing.length) {

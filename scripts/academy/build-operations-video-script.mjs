@@ -22,6 +22,7 @@ const VIDEO_PREP = {
     "center-root-overview": "Một root tenant đã có logo, thông tin liên hệ, 2 chi nhánh và số liệu tổng quan trong tuần.",
     "branches-and-delegation": "Một chi nhánh demo mới, một tài khoản quản lý chi nhánh và danh sách capability có thể bật/tắt.",
     "people-records-and-import": "Hai giáo viên, vài học viên thuộc nhiều chi nhánh; một file Excel học viên đúng mẫu và một bản có lỗi.",
+    "migration-center-and-moov-ai": "Tài khoản CENTER hoặc COMPLEX root; một file Excel/CSV demo có mapping đúng, dòng trùng và dòng lỗi; một migration job đã hoàn tất để quay Reconcile; Moov AI có tài liệu knowledge, chat thật, chat sandbox, dữ liệu usage và số dư credit demo. Không dùng dữ liệu production.",
     "staff-recruitment-and-training": "Nhân sự demo đủ các role, một tin tuyển dụng có ứng viên và một khoá đào tạo nội bộ ở trạng thái nháp.",
     "attendance-chainwide": "Ít nhất 2 lớp ở 2 chi nhánh có dữ liệu có mặt, vắng và đi trễ trong cùng khoảng ngày.",
     "moovpass-and-gate-scans": "Dùng CENTER Professional có Website add-on, CENTER Hyper hoặc COMPLEX; chuẩn bị một học viên còn lượt, một học viên hết lượt và lịch sử quét gồm cả thành công lẫn bị từ chối.",

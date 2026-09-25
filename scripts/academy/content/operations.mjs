@@ -3,6 +3,15 @@ import complexSource from "./complex.mjs";
 
 const clone = (value) => structuredClone(value);
 const LANGS = ["vi", "en", "zh", "th", "id", "ms"];
+const ui = (vi, en) => Object.fromEntries(LANGS.map((lang) => [lang, lang === "vi" ? vi : en]));
+
+function quizQuestion(questionVi, questionEn, options, correctKey, explanationVi, explanationEn) {
+    return {
+        question: ui(questionVi, questionEn),
+        options: options.map(([key, vi, en]) => ({ key, text: ui(vi, en), correct: key === correctKey })),
+        explanation: ui(explanationVi, explanationEn),
+    };
+}
 
 function sourceChapter(course, slug) {
     const chapter = course.chapters.find((item) => item.slug === slug);
@@ -89,6 +98,116 @@ const centerChapters = [
         { slug: "people-records-and-import", lessons: ["teachers-and-students-belong-to-chain", "students-and-bulk-import"] },
         { slug: "staff-recruitment-and-training", lessons: ["six-staff-roles", "recruiting-via-moovpark-channel", "self-authored-training-materials"] },
     ], { defaultPolicy: "ROOT_COMMON", quiz: false }),
+];
+
+const migrationAndAiChapter = {
+        slug: "migration-and-moov-ai",
+        title: ui("Migration Center và Moov AI", "Migration Center and Moov AI"),
+        accessPolicy: "ROOT_COMMON",
+        lessons: [{
+            slug: "migration-center-and-moov-ai",
+            title: ui("Chuyển dữ liệu an toàn và vận hành Moov AI", "Migrate data safely and operate Moov AI"),
+            lessonType: "ARTICLE",
+            content: ui(
+                `## Chuyển dữ liệu an toàn và vận hành Moov AI
+
+### Migration Center
+
+Migration Center tại \`/admin/migration\` dành cho chủ CENTER và COMPLEX chuyển dữ liệu từ Excel, CSV hoặc phần mềm cũ vào MoovPark. Đây là wizard nhập dữ liệu có mapping, preview và đối soát; không phải nút import nhanh trong danh sách Học viên. Hãy chạy trên file sao lưu, chọn đúng chi nhánh đích và tuyệt đối không đưa dữ liệu thật vào tenant demo.
+
+#### Quy trình thao tác
+
+- Mở Migration Center, tải file lên và chọn chi nhánh đích nếu dữ liệu thuộc một cơ sở cụ thể.
+- Kiểm từng sheet và mapping cột; sửa cột bị ghép sai rồi chỉ lưu mapping dùng lại khi cấu trúc file thật sự ổn định.
+- Chạy Preview trước. Preview chỉ phân tích, chưa ghi dữ liệu vào hệ thống.
+- Đọc các trạng thái CREATE, LINK, DUPLICATE, ERROR và SKIPPED; ưu tiên sửa ERROR và rà kỹ bản ghi trùng.
+- Tải file có chú thích Result và Reason để sửa nguồn. Khi cần an toàn tối đa, giữ Strict mode để từ chối chạy nếu preview còn lỗi.
+- Chỉ bấm chạy sau khi tổng số học viên, phụ huynh, đăng ký, công nợ và số buổi dự kiến đã khớp.
+- Sau khi hoàn tất, mở Reconcile để so sánh số dự kiến với dữ liệu đã tạo, rồi mới gửi mã kích hoạt cho phụ huynh.
+- Rollback chỉ dùng từ đúng job và sau khi đọc kỹ cảnh báo; dữ liệu đã phát sinh liên kết hoặc giao dịch sau migration có thể không còn phù hợp để hoàn tác.
+
+#### Lỗi cần tránh
+
+Không bỏ qua Preview, không ép chạy khi chưa hiểu lỗi, không chọn nhầm chi nhánh và không gửi mã kích hoạt trước khi Reconcile đạt yêu cầu. Migration tạo nhiều hồ sơ liên quan; một file sai có thể làm lệch học viên, công nợ, đăng ký và lượt MoovPass cùng lúc.
+
+### Moov AI
+
+Trang \`/admin/ai-assistant\` mở cho chủ CENTER và COMPLEX, không phụ thuộc việc tenant có Website hay Hyper License. Tuy nhiên nhìn thấy màn quản trị không có nghĩa AI được dùng không giới hạn: khả năng gọi AI phụ thuộc entitlement và số dư credit của tenant. Credit được dùng chung cho trợ lý website, trợ lý gia đình và nháp đánh giá.
+
+#### Quy trình thao tác
+
+- Ở tab Câu hỏi gợi ý, đặt tối đa năm câu sát với điều phụ huynh và khách hàng thường hỏi.
+- Ở tab Tài liệu, tải nguồn kiến thức đúng, còn hiệu lực và không chứa dữ liệu cá nhân không cần thiết; xoá hoặc thay tài liệu đã lỗi thời.
+- Dùng Chat thử/Sandbox để kiểm câu trả lời trước khi đưa nội dung vào vận hành. Sandbox dùng để thử nghiệm, không thay thế việc đọc lịch sử trò chuyện thật.
+- Ở Cài đặt AI, rà cách trả lời và phạm vi thông tin; không cấu hình AI hứa giá, lịch học hoặc chính sách chưa được trung tâm xác nhận.
+- Đọc Lịch sử trò chuyện để tìm câu trả lời thiếu hoặc sai, sau đó sửa nguồn kiến thức thay vì chỉ xoá hội thoại.
+- Ở Thống kê, theo dõi lượt dùng, lead, câu chưa trả lời, số dư và lịch sử tiêu credit. Hệ thống cảnh báo khi dùng khoảng 80% và khi hết credit.
+- Trial có lượng credit dùng thử. Muốn mua gói AI theo tháng hoặc credit một lần thì tenant phải đủ điều kiện thanh toán; credit mua một lần có hạn dùng và được dùng sau phần credit tháng.
+- Khi dùng AI tạo nháp báo cáo học tập, chọn đúng ngôn ngữ phụ huynh, so sánh kỳ trước/radar nếu có, rồi người phụ trách phải đọc, chỉnh và duyệt trước khi gửi. AI không tự chịu trách nhiệm và không được tự gửi bản nháp cho phụ huynh.
+
+#### Lỗi cần tránh
+
+Không nói Moov AI chỉ có ở CENTER Hyper, không hứa AI không giới hạn và không xem bản nháp AI là báo cáo đã duyệt. Khi câu trả lời sai, hãy kiểm knowledge, settings, lịch sử và credit trước khi kết luận hệ thống lỗi.`,
+                `## Migrate data safely and operate Moov AI
+
+### Migration Center
+
+Migration Center at \`/admin/migration\` lets CENTER and COMPLEX owners move data from Excel, CSV, or legacy software into MoovPark. It is a mapped, previewed, and reconciled migration wizard, not the quick import action in the Students list.
+
+#### Operating workflow
+
+- Upload the file and select the correct destination branch.
+- Review every sheet and column mapping.
+- Run Preview first; preview does not write business data.
+- Review CREATE, LINK, DUPLICATE, ERROR, and SKIPPED rows.
+- Download the annotated Result/Reason file and keep Strict mode on when errors must block the run.
+- Run only after expected students, parents, registrations, receivables, and remaining sessions match.
+- Reconcile after completion, then send parent activation codes.
+- Use rollback only from the correct job and after reading its warning.
+
+#### Avoid
+
+Do not skip preview, force unclear errors, select the wrong branch, or invite parents before reconciliation.
+
+### Moov AI
+
+The \`/admin/ai-assistant\` administration page is available to CENTER and COMPLEX owners and is not gated by Website or Hyper License. Actual AI use still depends on the tenant entitlement and available credits. Credits are shared by the website assistant, family assistant, and assessment drafts.
+
+#### Operating workflow
+
+- Set up to five useful suggested questions.
+- Maintain current, appropriate Knowledge Base documents.
+- Test answers in Sandbox before relying on new content.
+- Review AI Settings, real chat history, unanswered questions, usage, credit balance, and ledger.
+- Treat 80-percent and exhausted-credit alerts as operating warnings.
+- Eligible paid tenants can buy a monthly AI tier or one-off credits; one-off credits expire and are consumed after monthly credits.
+- For AI-assisted learning reports, choose the parent's language, review previous-period/radar context, and have a responsible person edit and approve the draft before sending it.
+
+#### Avoid
+
+Do not claim Moov AI is Hyper-only or unlimited, and never treat an AI draft as an approved report.`
+            ),
+            practicePath: "/admin/migration",
+            practiceLabel: ui("Mở Migration Center", "Open Migration Center"),
+            durationSec: 600,
+            accessPolicy: "ROOT_COMMON",
+            videoSections: [
+                { title: ui("Migration Center: chuyển dữ liệu có kiểm soát", "Migration Center: controlled data migration"), practicePath: "/admin/migration", practiceLabel: ui("Mở Migration Center", "Open Migration Center") },
+                { title: ui("Moov AI: nội dung, thử nghiệm, thống kê và credit", "Moov AI: knowledge, testing, usage, and credits"), practicePath: "/admin/ai-assistant", practiceLabel: ui("Mở Moov AI", "Open Moov AI") },
+            ],
+            extraVideoScreens: ["/admin/reports"],
+        }],
+        quiz: { questions: [
+            quizQuestion("Bước nào bắt buộc phải làm trước khi Migration ghi dữ liệu thật?", "What must happen before Migration writes live data?", [["A", "Gửi mã kích hoạt", "Send activation codes"], ["B", "Chạy Preview và kiểm kết quả", "Run Preview and review the result"], ["C", "Mua Website add-on", "Buy the Website add-on"], ["D", "Xoá toàn bộ hồ sơ cũ", "Delete all old records"]], "B", "Preview là dry-run: giúp kiểm mapping, lỗi và bản ghi trùng trước khi ghi dữ liệu.", "Preview is a dry run that exposes mapping issues, errors, and duplicates before writing data."),
+            quizQuestion("Sau khi migration chạy xong, khi nào nên gửi mã kích hoạt cho phụ huynh?", "When should parent activation codes be sent after migration?", [["A", "Ngay khi upload file", "Immediately after upload"], ["B", "Ngay khi lưu mapping", "Immediately after saving mappings"], ["C", "Sau khi Reconcile xác nhận dữ liệu đạt yêu cầu", "After Reconcile confirms the data is acceptable"], ["D", "Trước khi xem các dòng lỗi", "Before reviewing error rows"]], "C", "Reconcile phải được kiểm trước để tránh mời phụ huynh vào hồ sơ sai hoặc thiếu.", "Reconcile first so parents are not invited into incorrect or incomplete records."),
+            quizQuestion("Ai nhìn thấy trang quản trị Moov AI trong course OPERATIONS?", "Who can access the Moov AI administration page in the OPERATIONS course?", [["A", "Chỉ tài khoản trung tâm thuộc gói cao nhất", "Only center accounts on the highest tier"], ["B", "Chỉ COMPLEX", "COMPLEX only"], ["C", "Chủ CENTER và COMPLEX", "CENTER and COMPLEX owners"], ["D", "Chỉ tenant có Website", "Only tenants with Website"]], "C", "Trang quản trị mở cho CENTER và COMPLEX; entitlement và credit quyết định khả năng sử dụng AI thực tế.", "The page is available to CENTER and COMPLEX owners; entitlement and credits determine actual AI use."),
+            quizQuestion("Khi Moov AI trả lời sai, cách xử lý đúng là gì?", "What is the correct response when Moov AI gives a wrong answer?", [["A", "Chỉ xoá lịch sử chat", "Only delete chat history"], ["B", "Kiểm lịch sử, knowledge và settings rồi sửa nguồn", "Review history, knowledge, and settings, then fix the source"], ["C", "Tăng ngay năm câu hỏi gợi ý", "Immediately add five suggested questions"], ["D", "Chuyển tenant sang Hyper", "Move the tenant to Hyper"]], "B", "Chất lượng câu trả lời được cải thiện từ nguồn kiến thức và cấu hình đúng, không phải bằng cách che lịch sử.", "Answer quality improves through accurate knowledge and settings, not by hiding history."),
+            quizQuestion("Credit Moov AI được dùng chung cho nhóm nào?", "Which features share Moov AI credits?", [["A", "Chỉ chatbot Website", "Website chatbot only"], ["B", "Website, trợ lý gia đình và nháp đánh giá", "Website assistant, family assistant, and assessment drafts"], ["C", "Migration và MoovPass", "Migration and MoovPass"], ["D", "Thông báo và bảng lương", "Notifications and payroll"]], "B", "Các trải nghiệm AI của tenant dùng chung ví credit; vì vậy cần theo dõi Usage và ledger.", "The tenant AI experiences share one credit wallet, so Usage and the ledger must be monitored."),
+            quizQuestion("Nháp báo cáo do AI tạo được gửi cho phụ huynh khi nào?", "When may an AI-generated report draft be sent to a parent?", [["A", "Ngay khi AI tạo xong", "As soon as AI generates it"], ["B", "Sau khi người phụ trách đọc, chỉnh và duyệt", "After a responsible person reviews, edits, and approves it"], ["C", "Khi còn trên 80% credit", "When more than 80% of credits remain"], ["D", "Khi tenant có Website", "When the tenant has Website"]], "B", "AI chỉ tạo nháp; con người vẫn chịu trách nhiệm kiểm tra và phê duyệt trước khi gửi.", "AI creates a draft; a person remains responsible for review and approval before sending."),
+        ] },
+};
+
+const remainingCenterChapters = [
     compactChapter(centerSource, "attendance-and-moovpass-chainwide", [
         { slug: "attendance-chainwide", lessons: ["where-attendance-numbers-come-from", "four-attendance-report-tabs"] },
         { slug: "moovpass-and-gate-scans", lessons: ["where-moovpass-credits-come-from", "three-common-gate-scan-issues"], accessPolicy: "WEBSITE_ROOT", practicePath: "/admin/moovpass" },
@@ -106,6 +225,7 @@ const centerChapters = [
         { slug: "reports-certificates-and-reviews", lessons: ["building-the-report-template", "course-completion-certificate", "reading-reviews-and-feedback"] },
     ], { defaultPolicy: "ROOT_COMMON", quiz: false }),
 ];
+centerChapters.push(...remainingCenterChapters);
 
 const complexFinanceSource = clone(complexSource);
 sourceChapter(complexFinanceSource, "complex-finance").lessons.push(clone(
@@ -168,7 +288,7 @@ const complexChapters = [
 // Product entitlement correction (2026-09-22): the Website add-on for a
 // self-service CENTER includes both the public website and MoovPass. Hyper and
 // COMPLEX keep the same access because Website is included for those roots.
-const operationsLessons = [...centerChapters, ...complexChapters]
+const operationsLessons = [...centerChapters, ...complexChapters, migrationAndAiChapter]
     .flatMap((chapter) => chapter.lessons);
 
 function replaceLessonText(slug, lang, replacements) {
@@ -196,6 +316,9 @@ replaceLessonText("payroll-and-plan", "vi", [[
 ], [
     "Đừng hứa với khách rằng Professional có website riêng hay MoovPass.",
     "Đừng nói Professional mặc định có Website và MoovPass: hai tính năng này chỉ mở sau khi Website add-on có hiệu lực.",
+], [
+    "Cần website riêng, tên miền riêng, MoovPass hoặc Moov AI thì liên hệ MoovPark để được cấp Hyper License.",
+    "Cần Website hoặc MoovPass thì mua Website add-on nếu tài khoản đủ điều kiện; với Moov AI, mở trang quản trị AI để kiểm entitlement, số dư credit và lựa chọn mua phù hợp.",
 ]]);
 
 replaceLessonText("hyper-inbox-banner-and-ai", "vi", [[
@@ -251,5 +374,6 @@ export default {
     chapters: [
         ...centerChapters,
         ...complexChapters,
+        migrationAndAiChapter,
     ],
 };
