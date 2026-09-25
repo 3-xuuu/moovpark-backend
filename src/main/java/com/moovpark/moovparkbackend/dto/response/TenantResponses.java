@@ -393,4 +393,26 @@ public class TenantResponses {
             /** Derived tu Event.isFull() — FE disable CTA khi true. */
             Boolean full
     ) {}
+
+    /**
+     * Trạng thái hiển thị website công khai của 1 slug.
+     *
+     * <p>WHY endpoint riêng thay vì nhét vào PublicTenantResponse: khi website tạm
+     * ngưng, các endpoint dữ liệu (tenant/landing/courses...) vẫn phải 404 để không
+     * lộ nội dung, nhưng visitor cần một trang "tạm ngưng" có tên + logo thay vì 404
+     * trần. Tách ra thì [slug]/layout.tsx hỏi 1 lần cho MỌI trang con.</p>
+     *
+     * <p>CHỈ mang field hiển thị công khai — không lộ lý do (hết hạn add-on / hết gói)
+     * hay tên gói cho người ngoài.</p>
+     *
+     * @param status {@code ACTIVE} | {@code SUSPENDED}
+     */
+    public record PublicTenantAvailability(
+            String status,
+            String name,
+            String avatarUrl
+    ) {
+        public static final String ACTIVE = "ACTIVE";
+        public static final String SUSPENDED = "SUSPENDED";
+    }
 }

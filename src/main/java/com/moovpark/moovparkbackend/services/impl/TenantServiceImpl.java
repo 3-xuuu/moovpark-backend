@@ -11,6 +11,7 @@ import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.*;
 import com.moovpark.moovparkbackend.models.enums.PassConfigType;
+import com.moovpark.moovparkbackend.services.PublicWebsitePolicy;
 import com.moovpark.moovparkbackend.services.RevalidationService;
 import com.moovpark.moovparkbackend.services.TenantMapService;
 import com.moovpark.moovparkbackend.services.TenantService;
@@ -47,21 +48,15 @@ public class TenantServiceImpl implements TenantService {
 
     /**
      * Type là "tenant root" (có children, dùng cho scoping + đếm sub-partner).
-     * KHÁC với quyền có trang public — xem {@link #TENANT_PAGE_TYPES}.
+     * KHÁC với quyền có trang public — xem {@link PublicWebsitePolicy}.
      */
     private static final Set<PartnerType> TENANT_ROOT_TYPES =
             Set.of(PartnerType.CENTER, PartnerType.COMPLEX);
 
-    /**
-     * CHỈ các type này được cấu hình subdomain + đăng nội dung trang public
-     * (FAQ/testimonial/gallery). Quyết định nghiệp vụ: trang public là đặc quyền
-     * của COMPLEX; Center (mọi gói) truy cập qua path dưới Complex, không có
-     * subdomain/landing riêng.
-     */
-    private static final Set<PartnerType> TENANT_PAGE_TYPES =
-            Set.of(PartnerType.COMPLEX);
-
     private final PartnerRepository partnerRepository;
+    // Quyền có website công khai (COMPLEX | CENTER có add-on Website/Hyper) — luật
+    // dùng chung với JWT claim hasWebsite, không tự suy lại ở đây (bài học L13).
+    private final PublicWebsitePolicy publicWebsitePolicy;
     private final StaffRepository staffRepository;
     private final AcademicProgramRepository programRepository;
     private final CourseRepository courseRepository;
@@ -110,6 +105,28 @@ public class TenantServiceImpl implements TenantService {
                unless = "#result == null")
     public PublicTenantResponse getTenantBySlug(String slug, String lang) {
         return buildPublicTenant(resolveTenantRoot(slug), lang);
+    }
+
+    /**
+     * WHY KHÔNG @Cacheable (khác getTenantBySlug): entitlement hết hạn theo thời gian,
+     * không có sự kiện nào để evict cache → cache ở đây sẽ giữ website "ACTIVE" sau khi
+     * add-on đã hết hạn. Chi phí thấp (2 query theo PK/unique) và FE đã có ISR 60s.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public PublicTenantAvailability getPublicAvailability(String slug) {
+        Partner partner = partnerRepository.findBySlug(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + slug));
+        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
+            throw new ResourceNotFoundException("Tenant not found: " + slug);
+        }
+        // Cùng điều kiện với resolveTenantRoot — lệch nhau thì visitor thấy "đang hoạt
+        // động" nhưng mọi endpoint dữ liệu lại 404 (hoặc ngược lại).
+        boolean active = !isTrialPlan(partner) && canHaveTenantPage(partner);
+        return new PublicTenantAvailability(
+                active ? PublicTenantAvailability.ACTIVE : PublicTenantAvailability.SUSPENDED,
+                partner.getName(),
+                partner.getAvatarUrl());
     }
 
     /**
@@ -1031,8 +1048,8 @@ public class TenantServiceImpl implements TenantService {
         Partner partner = findPartner(partnerId);
         if (!canHaveTenantPage(partner)) {
             throw new BusinessException(
-                    "Only Complex accounts (or Centers on the Hyper License plan) can configure the public page "
-                    + "(subdomain, FAQ, testimonial, gallery).");
+                    "The public website requires the Website + Custom Domain add-on. "
+                    + "Open Subscription to activate or renew it.");
         }
 
         var authentication = org.springframework.security.core.context.SecurityContextHolder
@@ -1067,8 +1084,8 @@ public class TenantServiceImpl implements TenantService {
 
         if (!canHaveTenantPage(partner)) {
             throw new BusinessException(
-                    "Only COMPLEX accounts (or Center on the Hyper License plan) can configure "
-                    + "a subdomain. Standard Center plans do not include a public tenant page.");
+                    "A subdomain requires the Website + Custom Domain add-on. "
+                    + "Open Subscription to activate or renew it.");
         }
 
         if (isTrialPlan(partner)) {
@@ -1112,8 +1129,8 @@ public class TenantServiceImpl implements TenantService {
 
         if (!canHaveTenantPage(partner)) {
             throw new BusinessException(
-                    "Only COMPLEX accounts (or Center on the Hyper License plan) can configure "
-                    + "a subdomain. Standard Center plans do not include a public tenant page.");
+                    "A subdomain requires the Website + Custom Domain add-on. "
+                    + "Open Subscription to activate or renew it.");
         }
         if (isTrialPlan(partner)) {
             throw new BusinessException(
@@ -1350,15 +1367,11 @@ public class TenantServiceImpl implements TenantService {
      * -> Defense-in-depth. Nếu data legacy tồn tại Partner thường có slug,
      *    endpoint public vẫn phải reject → ép dữ liệu sạch dần.
      *
-     * WHY thêm canHaveTenantPage() ở đây (không chỉ dựa vào "CENTER Pro không
-     * bao giờ có slug")?
-     * -> Hôm nay đúng vì slug chỉ cấp qua ensureSlug/assignSlug (đã gate) hoặc
-     *    CustomDomainServiceImpl.provisionSlugIfMissing (chỉ chạy sau
-     *    PlanFeature.CUSTOM_DOMAIN — hiện chỉ Hyper License). Nhưng đường đọc
-     *    công khai không nên phụ thuộc gián tiếp vào cấu hình quota của MỘT
-     *    tính năng khác — đổi seed plan_limits.allow_custom_domain cho
-     *    PROFESSIONAL là đủ làm thủng. Gate trực tiếp ở đây, không tin dữ liệu
-     *    "không nên tồn tại".
+     * WHY thêm canHaveTenantPage() ở đây (không chỉ dựa vào "có slug thì có trang")?
+     * -> Slug KHÔNG bị thu hồi khi add-on Website hết hạn (khoá vĩnh viễn sau
+     *    assignSlug), nên "có slug" không còn nghĩa là "đang được hiển thị". Gate
+     *    trực tiếp theo entitlement hiện tại. Visitor không thấy 404 trần: FE hỏi
+     *    {@link #getPublicAvailability} trước và hiện trang "tạm ngưng".
      */
     private Partner resolveTenantRoot(String slug) {
         Partner partner = partnerRepository.findBySlug(slug)
@@ -1382,19 +1395,11 @@ public class TenantServiceImpl implements TenantService {
     }
 
     /**
-     * CENTER mua gói Hyper License → mở full quyền như COMPLEX (gồm trang public).
-     * WHY tách: TENANT_PAGE_TYPES (type-only) không phân biệt gói. Hyper License là
-     *   hợp đồng cao cấp cấp cho CENTER quyền tương đương COMPLEX nhưng vẫn giữ
-     *   template "center" ở trang public (page.tsx chọn theo complexModel='CENTER').
+     * Được cấu hình + hiển thị trang public: COMPLEX, hoặc CENTER đang có add-on
+     * Website (gói Hyper License gồm sẵn). Luật nằm ở {@link PublicWebsitePolicy}.
      */
-    private boolean isHyperLicenseCenter(Partner partner) {
-        return partner.getType() == PartnerType.CENTER
-                && PlanType.fromDisplayName(partner.getPlanName()) == PlanType.HYPER_LICENSE;
-    }
-
-    /** Type được phép cấu hình trang public: COMPLEX, hoặc CENTER gói Hyper License. */
     private boolean canHaveTenantPage(Partner partner) {
-        return TENANT_PAGE_TYPES.contains(partner.getType()) || isHyperLicenseCenter(partner);
+        return publicWebsitePolicy.isActive(partner);
     }
 
     /**

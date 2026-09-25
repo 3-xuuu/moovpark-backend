@@ -48,6 +48,17 @@ public class PublicTenantController {
         return ResponseEntity.ok(tenantService.getTenantBySlug(slug, resolved));
     }
 
+    /**
+     * WHY 200 + status thay vì 423/410 khi tạm ngưng: đây không phải lỗi của request —
+     * tenant tồn tại, chỉ là website đang không hiển thị. FE render trang "tạm ngưng"
+     * có tên + logo; 404 vẫn dành cho slug không tồn tại.
+     */
+    @Operation(summary = "Public website availability for a slug: ACTIVE | SUSPENDED (public, no auth)")
+    @GetMapping("/api/public/tenants/{slug}/availability")
+    public ResponseEntity<PublicTenantAvailability> getAvailability(@PathVariable String slug) {
+        return ResponseEntity.ok(tenantService.getPublicAvailability(slug));
+    }
+
     @Operation(summary = "Get programs + courses for tenant landing page (public, no auth). Localized.")
     @GetMapping("/api/public/tenants/{slug}/courses")
     public ResponseEntity<List<PublicProgramResponse>> getPublicCourses(

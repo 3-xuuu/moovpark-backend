@@ -11,6 +11,17 @@ public interface TenantService {
      *  @param lang target lang code (vi/en/zh/th/id/ms). Null → default vi. */
     PublicTenantResponse getTenantBySlug(String slug, String lang);
 
+    /**
+     * Public API: website của slug đang hiển thị hay tạm ngưng.
+     * ACTIVE = các endpoint dữ liệu public trả nội dung bình thường.
+     * SUSPENDED = tenant tồn tại nhưng website không còn được phép hiển thị
+     * (add-on Website hết hạn, gói chính hết hạn/về Trial).
+     *
+     * @throws com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException slug không
+     *         tồn tại hoặc không phải tenant root.
+     */
+    PublicTenantAvailability getPublicAvailability(String slug);
+
     /** Public API: lấy programs + courses cho visitor xem landing page (localized). */
     List<PublicProgramResponse> getPublicCourses(String slug, String lang);
 

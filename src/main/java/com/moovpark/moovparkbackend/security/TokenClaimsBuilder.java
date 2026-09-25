@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.repositories.ParentRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.StaffRepository;
 import com.moovpark.moovparkbackend.repositories.TeacherRepository;
+import com.moovpark.moovparkbackend.services.PublicWebsitePolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,7 @@ public class TokenClaimsBuilder {
     private final ParentRepository parentRepository;
     private final StaffRepository staffRepository;
     private final PartnerRepository partnerRepository;
+    private final PublicWebsitePolicy publicWebsitePolicy;
 
     public Map<String, Object> buildClaims(User user) {
         Map<String, Object> claims = new HashMap<>();
@@ -92,6 +94,7 @@ public class TokenClaimsBuilder {
             if (staffRootType != null) {
                 claims.put("rootType", staffRootType);
             }
+            putWebsiteClaim(claims, staff.getPartnerId());
             if (staff.getPartner() != null && staff.getPartner().getPlanName() != null) {
                 claims.put("planName", staff.getPartner().getPlanName());
             } else {
@@ -122,6 +125,7 @@ public class TokenClaimsBuilder {
             if (rootType != null) {
                 claims.put("rootType", rootType);
             }
+            putWebsiteClaim(claims, partner.getId());
             // Branch delegation (Phase 2): chi nhánh con (zone/sub-partner) mang theo
             // tập capability ROOT đã uỷ quyền → FE gate menu/route đồng bộ. Root
             // (parentId == null) không cần claim này vì luôn full quyền.
@@ -160,6 +164,25 @@ public class TokenClaimsBuilder {
         // Fallback
         claims.put("role", "User");
         return claims;
+    }
+
+    /**
+     * Claim {@code hasWebsite}: cây tenant này có website công khai đang hoạt động không.
+     *
+     * <p><b>WHY claim riêng, không suy từ {@code rootType}:</b> "có website" không còn
+     * đồng nghĩa "cây COMPLEX" — CENTER gói Professional mua add-on Website cũng có.
+     * Nếu nâng rootType lên COMPLEX như cách làm với Hyper License thì kéo theo cả
+     * MoovPass (gate theo cây COMPLEX), là tính năng add-on Website không bán kèm.
+     * Edge proxy (FE) chỉ đọc được JWT, nên luật phải có mặt trong token.</p>
+     *
+     * <p>Chỉ ghi khi {@code true} — thiếu claim = không có website, giống quy ước
+     * {@code delegatedCaps} (token nhỏ hơn, FE coi undefined là false). Token cũ phát hành
+     * trước claim này vẫn chạy đúng cho cây COMPLEX vì FE fallback theo rootType.</p>
+     */
+    private void putWebsiteClaim(Map<String, Object> claims, Integer partnerId) {
+        if (publicWebsitePolicy.isActiveForNode(partnerId)) {
+            claims.put("hasWebsite", true);
+        }
     }
 
     /**
