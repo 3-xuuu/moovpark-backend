@@ -154,7 +154,7 @@ public class TranslationReviewController {
         Integer mine = scopePartnerId(user);
         if (mine == null) return; // SYSTEM_ADMIN
         if (!mine.equals(rowPartnerId)) {
-            throw new ForbiddenException("Bản dịch này thuộc trung tâm khác.");
+            throw new ForbiddenException("This translation belongs to another center.");
         }
     }
 }

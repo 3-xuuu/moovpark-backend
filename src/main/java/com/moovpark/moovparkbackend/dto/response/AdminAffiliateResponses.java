@@ -242,7 +242,7 @@ public class AdminAffiliateResponses {
     ) {
         public static AffiliateDiagnosis notFound(Integer partnerId) {
             return new AffiliateDiagnosis(partnerId, null, false, null, null, null, null, null, null,
-                    List.of("Không tìm thấy khách hàng (partner) với ID này."), List.of());
+                    List.of("No customer (partner) found with this ID."), List.of());
         }
     }
 

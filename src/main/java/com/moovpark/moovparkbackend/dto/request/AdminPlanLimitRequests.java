@@ -24,34 +24,34 @@ public class AdminPlanLimitRequests {
      *    → reject som tai bean validation, khong de lot xuong DB.
      */
     public record UpdatePlanLimitRequest(
-            @Min(value = -2, message = "maxStudents phải >= -2 (-2 = tính theo số trung tâm, -1 = không giới hạn)")
+            @Min(value = -2, message = "maxStudents must be >= -2 (-2 = based on number of centers, -1 = unlimited)")
             Integer maxStudents,
 
-            @Min(value = -1, message = "maxTeachers phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -1, message = "maxTeachers must be >= -1 (-1 = unlimited)")
             Integer maxTeachers,
 
-            @Min(value = -1, message = "maxStaff phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -1, message = "maxStaff must be >= -1 (-1 = unlimited)")
             Integer maxStaff,
 
-            @Min(value = -1, message = "maxClasses phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -1, message = "maxClasses must be >= -1 (-1 = unlimited)")
             Integer maxClasses,
 
-            @Min(value = -1, message = "maxPrograms phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -1, message = "maxPrograms must be >= -1 (-1 = unlimited)")
             Integer maxPrograms,
 
-            @Min(value = -1, message = "maxBankAccounts phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -1, message = "maxBankAccounts must be >= -1 (-1 = unlimited)")
             Integer maxBankAccounts,
 
-            @Min(value = -1, message = "maxJobPosts phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -1, message = "maxJobPosts must be >= -1 (-1 = unlimited)")
             Integer maxJobPosts,
 
-            @Min(value = -1, message = "maxUrgentJobPosts phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -1, message = "maxUrgentJobPosts must be >= -1 (-1 = unlimited)")
             Integer maxUrgentJobPosts,
 
-            @Min(value = -1, message = "maxStorageMb phải >= -1 (-1 = không giới hạn)")
+            @Min(value = -1, message = "maxStorageMb must be >= -1 (-1 = unlimited)")
             Integer maxStorageMb,
 
-            @Min(value = -1, message = "attachmentRetentionDays phải >= -1 (-1 = lưu vĩnh viễn)")
+            @Min(value = -1, message = "attachmentRetentionDays must be >= -1 (-1 = keep forever)")
             Integer attachmentRetentionDays,
 
             Boolean allowMoovpass,

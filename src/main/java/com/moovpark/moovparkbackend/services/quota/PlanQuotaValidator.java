@@ -81,7 +81,7 @@ public class PlanQuotaValidator {
         long limitBytes = (long) limitMb * 1024L * 1024L;
         if (projectedBytes > limitBytes) {
             throw new BusinessException(
-                    "Gói %s chỉ cho phép tối đa %d MB dung lượng lưu trữ. File này sẽ làm tổng dung lượng vượt giới hạn. Vui lòng xoá bớt file hoặc nâng cấp gói."
+                    "Plan %s allows at most %d MB of storage. This file would exceed the storage limit. Please delete some files or upgrade your plan."
                             .formatted(ctx.planDisplayName(), limitMb));
         }
     }
@@ -101,7 +101,7 @@ public class PlanQuotaValidator {
         }
         if (!feature.allowedIn(ctx.limit())) {
             throw new BusinessException(
-                    "Gói %s không hỗ trợ tính năng %s. Vui lòng nâng cấp gói để sử dụng."
+                    "Plan %s does not support the %s feature. Please upgrade your plan to use it."
                             .formatted(ctx.planDisplayName(), feature.label()));
         }
     }
@@ -277,10 +277,10 @@ public class PlanQuotaValidator {
         /** Message loi than thien, phan biet truong hop limit=0 (khong ho tro). */
         public String buildMessage() {
             if (limit == 0) {
-                return "Gói %s không hỗ trợ %s. Vui lòng nâng cấp gói để sử dụng."
+                return "Plan %s does not support %s. Please upgrade your plan to use it."
                         .formatted(planDisplayName, resource.label());
             }
-            return "Gói %s chỉ cho phép tối đa %d %s (hiện đã có %d). Vui lòng nâng cấp gói để thêm."
+            return "Plan %s allows at most %d %s (currently %d). Please upgrade your plan to add more."
                     .formatted(planDisplayName, limit, resource.label(), current);
         }
     }

@@ -238,7 +238,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         // tiền mặt tại quầy). Cổng online đi qua webhook → applyOnlinePayment.
         InvoicePaymentMethod method = request.effectiveMethod();
         if (!method.isManual()) {
-            throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
+            throw new BusinessException("Payment method " + method + " can only be recorded through the payment gateway.");
         }
 
         if (request.note() != null) {
@@ -326,7 +326,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         GuestOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
         if (order.getStatus() != GuestOrderStatus.PENDING) {
-            throw new BusinessException("Chỉ tạo link thanh toán cho đơn đang chờ (PENDING).");
+            throw new BusinessException("Payment links can only be created for pending (PENDING) orders.");
         }
         // WHY resolve gateway TRƯỚC khi dựng intent?
         // -> Cột provider của intent phải ghi ĐÚNG vendor sẽ thu tiền. Trước đây nó
@@ -338,7 +338,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         // vì so chuỗi "VND" cứng: center nối Stripe thì bán vé bằng ngoại tệ được, còn
         // center dùng PayOS/VNPAY vẫn bị chặn đúng như trước.
         if (!resolved.gateway().supportsCurrency(order.getCurrencyCode())) {
-            throw new BusinessException("Cổng thanh toán của trung tâm không thu được "
+            throw new BusinessException("The center's payment gateway cannot collect "
                     + order.getCurrencyCode() + ".");
         }
 
@@ -586,7 +586,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
         if (base == null) {
             // Không dựng được URL hợp lệ (thiếu slug/base-domain) → chặn ngay thay
             // vì gửi PayOS 1 returnUrl rác rồi khách trả tiền xong lạc vào hư không.
-            throw new BusinessException("Chưa cấu hình domain trang public cho trung tâm này.");
+            throw new BusinessException("The public page domain is not configured for this center.");
         }
         return base;
     }

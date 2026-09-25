@@ -174,13 +174,13 @@ public class GlobalExceptionHandler {
         String constraint = constraintNameOf(sql);
         String message;
         if (CONSTRAINT_USERS_EMAIL_HASH.equals(constraint)) {
-            message = "Email đã tồn tại.";
+            message = "Email already exists.";
         } else if (CONSTRAINT_USERS_USERNAME_HASH.equals(constraint)) {
-            message = "Tên đăng nhập đã tồn tại.";
+            message = "Username already exists.";
         } else {
             log.warn("Unique violation on constraint '{}' (no specific message mapped): {}",
                     constraint, sql.getMessage());
-            message = "Dữ liệu bị trùng hoặc vi phạm ràng buộc.";
+            message = "Duplicate data or constraint violation.";
         }
 
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, message);

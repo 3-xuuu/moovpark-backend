@@ -60,7 +60,7 @@ public class CallerContextService {
     @Transactional(readOnly = true)
     public CallerContext resolve(User user) {
         if (user == null) {
-            throw new ForbiddenException("Yêu cầu cần đăng nhập.");
+            throw new ForbiddenException("Sign-in required.");
         }
         if (user.getRoles() != null && user.getRoles().contains(UserRole.SYSTEM_ADMIN)) {
             return new CallerContext(Persona.SYSTEM_ADMIN, null, null, false, null, null, false,
@@ -87,7 +87,7 @@ public class CallerContextService {
             return parentContext(parent);
         }
 
-        throw new ForbiddenException("Tài khoản không gắn với hồ sơ nào (trung tâm, nhân viên, giáo viên, phụ huynh).");
+        throw new ForbiddenException("The account is not linked to any profile (center, staff, teacher, parent).");
     }
 
     private CallerContext tenantContext(Partner node, Staff staff) {
@@ -111,7 +111,7 @@ public class CallerContextService {
         Integer root = teacher.getRootTenantId();
         if (root == null) {
             // Teacher chưa gắn tenant → không có phạm vi. Không đoán từ tham số client.
-            throw new ForbiddenException("Giáo viên chưa thuộc trung tâm nào.");
+            throw new ForbiddenException("The teacher does not belong to any center.");
         }
         String rootName = partnerRepository.findById(root).map(Partner::getName).orElse(null);
         List<Integer> zones = teacherZoneAssignmentRepository.findActiveZoneIds(teacher.getId(), AssignmentStatus.ACTIVE);
@@ -156,7 +156,7 @@ public class CallerContextService {
     public Integer requireNodeInScope(CallerContext ctx, Integer targetPartnerId) {
         if (targetPartnerId == null) return ctx.partnerId();
         if (!ownsNode(ctx, targetPartnerId)) {
-            throw new ForbiddenException("Đơn vị " + targetPartnerId + " không thuộc phạm vi của bạn.");
+            throw new ForbiddenException("Unit " + targetPartnerId + " is outside your scope.");
         }
         return targetPartnerId;
     }
@@ -175,12 +175,12 @@ public class CallerContextService {
         if (!ctx.isRootNode()) return own;
         if (explicitZoneId == null) {
             if (requireForWrite) {
-                throw new ForbiddenException("Cần chọn chi nhánh trước khi ghi dữ liệu này.");
+                throw new ForbiddenException("Please select a branch before saving this data.");
             }
             return own;
         }
         if (!ctx.visibleBranchIds().contains(explicitZoneId)) {
-            throw new ForbiddenException("Chi nhánh " + explicitZoneId + " không thuộc trung tâm của bạn.");
+            throw new ForbiddenException("Branch " + explicitZoneId + " does not belong to your center.");
         }
         return explicitZoneId;
     }
@@ -196,7 +196,7 @@ public class CallerContextService {
             case BRANCH_OWNER, BRANCH_STAFF -> new TemplateScope(ctx.rootId(), ctx.branchId(), false, null);
             case TEACHER -> new TemplateScope(ctx.rootId(), null, false, ctx.visibleBranchIds());
             case PARENT, SYSTEM_ADMIN -> throw new ForbiddenException(
-                    "Tài khoản này không thuộc trung tâm nào để xem mẫu chứng chỉ / báo cáo.");
+                    "This account does not belong to any center, so it cannot view certificate / report templates.");
         };
     }
 
@@ -225,13 +225,13 @@ public class CallerContextService {
     @Transactional(readOnly = true)
     public Student requireStudent(CallerContext ctx, Integer studentId) {
         if (studentId == null) {
-            throw new ForbiddenException("Thiếu học viên.");
+            throw new ForbiddenException("Student is missing.");
         }
         return switch (ctx.persona()) {
             case PARENT -> {
                 Student s = studentRepository.findById(studentId).orElse(null);
                 if (s == null || s.getParentId() == null || !s.getParentId().equals(ctx.parentId())) {
-                    throw new ForbiddenException("Phụ huynh chỉ xem được dữ liệu của con mình.");
+                    throw new ForbiddenException("Parents can only view their own children's data.");
                 }
                 yield s;
             }
@@ -240,16 +240,16 @@ public class CallerContextService {
                         .findActiveStudentIdsTaughtByTeacher(List.of(studentId), ctx.teacherId())
                         .isEmpty();
                 if (!taught) {
-                    throw new ForbiddenException("Giáo viên chỉ xem được học viên trong lớp mình dạy.");
+                    throw new ForbiddenException("Teachers can only view students in the classes they teach.");
                 }
                 yield studentRepository.findById(studentId)
-                        .orElseThrow(() -> new ForbiddenException("Học viên không thuộc phạm vi của bạn."));
+                        .orElseThrow(() -> new ForbiddenException("The student is outside your scope."));
             }
             case ROOT_OWNER, ROOT_STAFF -> studentRepository.findByIdAndRootTenantId(studentId, ctx.rootId())
-                    .orElseThrow(() -> new ForbiddenException("Học viên không thuộc trung tâm của bạn."));
+                    .orElseThrow(() -> new ForbiddenException("The student does not belong to your center."));
             case BRANCH_OWNER, BRANCH_STAFF -> studentRepository.findByIdInZoneScope(studentId, ctx.branchId())
-                    .orElseThrow(() -> new ForbiddenException("Học viên không thuộc chi nhánh của bạn."));
-            case SYSTEM_ADMIN -> throw new ForbiddenException("Quản trị hệ thống không truy cập hồ sơ học viên.");
+                    .orElseThrow(() -> new ForbiddenException("The student does not belong to your branch."));
+            case SYSTEM_ADMIN -> throw new ForbiddenException("System administrators cannot access student records.");
         };
     }
 
@@ -263,19 +263,19 @@ public class CallerContextService {
     public Integer requireTeacher(CallerContext ctx, Integer requestedTeacherId) {
         if (ctx.isTeacher()) {
             if (requestedTeacherId != null && !requestedTeacherId.equals(ctx.teacherId())) {
-                throw new ForbiddenException("Giáo viên chỉ thao tác với tư cách chính mình.");
+                throw new ForbiddenException("Teachers can only act on their own behalf.");
             }
             return ctx.teacherId();
         }
         if (!ctx.persona().isTenant()) {
-            throw new ForbiddenException("Tài khoản này không quản lý giáo viên.");
+            throw new ForbiddenException("This account does not manage teachers.");
         }
         if (requestedTeacherId == null) {
-            throw new ForbiddenException("Thiếu giáo viên.");
+            throw new ForbiddenException("Teacher is missing.");
         }
         Teacher t = teacherRepository.findById(requestedTeacherId).orElse(null);
         if (t == null || t.getRootTenantId() == null || !t.getRootTenantId().equals(ctx.rootId())) {
-            throw new ForbiddenException("Giáo viên không thuộc trung tâm của bạn.");
+            throw new ForbiddenException("The teacher does not belong to your center.");
         }
         return t.getId();
     }

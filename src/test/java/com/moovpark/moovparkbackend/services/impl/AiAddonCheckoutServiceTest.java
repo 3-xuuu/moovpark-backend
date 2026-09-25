@@ -86,11 +86,11 @@ class AiAddonCheckoutServiceTest {
                 .country("VN").isTrial(false).build();
 
         assertThatThrownBy(() -> service.prepareAiCreditCheckout(partner, 1_500, "AIP-INVALID"))
-                .hasMessageContaining("bội số của 1.000");
+                .hasMessageContaining("multiple of 1,000");
         assertThat(service.prepareAiCreditCheckout(partner, 100_000, "AIP-MAX").amount())
                 .isEqualTo(37_500_000L);
         assertThatThrownBy(() -> service.prepareAiCreditCheckout(partner, 101_000, "AIP-TOO-LARGE"))
-                .hasMessageContaining("100.000");
+                .hasMessageContaining("100,000");
     }
 
     @Test

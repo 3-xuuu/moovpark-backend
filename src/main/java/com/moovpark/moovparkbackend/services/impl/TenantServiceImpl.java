@@ -945,7 +945,7 @@ public class TenantServiceImpl implements TenantService {
         // ban dau (xem TENANT_TEMPLATE_BUILDER_PLAN B1). Sai slug (vd admin dang xem
         // preview cua tenant khac do gui nham link) → 403, khong ro draft nguoi khac.
         if (requesterPartnerId == null || !partner.getId().equals(requesterPartnerId)) {
-            throw new BusinessException("Không có quyền xem trước trang của tenant khác.");
+            throw new BusinessException("You do not have permission to preview another tenant's page.");
         }
         return new PublicLandingResponse(
                 buildPublicTenant(partner, lang, true),
@@ -1031,8 +1031,8 @@ public class TenantServiceImpl implements TenantService {
         Partner partner = findPartner(partnerId);
         if (!canHaveTenantPage(partner)) {
             throw new BusinessException(
-                    "Chỉ tài khoản Complex (hoặc Center gói Hyper License) mới được cấu hình trang "
-                    + "public (subdomain, FAQ, testimonial, gallery).");
+                    "Only Complex accounts (or Centers on the Hyper License plan) can configure the public page "
+                    + "(subdomain, FAQ, testimonial, gallery).");
         }
 
         var authentication = org.springframework.security.core.context.SecurityContextHolder

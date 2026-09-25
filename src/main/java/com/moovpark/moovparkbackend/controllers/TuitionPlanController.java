@@ -137,7 +137,7 @@ public class TuitionPlanController {
                 .map(a -> a.getAuthority())
                 .anyMatch(a -> "ROLE_RECEPTION".equals(a) || "ROLE_SALES".equals(a));
         if (restricted) {
-            throw new ForbiddenException("Chỉ chủ trường/quản lý chi nhánh được sửa bảng giá học phí.");
+            throw new ForbiddenException("Only the school owner/branch manager can edit the tuition price list.");
         }
     }
 }

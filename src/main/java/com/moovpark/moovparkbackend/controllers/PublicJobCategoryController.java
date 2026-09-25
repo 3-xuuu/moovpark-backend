@@ -25,7 +25,7 @@ public class PublicJobCategoryController {
 
     @GetMapping
     public ResponseEntity<List<JobCategoryView>> list(
-            @RequestParam(required = false, defaultValue = "vi") String lang,
+            @RequestParam(required = false, defaultValue = "en") String lang,
             @RequestParam(required = false) String groupCode) {
         return ResponseEntity.ok(jobCategoryService.listActive(lang, groupCode));
     }

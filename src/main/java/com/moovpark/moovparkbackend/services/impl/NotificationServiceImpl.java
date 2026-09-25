@@ -584,7 +584,7 @@ public class NotificationServiceImpl implements NotificationService {
             String lang = partnerRepository.findById(rootTenantId)
                     .map(p -> p.getSourceLang())
                     .filter(s -> s != null && !s.isBlank())
-                    .orElse("vi");
+                    .orElse(LanguageResolver.DEFAULT_LANG);
 
             Notification notif = Notification.builder()
                     .partnerId(rootTenantId)
@@ -603,23 +603,28 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private static String liveStartedTitle(String lang) {
-        return switch (lang) {
-            case "en" -> "Class is live";
+        // Ngôn ngữ lạ/null → tiếng Anh (brand quốc tế), khớp LanguageResolver.DEFAULT_LANG.
+        return switch (lang == null ? "" : lang) {
+            case "vi" -> "Lớp đang phát trực tiếp";
             case "th" -> "ชั้นเรียนกำลังถ่ายทอดสด";
             case "id", "ms" -> "Kelas sedang siaran langsung";
             case "zh" -> "课堂正在直播";
-            default -> "Lớp đang phát trực tiếp";
+            case "fr" -> "Le cours est en direct";
+            case "es" -> "La clase está en directo";
+            default -> "Class is live";
         };
     }
 
     private static String liveStartedMessage(String lang, String host, String code) {
-        return switch (lang) {
-            case "en" -> host + " is live now. Tap to watch. Room code: " + code;
+        return switch (lang == null ? "" : lang) {
+            case "vi" -> host + " đang phát trực tiếp. Nhấn để xem. Mã phòng: " + code;
             case "th" -> host + " กำลังถ่ายทอดสด แตะเพื่อรับชม รหัสห้อง: " + code;
             case "id" -> host + " sedang siaran langsung. Ketuk untuk menonton. Kode ruang: " + code;
             case "ms" -> host + " sedang siaran langsung. Ketuk untuk menonton. Kod bilik: " + code;
             case "zh" -> host + " 正在直播，点按观看。房间号：" + code;
-            default -> host + " đang phát trực tiếp. Nhấn để xem. Mã phòng: " + code;
+            case "fr" -> host + " est en direct. Touchez pour regarder. Code de la salle : " + code;
+            case "es" -> host + " está en directo. Toca para verlo. Código de sala: " + code;
+            default -> host + " is live now. Tap to watch. Room code: " + code;
         };
     }
 
@@ -1066,7 +1071,7 @@ public class NotificationServiceImpl implements NotificationService {
                 .toList();
         if (externalIds.isEmpty()) return;
 
-        String title = (senderName == null || senderName.isBlank()) ? "Tin nhắn mới" : senderName;
+        String title = (senderName == null || senderName.isBlank()) ? "New message" : senderName;
         String body = preview == null ? "" : preview;
 
         // Recipient chat có thể là teacher (native + web), parent (native + web cùng app
@@ -1189,7 +1194,7 @@ public class NotificationServiceImpl implements NotificationService {
             String lang = partnerRepository.findById(rootTenantId)
                     .map(p -> p.getSourceLang())
                     .filter(s -> s != null && !s.isBlank())
-                    .orElse("vi");
+                    .orElse(LanguageResolver.DEFAULT_LANG);
             String when = formatMeetingWhen(meetingAt);
 
             Notification notif = Notification.builder()
@@ -1222,23 +1227,28 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     private static String meetingHeading(String lang, boolean reminder) {
+        String l = lang == null ? "" : lang;
         if (reminder) {
-            return switch (lang) {
-                case "en" -> "Meeting starting soon";
+            return switch (l) {
+                case "vi" -> "Sắp tới giờ họp";
                 case "th" -> "ใกล้ถึงเวลาประชุม";
                 case "id" -> "Pertemuan akan segera dimulai";
                 case "ms" -> "Mesyuarat akan bermula";
                 case "zh" -> "会议即将开始";
-                default -> "Sắp tới giờ họp";
+                case "fr" -> "La réunion commence bientôt";
+                case "es" -> "La reunión empieza pronto";
+                default -> "Meeting starting soon";
             };
         }
-        return switch (lang) {
-            case "en" -> "New meeting";
+        return switch (l) {
+            case "vi" -> "Lịch họp mới";
             case "th" -> "การประชุมใหม่";
             case "id" -> "Pertemuan baru";
             case "ms" -> "Mesyuarat baharu";
             case "zh" -> "新会议";
-            default -> "Lịch họp mới";
+            case "fr" -> "Nouvelle réunion";
+            case "es" -> "Nueva reunión";
+            default -> "New meeting";
         };
     }
 

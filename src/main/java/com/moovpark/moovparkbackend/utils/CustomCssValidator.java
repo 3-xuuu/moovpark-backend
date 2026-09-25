@@ -27,11 +27,11 @@ public final class CustomCssValidator {
     public static void validate(String css) {
         if (css == null || css.isBlank()) return;
         if (css.length() > MAX_LENGTH) {
-            throw new BusinessException("Custom CSS quá dài (tối đa " + MAX_LENGTH + " ký tự)");
+            throw new BusinessException("Custom CSS is too long (maximum " + MAX_LENGTH + " characters)");
         }
         if (css.indexOf('<') >= 0) {
             throw new BusinessException(
-                    "Custom CSS không được chứa ký tự '<' — CSS hợp lệ không cần ký tự này.");
+                    "Custom CSS must not contain the '<' character — valid CSS never needs it.");
         }
     }
 }

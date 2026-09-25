@@ -29,12 +29,12 @@ public class AdminAffiliateRequests {
     public record CreateRuleRequest(
             @NotNull AffiliateProductLine productLine,
 
-            @NotNull @DecimalMin(value = "0.01", message = "commissionPercent phải > 0")
-            @DecimalMax(value = "100", message = "commissionPercent phải <= 100")
+            @NotNull @DecimalMin(value = "0.01", message = "commissionPercent must be > 0")
+            @DecimalMax(value = "100", message = "commissionPercent must be <= 100")
             BigDecimal commissionPercent,
 
             /** NULL = trọn đời hợp đồng (chỉ có ý nghĩa với MOOVOS_FRANCHISE). */
-            @Min(value = 0, message = "recurringMonths phải >= 0")
+            @Min(value = 0, message = "recurringMonths must be >= 0")
             Integer recurringMonths,
 
             LocalDateTime validFrom,
@@ -70,7 +70,7 @@ public class AdminAffiliateRequests {
              * khuyến mãi cùng tên.</p>
              */
             @Pattern(regexp = "^[A-Za-z0-9]{4,12}$",
-                    message = "Mã chỉ gồm chữ và số, dài 4–12 ký tự")
+                    message = "Code must contain only letters and digits, 4–12 characters long")
             String code,
 
             @NotBlank String displayName,
@@ -110,8 +110,8 @@ public class AdminAffiliateRequests {
              * theo entityKind lúc tạo (10 cho INDIVIDUAL, 0 cho ORGANIZATION) —
              * xem AdminAffiliateController#defaultWithholdingPercent.
              */
-            @DecimalMin(value = "0", message = "withholdingPercent phải >= 0")
-            @DecimalMax(value = "100", message = "withholdingPercent phải <= 100")
+            @DecimalMin(value = "0", message = "withholdingPercent must be >= 0")
+            @DecimalMax(value = "100", message = "withholdingPercent must be <= 100")
             BigDecimal withholdingPercent,
 
             /**
@@ -120,23 +120,23 @@ public class AdminAffiliateRequests {
              * referral, không giảm giá gì. Không giới hạn trần — admin tự chịu
              * trách nhiệm khi đàm phán.
              */
-            @DecimalMin(value = "0", message = "customerDiscountPercent phải >= 0")
-            @DecimalMax(value = "100", message = "customerDiscountPercent phải <= 100")
+            @DecimalMin(value = "0", message = "customerDiscountPercent must be >= 0")
+            @DecimalMax(value = "100", message = "customerDiscountPercent must be <= 100")
             BigDecimal customerDiscountPercent,
 
             /** Hạn cuối được giảm giá (null = không hết hạn). Không đụng hiệu lực của mã. */
             LocalDateTime discountValidTo,
 
             /** Trần số đơn được giảm bằng mã này (null = không giới hạn). */
-            @Min(value = 1, message = "discountMaxRedemptions phải >= 1")
+            @Min(value = 1, message = "discountMaxRedemptions must be >= 1")
             Integer discountMaxRedemptions,
 
             /**
              * % hoa hồng riêng cho affiliate này — đè mức chung của AffiliateRule.
              * Null/0 = ăn theo rule chung.
              */
-            @DecimalMin(value = "0", message = "commissionPercentOverride phải >= 0")
-            @DecimalMax(value = "100", message = "commissionPercentOverride phải <= 100")
+            @DecimalMin(value = "0", message = "commissionPercentOverride must be >= 0")
+            @DecimalMax(value = "100", message = "commissionPercentOverride must be <= 100")
             BigDecimal commissionPercentOverride
     ) {}
 
@@ -171,15 +171,15 @@ public class AdminAffiliateRequests {
             String bankBranch,
             String swiftCode,
 
-            @DecimalMin(value = "0", message = "withholdingPercent phải >= 0")
-            @DecimalMax(value = "100", message = "withholdingPercent phải <= 100")
+            @DecimalMin(value = "0", message = "withholdingPercent must be >= 0")
+            @DecimalMax(value = "100", message = "withholdingPercent must be <= 100")
             BigDecimal withholdingPercent,
 
             String status, // ACTIVE | SUSPENDED
 
             /** PATCH — null = giữ nguyên. Truyền 0 tường minh để TẮT giảm giá. */
-            @DecimalMin(value = "0", message = "customerDiscountPercent phải >= 0")
-            @DecimalMax(value = "100", message = "customerDiscountPercent phải <= 100")
+            @DecimalMin(value = "0", message = "customerDiscountPercent must be >= 0")
+            @DecimalMax(value = "100", message = "customerDiscountPercent must be <= 100")
             BigDecimal customerDiscountPercent,
 
             /** PATCH — null = giữ nguyên. Xoá hạn bằng {@link #clearDiscountValidTo}. */
@@ -195,12 +195,12 @@ public class AdminAffiliateRequests {
             Boolean clearDiscountValidTo,
 
             /** PATCH — null = giữ nguyên. Truyền 0 tường minh để BỎ trần lượt. */
-            @Min(value = 0, message = "discountMaxRedemptions phải >= 0")
+            @Min(value = 0, message = "discountMaxRedemptions must be >= 0")
             Integer discountMaxRedemptions,
 
             /** PATCH — null = giữ nguyên. Truyền 0 tường minh để về lại rule chung. */
-            @DecimalMin(value = "0", message = "commissionPercentOverride phải >= 0")
-            @DecimalMax(value = "100", message = "commissionPercentOverride phải <= 100")
+            @DecimalMin(value = "0", message = "commissionPercentOverride must be >= 0")
+            @DecimalMax(value = "100", message = "commissionPercentOverride must be <= 100")
             BigDecimal commissionPercentOverride
     ) {}
 
@@ -251,12 +251,12 @@ public class AdminAffiliateRequests {
      */
     public record CreateAdjustmentRequest(
             /** Đơn vị NHỎ NHẤT của currency (VND nguyên, SGD/USD cents) — mirror mọi dòng hoa hồng khác. */
-            @NotNull(message = "amount là bắt buộc") Long amount,
+            @NotNull(message = "amount is required") Long amount,
 
-            @NotBlank(message = "currency là bắt buộc") @Size(max = 10) String currency,
+            @NotBlank(message = "currency is required") @Size(max = 10) String currency,
 
             /** Bắt buộc — dòng tay không có chứng từ gốc nên lý do LÀ dấu vết audit. */
-            @NotBlank(message = "reason là bắt buộc") @Size(max = 255) String reason,
+            @NotBlank(message = "reason is required") @Size(max = 255) String reason,
 
             /** Optional — gắn dòng này vào 1 khách cụ thể của chính affiliate đó. */
             Long referralId
@@ -283,7 +283,7 @@ public class AdminAffiliateRequests {
      * admin đối mặt với hàng chục dòng HOLD và trước đây phải bấm từng dòng một.</p>
      */
     public record BulkApproveRequest(
-            @NotEmpty(message = "Chọn ít nhất 1 dòng để duyệt") List<Long> ids
+            @NotEmpty(message = "Select at least 1 line to approve") List<Long> ids
     ) {}
 
     /** Đánh dấu payout đã chi — bắt buộc chứng từ. */

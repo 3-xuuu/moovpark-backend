@@ -99,16 +99,16 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                                                  String discountReason, User caller) {
         RegistrationRequest registration = registrationService.getOwnedRequest(registrationRequestId, partnerId);
         if (registration.getStatus() != RegistrationStatus.PAID) {
-            throw new BusinessException("Chỉ sinh khoản thu cho đơn đã duyệt (PAID).");
+            throw new BusinessException("Charges can only be generated for approved (PAID) orders.");
         }
         if (tuitionChargeRepository.existsByRegistrationRequestIdAndStatusNot(
                 registrationRequestId, TuitionChargeStatus.CANCELLED)) {
-            throw new BusinessException("Đơn này đã có khoản thu học phí — không tạo trùng.");
+            throw new BusinessException("This order already has a tuition charge — not creating a duplicate.");
         }
 
         TuitionPlan plan = tuitionPlanRepository.findById(tuitionPlanId)
                 .filter(p -> p.getPartnerId().equals(registration.getPartnerId()))
-                .orElseThrow(() -> new BusinessException("Gói học phí không hợp lệ cho đơn này."));
+                .orElseThrow(() -> new BusinessException("Invalid tuition plan for this order."));
 
         ClassEntity classEntity = classRepository.findById(registration.getClassId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: #" + registration.getClassId()));
@@ -119,7 +119,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                 .orElse(null);
         BigDecimal baseAmount = override != null ? override : plan.resolveAmount(classEntity.getNumberOfSessions());
         if (baseAmount == null) {
-            throw new BusinessException("Gói học phí chưa đủ thông tin để tính số tiền (thiếu số buổi).");
+            throw new BusinessException("The tuition plan is missing information to calculate the amount (number of sessions is missing).");
         }
 
         BigDecimal discount = (discountAmount != null && discountAmount.signum() > 0)
@@ -181,7 +181,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     public PaymentIntentResponse createPaymentIntentForParent(Integer chargeId, Integer parentId) {
         TuitionCharge charge = findOwnedCharge(chargeId, parentId);
         if (charge.getStatus() != TuitionChargeStatus.DUE) {
-            throw new BusinessException("Khoản này không còn ở trạng thái chờ trả.");
+            throw new BusinessException("This payment is no longer awaiting payment.");
         }
         // Dedupe: đã có intent PENDING chưa hết hạn → trả lại link cũ, không
         // tạo orderCode mới (PH tự bấm nhiều lần không nên spam link).
@@ -201,7 +201,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
         // Stripe thì SGD/USD hợp lệ, còn center dùng PayOS/VNPAY thì vẫn bị chặn ngay ở
         // đây — trước khi phụ huynh bấm và vỡ giữa chừng ở tầng vendor.
         if (!resolved.gateway().supportsCurrency(charge.getCurrencyCode())) {
-            throw new BusinessException("Cổng thanh toán của trung tâm không thu được "
+            throw new BusinessException("The center's payment gateway cannot collect "
                     + charge.getCurrencyCode() + ".");
         }
 
@@ -291,14 +291,14 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
     private void assertDiscountWithinStaffCap(BigDecimal baseAmount, BigDecimal discount,
                                               String discountReason, Integer partnerId) {
         if (discountReason == null || discountReason.isBlank()) {
-            throw new BusinessException("Vui lòng nhập lý do khi giảm giá.");
+            throw new BusinessException("Please enter a reason when applying a discount.");
         }
         int maxPercent = financeSettingsService.getForTree(partnerId).effectiveMaxDiscountPercentForStaff();
         BigDecimal maxDiscount = baseAmount.multiply(BigDecimal.valueOf(maxPercent))
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP);
         if (discount.compareTo(maxDiscount) > 0) {
             throw new ForbiddenException(
-                    ("Nhân viên chỉ được giảm tối đa %d%% giá gói. Vượt quá cần chủ trường thực hiện.")
+                    ("Staff can discount at most %d%% of the plan price. Larger discounts require the school owner.")
                             .formatted(maxPercent));
         }
     }

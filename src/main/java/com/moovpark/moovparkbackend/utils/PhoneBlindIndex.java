@@ -133,7 +133,7 @@ public class PhoneBlindIndex {
             }
             return Base64.getEncoder().encodeToString(out);
         } catch (Exception e) {
-            throw new IllegalStateException("Không tính được phone blind index: " + e.getMessage(), e);
+            throw new IllegalStateException("Could not compute the phone blind index: " + e.getMessage(), e);
         }
     }
 

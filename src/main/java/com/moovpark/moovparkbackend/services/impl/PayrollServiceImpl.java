@@ -282,7 +282,7 @@ public class PayrollServiceImpl implements PayrollService {
      */
     private Subject resolveSelf(User caller) {
         return findSelf(caller).orElseThrow(() -> new ForbiddenException(
-                "Chỉ nhân sự hoặc giáo viên thuộc một trung tâm mới xem được phiếu lương của mình."));
+                "Only staff or teachers belonging to a center can view their payslips."));
     }
 
     /** Empty khi tài khoản không phải nhân sự/giáo viên (vd chủ trường) — KHÔNG phải lỗi. */
@@ -340,8 +340,8 @@ public class PayrollServiceImpl implements PayrollService {
         compensationRepository.findBySubjectTypeAndStaffIdAndEffectiveToIsNull(type, subject.id())
                 .ifPresent(open -> {
                     if (from.isBefore(open.getEffectiveFrom())) {
-                        throw new BusinessException("Ngày hiệu lực mới (" + from
-                                + ") không được sớm hơn hợp đồng đang áp dụng (" + open.getEffectiveFrom() + ").");
+                        throw new BusinessException("The new effective date (" + from
+                                + ") cannot be earlier than the current contract (" + open.getEffectiveFrom() + ").");
                     }
                     open.setEffectiveTo(from);
                     // WHY saveAndFlush: id của bảng là IDENTITY nên dòng mới bên dưới INSERT
@@ -353,7 +353,7 @@ public class PayrollServiceImpl implements PayrollService {
 
         PayrollPayType payType = request.payType() == null ? PayrollPayType.MONTHLY : request.payType();
         if (payType == PayrollPayType.PER_SESSION && type != PayrollSubjectType.TEACHER) {
-            throw new BusinessException("Lương theo buổi chỉ áp dụng cho giáo viên (có lịch dạy để đếm buổi).");
+            throw new BusinessException("Per-session pay only applies to teachers (who have teaching schedules to count sessions).");
         }
         String currency = CurrencyResolver.fromCountry(resolvePartnerCountry(ctx.rootId()));
         StaffCompensation created = compensationRepository.save(StaffCompensation.builder()
@@ -374,7 +374,7 @@ public class PayrollServiceImpl implements PayrollService {
         List<CompensationAllowance> lines = new ArrayList<>();
         for (AllowanceLine line : request.allowances() == null ? List.<AllowanceLine>of() : request.allowances()) {
             if (line.itemType() != PayrollItemType.ALLOWANCE && line.itemType() != PayrollItemType.DEDUCTION) {
-                throw new BusinessException("Dòng cố định chỉ nhận ALLOWANCE hoặc DEDUCTION.");
+                throw new BusinessException("Fixed lines only accept ALLOWANCE or DEDUCTION.");
             }
             lines.add(allowanceRepository.save(CompensationAllowance.builder()
                     .compensationId(created.getId())
@@ -446,7 +446,7 @@ public class PayrollServiceImpl implements PayrollService {
     public BigDecimal setRenewalCommissionPercent(User caller, BigDecimal percent) {
         CallerContext ctx = requireManagerWithPlan(caller);
         if (percent == null || percent.signum() < 0 || percent.compareTo(BigDecimal.valueOf(100)) > 0) {
-            throw new BusinessException("Tỉ lệ hoa hồng phải nằm trong khoảng 0-100.");
+            throw new BusinessException("Commission rate must be between 0 and 100.");
         }
         Partner root = partnerRepository.findById(ctx.rootId())
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + ctx.rootId()));
@@ -472,7 +472,7 @@ public class PayrollServiceImpl implements PayrollService {
                         .build()));
 
         if (payrollPeriod.getStatus() != PayrollPeriodStatus.DRAFT) {
-            throw new BusinessException("Kỳ lương đã khoá, không thể sinh lại dòng BASE.");
+            throw new BusinessException("The payroll period is locked; BASE lines cannot be regenerated.");
         }
 
         // asOf = ngày cuối tháng của kỳ — hợp đồng hiệu lực tại mốc đó mới được tính.
@@ -498,8 +498,8 @@ public class PayrollServiceImpl implements PayrollService {
             // Hợp đồng ký bằng tiền tệ khác kỳ (partner đổi country giữa chừng): KHÔNG cộng
             // lẫn, KHÔNG tự quy đổi tỷ giá — bỏ qua + cảnh báo để người dùng ký lại.
             if (effective.isPresent() && !payrollPeriod.getCurrency().equals(effective.get().getCurrency())) {
-                warnings.add(subject.name() + ": hợp đồng " + effective.get().getCurrency()
-                        + " ≠ kỳ lương " + payrollPeriod.getCurrency() + " — bỏ qua, cần ký lại hợp đồng.");
+                warnings.add(subject.name() + ": contract " + effective.get().getCurrency()
+                        + " ≠ payroll period " + payrollPeriod.getCurrency() + " — skipped, the contract must be re-signed.");
                 effective = Optional.empty();
             }
 
@@ -648,7 +648,7 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
-            throw new BusinessException("Chỉ ghi nhận chi trả khi kỳ đã được duyệt (APPROVED).");
+            throw new BusinessException("Payouts can only be recorded once the period is approved (APPROVED).");
         }
         PayrollSubjectType type = subjectTypeOrStaff(request.subjectType());
         Subject subject = requireSubject(type, request.staffId(), period.getPartnerId());
@@ -657,7 +657,7 @@ public class PayrollServiceImpl implements PayrollService {
         // approvePeriod là hành động CẢ KỲ, còn đây chỉ 1 dòng).
         assertNotEditingSelfPayslip(ctx, type, subject.id());
         if (payoutRepository.findByPeriodIdAndSubjectTypeAndStaffId(period.getId(), type, subject.id()).isPresent()) {
-            throw new BusinessException("Người này đã được ghi nhận chi trả trong kỳ.");
+            throw new BusinessException("A payout has already been recorded for this person in this period.");
         }
         BigDecimal net = buildPayslip(period, subject).net();
         payoutRepository.save(PayrollPayout.builder()
@@ -750,15 +750,15 @@ public class PayrollServiceImpl implements PayrollService {
 
     private static void validateRule(DeductionRuleRequest r) {
         if (r.percent() == null || r.percent().signum() < 0 || r.percent().compareTo(BigDecimal.valueOf(100)) > 0) {
-            throw new BusinessException("Phần trăm khấu trừ phải trong khoảng 0-100.");
+            throw new BusinessException("Deduction percentage must be between 0 and 100.");
         }
-        if (r.capAmount() != null && r.capAmount().signum() < 0) throw new BusinessException("Trần khấu trừ không được âm.");
+        if (r.capAmount() != null && r.capAmount().signum() < 0) throw new BusinessException("Deduction cap cannot be negative.");
     }
 
     private static String normalizeScope(String s) {
         if (s == null || s.isBlank()) return "ALL";
         String u = s.trim().toUpperCase(Locale.ROOT);
-        if (!u.equals("ALL") && !u.equals("STAFF") && !u.equals("TEACHER")) throw new BusinessException("appliesTo phải là ALL/STAFF/TEACHER.");
+        if (!u.equals("ALL") && !u.equals("STAFF") && !u.equals("TEACHER")) throw new BusinessException("appliesTo must be ALL/STAFF/TEACHER.");
         return u;
     }
 
@@ -796,17 +796,17 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
-            throw new BusinessException("Kỳ lương đã khoá — không sửa được dòng đã ghi, chỉ thêm ADJUSTMENT đối ứng.");
+            throw new BusinessException("The payroll period is locked — recorded lines cannot be edited; add an offsetting ADJUSTMENT instead.");
         }
         PayrollItem item = itemRepository.findById(itemId)
                 .filter(i -> i.getPeriodId().equals(period.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Payroll item not found: " + itemId));
         if (item.getItemType() == PayrollItemType.BASE || item.getAllowanceId() != null || item.getRuleId() != null || item.getSourceRefId() != null) {
-            throw new BusinessException("Dòng sinh tự động — sửa hợp đồng lương thay vì sửa dòng.");
+            throw new BusinessException("Auto-generated line — edit the salary contract instead of the line.");
         }
         assertNotEditingSelfPayslip(ctx, item.getSubjectType(), item.getStaffId());
         if (request.amount() != null) {
-            if (request.amount().signum() == 0) throw new BusinessException("Số tiền phải khác 0.");
+            if (request.amount().signum() == 0) throw new BusinessException("Amount must not be 0.");
             item.setAmount(request.amount());
         }
         if (request.label() != null) item.setLabel(request.label().isBlank() ? null : request.label().trim());
@@ -831,9 +831,9 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
-            throw new BusinessException("Kỳ lương đã khoá — chỉ nhập hàng loạt khi còn nháp.");
+            throw new BusinessException("The payroll period is locked — bulk import is only allowed while it is a draft.");
         }
-        ExcelImportSupport.validateXlsx(file, "File trống.", "Chỉ nhận file .xlsx.");
+        ExcelImportSupport.validateXlsx(file, "File is empty.", "Only .xlsx files are accepted.");
 
         // Khớp tên: chuẩn hoá (bỏ dấu, thường hoá) để "Nguyễn Văn A" khớp "nguyen van a".
         // Trùng tên giữa nhân sự và giáo viên → dòng lỗi, bắt người dùng ghi rõ "(GV)".
@@ -845,7 +845,7 @@ public class PayrollServiceImpl implements PayrollService {
         List<BulkImportResult.RowResult> rows = new ArrayList<>();
         List<PayrollItem> toSave = new ArrayList<>();
         int errors = 0;
-        try (Workbook wb = ExcelImportSupport.openWorkbook(file, "File không đúng định dạng xlsx.", "Không đọc được file.")) {
+        try (Workbook wb = ExcelImportSupport.openWorkbook(file, "The file is not a valid xlsx file.", "Could not read the file.")) {
             Sheet sheet = wb.getSheetAt(0);
             DataFormatter fmt = new DataFormatter();
             List<Integer> cols = List.of(COL_NAME, COL_TYPE, COL_AMOUNT, COL_LABEL, COL_NOTE);
@@ -862,7 +862,7 @@ public class PayrollServiceImpl implements PayrollService {
                 PayrollItemType type = parseItemType(typeRaw);
                 if (type == null || type == PayrollItemType.BASE) {
                     rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", name, typeRaw,
-                            BulkImportResult.RowStatus.ERROR, "Loại không hợp lệ (ALLOWANCE/COMMISSION/BONUS/DEDUCTION/ADJUSTMENT)."));
+                            BulkImportResult.RowStatus.ERROR, "Invalid type (ALLOWANCE/COMMISSION/BONUS/DEDUCTION/ADJUSTMENT)."));
                     errors++;
                     continue;
                 }
@@ -874,7 +874,7 @@ public class PayrollServiceImpl implements PayrollService {
                 }
                 if (amount == null || amount.signum() == 0) {
                     rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", name, typeRaw,
-                            BulkImportResult.RowStatus.ERROR, "Số tiền không hợp lệ: " + amountRaw));
+                            BulkImportResult.RowStatus.ERROR, "Invalid amount: " + amountRaw));
                     errors++;
                     continue;
                 }
@@ -882,8 +882,8 @@ public class PayrollServiceImpl implements PayrollService {
                 if (matches.size() != 1) {
                     rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", name, typeRaw,
                             BulkImportResult.RowStatus.ERROR,
-                            matches.isEmpty() ? "Không tìm thấy nhân sự/giáo viên đang hoạt động tên này."
-                                              : "Trùng tên giữa nhiều người — nhập tay dòng này."));
+                            matches.isEmpty() ? "No active staff member/teacher with this name was found."
+                                              : "Several people share this name — enter this line manually."));
                     errors++;
                     continue;
                 }
@@ -891,7 +891,7 @@ public class PayrollServiceImpl implements PayrollService {
                 if (!ctx.isOwner() && isSelf(ctx, subject.type(), subject.id())) {
                     rows.add(new BulkImportResult.RowResult("Sheet1", rowNo, "ITEM", name, typeRaw,
                             BulkImportResult.RowStatus.ERROR,
-                            "Không thể tự thêm dòng lương cho chính mình — nhờ chủ trường thực hiện."));
+                            "You cannot add payroll lines for yourself — ask the school owner to do it."));
                     errors++;
                     continue;
                 }
@@ -911,7 +911,7 @@ public class PayrollServiceImpl implements PayrollService {
                         BulkImportResult.RowStatus.CREATE, null));
             }
         } catch (IOException e) {
-            throw new BusinessException("Không đọc được file: " + e.getMessage());
+            throw new BusinessException("Could not read the file: " + e.getMessage());
         }
 
         if (commit && !toSave.isEmpty()) {
@@ -958,7 +958,7 @@ public class PayrollServiceImpl implements PayrollService {
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
-            throw new BusinessException("Không tạo được file mẫu: " + e.getMessage());
+            throw new BusinessException("Could not create the template file: " + e.getMessage());
         }
     }
 
@@ -997,7 +997,7 @@ public class PayrollServiceImpl implements PayrollService {
             wb.write(out);
             return out.toByteArray();
         } catch (IOException e) {
-            throw new BusinessException("Không tạo được file Excel: " + e.getMessage());
+            throw new BusinessException("Could not create the Excel file: " + e.getMessage());
         }
     }
 
@@ -1034,10 +1034,10 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT && request.itemType() != PayrollItemType.ADJUSTMENT) {
-            throw new BusinessException("Kỳ lương đã khoá — chỉ thêm được dòng ADJUSTMENT.");
+            throw new BusinessException("The payroll period is locked — only ADJUSTMENT lines can be added.");
         }
         if (request.itemType() == PayrollItemType.BASE) {
-            throw new BusinessException("Dòng BASE sinh tự động khi tạo kỳ, không thêm tay được.");
+            throw new BusinessException("BASE lines are generated automatically when the period is created and cannot be added manually.");
         }
         assertNotEditingSelfPayslip(ctx, request.subjectType(), request.staffId());
         Subject subject = requireSubject(
@@ -1068,13 +1068,13 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
-            throw new BusinessException("Kỳ lương đã khoá — không xoá được dòng đã ghi, chỉ thêm ADJUSTMENT đối ứng.");
+            throw new BusinessException("The payroll period is locked — recorded lines cannot be deleted; add an offsetting ADJUSTMENT instead.");
         }
         PayrollItem item = itemRepository.findById(itemId)
                 .filter(i -> i.getPeriodId().equals(period.getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Payroll item not found: " + itemId));
         if (item.getItemType() == PayrollItemType.BASE) {
-            throw new BusinessException("Không xoá dòng BASE — sửa hợp đồng lương thay vì xoá.");
+            throw new BusinessException("BASE lines cannot be deleted — edit the salary contract instead.");
         }
         assertNotEditingSelfPayslip(ctx, item.getSubjectType(), item.getStaffId());
         itemRepository.delete(item);
@@ -1089,7 +1089,7 @@ public class PayrollServiceImpl implements PayrollService {
         requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.DRAFT) {
-            throw new BusinessException("Kỳ lương không ở trạng thái DRAFT.");
+            throw new BusinessException("The payroll period is not in DRAFT status.");
         }
         recomputeTotals(period);
         period.setStatus(PayrollPeriodStatus.LOCKED);
@@ -1112,7 +1112,7 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.LOCKED) {
-            throw new BusinessException("Chỉ duyệt được kỳ đã khoá (LOCKED).");
+            throw new BusinessException("Only locked (LOCKED) periods can be approved.");
         }
         assertPeriodHasNoSelfPayslip(ctx, period);
         period.setStatus(PayrollPeriodStatus.APPROVED);
@@ -1132,7 +1132,7 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = requireManagerWithPlan(caller);
         PayrollPeriod period = findOwnedPeriod(caller, periodId);
         if (period.getStatus() != PayrollPeriodStatus.APPROVED) {
-            throw new BusinessException("Chỉ chi được kỳ đã duyệt (APPROVED).");
+            throw new BusinessException("Only approved (APPROVED) periods can be paid out.");
         }
         assertPeriodHasNoSelfPayslip(ctx, period);
         period.setStatus(PayrollPeriodStatus.PAID);
@@ -1220,10 +1220,10 @@ public class PayrollServiceImpl implements PayrollService {
         // check tenant thì một nhân sự đọc được tên/địa chỉ/logo trung tâm khác qua chính
         // phiếu lương rỗng của mình; thiếu check trạng thái thì họ đọc được số đang sửa dở.
         if (!belongsToRoot(self, period.getPartnerId())) {
-            throw new ForbiddenException("Kỳ lương không thuộc trung tâm của bạn.");
+            throw new ForbiddenException("The payroll period does not belong to your center.");
         }
         if (!SELF_VISIBLE_STATUSES.contains(period.getStatus())) {
-            throw new ForbiddenException("Kỳ lương chưa được duyệt chi — chưa xem được phiếu.");
+            throw new ForbiddenException("The payroll period has not been approved for payout — payslips are not available yet.");
         }
         return buildPayslip(period, self);
     }
@@ -1254,7 +1254,7 @@ public class PayrollServiceImpl implements PayrollService {
         CallerContext ctx = callerContextService.resolve(caller);
         boolean allowed = ctx.isRootOwner() || (ctx.isRootNode() && ctx.role() == StaffRole.ACCOUNTANT);
         if (!allowed) {
-            throw new ForbiddenException("Chỉ chủ trường hoặc kế toán mới quản lý bảng lương.");
+            throw new ForbiddenException("Only the school owner or accountant can manage payroll.");
         }
         return ctx;
     }
@@ -1275,7 +1275,7 @@ public class PayrollServiceImpl implements PayrollService {
         PayrollPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new ResourceNotFoundException("Payroll period not found: " + periodId));
         if (!period.getPartnerId().equals(ctx.rootId())) {
-            throw new ForbiddenException("Kỳ lương không thuộc tenant của bạn.");
+            throw new ForbiddenException("The payroll period does not belong to your tenant.");
         }
         return period;
     }
@@ -1304,7 +1304,7 @@ public class PayrollServiceImpl implements PayrollService {
                 .anyMatch(i -> isSelf(ctx, i.getSubjectType(), i.getStaffId()));
         if (containsSelf) {
             throw new ForbiddenException(
-                    "Kỳ lương này có phiếu lương của chính bạn — nhờ chủ trường duyệt/chi kỳ này.");
+                    "This payroll period contains your own payslip — ask the school owner to approve/pay it.");
         }
     }
 
@@ -1317,7 +1317,7 @@ public class PayrollServiceImpl implements PayrollService {
         if (ctx.isOwner()) return;
         if (isSelf(ctx, subjectType, staffId)) {
             throw new ForbiddenException(
-                    "Không thể tự sửa/thêm dòng lương cho chính mình — nhờ chủ trường thực hiện.");
+                    "You cannot edit/add your own payroll lines — ask the school owner to do it.");
         }
     }
 
@@ -1652,7 +1652,7 @@ public class PayrollServiceImpl implements PayrollService {
         try {
             return YearMonth.parse(period).atDay(1);
         } catch (DateTimeParseException e) {
-            throw new BusinessException("period phải theo định dạng yyyy-MM: " + period);
+            throw new BusinessException("period must be in yyyy-MM format: " + period);
         }
     }
 
@@ -1661,7 +1661,7 @@ public class PayrollServiceImpl implements PayrollService {
         try {
             return LocalDate.parse(date);
         } catch (DateTimeParseException e) {
-            throw new BusinessException("effectiveFrom phải theo định dạng yyyy-MM-dd: " + date);
+            throw new BusinessException("effectiveFrom must be in yyyy-MM-dd format: " + date);
         }
     }
 

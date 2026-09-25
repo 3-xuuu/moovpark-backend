@@ -268,7 +268,7 @@ public class ReportController {
                 .distinct()
                 .toList();
         if (childRoots.isEmpty()) {
-            throw new ForbiddenException("Học viên chưa thuộc trung tâm nào.");
+            throw new ForbiddenException("The student does not belong to any center.");
         }
         Integer rootTenantId = request.partnerId() != null && childRoots.contains(request.partnerId())
                 ? request.partnerId()

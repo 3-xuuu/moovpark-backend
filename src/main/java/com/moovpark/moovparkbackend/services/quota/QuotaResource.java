@@ -13,16 +13,16 @@ import java.util.function.Function;
  *    (Strategy Pattern qua method reference.)
  */
 public enum QuotaResource {
-    STUDENT("học viên", PlanLimit::getMaxStudents),
-    TEACHER("giáo viên", PlanLimit::getMaxTeachers),
-    STAFF("nhân sự", PlanLimit::getMaxStaff),
-    CLASS("lớp học", PlanLimit::getMaxClasses),
-    PROGRAM("chương trình", PlanLimit::getMaxPrograms),
-    BANK_ACCOUNT("tài khoản ngân hàng", PlanLimit::getMaxBankAccounts),
-    JOB_POST("tin tuyển dụng đang đăng", PlanLimit::getMaxJobPosts),
-    JOB_POST_URGENT("tin tuyển dụng \"gấp\" đang đăng", PlanLimit::getMaxUrgentJobPosts),
+    STUDENT("students", PlanLimit::getMaxStudents),
+    TEACHER("teachers", PlanLimit::getMaxTeachers),
+    STAFF("staff", PlanLimit::getMaxStaff),
+    CLASS("classes", PlanLimit::getMaxClasses),
+    PROGRAM("programs", PlanLimit::getMaxPrograms),
+    BANK_ACCOUNT("bank accounts", PlanLimit::getMaxBankAccounts),
+    JOB_POST("active job posts", PlanLimit::getMaxJobPosts),
+    JOB_POST_URGENT("active \"urgent\" job posts", PlanLimit::getMaxUrgentJobPosts),
     /** current = MB file chat + file bài học đang dùng (SUM, không phải COUNT). */
-    ATTACHMENT_STORAGE_MB("dung lượng lưu trữ (MB)", PlanLimit::getMaxStorageMb);
+    ATTACHMENT_STORAGE_MB("storage (MB)", PlanLimit::getMaxStorageMb);
 
     private final String label;
     private final Function<PlanLimit, Integer> limitExtractor;

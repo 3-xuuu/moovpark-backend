@@ -171,7 +171,7 @@ class SettlementConverterTest {
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> converter.toSettlement(prep("USD", 9900L), new BigDecimal("27000")));
-        assertTrue(ex.getMessage().contains("tải lại"));
+        assertTrue(ex.getMessage().contains("reload"));
     }
 
     /**

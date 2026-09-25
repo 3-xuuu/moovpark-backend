@@ -211,7 +211,7 @@ public class AcademyAudienceResolver {
     public static void validateAuthoring(AcademyAccessMode mode, String audienceRoles) {
         if (mode == AcademyAccessMode.ROLE_LOCKED && (audienceRoles == null || audienceRoles.isBlank())) {
             throw new BusinessException(
-                    "Khoá giới hạn theo vai trò phải chọn ít nhất một vai trò được phép học.");
+                    "Role-restricted courses must allow at least one role.");
         }
     }
 

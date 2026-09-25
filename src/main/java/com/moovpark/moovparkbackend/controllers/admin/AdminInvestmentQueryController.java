@@ -66,7 +66,7 @@ public class AdminInvestmentQueryController {
 
     private ResponseEntity<Map<String, Object>> forbiddenResponse() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(Map.of("success", false, "message", "Bạn không được phân công phụ trách đầu tư này."));
+                .body(Map.of("success", false, "message", "You are not assigned to this investment."));
     }
 
     @GetMapping

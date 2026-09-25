@@ -15,20 +15,20 @@ import java.util.function.Function;
  *    logic validator (Strategy Pattern qua method reference).
  */
 public enum PlanFeature {
-    MOOVPASS("MoovPass / Thẻ thành viên", PlanLimit::getAllowMoovpass),
-    EVENTS("Sự kiện & Marketing", PlanLimit::getAllowEvents),
-    RECRUITMENT("Tuyển dụng", PlanLimit::getAllowRecruitment),
-    BANNERS("Banner quảng cáo", PlanLimit::getAllowBanners),
-    NOTIFICATIONS("Thông báo tự động", PlanLimit::getAllowNotifications),
-    CERTIFICATES("Chứng chỉ học viên", PlanLimit::getAllowCertificates),
-    TENANT_ACADEMY("Tự soạn khoá đào tạo nội bộ (Academy)", PlanLimit::getAllowTenantAcademy),
-    ADVANCED_REPORTS("Báo cáo nâng cao (mẫu báo cáo)", PlanLimit::getAllowAdvancedReports),
-    LIVE_SESSIONS("Gọi video & phòng học trực tuyến", PlanLimit::getAllowLiveSessions),
-    CUSTOM_DOMAIN("Website + tên miền riêng", PlanLimit::getAllowCustomDomain),
+    MOOVPASS("MoovPass / Membership cards", PlanLimit::getAllowMoovpass),
+    EVENTS("Events & Marketing", PlanLimit::getAllowEvents),
+    RECRUITMENT("Recruitment", PlanLimit::getAllowRecruitment),
+    BANNERS("Advertising banners", PlanLimit::getAllowBanners),
+    NOTIFICATIONS("Automated notifications", PlanLimit::getAllowNotifications),
+    CERTIFICATES("Student certificates", PlanLimit::getAllowCertificates),
+    TENANT_ACADEMY("Internal training courses (Academy)", PlanLimit::getAllowTenantAcademy),
+    ADVANCED_REPORTS("Advanced reports (report templates)", PlanLimit::getAllowAdvancedReports),
+    LIVE_SESSIONS("Video calls & online classrooms", PlanLimit::getAllowLiveSessions),
+    CUSTOM_DOMAIN("Website + custom domain", PlanLimit::getAllowCustomDomain),
     /** Được KIẾM hoa hồng khi giới thiệu khách mua gói. KHÔNG chặn việc "được giới thiệu". */
-    AFFILIATE("Chương trình đối tác giới thiệu (Affiliate)", PlanLimit::getAllowAffiliate),
+    AFFILIATE("Affiliate referral program", PlanLimit::getAllowAffiliate),
     /** Bảng lương: gate thao tác ghi; đọc/xuất luôn mở. */
-    PAYROLL("Bảng lương", PlanLimit::getAllowPayroll);
+    PAYROLL("Payroll", PlanLimit::getAllowPayroll);
 
     private final String label;
     private final Function<PlanLimit, Boolean> extractor;

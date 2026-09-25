@@ -270,12 +270,12 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         var request = findOwnedRequest(requestId, partnerId);
         if (request.getStatus() == RegistrationStatus.CONFIRMED) {
             throw new ForbiddenException(
-                    "Đơn đã CONFIRMED không thể xoá trực tiếp — dùng PATCH /{id}/cancel để huỷ có kiểm soát.");
+                    "CONFIRMED orders cannot be deleted directly — use PATCH /{id}/cancel for a controlled cancellation.");
         }
         if (request.getStatus() == RegistrationStatus.PAID) {
             throw new ForbiddenException(
-                    "Đơn đã PAID (đã thu tiền) không thể xoá trực tiếp. Hiện chưa có API huỷ riêng cho " +
-                            "trạng thái PAID — liên hệ kỹ thuật nếu cần huỷ đơn này.");
+                    "PAID orders (payment collected) cannot be deleted directly. There is no dedicated cancel API for " +
+                            "PAID status yet — contact the technical team if this order needs to be cancelled.");
         }
         registrationRepository.delete(request);
     }
@@ -459,7 +459,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // Endpoint này là luồng TAY. Cổng online đi qua webhook → applyOnlinePayment.
         InvoicePaymentMethod method = req.effectiveMethod();
         if (!method.isManual()) {
-            throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
+            throw new BusinessException("Payment method " + method + " can only be recorded through the payment gateway.");
         }
 
         // BANK_TRANSFER: bắt buộc chọn tài khoản nhận tiền + đính kèm chứng từ.
@@ -468,10 +468,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         // bypass qua API trực tiếp. CASH (đợt A): không có STK nhận, biên lai optional.
         boolean bankTransfer = method == InvoicePaymentMethod.BANK_TRANSFER;
         if (bankTransfer && req.bankAccountIndex() == null) {
-            throw new BusinessException("Vui lòng chọn tài khoản ngân hàng nhận tiền.");
+            throw new BusinessException("Please select the receiving bank account.");
         }
         if (bankTransfer && (proof == null || proof.isEmpty())) {
-            throw new BusinessException("Vui lòng đính kèm ảnh chứng từ chuyển khoản.");
+            throw new BusinessException("Please attach the bank transfer receipt.");
         }
 
         String proofUrl = proof != null && !proof.isEmpty() ? uploadPaymentProof(proof) : null;
@@ -548,8 +548,8 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                                                      BigDecimal amount, String note) {
         if (callerContextService.resolve(caller).isOwner()) return;
         if (dueCharge == null) {
-            throw new ForbiddenException("Chỉ chủ trường mới tự gõ số tiền khi đơn chưa có khoản thu. "
-                    + "Vui lòng tạo khoản thu (chọn gói học phí) cho đơn này trước.");
+            throw new ForbiddenException("Only the school owner can enter an amount manually when the order has no charge. "
+                    + "Please create a charge (choose a tuition plan) for this order first.");
         }
         if (amount == null) return;
         BigDecimal baseAmount = dueCharge.getBaseAmount();
@@ -557,14 +557,14 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
         BigDecimal discount = baseAmount.subtract(amount);
         if (discount.signum() <= 0) return; // amount >= baseAmount — không phải giảm giá.
         if (note == null || note.isBlank()) {
-            throw new BusinessException("Vui lòng nhập lý do khi giảm giá.");
+            throw new BusinessException("Please enter a reason when applying a discount.");
         }
         int maxPercent = financeSettingsService.getForTree(partnerId).effectiveMaxDiscountPercentForStaff();
         BigDecimal maxDiscount = baseAmount.multiply(BigDecimal.valueOf(maxPercent))
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP);
         if (discount.compareTo(maxDiscount) > 0) {
             throw new ForbiddenException(
-                    ("Nhân viên chỉ được giảm tối đa %d%% giá khoản thu. Vượt quá cần chủ trường thực hiện.")
+                    ("Staff can discount at most %d%% of the charge amount. Larger discounts require the school owner.")
                             .formatted(maxPercent));
         }
     }
@@ -580,7 +580,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                                                        CreatePaymentIntentRequest req, Integer partnerId, User caller) {
         var registration = findOwnedRequest(registrationRequestId, partnerId);
         if (registration.getStatus() != RegistrationStatus.PAID) {
-            throw new BusinessException("Chỉ tạo link thanh toán cho đơn đã duyệt (PAID).");
+            throw new BusinessException("Payment links can only be created for approved (PAID) orders.");
         }
 
         // ROLE-AUDIT P0-11 (Đợt D): staff chỉ gõ tay được số tiền khi đơn ĐÃ có khoản
@@ -601,7 +601,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         String currency = resolvePaymentCurrency(registrationRequestId, ownerPartnerId);
         if (!resolved.gateway().supportsCurrency(currency)) {
-            throw new BusinessException("Cổng thanh toán của trung tâm không thu được " + currency + ".");
+            throw new BusinessException("The center's payment gateway cannot collect " + currency + ".");
         }
 
         TuitionPaymentIntent intent = TuitionPaymentIntent.builder()

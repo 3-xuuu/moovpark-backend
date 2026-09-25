@@ -28,11 +28,11 @@ public class MoovPassTopUpDecisionRequests {
      */
     public record ApproveRequest(
             @NotNull(message = "approvedSessions is required")
-            @Min(value = 1, message = "Số buổi phải lớn hơn 0")
-            @Max(value = 100, message = "Tối đa 100 buổi mỗi lần")
+            @Min(value = 1, message = "Number of sessions must be greater than 0")
+            @Max(value = 100, message = "Maximum 100 sessions per top-up")
             Integer approvedSessions,
 
-            @PositiveOrZero(message = "Số tiền giảm không được âm")
+            @PositiveOrZero(message = "Discount amount cannot be negative")
             BigDecimal discountAmount,
 
             String discountReason

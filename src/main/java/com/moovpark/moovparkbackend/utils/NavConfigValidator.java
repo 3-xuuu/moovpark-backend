@@ -23,7 +23,7 @@ public final class NavConfigValidator {
     public static void validate(List<NavItem> items) {
         if (items == null) return;
         if (items.size() > MAX_TOP_LEVEL) {
-            throw new BusinessException("Menu quá nhiều mục (tối đa " + MAX_TOP_LEVEL + ")");
+            throw new BusinessException("The menu has too many items (maximum " + MAX_TOP_LEVEL + ")");
         }
         for (NavItem item : items) {
             validateItem(item, true);
@@ -32,38 +32,38 @@ public final class NavConfigValidator {
 
     private static void validateItem(NavItem item, boolean topLevel) {
         if (item.id() == null || item.id().isBlank()) {
-            throw new BusinessException("Mục menu thiếu id");
+            throw new BusinessException("Menu item is missing an id");
         }
         if (item.type() == null) {
-            throw new BusinessException("Mục menu \"" + item.label() + "\" thiếu type");
+            throw new BusinessException("Menu item \"" + item.label() + "\" is missing a type");
         }
         switch (item.type()) {
             case "url" -> {
                 // Chặn javascript:/data: — XSS qua href. Bắt buộc http(s) tuyệt đối.
                 if (item.target() == null || !HTTPS_URL.matcher(item.target()).matches()) {
                     throw new BusinessException(
-                            "Link ngoài phải bắt đầu bằng http:// hoặc https://: \"" + item.label() + "\"");
+                            "External links must start with http:// or https://: \"" + item.label() + "\"");
                 }
             }
             case "page", "section" -> {
                 if (item.target() == null || item.target().isBlank()) {
-                    throw new BusinessException("Mục menu \"" + item.label() + "\" thiếu đích");
+                    throw new BusinessException("Menu item \"" + item.label() + "\" is missing a destination");
                 }
             }
             case "group" -> {
                 if (!topLevel) {
-                    throw new BusinessException("Menu chỉ hỗ trợ tối đa 2 cấp — không được lồng nhóm trong nhóm");
+                    throw new BusinessException("The menu supports at most 2 levels — groups cannot be nested inside groups");
                 }
             }
-            default -> throw new BusinessException("Loại mục menu không hợp lệ: " + item.type());
+            default -> throw new BusinessException("Invalid menu item type: " + item.type());
         }
         if (item.children() != null) {
             if (!"group".equals(item.type())) {
-                throw new BusinessException("Chỉ mục kiểu Nhóm mới có menu con: \"" + item.label() + "\"");
+                throw new BusinessException("Only Group items can have submenus: \"" + item.label() + "\"");
             }
             for (NavItem child : item.children()) {
                 if (child.children() != null && !child.children().isEmpty()) {
-                    throw new BusinessException("Menu chỉ hỗ trợ tối đa 2 cấp");
+                    throw new BusinessException("The menu supports at most 2 levels");
                 }
                 validateItem(child, false);
             }

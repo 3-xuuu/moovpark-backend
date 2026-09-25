@@ -11,12 +11,12 @@ import jakarta.validation.constraints.Size;
 public class SystemSalesRequests {
 
     public record CreateSystemSales(
-            @NotBlank(message = "Họ tên là bắt buộc")
+            @NotBlank(message = "Full name is required")
             @Size(max = 255)
             String fullName,
 
-            @NotBlank(message = "Email là bắt buộc")
-            @Email(message = "Email không hợp lệ")
+            @NotBlank(message = "Email is required")
+            @Email(message = "Invalid email")
             @Size(max = 100)
             String email,
 

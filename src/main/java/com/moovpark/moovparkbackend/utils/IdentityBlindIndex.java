@@ -127,7 +127,7 @@ public class IdentityBlindIndex {
             mac.init(hmacKey);
             return Base64.getEncoder().encodeToString(mac.doFinal(n.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            throw new IllegalStateException("Không tính được identity blind index: " + e.getMessage(), e);
+            throw new IllegalStateException("Could not compute the identity blind index: " + e.getMessage(), e);
         }
     }
 

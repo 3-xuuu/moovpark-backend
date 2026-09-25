@@ -30,7 +30,7 @@ public class PromoRequests {
      *    preview === checkout. Không tin số tiền do FE gửi (chống tamper).
      */
     public record ValidatePromoRequest(
-            @NotBlank(message = "Mã giảm giá là bắt buộc")
+            @NotBlank(message = "Discount code is required")
             @Size(max = 40)
             String code,
 
@@ -61,11 +61,11 @@ public class PromoRequests {
      *    message rõ). Bean-validation chỉ lo range từng field độc lập.
      */
     public record CreatePromoRequest(
-            @NotBlank(message = "Code là bắt buộc")
+            @NotBlank(message = "Code is required")
             @Size(max = 40)
             String code,
 
-            @NotNull(message = "discountType là bắt buộc")
+            @NotNull(message = "discountType is required")
             PromoDiscountType discountType,
 
             @DecimalMin(value = "0.00") @DecimalMax(value = "100.00")
@@ -93,7 +93,7 @@ public class PromoRequests {
              * {@link #maxRedemptions} là trần toàn hệ thống — trần đó không ngăn
              * được 1 partner dùng lại mã nhiều lần, nhất là với mã cho phép top-up.
              */
-            @Min(value = 1, message = "maxRedemptionsPerPartner phải >= 1")
+            @Min(value = 1, message = "maxRedemptionsPerPartner must be >= 1")
             Integer maxRedemptionsPerPartner,
 
             Boolean isActive,
@@ -125,7 +125,7 @@ public class PromoRequests {
             LocalDateTime validTo,
             Integer maxRedemptions,
             /** PATCH — null = giữ nguyên. Truyền 0 tường minh để BỎ trần lượt/khách. */
-            @Min(value = 0, message = "maxRedemptionsPerPartner phải >= 0")
+            @Min(value = 0, message = "maxRedemptionsPerPartner must be >= 0")
             Integer maxRedemptionsPerPartner,
             Boolean isActive,
             @Size(max = 255)

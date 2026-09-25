@@ -70,6 +70,6 @@ public class PartnerAffiliateController {
 
         return accountRepository.findByReferrerTypeAndReferrerRefId(AffiliateReferrerType.PARTNER, partner.id())
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Bạn chưa được cấp tài khoản affiliate. Liên hệ MoovPark để tham gia chương trình đối tác."));
+                        "You have not been granted an affiliate account. Contact MoovPark to join the partner program."));
     }
 }

@@ -128,12 +128,12 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
                                Integer bankAccountIndex, String note, PaymentSenderInfo sender,
                                MultipartFile proofImage) {
         if (proofImage == null || proofImage.isEmpty()) {
-            throw new BusinessException("Vui lòng đính kèm ảnh chuyển khoản.");
+            throw new BusinessException("Please attach the transfer screenshot.");
         }
         // Tên chủ TK gửi là thứ staff thấy trên sao kê — không có thì hàng chờ chỉ còn
         // "1 ảnh + 1 số tiền", đối chiếu bằng mắt lại từ đầu.
         if (sender == null || !sender.hasSenderName()) {
-            throw new BusinessException("Vui lòng nhập tên chủ tài khoản đã chuyển tiền.");
+            throw new BusinessException("Please enter the name of the account holder who made the transfer.");
         }
         SourceInfo info = resolveSource(sourceType, sourceRefId, parentId);
         if (!info.eligible()) {
@@ -142,13 +142,13 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         // Trung tâm đã công bố STK thì PH phải nói rõ chuyển vào cái nào — staff mở
         // đúng sao kê. Không có STK nào → vẫn cho nộp (đường liên hệ trực tiếp).
         if (bankAccountIndex == null && !bankAccountService.listActiveForPayment(info.partnerId()).isEmpty()) {
-            throw new BusinessException("Vui lòng chọn tài khoản ngân hàng đã chuyển vào.");
+            throw new BusinessException("Please select the bank account you transferred to.");
         }
         // Mirror partial unique index DB — trả lỗi rõ ràng trước khi đụng constraint.
         if (proofRepository.existsBySourceTypeAndSourceRefIdAndStatus(
                 sourceType, sourceRefId, ManualPaymentProofStatus.PENDING)) {
             throw new BusinessException(
-                    "Khoản này đang có một ảnh chuyển khoản chờ duyệt — vui lòng chờ trung tâm xác nhận.");
+                    "This payment already has a transfer screenshot pending review — please wait for the center to confirm.");
         }
 
         // Chủ STK quyết định AI DUYỆT — resolve trước khi snapshot để cả hai đọc cùng
@@ -252,7 +252,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     public ProofSummary confirm(Integer proofId, Integer partnerId, Integer staffUserId) {
         ManualPaymentProof proof = findOwnedProofForStaff(proofId, partnerId);
         if (proof.getStatus() != ManualPaymentProofStatus.PENDING) {
-            throw new BusinessException("Ảnh chuyển khoản này đã được xử lý.");
+            throw new BusinessException("This transfer screenshot has already been processed.");
         }
 
         // reviewedBy/At set TRƯỚC khi apply: applier chép sang Invoice.confirmedBy +
@@ -267,8 +267,8 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
             // xem ảnh). KHÔNG được tự ý đánh dấu CONFIRMED khi side-effect không chạy —
             // proof sẽ trơ ở PENDING mãi, staff phải tự nhận ra và reject với lý do rõ.
             throw new BusinessException(
-                    "Khoản này không còn ở trạng thái chờ trả — có thể đã được xử lý qua đường khác. "
-                            + "Vui lòng từ chối ảnh này với lý do phù hợp.");
+                    "This payment is no longer awaiting payment — it may have been settled another way. "
+                            + "Please reject this screenshot with an appropriate reason.");
         }
 
         proof.setStatus(ManualPaymentProofStatus.CONFIRMED);
@@ -288,7 +288,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
     public ProofSummary reject(Integer proofId, Integer partnerId, Integer staffUserId, String reason) {
         ManualPaymentProof proof = findOwnedProofForStaff(proofId, partnerId);
         if (proof.getStatus() != ManualPaymentProofStatus.PENDING) {
-            throw new BusinessException("Ảnh chuyển khoản này đã được xử lý.");
+            throw new BusinessException("This transfer screenshot has already been processed.");
         }
 
         proof.setStatus(ManualPaymentProofStatus.REJECTED);
@@ -318,7 +318,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
             case TUITION_CHARGE -> resolveTuitionCharge(sourceRefId, parentId);
             case MOOVPASS_TOPUP -> resolveTopUpRequest(sourceRefId, parentId);
             default -> throw new BusinessException(
-                    "Nguồn " + sourceType + " chưa hỗ trợ chuyển khoản tay.");
+                    "Source " + sourceType + " does not support manual bank transfers yet.");
         };
     }
 
@@ -332,7 +332,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         String label = "Học phí" + (charge.getClassNameSnapshot() != null
                 ? " — " + charge.getClassNameSnapshot() : "");
         return new SourceInfo(charge.getPartnerId(), parentId, charge.getTotalAmount(), charge.getCurrencyCode(),
-                label, eligible, eligible ? null : "Khoản này không còn ở trạng thái chờ trả.");
+                label, eligible, eligible ? null : "This payment is no longer awaiting payment.");
     }
 
     private SourceInfo resolveTopUpRequest(Integer requestId, Integer parentId) {
@@ -349,7 +349,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         String label = "Nạp " + request.getApprovedSessions() + " buổi"
                 + (key != null ? " — thẻ #" + key.getKeyCode() : "");
         return new SourceInfo(request.getPartnerId(), parentId, request.getTotalAmount(), request.getCurrencyCode(),
-                label, eligible, eligible ? null : "Yêu cầu này chưa được duyệt hoặc đã xử lý xong.");
+                label, eligible, eligible ? null : "This request has not been approved or has already been completed.");
     }
 
     /**
@@ -365,7 +365,7 @@ public class ManualPaymentProofServiceImpl implements ManualPaymentProofService 
         var d = banks.stream()
                 .filter(b -> b.index() == bankAccountIndex)
                 .findFirst()
-                .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
+                .orElseThrow(() -> new BusinessException("Invalid bank account number."));
         return new BankAccount(d.bankAccountNumber(), d.bankName(), d.accountHolder(), d.qrCodeUrl(),
                 d.active(), d.bankBin(), d.id());
     }

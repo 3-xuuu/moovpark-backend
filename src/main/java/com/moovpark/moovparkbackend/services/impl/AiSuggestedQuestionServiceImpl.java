@@ -70,7 +70,7 @@ public class AiSuggestedQuestionServiceImpl implements AiSuggestedQuestionServic
         // Enforce trần 5 câu — chặn ở service (single source), không phụ thuộc FE.
         if (repository.countByPartnerId(question.getPartnerId()) >= MAX_QUESTIONS) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Đã đạt tối đa " + MAX_QUESTIONS + " câu hỏi gợi ý");
+                    "Reached the maximum of " + MAX_QUESTIONS + " suggested questions");
         }
         AiSuggestedQuestion saved = repository.save(question);
         publishTranslate(saved.getId(), saved.getQuestion(), saved.getPartnerId());

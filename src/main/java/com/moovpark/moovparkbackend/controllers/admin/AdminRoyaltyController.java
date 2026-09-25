@@ -75,7 +75,7 @@ public class AdminRoyaltyController {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime validFrom = request.validFrom() != null ? request.validFrom() : now;
         if (request.validTo() != null && !request.validTo().isAfter(validFrom)) {
-            throw new BusinessException("validTo phải sau validFrom.");
+            throw new BusinessException("validTo must be after validFrom.");
         }
 
         if (request.effectiveAutoClose()) {
@@ -113,7 +113,7 @@ public class AdminRoyaltyController {
                 .orElseThrow(() -> new ResourceNotFoundException("Fee rule not found: " + id));
         LocalDateTime now = LocalDateTime.now();
         if (rule.getValidTo() != null && !rule.getValidTo().isAfter(now)) {
-            throw new BusinessException("Rule đã expired từ " + rule.getValidTo());
+            throw new BusinessException("Rule expired on " + rule.getValidTo());
         }
         rule.setValidTo(now);
         feeRuleRepository.save(rule);

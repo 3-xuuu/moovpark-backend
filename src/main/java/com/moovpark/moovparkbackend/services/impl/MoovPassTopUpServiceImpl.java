@@ -124,16 +124,16 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
         MoovPassKey key = findOwnedKey(keyId, parentId);
 
         if (key.getPassType() != SESSION_PASS_TYPE) {
-            return new TopUpQuote(false, "Chỉ thẻ theo buổi mới nạp thêm được.",
+            return new TopUpQuote(false, "Only session-based passes can be topped up.",
                     null, null, key.getRemainingSessions());
         }
         if (key.getRevokedAt() != null) {
-            return new TopUpQuote(false, "Thẻ đã bị thu hồi.", null, null, key.getRemainingSessions());
+            return new TopUpQuote(false, "The pass has been revoked.", null, null, key.getRemainingSessions());
         }
 
         CenterKeyConfig cfg = resolveConfig(key);
         if (cfg == null || cfg.getPricePerSession() == null || cfg.getPricePerSession().signum() <= 0) {
-            return new TopUpQuote(false, "Trung tâm chưa niêm yết giá mỗi buổi.",
+            return new TopUpQuote(false, "The center has not listed a per-session price.",
                     null, null, key.getRemainingSessions());
         }
 
@@ -150,15 +150,15 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     public TopUpRequestSummary requestTopUp(Integer keyId, Integer parentId, int requestedSessions) {
         MoovPassKey key = findOwnedKey(keyId, parentId);
         if (key.getPassType() != SESSION_PASS_TYPE) {
-            throw new BusinessException("Chỉ thẻ theo buổi mới nạp thêm được.");
+            throw new BusinessException("Only session-based passes can be topped up.");
         }
         if (key.getRevokedAt() != null) {
-            throw new BusinessException("Thẻ đã bị thu hồi.");
+            throw new BusinessException("The pass has been revoked.");
         }
         // Mirror partial unique index DB — trả lỗi rõ ràng trước khi đụng constraint.
         if (requestRepository.existsByMoovPassKeyIdAndStatusIn(keyId, ACTIVE_STATUSES)) {
             throw new BusinessException(
-                    "Thẻ này đang có một yêu cầu nạp buổi chưa xử lý xong — vui lòng chờ trung tâm phản hồi.");
+                    "This pass already has an unprocessed top-up request — please wait for the center to respond.");
         }
 
         MoovPassTopUpRequest request = requestRepository.save(MoovPassTopUpRequest.builder()
@@ -200,7 +200,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     public PaymentIntentResponse createPaymentIntent(Integer requestId, Integer parentId) {
         MoovPassTopUpRequest request = findOwnedRequestForParent(requestId, parentId);
         if (request.getStatus() != MoovPassTopUpRequestStatus.APPROVED) {
-            throw new BusinessException("Yêu cầu này chưa được duyệt hoặc đã xử lý xong.");
+            throw new BusinessException("This request has not been approved or has already been completed.");
         }
 
         var existing = intentRepository
@@ -215,7 +215,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
 
         var resolved = gatewayResolver.resolveFor(request.getPartnerId());
         if (!resolved.gateway().supportsCurrency(request.getCurrencyCode())) {
-            throw new BusinessException("Cổng thanh toán của trung tâm không thu được "
+            throw new BusinessException("The center's payment gateway cannot collect "
                     + request.getCurrencyCode() + ".");
         }
 
@@ -276,7 +276,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                                         ApproveRequest req) {
         MoovPassTopUpRequest request = findOwnedRequestForStaff(requestId, partnerId);
         if (request.getStatus() != MoovPassTopUpRequestStatus.PENDING) {
-            throw new BusinessException("Yêu cầu này đã được xử lý.");
+            throw new BusinessException("This request has already been processed.");
         }
 
         MoovPassKey key = keyRepository.findById(request.getMoovPassKeyId())
@@ -284,14 +284,14 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                         "MoovPass key not found: #" + request.getMoovPassKeyId()));
         CenterKeyConfig cfg = resolveConfig(key);
         if (cfg == null || cfg.getPricePerSession() == null || cfg.getPricePerSession().signum() <= 0) {
-            throw new BusinessException("Trung tâm chưa niêm yết giá mỗi buổi — không duyệt được.");
+            throw new BusinessException("The center has not listed a per-session price — cannot approve.");
         }
 
         BigDecimal unitPrice = cfg.getPricePerSession();
         BigDecimal baseAmount = unitPrice.multiply(BigDecimal.valueOf(req.approvedSessions()));
         BigDecimal discount = req.discountAmount() != null ? req.discountAmount() : BigDecimal.ZERO;
         if (discount.compareTo(baseAmount) > 0) {
-            throw new BusinessException("Số tiền giảm không được vượt quá giá gốc.");
+            throw new BusinessException("The discount cannot exceed the original price.");
         }
         if (discount.signum() > 0 && !callerContextService.resolve(caller).isOwner()) {
             assertDiscountWithinStaffCap(baseAmount, discount, req.discountReason(), partnerId);
@@ -329,14 +329,14 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     private void assertDiscountWithinStaffCap(BigDecimal baseAmount, BigDecimal discount,
                                               String discountReason, Integer partnerId) {
         if (discountReason == null || discountReason.isBlank()) {
-            throw new BusinessException("Vui lòng nhập lý do khi giảm giá.");
+            throw new BusinessException("Please enter a reason when applying a discount.");
         }
         int maxPercent = financeSettingsService.getForTree(partnerId).effectiveMaxDiscountPercentForStaff();
         BigDecimal maxDiscount = baseAmount.multiply(BigDecimal.valueOf(maxPercent))
                 .divide(BigDecimal.valueOf(100), RoundingMode.HALF_UP);
         if (discount.compareTo(maxDiscount) > 0) {
             throw new ForbiddenException(
-                    ("Nhân viên chỉ được giảm tối đa %d%% giá gốc. Vượt quá cần chủ trường thực hiện.")
+                    ("Staff can discount at most %d%% of the original price. Larger discounts require the school owner.")
                             .formatted(maxPercent));
         }
     }
@@ -346,7 +346,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
     public TopUpRequestSummary reject(Integer requestId, Integer partnerId, RejectRequest req) {
         MoovPassTopUpRequest request = findOwnedRequestForStaff(requestId, partnerId);
         if (request.getStatus() != MoovPassTopUpRequestStatus.PENDING) {
-            throw new BusinessException("Yêu cầu này đã được xử lý.");
+            throw new BusinessException("This request has already been processed.");
         }
 
         request.setStatus(MoovPassTopUpRequestStatus.REJECTED);

@@ -74,7 +74,7 @@ public class DelegationGuard {
     }
 
     private String missingCapabilityMessage(DelegatedCapability capability) {
-        return "Chi nhánh chưa được trung tâm uỷ quyền tính năng \"%s\". Vui lòng liên hệ trung tâm để bật."
+        return "This branch has not been granted the \"%s\" feature by its center. Please contact the center to enable it."
                 .formatted(capability.label());
     }
 }

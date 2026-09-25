@@ -469,7 +469,7 @@ public class PartnerController {
     public ResponseEntity<List<ChildPartnerSummary>> getChildPartnersWithStats(@AuthenticationPrincipal User user) {
         var ctx = callerContextService.resolve(user);
         if (!ctx.isRootNode()) {
-            throw new ForbiddenException("Chỉ trung tâm gốc mới có danh sách chi nhánh.");
+            throw new ForbiddenException("Only root centers have a branch list.");
         }
         return ResponseEntity.ok(partnerService.getChildPartnersWithStats(ctx.rootId()));
     }

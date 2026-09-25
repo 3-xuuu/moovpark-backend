@@ -37,7 +37,7 @@ class SchoolReportPdfServiceTest {
 
     @Test
     void render_producesPdfWithVietnameseTextIntact() throws Exception {
-        byte[] pdf = service.render(sampleData());
+        byte[] pdf = service.render(sampleData(), "vi");
 
         // Chữ ký file PDF — bắt trường hợp renderer trả về rác.
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
@@ -79,7 +79,7 @@ class SchoolReportPdfServiceTest {
                         .wonCount(0).totalLeads(0).convertRate(0).build()))
                 .build();
 
-        String text = extractText(service.render(data));
+        String text = extractText(service.render(data, "vi"));
 
         assertThat(text).contains("Trung tâm Mới");
         assertThat(text).contains("Chưa có nhân viên tư vấn nào");

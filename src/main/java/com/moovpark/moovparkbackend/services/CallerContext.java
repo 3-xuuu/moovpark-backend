@@ -109,7 +109,7 @@ public record CallerContext(
 
     private Integer requireTenantValue(Integer value, String what) {
         if (value == null) {
-            throw new ForbiddenException("Tài khoản " + persona + " không thuộc " + what + " nào để truy cập dữ liệu này.");
+            throw new ForbiddenException("Account " + persona + " does not belong to any " + what + " to access this data.");
         }
         return value;
     }

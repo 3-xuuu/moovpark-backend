@@ -78,10 +78,10 @@ public class StripeGateway implements PaymentGateway, TransactionQueryable {
     public PaymentInitResult createCheckout(PaymentInitRequest req) {
         ensureConfigured();
         if (req.amount() <= 0) {
-            throw new BusinessException("Số tiền phải > 0");
+            throw new BusinessException("Amount must be > 0");
         }
         if (req.currency() == null || req.currency().isBlank()) {
-            throw new BusinessException("Stripe cần currency rõ ràng (vd: SGD, USD)");
+            throw new BusinessException("Stripe requires an explicit currency (e.g. SGD, USD)");
         }
         // Stripe API yêu cầu currency lowercase. Đừng để caller phải nhớ —
         // gateway tự normalize.
@@ -134,7 +134,7 @@ public class StripeGateway implements PaymentGateway, TransactionQueryable {
             //    khi network fail. Đóng gói vào BusinessException để controller
             //    có handler chung. Log chi tiết để debug.
             log.error("Stripe checkout creation failed: orderId={}", req.orderId(), ex);
-            throw new BusinessException("Không thể tạo Stripe checkout: " + ex.getMessage());
+            throw new BusinessException("Could not create the Stripe checkout: " + ex.getMessage());
         }
     }
 
@@ -265,7 +265,7 @@ public class StripeGateway implements PaymentGateway, TransactionQueryable {
     // ──────────────────────────────────────────────────────────────────────────
     private void ensureConfigured() {
         if (secretKey == null || secretKey.isBlank()) {
-            throw new BusinessException("Stripe chưa được cấu hình. Vui lòng liên hệ admin.");
+            throw new BusinessException("Stripe is not configured. Please contact an admin.");
         }
     }
 

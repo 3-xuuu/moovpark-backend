@@ -57,7 +57,7 @@ public class PiiCipher {
             byte[] raw = Base64.getDecoder().decode(keyBase64.trim());
             if (raw.length != 32) {
                 throw new IllegalStateException(
-                        "app.crypto.pii-key phải là Base64 của đúng 32 byte (AES-256), nhận được " + raw.length);
+                        "app.crypto.pii-key must be Base64 of exactly 32 bytes (AES-256), received " + raw.length);
             }
             this.key = new SecretKeySpec(raw, "AES");
         }
@@ -87,7 +87,7 @@ public class PiiCipher {
             System.arraycopy(ct, 0, out, iv.length, ct.length);
             return Base64.getEncoder().encodeToString(out);
         } catch (Exception e) {
-            throw new IllegalStateException("Không mã hoá được PII: " + e.getMessage(), e);
+            throw new IllegalStateException("Could not encrypt PII: " + e.getMessage(), e);
         }
     }
 
@@ -103,13 +103,13 @@ public class PiiCipher {
             byte[] pt = cipher.doFinal(all, IV_LEN, all.length - IV_LEN);
             return new String(pt, StandardCharsets.UTF_8);
         } catch (Exception e) {
-            throw new IllegalStateException("Không giải mã được PII: " + e.getMessage(), e);
+            throw new IllegalStateException("Could not decrypt PII: " + e.getMessage(), e);
         }
     }
 
     private void ensureReady() {
         if (key == null) {
-            throw new IllegalStateException("Chưa cấu hình app.crypto.pii-key — không thể mã hoá/giải mã PII.");
+            throw new IllegalStateException("app.crypto.pii-key is not configured — cannot encrypt/decrypt PII.");
         }
     }
 }

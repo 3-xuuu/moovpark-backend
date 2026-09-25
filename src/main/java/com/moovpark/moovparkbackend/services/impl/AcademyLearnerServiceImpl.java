@@ -166,7 +166,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     public AcademyEnrollmentResponse completeLesson(Integer lessonId, Integer userId) {
         AcademyLesson lesson = requireLesson(lessonId);
         if (lesson.getLessonType() == AcademyLessonType.QUIZ) {
-            throw new BusinessException("Bài kiểm tra phải làm và nộp bài, không thể đánh dấu hoàn thành trực tiếp.");
+            throw new BusinessException("Quizzes must be taken and submitted; they cannot be marked complete directly.");
         }
         return doCompleteLesson(lesson, userId);
     }
@@ -289,10 +289,10 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     private AcademyCourse requireVisibleCourse(String slug, LearnerAudience audience) {
         AcademyCourse course = courseRepository.findBySlug(slug)
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'"));
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found '" + slug + "'"));
 
         if (course.getPartnerId() != null && !course.getPartnerId().equals(audience.rootTenantId())) {
-            throw new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'");
+            throw new ResourceNotFoundException("Course not found '" + slug + "'");
         }
         return course;
     }
@@ -301,7 +301,7 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
     private AcademyCourse requirePublishedCourseById(Integer courseId, Integer userId) {
         AcademyCourse course = courseRepository.findById(courseId)
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()))
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found #" + courseId));
         return requireAccessible(course, audienceResolver.resolve(userId));
     }
 
@@ -323,17 +323,17 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
      */
     private AcademyCourse requireAccessible(AcademyCourse course, LearnerAudience audience) {
         if (course.getPartnerId() != null && !course.getPartnerId().equals(audience.rootTenantId())) {
-            throw new ResourceNotFoundException("Không tìm thấy khoá học '" + course.getSlug() + "'");
+            throw new ResourceNotFoundException("Course not found '" + course.getSlug() + "'");
         }
         if (!audienceResolver.canAccess(course, audience)) {
-            throw new ResourceNotFoundException("Không tìm thấy khoá học '" + course.getSlug() + "'");
+            throw new ResourceNotFoundException("Course not found '" + course.getSlug() + "'");
         }
         return course;
     }
 
     private AcademyLesson requireLesson(Integer id) {
         return lessonRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học #" + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found #" + id));
     }
 
     private void requireLessonAccessible(AcademyLesson lesson, LearnerAudience audience) {
@@ -344,16 +344,16 @@ public class AcademyLearnerServiceImpl implements AcademyLearnerService {
 
     private AcademyCourse courseOfLesson(AcademyLesson lesson) {
         AcademyModule module = moduleRepository.findById(lesson.getModuleId())
-                .orElseThrow(() -> new ResourceNotFoundException("Bài học #" + lesson.getId() + " mất chương cha"));
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson #" + lesson.getId() + " has lost its parent module"));
         return courseRepository.findById(module.getCourseId())
-                .orElseThrow(() -> new ResourceNotFoundException("Chương #" + module.getId() + " mất khoá cha"));
+                .orElseThrow(() -> new ResourceNotFoundException("Module #" + module.getId() + " has lost its parent course"));
     }
 
     private AcademyLesson findLessonInCourse(Integer courseId, String lessonSlug) {
         return lessonRepository.findAllByCourseId(courseId).stream()
                 .filter(l -> l.getSlug().equals(lessonSlug))
                 .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học '" + lessonSlug + "'"));
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found '" + lessonSlug + "'"));
     }
 
     /**

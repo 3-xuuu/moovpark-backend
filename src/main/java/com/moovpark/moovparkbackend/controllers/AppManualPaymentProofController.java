@@ -95,7 +95,7 @@ public class AppManualPaymentProofController {
         try {
             return TuitionPaymentSourceType.valueOf(raw.trim().toUpperCase());
         } catch (Exception ex) {
-            throw new BusinessException("sourceType không hợp lệ: " + raw);
+            throw new BusinessException("Invalid sourceType: " + raw);
         }
     }
 }

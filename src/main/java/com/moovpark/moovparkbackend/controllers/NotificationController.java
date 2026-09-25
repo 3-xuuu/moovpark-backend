@@ -67,11 +67,11 @@ public class NotificationController {
         }
         List<Integer> roots = callerContextService.tenantsOfChildren(ctx);
         if (roots.isEmpty()) {
-            throw new ForbiddenException("Phụ huynh chưa có học viên nào để nhận thông báo.");
+            throw new ForbiddenException("The parent has no students to receive notifications.");
         }
         if (requestedPartnerId == null) return roots.get(0);
         if (!roots.contains(requestedPartnerId)) {
-            throw new ForbiddenException("Trung tâm này không có học viên nào của bạn.");
+            throw new ForbiddenException("This center has none of your students.");
         }
         return requestedPartnerId;
     }
@@ -115,12 +115,12 @@ public class NotificationController {
      */
     private void assertClassInZone(Integer classId, Integer zoneId) {
         if (classId == null) {
-            throw new BusinessException("Chi nhánh phải chọn một lớp cụ thể để gửi thông báo.");
+            throw new BusinessException("Branches must select a specific class to send notifications.");
         }
         ClassEntity clazz = classRepository.findById(classId)
-                .orElseThrow(() -> new BusinessException("Lớp không tồn tại."));
+                .orElseThrow(() -> new BusinessException("Class does not exist."));
         if (clazz.getPartnerId() != zoneId) {
-            throw new BusinessException("Lớp được chọn không thuộc chi nhánh của bạn.");
+            throw new BusinessException("The selected class does not belong to your branch.");
         }
     }
 

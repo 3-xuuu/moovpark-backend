@@ -70,10 +70,10 @@ public class StaffServiceImpl implements StaffService {
         Staff staff;
         if (category.isNeedsSystemAccount()) {
             if (!hasText(request.email())) {
-                throw new BusinessException("Vui lòng nhập email — chức danh này cần tài khoản đăng nhập.");
+                throw new BusinessException("Please enter an email — this job title requires a login account.");
             }
             if (request.role() == null) {
-                throw new BusinessException("Vui lòng chọn vai trò hệ thống — chức danh này cần tài khoản đăng nhập.");
+                throw new BusinessException("Please select a system role — this job title requires a login account.");
             }
             validateEmailNotTaken(request.email());
             User user = createUserAccount(request);
@@ -124,7 +124,7 @@ public class StaffServiceImpl implements StaffService {
         }
         if (!partnerRepository.existsByIdAndParentId(branchId, callerPartnerId)) {
             throw new BusinessException(
-                    "Chi nhánh không hợp lệ hoặc không thuộc quyền quản lý của bạn.");
+                    "Invalid branch or the branch is not under your management.");
         }
         return branchId;
     }
@@ -251,16 +251,16 @@ public class StaffServiceImpl implements StaffService {
         if (ctx.isOwner()) return;
 
         if (target != null && ctx.staffId() != null && ctx.staffId().equals(target.getId())) {
-            throw new ForbiddenException("Bạn không thể tự sửa hồ sơ nhân sự của chính mình.");
+            throw new ForbiddenException("You cannot edit your own staff profile.");
         }
         if (newRole != null && !StaffRole.HR_ASSIGNABLE.contains(newRole)) {
-            throw new ForbiddenException("Chỉ chủ trường mới được cấp vai trò " + newRole + ".");
+            throw new ForbiddenException("Only the school owner can grant the role " + newRole + ".");
         }
         if (target != null && target.getRole() != null && !StaffRole.HR_ASSIGNABLE.contains(target.getRole())) {
-            throw new ForbiddenException("Chỉ chủ trường mới được sửa hồ sơ có vai trò " + target.getRole() + ".");
+            throw new ForbiddenException("Only the school owner can edit profiles with the role " + target.getRole() + ".");
         }
         if (changesLoginEmail) {
-            throw new ForbiddenException("Chỉ chủ trường mới được đổi email đăng nhập của nhân viên.");
+            throw new ForbiddenException("Only the school owner can change a staff member's login email.");
         }
     }
 

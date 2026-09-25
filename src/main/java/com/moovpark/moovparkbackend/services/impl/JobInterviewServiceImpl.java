@@ -61,7 +61,7 @@ public class JobInterviewServiceImpl implements JobInterviewService {
         JobApplication application = findApplication(jobPostId, applicationId);
 
         if (scheduledAt == null) {
-            throw new BusinessException("Vui lòng chọn thời gian phỏng vấn.");
+            throw new BusinessException("Please select an interview time.");
         }
 
         JobInterview interview = interviewRepository.save(JobInterview.builder()

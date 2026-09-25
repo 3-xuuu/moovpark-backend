@@ -45,17 +45,17 @@ public class ReviewServiceImpl implements ReviewService {
     public ReviewItem submit(Integer parentId, Integer studentId, ReviewTargetType targetType,
                              Integer targetId, int rating, String comment, Integer partnerId) {
         if (rating < 1 || rating > 5) {
-            throw new IllegalArgumentException("Rating phải từ 1 đến 5.");
+            throw new IllegalArgumentException("Rating must be between 1 and 5.");
         }
         // Con phai thuoc parent (chong gan review cho con nguoi khac).
         var student = studentRepository.findById(studentId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy học sinh."));
+                .orElseThrow(() -> new IllegalArgumentException("Student not found."));
         if (student.getParentId() == null || !student.getParentId().equals(parentId)) {
-            throw new IllegalArgumentException("Học sinh không thuộc phụ huynh này.");
+            throw new IllegalArgumentException("The student does not belong to this parent.");
         }
         // Con phai HOC target moi duoc danh gia.
         if (!studentLearnsTarget(studentId, targetType, targetId)) {
-            throw new IllegalArgumentException("Học sinh không học mục được đánh giá này.");
+            throw new IllegalArgumentException("The student is not enrolled in the item being reviewed.");
         }
 
         String normComment = (comment == null || comment.isBlank()) ? null : comment.trim();
@@ -149,11 +149,11 @@ public class ReviewServiceImpl implements ReviewService {
 
     private Integer resolveRootPartnerId(Integer branchId) {
         if (branchId == null) {
-            throw new IllegalArgumentException("Không xác định được trung tâm của nội dung đánh giá.");
+            throw new IllegalArgumentException("Could not determine the center of the reviewed content.");
         }
         return partnerRepository.findById(branchId)
                 .map(p -> p.getParentId() != null ? p.getParentId() : p.getId())
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy trung tâm của nội dung đánh giá."));
+                .orElseThrow(() -> new IllegalArgumentException("Center of the reviewed content not found."));
     }
 
     private boolean studentLearnsTarget(Integer studentId, ReviewTargetType type, Integer targetId) {

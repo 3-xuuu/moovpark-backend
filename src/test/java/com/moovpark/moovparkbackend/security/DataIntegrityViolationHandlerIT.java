@@ -62,13 +62,13 @@ class DataIntegrityViolationHandlerIT extends RoleAuditTestSupport {
     /** Spy (không phải mock): mọi test không stub vẫn chạy StaffServiceImpl thật. */
     @MockitoSpyBean StaffService staffService;
 
-    private static final String MSG_EMAIL = "Email đã tồn tại.";
-    private static final String MSG_USERNAME = "Tên đăng nhập đã tồn tại.";
-    private static final String MSG_GENERIC = "Dữ liệu bị trùng hoặc vi phạm ràng buộc.";
+    private static final String MSG_EMAIL = "Email already exists.";
+    private static final String MSG_USERNAME = "Username already exists.";
+    private static final String MSG_GENERIC = "Duplicate data or constraint violation.";
     private static final String MSG_500 = "An unexpected error occurred. Please try again later.";
 
     @Test
-    @DisplayName("23505 uq_users_email_hash — PUT staff đổi email trùng user khác → 409 'Email đã tồn tại.'")
+    @DisplayName("23505 uq_users_email_hash — PUT staff đổi email trùng user khác → 409 'Email already exists.'")
     void duplicateEmailThroughRealUpdateStaff_is409WithEmailMessage() throws Exception {
         Partner a = rootCenter("A");
         User owner = ownerUserOf(a);
@@ -95,7 +95,7 @@ class DataIntegrityViolationHandlerIT extends RoleAuditTestSupport {
     }
 
     @Test
-    @DisplayName("23505 uq_users_username_hash — POST staff với email = username sẵn có của user khác → 409 'Tên đăng nhập đã tồn tại.'")
+    @DisplayName("23505 uq_users_username_hash — POST staff với email = username sẵn có của user khác → 409 'Username already exists.'")
     void duplicateUsernameThroughRealCreateStaff_is409WithUsernameMessage() throws Exception {
         Partner a = rootCenter("A");
         User owner = ownerUserOf(a);

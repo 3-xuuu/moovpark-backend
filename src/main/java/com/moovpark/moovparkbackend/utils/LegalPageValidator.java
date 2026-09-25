@@ -36,32 +36,32 @@ public final class LegalPageValidator {
         for (Map.Entry<String, LegalDoc> e : pages.entrySet()) {
             String pageKey = e.getKey();
             if (!VALID_PAGE_KEYS.contains(pageKey)) {
-                throw new BusinessException("Trang pháp lý không hợp lệ: " + pageKey);
+                throw new BusinessException("Invalid legal page: " + pageKey);
             }
             LegalDoc doc = e.getValue();
             if (doc == null) continue;
 
-            checkLength(doc.getBadge(), MAX_TITLE_LENGTH, "Nhãn trang \"" + pageKey + "\"");
-            checkLength(doc.getTitle(), MAX_TITLE_LENGTH, "Tiêu đề trang \"" + pageKey + "\"");
-            checkLength(doc.getSubtitle(), MAX_SUBTITLE_LENGTH, "Mô tả trang \"" + pageKey + "\"");
+            checkLength(doc.getBadge(), MAX_TITLE_LENGTH, "Label of page \"" + pageKey + "\"");
+            checkLength(doc.getTitle(), MAX_TITLE_LENGTH, "Title of page \"" + pageKey + "\"");
+            checkLength(doc.getSubtitle(), MAX_SUBTITLE_LENGTH, "Description of page \"" + pageKey + "\"");
 
             if (doc.getSections() == null) continue;
             if (doc.getSections().size() > MAX_SECTIONS) {
-                throw new BusinessException("Trang \"" + pageKey + "\" có quá nhiều mục (tối đa " + MAX_SECTIONS + ")");
+                throw new BusinessException("Trang \"" + pageKey + "\" has too many sections (maximum " + MAX_SECTIONS + ")");
             }
             for (LegalSection s : doc.getSections()) {
                 if (s == null) continue;
                 if (s.getId() == null || s.getId().isBlank()) {
-                    throw new BusinessException("Mục trong trang \"" + pageKey + "\" thiếu id");
+                    throw new BusinessException("A section on page \"" + pageKey + "\" is missing an id");
                 }
-                checkLength(s.getHeader(), MAX_HEADER_LENGTH, "Tiêu đề mục trong trang \"" + pageKey + "\"");
+                checkLength(s.getHeader(), MAX_HEADER_LENGTH, "Section title on page \"" + pageKey + "\"");
                 if (s.getItems() == null) continue;
                 if (s.getItems().size() > MAX_ITEMS_PER_SECTION) {
-                    throw new BusinessException("Mục \"" + s.getHeader() + "\" có quá nhiều dòng (tối đa "
+                    throw new BusinessException("Section \"" + s.getHeader() + "\" has too many lines (maximum "
                             + MAX_ITEMS_PER_SECTION + ")");
                 }
                 for (String item : s.getItems()) {
-                    checkLength(item, MAX_ITEM_LENGTH, "Một dòng trong trang \"" + pageKey + "\"");
+                    checkLength(item, MAX_ITEM_LENGTH, "A line on page \"" + pageKey + "\"");
                 }
             }
         }
@@ -69,7 +69,7 @@ public final class LegalPageValidator {
 
     private static void checkLength(String value, int max, String what) {
         if (value != null && value.length() > max) {
-            throw new BusinessException(what + " quá dài (tối đa " + max + " ký tự)");
+            throw new BusinessException(what + " is too long (maximum " + max + " characters)");
         }
     }
 }

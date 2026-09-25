@@ -95,7 +95,7 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
             // ──── UPDATE = CLOSE OLD + CREATE NEW ────
             TuitionPlan old = tuitionPlanRepository.findByIdAndEffectiveToIsNull(req.id())
                     .filter(p -> p.getPartnerId().equals(partnerId))
-                    .orElseThrow(() -> new BusinessException("Không tìm thấy gói đang áp dụng để sửa: #" + req.id()));
+                    .orElseThrow(() -> new BusinessException("Active plan to edit not found: #" + req.id()));
             old.setEffectiveTo(now);
             tuitionPlanRepository.save(old);
 
@@ -122,7 +122,7 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
     public void close(Integer id, Integer partnerId) {
         TuitionPlan plan = tuitionPlanRepository.findByIdAndEffectiveToIsNull(id)
                 .filter(p -> p.getPartnerId().equals(partnerId))
-                .orElseThrow(() -> new BusinessException("Không tìm thấy gói đang áp dụng để đóng: #" + id));
+                .orElseThrow(() -> new BusinessException("Active plan to close not found: #" + id));
         plan.setEffectiveTo(LocalDateTime.now());
         tuitionPlanRepository.save(plan);
         log.info("TuitionPlan closed: id={}, partner={}", id, partnerId);
@@ -149,7 +149,7 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
         findOwnedClass(classId, partnerId); // guard: chặn gắn gói vào lớp không thuộc caller
         TuitionPlan plan = findOwnedPlan(planId, partnerId);
         if (!plan.isActive()) {
-            throw new BusinessException("Gói học phí này đã đóng, không gắn được vào lớp.");
+            throw new BusinessException("This tuition plan is closed and cannot be attached to a class.");
         }
 
         var existing = classTuitionPlanRepository.findByClassIdAndTuitionPlanId(classId, planId);
@@ -188,13 +188,13 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
 
     private void validate(SaveTuitionPlanRequest req, Integer partnerId) {
         if (req.name() == null || req.name().isBlank()) {
-            throw new BusinessException("Vui lòng đặt tên gói học phí.");
+            throw new BusinessException("Please name the tuition plan.");
         }
         if (req.chargeType() == null) {
-            throw new BusinessException("Vui lòng chọn cách tính học phí.");
+            throw new BusinessException("Please choose how tuition is calculated.");
         }
         if (req.currencyCode() == null || req.currencyCode().isBlank()) {
-            throw new BusinessException("Vui lòng chọn đơn vị tiền tệ.");
+            throw new BusinessException("Please select a currency.");
         }
 
         // Center đã kết nối cổng thu online thì đồng tiền của gói phải là thứ CHÍNH
@@ -207,18 +207,18 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
         rejectCurrencyGatewayCannotCollect(partnerId, req.currencyCode());
 
         if (req.chargeType() == TuitionChargeType.ONE_TIME) {
-            validatePositive(req.price(), "Giá trọn gói");
+            validatePositive(req.price(), "Package price");
         } else {
-            validatePositive(req.pricePerSession(), "Giá/buổi");
+            validatePositive(req.pricePerSession(), "Price per session");
             if (req.sessions() != null && req.sessions() <= 0) {
-                throw new BusinessException("Số buổi phải lớn hơn 0.");
+                throw new BusinessException("Number of sessions must be greater than 0.");
             }
         }
     }
 
     private void validatePositive(BigDecimal value, String fieldName) {
         if (value == null || value.signum() <= 0) {
-            throw new BusinessException(fieldName + " phải lớn hơn 0.");
+            throw new BusinessException(fieldName + " must be greater than 0.");
         }
     }
 
@@ -280,8 +280,8 @@ public class TuitionPlanServiceImpl implements TuitionPlanService {
 
         var gateway = gatewayResolver.gatewayFor(config.get().getProvider());
         if (!gateway.supportsCurrency(currencyCode)) {
-            throw new BusinessException("Trung tâm đang kết nối cổng "
-                    + config.get().getProvider() + " — cổng này không thu được "
+            throw new BusinessException("The center is connected to the "
+                    + config.get().getProvider() + " gateway — this gateway cannot collect "
                     + currencyCode + ".");
         }
     }

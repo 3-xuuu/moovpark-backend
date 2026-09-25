@@ -431,12 +431,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         }
 
         if (key.getPassType() != 3) {
-            throw new BusinessException("Chỉ Session Pass mới nạp thêm buổi được.");
+            throw new BusinessException("Only Session Passes can be topped up with sessions.");
         }
 
         boolean paidTopUp = request.amount() != null && request.amount().signum() > 0;
         if (request.amount() != null && request.amount().signum() < 0) {
-            throw new BusinessException("Số tiền top-up không được âm.");
+            throw new BusinessException("Top-up amount cannot be negative.");
         }
         validateTopUpInvoiceRequest(request, paidTopUp);
 
@@ -460,12 +460,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         com.moovpark.moovparkbackend.models.BankAccount bankSnapshot = null;
         if (paidTopUp) {
             if (!method.isManual()) {
-                throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
+                throw new BusinessException("Payment method " + method + " can only be recorded through the payment gateway.");
             }
             if (method == InvoicePaymentMethod.BANK_TRANSFER) {
                 var banks = bankAccountService.listActiveForPayment(key.getPartnerId());
                 if (!banks.isEmpty() && request.bankAccountIndex() == null) {
-                    throw new BusinessException("Vui lòng chọn tài khoản ngân hàng nhận tiền.");
+                    throw new BusinessException("Please select the receiving bank account.");
                 }
                 bankSnapshot = resolveBankSnapshot(banks, request.bankAccountIndex());
             }
@@ -505,12 +505,12 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      */
     private void assertFreeSessionsWithinCap(TopUpSessionsRequest request, Integer partnerId) {
         if (request.note() == null || request.note().isBlank()) {
-            throw new BusinessException("Vui lòng nhập lý do khi nạp buổi miễn phí.");
+            throw new BusinessException("Please enter a reason when adding free sessions.");
         }
         int cap = financeSettingsService.getForTree(partnerId).effectiveMaxFreeSessionsPerStaff();
         if (request.additionalSessions() > cap) {
             throw new ForbiddenException(
-                    ("Nhân viên chỉ được nạp tối đa %d buổi miễn phí mỗi lần. Vượt quá cần chủ trường thực hiện.")
+                    ("Staff can add at most %d free sessions at a time. Larger amounts require the school owner.")
                             .formatted(cap));
         }
     }
@@ -537,14 +537,14 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         if (discount.signum() <= 0) return; // amount >= giá niêm yết — không phải giảm giá.
 
         if (request.note() == null || request.note().isBlank()) {
-            throw new BusinessException("Vui lòng nhập lý do khi giảm giá.");
+            throw new BusinessException("Please enter a reason when applying a discount.");
         }
         int maxPercent = financeSettingsService.getForTree(partnerId).effectiveMaxDiscountPercentForStaff();
         BigDecimal maxDiscount = baseAmount.multiply(BigDecimal.valueOf(maxPercent))
                 .divide(BigDecimal.valueOf(100), java.math.RoundingMode.HALF_UP);
         if (discount.compareTo(maxDiscount) > 0) {
             throw new ForbiddenException(
-                    ("Nhân viên chỉ được giảm tối đa %d%% giá niêm yết. Vượt quá cần chủ trường thực hiện.")
+                    ("Staff can discount at most %d%% of the list price. Larger discounts require the school owner.")
                             .formatted(maxPercent));
         }
     }
@@ -582,10 +582,10 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
     private void validateTopUpInvoiceRequest(TopUpSessionsRequest request, boolean paidTopUp) {
         if (!Boolean.TRUE.equals(request.invoiceRequested())) return;
         if (!paidTopUp) {
-            throw new BusinessException("Phải nhập số tiền lớn hơn 0 khi yêu cầu xuất hóa đơn VAT.");
+            throw new BusinessException("An amount greater than 0 is required when requesting a VAT invoice.");
         }
         if (isBlank(request.companyName()) || isBlank(request.taxCode()) || isBlank(request.invoiceEmail())) {
-            throw new BusinessException("Tên công ty, mã số thuế và email nhận hóa đơn là bắt buộc.");
+            throw new BusinessException("Company name, tax ID and invoice email are required.");
         }
     }
 
@@ -607,7 +607,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         var d = banks.stream()
                 .filter(b -> b.index() == bankAccountIndex)
                 .findFirst()
-                .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
+                .orElseThrow(() -> new BusinessException("Invalid bank account number."));
         return new com.moovpark.moovparkbackend.models.BankAccount(d.bankAccountNumber(), d.bankName(),
                 d.accountHolder(), d.qrCodeUrl(), d.active(), d.bankBin(), d.id());
     }

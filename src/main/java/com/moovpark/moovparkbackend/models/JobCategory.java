@@ -62,13 +62,13 @@ public class JobCategory extends BaseEntity {
     @Builder.Default
     private boolean isActive = true;
 
-    /** Tra ten theo lang, fallback name_i18n["vi"] roi toi cot `name` goc. */
+    /** Tra ten theo lang, fallback name_i18n["en"] roi toi cot `name` goc. */
     public String resolveName(String lang) {
         if (nameI18n != null && lang != null && nameI18n.containsKey(lang)) {
             return nameI18n.get(lang);
         }
-        if (nameI18n != null && nameI18n.containsKey("vi")) {
-            return nameI18n.get("vi");
+        if (nameI18n != null && nameI18n.containsKey("en")) {
+            return nameI18n.get("en");
         }
         return name;
     }

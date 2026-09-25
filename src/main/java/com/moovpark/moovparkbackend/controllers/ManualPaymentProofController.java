@@ -47,7 +47,7 @@ public class ManualPaymentProofController {
             try {
                 st = ManualPaymentProofStatus.valueOf(status.trim().toUpperCase());
             } catch (IllegalArgumentException ex) {
-                throw new BusinessException("status không hợp lệ: " + status);
+                throw new BusinessException("Invalid status: " + status);
             }
         }
         return ResponseEntity.ok(proofService.listForStaff(getPartnerId(user), st, q, page, size));

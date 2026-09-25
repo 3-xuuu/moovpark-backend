@@ -76,7 +76,7 @@ public class TranslationController {
     @PostMapping("/multiple")
     public ResponseEntity<?> translateMultiple(@RequestBody TranslateMultipleRequest request) {
         if (request.texts == null || request.texts.isEmpty() || request.lang == null || request.lang.isEmpty()) {
-            return ResponseEntity.badRequest().body("Danh sách văn bản hoặc ngôn ngữ không hợp lệ.");
+            return ResponseEntity.badRequest().body("Invalid text list or language.");
         }
 
         Map<String, String> translations = translationService.translateMultipleTexts(request.texts, request.lang);

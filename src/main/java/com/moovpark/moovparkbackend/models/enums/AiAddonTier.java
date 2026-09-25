@@ -28,6 +28,6 @@ public enum AiAddonTier {
                 if (tier.name().equalsIgnoreCase(value.trim())) return tier;
             }
         }
-        throw new BusinessException("Gói Moov AI không hợp lệ.");
+        throw new BusinessException("Invalid Moov AI plan.");
     }
 }

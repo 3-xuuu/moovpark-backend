@@ -48,7 +48,7 @@ public class SystemAccountantService {
     @Transactional
     public SystemAccountantItem create(CreateSystemAccountant request) {
         if (userRepository.existsByEmail(request.email())) {
-            throw new BusinessException("Email đã được sử dụng: " + request.email());
+            throw new BusinessException("Email is already in use: " + request.email());
         }
 
         String rawPassword = passwordGenerator.generate(12);
@@ -80,7 +80,7 @@ public class SystemAccountantService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
         if (!user.getRoles().contains(UserRole.SYSTEM_ACCOUNTANT)) {
-            throw new BusinessException("Tài khoản này không phải kế toán hệ thống.");
+            throw new BusinessException("This account is not a system accountant.");
         }
         user.setIsActive(!Boolean.TRUE.equals(user.getIsActive()));
         userRepository.save(user);

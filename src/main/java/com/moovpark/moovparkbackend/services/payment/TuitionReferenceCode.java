@@ -37,11 +37,11 @@ public final class TuitionReferenceCode {
 
     public static String forSource(TuitionPaymentSourceType sourceType, Integer sourceRefId) {
         if (sourceType == null || sourceRefId == null) {
-            throw new IllegalArgumentException("sourceType/sourceRefId không được null");
+            throw new IllegalArgumentException("sourceType/sourceRefId must not be null");
         }
         String prefix = prefixOf(sourceType);
         if (prefix == null) {
-            throw new IllegalArgumentException("Nguồn " + sourceType + " không dùng mã đối chiếu HP/NB/DK.");
+            throw new IllegalArgumentException("Source " + sourceType + " does not use HP/NB/DK reference codes.");
         }
         return prefix + sourceRefId;
     }

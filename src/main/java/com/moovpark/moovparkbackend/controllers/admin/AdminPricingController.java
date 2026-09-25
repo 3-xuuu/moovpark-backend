@@ -178,7 +178,7 @@ public class AdminPricingController {
 
         // Validation: validTo phải sau validFrom (DB CHECK đã cover, throw sớm cho UX tốt hơn)
         if (request.validTo() != null && !request.validTo().isAfter(validFrom)) {
-            throw new BusinessException("validTo phải sau validFrom");
+            throw new BusinessException("validTo must be after validFrom");
         }
 
         // WHY auto-close PHẢI làm BEFORE insert row mới?
@@ -239,7 +239,7 @@ public class AdminPricingController {
 
         LocalDateTime now = LocalDateTime.now();
         if (pricing.getValidTo() != null && !pricing.getValidTo().isAfter(now)) {
-            throw new BusinessException("Pricing đã expired từ " + pricing.getValidTo());
+            throw new BusinessException("Pricing expired on " + pricing.getValidTo());
         }
         pricing.setValidTo(now);
         pricingRepository.save(pricing);

@@ -257,7 +257,7 @@ public class StudentServiceImpl implements StudentService {
         if (scope.isZone()) return scope.zoneId();
         if (requestedBranchId == null) return null;
         if (!partnerRepository.existsByIdAndParentId(requestedBranchId, scope.rootTenantId())) {
-            throw new BusinessException("Chi nhánh không hợp lệ hoặc không thuộc trung tâm của bạn.");
+            throw new BusinessException("Invalid branch or the branch does not belong to your center.");
         }
         return requestedBranchId;
     }
@@ -302,7 +302,7 @@ public class StudentServiceImpl implements StudentService {
     public void toggleStatus(Integer studentId, String status, StudentAccessContext context) {
         Integer partnerId = context.partnerId();
         if (!StudentStatus.isValid(status)) {
-            throw new BusinessException("Trạng thái học viên không hợp lệ: " + status);
+            throw new BusinessException("Invalid student status: " + status);
         }
         var student = findWritableStudent(studentId, partnerId);
         // Chuyen VAO "Currently studying" thi an quota -> recheck tran goi.

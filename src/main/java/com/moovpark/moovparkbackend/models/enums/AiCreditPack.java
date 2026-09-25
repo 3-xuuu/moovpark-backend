@@ -23,6 +23,6 @@ public enum AiCreditPack {
                 if (pack.name().equalsIgnoreCase(value.trim())) return pack;
             }
         }
-        throw new BusinessException("Gói nạp Moov AI không hợp lệ.");
+        throw new BusinessException("Invalid Moov AI top-up pack.");
     }
 }

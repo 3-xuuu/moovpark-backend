@@ -65,7 +65,7 @@ public class SchoolReportPdfService {
     ) {}
 
     public byte[] render(MonthlyReportData d) {
-        return render(d, "vi");
+        return render(d, com.moovpark.moovparkbackend.utils.LanguageResolver.DEFAULT_LANG);
     }
 
     /** @param lang mã ngôn ngữ (vi/en/zh/th/id/ms/fr/es) — theo locale người xem bấm xuất. */

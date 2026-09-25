@@ -31,18 +31,18 @@ public class PromoServiceImpl implements PromoService {
                                                 String planCode, String period, boolean isTopup,
                                                 Integer partnerId) {
         if (code == null || code.isBlank()) {
-            throw new BusinessException("Vui lòng nhập mã giảm giá.");
+            throw new BusinessException("Please enter a discount code.");
         }
         String normalized = code.trim().toUpperCase();
         PromoCode promo = promoRepository.findByCode(normalized)
-                .orElseThrow(() -> new BusinessException("Mã giảm giá không tồn tại."));
+                .orElseThrow(() -> new BusinessException("The discount code does not exist."));
 
         LocalDateTime now = LocalDateTime.now();
         if (!promo.isLiveAt(now)) {
-            throw new BusinessException("Mã giảm giá đã hết hạn hoặc chưa được kích hoạt.");
+            throw new BusinessException("The discount code has expired or is not active yet.");
         }
         if (!promo.hasRemainingRedemptions()) {
-            throw new BusinessException("Mã giảm giá đã hết lượt sử dụng.");
+            throw new BusinessException("The discount code has reached its usage limit.");
         }
 
         // Trần lượt/KHÁCH — chặn 1 partner dùng đi dùng lại cùng 1 mã (đặc biệt
@@ -53,23 +53,23 @@ public class PromoServiceImpl implements PromoService {
                     partnerId, promo.getId(), "PAID");
             if (usedByPartner >= promo.getMaxRedemptionsPerPartner()) {
                 throw new BusinessException(promo.getMaxRedemptionsPerPartner() == 1
-                        ? "Bạn đã sử dụng mã này rồi."
-                        : "Bạn đã dùng hết số lượt cho phép của mã này ("
-                                + promo.getMaxRedemptionsPerPartner() + " lượt).");
+                        ? "You have already used this code."
+                        : "You have used all allowed redemptions of this code ("
+                                + promo.getMaxRedemptionsPerPartner() + " times).");
             }
         }
 
         // Điều kiện phạm vi áp dụng — khác nhau giữa top-up và upgrade.
         if (isTopup) {
             if (!Boolean.TRUE.equals(promo.getAppliesToTopup())) {
-                throw new BusinessException("Mã này không áp dụng cho việc mua thêm slot.");
+                throw new BusinessException("This code does not apply to buying extra slots.");
             }
         } else {
             if (!promo.appliesToPlan(planCode)) {
-                throw new BusinessException("Mã không áp dụng cho gói bạn chọn.");
+                throw new BusinessException("The code does not apply to the selected plan.");
             }
             if (!promo.appliesToPeriod(period)) {
-                throw new BusinessException("Mã không áp dụng cho kỳ thanh toán bạn chọn.");
+                throw new BusinessException("The code does not apply to the selected billing cycle.");
             }
         }
 
@@ -77,12 +77,12 @@ public class PromoServiceImpl implements PromoService {
         Long minOrder = promo.minOrder(isVnd);
         if (minOrder != null && baseAmount < minOrder) {
             throw new BusinessException(
-                    "Đơn chưa đạt giá trị tối thiểu để áp dụng mã (tối thiểu " + minOrder + ").");
+                    "The order does not meet the minimum value to apply this code (minimum " + minOrder + ").");
         }
 
         long discount = promo.computeDiscount(baseAmount, isVnd);
         if (discount <= 0) {
-            throw new BusinessException("Mã không tạo ra giảm giá cho đơn này.");
+            throw new BusinessException("The code does not produce a discount for this order.");
         }
 
         long finalAmount = baseAmount - discount;

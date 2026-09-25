@@ -92,8 +92,8 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         // cho center do → 2 man lech nhau, dung benh R2 tai dien.
         if (!PlatformFeeCalculator.chargesPlatformFee(partner)) {
             throw new BusinessException(
-                    "Partner #" + partnerId + " (" + partner.getType() + ") không chịu phí nền tảng — "
-                    + "chỉ COMPLEX hoặc CENTER gói Hyper License mới có kỳ đối soát royalty.");
+                    "Partner #" + partnerId + " (" + partner.getType() + ") is not subject to the platform fee — "
+                    + "only COMPLEX or CENTER accounts on the Hyper License plan have royalty reconciliation periods.");
         }
 
         RoyaltyPeriod row = periodRepository.findByPartnerIdAndPeriod(partnerId, period).orElse(null);
@@ -160,7 +160,7 @@ public class RoyaltyServiceImpl implements RoyaltyService {
                 .orElseThrow(() -> new ResourceNotFoundException("Royalty period not found: " + periodId));
         if (period.getStatus() != RoyaltyPeriodStatus.CLOSED) {
             throw new BusinessException(
-                    "Chỉ đánh dấu đã thu khi kỳ đã CLOSED (hiện tại: " + period.getStatus() + ").");
+                    "Can only mark as collected when the period is CLOSED (current: " + period.getStatus() + ").");
         }
 
         period.setStatus(RoyaltyPeriodStatus.COLLECTED);
@@ -185,7 +185,7 @@ public class RoyaltyServiceImpl implements RoyaltyService {
                 .orElseThrow(() -> new ResourceNotFoundException("Royalty period not found: " + periodId));
         if (period.getStatus() != RoyaltyPeriodStatus.DRAFT) {
             throw new BusinessException(
-                    "Chỉ sửa được kỳ đang DRAFT (hiện tại: " + period.getStatus() + ").");
+                    "Only DRAFT periods can be edited (current: " + period.getStatus() + ").");
         }
         return period;
     }
@@ -211,7 +211,7 @@ public class RoyaltyServiceImpl implements RoyaltyService {
         try {
             ym = YearMonth.parse(period.getPeriod());
         } catch (DateTimeParseException ex) {
-            throw new BusinessException("period phải theo định dạng YYYY-MM, nhận: " + period.getPeriod());
+            throw new BusinessException("period must be in YYYY-MM format, received: " + period.getPeriod());
         }
         LocalDateTime from = ym.atDay(1).atStartOfDay();
         LocalDateTime to = ym.plusMonths(1).atDay(1).atStartOfDay();

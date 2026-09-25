@@ -348,12 +348,12 @@ public class JobPostServiceImpl implements JobPostService {
      */
     private static String normalizeCountry(String country) {
         if (!hasText(country)) {
-            throw new BusinessException("Vui lòng chọn quốc gia.");
+            throw new BusinessException("Please select a country.");
         }
         String code = country.trim().toUpperCase();
         if (code.length() != 2) {
             throw new BusinessException(
-                    "Quốc gia phải là mã 2 ký tự (VN, SG, TH, ID, MY, CN) — nhận được: \"" + country + "\".");
+                    "Country must be a 2-letter code (VN, SG, TH, ID, MY, CN) — received: \"" + country + "\".");
         }
         return code;
     }

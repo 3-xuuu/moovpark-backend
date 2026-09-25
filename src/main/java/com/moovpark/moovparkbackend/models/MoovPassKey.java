@@ -203,10 +203,10 @@ public class MoovPassKey extends BaseEntity {
      */
     public void addSessions(int additional) {
         if (additional <= 0) {
-            throw new IllegalArgumentException("Số buổi nạp thêm phải > 0, got: " + additional);
+            throw new IllegalArgumentException("Additional sessions must be > 0, got: " + additional);
         }
         if (isRevoked()) {
-            throw new IllegalStateException("Không thể nạp thêm buổi cho thẻ đã bị huỷ.");
+            throw new IllegalStateException("Cannot add sessions to a cancelled pass.");
         }
         this.totalSessions += additional;
         this.remainingSessions += additional;

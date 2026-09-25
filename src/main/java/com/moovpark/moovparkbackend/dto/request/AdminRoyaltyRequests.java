@@ -16,8 +16,8 @@ public class AdminRoyaltyRequests {
     public record CreateFeeRuleRequest(
             Integer partnerId,
 
-            @NotNull @DecimalMin(value = "0", message = "feePercent phải >= 0")
-            @DecimalMax(value = "100", message = "feePercent phải <= 100")
+            @NotNull @DecimalMin(value = "0", message = "feePercent must be >= 0")
+            @DecimalMax(value = "100", message = "feePercent must be <= 100")
             BigDecimal feePercent,
 
             LocalDateTime validFrom,
@@ -34,7 +34,7 @@ public class AdminRoyaltyRequests {
 
     public record GetOrCreatePeriodRequest(
             @NotNull Integer partnerId,
-            @NotBlank @Pattern(regexp = "^\\d{4}-(0[1-9]|1[0-2])$", message = "period phải theo định dạng YYYY-MM")
+            @NotBlank @Pattern(regexp = "^\\d{4}-(0[1-9]|1[0-2])$", message = "period must be in YYYY-MM format")
             String period
     ) {}
 

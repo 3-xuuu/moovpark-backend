@@ -223,13 +223,13 @@ public class PartnerServiceImpl implements PartnerService {
             Integer quota = parent.getPartnerQuota();
             if (quota == null) {
                 throw new BusinessException(
-                        "Center chưa được cấu hình partnerQuota. Vui lòng liên hệ MoovPark admin.");
+                        "The center has no partnerQuota configured. Please contact the MoovPark admin.");
             }
             long currentCount = partnerRepository.countByParentId(parentPartnerId);
             if (currentCount >= quota) {
                 throw new BusinessException(String.format(
-                        "Đã đạt giới hạn %d Partner cho gói hiện tại (đang có %d). "
-                        + "Vui lòng nâng cấp gói hoặc mua thêm slot ở trang Subscription.",
+                        "Reached the limit of %d Partners for the current plan (currently %d). "
+                        + "Please upgrade your plan or buy more slots on the Subscription page.",
                         quota, currentCount));
             }
         }
@@ -308,7 +308,7 @@ public class PartnerServiceImpl implements PartnerService {
         // Guard quan he cha-con: root chi sua toa do chi nhanh con TRUC TIEP cua minh.
         if (!partnerRepository.existsByIdAndParentId(zoneId, parentId)) {
             throw new BusinessException(
-                    "Chi nhánh không hợp lệ hoặc không thuộc quyền quản lý của bạn.");
+                    "Invalid branch or the branch is not under your management.");
         }
         Partner zone = getPartnerOrThrow(zoneId);
         zone.setLatitude(latitude);
@@ -326,7 +326,7 @@ public class PartnerServiceImpl implements PartnerService {
         // Guard quan hệ cha-con: root chỉ uỷ quyền cho chi nhánh con TRỰC TIẾP của mình.
         if (!partnerRepository.existsByIdAndParentId(zoneId, parentId)) {
             throw new BusinessException(
-                    "Chi nhánh không hợp lệ hoặc không thuộc quyền quản lý của bạn.");
+                    "Invalid branch or the branch is not under your management.");
         }
         Partner zone = getPartnerOrThrow(zoneId);
         // Dedupe để JSON ổn định.
@@ -553,7 +553,7 @@ public class PartnerServiceImpl implements PartnerService {
                 } else if (com.moovpark.moovparkbackend.utils.TenantTemplateKeys.isValid(req.templateKey())) {
                     setting.setTemplateKey(req.templateKey().toUpperCase());
                 } else {
-                    throw new BusinessException("Template không hợp lệ: " + req.templateKey());
+                    throw new BusinessException("Invalid template: " + req.templateKey());
                 }
             }
 

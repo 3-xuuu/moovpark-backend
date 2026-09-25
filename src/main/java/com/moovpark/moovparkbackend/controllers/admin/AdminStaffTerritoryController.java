@@ -56,12 +56,12 @@ public class AdminStaffTerritoryController {
     public ResponseEntity<?> add(@jakarta.validation.Valid @RequestBody AddTerritoryRequest request) {
         String role = request.role().trim().toUpperCase();
         if (!ALLOWED_ROLES.contains(role)) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Vai trò không hợp lệ."));
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid role."));
         }
         User staff = userRepository.findById(Math.toIntExact(request.userId())).orElse(null);
         UserRole requiredRole = UserRole.valueOf(role);
         if (staff == null || !staff.getRoles().contains(requiredRole)) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Tài khoản này không có vai trò " + role + "."));
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "This account does not have the role " + role + "."));
         }
         String country = request.country().trim().toUpperCase();
         if (territoryRepository.existsByUserIdAndCountryAndRole(request.userId(), country, role)) {

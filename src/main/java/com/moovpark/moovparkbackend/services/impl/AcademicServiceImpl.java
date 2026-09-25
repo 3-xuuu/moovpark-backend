@@ -350,7 +350,7 @@ public class AcademicServiceImpl implements AcademicService {
         boolean titleTaken = courseRepository.findByProgramId(targetProgramId).stream()
                 .anyMatch(c -> c.getTitle() != null && c.getTitle().trim().equalsIgnoreCase(newTitle));
         if (titleTaken) {
-            throw new BusinessException("Chương trình đích đã có khóa học tên '%s'. Vui lòng đặt tên khác.".formatted(newTitle));
+            throw new BusinessException("The target program already has a course named '%s'. Please choose another name.".formatted(newTitle));
         }
 
         // WHY không quota gate: gói giới hạn ở cấp PROGRAM, Course là unlimited
@@ -500,7 +500,7 @@ public class AcademicServiceImpl implements AcademicService {
         boolean taken = programRepository.findByPartnerId(partnerId).stream()
                 .anyMatch(p -> p.getName() != null && p.getName().trim().toLowerCase().equals(key));
         if (taken) {
-            throw new BusinessException("Đã có chương trình tên '%s'. Vui lòng đặt tên khác.".formatted(name));
+            throw new BusinessException("A program named '%s' already exists. Please choose another name.".formatted(name));
         }
     }
 

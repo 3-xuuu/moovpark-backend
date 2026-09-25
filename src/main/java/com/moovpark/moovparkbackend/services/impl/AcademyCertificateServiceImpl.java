@@ -148,11 +148,11 @@ public class AcademyCertificateServiceImpl implements AcademyCertificateService 
     @Transactional(readOnly = true)
     public byte[] renderPdf(Integer certificateId, Integer userId, String lang) {
         AcademyCertificate cert = certificateRepository.findById(certificateId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chứng chỉ #" + certificateId));
+                .orElseThrow(() -> new ResourceNotFoundException("Certificate not found #" + certificateId));
 
         // Server-authoritative: chứng chỉ mang tên người khác không được tải về.
         if (!cert.getUserId().equals(userId)) {
-            throw new BusinessException("Chứng chỉ này không thuộc về bạn.");
+            throw new BusinessException("This certificate does not belong to you.");
         }
 
         AcademyCourse course = courseRepository.findById(cert.getCourseId()).orElse(null);

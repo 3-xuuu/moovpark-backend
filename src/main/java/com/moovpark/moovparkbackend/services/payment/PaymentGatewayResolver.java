@@ -72,7 +72,7 @@ public class PaymentGatewayResolver {
     public PaymentGateway resolve(PaymentProvider provider) {
         PaymentGateway gateway = gateways.get(provider);
         if (gateway == null) {
-            throw new BusinessException("Payment gateway chưa được implement: " + provider);
+            throw new BusinessException("Payment gateway not implemented: " + provider);
         }
         return gateway;
     }

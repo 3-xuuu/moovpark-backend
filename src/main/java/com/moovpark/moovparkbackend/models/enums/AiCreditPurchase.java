@@ -31,7 +31,7 @@ public final class AiCreditPurchase {
                 validateCredits(credits);
                 return credits;
             } catch (NumberFormatException ex) {
-                throw new BusinessException("Số lượng credit Moov AI không hợp lệ.");
+                throw new BusinessException("Invalid Moov AI credit amount.");
             }
         }
         return AiCreditPack.parse(code).credits();
@@ -40,7 +40,7 @@ public final class AiCreditPurchase {
     private static void validateCredits(int credits) {
         if (credits < MIN_CREDITS || credits > MAX_CREDITS || credits % CREDIT_STEP != 0) {
             throw new BusinessException(
-                    "Credit Moov AI phải từ 1.000 đến 100.000 và là bội số của 1.000.");
+                    "Moov AI credits must be between 1,000 and 100,000 and a multiple of 1,000.");
         }
     }
 

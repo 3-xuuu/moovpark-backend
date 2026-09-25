@@ -59,7 +59,7 @@ public class ProGuidePassTokenFactory {
     public String mintToken(String subject, String name, String username, String email) {
         if (signingKey == null || signingKey.isBlank()) {
             throw new IllegalStateException(
-                    "PROGUIDEPASS_JWT_SIGNING_KEY chưa cấu hình — không thể mint token gọi ProGuidePass.");
+                    "PROGUIDEPASS_JWT_SIGNING_KEY is not configured — cannot mint a token to call ProGuidePass.");
         }
         // HS256 cần key >= 256-bit (32 bytes); SigningKey của nó ~56 ký tự → đủ.
         SecretKey key = Keys.hmacShaKeyFor(signingKey.getBytes(StandardCharsets.UTF_8));

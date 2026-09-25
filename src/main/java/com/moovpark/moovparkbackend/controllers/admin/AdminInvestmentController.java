@@ -80,7 +80,7 @@ public class AdminInvestmentController {
 
     private ResponseEntity<Map<String, Object>> forbiddenResponse() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(Map.of("success", false, "message", "Bạn không được phân công phụ trách đầu tư này."));
+                .body(Map.of("success", false, "message", "You are not assigned to this investment."));
     }
 
     // WHY approve/reject/initialize-center chỉ SYSTEM_ADMIN (siết từ ADMIN+SALES):
@@ -103,7 +103,7 @@ public class AdminInvestmentController {
         if (!"APPROVED".equalsIgnoreCase(investment.getFinanceStatus())) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
                     "success", false,
-                    "message", "Hồ sơ chưa được kế toán duyệt tài chính."));
+                    "message", "The profile has not been financially approved by accounting yet."));
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -224,7 +224,7 @@ public class AdminInvestmentController {
         // hợp đồng mới có 1 chữ ký — rủi ro pháp lý. Xem PORTAL_FLOW_HARDENING_PLAN.md mục P5.
         if (investment.getCountersignedAt() == null) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                    "success", false, "message", "Hợp đồng chưa đủ chữ ký hai bên — MoovPark chưa ký/đóng dấu."));
+                    "success", false, "message", "The contract has not been signed by both parties — MoovPark has not signed/stamped it yet."));
         }
 
         // WHY phân nhánh theo productLine: 2 dòng sản phẩm map sang 2 loại tenant KHÁC nhau.
@@ -322,7 +322,7 @@ public class AdminInvestmentController {
         if (forbiddenForSales(investment, user)) return forbiddenResponse();
         if (investment.getPartnerId() == null) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                    "success", false, "message", "Chưa khởi tạo tenant — không thể đánh dấu go-live."));
+                    "success", false, "message", "The tenant has not been initialized — cannot mark as go-live."));
         }
 
         investment.setJourneyCompleted(true);
@@ -384,7 +384,7 @@ public class AdminInvestmentController {
 
         if (request.status() == null || !ALLOWED_NEGOTIATION_STATUSES.contains(request.status())) {
             return ResponseEntity.badRequest().body(Map.of("success", false,
-                    "message", "status phải là under_review, approved hoặc rejected"));
+                    "message", "status must be under_review, approved or rejected"));
         }
         if (request.adminResponse() == null || request.adminResponse().isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "adminResponse is required"));
@@ -479,7 +479,7 @@ public class AdminInvestmentController {
         if (request.salesUserId() != null) {
             salesUser = userRepository.findById(Math.toIntExact(request.salesUserId())).orElse(null);
             if (salesUser == null || !salesUser.getRoles().contains(UserRole.SYSTEM_SALES)) {
-                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Tài khoản này không phải sales hệ thống."));
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "This account is not a system sales account."));
             }
         }
         Long previousSalesId = investment.getAssignedSalesId();
@@ -566,7 +566,7 @@ public class AdminInvestmentController {
 
         String newCountry = request.country().trim().toUpperCase();
         if (!LanguageResolver.isSupported(newCountry)) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Quốc gia không được hệ thống hỗ trợ."));
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "This country is not supported by the system."));
         }
 
         String oldCountry = investment.getCountry();

@@ -114,7 +114,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
         if (!profile.isComplete()) {
             throw new BusinessException(
-                    "Vui lòng hoàn thiện hồ sơ (họ tên, số điện thoại và CV) trước khi ứng tuyển.");
+                    "Please complete your profile (full name, phone number and CV) before applying.");
         }
 
         if (jobApplicationRepository.existsByJobPostIdAndTalentProfileId(jobPost.getId(), profile.getId())) {
@@ -331,7 +331,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
         if (jobPost.getJobCategoryId() == null) {
             throw new BusinessException(
-                    "Tin tuyển dụng này chưa gán chức danh — vào Sửa tin để chọn chức danh trước khi tuyển.");
+                    "This job post has no job title yet — edit the post to choose a job title before hiring.");
         }
         var category = jobCategoryRepository.findById(jobPost.getJobCategoryId())
                 .orElseThrow(() -> new ResourceNotFoundException("Job category not found."));
@@ -348,7 +348,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         // ROLE-AUDIT H5: HR chỉ hire vào vai trò trong HR_ASSIGNABLE (không ACCOUNTANT, không HR).
         if (!callerIsOwner && !StaffRole.HR_ASSIGNABLE.contains(effectiveStaffRole)) {
             throw new ForbiddenException(
-                    "Chỉ chủ trường mới được cấp vai trò " + effectiveStaffRole + ". Vui lòng nhờ chủ trường duyệt hồ sơ này.");
+                    "Only the school owner can grant the role " + effectiveStaffRole + ". Please ask the school owner to approve this application.");
         }
         UserRole newUserRole = isTeacherHire ? UserRole.TEACHER : mapStaffRoleToUserRole(effectiveStaffRole);
 
@@ -485,9 +485,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
         if (!isStaffHere && !isTeacherHere) {
             throw new BusinessException(
-                    ("Email \"%s\" đã có tài khoản trong hệ thống nhưng không thuộc trung tâm của bạn. "
-                            + "Hãy đề nghị ứng viên dùng email khác, hoặc liên hệ quản trị viên MoovPark "
-                            + "nếu đây đúng là người của trung tâm.").formatted(email));
+                    ("Email \"%s\" already has an account in the system but does not belong to your center. "
+                            + "Ask the candidate to use another email, or contact a MoovPark administrator "
+                            + "if this person really belongs to your center.").formatted(email));
         }
     }
 
@@ -596,7 +596,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         if (category.getDefaultStaffRole() != null) return category.getDefaultStaffRole();
         if (staffRoleOverride == null) {
             throw new BusinessException(
-                    ("Chức danh \"%s\" không có vai trò hệ thống mặc định — hãy chọn vai trò muốn cấp cho ứng viên.")
+                    ("Job title \"%s\" has no default system role — choose the role to grant the candidate.")
                             .formatted(category.getName()));
         }
         return staffRoleOverride;

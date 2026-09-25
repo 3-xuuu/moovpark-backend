@@ -56,7 +56,7 @@ public class FinanceSettingsServiceImpl implements FinanceSettingsService {
         List<StaffRole> roles = confirmRoles == null ? List.of() : confirmRoles.stream().distinct().toList();
         for (StaffRole r : roles) {
             if (!FinanceSettings.CONFIGURABLE_ROLES.contains(r)) {
-                throw new BusinessException("Vai trò " + r + " không thể được cấp quyền xác nhận thanh toán.");
+                throw new BusinessException("Role " + r + " cannot be granted payment confirmation permission.");
             }
         }
         // Giữ nguyên trần buổi miễn phí / trần % giảm giá đang lưu (P0-10/P0-11,

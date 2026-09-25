@@ -96,7 +96,7 @@ class AcademyPublicServiceImplTest {
 
         assertThatThrownBy(() -> service.getFreePreviewLesson(course.getSlug(), freePreview.getSlug(), "vi"))
                 .isInstanceOf(ForbiddenException.class)
-                .hasMessageContaining("đăng nhập đúng vai trò");
+                .hasMessageContaining("signing in with an eligible role");
     }
 
     private AcademyCourse roleLockedCourse() {

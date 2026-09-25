@@ -125,7 +125,7 @@ class AffiliateDiagnosticServiceTest {
 
         assertThat(d.attributed()).isFalse();
         assertThat(d.blockers()).hasSize(1);
-        assertThat(d.blockers().get(0)).contains("Không tìm thấy khách hàng");
+        assertThat(d.blockers().get(0)).contains("No customer (partner) found");
     }
 
     @Test

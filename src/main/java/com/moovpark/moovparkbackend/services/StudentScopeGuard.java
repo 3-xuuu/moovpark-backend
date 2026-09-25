@@ -42,7 +42,7 @@ public class StudentScopeGuard {
                 ? studentRepository.findByIdInZoneScope(studentId, branchId).isPresent()
                 : studentRepository.findByIdAndRootTenantId(studentId, rootTenantId).isPresent();
         if (!ok) {
-            throw new BusinessException("Học sinh không thuộc phạm vi quản lý của bạn.");
+            throw new BusinessException("The student is outside your management scope.");
         }
     }
 }

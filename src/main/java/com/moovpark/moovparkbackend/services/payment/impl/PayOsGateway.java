@@ -50,7 +50,7 @@ public class PayOsGateway implements TuitionPaymentGateway {
         PayOS client = buildClient(credentials);
 
         if (!supportsCurrency(request.currency())) {
-            throw new BusinessException("Tài khoản PayOS của trung tâm chỉ thu được VND.");
+            throw new BusinessException("The center's PayOS account can only collect VND.");
         }
 
         CreatePaymentLinkRequest req = CreatePaymentLinkRequest.builder()
@@ -76,7 +76,7 @@ public class PayOsGateway implements TuitionPaymentGateway {
             //    NPE trực tiếp). Chỉ bắt PayOSException sẽ để lọt NPE này ra
             //    ngoài thành lỗi 500 thô thay vì thông báo rõ ràng.
             log.error("PayOS createCheckout failed: orderCode={}", request.orderCode(), ex);
-            throw new BusinessException("Không thể tạo link thanh toán PayOS: " + ex.getMessage());
+            throw new BusinessException("Could not create the PayOS payment link: " + ex.getMessage());
         }
     }
 
@@ -179,7 +179,7 @@ public class PayOsGateway implements TuitionPaymentGateway {
         String apiKey = credentials.get(KEY_API_KEY);
         String checksumKey = credentials.get(KEY_CHECKSUM_KEY);
         if (isBlank(clientId) || isBlank(apiKey) || isBlank(checksumKey)) {
-            throw new BusinessException("Thiếu cấu hình PayOS (clientId/apiKey/checksumKey).");
+            throw new BusinessException("PayOS configuration is missing (clientId/apiKey/checksumKey).");
         }
         return new PayOS(clientId, apiKey, checksumKey);
     }

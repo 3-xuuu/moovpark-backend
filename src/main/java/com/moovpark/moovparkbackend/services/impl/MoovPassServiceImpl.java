@@ -708,7 +708,7 @@ public class MoovPassServiceImpl implements MoovPassService {
             String lang = partnerRepository.findById(effectivePartnerId)
                     .map(Partner::getSourceLang)
                     .filter(s -> s != null && !s.isBlank())
-                    .orElse("vi");
+                    .orElse(com.moovpark.moovparkbackend.utils.LanguageResolver.DEFAULT_LANG);
                     
             String title = getAutoAttendanceTitle(lang);
             String message = getAutoAttendanceMessage(lang, student.getFullName(), className);
@@ -732,22 +732,27 @@ public class MoovPassServiceImpl implements MoovPassService {
     }
 
     private String getAutoAttendanceTitle(String lang) {
-        return switch (lang) {
-            case "en" -> "Attendance Checked In";
+        // Ngôn ngữ lạ/null → tiếng Anh, khớp LanguageResolver.DEFAULT_LANG.
+        return switch (lang == null ? "" : lang) {
+            case "vi" -> "Điểm danh thành công";
             case "th" -> "บันทึกการเข้าเรียนแล้ว";
             case "id", "ms" -> "Kehadiran Telah Dicatat";
             case "zh" -> "已签到";
-            default -> "Điểm danh thành công";
+            case "fr" -> "Présence enregistrée";
+            case "es" -> "Asistencia registrada";
+            default -> "Attendance Checked In";
         };
     }
 
     private String getAutoAttendanceMessage(String lang, String studentName, String className) {
-        return switch (lang) {
-            case "en" -> studentName + " has been checked in for class " + className + ".";
+        return switch (lang == null ? "" : lang) {
+            case "vi" -> studentName + " đã được điểm danh vào lớp " + className + ".";
             case "th" -> studentName + " ได้รับการเช็คชื่อเข้าเรียนสำหรับชั้นเรียน " + className + " แล้ว";
             case "id", "ms" -> studentName + " telah dicatat hadir untuk kelas " + className + ".";
             case "zh" -> studentName + " 已签到进入 " + className + " 班级。";
-            default -> studentName + " đã được điểm danh vào lớp " + className + ".";
+            case "fr" -> studentName + " a été enregistré(e) présent(e) au cours " + className + ".";
+            case "es" -> studentName + " ha registrado su asistencia en la clase " + className + ".";
+            default -> studentName + " has been checked in for class " + className + ".";
         };
     }
 }

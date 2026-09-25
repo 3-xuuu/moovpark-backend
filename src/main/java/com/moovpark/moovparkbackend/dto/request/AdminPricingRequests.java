@@ -28,10 +28,10 @@ public class AdminPricingRequests {
      * -> Null = áp dụng ngay (now). Specific datetime = schedule trước.
      */
     public record CreatePricingRequest(
-            @PositiveOrZero(message = "basePriceVnd phải >= 0")
+            @PositiveOrZero(message = "basePriceVnd must be >= 0")
             long basePriceVnd,
 
-            @PositiveOrZero(message = "basePriceSgdCents phải >= 0")
+            @PositiveOrZero(message = "basePriceSgdCents must be >= 0")
             long basePriceSgdCents,
 
 
@@ -52,8 +52,8 @@ public class AdminPricingRequests {
 
             @PositiveOrZero
 
-            @DecimalMin(value = "0.00", message = "discountPercent phải >= 0")
-            @DecimalMax(value = "100.00", message = "discountPercent phải <= 100")
+            @DecimalMin(value = "0.00", message = "discountPercent must be >= 0")
+            @DecimalMax(value = "100.00", message = "discountPercent must be <= 100")
             BigDecimal discountPercent,
 
             /**
@@ -63,8 +63,8 @@ public class AdminPricingRequests {
              *   discountPercent = promo (áp cả monthly + yearly).
              *   yearlyDiscountPercent = structural (chỉ áp khi mua yearly).
              */
-            @DecimalMin(value = "0.00", message = "yearlyDiscountPercent phải >= 0")
-            @DecimalMax(value = "100.00", message = "yearlyDiscountPercent phải <= 100")
+            @DecimalMin(value = "0.00", message = "yearlyDiscountPercent must be >= 0")
+            @DecimalMax(value = "100.00", message = "yearlyDiscountPercent must be <= 100")
             BigDecimal yearlyDiscountPercent,
 
             /**
@@ -72,10 +72,10 @@ public class AdminPricingRequests {
              * yearlyDiscountPercent (% cấu trúc). Set > 0 = niêm yết giá năm chốt
              * (số tròn), discountedYearly() vẫn áp promo discountPercent lên nó.
              */
-            @PositiveOrZero(message = "yearlyPriceVnd phải >= 0")
+            @PositiveOrZero(message = "yearlyPriceVnd must be >= 0")
             Long yearlyPriceVnd,
 
-            @PositiveOrZero(message = "yearlyPriceSgdCents phải >= 0")
+            @PositiveOrZero(message = "yearlyPriceSgdCents must be >= 0")
             Long yearlyPriceSgdCents,
 
 

@@ -24,21 +24,21 @@ public final class ContentBlockValidator {
     public static void validate(Map<String, ContentBlock> blocks) {
         if (blocks == null) return;
         if (blocks.size() > MAX_BLOCKS) {
-            throw new BusinessException("Quá nhiều khối tự do (tối đa " + MAX_BLOCKS + ")");
+            throw new BusinessException("Too many custom blocks (maximum " + MAX_BLOCKS + ")");
         }
         for (Map.Entry<String, ContentBlock> e : blocks.entrySet()) {
             ContentBlock b = e.getValue();
             if (b.getId() == null || b.getId().isBlank()) {
-                throw new BusinessException("Khối tự do thiếu id");
+                throw new BusinessException("Custom block is missing an id");
             }
             if (!e.getKey().equals(b.getId())) {
-                throw new BusinessException("Id khối tự do không khớp key trong map: " + e.getKey());
+                throw new BusinessException("Custom block id does not match the key in the map: " + e.getKey());
             }
             if (b.getType() == null || !VALID_TYPES.contains(b.getType())) {
-                throw new BusinessException("Loại khối tự do không hợp lệ: " + b.getType());
+                throw new BusinessException("Invalid custom block type: " + b.getType());
             }
             if (b.getBody() != null && b.getBody().length() > MAX_BODY_LENGTH) {
-                throw new BusinessException("Nội dung khối \"" + b.getId() + "\" quá dài (tối đa " + MAX_BODY_LENGTH + " ký tự)");
+                throw new BusinessException("Content of block \"" + b.getId() + "\" is too long (maximum " + MAX_BODY_LENGTH + " characters)");
             }
         }
     }

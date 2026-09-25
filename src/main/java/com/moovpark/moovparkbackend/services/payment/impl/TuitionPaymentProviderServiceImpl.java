@@ -154,7 +154,7 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
             String json = objectMapper.writeValueAsString(secrets);
             return cipher.encrypt(json);
         } catch (Exception ex) {
-            throw new IllegalStateException("Không mã hoá được credential thanh toán", ex);
+            throw new IllegalStateException("Could not encrypt the payment credentials", ex);
         }
     }
 }

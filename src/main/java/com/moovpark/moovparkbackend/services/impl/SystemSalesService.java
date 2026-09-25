@@ -45,7 +45,7 @@ public class SystemSalesService {
     @Transactional
     public SystemSalesItem create(CreateSystemSales request) {
         if (userRepository.existsByEmail(request.email())) {
-            throw new BusinessException("Email đã được sử dụng: " + request.email());
+            throw new BusinessException("Email is already in use: " + request.email());
         }
 
         String rawPassword = passwordGenerator.generate(12);
@@ -77,7 +77,7 @@ public class SystemSalesService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + id));
         if (!user.getRoles().contains(UserRole.SYSTEM_SALES)) {
-            throw new BusinessException("Tài khoản này không phải sales hệ thống.");
+            throw new BusinessException("This account is not a system sales account.");
         }
         user.setIsActive(!Boolean.TRUE.equals(user.getIsActive()));
         userRepository.save(user);

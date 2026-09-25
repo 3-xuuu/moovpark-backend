@@ -204,45 +204,45 @@ public class AffiliateSelfController {
 
     private AffiliateAccount resolveSelf(UserDetails principal) {
         if (principal == null) {
-            throw new ResourceNotFoundException("Không xác định được tài khoản đang đăng nhập.");
+            throw new ResourceNotFoundException("Could not identify the signed-in account.");
         }
         return accountRepository.findByEmailIgnoreCase(principal.getUsername())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản affiliate."));
+                .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found."));
     }
 
     public record UpdateProfileRequest(
             AffiliateEntityKind entityKind,
             @Size(max = 255) String displayName,
-            @Pattern(regexp = "^[0-9+\\-\\s]{8,15}$", message = "SĐT không hợp lệ") String phone,
-            @Pattern(regexp = "^[A-Za-z0-9\\-]{5,20}$", message = "Mã số thuế không hợp lệ") String taxId,
+            @Pattern(regexp = "^[0-9+\\-\\s]{8,15}$", message = "Invalid phone number") String phone,
+            @Pattern(regexp = "^[A-Za-z0-9\\-]{5,20}$", message = "Invalid tax ID") String taxId,
             @Size(max = 500) String channelUrl,
 
             @Size(max = 255) String addressLine,
             @Size(max = 100) String ward,
             @Size(max = 100) String district,
             @Size(max = 100) String province,
-            @Pattern(regexp = "^[A-Za-z]{2}$", message = "Mã quốc gia phải gồm 2 ký tự") String countryCode,
+            @Pattern(regexp = "^[A-Za-z]{2}$", message = "Country code must be 2 characters") String countryCode,
             @Size(max = 20) String postalCode,
 
-            @Pattern(regexp = "^[A-Za-z0-9]{6,20}$", message = "Số CCCD/hộ chiếu không hợp lệ") String idNumber,
-            @Past(message = "Ngày cấp phải trong quá khứ") LocalDate idIssuedDate,
+            @Pattern(regexp = "^[A-Za-z0-9]{6,20}$", message = "Invalid ID card/passport number") String idNumber,
+            @Past(message = "Issue date must be in the past") LocalDate idIssuedDate,
             @Size(max = 255) String idIssuedPlace,
-            @Past(message = "Ngày sinh phải trong quá khứ") LocalDate dateOfBirth,
+            @Past(message = "Date of birth must be in the past") LocalDate dateOfBirth,
 
             @Size(max = 255) String legalName,
-            @Pattern(regexp = "^[A-Za-z0-9\\-]{5,20}$", message = "Số ĐKKD không hợp lệ") String businessRegNo,
+            @Pattern(regexp = "^[A-Za-z0-9\\-]{5,20}$", message = "Invalid business registration number") String businessRegNo,
             @Size(max = 255) String repName,
             @Size(max = 100) String repTitle,
 
             @Size(max = 255) String bankName,
-            @Pattern(regexp = "^[0-9]{6,20}$", message = "Số tài khoản chỉ gồm chữ số") String bankAccountNo,
+            @Pattern(regexp = "^[0-9]{6,20}$", message = "Account number must contain digits only") String bankAccountNo,
             @Size(max = 255) String bankAccountHolder,
             @Size(max = 255) String bankBranch,
-            @Pattern(regexp = "^[A-Z0-9]{8}([A-Z0-9]{3})?$", message = "SWIFT/BIC không hợp lệ (8 hoặc 11 ký tự)") String swiftCode
+            @Pattern(regexp = "^[A-Z0-9]{8}([A-Z0-9]{3})?$", message = "Invalid SWIFT/BIC (8 or 11 characters)") String swiftCode
     ) {}
 
     public record ChangePasswordRequest(
             @NotBlank String currentPassword,
-            @NotBlank @Size(min = 8, max = 100, message = "Mật khẩu mới tối thiểu 8 ký tự") String newPassword
+            @NotBlank @Size(min = 8, max = 100, message = "New password must be at least 8 characters") String newPassword
     ) {}
 }

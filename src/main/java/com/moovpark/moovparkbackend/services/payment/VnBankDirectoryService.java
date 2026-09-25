@@ -50,7 +50,7 @@ public class VnBankDirectoryService {
         log.info("Fetching VN bank list from VietQR API (cache miss)");
         JsonNode body = restTemplate.getForObject(BANKS_API_URL, JsonNode.class);
         if (body == null || !body.has("data")) {
-            throw new IllegalStateException("VietQR bank list API trả về response rỗng/không hợp lệ");
+            throw new IllegalStateException("VietQR bank list API returned an empty/invalid response");
         }
 
         List<VnBankResponse> result = new ArrayList<>();

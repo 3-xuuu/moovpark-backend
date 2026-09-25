@@ -121,14 +121,14 @@ public class VnPayTuitionGateway implements TuitionPaymentGateway {
         Creds creds = readCredentials(credentials);
 
         if (!supportsCurrency(request.currency())) {
-            throw new BusinessException("Merchant VNPAY của trung tâm chỉ thu được VND.");
+            throw new BusinessException("The center's VNPAY merchant can only collect VND.");
         }
         long vndAmount = toVendorAmount(request.amount(), request.currency());
         if (vndAmount <= 0) {
-            throw new BusinessException("Số tiền phải > 0");
+            throw new BusinessException("Amount must be > 0");
         }
         if (request.orderCode() == null) {
-            throw new BusinessException("Thiếu mã đơn (orderCode)");
+            throw new BusinessException("Order code is missing (orderCode)");
         }
 
         LocalDateTime now = LocalDateTime.now(VN_ZONE);
@@ -392,7 +392,7 @@ public class VnPayTuitionGateway implements TuitionPaymentGateway {
         String tmnCode = credentials == null ? null : credentials.get(KEY_TMN_CODE);
         String hashSecret = credentials == null ? null : credentials.get(KEY_HASH_SECRET);
         if (isBlank(tmnCode) || isBlank(hashSecret)) {
-            throw new BusinessException("Thiếu cấu hình VNPAY của trung tâm (tmnCode/hashSecret).");
+            throw new BusinessException("The center's VNPAY configuration is missing (tmnCode/hashSecret).");
         }
         return new Creds(tmnCode, hashSecret);
     }

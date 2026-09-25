@@ -28,24 +28,24 @@ public class SubscriptionRequests {
      *   error dung cho. Service-level validate phai throw exception → kem UX.
      */
     public record InvoiceInfo(
-            @NotBlank(message = "Tên công ty là bắt buộc")
-            @Size(max = 255, message = "Tên công ty tối đa 255 ký tự")
+            @NotBlank(message = "Company name is required")
+            @Size(max = 255, message = "Company name must be at most 255 characters")
             String companyName,
 
             // WHY regex 10 hoac 13 chu so (co the co dau "-")?
             //   MST Viet Nam: 10 chu so (DN chinh) hoac 10-3 (chi nhanh).
             //   Khop voi CHECK constraint trong migration V20260525_03 → catch
             //   sai format som, tranh save vao DB roi DB reject.
-            @NotBlank(message = "Mã số thuế là bắt buộc")
+            @NotBlank(message = "Tax ID is required")
             @Pattern(regexp = "^\\d{10}(-?\\d{3})?$",
-                     message = "MST phải là 10 chữ số hoặc 10 chữ số + dấu - + 3 chữ số")
+                     message = "Tax ID must be 10 digits, or 10 digits + '-' + 3 digits")
             String taxCode,
 
-            @Size(max = 500, message = "Địa chỉ tối đa 500 ký tự")
+            @Size(max = 500, message = "Address must be at most 500 characters")
             String address,
 
-            @NotBlank(message = "Email nhận hóa đơn là bắt buộc")
-            @Email(message = "Email không hợp lệ")
+            @NotBlank(message = "Invoice email is required")
+            @Email(message = "Invalid email")
             @Size(max = 100)
             String email
     ) {}

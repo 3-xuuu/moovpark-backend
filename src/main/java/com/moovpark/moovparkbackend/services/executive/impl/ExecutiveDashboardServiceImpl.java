@@ -129,11 +129,11 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
 
         if (!offenders.isEmpty()) {
             throw new BusinessException(
-                    "Chuỗi này có chi nhánh dùng tiền tệ khác " + rootCurrency
-                            + " nên chưa so sánh được trên cùng một ma trận: "
+                    "This chain has branches using a currency other than " + rootCurrency
+                            + ", so they cannot be compared on the same matrix: "
                             + String.join(", ", offenders)
-                            + ". Cần chốt cách xử lý đa tiền tệ (tách bảng theo tiền tệ hay quy đổi "
-                            + "theo tỷ giá) trước khi bật màn hình này cho chuỗi đa quốc gia.");
+                            + ". A multi-currency approach must be decided (separate tables per currency or convert "
+                            + "by exchange rate) before enabling this screen for multi-country chains.");
         }
     }
 

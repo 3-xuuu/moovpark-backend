@@ -50,7 +50,7 @@ public class AdminInvestmentFinanceController {
 
     private ResponseEntity<Map<String, Object>> forbiddenResponse() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(Map.of("success", false, "message", "Bạn không được phân công phụ trách đầu tư này."));
+                .body(Map.of("success", false, "message", "You are not assigned to this investment."));
     }
 
     // ──────────────────── C2 — Duyệt tài chính (chặn trước approve) ────────────────────
@@ -67,7 +67,7 @@ public class AdminInvestmentFinanceController {
         // hồ sơ không còn "chờ duyệt tài chính", cho kế toán duyệt tài chính nó gây
         // nhiễu số liệu và khiến kế toán tưởng hồ sơ còn sống.
         if (!"SUBMITTED".equalsIgnoreCase(investment.getStatus())) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Hồ sơ chưa ở trạng thái chờ duyệt."));
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "The profile is not pending review."));
         }
 
         investment.setFinanceStatus(request.approved() ? "APPROVED" : "REJECTED");
@@ -99,7 +99,7 @@ public class AdminInvestmentFinanceController {
         // PortalContractController.signContract() đặt currentStage=5 khi investor e-sign xong.
         if (investment.getCurrentStage() < 5) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                    "success", false, "message", "Investor chưa ký hợp đồng điện tử."));
+                    "success", false, "message", "The investor has not signed the e-contract yet."));
         }
 
         String sealUrl = request != null && request.sealUrl() != null && !request.sealUrl().isBlank()
@@ -123,7 +123,7 @@ public class AdminInvestmentFinanceController {
         if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
         if (investment.getCurrentStage() < 5) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                    "success", false, "message", "Investor chưa ký hợp đồng điện tử."));
+                    "success", false, "message", "The investor has not signed the e-contract yet."));
         }
 
         String sealUrl = fileService.saveFile(file, "investor/seals");
@@ -153,7 +153,7 @@ public class AdminInvestmentFinanceController {
         if (accessGuard.forbidden(investment, user)) return forbiddenResponse();
         if (investment.getCurrentStage() < 5) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                    "success", false, "message", "Investor chưa ký hợp đồng điện tử."));
+                    "success", false, "message", "The investor has not signed the e-contract yet."));
         }
 
         String realUrl = fileService.saveFile(file, "investor/contracts");
@@ -184,7 +184,7 @@ public class AdminInvestmentFinanceController {
 
         eventPublisher.publishEvent(new PortalNotificationEvent(id, PortalNotificationType.PHYSICAL_CONTRACT_UPLOADED));
 
-        return ResponseEntity.ok(Map.of("success", true, "message", "Đã tải lên hợp đồng giấy đã ký"));
+        return ResponseEntity.ok(Map.of("success", true, "message", "Signed paper contract uploaded"));
     }
 
     // ──────────────────── C4 — Thu tiền đầu tư ────────────────────

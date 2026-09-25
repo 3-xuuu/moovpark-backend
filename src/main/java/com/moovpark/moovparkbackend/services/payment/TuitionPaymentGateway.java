@@ -71,14 +71,14 @@ public interface TuitionPaymentGateway {
      */
     default long toVendorAmount(BigDecimal amount, String currencyCode) {
         if (amount == null) {
-            throw new BusinessException("Thiếu số tiền thanh toán.");
+            throw new BusinessException("Payment amount is missing.");
         }
         try {
             // stripTrailingZeros trước: 500000.00 là VND hợp lệ, 500000.50 thì không.
             return amount.stripTrailingZeros().setScale(0).longValueExact();
         } catch (ArithmeticException ex) {
-            throw new BusinessException("Số tiền " + amount.toPlainString() + " "
-                    + currencyCode + " không hợp lệ — đồng tiền này không có đơn vị lẻ.");
+            throw new BusinessException("Amount " + amount.toPlainString() + " "
+                    + currencyCode + " is invalid — this currency has no minor unit.");
         }
     }
 

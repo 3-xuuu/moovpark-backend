@@ -255,7 +255,7 @@ public class TalentSelfController {
         JobInterview interview = interviewService.findOwnedByTalent(interviewId, profile.getId());
 
         if (interview.getHybeliveCode() == null || interview.getHybeliveCode().isBlank()) {
-            throw new BusinessException("Phòng phỏng vấn chưa được mở. Vui lòng chờ người phỏng vấn.");
+            throw new BusinessException("The interview room has not been opened yet. Please wait for the interviewer.");
         }
 
         String sub = "moovpark:talent:" + profile.getId();
@@ -267,10 +267,10 @@ public class TalentSelfController {
 
     private TalentProfile resolveSelf(UserDetails principal) {
         if (principal == null) {
-            throw new ResourceNotFoundException("Không xác định được ứng viên đang đăng nhập.");
+            throw new ResourceNotFoundException("Could not identify the signed-in candidate.");
         }
         return talentProfileRepository.findByEmail(principal.getUsername())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy hồ sơ ứng viên."));
+                .orElseThrow(() -> new ResourceNotFoundException("Candidate profile not found."));
     }
 
     public record ProfileView(

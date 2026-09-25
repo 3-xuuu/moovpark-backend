@@ -181,7 +181,7 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Transactional
     public AcademyModuleResponse createModule(AcademyModuleRequest request) {
         if (request.courseId() == null) {
-            throw new IllegalArgumentException("courseId là bắt buộc khi tạo chương");
+            throw new IllegalArgumentException("courseId is required when creating a module");
         }
         requireCourse(request.courseId());
 
@@ -203,7 +203,7 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Transactional
     public AcademyModuleResponse updateModule(Integer id, AcademyModuleRequest request) {
         AcademyModule existing = moduleRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chương #" + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Module not found #" + id));
 
         boolean titleChanged = changed(request.title(), existing.getTitle());
         if (request.title() != null) existing.setTitle(request.title());
@@ -218,7 +218,7 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Transactional
     public void deleteModule(Integer id) {
         AcademyModule module = moduleRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chương #" + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Module not found #" + id));
         Integer courseId = module.getCourseId();
         moduleRepository.delete(module);
         recalcCourseStats(courseId);
@@ -242,10 +242,10 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Transactional
     public AcademyLessonResponse createLesson(AcademyLessonRequest request) {
         if (request.moduleId() == null) {
-            throw new IllegalArgumentException("moduleId là bắt buộc khi tạo bài học");
+            throw new IllegalArgumentException("moduleId is required when creating a lesson");
         }
         AcademyModule module = moduleRepository.findById(request.moduleId())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chương #" + request.moduleId()));
+                .orElseThrow(() -> new ResourceNotFoundException("Module not found #" + request.moduleId()));
 
         List<AcademyLesson> siblings = lessonRepository.findByModuleIdOrderBySortOrderAscIdAsc(module.getId());
 
@@ -318,12 +318,12 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
     @Transactional
     public AcademyLessonResponse uploadLessonFile(Integer lessonId, MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("File rỗng");
+            throw new IllegalArgumentException("File is empty");
         }
         AcademyLesson lesson = requireLesson(lessonId);
 
         AcademyModule module = moduleRepository.findById(lesson.getModuleId())
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chương của bài học #" + lessonId));
+                .orElseThrow(() -> new ResourceNotFoundException("Module not found for lesson #" + lessonId));
         AcademyCourse course = requireCourse(module.getCourseId());
         Attachment oldAttachment = lesson.getAttachmentId() == null
                 ? null
@@ -389,12 +389,12 @@ public class AcademyAdminServiceImpl implements AcademyAdminService {
 
     private AcademyCourse requireCourse(Integer id) {
         return courseRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found #" + id));
     }
 
     private AcademyLesson requireLesson(Integer id) {
         return lessonRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học #" + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found #" + id));
     }
 
     /**

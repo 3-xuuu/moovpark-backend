@@ -62,17 +62,17 @@ public class AdminPromoController {
                                                 @AuthenticationPrincipal User user) {
         String code = normalize(req.code());
         if (promoRepository.existsByCode(code)) {
-            throw new BusinessException("Mã '" + code + "' đã tồn tại.");
+            throw new BusinessException("Code '" + code + "' already exists.");
         }
         // Ô "mã giảm giá" ở checkout THỬ AFFILIATE TRƯỚC (xem
         // SubscriptionServiceImpl.applyDiscountIfPresent). Một promo trùng mã
         // affiliate sẽ không bao giờ được chạm tới: không lỗi, không log, không
         // cách nào chẩn đoán ngoài đọc lại code. Chặn ngay từ lúc tạo.
         if (affiliateAccountRepository.existsByCode(code)) {
-            throw new BusinessException("Mã '" + code
-                    + "' đang là mã của một đối tác giới thiệu (affiliate). Ở trang thanh toán, "
-                    + "mã affiliate được ưu tiên nên mã khuyến mãi này sẽ không bao giờ áp được. "
-                    + "Hãy chọn mã khác.");
+            throw new BusinessException("Code '" + code
+                    + "' is currently an affiliate (referral partner) code. At checkout, "
+                    + "affiliate codes take priority, so this promo code would never apply. "
+                    + "Please choose another code.");
         }
         validateDiscountShape(req.discountType(), req.percentOff(),
                 req.amountOffVnd(), req.amountOffSgdCents());
@@ -80,7 +80,7 @@ public class AdminPromoController {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime validFrom = req.validFrom() != null ? req.validFrom() : now;
         if (req.validTo() != null && !req.validTo().isAfter(validFrom)) {
-            throw new BusinessException("validTo phải sau validFrom.");
+            throw new BusinessException("validTo must be after validFrom.");
         }
 
         PromoCode promo = PromoCode.builder()
@@ -145,7 +145,7 @@ public class AdminPromoController {
         validateDiscountShape(promo.getDiscountType(), promo.getPercentOff(),
                 promo.getAmountOffVnd(), promo.getAmountOffSgdCents());
         if (promo.getValidTo() != null && !promo.getValidTo().isAfter(promo.getValidFrom())) {
-            throw new BusinessException("validTo phải sau validFrom.");
+            throw new BusinessException("validTo must be after validFrom.");
         }
 
         promoRepository.save(promo);
@@ -167,7 +167,7 @@ public class AdminPromoController {
                 .orElseThrow(() -> new ResourceNotFoundException("Promo not found: " + id));
         if (promo.getRedeemedCount() != null && promo.getRedeemedCount() > 0) {
             throw new BusinessException(
-                    "Mã đã có lượt sử dụng — không thể xoá. Hãy tắt (deactivate) thay vì xoá.");
+                    "The code has already been used — it cannot be deleted. Deactivate it instead.");
         }
         promoRepository.delete(promo);
         log.info("Promo deleted: id={}, code={}", id, promo.getCode());
@@ -187,14 +187,14 @@ public class AdminPromoController {
                                        Long amountOffVnd, Long amountOffSgdCents) {
         if (type == PromoDiscountType.PERCENT) {
             if (percentOff == null || percentOff.signum() <= 0) {
-                throw new BusinessException("Mã loại PERCENT phải có percentOff > 0.");
+                throw new BusinessException("PERCENT codes must have percentOff > 0.");
             }
         } else { // FIXED
             boolean hasVnd = amountOffVnd != null && amountOffVnd > 0;
             boolean hasSgd = amountOffSgdCents != null && amountOffSgdCents > 0;
             if (!hasVnd && !hasSgd) {
                 throw new BusinessException(
-                        "Mã loại FIXED phải có ít nhất 1 số tiền giảm (VND hoặc USD).");
+                        "FIXED codes must have at least one discount amount (VND or USD).");
             }
         }
     }

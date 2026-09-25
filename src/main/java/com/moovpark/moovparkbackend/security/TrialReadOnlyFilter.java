@@ -143,8 +143,8 @@ public class TrialReadOnlyFilter extends OncePerRequestFilter {
         objectMapper.writeValue(response.getWriter(), Map.of(
                 "success", false,
                 "code", "TRIAL_EXPIRED_READ_ONLY",
-                "message", "Gói dùng thử 1 năm đã hết hạn. Bạn vẫn có thể xem và xuất dữ liệu, "
-                        + "nhưng cần nâng cấp gói để tiếp tục tạo/sửa/xoá.",
+                "message", "Your 1-year trial has expired. You can still view and export data, "
+                        + "but you need to upgrade your plan to keep creating/editing/deleting.",
                 "status", HttpStatus.LOCKED.value()
         ));
     }

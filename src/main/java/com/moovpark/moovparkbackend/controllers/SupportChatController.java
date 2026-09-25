@@ -93,7 +93,7 @@ public class SupportChatController {
     public ResponseEntity<?> inbox(@AuthenticationPrincipal User principal) {
         if (principal == null) throw new ForbiddenException("Authentication required.");
         if (!membership.isSystemAdmin(principal.getId())) {
-            throw new ForbiddenException("Chỉ quản trị viên MoovPark xem được hộp thư hỗ trợ.");
+            throw new ForbiddenException("Only MoovPark administrators can view the support inbox.");
         }
 
         List<Map<String, Object>> rows = new ArrayList<>();

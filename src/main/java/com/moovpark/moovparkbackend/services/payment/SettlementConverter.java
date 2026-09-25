@@ -184,7 +184,7 @@ public class SettlementConverter {
         BigDecimal rate = usdVndMarketRateProvider.currentRate();
         if (rate == null || rate.signum() <= 0) {
             throw new BusinessException(
-                    "Chưa cấu hình tỷ giá quy đổi cho " + quotedCurrency + " — không thể thu tiền đơn quốc tế.");
+                    "No exchange rate configured for " + quotedCurrency + " — cannot collect payment for international orders.");
         }
         return rate;
     }
@@ -227,7 +227,7 @@ public class SettlementConverter {
             log.warn("Từ chối checkout vì tỷ giá lệch: quoted={}, current={}, drift={}%, tolerance={}%",
                     quotedFxRate, current, drift, fxQuoteTolerancePercent);
             throw new BusinessException(
-                    "Tỷ giá quy đổi vừa thay đổi — vui lòng tải lại trang để xem số tiền mới.");
+                    "The exchange rate has just changed — please reload the page to see the new amount.");
         }
         return quotedFxRate;
     }

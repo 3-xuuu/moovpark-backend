@@ -106,11 +106,11 @@ public class VnPayGateway implements PaymentGateway, TransactionQueryable {
         ensureConfigured();
 
         if (req.amount() <= 0) {
-            throw new BusinessException("Số tiền phải > 0");
+            throw new BusinessException("Amount must be > 0");
         }
         // VNPAY chỉ chấp nhận VND. Currency khác → caller chọn sai gateway.
         if (req.currency() != null && !"VND".equalsIgnoreCase(req.currency())) {
-            throw new BusinessException("VNPAY chỉ hỗ trợ VND, không hỗ trợ: " + req.currency());
+            throw new BusinessException("VNPAY only supports VND, not: " + req.currency());
         }
 
         // VNPAY yêu cầu amount × 100 (đơn vị: 1/100 VND)
@@ -369,7 +369,7 @@ public class VnPayGateway implements PaymentGateway, TransactionQueryable {
     // ──────────────────────────────────────────────────────────────────────────
     private void ensureConfigured() {
         if (tmnCode == null || tmnCode.isBlank() || hashSecret == null || hashSecret.isBlank()) {
-            throw new BusinessException("VNPAY chưa được cấu hình. Vui lòng liên hệ admin.");
+            throw new BusinessException("VNPAY is not configured. Please contact an admin.");
         }
     }
 

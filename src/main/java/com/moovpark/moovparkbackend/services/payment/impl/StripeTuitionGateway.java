@@ -89,7 +89,7 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
     @Override
     public long toVendorAmount(BigDecimal amount, String currencyCode) {
         if (amount == null) {
-            throw new BusinessException("Thiếu số tiền thanh toán.");
+            throw new BusinessException("Payment amount is missing.");
         }
         String cur = normalizeCurrency(currencyCode);
         int scale = ZERO_DECIMAL.contains(cur) ? 0 : THREE_DECIMAL.contains(cur) ? 3 : 2;
@@ -97,14 +97,14 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
         try {
             minor = amount.setScale(scale).movePointRight(scale).longValueExact();
         } catch (ArithmeticException ex) {
-            throw new BusinessException("Số tiền " + amount.toPlainString() + " " + cur
-                    + " vượt quá số chữ số thập phân đồng tiền này cho phép (" + scale + ").");
+            throw new BusinessException("Amount " + amount.toPlainString() + " " + cur
+                    + " exceeds the number of decimal places allowed for this currency (" + scale + ").");
         }
         // Stripe yêu cầu currency 3 chữ số thập phân phải chia hết cho 10 đơn vị nhỏ
         // nhất. Tự làm tròn ở đây sẽ lệch với số tiền in trên phiếu thu -> chặn thẳng.
         if (scale == 3 && minor % 10 != 0) {
-            throw new BusinessException("Stripe yêu cầu số tiền " + cur
-                    + " phải chia hết cho 0.010 — số tiền hiện tại: " + amount.toPlainString());
+            throw new BusinessException("Stripe requires the amount in " + cur
+                    + " to be divisible by 0.010 — current amount: " + amount.toPlainString());
         }
         return minor;
     }
@@ -134,7 +134,7 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
         String currency = normalizeCurrency(request.currency());
         long unitAmount = toVendorAmount(request.amount(), currency);
         if (unitAmount <= 0) {
-            throw new BusinessException("Số tiền phải lớn hơn 0.");
+            throw new BusinessException("Amount must be greater than 0.");
         }
 
         SessionCreateParams.Builder builder = SessionCreateParams.builder()
@@ -172,7 +172,7 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
             return new TuitionCheckoutResult(session.getUrl(), null, request.orderCode(), session.getId());
         } catch (Exception ex) {
             log.error("Stripe tuition createCheckout failed: orderCode={}", request.orderCode(), ex);
-            throw new BusinessException("Không thể tạo link thanh toán Stripe: " + ex.getMessage());
+            throw new BusinessException("Could not create the Stripe payment link: " + ex.getMessage());
         }
     }
 
@@ -314,7 +314,7 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
     private RequestOptions buildOptions(Map<String, String> credentials) {
         String secretKey = credentials.get(KEY_SECRET_KEY);
         if (isBlank(secretKey)) {
-            throw new BusinessException("Thiếu cấu hình Stripe (Secret Key).");
+            throw new BusinessException("Stripe configuration is missing (Secret Key).");
         }
         return RequestOptions.builder().setApiKey(secretKey).build();
     }
@@ -327,7 +327,7 @@ public class StripeTuitionGateway implements TuitionPaymentGateway {
 
     private String normalizeCurrency(String currencyCode) {
         if (isBlank(currencyCode)) {
-            throw new BusinessException("Thiếu đơn vị tiền tệ cho giao dịch Stripe.");
+            throw new BusinessException("Currency is missing for the Stripe transaction.");
         }
         return currencyCode.trim().toUpperCase();
     }

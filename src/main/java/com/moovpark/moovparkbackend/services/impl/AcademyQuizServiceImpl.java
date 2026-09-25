@@ -129,7 +129,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     @Transactional(readOnly = true)
     public AcademyQuizResponse getForLearner(Integer lessonId, Integer userId, String lang) {
         AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
-                .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
+                .orElseThrow(() -> new ResourceNotFoundException("This lesson has no quiz yet"));
 
         // Câu hỏi quiz LÀ nội dung khoá — phải qua đúng cổng như đọc bài, kẻo đây
         // thành đường vòng đọc được nội dung khoá nội bộ mà không cần ghi danh.
@@ -146,7 +146,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     public AcademyQuizAttemptResponse submit(Integer lessonId, Integer userId,
                                              AcademyQuizAttemptRequest request, String lang) {
         AcademyQuiz quiz = quizRepository.findByLessonId(lessonId)
-                .orElseThrow(() -> new ResourceNotFoundException("Bài học này chưa có bài kiểm tra"));
+                .orElseThrow(() -> new ResourceNotFoundException("This lesson has no quiz yet"));
         learnerService.assertLessonAccessible(lessonId, userId);
         AcademyEnrollment enrollment = requireEnrollment(courseIdOfLesson(lessonId), userId);
 
@@ -167,7 +167,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     @Transactional(readOnly = true)
     public AcademyQuizResponse getFinalExamForLearner(Integer courseId, Integer userId, String lang) {
         AcademyQuiz quiz = quizRepository.findByCourseId(courseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Khoá này chưa có bài thi cuối khoá"));
+                .orElseThrow(() -> new ResourceNotFoundException("This course has no final exam yet"));
         learnerService.assertCourseAccessible(courseId, userId);
 
         Integer enrollmentId = findEnrollmentId(courseId, userId);
@@ -181,7 +181,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
     public AcademyQuizAttemptResponse submitFinalExam(Integer courseId, Integer userId,
                                                        AcademyQuizAttemptRequest request, String lang) {
         AcademyQuiz quiz = quizRepository.findByCourseId(courseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Khoá này chưa có bài thi cuối khoá"));
+                .orElseThrow(() -> new ResourceNotFoundException("This course has no final exam yet"));
         learnerService.assertCourseAccessible(courseId, userId);
         AcademyEnrollment enrollment = requireEnrollment(courseId, userId);
 
@@ -204,13 +204,13 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
                               AcademyQuizAttemptRequest request, String lang, String srcLang) {
         long used = attemptRepository.countByEnrollmentIdAndQuizId(enrollment.getId(), quiz.getId());
         if (quiz.getMaxAttempts() > 0 && used >= quiz.getMaxAttempts()) {
-            throw new BusinessException("Bạn đã dùng hết " + quiz.getMaxAttempts() + " lượt làm bài.");
+            throw new BusinessException("You have used all " + quiz.getMaxAttempts() + " attempts.");
         }
 
         List<AcademyQuizQuestion> questions =
                 questionRepository.findByQuizIdOrderBySortOrderAscIdAsc(quiz.getId());
         if (questions.isEmpty()) {
-            throw new BusinessException("Bài kiểm tra chưa có câu hỏi nào.");
+            throw new BusinessException("The quiz has no questions yet.");
         }
 
         Map<Integer, List<String>> answers =
@@ -309,17 +309,17 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
 
     private AcademyCourse requireCourse(Integer courseId) {
         return courseRepository.findById(courseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found #" + courseId));
     }
 
     private AcademyLesson requireLesson(Integer lessonId) {
         return lessonRepository.findById(lessonId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học #" + lessonId));
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found #" + lessonId));
     }
 
     private AcademyEnrollment requireEnrollment(Integer courseId, Integer userId) {
         return enrollmentRepository.findByUserIdAndCourseId(userId, courseId)
-                .orElseThrow(() -> new BusinessException("Bạn chưa bắt đầu khoá học này."));
+                .orElseThrow(() -> new BusinessException("You have not started this course yet."));
     }
 
     private Integer findEnrollmentId(Integer courseId, Integer userId) {
@@ -332,7 +332,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
         AcademyLesson lesson = requireLesson(lessonId);
         return moduleRepository.findById(lesson.getModuleId())
                 .map(AcademyModule::getCourseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Bài học #" + lessonId + " mất chương cha"));
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson #" + lessonId + " has lost its parent module"));
     }
 
     private String sourceLangOfLesson(Integer lessonId) {
@@ -427,7 +427,7 @@ public class AcademyQuizServiceImpl implements AcademyQuizService {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (Exception e) {
-            throw new BusinessException("Không ghi được dữ liệu bài kiểm tra.");
+            throw new BusinessException("Could not save the quiz data.");
         }
     }
 

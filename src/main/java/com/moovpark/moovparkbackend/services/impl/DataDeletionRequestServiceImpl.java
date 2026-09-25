@@ -42,11 +42,11 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + studentId));
 
         if (!parent.getId().equals(student.getParentId())) {
-            throw new ForbiddenException("Bạn chỉ có thể yêu cầu xoá dữ liệu cho con của chính mình.");
+            throw new ForbiddenException("You can only request data deletion for your own child.");
         }
 
         if (requestRepository.existsByStudentIdAndStatus(studentId, DataDeletionRequestStatus.PENDING)) {
-            throw new BusinessException("Đã có 1 yêu cầu xoá dữ liệu đang chờ xử lý cho học sinh này.");
+            throw new BusinessException("There is already a pending data deletion request for this student.");
         }
 
         DataDeletionRequest request = DataDeletionRequest.builder()
@@ -78,7 +78,7 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
         try {
             status = DataDeletionRequestStatus.valueOf(statusFilter.toUpperCase());
         } catch (IllegalArgumentException e) {
-            throw new BusinessException("status không hợp lệ: " + statusFilter);
+            throw new BusinessException("Invalid status: " + statusFilter);
         }
         return requestRepository.findByRootTenantIdAndStatusOrderByCreatedAtDesc(rootTenantId, status, pageable);
     }
@@ -137,10 +137,10 @@ public class DataDeletionRequestServiceImpl implements DataDeletionRequestServic
                 .orElseThrow(() -> new ResourceNotFoundException("Data deletion request not found: " + requestId));
 
         if (request.getRootTenantId() == null || !request.getRootTenantId().equals(callerRootTenantId)) {
-            throw new ForbiddenException("Yêu cầu này không thuộc tenant của bạn.");
+            throw new ForbiddenException("This request does not belong to your tenant.");
         }
         if (request.getStatus() != DataDeletionRequestStatus.PENDING) {
-            throw new BusinessException("Yêu cầu đã được xử lý trước đó (trạng thái: " + request.getStatus() + ").");
+            throw new BusinessException("The request has already been processed (status: " + request.getStatus() + ").");
         }
         return request;
     }

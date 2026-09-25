@@ -132,7 +132,7 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
         if (dest.startsWith(NOTIFICATION_USER_PREFIX)) {
             requireSelf(dest.substring(NOTIFICATION_USER_PREFIX.length()),
                     currentUserId(accessor),
-                    "Không có quyền nghe thông báo của người khác.");
+                    "You do not have permission to listen to other users' notifications.");
             return;
         }
         if (!dest.startsWith(TOPIC_PREFIX)) return;
@@ -142,14 +142,14 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
         if (room.startsWith(UNREAD_ROOM_PREFIX)) {
             requireSelf(room.substring(UNREAD_ROOM_PREFIX.length()),
                     currentUserId(accessor),
-                    "Không có quyền theo dõi tin chưa đọc của người khác.");
+                    "You do not have permission to track other users' unread messages.");
             return;
         }
 
         if (!membership.isGroupRoom(room)) return;
 
         if (!membership.isRoomMember(currentUserId(accessor), room)) {
-            throw new MessagingException("Không có quyền vào phòng chat này.");
+            throw new MessagingException("You do not have permission to join this chat room.");
         }
     }
 
@@ -164,13 +164,13 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
      */
     private void requireSelf(String suffix, Integer userId, String denyMessage) {
         if (userId == null) {
-            throw new MessagingException("Chưa xác thực.");
+            throw new MessagingException("Not authenticated.");
         }
         Integer target;
         try {
             target = Integer.valueOf(suffix);
         } catch (NumberFormatException e) {
-            throw new MessagingException("Destination không hợp lệ.");
+            throw new MessagingException("Invalid destination.");
         }
         if (!userId.equals(target)) {
             throw new MessagingException(denyMessage);
@@ -200,14 +200,14 @@ public class ChatChannelInterceptor implements ChannelInterceptor {
         // Fail closed: token hỏng/thiếu → userId null → mọi senderId đều lệch → chặn.
         if (body.hasNonNull("senderId")
                 && !Integer.valueOf(body.get("senderId").asInt()).equals(userId)) {
-            throw new MessagingException("senderId không khớp người dùng đăng nhập.");
+            throw new MessagingException("senderId does not match the signed-in user.");
         }
 
         String room = body.path("roomName").asText(null);
         if (room == null || !membership.isGroupRoom(room)) return; // 1-1: đã check senderId ở trên
 
         if (!membership.canSendToRoom(userId, room)) {
-            throw new MessagingException("Không có quyền gửi tin vào phòng chat này.");
+            throw new MessagingException("You do not have permission to send messages to this chat room.");
         }
     }
 

@@ -154,7 +154,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     public AcademyModuleResponse createModule(Integer userId, AcademyModuleRequest request) {
         assertAcademyAllowed(userId);
         if (request.courseId() == null) {
-            throw new IllegalArgumentException("courseId là bắt buộc khi tạo chương");
+            throw new IllegalArgumentException("courseId is required when creating a module");
         }
         requireOwnedCourse(userId, request.courseId());
 
@@ -208,7 +208,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     public AcademyLessonResponse createLesson(Integer userId, AcademyLessonRequest request) {
         assertAcademyAllowed(userId);
         if (request.moduleId() == null) {
-            throw new IllegalArgumentException("moduleId là bắt buộc khi tạo bài học");
+            throw new IllegalArgumentException("moduleId is required when creating a lesson");
         }
         AcademyModule module = requireOwnedModule(userId, request.moduleId());
         List<AcademyLesson> siblings = lessonRepository.findByModuleIdOrderBySortOrderAscIdAsc(module.getId());
@@ -286,7 +286,7 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     public AcademyLessonResponse uploadLessonFile(Integer userId, Integer lessonId, MultipartFile file) {
         assertAcademyAllowed(userId);
         if (file == null || file.isEmpty()) {
-            throw new IllegalArgumentException("File rỗng");
+            throw new IllegalArgumentException("File is empty");
         }
         AcademyLesson lesson = requireOwnedLesson(userId, lessonId);
 
@@ -332,9 +332,9 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
      */
     private Partner resolveRootTenant(Integer userId) {
         Partner partner = partnerRepository.findByUserId(userId)
-                .orElseThrow(() -> new ForbiddenException("Chỉ chủ trung tâm/complex mới soạn được khoá Academy."));
+                .orElseThrow(() -> new ForbiddenException("Only center/complex owners can author Academy courses."));
         if (!partner.isCenter() && !partner.isComplex()) {
-            throw new ForbiddenException("Chỉ tài khoản CENTER hoặc COMPLEX (root) mới soạn được khoá Academy.");
+            throw new ForbiddenException("Only CENTER or COMPLEX (root) accounts can author Academy courses.");
         }
         return partner;
     }
@@ -347,23 +347,23 @@ public class AcademyTenantServiceImpl implements AcademyTenantService {
     private AcademyCourse requireOwnedCourse(Integer userId, Integer courseId) {
         Integer rootId = resolveRootTenant(userId).getId();
         AcademyCourse course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học #" + courseId));
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found #" + courseId));
         if (!rootId.equals(course.getPartnerId())) {
-            throw new ForbiddenException("Khoá học này không thuộc trung tâm của bạn.");
+            throw new ForbiddenException("This course does not belong to your center.");
         }
         return course;
     }
 
     private AcademyModule requireOwnedModule(Integer userId, Integer moduleId) {
         AcademyModule module = moduleRepository.findById(moduleId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy chương #" + moduleId));
+                .orElseThrow(() -> new ResourceNotFoundException("Module not found #" + moduleId));
         requireOwnedCourse(userId, module.getCourseId());
         return module;
     }
 
     private AcademyLesson requireOwnedLesson(Integer userId, Integer lessonId) {
         AcademyLesson lesson = lessonRepository.findById(lessonId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học #" + lessonId));
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found #" + lessonId));
         requireOwnedModule(userId, lesson.getModuleId());
         return lesson;
     }

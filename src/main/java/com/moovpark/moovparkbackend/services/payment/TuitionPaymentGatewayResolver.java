@@ -70,13 +70,13 @@ public class TuitionPaymentGatewayResolver {
     public Resolved resolveFor(Integer partnerId) {
         PartnerPaymentProvider config = providerRepository.findByPartnerId(partnerId)
                 .or(() -> resolveParentId(partnerId).flatMap(providerRepository::findByPartnerId))
-                .orElseThrow(() -> new BusinessException("Trung tâm chưa kết nối cổng thu học phí nào."));
+                .orElseThrow(() -> new BusinessException("The center has not connected any tuition payment gateway."));
         if (!"ACTIVE".equalsIgnoreCase(config.getStatus())) {
-            throw new BusinessException("Cổng thu học phí đang tạm ngưng.");
+            throw new BusinessException("The tuition payment gateway is temporarily suspended.");
         }
         TuitionPaymentGateway gateway = gateways.get(config.getProvider());
         if (gateway == null) {
-            throw new BusinessException("Vendor " + config.getProvider() + " chưa được hỗ trợ.");
+            throw new BusinessException("Vendor " + config.getProvider() + " is not supported yet.");
         }
         return new Resolved(gateway, buildCredentials(config));
     }
@@ -132,7 +132,7 @@ public class TuitionPaymentGatewayResolver {
     public TuitionPaymentGateway gatewayFor(TuitionPaymentProvider provider) {
         TuitionPaymentGateway gateway = gateways.get(provider);
         if (gateway == null) {
-            throw new BusinessException("Vendor " + provider + " chưa được hỗ trợ.");
+            throw new BusinessException("Vendor " + provider + " is not supported yet.");
         }
         return gateway;
     }
@@ -143,7 +143,7 @@ public class TuitionPaymentGatewayResolver {
             return objectMapper.readValue(json, new TypeReference<Map<String, String>>() {});
         } catch (Exception ex) {
             log.error("Không giải mã được credential thanh toán học phí", ex);
-            throw new IllegalStateException("Không giải mã được credential thanh toán học phí", ex);
+            throw new IllegalStateException("Could not decrypt the tuition payment credentials", ex);
         }
     }
 }

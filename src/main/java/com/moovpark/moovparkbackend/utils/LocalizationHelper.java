@@ -29,8 +29,12 @@ public final class LocalizationHelper {
      */
     public static final List<String> SUPPORTED_LANGS = LanguageResolver.supportedLangs();
 
-    /** Default khi caller khong khai bao → Moovpark default = vi. */
-    public static final String DEFAULT_LANG = "vi";
+    /**
+     * Default khi caller khong khai bao → tieng Anh (brand quoc te), khop
+     * {@code defaultLang} trong country-locale.json va FE DEFAULT_LOCALE.
+     * KHONG bao gio fallback ve "vi": user SG/TH/... khong doc duoc tieng Viet.
+     */
+    public static final String DEFAULT_LANG = LanguageResolver.DEFAULT_LANG;
 
     /**
      * Pick translated text theo fallback chain:
@@ -42,7 +46,7 @@ public final class LocalizationHelper {
      * @param i18n         map cache dich (co the null/empty)
      * @param sourceText   noi dung goc (raw field tren entity)
      * @param targetLang   lang client mong muon
-     * @param sourceLang   lang code cua sourceText (default "vi" neu null)
+     * @param sourceLang   lang code cua sourceText (default {@link #DEFAULT_LANG} neu null)
      */
     public static String pick(Map<String, String> i18n, String sourceText,
                               String targetLang, String sourceLang) {

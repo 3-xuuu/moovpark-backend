@@ -99,7 +99,7 @@ public class SocialConnectionServiceImpl implements SocialConnectionService {
         SocialConnection conn = connectionRepository.findByPageId(request.pageId())
                 .orElseGet(SocialConnection::new);
         if (conn.getId() != null && !belongsToTree(conn.getPartnerId(), root.getId())) {
-            throw new BusinessException("Trang này đã được một trung tâm khác kết nối.");
+            throw new BusinessException("This page is already connected by another center.");
         }
 
         // Bật webhook leadgen cho Page. Cú này cần quyền leads_retrieval — quyền Meta
@@ -150,9 +150,9 @@ public class SocialConnectionServiceImpl implements SocialConnectionService {
     public void disconnect(User user, Integer id) {
         Partner root = rootOwnerPartner(user);
         SocialConnection conn = connectionRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Kết nối không tồn tại: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Connection does not exist: " + id));
         if (!belongsToTree(conn.getPartnerId(), root.getId())) {
-            throw new ForbiddenException("Kết nối không thuộc trung tâm của bạn.");
+            throw new ForbiddenException("The connection does not belong to your center.");
         }
         try {
             meta.unsubscribePage(conn.getPageId(), cipher.decrypt(conn.getPageAccessToken()));
@@ -168,10 +168,10 @@ public class SocialConnectionServiceImpl implements SocialConnectionService {
     private Partner rootOwnerPartner(User user) {
         CallerContext ctx = callerContextService.resolve(user);
         if (!ctx.isRootOwner()) {
-            throw new ForbiddenException("Chỉ chủ trung tâm mới quản lý kết nối mạng xã hội.");
+            throw new ForbiddenException("Only the center owner can manage social media connections.");
         }
         return partnerRepository.findById(ctx.rootId())
-                .orElseThrow(() -> new ResourceNotFoundException("Partner không tồn tại: " + ctx.rootId()));
+                .orElseThrow(() -> new ResourceNotFoundException("Partner does not exist: " + ctx.rootId()));
     }
 
     /** Node nhận lead: root, hoặc một chi nhánh con trực tiếp nếu có truyền branchId. */
@@ -180,9 +180,9 @@ public class SocialConnectionServiceImpl implements SocialConnectionService {
             return root.getId();
         }
         Partner branch = partnerRepository.findById(branchId)
-                .orElseThrow(() -> new ResourceNotFoundException("Chi nhánh không tồn tại"));
+                .orElseThrow(() -> new ResourceNotFoundException("Branch does not exist"));
         if (!root.getId().equals(branch.getParentId())) {
-            throw new BusinessException("Chi nhánh không thuộc trung tâm này.");
+            throw new BusinessException("The branch does not belong to this center.");
         }
         return branch.getId();
     }

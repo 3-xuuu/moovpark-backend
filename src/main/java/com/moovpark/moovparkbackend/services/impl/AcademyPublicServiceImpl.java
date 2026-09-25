@@ -67,15 +67,15 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
         AcademyLesson lesson = lessonRepository.findAllByCourseId(course.getId()).stream()
                 .filter(l -> l.getSlug().equals(lessonSlug))
                 .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy bài học '" + lessonSlug + "'"));
+                .orElseThrow(() -> new ResourceNotFoundException("Lesson not found '" + lessonSlug + "'"));
 
         // Chốt chặn thật: bài không phải xem thử KHÔNG rời khỏi backend, dù FE có
         // ẩn nút hay không. Đây là điểm khác biệt duy nhất so với luồng có đăng nhập.
         if (isRoleLocked(course)) {
-            throw new ForbiddenException("Khoá học này yêu cầu đăng nhập đúng vai trò để xem bài.");
+            throw new ForbiddenException("This course requires signing in with an eligible role to view lessons.");
         }
         if (!Boolean.TRUE.equals(lesson.getIsFreePreview())) {
-            throw new ForbiddenException("Bài học này yêu cầu đăng nhập để xem.");
+            throw new ForbiddenException("This lesson requires signing in to view.");
         }
 
         return toLessonResponse(lesson, lang, course.getSourceLang());
@@ -86,7 +86,7 @@ public class AcademyPublicServiceImpl implements AcademyPublicService {
     private AcademyCourse requirePublishedCourse(String slug) {
         return courseRepository.findBySlug(slug)
                 .filter(c -> Boolean.TRUE.equals(c.getIsPublished()) && c.getPartnerId() == null)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy khoá học '" + slug + "'"));
+                .orElseThrow(() -> new ResourceNotFoundException("Course not found '" + slug + "'"));
     }
 
     /**

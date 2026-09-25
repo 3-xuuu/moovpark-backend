@@ -125,7 +125,7 @@ public class MetaGraphClient {
         JsonNode body = getJson(url);
         String token = body.path("access_token").asText(null);
         if (token == null) {
-            throw new IllegalStateException("Meta không trả access_token khi đổi code.");
+            throw new IllegalStateException("Meta did not return an access_token when exchanging the code.");
         }
         return token;
     }
@@ -248,7 +248,7 @@ public class MetaGraphClient {
     private JsonNode getJson(String url) {
         JsonNode body = restTemplate.getForObject(url, JsonNode.class);
         if (body == null) {
-            throw new IllegalStateException("Meta trả body rỗng.");
+            throw new IllegalStateException("Meta returned an empty body.");
         }
         if (body.has("error")) {
             String msg = body.path("error").path("message").asText("Unknown Meta error");
@@ -260,7 +260,7 @@ public class MetaGraphClient {
     private void ensureConfigured() {
         if (!isConfigured()) {
             throw new IllegalStateException(
-                    "Meta chưa cấu hình — cần app.meta.app-id + app.meta.app-secret + app.meta.redirect-uri");
+                    "Meta is not configured — app.meta.app-id + app.meta.app-secret + app.meta.redirect-uri are required");
         }
     }
 

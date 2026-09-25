@@ -68,14 +68,14 @@ public class HybeLiveSessionClient {
             HybeLiveSession session = res.getBody();
             if (session == null || session.code() == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                        "HybeLive trả response rỗng khi tạo phòng.");
+                        "HybeLive returned an empty response when creating the room.");
             }
             return session;
         } catch (RestClientException ex) {
             // Lỗi mạng / 4xx-5xx từ HybeLive → KHÔNG ném stack trace ra client MoovPark.
             log.error("HybeLive createSession thất bại (sub={}): {}", sub, ex.getMessage());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Không tạo được phòng live HybeLive. Thử lại sau.");
+                    "Could not create the HybeLive live room. Please try again later.");
         }
     }
 

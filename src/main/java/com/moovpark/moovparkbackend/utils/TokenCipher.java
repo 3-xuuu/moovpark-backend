@@ -47,7 +47,7 @@ public class TokenCipher {
         byte[] raw = Base64.getDecoder().decode(keyBase64.trim());
         if (raw.length != 32) {
             throw new IllegalStateException(
-                    "app.crypto.token-key phải là Base64 của đúng 32 byte (AES-256), nhận được " + raw.length);
+                    "app.crypto.token-key must be Base64 of exactly 32 bytes (AES-256), received " + raw.length);
         }
         this.key = new SecretKeySpec(raw, "AES");
     }
@@ -70,7 +70,7 @@ public class TokenCipher {
             System.arraycopy(ct, 0, out, iv.length, ct.length);
             return Base64.getEncoder().encodeToString(out);
         } catch (Exception e) {
-            throw new IllegalStateException("Không mã hoá được token: " + e.getMessage(), e);
+            throw new IllegalStateException("Could not encrypt the token: " + e.getMessage(), e);
         }
     }
 
@@ -86,14 +86,14 @@ public class TokenCipher {
             byte[] pt = cipher.doFinal(all, IV_LEN, all.length - IV_LEN);
             return new String(pt, StandardCharsets.UTF_8);
         } catch (Exception e) {
-            throw new IllegalStateException("Không giải mã được token: " + e.getMessage(), e);
+            throw new IllegalStateException("Could not decrypt the token: " + e.getMessage(), e);
         }
     }
 
     private void ensureReady() {
         if (key == null) {
             throw new IllegalStateException(
-                    "Chưa cấu hình app.crypto.token-key — không thể mã hoá/giải mã token.");
+                    "app.crypto.token-key is not configured — cannot encrypt/decrypt the token.");
         }
     }
 }

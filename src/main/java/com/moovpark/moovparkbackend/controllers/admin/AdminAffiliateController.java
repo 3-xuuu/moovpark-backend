@@ -111,7 +111,7 @@ public class AdminAffiliateController {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime validFrom = request.validFrom() != null ? request.validFrom() : now;
         if (request.validTo() != null && !request.validTo().isAfter(validFrom)) {
-            throw new BusinessException("validTo phải sau validFrom.");
+            throw new BusinessException("validTo must be after validFrom.");
         }
 
         if (request.effectiveAutoClose()) {
@@ -153,7 +153,7 @@ public class AdminAffiliateController {
                 .orElseThrow(() -> new ResourceNotFoundException("Rule not found: " + id));
         LocalDateTime now = LocalDateTime.now();
         if (rule.getValidTo() != null && !rule.getValidTo().isAfter(now)) {
-            throw new BusinessException("Rule đã expired từ " + rule.getValidTo());
+            throw new BusinessException("Rule expired on " + rule.getValidTo());
         }
         rule.setValidTo(now);
         ruleRepository.save(rule);
@@ -262,11 +262,11 @@ public class AdminAffiliateController {
     private String claimVanityCode(String raw) {
         String code = raw.trim().toUpperCase();
         if (accountRepository.existsByCode(code)) {
-            throw new BusinessException("Mã '" + code + "' đã được dùng cho một đối tác khác.");
+            throw new BusinessException("Code '" + code + "' is already used by another affiliate.");
         }
         if (promoCodeRepository.existsByCode(code)) {
-            throw new BusinessException("Mã '" + code + "' đang là một mã khuyến mãi. Ở trang thanh toán, "
-                    + "mã đối tác được ưu tiên nên đặt trùng sẽ vô hiệu hoá mã khuyến mãi đó. Chọn mã khác.");
+            throw new BusinessException("Code '" + code + "' is currently a promo code. At checkout, "
+                    + "affiliate codes take priority, so reusing it would disable that promo code. Choose another code.");
         }
         return code;
     }
@@ -327,7 +327,7 @@ public class AdminAffiliateController {
         }
         if (request.status() != null) {
             if (!"ACTIVE".equals(request.status()) && !"SUSPENDED".equals(request.status())) {
-                throw new BusinessException("status phải là ACTIVE hoặc SUSPENDED.");
+                throw new BusinessException("status must be ACTIVE or SUSPENDED.");
             }
             account.setStatus(request.status());
         }
@@ -363,11 +363,11 @@ public class AdminAffiliateController {
         AffiliateAccount account = accountRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
         if (request.status() != AffiliateKycStatus.VERIFIED && request.status() != AffiliateKycStatus.REJECTED) {
-            throw new BusinessException("status phải là VERIFIED hoặc REJECTED.");
+            throw new BusinessException("status must be VERIFIED or REJECTED.");
         }
         if (request.status() == AffiliateKycStatus.VERIFIED
                 && !documentRepository.existsByAffiliateIdAndVerifiedAtIsNotNull(id)) {
-            throw new BusinessException("Chưa có chứng từ nào được duyệt — không thể set VERIFIED.");
+            throw new BusinessException("No document has been approved yet — cannot set VERIFIED.");
         }
         account.setKycStatus(request.status());
         account.setRejectReason(request.status() == AffiliateKycStatus.REJECTED ? request.reason() : account.getRejectReason());
@@ -421,11 +421,11 @@ public class AdminAffiliateController {
         AffiliateAccount account = accountRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
         if (!"PENDING".equals(account.getStatus())) {
-            throw new BusinessException("Chỉ duyệt được hồ sơ ở trạng thái PENDING (hiện tại: "
+            throw new BusinessException("Only PENDING applications can be approved (current: "
                     + account.getStatus() + ").");
         }
         if (account.getEmail() == null || account.getEmail().isBlank()) {
-            throw new BusinessException("Hồ sơ không có email — không thể cấp đăng nhập.");
+            throw new BusinessException("The application has no email — cannot grant login access.");
         }
 
         String rawPassword = "MoovPark" + (1000 + RNG.nextInt(9000));
@@ -449,7 +449,7 @@ public class AdminAffiliateController {
         AffiliateAccount account = accountRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
         if (!"PENDING".equals(account.getStatus())) {
-            throw new BusinessException("Chỉ từ chối được hồ sơ ở trạng thái PENDING (hiện tại: "
+            throw new BusinessException("Only PENDING applications can be rejected (current: "
                     + account.getStatus() + ").");
         }
         account.setStatus("REJECTED");
@@ -496,7 +496,7 @@ public class AdminAffiliateController {
         // attribute() no-op im lặng nếu đã gắn trước đó — báo rõ cho admin thay vì
         // trả 200 giả vờ thành công.
         if (alreadyExists) {
-            throw new BusinessException("Khách này đã được gắn với 1 đối tác khác từ trước.");
+            throw new BusinessException("This customer is already linked to another affiliate.");
         }
         log.info("Affiliate admin-override attributed: affiliateId={}, referredType={}, referredRefId={}, adminId={}",
                 id, request.referredType(), request.referredRefId(), user != null ? user.getId() : null);
@@ -594,7 +594,7 @@ public class AdminAffiliateController {
                 .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + id));
 
         if (request.amount() == 0) {
-            throw new BusinessException("amount phải khác 0 (dương = cộng thêm, âm = thu hồi).");
+            throw new BusinessException("amount must not be 0 (positive = add, negative = claw back).");
         }
 
         // Referral tuỳ chọn — nếu có PHẢI thuộc chính affiliate này, nếu không dòng
@@ -603,7 +603,7 @@ public class AdminAffiliateController {
             AffiliateReferral referral = referralRepository.findById(request.referralId())
                     .orElseThrow(() -> new ResourceNotFoundException("Referral not found: " + request.referralId()));
             if (!referral.getAffiliateId().equals(id)) {
-                throw new BusinessException("Khách này không thuộc đối tác đang chọn.");
+                throw new BusinessException("This customer does not belong to the selected affiliate.");
             }
         }
 
@@ -642,7 +642,7 @@ public class AdminAffiliateController {
         AffiliateCommission commission = commissionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Commission not found: " + id));
         if (commission.getStatus() != AffiliateCommissionStatus.HOLD) {
-            throw new BusinessException("Chỉ duyệt được commission ở trạng thái HOLD (hiện tại: "
+            throw new BusinessException("Only commissions in HOLD status can be approved (current: "
                     + commission.getStatus() + ").");
         }
         commission.setStatus(AffiliateCommissionStatus.APPROVED);
@@ -697,7 +697,7 @@ public class AdminAffiliateController {
                 .orElseThrow(() -> new ResourceNotFoundException("Commission not found: " + id));
         if (commission.getStatus() == AffiliateCommissionStatus.PAID
                 || commission.getStatus() == AffiliateCommissionStatus.REJECTED) {
-            throw new BusinessException("Không thể từ chối commission ở trạng thái " + commission.getStatus() + ".");
+            throw new BusinessException("Cannot reject a commission in status " + commission.getStatus() + ".");
         }
         commission.setStatus(AffiliateCommissionStatus.REJECTED);
         commissionRepository.save(commission);
@@ -763,9 +763,9 @@ public class AdminAffiliateController {
                 .filter(c -> c.getPayoutId() == null)
                 .toList();
         if (approved.isEmpty()) {
-            throw new BusinessException("Không có hoa hồng nào đã duyệt và còn trống ở currency "
-                    + request.currency() + " cho đối tác này (dòng đã nằm trong một phiếu chi khác "
-                    + "sẽ không được gộp lại).");
+            throw new BusinessException("There are no approved, unassigned commissions in currency "
+                    + request.currency() + " for this affiliate (lines already in another payout "
+                    + "will not be merged).");
         }
 
         // Chọn tập con (tuỳ chọn) — lọc TỪ danh sách hợp lệ ở trên chứ không tra
@@ -777,9 +777,9 @@ public class AdminAffiliateController {
                     .filter(c -> wanted.contains(c.getId()))
                     .toList();
             if (picked.size() != wanted.size()) {
-                throw new BusinessException("Có dòng hoa hồng không hợp lệ trong lựa chọn (không thuộc đối tác "
-                        + "này, khác currency, chưa duyệt, hoặc đã nằm trong một phiếu chi khác). "
-                        + "Tải lại trang rồi chọn lại.");
+                throw new BusinessException("The selection contains invalid commission lines (not belonging to this "
+                        + "affiliate, different currency, not approved, or already in another payout). "
+                        + "Reload the page and select again.");
             }
             approved = picked;
         }
@@ -791,9 +791,9 @@ public class AdminAffiliateController {
         // payout không bao giờ chi được. Đối tác đang "nợ lại" → chờ hoa hồng mới
         // bù, hoặc admin thu hồi ngoài hệ thống rồi ghi 1 dòng điều chỉnh.
         if (total <= 0) {
-            throw new BusinessException("Tổng hoa hồng khả dụng đang là " + total + " " + request.currency()
-                    + " (≤ 0, do có dòng thu hồi). Không tạo được phiếu chi — chờ hoa hồng mới bù trừ "
-                    + "hoặc xử lý khoản thu hồi trước.");
+            throw new BusinessException("The total available commission is " + total + " " + request.currency()
+                    + " (≤ 0 due to clawback lines). Cannot create a payout — wait for new commissions to offset it "
+                    + "or settle the clawback first.");
         }
 
         // "Chưa cấu hình" KHÔNG đồng nghĩa với 0%. Trước đây null bị lặng lẽ coi
@@ -802,12 +802,12 @@ public class AdminAffiliateController {
         // quyết định trước khi tiền ra khỏi tài khoản.
         if (account.getWithholdingPercent() == null) {
             throw new BusinessException(AffiliateWithholding.isVietnam(account.getCountryCode())
-                    ? "Chưa cấu hình % khấu trừ thuế cho đối tác này. Mở hồ sơ đối tác, đặt tỷ lệ "
-                            + "(gợi ý: 10% với cá nhân, 0% với tổ chức) rồi lập lại phiếu chi."
-                    : "Đối tác này ở ngoài Việt Nam (" + account.getCountryCode() + ") nên hệ thống KHÔNG tự "
-                            + "đặt mức khấu trừ thuế — mức chi ra nước ngoài phụ thuộc nước cư trú của đối tác "
-                            + "và hiệp định thuế giữa hai nước. Thống nhất với bộ phận kế toán, đặt tỷ lệ trên "
-                            + "hồ sơ đối tác rồi lập lại phiếu chi.");
+                    ? "Tax withholding % is not configured for this affiliate. Open the affiliate profile, set the rate "
+                            + "(suggested: 10% for individuals, 0% for organizations) and create the payout again."
+                    : "This affiliate is outside Vietnam (" + account.getCountryCode() + "), so the system does NOT automatically "
+                            + "set a tax withholding rate — cross-border payouts depend on the affiliate's country of residence "
+                            + "and the tax treaty between the two countries. Agree with the accounting team, set the rate on the "
+                            + "affiliate profile and create the payout again.");
         }
 
         // Ngưỡng miễn khấu trừ + tỷ lệ thực áp — xem AffiliateWithholding.
@@ -855,7 +855,7 @@ public class AdminAffiliateController {
         AffiliatePayout payout = payoutRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Payout not found: " + id));
         if ("PAID".equals(payout.getStatus())) {
-            throw new BusinessException("Payout đã được đánh dấu PAID trước đó.");
+            throw new BusinessException("The payout was already marked as PAID.");
         }
 
         // Gate KYC — chỉ chặn CHI TIỀN, không đụng status hoạt động (xem
@@ -864,7 +864,7 @@ public class AdminAffiliateController {
         AffiliateAccount payee = accountRepository.findById(payout.getAffiliateId())
                 .orElseThrow(() -> new ResourceNotFoundException("Affiliate account not found: " + payout.getAffiliateId()));
         if (payee.getKycStatus() != AffiliateKycStatus.VERIFIED) {
-            throw new BusinessException("Chưa thể chi tiền — hồ sơ KYC của đối tác chưa được duyệt (VERIFIED).");
+            throw new BusinessException("Cannot pay out yet — the affiliate's KYC profile has not been approved (VERIFIED).");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -899,8 +899,8 @@ public class AdminAffiliateController {
         AffiliatePayout payout = payoutRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Payout not found: " + id));
         if (!"DRAFT".equals(payout.getStatus())) {
-            throw new BusinessException("Chỉ huỷ được payout ở trạng thái DRAFT (hiện tại: "
-                    + payout.getStatus() + "). Payout đã PAID là tiền đã chi thật, không thể huỷ qua API.");
+            throw new BusinessException("Only DRAFT payouts can be cancelled (current: "
+                    + payout.getStatus() + "). A PAID payout means money was actually paid out and cannot be cancelled via the API.");
         }
 
         List<AffiliateCommission> linked = commissionRepository.findAllByPayoutId(id);

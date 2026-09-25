@@ -248,15 +248,15 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      */
     private TopUpContext buildTopUpContext(int additionalPartners, Integer partnerId) {
         if (additionalPartners <= 0) {
-            throw new BusinessException("Số Partner thêm phải > 0");
+            throw new BusinessException("Number of additional Partners must be > 0");
         }
         Partner partner = findPartner(partnerId);
         if (partner.getType() != PartnerType.CENTER) {
-            throw new BusinessException("Chỉ Center mới được top-up Partner slot");
+            throw new BusinessException("Only Centers can top up Partner slots");
         }
         if (partner.getSubscriptionExpiry() == null || partner.getIsTrial() == Boolean.TRUE) {
             throw new BusinessException(
-                    "Phải có gói trả phí active mới top-up được. Vui lòng nâng cấp lên Pro/Plus trước.");
+                    "An active paid plan is required to top up. Please upgrade to Pro/Plus first.");
         }
 
         PlanType currentType = PlanType.fromDisplayName(partner.getPlanName());
@@ -269,8 +269,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         long extraSgdCents = resolved.pricing().discountedExtraPartnerSgdCents();
         if (extraVnd == 0 && extraSgdCents == 0) {
             throw new BusinessException(
-                    "Gói " + currentType.getDisplayName() + " không hỗ trợ top-up Partner slot. "
-                    + "Vui lòng nâng cấp lên Plus.");
+                    "Plan " + currentType.getDisplayName() + " does not support Partner slot top-ups. "
+                    + "Please upgrade to Plus.");
         }
 
         // Proration calc
@@ -306,13 +306,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         int allowedMore = MAX_PARTNERS - currentQuota;
         if (allowedMore <= 0) {
             throw new BusinessException(
-                    "Đã đạt tối đa " + MAX_PARTNERS + " trung tâm — không thể top-up thêm.");
+                    "Reached the maximum of " + MAX_PARTNERS + " centers — cannot top up further.");
         }
         if (additionalPartners > allowedMore) {
             throw new BusinessException(
-                    "Gói " + currentType.getDisplayName() + " tối đa " + MAX_PARTNERS
-                    + " trung tâm. Hiện có " + currentQuota + ", chỉ có thể thêm tối đa "
-                    + allowedMore + " (bạn chọn " + additionalPartners + ").");
+                    "Plan " + currentType.getDisplayName() + " allows at most " + MAX_PARTNERS
+                    + " centers. Currently " + currentQuota + ", you can add at most "
+                    + allowedMore + " (you selected " + additionalPartners + ").");
         }
 
         return new TopUpContext(partner, resolved, additionalPartners, currentQuota,
@@ -448,15 +448,15 @@ public class SubscriptionServiceImpl implements SubscriptionService {
      */
     private StudentTopUpContext buildStudentTopUpContext(int additionalBlocks, Integer partnerId) {
         if (additionalBlocks <= 0) {
-            throw new BusinessException("Số block học viên thêm phải > 0");
+            throw new BusinessException("Number of additional student blocks must be > 0");
         }
         Partner partner = findPartner(partnerId);
         if (partner.getType() != PartnerType.CENTER) {
-            throw new BusinessException("Chỉ Center mới được top-up block học viên");
+            throw new BusinessException("Only Centers can top up student blocks");
         }
         if (partner.getSubscriptionExpiry() == null || partner.getIsTrial() == Boolean.TRUE) {
             throw new BusinessException(
-                    "Phải có gói trả phí active mới top-up được. Vui lòng nâng cấp gói trước.");
+                    "An active paid plan is required to top up. Please upgrade your plan first.");
         }
 
         PlanType currentType = PlanType.fromDisplayName(partner.getPlanName());
@@ -466,7 +466,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         long blockSgdCents = resolved.pricing().discountedStudentBlockSgdCents();
         if (blockVnd == 0 && blockSgdCents == 0) {
             throw new BusinessException(
-                    "Gói " + currentType.getDisplayName() + " không hỗ trợ mua thêm block học viên.");
+                    "Plan " + currentType.getDisplayName() + " does not support buying additional student blocks.");
         }
 
         LocalDateTime now = LocalDateTime.now();
@@ -490,7 +490,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Trần tuyệt đối 10.000 HS — không cho mua vượt (chặn cả khi FE bị bypass).
         if (newLimit > MAX_STUDENT_LIMIT) {
             int remainingBlocks = Math.max(0, (MAX_STUDENT_LIMIT - currentLimit) / PlanPricing.STUDENTS_PER_BLOCK);
-            throw new BusinessException("Vượt trần " + MAX_STUDENT_LIMIT + " học viên. Tối đa mua thêm "
+            throw new BusinessException("Exceeds the cap of " + MAX_STUDENT_LIMIT + " students. You can buy at most "
                     + remainingBlocks + " block.");
         }
 
@@ -717,10 +717,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Transactional(readOnly = true)
     public CheckoutPreparation prepareAiAddonCheckout(Partner partner, String tierCode, String orderId) {
         if (partner.getParentId() != null || partner.getType() != PartnerType.CENTER) {
-            throw new BusinessException("Chỉ Center gốc mới có thể mua add-on Moov AI.");
+            throw new BusinessException("Only root Centers can buy the Moov AI add-on.");
         }
         if (Boolean.TRUE.equals(partner.getIsTrial())) {
-            throw new BusinessException("Vui lòng nâng cấp Professional trước khi mua add-on Moov AI.");
+            throw new BusinessException("Please upgrade to Professional before buying the Moov AI add-on.");
         }
 
         AiAddonTier tier = AiAddonTier.parse(tierCode);
@@ -758,10 +758,10 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Transactional(readOnly = true)
     public CheckoutPreparation prepareAiCreditCheckout(Partner partner, int credits, String orderId) {
         if (partner.getParentId() != null || partner.getType() != PartnerType.CENTER) {
-            throw new BusinessException("Chỉ Center gốc mới có thể nạp credit Moov AI.");
+            throw new BusinessException("Only root Centers can top up Moov AI credits.");
         }
         if (Boolean.TRUE.equals(partner.getIsTrial())) {
-            throw new BusinessException("Vui lòng nâng cấp Professional trước khi nạp credit Moov AI.");
+            throw new BusinessException("Please upgrade to Professional before topping up Moov AI credits.");
         }
 
         AiCreditPurchase.Quote quote = AiCreditPurchase.quote(credits);
@@ -830,8 +830,8 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             if (affiliateDiscount.isPresent()) {
                 var d = affiliateDiscount.get();
                 String message = d.discountAmount() > 0
-                        ? "Áp dụng mã giới thiệu thành công"
-                        : "Mã giới thiệu hợp lệ (không kèm giảm giá)";
+                        ? "Referral code applied successfully"
+                        : "Valid referral code (no discount included)";
                 return new PromoValidation(true, d.affiliate().getCode(), "AFFILIATE",
                         d.discountAmount(), d.baseAmount(), d.finalAmount(), currency, message);
             }
@@ -841,7 +841,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
             return new PromoValidation(true, app.promo().getCode(),
                     app.promo().getDiscountType().name(), app.discountAmount(),
                     app.baseAmount(), app.finalAmount(), currency,
-                    "Áp dụng mã thành công");
+                    "Code applied successfully");
         } catch (BusinessException ex) {
             return PromoValidation.invalid(request.code(), ex.getMessage());
         }
@@ -1006,7 +1006,7 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Guard ownership: Center chỉ thao tác đơn của CHÍNH MÌNH. Thiếu check này thì
         // Center A đoán orderId của Center B là sửa được hóa đơn người khác (IDOR).
         if (invoice.getPartnerId() == null || !invoice.getPartnerId().equals(partnerId)) {
-            throw new BusinessException("Đơn hàng không thuộc về tài khoản của bạn.");
+            throw new BusinessException("The order does not belong to your account.");
         }
         return doSubmitInvoiceRequest(invoice, info, "in-app partner=" + partnerId);
     }
@@ -1022,13 +1022,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Guard 1: chỉ đơn ĐÃ thanh toán mới xuất hóa đơn (tránh hóa đơn "khống").
         if (!"PAID".equalsIgnoreCase(invoice.getPaymentStatus())) {
             throw new BusinessException(
-                    "Đơn hàng chưa được thanh toán nên không thể yêu cầu xuất hóa đơn.");
+                    "The order has not been paid, so an invoice cannot be requested.");
         }
         // Guard 2: đã ISSUED thì KHÓA — hóa đơn VAT là chứng từ pháp lý.
         if ("ISSUED".equalsIgnoreCase(invoice.getEinvoiceStatus())) {
             throw new BusinessException(
-                    "Hóa đơn cho đơn này đã được xuất, không thể thay đổi thông tin. "
-                  + "Vui lòng liên hệ MoovPark nếu cần điều chỉnh.");
+                    "The invoice for this order has already been issued; the details cannot be changed. "
+                  + "Please contact MoovPark if an adjustment is needed.");
         }
 
         // Re-dùng applyInvoiceInfo: chung logic với lúc checkout.
@@ -1228,13 +1228,13 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         // Rule 1 & 2: Chỉ CENTER được mua; sub-partner kế thừa
         if (partner.getParentId() != null) {
             throw new BusinessException(
-                    "Sub-partner không thể tự mua gói. Gói được kế thừa từ Center cha. "
-                    + "Vui lòng liên hệ Center admin để nâng cấp.");
+                    "Sub-partners cannot buy plans themselves. The plan is inherited from the parent Center. "
+                    + "Please contact the Center admin to upgrade.");
         }
         if (partner.getType() != PartnerType.CENTER) {
             throw new BusinessException(
-                    "Chỉ tài khoản Center mới được mua gói. "
-                    + "Vui lòng liên hệ admin để nâng cấp tài khoản lên Center.");
+                    "Only Center accounts can buy plans. "
+                    + "Please contact an admin to upgrade the account to Center.");
         }
 
         PlanType currentPlan = PlanType.fromDisplayName(partner.getPlanName());
@@ -1246,11 +1246,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         //    fail fast tránh tạo invoice rác.
         if (currentPlan == PlanType.ENTERPRISE || currentPlan == PlanType.HYPER_LICENSE) {
             throw new BusinessException(
-                    "Tài khoản Hyper Licensing không thể upgrade qua subscription page. "
-                    + "Vui lòng liên hệ MoovPark để điều chỉnh hợp đồng.");
+                    "Hyper Licensing accounts cannot upgrade via the subscription page. "
+                    + "Please contact MoovPark to adjust the contract.");
         }
         if (targetPlan == PlanType.ENTERPRISE || targetPlan == PlanType.HYPER_LICENSE) {
-            throw new BusinessException("Gói Hyper Licensing không bán qua subscription page.");
+            throw new BusinessException("The Hyper Licensing plan is not sold via the subscription page.");
         }
         if (targetPlan == PlanType.TRIAL) {
             throw new BusinessException("Khong the upgrade sang goi Trial.");
@@ -1348,11 +1348,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     private ResolvedPlan resolveActivePlan(PlanType type) {
         SubscriptionPlan plan = planRepository.findByCode(type.code())
                 .orElseThrow(() -> new BusinessException(
-                        "Plan không tồn tại trong catalog: " + type.code()));
+                        "Plan does not exist in the catalog: " + type.code()));
         PlanPricing pricing = pricingRepository.findActiveByPlanId(plan.getId())
                 .orElseThrow(() -> new BusinessException(
-                        "Không có pricing active cho gói " + plan.getDisplayName()
-                        + ". Vui lòng liên hệ admin."));
+                        "No active pricing for plan " + plan.getDisplayName()
+                        + ". Please contact an admin."));
         return new ResolvedPlan(plan, pricing);
     }
 
@@ -1381,12 +1381,12 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         int effective = requested != null ? requested : plan.getMinPartners();
         if (effective < plan.getMinPartners()) {
             throw new BusinessException(
-                    "Số Partner tối thiểu cho gói " + plan.getDisplayName()
-                    + " là " + plan.getMinPartners());
+                    "The minimum number of Partners for plan " + plan.getDisplayName()
+                    + " is " + plan.getMinPartners());
         }
         if (effective > MAX_PARTNERS) {
             throw new BusinessException(
-                    "Gói " + plan.getDisplayName() + " tối đa " + MAX_PARTNERS + " trung tâm.");
+                    "Plan " + plan.getDisplayName() + " allows at most " + MAX_PARTNERS + " centers.");
         }
         if (requested == null) {
             log.warn("resolvePartnerQuota: plan={} requested=null (FE không gửi centerCount) "

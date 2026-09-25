@@ -311,7 +311,7 @@ public class StudentImportServiceImpl implements StudentImportService {
         }
         if (!rowsWithClass.isEmpty()) {
             throw new BusinessException(StudentImportI18n.t(lng, Key.ERR_CLASS_COLUMN_NOT_ALLOWED,
-                    String.valueOf(rowsWithClass.size())) + " Dòng: " + rowsWithClass + ".");
+                    String.valueOf(rowsWithClass.size())) + " Rows: " + rowsWithClass + ".");
         }
     }
 
@@ -578,7 +578,7 @@ public class StudentImportServiceImpl implements StudentImportService {
             home = null;
         } else {
             if (!partnerRepository.existsByIdAndParentId(requestedBranchId, partner.getId())) {
-                throw new BusinessException("Chi nhánh không hợp lệ hoặc không thuộc trung tâm của bạn.");
+                throw new BusinessException("Invalid branch or the branch does not belong to your center.");
             }
             home = requestedBranchId;
         }

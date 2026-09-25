@@ -220,7 +220,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         if (paid) {
             financeSettingsService.assertCanConfirmPayments(caller);
             if (!method.isManual()) {
-                throw new BusinessException("Phương thức " + method + " chỉ ghi nhận qua cổng thanh toán.");
+                throw new BusinessException("Payment method " + method + " can only be recorded through the payment gateway.");
             }
             if (method == InvoicePaymentMethod.BANK_TRANSFER) {
                 // STK nhận: bắt buộc khi trung tâm có danh sách — staff phải nói tiền vào đâu.
@@ -228,12 +228,12 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
                 var banks = bankAccountService.listActiveForPayment(reg.getPartnerId());
                 if (!banks.isEmpty()) {
                     if (request.bankAccountIndex() == null) {
-                        throw new BusinessException("Vui lòng chọn tài khoản ngân hàng nhận tiền.");
+                        throw new BusinessException("Please select the receiving bank account.");
                     }
                     var d = banks.stream()
                             .filter(b -> b.index() == request.bankAccountIndex())
                             .findFirst()
-                            .orElseThrow(() -> new BusinessException("STK không hợp lệ."));
+                            .orElseThrow(() -> new BusinessException("Invalid bank account number."));
                     bankSnapshot = new BankAccount(d.bankAccountNumber(), d.bankName(), d.accountHolder(),
                             d.qrCodeUrl(), d.active(), d.bankBin(), d.id());
                 }
@@ -396,7 +396,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
         if (reg.isConfirmed()) {
             throw new ForbiddenException(
-                    "Đăng ký đã CONFIRMED không thể xoá trực tiếp — dùng POST /{id}/cancel để huỷ có kiểm soát.");
+                    "CONFIRMED registrations cannot be deleted directly — use POST /{id}/cancel for a controlled cancellation.");
         }
 
         registrationRepository.delete(reg);

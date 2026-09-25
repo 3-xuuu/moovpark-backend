@@ -46,7 +46,7 @@ public class AiCreditBalanceService {
     @Transactional(readOnly = true)
     public CreditBalance forRoot(Integer rootId) {
         Partner root = partnerRepository.findById(rootId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy trung tâm " + rootId));
+                .orElseThrow(() -> new ResourceNotFoundException("Center not found " + rootId));
 
         int granted = entitlement.monthlyCreditsFor(root);
         boolean unlimited = granted == AiCreditEntitlementResolver.UNLIMITED;

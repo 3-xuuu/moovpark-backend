@@ -61,7 +61,7 @@ public class JobApplicationController {
     public ResponseEntity<byte[]> exportExcel(
             @PathVariable Integer jobPostId,
             @RequestParam(required = false) List<Integer> ids,
-            @RequestParam(defaultValue = "vi") String lang,
+            @RequestParam(defaultValue = "en") String lang,
             @AuthenticationPrincipal User user) {
         String exportedByName = (user.getFullName() != null && !user.getFullName().isBlank())
                 ? user.getFullName() : user.getUsername();
