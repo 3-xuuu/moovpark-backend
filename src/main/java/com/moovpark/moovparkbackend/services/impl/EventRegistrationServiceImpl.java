@@ -18,6 +18,7 @@ import com.moovpark.moovparkbackend.repositories.EventRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.BankAccountService;
+import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.EmailService;
 import com.moovpark.moovparkbackend.services.FinanceSettingsService;
 import com.moovpark.moovparkbackend.services.CallerContextService;
@@ -67,6 +68,7 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     private final BankAccountService bankAccountService;
     /** Đợt B: role được "đã nhận tiền" theo finance_settings — chỉ áp khi event có giá. */
     private final FinanceSettingsService financeSettingsService;
+    private final RevenueLedgerService revenueLedgerService;
 
     @Override
     @Transactional
@@ -254,7 +256,11 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
 
         EventRegistration saved = registrationRepository.save(reg);
 
-        createConfirmedInvoice(saved, method, bankSnapshot, sender, caller.getId());
+        // L5: cùng node đã liệt kê STK ở trên (reg.partnerId); sự kiện miễn phí không có tiền để giữ.
+        Integer custodianNodeId = paid
+                ? bankAccountService.resolveManualCustodianId(reg.getPartnerId(), method)
+                : null;
+        createConfirmedInvoice(saved, method, bankSnapshot, sender, caller.getId(), custodianNodeId);
 
         event.setCurrentBookings(
                 (event.getCurrentBookings() == null ? 0 : event.getCurrentBookings())
@@ -300,6 +306,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         // neu admin click cancel 2 lan).
         if (wasConfirmed) {
             rejectInvoice(reg.getId());
+            // L3: invoice REJECTED → đảo dòng EVENT_TICKET để ledger khớp invoice CONFIRMED.
+            revenueLedgerService.recordEventTicketReversal(reg.getId(), "Event registration cancelled");
             Event event = eventRepository.findById(reg.getEventId()).orElse(null);
             if (event != null) {
                 int decremented = (event.getCurrentBookings() == null ? 0 : event.getCurrentBookings())
@@ -403,15 +411,17 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
     }
 
     private void createConfirmedInvoice(EventRegistration registration, InvoicePaymentMethod method,
-                                        BankAccount bankSnapshot, PaymentSenderInfo sender, Integer confirmedBy) {
+                                        BankAccount bankSnapshot, PaymentSenderInfo sender, Integer confirmedBy,
+                                        Integer custodianNodeId) {
         if (invoiceRepository.findByEventRegistrationId(registration.getId()).isPresent()) {
             return;
         }
         java.time.LocalDateTime confirmedAt = registration.getConfirmedAt() != null
                 ? registration.getConfirmedAt() : java.time.LocalDateTime.now();
-        invoiceRepository.save(Invoice.builder()
+        Invoice invoice = Invoice.builder()
                 .eventRegistrationId(registration.getId())
                 .partnerId(registration.getPartnerId())
+                .custodianNodeId(custodianNodeId)
                 .createdAt(confirmedAt)
                 .amount(registration.getAmount() != null
                         ? registration.getAmount() : java.math.BigDecimal.ZERO)
@@ -427,7 +437,10 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
                 .taxCode(registration.getTaxCode())
                 .invoiceAddress(registration.getInvoiceAddress())
                 .invoiceEmail(registration.getInvoiceEmail())
-                .build());
+                .build();
+        invoiceRepository.save(invoice);
+        // L3: cùng transaction với invoice. Sự kiện miễn phí (0đ) được service tự bỏ qua.
+        revenueLedgerService.recordEventTicketRevenue(invoice);
     }
 
     private void rejectInvoice(Integer eventRegistrationId) {

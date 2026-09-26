@@ -478,8 +478,10 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
         // invoiceRequested chỉ điều khiển quy trình xuất VAT.
         if (paidTopUp) {
             String fullNote = buildTopUpNote(key, request.note(), bankSnapshot, method);
-            revenueLedgerService.recordMoovPassTopUp(key, request.amount(), fullNote);
-            createTopUpInvoice(key, request, method, bankSnapshot, staffUserId);
+            // L5: cùng node đã liệt kê STK ở trên (key.partnerId).
+            Integer custodianNodeId = bankAccountService.resolveManualCustodianId(key.getPartnerId(), method);
+            revenueLedgerService.recordMoovPassTopUp(key, request.amount(), fullNote, custodianNodeId);
+            createTopUpInvoice(key, request, method, bankSnapshot, staffUserId, custodianNodeId);
         } else {
             // ROLE-AUDIT P0-10: ghi lịch sử MỌI lần nạp miễn phí (kể cả chủ trường —
             // không giới hạn nhưng vẫn cần biết ai/khi nào/bao nhiêu/vì sao).
@@ -554,7 +556,8 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
      * ở RegistrationServiceImpl nhưng gắn moovPassKeyId thay vì registrationRequestId.
      */
     private void createTopUpInvoice(MoovPassKey key, TopUpSessionsRequest request, InvoicePaymentMethod method,
-                                    com.moovpark.moovparkbackend.models.BankAccount bankSnapshot, Integer staffUserId) {
+                                    com.moovpark.moovparkbackend.models.BankAccount bankSnapshot, Integer staffUserId,
+                                    Integer custodianNodeId) {
         boolean wantVatInvoice = Boolean.TRUE.equals(request.invoiceRequested());
         var invoice = Invoice.builder()
                 .moovPassKeyId(key.getId())
@@ -565,6 +568,7 @@ public class MoovPassKeyServiceImpl implements MoovPassKeyService {
                 .confirmedAt(java.time.LocalDateTime.now())
                 .createdAt(java.time.LocalDateTime.now())
                 .bankInfoSnapshot(bankSnapshot)
+                .custodianNodeId(custodianNodeId)
                 .paymentMethod(method)
                 .sender(PaymentSenderInfo.of(request.senderName(), request.senderBank(),
                         request.senderAccountLast4(), request.transferredAt(), request.transferRef()))

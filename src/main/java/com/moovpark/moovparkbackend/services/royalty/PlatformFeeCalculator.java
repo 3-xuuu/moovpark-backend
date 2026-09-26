@@ -6,10 +6,10 @@ import com.moovpark.moovparkbackend.models.Invoice;
 import com.moovpark.moovparkbackend.models.MoovPassKey;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.InvoiceStatus;
+import com.moovpark.moovparkbackend.models.enums.MoovPassSource;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.CenterKeyConfigRepository;
-import com.moovpark.moovparkbackend.repositories.EventRegistrationRepository;
 import com.moovpark.moovparkbackend.repositories.InvoiceRepository;
 import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -39,9 +39,20 @@ import java.util.stream.Collectors;
  * chỉ 1 nơi được sửa ⇒ 2 dashboard báo 2 con số khác nhau mà không ai phát hiện.
  * Gom về đây để không thể lệch lần nữa.</p>
  *
- * <p><b>3 nguồn doanh thu chịu phí</b> (khớp Center Revenue page của chính
- * complex): MoovPass keys của root + Invoice CONFIRMED (root + zone con, học
- * phí) + Event CONFIRMED (root + zones).</p>
+ * <p><b>2 nguồn doanh thu chịu phí</b>, cả hai lấy từ root + mọi chi nhánh con:</p>
+ * <ol>
+ *   <li><b>Invoice CONFIRMED</b> — mọi khoản thu có hoá đơn: học phí, đăng ký
+ *       sự kiện, vé website (guest order), nạp buổi MoovPass.</li>
+ *   <li><b>MoovPass bán lẻ tại quầy</b> — luồng DUY NHẤT thu tiền mà không sinh
+ *       Invoice, nên phải đếm từ bảng key.</li>
+ * </ol>
+ *
+ * <p><b>Bài học L1 (2026-09-26):</b> trước đây còn SOURCE 3 đếm
+ * {@code EventRegistration} CONFIRMED, và SOURCE 1 đếm mọi key của root. Nhưng
+ * duyệt đăng ký sự kiện, xác nhận vé website và nạp buổi đều ĐÃ tạo Invoice →
+ * phí nền tảng bị tính 2 lần trên sự kiện, vé website, pass kèm học phí; còn
+ * nạp buổi thì bị tính lại qua {@code totalSessions} phình ra của key. Luật từ
+ * nay: giao dịch nào có Invoice thì CHỈ đếm qua Invoice.</p>
  *
  * <p><b>Ai chịu phí:</b> COMPLEX luôn chịu. CENTER thường (Trial/Pro/Plus) MIỄN
  * — họ mua gói subscription, không chịu phí nền tảng. Riêng CENTER gói Hyper
@@ -62,7 +73,6 @@ public class PlatformFeeCalculator {
     private final MoovPassKeyRepository keyRepository;
     private final CenterKeyConfigRepository keyConfigRepository;
     private final InvoiceRepository invoiceRepository;
-    private final EventRegistrationRepository eventRegistrationRepository;
     // WHY PlatformFeeRuleRepository truc tiep, KHONG phai RoyaltyService?
     // -> RoyaltyServiceImpl.recompute() can goi computeForPartner() o class nay de
     //    ky doi soat khop CHINH XAC /admin/system/revenue (xem javadoc computeForPartner).
@@ -162,7 +172,7 @@ public class PlatformFeeCalculator {
                         (existing, replacement) -> existing));
     }
 
-    /** Lõi tính 3 nguồn doanh thu chịu phí cho 1 complex — dùng chung bởi computeAll/computeForPartner. */
+    /** Lõi tính 2 nguồn doanh thu chịu phí cho 1 complex — dùng chung bởi computeAll/computeForPartner. */
     private List<FeeAccrual> accrualsForComplex(Partner complex, List<Integer> zoneIds,
             LocalDateTime from, LocalDateTime to, Map<String, CenterKeyConfig> cfgMap) {
         Integer rootId = complex.getId();
@@ -171,26 +181,18 @@ public class PlatformFeeCalculator {
         String type = complex.getType() != null ? complex.getType().name() : "UNKNOWN";
         BigDecimal feeRate = resolveFeeRateFraction(rootId);
 
-        List<FeeAccrual> out = new ArrayList<>();
-
-        // SOURCE 1: MoovPass keys của chính complex (zone không tạo key).
-        for (MoovPassKey k : keyRepository.findWithDetailsByPartnerIds(List.of(rootId))) {
-            if (k.getGeneratedAt().isBefore(from) || k.getGeneratedAt().isAfter(to)) continue;
-            BigDecimal base = calculateKeyRevenue(cfgMap.get(rootId + "_" + k.getPassType()), k);
-            out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), cur, rootId, name, type,
-                    base, feeRate, base.multiply(feeRate), true));
-        }
-
         // Complex/Center TRỰC TIẾP tổ chức lớp/sự kiện (không qua zone) VẪN tính —
         // chỉ CENTER/COMPLEX không có chi nhánh con mới lộ ra: zoneIds rỗng thì
-        // SOURCE 2 cũ (chỉ query zoneIds) bỏ sót TOÀN BỘ học phí ghi thẳng lên
+        // query Invoice cũ (chỉ theo zoneIds) bỏ sót TOÀN BỘ học phí ghi thẳng lên
         // chính nó. Bug có từ truoc, phat hien 2026-07-31 khi 1 CENTER Hyper
         // License khong co chi nhanh con hoc phi S$1000 chi hien S$10 (khoan le
-        // tu MoovPass/Event) — SOURCE 2 return rong vi zoneIds.isEmpty().
+        // tu MoovPass/Event) — query Invoice return rong vi zoneIds.isEmpty().
         List<Integer> poolIds = new ArrayList<>(zoneIds);
         poolIds.add(rootId);
 
-        // SOURCE 2: Invoice CONFIRMED của chính complex + zone con (học phí).
+        List<FeeAccrual> out = new ArrayList<>();
+
+        // SOURCE 1: Invoice CONFIRMED của root + chi nhánh con (học phí, sự kiện, vé website, nạp buổi).
         for (Invoice inv : invoiceRepository.findConfirmedInRange(
                 poolIds, InvoiceStatus.CONFIRMED, from, to)) {
             BigDecimal base = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
@@ -198,14 +200,31 @@ public class PlatformFeeCalculator {
                     base, feeRate, base.multiply(feeRate), false));
         }
 
-        // SOURCE 3: Event CONFIRMED (complex tổ chức trực tiếp + zones).
-        for (var reg : eventRegistrationRepository.findConfirmedRevenueInRange(poolIds, from, to)) {
-            BigDecimal base = reg.getAmount() != null ? reg.getAmount() : BigDecimal.ZERO;
-            out.add(new FeeAccrual(reg.getConfirmedAt().toLocalDate(), cur, rootId, name, type,
-                    base, feeRate, base.multiply(feeRate), false));
+        // SOURCE 2: MoovPass bán lẻ tại quầy của root + chi nhánh con. Chi nhánh được
+        // uỷ quyền MANAGE_MOOVPASS cũng phát hành key (L4) nên quét cả poolIds.
+        for (MoovPassKey k : keyRepository.findForRevenueByPartnerIds(poolIds, from, to)) {
+            if (!isCounterSale(k)) continue;
+            BigDecimal base = k.getIssuePrice() != null
+                    ? k.getIssuePrice()
+                    : calculateKeyRevenue(cfgMap.get(rootId + "_" + k.getPassType()), k);
+            out.add(new FeeAccrual(k.getGeneratedAt().toLocalDate(), cur, rootId, name, type,
+                    base, feeRate, base.multiply(feeRate), true));
         }
 
         return out;
+    }
+
+    /**
+     * Key bán lẻ tại quầy — loại DUY NHẤT thu tiền mà không có Invoice riêng.
+     * Pass kèm học phí nằm trong Invoice đăng ký lớp; key của vé website nằm
+     * trong Invoice của guest order.
+     *
+     * <p>Giá lấy {@code issuePrice} (snapshot lúc bán) chứ không tính lại từ
+     * {@code totalSessions}: mỗi lần nạp buổi làm tăng {@code totalSessions} và
+     * đã có Invoice top-up riêng. Chỉ key cũ chưa có snapshot mới tính theo config.</p>
+     */
+    static boolean isCounterSale(MoovPassKey k) {
+        return k.getSource() == MoovPassSource.STANDALONE_PURCHASE && k.getGuestOrderId() == null;
     }
 
     /**

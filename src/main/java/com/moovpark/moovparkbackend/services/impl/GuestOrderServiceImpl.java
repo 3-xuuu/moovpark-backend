@@ -19,6 +19,7 @@ import com.moovpark.moovparkbackend.repositories.MoovPassKeyRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.repositories.TuitionPaymentIntentRepository;
 import com.moovpark.moovparkbackend.services.EmailService;
+import com.moovpark.moovparkbackend.services.RevenueLedgerService;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentApplier;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.VietQrService;
@@ -72,6 +73,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     private final TuitionPaymentGatewayResolver tuitionGatewayResolver;
     private final VietQrService vietQrService;
     private final TenantPublicUrlResolver tenantPublicUrlResolver;
+    private final RevenueLedgerService revenueLedgerService;
 
     // ==========================================
     // PUBLIC: Ticket info + create order
@@ -262,22 +264,26 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
      */
     private record GuestPaymentEvidence(String paymentProvider, String paymentReference,
                                         InvoicePaymentMethod method, BankAccount bankSnapshot,
-                                        PaymentSenderInfo sender, Integer confirmedBy) {
+                                        PaymentSenderInfo sender, Integer confirmedBy,
+                                        Integer custodianNodeId) {
         static GuestPaymentEvidence manual(GuestOrder order, InvoicePaymentMethod method,
                                            ConfirmGuestOrderRequest req, Integer staffUserId) {
             BankAccount bank = method == InvoicePaymentMethod.BANK_TRANSFER && order.getBankAccountNumber() != null
                     ? new BankAccount(order.getBankAccountNumber(), order.getBankName(), order.getAccountHolder(),
                             order.getBankQrUrl(), true, null)
                     : null;
+            // L5: STK trên đơn là STK của root (đơn thuộc root) và tiền mặt thu ở quầy root
+            // → người giữ = chính node sở hữu đơn.
             return new GuestPaymentEvidence(null, null, method, bank,
                     PaymentSenderInfo.of(req.senderName(), req.senderBank(), req.senderAccountLast4(),
                             req.transferredAt(), req.transferRef()),
-                    staffUserId);
+                    staffUserId, order.getPartnerId());
         }
 
-        static GuestPaymentEvidence online(String provider, String transactionId) {
+        /** Người giữ tiền = merchant đã tạo link ({@code intent.gatewayPartnerId}, L5). */
+        static GuestPaymentEvidence online(String provider, String transactionId, Integer custodianNodeId) {
             return new GuestPaymentEvidence(provider, transactionId,
-                    InvoicePaymentMethod.fromProvider(provider), null, null, null);
+                    InvoicePaymentMethod.fromProvider(provider), null, null, null, custodianNodeId);
         }
     }
 
@@ -347,6 +353,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                 .sourceRefId(orderId)
                 .partnerId(order.getPartnerId())
                 .provider(resolved.gateway().provider())
+                .gatewayPartnerId(resolved.ownerPartnerId()) // L5: merchant nhận tiền
                 .amount(order.getTotalAmount())
                 .currencyCode(order.getCurrencyCode())
                 .build();
@@ -427,7 +434,7 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
             return false;
         }
 
-        applyConfirmedOrder(order, GuestPaymentEvidence.online(provider, transactionId));
+        applyConfirmedOrder(order, GuestPaymentEvidence.online(provider, transactionId, intent.getGatewayPartnerId()));
 
         intent.setStatus(TuitionPaymentIntentStatus.PAID);
         intent.setPaidAt(LocalDateTime.now());
@@ -443,9 +450,10 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
             return;
         }
         LocalDateTime confirmedAt = LocalDateTime.now();
-        invoiceRepository.save(Invoice.builder()
+        Invoice invoice = Invoice.builder()
                 .guestOrderId(order.getId())
                 .partnerId(order.getPartnerId())
+                .custodianNodeId(evidence.custodianNodeId())
                 .createdAt(confirmedAt)
                 .amount(order.getTotalAmount())
                 .note("Guest order " + order.getOrderCode())
@@ -462,7 +470,10 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
                 .taxCode(order.getTaxCode())
                 .invoiceAddress(order.getInvoiceAddress())
                 .invoiceEmail(order.getInvoiceEmail())
-                .build());
+                .build();
+        invoiceRepository.save(invoice);
+        // L3: cùng transaction với invoice — trang Doanh thu đọc ledger phải thấy vé website.
+        revenueLedgerService.recordGuestOrderRevenue(invoice);
     }
 
     /**
@@ -502,6 +513,17 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     public void updateOrderStatus(int orderId, int partnerId, UpdateGuestOrderStatusRequest request) {
         GuestOrder order = findOrderForPartner(orderId, partnerId);
         GuestOrderStatus newStatus = GuestOrderStatus.valueOf(request.status());
+
+        // Endpoint này chỉ để đóng đơn CHƯA thu tiền. Xác nhận phải qua confirmOrder
+        // (tạo invoice + ledger + vé); đơn đã CONFIRMED có invoice và vé đang dùng được,
+        // đổi trạng thái ở đây sẽ làm sổ sách lệch với tiền thật (L3).
+        boolean closingUnpaid = (order.getStatus() == GuestOrderStatus.PENDING
+                || order.getStatus() == GuestOrderStatus.PAID)
+                && (newStatus == GuestOrderStatus.CANCELLED || newStatus == GuestOrderStatus.EXPIRED);
+        if (!closingUnpaid) {
+            throw new BusinessException("Cannot change order " + order.getOrderCode()
+                    + " from " + order.getStatus() + " to " + newStatus + ".");
+        }
 
         order.setStatus(newStatus);
         orderRepository.save(order);

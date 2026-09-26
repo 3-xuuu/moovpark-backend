@@ -36,5 +36,33 @@ public enum RevenueSourceType {
      * nghỉ học). Đảo dấu của REGISTRATION_FEE gốc. {@code source_ref_id}
      * trỏ về cùng registration_id gốc. Số ÂM.
      */
-    REGISTRATION_REVERSAL
+    REGISTRATION_REVERSAL,
+
+    /**
+     * Vé bán qua website của tenant (guest order CONFIRMED). Luôn do ROOT bán
+     * (tenant tìm theo slug) → {@code zone_id} NULL, 100% {@code complex_net}.
+     * {@code source_ref_id} = guest_order_id. Số dương.
+     */
+    GUEST_ORDER,
+
+    /**
+     * Đăng ký sự kiện có phí được duyệt. Người bán = node tạo sự kiện: chi
+     * nhánh → {@code zone_net}, root → {@code complex_net}.
+     * {@code source_ref_id} = event_registration_id. Số dương.
+     */
+    EVENT_TICKET,
+
+    /**
+     * Huỷ đăng ký sự kiện đã duyệt (invoice chuyển REJECTED). Đảo dấu
+     * EVENT_TICKET gốc, cùng {@code source_ref_id}. Số ÂM.
+     */
+    EVENT_TICKET_REVERSAL;
+
+    /**
+     * Dòng đảo dấu khi huỷ. Các view "tiền thu vào" (breakdown theo chi nhánh,
+     * dashboard CEO) loại các dòng này ra.
+     */
+    public boolean isReversal() {
+        return this == REGISTRATION_REVERSAL || this == EVENT_TICKET_REVERSAL;
+    }
 }

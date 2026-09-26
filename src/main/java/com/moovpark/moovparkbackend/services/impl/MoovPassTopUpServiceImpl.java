@@ -224,6 +224,7 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
                 .sourceRefId(requestId)
                 .partnerId(request.getPartnerId())
                 .provider(resolved.gateway().provider())
+                .gatewayPartnerId(resolved.ownerPartnerId()) // L5: merchant nhận tiền
                 .amount(request.getTotalAmount())
                 .currencyCode(request.getCurrencyCode())
                 .sessions(request.getApprovedSessions())
@@ -448,11 +449,13 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
 
         String note = "Phụ huynh nạp %d buổi qua %s (mã GD: %s) — yêu cầu #%d"
                 .formatted(sessions, provider, transactionId, request.getId());
-        revenueLedgerService.recordMoovPassTopUp(key, intent.getAmount(), note);
+        // L5: tiền nằm ở merchant đã tạo link.
+        revenueLedgerService.recordMoovPassTopUp(key, intent.getAmount(), note, intent.getGatewayPartnerId());
 
         invoiceRepository.save(Invoice.builder()
                 .moovPassKeyId(key.getId())
                 .partnerId(key.getPartnerId())
+                .custodianNodeId(intent.getGatewayPartnerId())
                 .amount(intent.getAmount())
                 .note(note)
                 .status(InvoiceStatus.CONFIRMED)
@@ -530,11 +533,13 @@ public class MoovPassTopUpServiceImpl implements MoovPassTopUpService, TuitionPa
 
         String note = "Phụ huynh chuyển khoản tay nạp %d buổi (yêu cầu #%d, staff xác nhận ảnh chứng từ)"
                 .formatted(sessions, request.getId());
-        revenueLedgerService.recordMoovPassTopUp(key, request.getTotalAmount(), note);
+        // L5: chủ STK đã được chốt lúc PH nộp ảnh.
+        revenueLedgerService.recordMoovPassTopUp(key, request.getTotalAmount(), note, proof.getBankOwnerPartnerId());
 
         invoiceRepository.save(Invoice.builder()
                 .moovPassKeyId(key.getId())
                 .partnerId(key.getPartnerId())
+                .custodianNodeId(proof.getBankOwnerPartnerId())
                 .amount(request.getTotalAmount())
                 .note(note)
                 .status(InvoiceStatus.CONFIRMED)

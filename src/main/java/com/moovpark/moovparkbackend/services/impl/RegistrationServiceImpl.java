@@ -99,20 +99,24 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     private record PaymentEvidence(String proofUrl, BankAccount bankSnapshot,
                                     String paymentProvider, String paymentReference,
                                     InvoicePaymentMethod method, PaymentSenderInfo sender,
-                                    Integer confirmedBy) {
+                                    Integer confirmedBy, Integer custodianNodeId) {
         /**
          * Tay = staff hoặc PH khai (đợt A): method BANK_TRANSFER/CASH, người gửi, người
          * xác nhận. CASH không có STK nhận → bankSnapshot null là hợp lệ.
          */
         static PaymentEvidence manual(InvoicePaymentMethod method, String proofUrl, BankAccount bankSnapshot,
-                                      PaymentSenderInfo sender, Integer confirmedBy) {
-            return new PaymentEvidence(proofUrl, bankSnapshot, null, null, method, sender, confirmedBy);
+                                      PaymentSenderInfo sender, Integer confirmedBy, Integer custodianNodeId) {
+            return new PaymentEvidence(proofUrl, bankSnapshot, null, null, method, sender, confirmedBy,
+                    custodianNodeId);
         }
 
-        /** Cổng: method suy từ tên vendor; không có người gửi/người xác nhận (webhook). */
-        static PaymentEvidence online(String provider, String transactionId) {
+        /**
+         * Cổng: method suy từ tên vendor; không có người gửi/người xác nhận (webhook).
+         * Người giữ tiền = merchant đã tạo link ({@code intent.gatewayPartnerId}, L5).
+         */
+        static PaymentEvidence online(String provider, String transactionId, Integer custodianNodeId) {
             return new PaymentEvidence(null, null, provider, transactionId,
-                    InvoicePaymentMethod.fromProvider(provider), null, null);
+                    InvoicePaymentMethod.fromProvider(provider), null, null, custodianNodeId);
         }
     }
 
@@ -484,8 +488,11 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
 
         InvoiceContent content = new InvoiceContent(req.amount(), req.note(), req.sessions(),
                 req.invoiceRequested(), req.companyName(), req.taxCode(), req.invoiceAddress(), req.invoiceEmail());
+        // L5: tiền nằm ở chủ STK vừa hiện trên form (cùng partnerId với snapshot), hoặc ở
+        // quầy của node đang xác nhận nếu là tiền mặt.
+        Integer custodianNodeId = bankAccountService.resolveManualCustodianId(partnerId, method);
         Invoice invoice = applyConfirmedPayment(registration, ownerPartnerId, content,
-                PaymentEvidence.manual(method, proofUrl, bankSnapshot, sender, caller.getId()));
+                PaymentEvidence.manual(method, proofUrl, bankSnapshot, sender, caller.getId(), custodianNodeId));
 
         // PH có thể đã chờ trả online (charge DUE) nhưng staff xác nhận tay
         // trước (chuyển khoản trực tiếp, ngoài luồng cổng) — settle charge
@@ -609,6 +616,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .sourceRefId(registrationRequestId)
                 .partnerId(ownerPartnerId)
                 .provider(resolved.gateway().provider())
+                .gatewayPartnerId(resolved.ownerPartnerId()) // L5: merchant nhận tiền
                 .amount(req.amount())
                 .currencyCode(currency)
                 .sessions(req.sessions())
@@ -733,7 +741,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 intent.getInvoiceRequested(), intent.getCompanyName(), intent.getTaxCode(),
                 intent.getInvoiceAddress(), intent.getInvoiceEmail());
         applyConfirmedPayment(registration, intent.getPartnerId(), content,
-                PaymentEvidence.online(provider, transactionId));
+                PaymentEvidence.online(provider, transactionId, intent.getGatewayPartnerId()));
 
         intent.setStatus(TuitionPaymentIntentStatus.PAID);
         intent.setPaidAt(LocalDateTime.now());
@@ -758,8 +766,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
      */
     @Override
     @Transactional
-    public Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId) {
-        return confirmChargePaymentWithEvidence(charge, PaymentEvidence.online(provider, transactionId));
+    public Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId,
+                                                  Integer custodianNodeId) {
+        return confirmChargePaymentWithEvidence(charge,
+                PaymentEvidence.online(provider, transactionId, custodianNodeId));
     }
 
     /**
@@ -774,9 +784,10 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
     public Optional<Invoice> confirmChargePaymentManual(TuitionCharge charge, ManualPaymentProof proof) {
         // PH nộp ảnh = luôn là chuyển khoản (tiền mặt không có ảnh sao kê để nộp).
         // reviewedBy đã được set TRƯỚC khi dispatcher gọi tới đây (ManualPaymentProofServiceImpl.confirm).
+        // L5: chủ STK đã được chốt lúc PH nộp ảnh (proof.bankOwnerPartnerId).
         return confirmChargePaymentWithEvidence(charge, PaymentEvidence.manual(
                 InvoicePaymentMethod.BANK_TRANSFER, proof.getProofUrl(), proof.getBankAccountSnapshot(),
-                proof.getSender(), proof.getReviewedBy()));
+                proof.getSender(), proof.getReviewedBy(), proof.getBankOwnerPartnerId()));
     }
 
     /**
@@ -991,6 +1002,7 @@ public class RegistrationServiceImpl implements RegistrationService, TuitionPaym
                 .confirmedAt(LocalDateTime.now())
                 .createdAt(LocalDateTime.now())
                 .bankInfoSnapshot(evidence.bankSnapshot())
+                .custodianNodeId(evidence.custodianNodeId())
                 .paymentProvider(evidence.paymentProvider())
                 .paymentReference(evidence.paymentReference())
                 .paymentMethod(evidence.method())

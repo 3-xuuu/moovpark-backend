@@ -55,7 +55,7 @@ class TuitionPaymentProviderControllerTest {
     void payosWebhook_verifiedSuccess_returns200_andAuditsOutcome() {
         TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
         Map<String, String> creds = Map.of("clientId", "c", "apiKey", "a", "checksumKey", "s");
-        when(gatewayResolver.resolveFor(42)).thenReturn(new Resolved(gateway, creds));
+        when(gatewayResolver.resolveForWebhook(42)).thenReturn(new Resolved(gateway, creds));
         when(gateway.verifyWebhook(any(), eq(creds)))
                 .thenReturn(PaymentVerification.success("123", "FT001", 500_000L, "00"));
 
@@ -72,7 +72,7 @@ class TuitionPaymentProviderControllerTest {
     void payosWebhook_success_intentIdNotNumeric_stillReturns200_doesNotApply() {
         TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
         Map<String, String> creds = Map.of();
-        when(gatewayResolver.resolveFor(42)).thenReturn(new Resolved(gateway, creds));
+        when(gatewayResolver.resolveForWebhook(42)).thenReturn(new Resolved(gateway, creds));
         when(gateway.verifyWebhook(any(), eq(creds)))
                 .thenReturn(PaymentVerification.success("not-a-number", "FT001", 500_000L, "00"));
 
@@ -86,7 +86,7 @@ class TuitionPaymentProviderControllerTest {
 
     @Test
     void payosWebhook_partnerNotConfigured_stillReturns200_butAuditsError() {
-        when(gatewayResolver.resolveFor(99)).thenThrow(new RuntimeException("chua ket noi vendor"));
+        when(gatewayResolver.resolveForWebhook(99)).thenThrow(new RuntimeException("chua ket noi vendor"));
 
         var response = controller.payosWebhook(99, Map.of(), request);
 
@@ -99,7 +99,7 @@ class TuitionPaymentProviderControllerTest {
     void payosWebhook_invalidSignature_returns200_auditsInvalidOutcome() {
         TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
         Map<String, String> creds = Map.of();
-        when(gatewayResolver.resolveFor(42)).thenReturn(new Resolved(gateway, creds));
+        when(gatewayResolver.resolveForWebhook(42)).thenReturn(new Resolved(gateway, creds));
         when(gateway.verifyWebhook(any(), eq(creds)))
                 .thenReturn(PaymentVerification.invalid("chu ky sai"));
 
@@ -121,7 +121,7 @@ class TuitionPaymentProviderControllerTest {
     void payosWebhook_usesXForwardedFor_overRemoteAddr_whenPresent() {
         when(request.getHeader("X-Forwarded-For")).thenReturn("198.51.100.5, 10.0.0.1");
         TuitionPaymentGateway gateway = mock(TuitionPaymentGateway.class);
-        when(gatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, Map.of()));
+        when(gatewayResolver.resolveForWebhook(1)).thenReturn(new Resolved(gateway, Map.of()));
         when(gateway.verifyWebhook(any(), any())).thenReturn(PaymentVerification.invalid("x"));
 
         controller.payosWebhook(1, Map.of(), request);

@@ -44,11 +44,12 @@ public interface RevenueLedgerService {
      * khoan thu rieng) — day la tac vu admin chu dong, double-click chan o FE.
      * Phan loai vao MOOVPASS_STANDALONE (cung nhom doanh thu MoovPass).
      *
-     * @param pass   the vua duoc cong buoi
-     * @param amount so tien thu (> 0)
-     * @param note   ghi chu
+     * @param pass            the vua duoc cong buoi
+     * @param amount          so tien thu (> 0)
+     * @param note            ghi chu
+     * @param custodianNodeId node dang giu tien (L5) — chu STK / quay thu / merchant cua link
      */
-    void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note);
+    void recordMoovPassTopUp(MoovPassKey pass, BigDecimal amount, String note, Integer custodianNodeId);
 
     /**
      * Ghi reversal entry am khi registration bi cancel sau CONFIRMED.
@@ -58,6 +59,25 @@ public interface RevenueLedgerService {
      * @param reason       ly do — luu vao note
      */
     void recordRegistrationReversal(RegistrationRequest registration, String reason);
+
+    /**
+     * Ghi nhan ve ban qua website (L3). Goi ngay sau khi tao invoice CONFIRMED cua
+     * guest order, cung transaction. Idempotent theo guest_order_id; bo qua invoice 0d.
+     */
+    void recordGuestOrderRevenue(Invoice invoice);
+
+    /**
+     * Ghi nhan dang ky su kien co phi (L3). Goi ngay sau khi tao invoice CONFIRMED
+     * cua registration, cung transaction. Idempotent theo event_registration_id;
+     * bo qua su kien mien phi (invoice 0d).
+     */
+    void recordEventTicketRevenue(Invoice invoice);
+
+    /**
+     * Doi dau EVENT_TICKET khi huy dang ky su kien da duyet (invoice -> REJECTED).
+     * Khong co entry goc (su kien mien phi) thi bo qua.
+     */
+    void recordEventTicketReversal(Integer eventRegistrationId, String reason);
 
     /**
      * Roll-up doanh thu cho 1 partner trong time range.

@@ -86,7 +86,8 @@ class GuestOrderServiceImplPaymentIntentTest {
                 tuitionPaymentIntentRepository,
                 tuitionGatewayResolver,
                 new VietQrService(),
-                urlResolver);
+                urlResolver,
+                mock(com.moovpark.moovparkbackend.services.RevenueLedgerService.class));
 
         when(invoiceRepository.findByGuestOrderId(anyInt())).thenReturn(Optional.empty());
 
@@ -153,7 +154,7 @@ class GuestOrderServiceImplPaymentIntentTest {
 
         TuitionPaymentGateway gateway = vndGateway();
         Map<String, String> creds = Map.of("clientId", "c");
-        when(tuitionGatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, creds));
+        when(tuitionGatewayResolver.resolveFor(1)).thenReturn(new Resolved(gateway, creds, 1));
         when(gateway.createCheckout(any(), eq(creds)))
                 .thenReturn(new TuitionCheckoutResult("https://payos/checkout/555", "qr-data", 555L, "link-1"));
 
@@ -161,6 +162,10 @@ class GuestOrderServiceImplPaymentIntentTest {
 
         assertThat(result.intentId()).isEqualTo(555L);
         assertThat(result.checkoutUrl()).isEqualTo("https://payos/checkout/555");
+        // L5: intent ghi merchant đã tạo link → hoá đơn + đối soát biết tiền nằm ở đâu.
+        var intentCaptor = org.mockito.ArgumentCaptor.forClass(TuitionPaymentIntent.class);
+        verify(tuitionPaymentIntentRepository, org.mockito.Mockito.atLeastOnce()).save(intentCaptor.capture());
+        assertThat(intentCaptor.getValue().getGatewayPartnerId()).isEqualTo(1);
 
         var captor = org.mockito.ArgumentCaptor.forClass(
                 com.moovpark.moovparkbackend.services.payment.dto.TuitionCheckoutRequest.class);

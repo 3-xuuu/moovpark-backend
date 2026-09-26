@@ -210,6 +210,7 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
                 .sourceRefId(chargeId)
                 .partnerId(charge.getPartnerId())
                 .provider(resolved.gateway().provider())
+                .gatewayPartnerId(resolved.ownerPartnerId()) // L5: merchant nhận tiền
                 .amount(charge.getTotalAmount())
                 .currencyCode(charge.getCurrencyCode())
                 .sessions(charge.getSessions())
@@ -361,7 +362,8 @@ public class TuitionChargeServiceImpl implements TuitionChargeService, TuitionPa
             return false;
         }
 
-        var invoiceOpt = registrationService.confirmChargePayment(charge, provider, transactionId);
+        var invoiceOpt = registrationService.confirmChargePayment(charge, provider, transactionId,
+                intent.getGatewayPartnerId());
         if (invoiceOpt.isEmpty()) {
             log.warn("applyOnlinePayment: registration của charge {} không còn PAID — bỏ qua", charge.getId());
             return false;

@@ -3,10 +3,14 @@ package com.moovpark.moovparkbackend.services.payment;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
+import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.payment.impl.PayOsGateway;
 import com.moovpark.moovparkbackend.services.payment.impl.StripeTuitionGateway;
 import com.moovpark.moovparkbackend.services.payment.impl.VnPayTuitionGateway;
@@ -40,37 +44,76 @@ public class TuitionPaymentGatewayResolver {
     private final PartnerRepository partnerRepository;
     private final TokenCipher cipher;
     private final ObjectMapper objectMapper;
+    private final DelegationGuard delegationGuard;
 
     public TuitionPaymentGatewayResolver(List<TuitionPaymentGateway> implementations,
                                           PartnerPaymentProviderRepository providerRepository,
                                           PartnerRepository partnerRepository,
                                           TokenCipher cipher,
-                                          ObjectMapper objectMapper) {
+                                          ObjectMapper objectMapper,
+                                          DelegationGuard delegationGuard) {
         this.gateways = implementations.stream()
                 .collect(Collectors.toMap(TuitionPaymentGateway::provider, Function.identity()));
         this.providerRepository = providerRepository;
         this.partnerRepository = partnerRepository;
         this.cipher = cipher;
         this.objectMapper = objectMapper;
+        this.delegationGuard = delegationGuard;
         log.info("Registered tuition payment gateways: {}", gateways.keySet());
     }
 
-    /** Gateway đã resolve + credential đã giải mã sẵn, gói chung để caller không tự lo thứ tự gọi. */
-    public record Resolved(TuitionPaymentGateway gateway, Map<String, String> credentials) {}
+    /**
+     * Gateway đã resolve + credential đã giải mã sẵn, gói chung để caller không tự lo thứ tự gọi.
+     *
+     * @param ownerPartnerId node sở hữu cấu hình cổng (= merchant nhận tiền). Caller tạo link
+     *                       ghi giá trị này vào {@code TuitionPaymentIntent.gatewayPartnerId} (L5).
+     */
+    public record Resolved(TuitionPaymentGateway gateway, Map<String, String> credentials, Integer ownerPartnerId) {
+        public Resolved(TuitionPaymentGateway gateway, Map<String, String> credentials) {
+            this(gateway, credentials, null);
+        }
+    }
 
     /**
-     * Zone (PARTNER con) KHÔNG tự kết nối vendor riêng được — chỉ CENTER/COMPLEX
-     * (root) mới {@code @PreAuthorize} để savePayOs (xem TuitionPaymentProviderController
-     * javadoc: thao tác chạm credential, tránh 1 zone tự đổi vendor thu tiền cả cây).
-     * Zone gọi resolveFor bằng partnerId CỦA MÌNH → fallback lên parentId nếu
-     * zone chưa có config riêng, mirror đúng
-     * {@code RegistrationServiceImpl.resolvePaymentBankPartnerId} (luồng STK tay
-     * đã có fallback này từ lâu, luồng cổng bị thiếu do mới thêm sau).
+     * Cổng NHẬN TIỀN cho giao dịch mới của {@code partnerId} — dùng lúc tạo link thanh toán.
+     *
+     * <p>Chi nhánh dùng cổng riêng khi đã tự kết nối VÀ còn được root uỷ quyền
+     * {@code MANAGE_PAYMENT_PROVIDER}; ngược lại rơi về cổng của root. Mirror
+     * {@code BankAccountService.resolvePaymentBankOwnerId} (luồng STK tay).</p>
+     *
+     * <p><b>L2:</b> trước đây chỉ xét "chi nhánh có cấu hình riêng không" → root gỡ quyền
+     * xong, tiền online vẫn chảy vào merchant của chi nhánh.</p>
      */
     public Resolved resolveFor(Integer partnerId) {
-        PartnerPaymentProvider config = providerRepository.findByPartnerId(partnerId)
+        return toResolved(findCollectingConfig(partnerId)
+                .orElseThrow(() -> new BusinessException("The center has not connected any tuition payment gateway.")));
+    }
+
+    /** Cấu hình cổng đang nhận tiền cho {@code partnerId} theo luật của {@link #resolveFor}. */
+    public Optional<PartnerPaymentProvider> findCollectingConfig(Integer partnerId) {
+        Partner partner = partnerRepository.findById(partnerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + partnerId));
+        Optional<PartnerPaymentProvider> own =
+                delegationGuard.isDelegated(partner, DelegatedCapability.MANAGE_PAYMENT_PROVIDER)
+                        ? providerRepository.findByPartnerId(partnerId)
+                        : Optional.empty();
+        return own.or(() -> Optional.ofNullable(partner.getParentId()).flatMap(providerRepository::findByPartnerId));
+    }
+
+    /**
+     * Credential để verify webhook gửi tới {@code /webhook/{vendor}/{partnerId}}.
+     *
+     * <p>{@code partnerId} trên path là node đã dán URL đó vào dashboard vendor, tức chủ
+     * merchant. KHÔNG xét uỷ quyền: webhook báo tiền ĐÃ vào merchant đó, kể cả khi root
+     * vừa gỡ quyền sau lúc tạo link — từ chối ở đây là làm mất giao dịch đã thu.</p>
+     */
+    public Resolved resolveForWebhook(Integer partnerId) {
+        return toResolved(providerRepository.findByPartnerId(partnerId)
                 .or(() -> resolveParentId(partnerId).flatMap(providerRepository::findByPartnerId))
-                .orElseThrow(() -> new BusinessException("The center has not connected any tuition payment gateway."));
+                .orElseThrow(() -> new BusinessException("The center has not connected any tuition payment gateway.")));
+    }
+
+    private Resolved toResolved(PartnerPaymentProvider config) {
         if (!"ACTIVE".equalsIgnoreCase(config.getStatus())) {
             throw new BusinessException("The tuition payment gateway is temporarily suspended.");
         }
@@ -78,12 +121,12 @@ public class TuitionPaymentGatewayResolver {
         if (gateway == null) {
             throw new BusinessException("Vendor " + config.getProvider() + " is not supported yet.");
         }
-        return new Resolved(gateway, buildCredentials(config));
+        return new Resolved(gateway, buildCredentials(config), config.getPartnerId());
     }
 
     private Optional<Integer> resolveParentId(Integer partnerId) {
         return partnerRepository.findById(partnerId)
-                .map(com.moovpark.moovparkbackend.models.Partner::getParentId)
+                .map(Partner::getParentId)
                 .filter(java.util.Objects::nonNull);
     }
 

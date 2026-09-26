@@ -49,6 +49,15 @@ public class TuitionPaymentIntent {
     @Column(name = "partner_id", nullable = false)
     private Integer partnerId;
 
+    /**
+     * L5: node sở hữu cấu hình cổng đã tạo link (= merchant nhận tiền). Có thể khác
+     * {@link #partnerId} khi chi nhánh dùng cổng của root. Ghi lúc tạo link để (1) hoá
+     * đơn biết tiền đang nằm ở merchant nào, (2) job đối soát tra đúng merchant kể cả khi
+     * uỷ quyền đổi giữa chừng. NULL = intent tạo trước V7.
+     */
+    @Column(name = "gateway_partner_id")
+    private Integer gatewayPartnerId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private TuitionPaymentProvider provider;

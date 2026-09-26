@@ -61,7 +61,31 @@ public final class RevenueResponses {
             List<PartnerBreakdown> partnerBreakdown,
             /** Daily trend cho bieu do (length = so ngay trong range, co the rong). */
             List<DailyPoint> dailyTrend,
-            String currencyCode
+            String currencyCode,
+            /**
+             * L5 — tien do chi nhanh ban dang nam o dau. Scope=COMPLEX: 1 dong / chi nhanh
+             * co doanh thu trong range. Scope=ZONE: 1 dong cho chinh chi nhanh (rong neu
+             * chua thu gi).
+             */
+            List<CustodyRow> custody
+    ) {}
+
+    /**
+     * L5 — tien 1 chi nhanh BAN, chia theo noi dang GIU. Loai reversal (huy khong
+     * dong nghia hoan tien, tien van nam o node giu).
+     *
+     * @param collected    tong tien chi nhanh ban trong range = 3 cot sau cong lai
+     * @param heldByBranch vao STK/cong/quay cua chinh chi nhanh
+     * @param heldByRoot   vao STK/cong/quay cua root → root dang giu ho (nen doi soat P3)
+     * @param unknown      chua ghi noi giu (du lieu truoc V7)
+     */
+    public record CustodyRow(
+            Integer branchId,
+            String branchName,
+            BigDecimal collected,
+            BigDecimal heldByBranch,
+            BigDecimal heldByRoot,
+            BigDecimal unknown
     ) {}
 
     /**

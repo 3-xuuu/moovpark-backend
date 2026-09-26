@@ -4,9 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
 import com.moovpark.moovparkbackend.services.payment.impl.PayOsGateway;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,7 +44,26 @@ class TuitionPaymentGatewayResolverTest {
         cipher = mock(TokenCipher.class);
         payOsGateway = new PayOsGateway();
         resolver = new TuitionPaymentGatewayResolver(
-                List.of(payOsGateway), repository, partnerRepository, cipher, new ObjectMapper());
+                List.of(payOsGateway), repository, partnerRepository, cipher, new ObjectMapper(),
+                new DelegationGuard(partnerRepository));
+        stubRoot(42);
+    }
+
+    private void stubRoot(int id) {
+        Partner root = Partner.builder().type(PartnerType.CENTER).build();
+        root.setId(id);
+        when(partnerRepository.findById(id)).thenReturn(Optional.of(root));
+    }
+
+    private void stubZone(int id, int parentId, DelegatedCapability... caps) {
+        Partner zone = Partner.builder().type(PartnerType.PARTNER).parentId(parentId)
+                .delegatedCapabilities(List.of(caps)).build();
+        zone.setId(id);
+        when(partnerRepository.findById(id)).thenReturn(Optional.of(zone));
+    }
+
+    private void stubDecrypt(String blob, String clientSecretJson) {
+        when(cipher.decrypt(blob)).thenReturn(clientSecretJson);
     }
 
     private PartnerPaymentProvider payOsConfig() {
@@ -71,6 +93,7 @@ class TuitionPaymentGatewayResolverTest {
 
     @Test
     void resolveFor_throws_whenPartnerHasNoProviderConfigured() {
+        stubRoot(99);
         when(repository.findByPartnerId(99)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> resolver.resolveFor(99)).isInstanceOf(BusinessException.class);
@@ -88,10 +111,9 @@ class TuitionPaymentGatewayResolverTest {
     }
 
     /**
-     * Zone (PARTNER con) không tự savePayOs được (@PreAuthorize chỉ
-     * CENTER/COMPLEX) → resolveFor bằng partnerId của zone PHẢI fallback lên
-     * config của root (parentId), mirror
-     * RegistrationServiceImpl.resolvePaymentBankPartnerId cho luồng STK tay.
+     * Zone chưa tự kết nối cổng → resolveFor bằng partnerId của zone PHẢI fallback
+     * lên config của root (parentId), mirror BankAccountService.resolvePaymentBankOwnerId
+     * cho luồng STK tay.
      */
     @Test
     void resolveFor_zoneWithNoOwnConfig_fallsBackToParentConfig() {
@@ -112,15 +134,60 @@ class TuitionPaymentGatewayResolverTest {
     }
 
     @Test
-    void resolveFor_zoneWithOwnConfig_doesNotFallBackToParent() {
+    void resolveFor_delegatedZoneWithOwnConfig_doesNotFallBackToParent() {
         int zoneId = 100;
-        when(repository.findByPartnerId(zoneId)).thenReturn(Optional.of(payOsConfig()));
-        when(cipher.decrypt("ENCRYPTED_BLOB"))
-                .thenReturn("{\"apiKey\":\"key-123\",\"checksumKey\":\"sum-456\"}");
+        stubZone(zoneId, 42, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
+        when(repository.findByPartnerId(zoneId)).thenReturn(Optional.of(zoneConfig(zoneId)));
+        stubDecrypt("ZONE_BLOB", "{\"apiKey\":\"zone-key\",\"checksumKey\":\"zone-sum\"}");
 
-        resolver.resolveFor(zoneId);
+        var resolved = resolver.resolveFor(zoneId);
 
-        verifyNoInteractions(partnerRepository);
+        assertThat(resolved.credentials()).containsEntry(PayOsGateway.CredentialKeys.CLIENT_ID, "zone-client");
+        verify(repository, never()).findByPartnerId(42);
+    }
+
+    /**
+     * L2: root gỡ quyền MANAGE_PAYMENT_PROVIDER → link thanh toán MỚI phải dùng cổng
+     * root, dù dòng cấu hình cũ của chi nhánh vẫn còn trong DB.
+     */
+    @Test
+    void resolveFor_revokedZoneWithOwnConfig_collectsThroughRootGateway() {
+        int zoneId = 100;
+        stubZone(zoneId, 42); // không còn MANAGE_PAYMENT_PROVIDER
+        when(repository.findByPartnerId(zoneId)).thenReturn(Optional.of(zoneConfig(zoneId)));
+        when(repository.findByPartnerId(42)).thenReturn(Optional.of(payOsConfig()));
+        stubDecrypt("ENCRYPTED_BLOB", "{\"apiKey\":\"key-123\",\"checksumKey\":\"sum-456\"}");
+
+        var resolved = resolver.resolveFor(zoneId);
+
+        assertThat(resolved.credentials()).containsEntry(PayOsGateway.CredentialKeys.CLIENT_ID, "client-abc");
+        verify(cipher, never()).decrypt("ZONE_BLOB");
+    }
+
+    /**
+     * Webhook báo tiền ĐÃ vào merchant của chi nhánh (link tạo trước khi bị gỡ quyền) →
+     * vẫn phải verify bằng credential của chi nhánh, nếu không giao dịch đã thu bị bỏ.
+     */
+    @Test
+    void resolveForWebhook_revokedZone_stillVerifiesWithItsOwnCredentials() {
+        int zoneId = 100;
+        stubZone(zoneId, 42);
+        when(repository.findByPartnerId(zoneId)).thenReturn(Optional.of(zoneConfig(zoneId)));
+        stubDecrypt("ZONE_BLOB", "{\"apiKey\":\"zone-key\",\"checksumKey\":\"zone-sum\"}");
+
+        var resolved = resolver.resolveForWebhook(zoneId);
+
+        assertThat(resolved.credentials()).containsEntry(PayOsGateway.CredentialKeys.CLIENT_ID, "zone-client");
+    }
+
+    private PartnerPaymentProvider zoneConfig(int zoneId) {
+        PartnerPaymentProvider p = new PartnerPaymentProvider();
+        p.setPartnerId(zoneId);
+        p.setProvider(TuitionPaymentProvider.PAYOS);
+        p.setClientId("zone-client");
+        p.setCredentialsEnc("ZONE_BLOB");
+        p.setStatus("ACTIVE");
+        return p;
     }
 
     @Test

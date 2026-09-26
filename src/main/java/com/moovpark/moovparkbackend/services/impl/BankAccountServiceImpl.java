@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.BankAccount;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.InvoicePaymentMethod;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import com.moovpark.moovparkbackend.services.BankAccountService;
 import com.moovpark.moovparkbackend.services.DelegationGuard;
@@ -83,11 +84,22 @@ public class BankAccountServiceImpl implements BankAccountService {
         var own = findPartner(partnerId);
         boolean hasOwnActive = own.getBankAccounts() != null
                 && own.getBankAccounts().stream().anyMatch(BankAccount::active);
-        if (hasOwnActive) {
+        // L2: STK rieng chi nhan tien khi root CON uy quyen. Truoc day chi xet "co STK
+        // hay khong" → root go quyen xong, phu huynh van chuyen vao STK zone trong khi
+        // zone mo man STK bi 403 → khong ai thay STK dang nhan tien.
+        if (hasOwnActive && delegationGuard.isDelegated(own, DelegatedCapability.MANAGE_BANK_ACCOUNTS)) {
             return partnerId; // zone tu thu bang STK rieng
         }
-        // Zone chua co STK rieng → tien ve STK root. Root khong co parentId → chinh no.
+        // Zone chua co STK rieng (hoac bi go quyen) → tien ve STK root. Root khong co parentId → chinh no.
         return own.getParentId() != null ? own.getParentId() : partnerId;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Integer resolveManualCustodianId(Integer collectingNodeId, InvoicePaymentMethod method) {
+        return method == InvoicePaymentMethod.BANK_TRANSFER
+                ? resolvePaymentBankOwnerId(collectingNodeId)
+                : collectingNodeId;
     }
 
     @Override

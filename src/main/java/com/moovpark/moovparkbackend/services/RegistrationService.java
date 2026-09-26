@@ -130,12 +130,15 @@ public interface RegistrationService {
      * {@code TuitionChargeServiceImpl}) — giữ đúng nguyên tắc CHỈ 1 chỗ tạo
      * Invoice/enroll/ledger/MoovPass.
      *
+     * @param custodianNodeId merchant đã nhận tiền ({@code intent.gatewayPartnerId}, L5) —
+     *                        ghi vào {@code Invoice.custodianNodeId}; null với intent cũ.
      * @return Invoice vừa tạo nếu áp dụng thành công; {@code Optional.empty()}
      *         nếu registration không tồn tại hoặc không còn PAID (đã
      *         CONFIRMED/CANCELLED qua luồng khác) — caller (TuitionChargeServiceImpl)
      *         tự quyết không settle charge trong trường hợp đó.
      */
-    Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId);
+    Optional<Invoice> confirmChargePayment(TuitionCharge charge, String provider, String transactionId,
+                                           Integer custodianNodeId);
 
     /**
      * Mirror {@link #confirmChargePayment} cho luồng chuyển khoản tay — nhận cả proof để

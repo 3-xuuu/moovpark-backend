@@ -46,6 +46,14 @@ public class Invoice {
     @Column(name = "partner_id")
     private Integer partnerId;
 
+    /**
+     * L5: node đang GIỮ tiền của khoản thu này — khác {@link #partnerId} (người bán) khi
+     * chi nhánh bán nhưng tiền vào STK/cổng/quầy của root. CK → chủ STK hiện trên form;
+     * tiền mặt → node thu tại quầy; online → chủ merchant của link. NULL = dữ liệu trước V7.
+     */
+    @Column(name = "custodian_node_id")
+    private Integer custodianNodeId;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 

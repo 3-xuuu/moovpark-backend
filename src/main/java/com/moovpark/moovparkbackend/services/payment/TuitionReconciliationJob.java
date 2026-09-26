@@ -84,11 +84,14 @@ public class TuitionReconciliationJob {
     private boolean reconcileOne(TuitionPaymentIntent intent) {
         String orderCode = String.valueOf(intent.getId());
         try {
-            // resolveFor dùng partnerId của đơn (có fallback zone → root) nên luôn ra
-            // đúng bộ credential đã tạo link, kể cả khi center đổi vendor sau đó —
-            // trường hợp đổi vendor thì credential mới sẽ không tra được đơn cũ và
-            // vendor trả "không tìm thấy giao dịch" → INVALID → giữ nguyên, an toàn.
-            var resolved = gatewayResolver.resolveFor(intent.getPartnerId());
+            // L5: đơn ghi sẵn merchant đã tạo link (gatewayPartnerId) → tra ĐÚNG merchant đó,
+            // kể cả khi root đổi uỷ quyền của chi nhánh giữa lúc tạo link và lúc đối soát
+            // (cùng cách tra credential với webhook). Đơn tạo trước V7 chưa có cột này thì
+            // dùng lại luật lúc tạo link (resolveFor). Center đổi vendor → credential mới
+            // không tra được đơn cũ, vendor trả "không tìm thấy" → INVALID → giữ nguyên, an toàn.
+            var resolved = intent.getGatewayPartnerId() != null
+                    ? gatewayResolver.resolveForWebhook(intent.getGatewayPartnerId())
+                    : gatewayResolver.resolveFor(intent.getPartnerId());
             PaymentVerification v = resolved.gateway()
                     .queryPaymentLink(orderCode, intent.getPaymentLinkId(), intent.getCreatedAt(),
                             resolved.credentials());

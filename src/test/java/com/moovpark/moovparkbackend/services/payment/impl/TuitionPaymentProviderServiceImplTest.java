@@ -5,15 +5,20 @@ import com.moovpark.moovparkbackend.dto.request.TuitionPaymentProviderRequests.S
 import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses.ProviderStatus;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
+import com.moovpark.moovparkbackend.models.enums.DelegatedCapability;
+import com.moovpark.moovparkbackend.models.enums.PartnerType;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.DelegationGuard;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,7 +45,10 @@ class TuitionPaymentProviderServiceImplTest {
         repository = mock(PartnerPaymentProviderRepository.class);
         partnerRepository = mock(PartnerRepository.class);
         cipher = mock(TokenCipher.class);
-        service = new TuitionPaymentProviderServiceImpl(repository, partnerRepository, cipher, new ObjectMapper());
+        // Resolver THẬT (không mock): getStatus phải phản ánh đúng luật định tuyến tiền.
+        var resolver = new TuitionPaymentGatewayResolver(List.of(), repository, partnerRepository, cipher,
+                new ObjectMapper(), new DelegationGuard(partnerRepository));
+        service = new TuitionPaymentProviderServiceImpl(repository, resolver, cipher, new ObjectMapper());
         ReflectionTestUtils.setField(service, "backendPublicBaseUrl", BASE_URL);
     }
 
@@ -89,6 +97,8 @@ class TuitionPaymentProviderServiceImplTest {
         p.setProvider(TuitionPaymentProvider.PAYOS);
         p.setClientId("client-abc");
         p.setCredentialsEnc("SOME_CIPHERTEXT");
+        p.setPartnerId(7);
+        stubRoot(7);
         when(repository.findByPartnerId(7)).thenReturn(Optional.of(p));
 
         ProviderStatus status = service.getStatus(7);
@@ -101,6 +111,7 @@ class TuitionPaymentProviderServiceImplTest {
 
     @Test
     void getStatus_notConfigured_whenNoRow() {
+        stubRoot(7);
         when(repository.findByPartnerId(7)).thenReturn(Optional.empty());
 
         ProviderStatus status = service.getStatus(7);
@@ -118,6 +129,8 @@ class TuitionPaymentProviderServiceImplTest {
         PartnerPaymentProvider p = new PartnerPaymentProvider();
         p.setProvider(TuitionPaymentProvider.PAYOS);
         p.setClientId("client-abc");
+        p.setPartnerId(99);
+        stubRoot(99);
         when(repository.findByPartnerId(99)).thenReturn(Optional.of(p));
 
         ProviderStatus status = service.getStatus(99);
@@ -150,6 +163,7 @@ class TuitionPaymentProviderServiceImplTest {
         PartnerPaymentProvider rootCfg = new PartnerPaymentProvider();
         rootCfg.setProvider(TuitionPaymentProvider.PAYOS);
         rootCfg.setClientId("root-client");
+        rootCfg.setPartnerId(rootId);
         when(repository.findByPartnerId(rootId)).thenReturn(Optional.of(rootCfg));
 
         ProviderStatus status = service.getStatus(zoneId);
@@ -162,11 +176,13 @@ class TuitionPaymentProviderServiceImplTest {
     }
 
     @Test
-    void getStatus_zoneWithOwnConfig_isNotMarkedInherited() {
+    void getStatus_delegatedZoneWithOwnConfig_isNotMarkedInherited() {
         int zoneId = 100;
+        stubZone(zoneId, 7, DelegatedCapability.MANAGE_PAYMENT_PROVIDER);
         PartnerPaymentProvider own = new PartnerPaymentProvider();
         own.setProvider(TuitionPaymentProvider.PAYOS);
         own.setClientId("zone-client");
+        own.setPartnerId(zoneId);
         when(repository.findByPartnerId(zoneId)).thenReturn(Optional.of(own));
 
         ProviderStatus status = service.getStatus(zoneId);
@@ -174,6 +190,47 @@ class TuitionPaymentProviderServiceImplTest {
         assertThat(status.configured()).isTrue();
         assertThat(status.inheritedFromRoot()).isFalse();
         assertThat(status.clientId()).isEqualTo("zone-client");
-        verifyNoInteractions(partnerRepository); // co config rieng thi khong can hoi cap tren
+        verify(repository, never()).findByPartnerId(7); // co config rieng thi khong can hoi cap tren
+    }
+
+    /**
+     * L2: root go quyen MANAGE_PAYMENT_PROVIDER thi dong cau hinh cu cua chi nhanh
+     * van con, nhung tien online da ve cong root. Man hinh phai noi dung dieu do.
+     */
+    @Test
+    void getStatus_revokedZoneWithOwnConfig_reportsRootGateway() {
+        int zoneId = 100;
+        int rootId = 7;
+        stubZone(zoneId, rootId); // khong con MANAGE_PAYMENT_PROVIDER
+        PartnerPaymentProvider own = new PartnerPaymentProvider();
+        own.setProvider(TuitionPaymentProvider.STRIPE);
+        own.setClientId("zone-client");
+        own.setPartnerId(zoneId);
+        when(repository.findByPartnerId(zoneId)).thenReturn(Optional.of(own));
+        PartnerPaymentProvider rootCfg = new PartnerPaymentProvider();
+        rootCfg.setProvider(TuitionPaymentProvider.PAYOS);
+        rootCfg.setClientId("root-client");
+        rootCfg.setPartnerId(rootId);
+        when(repository.findByPartnerId(rootId)).thenReturn(Optional.of(rootCfg));
+
+        ProviderStatus status = service.getStatus(zoneId);
+
+        assertThat(status.configured()).isFalse();
+        assertThat(status.inheritedFromRoot()).isTrue();
+        assertThat(status.provider()).isEqualTo("PAYOS");
+        assertThat(status.clientId()).isNull();
+    }
+
+    private void stubRoot(int id) {
+        Partner root = Partner.builder().type(PartnerType.CENTER).build();
+        root.setId(id);
+        when(partnerRepository.findById(id)).thenReturn(Optional.of(root));
+    }
+
+    private void stubZone(int id, int parentId, DelegatedCapability... caps) {
+        Partner zone = Partner.builder().type(PartnerType.PARTNER).parentId(parentId)
+                .delegatedCapabilities(List.of(caps)).build();
+        zone.setId(id);
+        when(partnerRepository.findById(id)).thenReturn(Optional.of(zone));
     }
 }

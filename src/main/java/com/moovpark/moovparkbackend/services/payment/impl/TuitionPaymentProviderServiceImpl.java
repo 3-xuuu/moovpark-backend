@@ -8,7 +8,7 @@ import com.moovpark.moovparkbackend.dto.response.TuitionPaymentProviderResponses
 import com.moovpark.moovparkbackend.models.PartnerPaymentProvider;
 import com.moovpark.moovparkbackend.models.enums.TuitionPaymentProvider;
 import com.moovpark.moovparkbackend.repositories.PartnerPaymentProviderRepository;
-import com.moovpark.moovparkbackend.repositories.PartnerRepository;
+import com.moovpark.moovparkbackend.services.payment.TuitionPaymentGatewayResolver;
 import com.moovpark.moovparkbackend.services.payment.TuitionPaymentProviderService;
 import com.moovpark.moovparkbackend.utils.TokenCipher;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +33,7 @@ import java.util.Map;
 public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProviderService {
 
     private final PartnerPaymentProviderRepository repository;
-    private final PartnerRepository partnerRepository;
+    private final TuitionPaymentGatewayResolver gatewayResolver;
     private final TokenCipher cipher;
     private final ObjectMapper objectMapper;
 
@@ -46,27 +46,25 @@ public class TuitionPaymentProviderServiceImpl implements TuitionPaymentProvider
      *    chi nhánh chưa kết nối VẪN thu online được — chỉ là tiền về tài khoản
      *    root. Nếu ở đây chỉ trả "chưa cấu hình", màn hình sẽ nói sai hoàn toàn
      *    về thứ đang thật sự xảy ra với tiền của họ.
+     *
+     * WHY đọc qua {@code findCollectingConfig} thay vì tự tra bảng?
+     * -> Chi nhánh bị gỡ quyền {@code MANAGE_PAYMENT_PROVIDER} vẫn còn dòng cấu hình
+     *    cũ, nhưng tiền đã về cổng root (L2). Màn hình phải báo đúng nơi tiền về, nên
+     *    dùng CHÍNH luật định tuyến chứ không chép lại.
      */
     @Override
     @Transactional(readOnly = true)
     public ProviderStatus getStatus(Integer partnerId) {
         Map<String, String> webhookUrls = buildWebhookUrls(partnerId);
         String defaultUrl = webhookUrls.get(TuitionPaymentProvider.PAYOS.name());
-        return repository.findByPartnerId(partnerId)
-                .map(p -> new ProviderStatus(true, p.getProvider().name(), p.getClientId(),
-                        // URL của ĐÚNG vendor center đang dùng — không phải PayOS mặc định.
-                        webhookUrls.getOrDefault(p.getProvider().name(), defaultUrl), false, webhookUrls))
-                .orElseGet(() -> resolveParentId(partnerId)
-                        .flatMap(repository::findByPartnerId)
-                        .map(rootCfg -> ProviderStatus.inherited(rootCfg.getProvider().name(),
-                                webhookUrls.getOrDefault(rootCfg.getProvider().name(), defaultUrl), webhookUrls))
-                        .orElseGet(() -> ProviderStatus.notConfigured(defaultUrl, webhookUrls)));
-    }
-
-    private java.util.Optional<Integer> resolveParentId(Integer partnerId) {
-        return partnerRepository.findById(partnerId)
-                .map(com.moovpark.moovparkbackend.models.Partner::getParentId)
-                .filter(java.util.Objects::nonNull);
+        return gatewayResolver.findCollectingConfig(partnerId)
+                .map(cfg -> partnerId.equals(cfg.getPartnerId())
+                        ? new ProviderStatus(true, cfg.getProvider().name(), cfg.getClientId(),
+                                // URL của ĐÚNG vendor center đang dùng — không phải PayOS mặc định.
+                                webhookUrls.getOrDefault(cfg.getProvider().name(), defaultUrl), false, webhookUrls)
+                        : ProviderStatus.inherited(cfg.getProvider().name(),
+                                webhookUrls.getOrDefault(cfg.getProvider().name(), defaultUrl), webhookUrls))
+                .orElseGet(() -> ProviderStatus.notConfigured(defaultUrl, webhookUrls));
     }
 
     /**

@@ -271,6 +271,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
         var req = new ConfirmInvoiceRequest(1, BigDecimal.valueOf(1_000_000), "note", 0, null,
                 null, "NGUYEN VAN A", "Vietcombank", "6789", null, "FT123",
                 false, null, null, null, null);
+        // L5: người giữ tiền theo luật của BankAccountService (ở đây: chủ STK là root 1).
+        when(bankAccountService.resolveManualCustodianId(10, InvoicePaymentMethod.BANK_TRANSFER)).thenReturn(1);
 
         service.confirmInvoice(req, new MockMultipartFile("proof", "a.jpg", "image/jpeg", new byte[]{1}), 10, OWNER);
 
@@ -286,6 +288,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         assertThat(inv.getSender().getTransferRef()).isEqualTo("FT123");
         assertThat(inv.getBankInfoSnapshot()).isNotNull();
         assertThat(inv.getPaymentProofUrl()).isEqualTo("proof.jpg");
+        assertThat(inv.getCustodianNodeId()).isEqualTo(1);
     }
 
     @Test
@@ -294,6 +297,8 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
         when(tuitionChargeRepository.findByRegistrationRequestIdAndStatusForUpdate(1, TuitionChargeStatus.DUE))
                 .thenReturn(Optional.empty());
+
+        when(bankAccountService.resolveManualCustodianId(10, InvoicePaymentMethod.CASH)).thenReturn(10);
 
         service.confirmInvoice(cashReq(), null, 10, OWNER);
 
@@ -304,6 +309,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         assertThat(inv.getBankInfoSnapshot()).isNull();
         assertThat(inv.getPaymentProofUrl()).isNull();
         assertThat(inv.getConfirmedBy()).isEqualTo(99);
+        assertThat(inv.getCustodianNodeId()).isEqualTo(10); // L5: tiền mặt ở quầy node đang xác nhận
         verify(fileService, never()).saveFile(any(), any());
     }
 
@@ -347,7 +353,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         var charge = dueChargeFor(registration);
         var bank = new BankAccount("0123", "Vietcombank", "A", null, true, null);
         var proof = ManualPaymentProof.builder()
-                .id(9).proofUrl("https://cdn/p.jpg").bankAccountSnapshot(bank).reviewedBy(42)
+                .id(9).proofUrl("https://cdn/p.jpg").bankAccountSnapshot(bank).reviewedBy(42).bankOwnerPartnerId(3)
                 .sender(PaymentSenderInfo.of("BA NOI", "MB", "1111", null, "REF9"))
                 .build();
 
@@ -361,6 +367,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         assertThat(inv.getBankInfoSnapshot()).isEqualTo(bank);
         assertThat(inv.getSender().getSenderName()).isEqualTo("BA NOI");
         assertThat(inv.getPaymentProvider()).isNull();
+        assertThat(inv.getCustodianNodeId()).isEqualTo(3); // L5: chủ STK chốt lúc PH nộp ảnh
     }
 
     // ── confirmChargePayment ─────────────────────────────────────────────
@@ -375,7 +382,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.empty());
         var charge = TuitionCharge.builder().id(5).registrationRequestId(1).partnerId(10).build();
 
-        assertThat(service.confirmChargePayment(charge, "PAYOS", "tx1")).isEmpty();
+        assertThat(service.confirmChargePayment(charge, "PAYOS", "tx1", null)).isEmpty();
         verifyNoInteractions(invoiceRepository);
     }
 
@@ -386,7 +393,7 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
         var charge = dueChargeFor(registration);
 
-        assertThat(service.confirmChargePayment(charge, "PAYOS", "tx1")).isEmpty();
+        assertThat(service.confirmChargePayment(charge, "PAYOS", "tx1", null)).isEmpty();
         verifyNoInteractions(invoiceRepository);
     }
 
@@ -396,10 +403,11 @@ class RegistrationServiceImplConfirmInvoiceTest {
         when(registrationRepository.findByIdForUpdate(1)).thenReturn(Optional.of(registration));
         var charge = dueChargeFor(registration);
 
-        var result = service.confirmChargePayment(charge, "PAYOS", "tx1");
+        var result = service.confirmChargePayment(charge, "PAYOS", "tx1", 42);
 
         assertThat(result).isPresent();
         assertThat(result.get().getId()).isEqualTo(777);
+        assertThat(result.get().getCustodianNodeId()).isEqualTo(42); // L5: merchant của link
         assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.CONFIRMED);
         verify(registrationRepository).save(registration);
     }

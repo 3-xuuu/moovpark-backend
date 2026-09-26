@@ -167,7 +167,7 @@ public class TuitionPaymentProviderController {
             HttpServletRequest httpRequest) {
         PaymentVerification result;
         try {
-            var resolved = gatewayResolver.resolveFor(partnerId);
+            var resolved = gatewayResolver.resolveForWebhook(partnerId);
             result = resolved.gateway().verifyWebhook(rawPayload, resolved.credentials());
         } catch (Exception ex) {
             log.error("PayOS webhook lỗi khi resolve/verify: partnerId={}", partnerId, ex);
@@ -223,7 +223,7 @@ public class TuitionPaymentProviderController {
         String clientIp = extractClientIp(httpRequest);
         PaymentVerification result;
         try {
-            var resolved = gatewayResolver.resolveFor(partnerId);
+            var resolved = gatewayResolver.resolveForWebhook(partnerId);
             result = resolved.gateway().verifyWebhook(params, resolved.credentials());
         } catch (Exception ex) {
             log.error("VNPAY tuition IPN lỗi khi resolve/verify: partnerId={}", partnerId, ex);
@@ -282,7 +282,7 @@ public class TuitionPaymentProviderController {
         String clientIp = extractClientIp(httpRequest);
         PaymentVerification result;
         try {
-            var resolved = gatewayResolver.resolveFor(partnerId);
+            var resolved = gatewayResolver.resolveForWebhook(partnerId);
             result = resolved.gateway().verifyWebhook(
                     new StripeWebhookPayload(rawBody, signature), resolved.credentials());
         } catch (Exception ex) {

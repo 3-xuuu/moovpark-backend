@@ -386,7 +386,7 @@ class TuitionChargeServiceImplTest {
                 .amount(BigDecimal.valueOf(1_000_000)).sourceRefId(1).build();
         when(tuitionPaymentIntentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(intent));
         when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(dueCharge()));
-        when(registrationService.confirmChargePayment(any(), any(), any())).thenReturn(Optional.empty());
+        when(registrationService.confirmChargePayment(any(), any(), any(), any())).thenReturn(Optional.empty());
 
         assertThat(service.applyOnlinePayment(1L, 1_000_000L, "tx1", "PAYOS")).isFalse();
         verify(tuitionChargeRepository, never()).save(any());
@@ -443,18 +443,19 @@ class TuitionChargeServiceImplTest {
         assertThat(charge.getStatus()).isEqualTo(TuitionChargeStatus.PAID);
         assertThat(charge.getInvoiceId()).isEqualTo(777);
         // KHÔNG được gọi nhánh online — 2 luồng loại trừ nhau.
-        verify(registrationService, never()).confirmChargePayment(any(), any(), any());
+        verify(registrationService, never()).confirmChargePayment(any(), any(), any(), any());
     }
 
     @Test
     void applyOnlinePayment_success_settlesChargeAndIntent() {
+        // L5: merchant đã tạo link (42) phải đi tới invoice làm "người giữ tiền".
         var intent = TuitionPaymentIntent.builder().id(1L).status(TuitionPaymentIntentStatus.PENDING)
-                .amount(BigDecimal.valueOf(1_000_000)).sourceRefId(1).build();
+                .amount(BigDecimal.valueOf(1_000_000)).sourceRefId(1).gatewayPartnerId(42).build();
         when(tuitionPaymentIntentRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(intent));
         var charge = dueCharge();
         when(tuitionChargeRepository.findByIdForUpdate(1)).thenReturn(Optional.of(charge));
         var invoice = Invoice.builder().id(555).build();
-        when(registrationService.confirmChargePayment(charge, "PAYOS", "tx1")).thenReturn(Optional.of(invoice));
+        when(registrationService.confirmChargePayment(charge, "PAYOS", "tx1", 42)).thenReturn(Optional.of(invoice));
 
         assertThat(service.applyOnlinePayment(1L, 1_000_000L, "tx1", "PAYOS")).isTrue();
 

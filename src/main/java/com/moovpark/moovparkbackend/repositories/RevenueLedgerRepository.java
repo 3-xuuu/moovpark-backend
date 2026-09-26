@@ -177,7 +177,7 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
      * TRUC TIEP cua Complex root (MoovPass standalone / top-up do chinh Complex
      * phat hanh) — service se gan ten root cho dong nay.
      * <p>
-     * <b>WHY loai REGISTRATION_REVERSAL ({@code :excluded}):</b> he thong hien tai
+     * <b>WHY loai cac dong reversal ({@code :excluded}):</b> he thong hien tai
      * khong xu ly hoan tien. View doanh thu chi phan anh tien thu vao, khong tru
      * reversal — tranh meo so dong gop cua tung partner.
      * <p>
@@ -193,14 +193,56 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
                    COUNT(r)
             FROM RevenueLedger r
             WHERE r.complexId = :complexId
-              AND r.sourceType <> :excluded
+              AND r.sourceType NOT IN :excluded
               AND r.occurredAt BETWEEN :from AND :to
             GROUP BY r.zoneId
             ORDER BY COALESCE(SUM(r.grossAmount), 0) DESC
             """)
     List<Object[]> partnerBreakdownComplex(
             @Param("complexId") Integer complexId,
-            @Param("excluded") RevenueSourceType excluded,
+            @Param("excluded") java.util.Collection<RevenueSourceType> excluded,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    /**
+     * L5 — tiền do tung chi nhanh BAN, chia theo node dang GIU, cho 1 root.
+     * <p>
+     * WHY chi zone_id NOT NULL: cau hoi la "root dang giu ho chi nhanh bao nhieu" — khoan
+     * root tu ban thi root tu giu, khong phat sinh cong no noi bo.
+     * WHY loai reversal: huy khong dong nghia hoan tien (RegistrationServiceImpl.cancelConfirmed)
+     * — tien van dang nam o node giu, mirror partnerBreakdownComplex.
+     * <p>
+     * Projection: [zoneId, custodianNodeId (nullable = du lieu truoc V7), sumGross].
+     */
+    @Query("""
+            SELECT r.zoneId, r.custodianNodeId, COALESCE(SUM(r.grossAmount), 0)
+            FROM RevenueLedger r
+            WHERE r.complexId = :complexId
+              AND r.zoneId IS NOT NULL
+              AND r.sourceType NOT IN :excluded
+              AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.zoneId, r.custodianNodeId
+            """)
+    List<Object[]> custodyByBranchComplex(
+            @Param("complexId") Integer complexId,
+            @Param("excluded") java.util.Collection<RevenueSourceType> excluded,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to
+    );
+
+    /** L5 — ban cho 1 chi nhanh. Projection: [custodianNodeId (nullable), sumGross]. */
+    @Query("""
+            SELECT r.custodianNodeId, COALESCE(SUM(r.grossAmount), 0)
+            FROM RevenueLedger r
+            WHERE r.zoneId = :zoneId
+              AND r.sourceType NOT IN :excluded
+              AND r.occurredAt BETWEEN :from AND :to
+            GROUP BY r.custodianNodeId
+            """)
+    List<Object[]> custodyZone(
+            @Param("zoneId") Integer zoneId,
+            @Param("excluded") java.util.Collection<RevenueSourceType> excluded,
             @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to
     );
@@ -216,7 +258,7 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
      * xuat hien nhu 1 "branch" trong ma tran thay vi bien mat. Mirror
      * {@link #partnerBreakdownComplex} (service gan ten root cho dong nay).
      * <p>
-     * WHY loai REGISTRATION_REVERSAL: mirror partnerBreakdownComplex — view doanh
+     * WHY loai cac dong reversal: mirror partnerBreakdownComplex — view doanh
      * thu chi phan anh tien thu vao. Reversal la tin hieu CHURN (dem so luong),
      * duoc tinh rieng o {@link #aggregateReversalCountByBranch}, khong phai tin
      * hieu tien nen khong tru vao gross o day.
@@ -236,7 +278,7 @@ public interface RevenueLedgerRepository extends JpaRepository<RevenueLedger, In
             FROM revenue_ledger r
             WHERE r.complex_id = :rootId
               AND COALESCE(r.zone_id, r.complex_id) IN (:branchIds)
-              AND r.source_type <> 'REGISTRATION_REVERSAL'
+              AND r.source_type NOT IN ('REGISTRATION_REVERSAL', 'EVENT_TICKET_REVERSAL')
               AND r.occurred_at BETWEEN :prevFrom AND :to
             GROUP BY COALESCE(r.zone_id, r.complex_id)
             """, nativeQuery = true)

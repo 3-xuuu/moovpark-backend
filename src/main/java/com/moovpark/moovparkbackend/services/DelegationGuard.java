@@ -64,12 +64,19 @@ public class DelegationGuard {
     private boolean isDelegated(Integer callerPartnerId, DelegatedCapability capability) {
         Partner caller = partnerRepository.findById(callerPartnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partner not found: " + callerPartnerId));
+        return isDelegated(caller, capability);
+    }
 
-        if (caller.getParentId() == null || caller.isCenter() || caller.isComplex()) {
+    /**
+     * Bản không ném lỗi, cho các luồng phải ĐỔI HÀNH VI theo uỷ quyền thay vì chặn —
+     * ví dụ định tuyến tiền (L2): chi nhánh bị gỡ quyền thì tiền rơi về STK/cổng của root.
+     */
+    public boolean isDelegated(Partner partner, DelegatedCapability capability) {
+        if (partner.getParentId() == null || partner.isCenter() || partner.isComplex()) {
             return true;
         }
 
-        List<DelegatedCapability> caps = caller.getDelegatedCapabilities();
+        List<DelegatedCapability> caps = partner.getDelegatedCapabilities();
         return caps != null && caps.contains(capability);
     }
 

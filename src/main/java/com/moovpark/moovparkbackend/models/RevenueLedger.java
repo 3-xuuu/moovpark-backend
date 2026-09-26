@@ -73,6 +73,14 @@ public class RevenueLedger extends BaseEntity {
     @Column(name = "zone_id")
     private Integer zoneId;
 
+    /**
+     * L5: node đang GIỮ tiền — chép từ {@code Invoice.custodianNodeId} lúc ghi sổ. Người
+     * bán vẫn là zone_id/complex_id; hai cột lệch nhau nghĩa là một node đang giữ hộ tiền
+     * của node kia (nền cho đối soát root ↔ chi nhánh, P3). NULL = dữ liệu trước V7.
+     */
+    @Column(name = "custodian_node_id")
+    private Integer custodianNodeId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "source_type", nullable = false, length = 40)
     private RevenueSourceType sourceType;
@@ -81,6 +89,9 @@ public class RevenueLedger extends BaseEntity {
      * ID của entity gốc tuỳ theo {@code sourceType}:
      *  - REGISTRATION_FEE / REGISTRATION_REVERSAL → registration_request_id.
      *  - MOOVPASS_STANDALONE → moov_pass_key_id.
+     *  - MOOVPASS_TOPUP → moov_pass_key_id (nhiều dòng / thẻ, mỗi lần nạp 1 dòng).
+     *  - GUEST_ORDER → guest_order_id.
+     *  - EVENT_TICKET / EVENT_TICKET_REVERSAL → event_registration_id.
      */
     @Column(name = "source_ref_id", nullable = false)
     private Integer sourceRefId;

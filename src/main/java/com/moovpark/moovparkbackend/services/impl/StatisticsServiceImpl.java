@@ -319,12 +319,19 @@ public class StatisticsServiceImpl implements StatisticsService {
                 LocalDateTime monthEnd = LocalDateTime.now();
                 List<Invoice> monthlyInvoices = invoiceRepository.findConfirmedInRange(
                                 poolIds, InvoiceStatus.CONFIRMED, monthStart, monthEnd);
+                java.util.Set<Integer> invoicedEventRegistrationIds = monthlyInvoices.stream()
+                                .map(Invoice::getEventRegistrationId).filter(java.util.Objects::nonNull)
+                                .collect(Collectors.toSet());
                 List<com.moovpark.moovparkbackend.models.EventRegistration> monthlyEvents =
                                 eventRegistrationRepository.findConfirmedRevenueInRange(
-                                                poolIds, monthStart, monthEnd);
+                                                poolIds, monthStart, monthEnd).stream()
+                                                .filter(reg -> !invoicedEventRegistrationIds.contains(reg.getId()))
+                                                .toList();
 
                 // WHY gop ca invoice + event: doanh thu thang phan anh tong tien zone thu duoc,
                 //   khong tach source o KPI overview (FE muon tach co the dung /revenue page).
+                //   Duyet dang ky su kien da tao Invoice → chi con dang ky cu (truoc khi co
+                //   Invoice) moi cong tu EventRegistration, nhu trang /revenue.
                 BigDecimal invoiceRevenue = monthlyInvoices.stream()
                                 .map(i -> i.getAmount() != null ? i.getAmount() : BigDecimal.ZERO)
                                 .reduce(BigDecimal.ZERO, BigDecimal::add);
