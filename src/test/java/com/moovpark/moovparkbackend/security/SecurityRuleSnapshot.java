@@ -55,8 +55,9 @@ final class SecurityRuleSnapshot {
                     "/api/partner/teachers/admin/**", "/api/admin/talent/**", "/api/partner/affiliate/**",
                     "/api/academy/admin/**", "/api/system/ai/**"), of("SYSTEM_ADMIN")),
 
-            new Rule(List.of("/api/partner/revenue", "/api/partner/revenue/**",
-                    "/api/statistics/center/revenue"), of("CENTER", "COMPLEX", "PARTNER")),
+            // L8: + ACCOUNTANT. L12: bỏ /api/statistics/center/revenue (endpoint đã xoá).
+            new Rule(List.of("/api/partner/revenue", "/api/partner/revenue/**"),
+                    of("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")),
 
             // docs/EXECUTIVE_DASHBOARD_PLAN.md đợt A (24/09/2026): EXECUTIVE_DASHBOARD_ROUTES
             // đứng NGAY SAU REVENUE_ROUTES và TRƯỚC PAYMENT_CHECKOUT_ROUTES trong
@@ -111,6 +112,10 @@ final class SecurityRuleSnapshot {
 
             new Rule(List.of("/api/partner/finance-settings"),
                     of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT", "SALES", "ACADEMIC", "HR")),
+
+            // L9: xác nhận thanh toán học phí mở thêm ACCOUNTANT — đứng TRƯỚC luật registrations.
+            new Rule(HttpMethod.POST, List.of("/api/partner/registrations/confirm-invoice"),
+                    of("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")),
 
             new Rule(List.of("/api/partner/registrations", "/api/partner/registrations/**",
                     "/api/partner/tuition-plans", "/api/partner/tuition-plans/**"),

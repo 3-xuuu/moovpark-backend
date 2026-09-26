@@ -626,7 +626,7 @@ public class StatisticsServiceImpl implements StatisticsService {
                 Partner currentAdmin = partnerRepository.findById(centerId)
                                 .orElseThrow(() -> new RuntimeException("Partner not found"));
 
-                // WHY: see getCenterRevenueReport — currency luôn lấy từ root (Complex/Center).
+                // WHY: currency luôn lấy từ root (Complex/Center) — xem resolveCurrencyRoot.
                 Partner currencyRoot = resolveCurrencyRoot(currentAdmin);
 
                 boolean isRoot = currentAdmin.getType() == PartnerType.CENTER
@@ -691,222 +691,6 @@ public class StatisticsServiceImpl implements StatisticsService {
                                 com.moovpark.moovparkbackend.utils.CurrencyResolver.fromCountry(currencyRoot.getCountry()));
         }
 
-        @Override
-        @Transactional(readOnly = true)
-        public StatisticsResponses.CenterRevenueReport getCenterRevenueReport(
-                        Integer centerId, LocalDate fromDate, LocalDate toDate) {
-
-                LocalDateTime from = fromDate.atStartOfDay();
-                LocalDateTime to = toDate.atTime(23, 59, 59);
-
-                Partner currentAdmin = partnerRepository.findById(centerId)
-                                .orElseThrow(() -> new RuntimeException("Partner not found"));
-
-                // WHY: Currency MUST resolve từ root tenant (COMPLEX/CENTER) chứ không phải
-                // currentAdmin trực tiếp. Zone (PARTNER có parent=COMPLEX) thường để country=null,
-                // nên dùng currency của Complex parent — tránh tình trạng Complex hiển thị VND
-                // nhưng zone con hiển thị $ (do fallback SGD khi country null).
-                Partner currencyRoot = resolveCurrencyRoot(currentAdmin);
-
-                // WHY: COMPLEX cũng phải include children (zones) giống CENTER — khác biệt duy nhất
-                // giữa CENTER và COMPLEX là model vận hành, còn revenue aggregation logic giống nhau.
-                List<Partner> relevantPartners;
-                if (currentAdmin.getType() == PartnerType.CENTER
-                                || currentAdmin.getType() == PartnerType.COMPLEX) {
-                        relevantPartners = new ArrayList<>(partnerRepository.findByParentId(centerId));
-                        relevantPartners.add(currentAdmin);
-                } else {
-                        relevantPartners = List.of(currentAdmin);
-                }
-
-                List<Integer> partnerIds = relevantPartners.stream().map(Partner::getId).toList();
-                Integer rootId = currencyRoot.getId();
-
-                long totalKeys = 0;
-                BigDecimal totalRevenue = BigDecimal.ZERO;
-                List<StatisticsResponses.DailyKeyStats> dailyTrend = new ArrayList<>();
-                List<StatisticsResponses.PartnerRevenueItem> partnerBreakdown = new ArrayList<>();
-
-                // WHY: Center revenue report = single-currency (currency cua root tenant).
-                //   DailyKeyStats can currencyCode → resolve 1 lan, dung lai cho moi entry.
-                final String reportCurrency = com.moovpark.moovparkbackend.utils.CurrencyResolver
-                                .fromCountry(currencyRoot.getCountry());
-
-                if (!partnerIds.isEmpty()) {
-
-                        // Aggregation maps — gop revenue tu nhieu source (MoovPass + Invoice) vao
-                        // cung dailyTrend/partnerBreakdown de UI render thong nhat.
-                        Map<String, BigDecimal> dailyRevenueMap = new java.util.HashMap<>();
-                        Map<String, Long> dailyKeysMap = new java.util.HashMap<>();
-                        Map<Integer, BigDecimal> partnerRevenueMap = new java.util.HashMap<>();
-                        Map<Integer, Long> partnerKeysMap = new java.util.HashMap<>();
-
-                        Map<Integer, String> partnerNames = relevantPartners.stream()
-                                        .collect(Collectors.toMap(Partner::getId, Partner::getName));
-
-                        List<Invoice> confirmedInvoices = invoiceRepository.findConfirmedInRange(
-                                        partnerIds, InvoiceStatus.CONFIRMED, from, to);
-                        java.util.Set<Integer> invoicedGuestOrderIds = confirmedInvoices.stream()
-                                        .map(Invoice::getGuestOrderId).filter(java.util.Objects::nonNull)
-                                        .collect(java.util.stream.Collectors.toSet());
-                        java.util.Set<Integer> invoicedEventRegistrationIds = confirmedInvoices.stream()
-                                        .map(Invoice::getEventRegistrationId).filter(java.util.Objects::nonNull)
-                                        .collect(java.util.stream.Collectors.toSet());
-
-                        // ─────────────────── SOURCE 1: MoovPass keys (chi ROOT) ───────────────────
-                        // WHY chi count keys cua root: Zone khong duoc cap quyen tao MoovPass —
-                        //   chi Complex/Center moi sinh key. Neu loop het partnerIds se nham
-                        //   keys cua root duoc gan vao zone (boi partnerId trong MoovPassKey
-                        //   tro ve owner sinh key, ma owner luon la root).
-                        //
-                        // WHY thêm guard `isCallerRoot`: truoc day query luon dung rootId nen
-                        //   khi Zone admin (PARTNER) goi API → van keo MoovPass cua Complex cha
-                        //   vao bao cao cua zone → zone "thay het doanh thu". Zone phai chi nhin
-                        //   thay invoice/event cua chinh no, KHONG dinh moovpass cua root.
-                        boolean isCallerRoot = currentAdmin.getId().equals(rootId);
-
-                        if (isCallerRoot) {
-                                Map<String, CenterKeyConfig> activeConfigMap = keyConfigRepository.findByEffectiveToIsNull()
-                                                .stream()
-                                                .collect(Collectors.toMap(
-                                                                c -> c.getCenterId() + "_" + c.getPassType(),
-                                                                c -> c,
-                                                                (existing, replacement) -> existing));
-
-                                List<MoovPassKey> keys = keyRepository.findWithDetailsByPartnerIds(List.of(rootId)).stream()
-                                                .filter(k -> !k.getGeneratedAt().isBefore(from)
-                                                                && !k.getGeneratedAt().isAfter(to))
-                                                .filter(k -> k.getGuestOrderId() == null
-                                                                || !invoicedGuestOrderIds.contains(k.getGuestOrderId()))
-                                                .toList();
-
-                                totalKeys = keys.size();
-
-                                for (MoovPassKey k : keys) {
-                                        CenterKeyConfig config = activeConfigMap.get(rootId + "_" + k.getPassType());
-                                        BigDecimal price = calculateKeyRevenue(config, k);
-                                        totalRevenue = totalRevenue.add(price);
-
-                                        String dateStr = k.getGeneratedAt().toLocalDate().toString();
-                                        dailyKeysMap.merge(dateStr, 1L, Long::sum);
-                                        dailyRevenueMap.merge(dateStr, price, BigDecimal::add);
-
-                                        partnerKeysMap.merge(rootId, 1L, Long::sum);
-                                        partnerRevenueMap.merge(rootId, price, BigDecimal::add);
-                                }
-                        }
-
-                        // ─────────────────── SOURCE 2: Invoice CONFIRMED (zones) ───────────────────
-                        // WHY: Zone khong tao MoovPass nhung tao lop/registration. Revenue cua zone
-                        //   = sum Invoice.amount status=CONFIRMED, theo confirmedAt window. Filter
-                        //   ra rootId de tranh double-count neu root tinh co invoice rieng (kich ban
-                        //   hiem, nhung defensive).
-                        if (!partnerIds.isEmpty()) {
-                                List<Invoice> invoices = confirmedInvoices.stream()
-                                                .filter(inv -> inv.getGuestOrderId() != null
-                                                                || inv.getEventRegistrationId() != null
-                                                                || !rootId.equals(inv.getPartnerId()))
-                                                .toList();
-
-                                for (Invoice inv : invoices) {
-                                        BigDecimal amount = inv.getAmount() != null ? inv.getAmount() : BigDecimal.ZERO;
-                                        Integer pid = inv.getPartnerId();
-                                        totalRevenue = totalRevenue.add(amount);
-
-                                        // WHY confirmedAt cho bucket date: phai khop voi window query.
-                                        //   Neu dung createdAt thi keo theo invoice pending tu thang truoc
-                                        //   moi confirm trong range → date bucket lech.
-                                        String dateStr = inv.getConfirmedAt().toLocalDate().toString();
-                                        dailyKeysMap.merge(dateStr, 1L, Long::sum); // count invoice nhu 1 "transaction"
-                                        dailyRevenueMap.merge(dateStr, amount, BigDecimal::add);
-
-                                        partnerKeysMap.merge(pid, 1L, Long::sum);
-                                        partnerRevenueMap.merge(pid, amount, BigDecimal::add);
-                                }
-                        }
-
-                        // ─────────────────── SOURCE 3: EventRegistration CONFIRMED ───────────────────
-                        // WHY: Event paid (price > 0) tao revenue khi admin approve registration.
-                        //   Scope = partnerIds (root co the to chuc event truc tiep + zones).
-                        //   Aggregate cung partnerKeysMap/partnerRevenueMap → 1 zone gop ca invoice
-                        //   + event vao 1 row breakdown (don gian UI, sourceType="INVOICE" generic
-                        //   nghia "zone earnings" — chua tach rieng vi UX over-engineering).
-                        // ─────────────────── Build response ───────────────────
-                        // Legacy event confirmations predate sale invoices. Keep them as a
-                        // fallback; new confirmations are already counted by invoice above.
-                        if (!partnerIds.isEmpty()) {
-                                List<com.moovpark.moovparkbackend.models.EventRegistration> eventRegs =
-                                                eventRegistrationRepository.findConfirmedRevenueInRange(
-                                                                partnerIds, from, to).stream()
-                                                                .filter(reg -> !invoicedEventRegistrationIds.contains(reg.getId()))
-                                                                .toList();
-
-                                for (var reg : eventRegs) {
-                                        BigDecimal amount = reg.getAmount();
-                                        Integer pid = reg.getPartnerId();
-                                        totalRevenue = totalRevenue.add(amount);
-
-                                        String dateStr = reg.getConfirmedAt().toLocalDate().toString();
-                                        dailyKeysMap.merge(dateStr, 1L, Long::sum);
-                                        dailyRevenueMap.merge(dateStr, amount, BigDecimal::add);
-
-                                        partnerKeysMap.merge(pid, 1L, Long::sum);
-                                        partnerRevenueMap.merge(pid, amount, BigDecimal::add);
-                                }
-                        }
-
-                        for (String dateStr : dailyKeysMap.keySet()) {
-                                dailyTrend.add(new StatisticsResponses.DailyKeyStats(
-                                                dateStr, dailyKeysMap.get(dateStr),
-                                                dailyRevenueMap.get(dateStr), reportCurrency));
-                        }
-                        dailyTrend.sort((a, b) -> a.date().compareTo(b.date()));
-
-                        for (Integer pId : partnerKeysMap.keySet()) {
-                                long count = partnerKeysMap.get(pId);
-                                BigDecimal rev = partnerRevenueMap.get(pId);
-
-                                double pct = 0;
-                                if (totalRevenue.compareTo(BigDecimal.ZERO) > 0) {
-                                        pct = rev.doubleValue() / totalRevenue.doubleValue() * 100.0;
-                                }
-
-                                String sourceType = pId.equals(rootId) ? "MOOVPASS" : "INVOICE";
-                                partnerBreakdown.add(new StatisticsResponses.PartnerRevenueItem(
-                                                pId, partnerNames.getOrDefault(pId, "Unknown"), count, rev,
-                                                Math.round(pct * 100.0) / 100.0, sourceType));
-                        }
-
-                        partnerBreakdown.sort((a, b) -> b.revenue().compareTo(a.revenue()));
-                }
-
-                // ─────────────── Platform fee (5%) — COMPLEX + CENTER Hyper License ───────────────
-                // WHY dua fee ve BE (truoc day FE hardcode 0.05): COMPLEX chiu phi nen tang
-                //   voi MoovPark. CENTER mua goi subscription thuong (Trial/Pro/Plus) → mien
-                //   phi nen tang. NHUNG CENTER goi Hyper License = full quyen ngang COMPLEX →
-                //   cung gach 5%. ZONE (caller = PARTNER con) giu 100% hoc phi → fee=0, phi do
-                //   Complex cha gach o cap tong. Quyet dinh "ai chiu phi" la business rule →
-                //   thuoc service layer, khong leak xuong UI. Rate doi sau chi sua 1 cho
-                //   (PLATFORM_FEE_RATE). Khop RevenueLedgerServiceImpl.getSummary.
-                String scope = switch (currentAdmin.getType()) {
-                        case COMPLEX -> "COMPLEX";
-                        case CENTER -> "CENTER";
-                        default -> "ZONE";
-                };
-                boolean isHyperLicenseCenter = currentAdmin.getType() == PartnerType.CENTER
-                                && PlanType.fromDisplayName(currentAdmin.getPlanName()) == PlanType.HYPER_LICENSE;
-                BigDecimal feeRate = (currentAdmin.getType() == PartnerType.COMPLEX || isHyperLicenseCenter)
-                                ? resolvePlatformFeeRate(currentAdmin.getId())
-                                : BigDecimal.ZERO;
-                BigDecimal platformFee = totalRevenue.multiply(feeRate)
-                                .setScale(2, java.math.RoundingMode.HALF_UP);
-                BigDecimal netRevenue = totalRevenue.subtract(platformFee);
-
-                return new StatisticsResponses.CenterRevenueReport(
-                                totalRevenue, totalKeys, dailyTrend, partnerBreakdown, reportCurrency,
-                                scope, feeRate, platformFee, netRevenue);
-        }
-
         /**
          * Check student status la "active/studying" (case-insensitive, ho tro nhieu format).
          *
@@ -944,7 +728,7 @@ public class StatisticsServiceImpl implements StatisticsService {
          * WHY tách helper?
          *   → Zone (PARTNER có parent=COMPLEX) không tự sở hữu currency — currency là thuộc tính
          *     của brand/operation, tức là Complex/Center cha. Logic này dùng nhiều chỗ
-         *     (getCenterDashboard, getCenterRevenueReport) nên extract để DRY.
+         *     (getCenterDashboard, getPartnerDashboardKpi) nên extract để DRY.
          *
          * WHY không loop vô hạn?
          *   → Phân cấp Partner chỉ 2 level: Root (CENTER/COMPLEX) → Child (PARTNER/MOOVPASS).
@@ -959,13 +743,5 @@ public class StatisticsServiceImpl implements StatisticsService {
                         return partnerRepository.findById(who.getParentId()).orElse(who);
                 }
                 return who;
-        }
-
-        /**
-         * Delegate — cong thuc gia key nam o PlatformFeeCalculator de trang
-         * /admin/system/revenue va cac dashboard o day khong the tinh lech nhau.
-         */
-        private BigDecimal calculateKeyRevenue(CenterKeyConfig config, MoovPassKey key) {
-                return platformFeeCalculator.calculateKeyRevenue(config, key);
         }
 }

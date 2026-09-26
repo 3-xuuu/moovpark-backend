@@ -180,12 +180,9 @@ public class SecurityConfig {
                         // Role-based endpoints
                         .requestMatchers(Endpoints.SYSTEM_ADMIN_ROUTES).hasRole("SYSTEM_ADMIN")
                         // ROLE-AUDIT P1-6 (22/09/2026): PHẢI đứng TRƯỚC CHAIN_MANAGEMENT_ROUTES —
-                        //   REVENUE_ROUTES giờ có path chính xác "/api/statistics/center/revenue",
-                        //   là con của "/api/statistics/center/**" bên dưới. requestMatchers khớp
-                        //   theo THỨ TỰ đăng ký (match đầu thắng, không theo độ cụ thể) — để sau sẽ
-                        //   bị CHAIN_MANAGEMENT_ROUTES nuốt mất, y hệt lỗi đã gặp ở
-                        //   MOOVPASS_ADMIN_ROUTES/"/api/reception/moovpass" (P0-6).
-                        .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
+                        //   requestMatchers khớp theo THỨ TỰ đăng ký (match đầu thắng, không theo độ
+                        //   cụ thể). L8: thêm ACCOUNTANT; L12: bỏ /api/statistics/center/revenue.
+                        .requestMatchers(Endpoints.REVENUE_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER", "ACCOUNTANT")
                         // docs/EXECUTIVE_DASHBOARD_PLAN.md: Branch Matrix — xem WHY ở
                         // Endpoints.EXECUTIVE_DASHBOARD_ROUTES.
                         .requestMatchers(Endpoints.EXECUTIVE_DASHBOARD_ROUTES).hasAnyRole("CENTER", "COMPLEX", "PARTNER")
@@ -244,6 +241,9 @@ public class SecurityConfig {
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT")
                         .requestMatchers(Endpoints.FINANCE_SETTINGS_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "ACCOUNTANT", "SALES", "ACADEMIC", "HR")
+                        // L9 — PHẢI đứng trước REGISTRATION_RECEPTION_ROUTES, xem Endpoints.
+                        .requestMatchers(HttpMethod.POST, Endpoints.REGISTRATION_CONFIRM_PAYMENT_ROUTES)
+                        .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES", "ACCOUNTANT")
                         .requestMatchers(Endpoints.REGISTRATION_RECEPTION_ROUTES)
                         .hasAnyRole("CENTER", "COMPLEX", "PARTNER", "RECEPTION", "SALES")
                         .requestMatchers(Endpoints.STAFF_ROUTES).hasAnyRole(Endpoints.STAFF_ROLES)

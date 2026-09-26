@@ -341,6 +341,17 @@ public class Endpoints {
      * {@code MoovPassKeyController}, đơn đăng ký → route {@code /api/partner/registrations}
      * ngay bên dưới).</p>
      */
+    /**
+     * L9 (docs/ROLE_FUNCTION_MAP.md §7): xác nhận thanh toán học phí — thêm ACCOUNTANT so với
+     * REGISTRATION_RECEPTION_ROUTES. Ai THỰC SỰ được bấm vẫn do finance_settings.confirmRoles
+     * quyết định (PartnerRegistrationController gọi assertCanConfirmPayments; SALES chặn cứng); trước
+     * đây route chặn ACCOUNTANT nên chọn "Kế toán" trong cấu hình không có tác dụng.
+     * PHẢI đăng ký TRƯỚC REGISTRATION_RECEPTION_ROUTES (match đầu thắng).
+     */
+    public static final String[] REGISTRATION_CONFIRM_PAYMENT_ROUTES = {
+            "/api/partner/registrations/confirm-invoice",
+    };
+
     public static final String[] REGISTRATION_RECEPTION_ROUTES = {
             "/api/partner/registrations", "/api/partner/registrations/**",
             // Bảng giá học phí center tự quản (docs/TUITION_PLAN.md) — RECEPTION/SALES
@@ -442,15 +453,18 @@ public class Endpoints {
             "/api/partner/invoices", "/api/partner/invoices/**",
     };
 
-    // CENTER/COMPLEX/PARTNER — báo cáo doanh thu.
+    /**
+     * CENTER/COMPLEX/PARTNER + ACCOUNTANT — báo cáo doanh thu (revenue_ledger).
+     *
+     * <p>L8 (docs/ROLE_FUNCTION_MAP.md §7): kế toán xem được — trước đây phải hỏi chủ
+     * trường số liệu. Kế toán gắn root thấy cả chuỗi, gắn chi nhánh thấy chi nhánh (service
+     * scope theo node của người gọi). Lễ tân/học vụ/kinh doanh vẫn không xem (ROLE-AUDIT P1-6).</p>
+     *
+     * <p>L12: bỏ {@code /api/statistics/center/revenue} — endpoint cũ tính doanh thu thẳng từ
+     * Invoice + MoovPassKey (lệch ledger), không client nào còn gọi, đã xoá.</p>
+     */
     public static final String[] REVENUE_ROUTES = {
             "/api/partner/revenue", "/api/partner/revenue/**",
-            // ROLE-AUDIT P1-6 (22/09/2026): trước ở CHAIN_MANAGEMENT_ROUTES chung với
-            // /center/dashboard (mở cho ACADEMIC/RECEPTION) — doanh thu nhạy cảm hơn dashboard
-            // KPI thường, siết riêng chỉ CENTER/COMPLEX/PARTNER. Path CHÍNH XÁC (không /**):
-            // /api/statistics/center/revenue-by-partner (nếu có endpoint con) KHÔNG tự động
-            // theo — chỉ định lại rõ ràng ở đây khi cần.
-            "/api/statistics/center/revenue",
     };
 
     /**

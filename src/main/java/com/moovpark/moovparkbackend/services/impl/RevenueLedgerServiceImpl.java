@@ -411,8 +411,8 @@ public class RevenueLedgerServiceImpl implements RevenueLedgerService {
         // WHY theo type chu KHONG theo scope: CENTER co parentId=null nen scope="COMPLEX"
         //   (de query complex_net). CENTER mua goi subscription thuong (Trial/Pro/Plus)
         //   → KHONG chiu phi nen tang. NHUNG CENTER goi Hyper License = full quyen ngang
-        //   COMPLEX → cung gach 5% nhu COMPLEX. ZONE → 0. Khop voi rule cua
-        //   StatisticsServiceImpl.getCenterRevenueReport de 3 view doanh thu cung 1 con so.
+        //   COMPLEX → cung gach 5% nhu COMPLEX. ZONE → 0. Cung luat voi
+        //   PlatformFeeCalculator.chargesPlatformFee.
         // WHY tinh tren grossTotal (khong netTotal): netTotal la commission split noi bo
         //   (Complex↜Zone), con phi nen tang la MoovPark↜Complex tren tong dong tien chuoi.
         boolean isHyperLicenseCenter = partner.getType() == PartnerType.CENTER

@@ -31,7 +31,4 @@ public interface StatisticsService {
         // ──── Center Admin ────
         StatisticsResponses.CenterDashboardResponse getCenterDashboard(
                         Integer centerId, LocalDate fromDate, LocalDate toDate);
-
-        StatisticsResponses.CenterRevenueReport getCenterRevenueReport(
-                        Integer centerId, LocalDate fromDate, LocalDate toDate);
 }

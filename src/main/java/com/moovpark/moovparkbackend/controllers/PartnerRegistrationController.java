@@ -146,6 +146,9 @@ public class PartnerRegistrationController {
     }
 
     @Operation(summary = "Confirm invoice: upload proof of payment and mark as PAID")
+    // L9: thêm ACCOUNTANT (method-level đè class-level). Người bấm được vẫn do
+    //   finance_settings.confirmRoles quyết định (assertCanConfirmPayments ngay bên dưới).
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','RECEPTION','SALES','ACCOUNTANT')")
     @PostMapping(value = "/confirm-invoice", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<Void> confirmInvoice(
             @Valid @RequestPart("invoice") ConfirmInvoiceRequest request,

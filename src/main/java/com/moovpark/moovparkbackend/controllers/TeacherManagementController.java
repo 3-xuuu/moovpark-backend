@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.controllers;
 import com.moovpark.moovparkbackend.dto.request.CreateTeacherRequest;
 import com.moovpark.moovparkbackend.dto.response.TeacherManagementResponses.*;
 import com.moovpark.moovparkbackend.models.User;
+import com.moovpark.moovparkbackend.exceptions.ForbiddenException;
+import com.moovpark.moovparkbackend.services.CallerContextService;
 import com.moovpark.moovparkbackend.services.PartnerService;
 import com.moovpark.moovparkbackend.services.TeacherManagementService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -43,6 +45,7 @@ public class TeacherManagementController {
 
     private final TeacherManagementService teacherService;
     private final PartnerService partnerService;
+    private final CallerContextService callerContextService;
 
     /** @deprecated Use {@link #pageTeachers}. */
     @Deprecated
@@ -81,7 +84,7 @@ public class TeacherManagementController {
             @RequestPart(value = "certificateFiles", required = false) MultipartFile[] certificateFiles,
             @RequestParam(value = "certificateTitles", required = false) String[] certificateTitles,
             @AuthenticationPrincipal User user) {
-        teacherService.createTeacher(request, avatarFile, certificateFiles, certificateTitles, getPartnerId(user));
+        teacherService.createTeacher(request, avatarFile, certificateFiles, certificateTitles, rootPoolId(user));
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
@@ -95,7 +98,7 @@ public class TeacherManagementController {
             @RequestPart(value = "certificateFiles", required = false) MultipartFile[] certificateFiles,
             @RequestParam(value = "certificateTitles", required = false) String[] certificateTitles,
             @AuthenticationPrincipal User user) {
-        teacherService.updateTeacher(id, request, avatarFile, certificateFiles, certificateTitles, getPartnerId(user));
+        teacherService.updateTeacher(id, request, avatarFile, certificateFiles, certificateTitles, rootPoolId(user));
         return ResponseEntity.ok().build();
     }
 
@@ -106,7 +109,7 @@ public class TeacherManagementController {
             @PathVariable Integer id,
             @PathVariable Integer certId,
             @AuthenticationPrincipal User user) {
-        teacherService.deleteCertificate(id, certId, getPartnerId(user));
+        teacherService.deleteCertificate(id, certId, rootPoolId(user));
         return ResponseEntity.ok().build();
     }
 
@@ -118,7 +121,7 @@ public class TeacherManagementController {
             @PathVariable Integer id,
             @RequestParam boolean active,
             @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(teacherService.toggleStatus(id, active, getPartnerId(user)));
+        return ResponseEntity.ok(teacherService.toggleStatus(id, active, rootPoolId(user)));
     }
 
     @Operation(summary = "Toggle teacher visibility on public web (showOnWeb)")
@@ -128,7 +131,7 @@ public class TeacherManagementController {
             @PathVariable Integer id,
             @RequestParam boolean show,
             @AuthenticationPrincipal User user) {
-        teacherService.toggleShowOnWeb(id, show, getPartnerId(user));
+        teacherService.toggleShowOnWeb(id, show, rootPoolId(user));
         return ResponseEntity.ok().build();
     }
 
@@ -145,7 +148,7 @@ public class TeacherManagementController {
     public ResponseEntity<Void> sendInvitation(
             @PathVariable Integer teacherId,
             @AuthenticationPrincipal User user) {
-        teacherService.sendInvitation(teacherId, getPartnerId(user));
+        teacherService.sendInvitation(teacherId, rootPoolId(user));
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 
@@ -162,7 +165,7 @@ public class TeacherManagementController {
     public ResponseEntity<Void> approveApplication(
             @PathVariable Integer id,
             @AuthenticationPrincipal User user) {
-        teacherService.approveApplication(id, getPartnerId(user));
+        teacherService.approveApplication(id, rootPoolId(user));
         return ResponseEntity.ok().build();
     }
 
@@ -172,12 +175,29 @@ public class TeacherManagementController {
     public ResponseEntity<Void> rejectApplication(
             @PathVariable Integer id,
             @AuthenticationPrincipal User user) {
-        teacherService.rejectApplication(id, getPartnerId(user));
+        teacherService.rejectApplication(id, rootPoolId(user));
         return ResponseEntity.ok().build();
     }
 
     private Integer getPartnerId(User user) {
         return partnerService.findByUserId(user.getId()).id();
+    }
+
+    /**
+     * L6 (docs/ROLE_FUNCTION_MAP.md §6, quyết định Q2): pool giáo viên chỉ quản ở ROOT.
+     *
+     * <p>Trước đây mọi thao tác ghi dùng node của người gọi: học vụ/HR gắn chi nhánh tạo
+     * giáo viên thì {@code rootTenantId} = id CHI NHÁNH → giáo viên nằm ngoài pool root,
+     * và chính người tạo cũng không thấy (danh sách của chi nhánh lọc theo phân công).
+     * Chi nhánh làm việc với giáo viên qua /teacher-assignments.</p>
+     */
+    private Integer rootPoolId(User user) {
+        var ctx = callerContextService.resolve(user);
+        if (!ctx.isRootNode()) {
+            throw new ForbiddenException(
+                    "The teacher pool is managed at the center level. Branches assign teachers via Teacher Assignments.");
+        }
+        return ctx.partnerId();
     }
 
     // ──────────────────── System Admin Endpoints ────────────────────

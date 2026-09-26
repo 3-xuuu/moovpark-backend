@@ -81,7 +81,10 @@ public class SubscriptionController {
      */
     @Operation(summary = "Get current plan usage vs limits (for FE quota mirror)")
     @GetMapping("/plan-usage")
-    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER')")
+    // L14: HR đọc được — trang Tuyển dụng lấy allowRecruitment từ đây để hiện banner kích
+    //   hoạt Talent. Trước đây HR nhận 403 → usage=null → trang tưởng "không bị chặn", bấm
+    //   tạo tin mới thì BE báo lỗi (assertEntitled). Nhân viên khác vẫn 403.
+    @PreAuthorize("hasAnyRole('CENTER','COMPLEX','PARTNER','HR')")
     public ResponseEntity<PlanUsageResponse> getPlanUsage(@AuthenticationPrincipal User user) {
         Integer partnerId = getPartnerId(user);
         return ResponseEntity.ok(PlanUsageResponse.from(

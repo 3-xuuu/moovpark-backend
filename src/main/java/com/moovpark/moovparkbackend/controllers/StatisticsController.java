@@ -124,20 +124,7 @@ public class StatisticsController {
                 scopeNodeOf(user), fromDate, toDate));
     }
 
-    @Operation(summary = "Center Admin: Get revenue statistics per center")
-    @GetMapping("/center/revenue")
-    public ResponseEntity<CenterRevenueReport> getCenterRevenue(
-            @RequestParam(required = false) Integer centerId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
-            @AuthenticationPrincipal User user) {
-
-        if (fromDate == null)
-            fromDate = LocalDate.now().minusDays(30);
-        if (toDate == null)
-            toDate = LocalDate.now();
-
-        return ResponseEntity.ok(statisticsService.getCenterRevenueReport(
-                scopeNodeOf(user), fromDate, toDate));
-    }
+    // L12 (docs/ROLE_FUNCTION_MAP.md §7): GET /center/revenue đã xoá — tính doanh thu thẳng từ
+    // Invoice + MoovPassKey, lệch revenue_ledger (giá key phình sau nạp buổi), không client nào
+    // gọi. Doanh thu tenant: GET /api/partner/revenue/summary (PartnerRevenueController).
 }
