@@ -799,8 +799,13 @@ public class LeadServiceImpl implements LeadService {
 
         // Dedupe theo SĐT hoặc email (blind index) tại node, cửa sổ 7 ngày.
         LocalDateTime since = LocalDateTime.now().minusDays(AI_DEDUPE_DAYS);
+        // leadId chỉ hợp lệ khi lead do CHÍNH chat này tạo (note luôn có dòng "Chat: <chatId>"): chặn
+        // nhiều lớp với ai-service — lead_id lạ (prompt injection, bug) không được ghi vào lead khách khác
+        // cùng node (review AI 2026-09-25 P0-6). Không khớp → rơi xuống dedupe theo SĐT/email như lead mới.
+        String chatMarker = "Chat: " + request.chatId();
         Lead existing = request.leadId() == null ? null : leadRepository.findById(request.leadId())
                 .filter(l -> l.getSource() == LeadSource.AI_CHAT && l.getSourcePartnerId().equals(nodeId))
+                .filter(l -> l.getNote() != null && l.getNote().lines().anyMatch(chatMarker::equals))
                 .orElse(null);
         if (existing == null) existing = leadRepository.findSiblingLeadsAtNode(nodeId, -1, email, phone).stream()
                 .filter(l -> l.getCreatedAt() != null && l.getCreatedAt().isAfter(since))

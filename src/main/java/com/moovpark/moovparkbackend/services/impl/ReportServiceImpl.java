@@ -275,6 +275,14 @@ public class ReportServiceImpl implements ReportService {
         var rows = ReportAiDraftSupport.flatten(template, request.results());
         var scores = ReportAiDraftSupport.sectionScores(rows);
 
+        // Che tên thật (bé + bạn cùng lớp) trong mọi văn bản tự do trước khi rời BE (review AI P2-10).
+        var classmateNames = studentClassRepository.findByClassIdWithStudent(request.classId()).stream()
+                .map(sc -> sc.getStudent())
+                .filter(st -> st != null && !st.getId().equals(student.getId()))
+                .map(st -> st.getFullName())
+                .toList();
+        var names = ReportAiDraftSupport.NameMasker.of(student.getFullName(), classmateNames);
+
         boolean sessionReport = "SESSION".equalsIgnoreCase(request.periodType()) && request.sessionDate() != null;
 
         // Với report theo buổi, chỉ so với report có ngày nghiệp vụ TRƯỚC buổi đang chọn — không
@@ -284,7 +292,7 @@ public class ReportServiceImpl implements ReportService {
                 : findPreviousReport(request.studentId(), rootTenantId, null, null);
         String previous = previousReport == null || previousReport.getComment() == null || previousReport.getComment().isBlank()
                 ? null
-                : (previousReport.getComment().length() > 600
+                : names.apply(previousReport.getComment().length() > 600
                         ? previousReport.getComment().substring(0, 600) : previousReport.getComment());
         var previousScores = sectionScoresOfReport(previousReport);
 
@@ -352,7 +360,7 @@ public class ReportServiceImpl implements ReportService {
             m.put("submitted", submitted);
             m.put("late", isLateSubmission);
             m.put("grade", sub.map(com.moovpark.moovparkbackend.models.AssignmentSubmission::getGrade).orElse(null));
-            m.put("feedback", sub.map(com.moovpark.moovparkbackend.models.AssignmentSubmission::getFeedback).orElse(null));
+            m.put("feedback", names.apply(sub.map(com.moovpark.moovparkbackend.models.AssignmentSubmission::getFeedback).orElse(null)));
             homeworkItems.add(m);
         }
         // Đếm/tỉ lệ tính trên TOÀN BỘ bài trong kỳ; `items` gửi tối đa 10 bài GẦN NHẤT (tránh
@@ -368,7 +376,7 @@ public class ReportServiceImpl implements ReportService {
         // Micro-note GV ghi mỗi buổi điểm danh (Mục 2 — nguồn quan sát thật duy nhất giữa 2 kỳ
         // báo cáo). Tối đa 20 dòng gần nhất tránh phình token với lớp học lâu.
         var sessionNotesAll = attendanceRepository.findSessionNotesByStudentAndClassInRange(request.studentId(), request.classId(), periodFrom, periodTo);
-        var sessionNotes = sessionNotesAll.size() > 20 ? sessionNotesAll.subList(sessionNotesAll.size() - 20, sessionNotesAll.size()) : sessionNotesAll;
+        var sessionNotes = names.apply(sessionNotesAll.size() > 20 ? sessionNotesAll.subList(sessionNotesAll.size() - 20, sessionNotesAll.size()) : sessionNotesAll);
 
         // Ưu tiên ngôn ngữ PH TỰ CHỌN ở family-web — trước đây `lang` chỉ nhận
         // request.lang() = ngôn ngữ GIAO DIỆN của GV/admin đang bấm "AI gợi ý"
@@ -414,7 +422,7 @@ public class ReportServiceImpl implements ReportService {
             m.put("section", r.section());
             m.put("label", r.label());
             m.put("type", r.type() == null ? "TEXT" : r.type());
-            m.put("value", r.value());
+            m.put("value", names.apply(r.value()));
             m.put("max", r.max());
             return m;
         }).toList());
@@ -427,7 +435,7 @@ public class ReportServiceImpl implements ReportService {
         body.put("homework", homework);
         body.put("lessons_covered", lessonsCovered);
         body.put("session_notes", sessionNotes);
-        body.put("teacher_notes", request.teacherNotes());
+        body.put("teacher_notes", names.apply(request.teacherNotes()));
         body.put("previous_report_summary", previous);
 
         var json = aiServiceClient.reportDraft(body);
