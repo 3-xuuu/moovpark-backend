@@ -120,9 +120,9 @@ public class TenantServiceImpl implements TenantService {
         if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
             throw new ResourceNotFoundException("Tenant not found: " + slug);
         }
-        // Cùng điều kiện với resolveTenantRoot — lệch nhau thì visitor thấy "đang hoạt
-        // động" nhưng mọi endpoint dữ liệu lại 404 (hoặc ngược lại).
-        boolean active = !isTrialPlan(partner) && canHaveTenantPage(partner);
+        // CÙNG hàm với resolveTenantRoot (không phải "cùng điều kiện" viết lại) — nên
+        // không thể lệch kiểu visitor thấy "đang hoạt động" mà endpoint dữ liệu trả 404.
+        boolean active = publicWebsitePolicy.isPublicSiteOpen(partner);
         return new PublicTenantAvailability(
                 active ? PublicTenantAvailability.ACTIVE : PublicTenantAvailability.SUSPENDED,
                 partner.getName(),
@@ -159,7 +159,7 @@ public class TenantServiceImpl implements TenantService {
         // WHY filter sớm: tránh waste 1 row trong batch query cho child SUSPENDED/Trial
         // mà sẽ bị loại khỏi response.
         List<Partner> activeChildren = partnerRepository.findByParentId(partner.getId()).stream()
-                .filter(child -> !isTrialPlan(child) && child.getStatus() != PartnerStatus.SUSPENDED)
+                .filter(child -> !child.isTrialPlan() && child.getStatus() != PartnerStatus.SUSPENDED)
                 .toList();
 
         List<SubPartnerBrief> subPartners = buildSubPartnerBriefs(activeChildren, targetLang);
@@ -516,7 +516,7 @@ public class TenantServiceImpl implements TenantService {
      * lap lai 15 dong construct DTO o ca 4 noi.
      */
     private TenantAdminInfo buildAdminInfo(Partner partner) {
-        boolean isTrial = isTrialPlan(partner);
+        boolean isTrial = partner.isTrialPlan();
         boolean isTenantRoot = TENANT_ROOT_TYPES.contains(partner.getType());
 
         // Chỉ CENTER/COMPLEX mới đếm con; PARTNER thường không có children logic.
@@ -1088,7 +1088,7 @@ public class TenantServiceImpl implements TenantService {
                     + "Open Subscription to activate or renew it.");
         }
 
-        if (isTrialPlan(partner)) {
+        if (partner.isTrialPlan()) {
             throw new BusinessException(
                     "Subdomain is a paid feature. Please upgrade your plan to activate your subdomain.");
         }
@@ -1132,7 +1132,7 @@ public class TenantServiceImpl implements TenantService {
                     "A subdomain requires the Website + Custom Domain add-on. "
                     + "Open Subscription to activate or renew it.");
         }
-        if (isTrialPlan(partner)) {
+        if (partner.isTrialPlan()) {
             throw new BusinessException(
                     "Subdomain is a paid feature. Please upgrade your plan to activate your subdomain.");
         }
@@ -1373,25 +1373,13 @@ public class TenantServiceImpl implements TenantService {
      *    trực tiếp theo entitlement hiện tại. Visitor không thấy 404 trần: FE hỏi
      *    {@link #getPublicAvailability} trước và hiện trang "tạm ngưng".
      */
+    /**
+     * Luật "trang public còn mở" nằm trọn ở {@link PublicWebsitePolicy#requireOpenPublicSite}
+     * — không còn bản sao ở đây. Trước đó chỉ TenantService biết luật này, nên vé cổng /
+     * form tư vấn / đăng ký sự kiện vẫn chạy sau khi add-on Website hết hạn.
+     */
     private Partner resolveTenantRoot(String slug) {
-        Partner partner = partnerRepository.findBySlug(slug)
-                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found: " + slug));
-        if (!TENANT_ROOT_TYPES.contains(partner.getType())) {
-            throw new ResourceNotFoundException("Tenant not found: " + slug);
-        }
-        if (isTrialPlan(partner)) {
-            throw new ResourceNotFoundException("Tenant not available: " + slug);
-        }
-        if (!canHaveTenantPage(partner)) {
-            throw new ResourceNotFoundException("Tenant not available: " + slug);
-        }
-        return partner;
-    }
-
-    private boolean isTrialPlan(Partner partner) {
-        if (Boolean.TRUE.equals(partner.getIsTrial())) return true;
-        PlanType plan = PlanType.fromDisplayName(partner.getPlanName());
-        return plan == PlanType.TRIAL;
+        return publicWebsitePolicy.requireOpenPublicSite(slug);
     }
 
     /**

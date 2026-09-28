@@ -22,13 +22,16 @@ class FlexibleAddonServiceImplTest {
 
     private PartnerRepository partners;
     private FlexibleAddonSubscriptionRepository subscriptions;
+    /** §9.1: bật add-on Website phải xả cache ISR để trang lên ngay, không đợi TTL 60s. */
+    private com.moovpark.moovparkbackend.services.RevalidationService revalidation;
     private FlexibleAddonServiceImpl service;
 
     @BeforeEach
     void setUp() {
         partners = mock(PartnerRepository.class);
         subscriptions = mock(FlexibleAddonSubscriptionRepository.class);
-        service = new FlexibleAddonServiceImpl(partners, subscriptions);
+        revalidation = mock(com.moovpark.moovparkbackend.services.RevalidationService.class);
+        service = new FlexibleAddonServiceImpl(partners, subscriptions, revalidation);
     }
 
     @Test
@@ -162,6 +165,33 @@ class FlexibleAddonServiceImplTest {
                 .hasMessageContaining("missing or out of date");
 
         verifyNoInteractions(subscriptions);
+    }
+
+    @Test
+    void activatingWebsiteAddon_flushesThePublicPageCache() {
+        // Không có bước này: khách vừa trả tiền vẫn thấy trang "tạm ngưng" tới 60 giây
+        // (TTL ISR) và tưởng thanh toán thất bại — §9.1.
+        when(subscriptions.findByRootPartnerIdAndAddonCode(40, FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN))
+                .thenReturn(Optional.empty());
+        when(subscriptions.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.fulfillBundledAddons(40, java.util.List.of(FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN),
+                1, false, null);
+
+        verify(revalidation).invalidateByPartnerId(40);
+    }
+
+    @Test
+    void activatingTalent_doesNotTouchThePublicPageCache() {
+        // Talent không xuất hiện trên trang public → xả cache là vô cớ.
+        when(subscriptions.findByRootPartnerIdAndAddonCode(41, FlexibleAddonCode.TALENT_NETWORK))
+                .thenReturn(Optional.empty());
+        when(subscriptions.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.fulfillBundledAddons(41, java.util.List.of(FlexibleAddonCode.TALENT_NETWORK),
+                1, true, "talent-launch-2026-09");
+
+        verifyNoInteractions(revalidation);
     }
 
     private Partner paidProfessional(int id) {

@@ -74,6 +74,9 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     private final VietQrService vietQrService;
     private final TenantPublicUrlResolver tenantPublicUrlResolver;
     private final RevenueLedgerService revenueLedgerService;
+    // Luật "trang public còn mở" — dùng chung với trang tenant và claim JWT hasWebsite,
+    // không tự suy lại (bài học L13).
+    private final com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
 
     // ==========================================
     // PUBLIC: Ticket info + create order
@@ -533,9 +536,13 @@ public class GuestOrderServiceImpl implements GuestOrderService, TuitionPaymentA
     // HELPERS
     // ==========================================
 
+    /**
+     * Bán vé là tính năng của website (§1.3, Q6): add-on hết hạn thì ngừng bán, không chỉ
+     * ẩn trang. Trước đây hàm này chỉ tra slug nên gọi thẳng API vẫn đặt được vé cho tenant
+     * đã ngừng trả tiền.
+     */
     private Partner findPartnerBySlug(String slug) {
-        return partnerRepository.findBySlug(slug)
-                .orElseThrow(() -> new ResourceNotFoundException("Venue not found with slug: " + slug));
+        return publicWebsitePolicy.requireOpenPublicSite(slug);
     }
 
     private GuestOrder findOrderForPartner(int orderId, int partnerId) {

@@ -55,6 +55,11 @@ class GuestOrderServiceImplPaymentIntentTest {
     private TuitionPaymentGatewayResolver tuitionGatewayResolver;
 
     private GuestOrderServiceImpl service;
+    /**
+     * §9.1: bán vé đi qua luật "trang public còn mở" — tenant ngừng trả add-on Website thì
+     * không bán được nữa. Test này lo QR/tiền nên stub luật là "đang mở".
+     */
+    private com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
     /** Thật (không mock) — chính logic chọn domain riêng vs subdomain là thứ cần test. */
     private final TenantPublicUrlResolver urlResolver = new TenantPublicUrlResolver();
 
@@ -69,6 +74,7 @@ class GuestOrderServiceImplPaymentIntentTest {
         emailService = mock(EmailService.class);
         tuitionPaymentIntentRepository = mock(TuitionPaymentIntentRepository.class);
         tuitionGatewayResolver = mock(TuitionPaymentGatewayResolver.class);
+        publicWebsitePolicy = mock(com.moovpark.moovparkbackend.services.PublicWebsitePolicy.class);
         // applyOnlinePayment quy đổi số tiền qua gateway của CHÍNH đơn (intent.provider).
         // GOTCHA: phải dựng gateway TRƯỚC rồi mới thenReturn — vndGateway() có when()
         // bên trong, gọi lồng trong thenReturn là Mockito ném UnfinishedStubbingException.
@@ -87,7 +93,8 @@ class GuestOrderServiceImplPaymentIntentTest {
                 tuitionGatewayResolver,
                 new VietQrService(),
                 urlResolver,
-                mock(com.moovpark.moovparkbackend.services.RevenueLedgerService.class));
+                mock(com.moovpark.moovparkbackend.services.RevenueLedgerService.class),
+                publicWebsitePolicy);
 
         when(invoiceRepository.findByGuestOrderId(anyInt())).thenReturn(Optional.empty());
 
@@ -288,7 +295,7 @@ class GuestOrderServiceImplPaymentIntentTest {
         partner.setId(1);
         partner.setSlug("hcm1");
         partner.setBankAccounts(bank == null ? List.of() : List.of(bank));
-        when(partnerRepository.findBySlug("hcm1")).thenReturn(Optional.of(partner));
+        when(publicWebsitePolicy.requireOpenPublicSite("hcm1")).thenReturn(partner);
 
         CenterKeyConfig cfg = new CenterKeyConfig();
         cfg.setPassType(1);

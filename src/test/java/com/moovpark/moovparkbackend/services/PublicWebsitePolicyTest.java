@@ -1,8 +1,10 @@
 package com.moovpark.moovparkbackend.services;
 
+import com.moovpark.moovparkbackend.exceptions.ResourceNotFoundException;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.enums.FlexibleAddonCode;
 import com.moovpark.moovparkbackend.models.enums.PartnerType;
+import com.moovpark.moovparkbackend.models.enums.PlanType;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
@@ -46,11 +49,16 @@ class PublicWebsitePolicyTest {
 
     @BeforeEach
     void tree() {
-        center = Partner.builder().name("Center").type(PartnerType.CENTER).build();
+        // GOTCHA: planName BẮT BUỘC phải đặt. PlanType.fromDisplayName(null) trả về TRIAL,
+        // và gói Trial thì không có trang public — partner dựng thiếu plan sẽ "tạm ngưng"
+        // vì lý do chẳng liên quan gì tới add-on đang được test.
+        center = Partner.builder().name("Center").type(PartnerType.CENTER)
+                .planName(PlanType.PROFESSIONAL.getDisplayName()).build();
         center.setId(CENTER_ID);
         branch = Partner.builder().name("Branch").type(PartnerType.PARTNER).parentId(CENTER_ID).build();
         branch.setId(BRANCH_ID);
-        complex = Partner.builder().name("Complex").type(PartnerType.COMPLEX).build();
+        complex = Partner.builder().name("Complex").type(PartnerType.COMPLEX)
+                .planName(PlanType.HYPER_LICENSE.getDisplayName()).build();
         complex.setId(COMPLEX_ID);
     }
 
@@ -112,5 +120,72 @@ class PublicWebsitePolicyTest {
 
         assertThat(policy.isActiveForNode(99)).isFalse();
         assertThat(policy.isActiveForNode(null)).isFalse();
+    }
+
+    // ───────── Trang public còn mở hay đã tạm ngưng (§9.1 — chặn ở API, không chỉ ở FE) ─────────
+
+    @Test
+    @DisplayName("Add-on hết hạn: mọi endpoint public theo slug bị từ chối, không chỉ ẩn trang")
+    void suspendedSite_isRefusedBySlug() {
+        center.setSlug("abc");
+        when(partnerRepository.findBySlug("abc")).thenReturn(Optional.of(center));
+        when(flexibleAddonService.hasEntitlement(CENTER_ID, FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> policy.requireOpenPublicSite("abc"))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("not available");
+    }
+
+    @Test
+    @DisplayName("Add-on còn hiệu lực: resolve được partner để bán vé / nhận form")
+    void openSite_resolvesThePartner() {
+        center.setSlug("abc");
+        when(partnerRepository.findBySlug("abc")).thenReturn(Optional.of(center));
+        when(flexibleAddonService.hasEntitlement(CENTER_ID, FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN))
+                .thenReturn(true);
+
+        assertThat(policy.requireOpenPublicSite("abc").getId()).isEqualTo(CENTER_ID);
+    }
+
+    @Test
+    @DisplayName("Gói Trial không có trang public, dù loại node đúng")
+    void trialPlan_hasNoPublicSite() {
+        complex.setIsTrial(true);
+
+        assertThat(policy.isPublicSiteOpen(complex)).isFalse();
+    }
+
+    @Test
+    @DisplayName("Slug không tồn tại → 'not found', khác thông điệp với tạm ngưng")
+    void unknownSlug_isNotFound() {
+        when(partnerRepository.findBySlug("nope")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> policy.requireOpenPublicSite("nope"))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("not found");
+    }
+
+    @Test
+    @DisplayName("Flow bắt đầu bằng ID (đăng ký sự kiện của chi nhánh) xét theo website của ROOT")
+    void nodeFlow_followsTheRootSite() {
+        when(partnerRepository.findById(BRANCH_ID)).thenReturn(Optional.of(branch));
+        when(partnerRepository.findById(CENTER_ID)).thenReturn(Optional.of(center));
+        when(flexibleAddonService.hasEntitlement(CENTER_ID, FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> policy.requireOpenPublicSiteForNode(BRANCH_ID))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("Chi nhánh của COMPLEX: sự kiện vẫn nhận đăng ký (website lõi của tổ hợp)")
+    void complexBranchFlow_staysOpen() {
+        Partner zone = Partner.builder().name("Zone").type(PartnerType.PARTNER).parentId(COMPLEX_ID).build();
+        zone.setId(7);
+        when(partnerRepository.findById(7)).thenReturn(Optional.of(zone));
+        when(partnerRepository.findById(COMPLEX_ID)).thenReturn(Optional.of(complex));
+
+        policy.requireOpenPublicSiteForNode(7);   // không ném
     }
 }

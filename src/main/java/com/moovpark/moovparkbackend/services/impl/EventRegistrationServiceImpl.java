@@ -49,6 +49,8 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
             DateTimeFormatter.ofPattern("EEEE, dd/MM/yyyy 'luc' HH:mm", new Locale("vi", "VN"));
 
     private final EventRegistrationRepository registrationRepository;
+    // Luật "trang public còn mở" — dùng chung với trang tenant và claim JWT hasWebsite.
+    private final com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
     private final EventRepository eventRepository;
     private final InvoiceRepository invoiceRepository;
     private final PartnerRepository partnerRepository;
@@ -81,6 +83,11 @@ public class EventRegistrationServiceImpl implements EventRegistrationService {
         if (!event.isActive()) {
             throw new IllegalStateException("Event is no longer accepting registrations");
         }
+
+        // Sự kiện là tính năng phát sinh từ website (§1.3, Q6): add-on Website hết hạn thì
+        // form đăng ký trên trang cũng phải đóng, không chỉ ẩn trang. Đi qua đúng luật dùng
+        // chung để không lệch với trang "tạm ngưng" mà khách đang thấy.
+        publicWebsitePolicy.requireOpenPublicSiteForNode(event.getPartnerId());
 
         // ===== Validate input — KHONG TRUST client =====
         validateName(request.getCustomerName());

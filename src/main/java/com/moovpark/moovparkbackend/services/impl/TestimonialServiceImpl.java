@@ -23,6 +23,8 @@ import java.util.List;
 public class TestimonialServiceImpl implements TestimonialService {
 
     private final TestimonialRepository testimonialRepository;
+    // Luật "trang public còn mở" — dùng chung với trang tenant và claim JWT hasWebsite.
+    private final com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
     private final PartnerRepository partnerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantService tenantService;
@@ -128,6 +130,10 @@ public class TestimonialServiceImpl implements TestimonialService {
     @Override
     @Transactional
     public Testimonial submitCustomerReview(Integer partnerId, Testimonial review) {
+        // Form gửi đánh giá nằm trên website của tenant → website tạm ngưng thì không nhận
+        // nữa (cùng luật với vé cổng / form tư vấn / đăng ký sự kiện).
+        publicWebsitePolicy.requireOpenPublicSiteForNode(partnerId);
+
         // ===== Sanitize input — KHONG TRUST client =====
         // WHY override field? Visitor co the gui isActive=true, source=ADMIN trong
         // payload de cheat. Server force lai cac field nay.

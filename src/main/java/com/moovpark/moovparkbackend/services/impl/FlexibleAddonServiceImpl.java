@@ -31,6 +31,9 @@ public class FlexibleAddonServiceImpl implements FlexibleAddonService {
 
     private final PartnerRepository partnerRepository;
     private final FlexibleAddonSubscriptionRepository repository;
+    // Xả cache ISR của trang public khi add-on Website bật (§9.1). AFTER_COMMIT + @Async
+    // nằm trong RevalidationService, nên gọi ở đây không ghép HTTP vào transaction.
+    private final com.moovpark.moovparkbackend.services.RevalidationService revalidationService;
 
     @Override
     public List<CatalogItem> getCatalog() {
@@ -204,6 +207,20 @@ public class FlexibleAddonServiceImpl implements FlexibleAddonService {
         entity.setCancelAtPeriodEnd(false);
         entity.setUpdatedAt(now);
         repository.save(entity);
+
+        // §9.1: add-on Website vừa bật thì trang public phải lên NGAY, không đợi TTL 60 giây
+        // của ISR. Không có bước này, khách vừa trả tiền vẫn thấy trang "tạm ngưng" cả một
+        // phút và tưởng thanh toán thất bại.
+        //
+        // WHY chỉ WEBSITE_CUSTOM_DOMAIN: Talent và AI Suite không đổi gì trên trang public,
+        // gọi webhook cho chúng là xả cache vô cớ.
+        //
+        // Hết hạn thì vẫn dựa TTL 60 giây: hết hạn là sự kiện theo THỜI GIAN, không có ai
+        // bấm gì để mà bắt sự kiện. Lệch tối đa một phút theo chiều "còn hiện" là chấp nhận
+        // được; ngược lại API đã chặn ngay từ giây đầu (PublicWebsitePolicy).
+        if (code == FlexibleAddonCode.WEBSITE_CUSTOM_DOMAIN) {
+            revalidationService.invalidateByPartnerId(rootPartnerId);
+        }
     }
 
     private FlexibleAddonSubscription startTalentTrial(Integer rootPartnerId,

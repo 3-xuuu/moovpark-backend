@@ -77,6 +77,9 @@ public class LeadServiceImpl implements LeadService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final LeadRepository leadRepository;
+    // Luật "trang public còn mở" — dùng chung với trang tenant và claim JWT hasWebsite,
+    // không tự suy lại (bài học L13).
+    private final com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
     private final LeadStageEventRepository stageEventRepository;
     private final LeadActivityRepository activityRepository;
     private final StaffRepository staffRepository;
@@ -727,8 +730,11 @@ public class LeadServiceImpl implements LeadService {
     @Override
     @Transactional
     public void submitPublic(String slug, PublicLeadRequest request) {
-        Partner partner = partnerRepository.findBySlug(slug)
-                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found with slug " + slug));
+        // Form này SỐNG TRÊN website của tenant → website tạm ngưng thì form cũng không
+        // nhận nữa. Webhook fanpage/Zalo (submitFromWebhook) CỐ Ý không đi qua luật này:
+        // nó không nằm trên website, xác thực bằng intake_token riêng của tenant, và là
+        // đường vào CRM của chính họ — chặn nó là làm mất lead không liên quan add-on.
+        Partner partner = publicWebsitePolicy.requireOpenPublicSite(slug);
 
         Integer ownerPartnerId = partner.getId();
         if (request.branchId() != null && !request.branchId().equals(partner.getId())) {

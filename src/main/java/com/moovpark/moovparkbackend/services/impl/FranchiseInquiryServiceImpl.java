@@ -24,14 +24,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class FranchiseInquiryServiceImpl implements FranchiseInquiryService {
 
     private final FranchiseInquiryRepository repository;
+    // Luật "trang public còn mở" — dùng chung với trang tenant và claim JWT hasWebsite.
+    private final com.moovpark.moovparkbackend.services.PublicWebsitePolicy publicWebsitePolicy;
     private final PartnerRepository partnerRepository;
     private final FranchisePageRepository franchisePageRepository;
 
     @Override
     @Transactional
     public String submitInquiry(String slug, CreateFranchiseInquiryRequest request) {
-        Partner partner = partnerRepository.findBySlug(slug)
-                .orElseThrow(() -> new ResourceNotFoundException("Tenant not found with slug " + slug));
+        // Trang "cơ hội nhượng quyền" là một trang của website tenant → tạm ngưng thì form
+        // cũng đóng (cùng luật với vé cổng / form tư vấn / đăng ký sự kiện / đánh giá).
+        Partner partner = publicWebsitePolicy.requireOpenPublicSite(slug);
 
         FranchiseInquiry entity = FranchiseInquiry.builder()
                 .partnerId(partner.getId())
