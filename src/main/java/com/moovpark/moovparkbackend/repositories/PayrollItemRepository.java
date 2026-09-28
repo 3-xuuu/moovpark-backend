@@ -12,6 +12,8 @@ import org.springframework.stereotype.Repository;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 
 /**
  * WHY mọi truy vấn theo người đều mang {@code subjectType}: {@code staffId} chỉ
@@ -20,6 +22,30 @@ import java.util.Optional;
  */
 @Repository
 public interface PayrollItemRepository extends JpaRepository<PayrollItem, Integer> {
+
+    interface BranchAmountRow {
+        Integer getBranchId();
+        BigDecimal getCurValue();
+        BigDecimal getPrevValue();
+    }
+
+    @Query(value = """
+            SELECT i.partner_id AS branchId,
+                   COALESCE(SUM(i.amount) FILTER (WHERE p.period BETWEEN :fromMonth AND :toMonth), 0) AS curValue,
+                   COALESCE(SUM(i.amount) FILTER (WHERE p.period BETWEEN :prevFromMonth AND :prevToMonth), 0) AS prevValue
+            FROM payroll_items i
+            JOIN payroll_periods p ON p.id = i.period_id
+            WHERE i.partner_id IN (:branchIds)
+              AND p.status IN ('LOCKED', 'APPROVED', 'PAID')
+              AND p.period BETWEEN :prevFromMonth AND :toMonth
+            GROUP BY i.partner_id
+            """, nativeQuery = true)
+    List<BranchAmountRow> aggregateCostByBranch(
+            @Param("branchIds") Collection<Integer> branchIds,
+            @Param("prevFromMonth") LocalDate prevFromMonth,
+            @Param("prevToMonth") LocalDate prevToMonth,
+            @Param("fromMonth") LocalDate fromMonth,
+            @Param("toMonth") LocalDate toMonth);
 
     List<PayrollItem> findByPeriodIdOrderByStaffIdAscItemTypeAsc(Integer periodId);
 

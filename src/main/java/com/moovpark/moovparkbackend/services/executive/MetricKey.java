@@ -16,5 +16,11 @@ public enum MetricKey {
     /** Công nợ quá hạn (snapshot) — xem ReceivableMetricProvider. */
     RECEIVABLE_OVERDUE,
     /** Sĩ số ròng (new − churn) trong kỳ — xem EnrollmentMetricProvider. */
-    ENROLLMENT_NET
+    ENROLLMENT_NET,
+    /** Số lớp đang mở; chưa phải tỉ lệ lấp đầy cho tới khi enrollment đủ dữ liệu. */
+    CAPACITY,
+    /** Tổng chi phí payroll / gross revenue trong kỳ, đơn vị phần trăm. */
+    STAFF_COST_RATIO,
+    /** Điểm review trung bình 1-5 trong kỳ. */
+    SATISFACTION
 }

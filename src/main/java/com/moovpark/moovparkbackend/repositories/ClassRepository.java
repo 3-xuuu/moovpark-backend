@@ -14,6 +14,20 @@ import java.util.Optional;
 @Repository
 public interface ClassRepository extends JpaRepository<ClassEntity, Integer> {
 
+    interface BranchCountRow {
+        Integer getBranchId();
+        Long getCurValue();
+    }
+
+    @Query(value = """
+            SELECT c.partner_id AS branchId, COUNT(*) AS curValue
+            FROM classes c
+            WHERE c.partner_id IN (:branchIds)
+              AND c.closed_at IS NULL
+            GROUP BY c.partner_id
+            """, nativeQuery = true)
+    List<BranchCountRow> countOpenByBranch(@Param("branchIds") List<Integer> branchIds);
+
     @Query("SELECT c FROM ClassEntity c WHERE c.partnerId = :partnerId OR c.partnerId IN (SELECT p.id FROM Partner p WHERE p.parentId = :partnerId)")
     List<ClassEntity> findByPartnerId(@Param("partnerId") Integer partnerId);
 

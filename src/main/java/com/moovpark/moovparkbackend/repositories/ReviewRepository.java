@@ -9,9 +9,32 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDateTime;
 
 @Repository
 public interface ReviewRepository extends JpaRepository<Review, Integer> {
+
+    interface BranchPeriodRatingRow {
+        Integer getBranchId();
+        Double getCurValue();
+        Double getPrevValue();
+    }
+
+    @Query(value = """
+            SELECT r.branch_id AS branchId,
+                   AVG(r.rating) FILTER (WHERE r.created_at BETWEEN :from AND :to) AS curValue,
+                   AVG(r.rating) FILTER (WHERE r.created_at BETWEEN :prevFrom AND :prevTo) AS prevValue
+            FROM reviews r
+            WHERE r.branch_id IN (:branchIds)
+              AND r.created_at BETWEEN :prevFrom AND :to
+            GROUP BY r.branch_id
+            """, nativeQuery = true)
+    List<BranchPeriodRatingRow> aggregateRatingByBranch(
+            @Param("branchIds") List<Integer> branchIds,
+            @Param("prevFrom") LocalDateTime prevFrom,
+            @Param("prevTo") LocalDateTime prevTo,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
 
     /** Review hien tai cua 1 con cho 1 target (upsert + hien lai khi mo lai). */
     Optional<Review> findByParentIdAndStudentIdAndTargetTypeAndTargetId(

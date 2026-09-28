@@ -1,0 +1,54 @@
+package com.moovpark.moovparkbackend.services.executive.metrics;
+
+import com.moovpark.moovparkbackend.repositories.PayrollItemRepository;
+import com.moovpark.moovparkbackend.repositories.RevenueLedgerRepository;
+import com.moovpark.moovparkbackend.services.executive.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Đợt B: payroll cost / gross revenue (%), chỉ trả khi cả cost và revenue có dữ liệu. */
+@Component
+@RequiredArgsConstructor
+public class StaffCostRatioMetricProvider implements BranchMetricProvider {
+    private final PayrollItemRepository payrollItemRepository;
+    private final RevenueLedgerRepository revenueLedgerRepository;
+
+    @Override public MetricKey key() { return MetricKey.STAFF_COST_RATIO; }
+    @Override public MetricDirection direction() { return MetricDirection.LOWER_IS_BETTER; }
+
+    @Override
+    public Map<Integer, MetricCell> compute(ExecutiveScope scope) {
+        Map<Integer, PayrollItemRepository.BranchAmountRow> costs = new HashMap<>();
+        for (PayrollItemRepository.BranchAmountRow row : payrollItemRepository.aggregateCostByBranch(
+                scope.branchIds(), scope.prevFrom().toLocalDate(), scope.prevTo().toLocalDate(),
+                scope.from().toLocalDate(), scope.to().toLocalDate())) {
+            costs.put(row.getBranchId(), row);
+        }
+
+        Map<Integer, RevenueLedgerRepository.BranchAmountRow> revenues = new HashMap<>();
+        for (RevenueLedgerRepository.BranchAmountRow row : revenueLedgerRepository.aggregateGrossByBranch(
+                scope.rootId(), scope.branchIds(), scope.prevFrom(), scope.from(), scope.to(), scope.prevTo())) {
+            revenues.put(row.getBranchId(), row);
+        }
+
+        Map<Integer, MetricCell> result = new HashMap<>();
+        costs.forEach((branchId, cost) -> {
+            RevenueLedgerRepository.BranchAmountRow revenue = revenues.get(branchId);
+            if (revenue == null || revenue.getCurValue() == null || revenue.getCurValue().signum() == 0) return;
+            BigDecimal current = percent(cost.getCurValue(), revenue.getCurValue());
+            BigDecimal previous = revenue.getPrevValue() != null && revenue.getPrevValue().signum() != 0
+                    ? percent(cost.getPrevValue(), revenue.getPrevValue()) : null;
+            result.put(branchId, MetricCell.of(current, previous));
+        });
+        return result;
+    }
+
+    private static BigDecimal percent(BigDecimal cost, BigDecimal revenue) {
+        return cost.multiply(BigDecimal.valueOf(100)).divide(revenue, 4, RoundingMode.HALF_UP);
+    }
+}

@@ -3,6 +3,8 @@ package com.moovpark.moovparkbackend.services.executive.impl;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.BranchMatrixResponse;
 import com.moovpark.moovparkbackend.exceptions.BusinessException;
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.MetricColumn;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseMetric;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseResponse;
 import com.moovpark.moovparkbackend.models.Partner;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.repositories.PartnerRepository;
@@ -28,6 +30,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /**
  * Orchestrator Branch Matrix — xem docs/EXECUTIVE_DASHBOARD_PLAN.md §3.4.
@@ -95,6 +99,35 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
                 .toList();
 
         return new BranchMatrixResponse(columns, rows, currencyCode, from, to, Instant.now());
+    }
+
+    @Override
+    public PulseResponse getOverview(User caller, LocalDate from, LocalDate to) {
+        BranchMatrixResponse matrix = getBranchMatrix(caller, from, to, null, true);
+        List<MetricKey> pulseKeys = List.of(MetricKey.REVENUE, MetricKey.RECEIVABLE_OVERDUE,
+                MetricKey.ENROLLMENT_NET, MetricKey.CAPACITY, MetricKey.SATISFACTION);
+        List<PulseMetric> metrics = pulseKeys.stream()
+                .map(key -> aggregatePulse(key, matrix))
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        return new PulseResponse(metrics, matrix.currencyCode(), from, to, matrix.asOf());
+    }
+
+    private PulseMetric aggregatePulse(MetricKey key, BranchMatrixResponse matrix) {
+        List<MetricCell> cells = matrix.rows().stream().map(r -> r.metrics().get(key))
+                .filter(java.util.Objects::nonNull).toList();
+        if (cells.isEmpty()) return null;
+        boolean average = key == MetricKey.SATISFACTION;
+        BigDecimal current = cells.stream().map(MetricCell::value).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (average) current = current.divide(BigDecimal.valueOf(cells.size()), 4, RoundingMode.HALF_UP);
+        List<BigDecimal> previousValues = cells.stream().map(MetricCell::previousValue)
+                .filter(java.util.Objects::nonNull).toList();
+        BigDecimal previous = previousValues.isEmpty() ? null
+                : previousValues.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (average && previous != null) {
+            previous = previous.divide(BigDecimal.valueOf(previousValues.size()), 4, RoundingMode.HALF_UP);
+        }
+        return new PulseMetric(key, providerDirection(key), MetricCell.of(current, previous));
     }
 
     /**

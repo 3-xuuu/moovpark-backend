@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.controllers;
 
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.BranchMatrixResponse;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.executive.ExecutiveDashboardService;
 import com.moovpark.moovparkbackend.services.executive.MetricKey;
@@ -58,6 +59,17 @@ public class ExecutiveDashboardController {
 
         return ResponseEntity.ok(executiveDashboardService.getBranchMatrix(
                 user, fromDate, toDate, parseSortKey(sort), desc));
+    }
+
+    @Operation(summary = "Pulse — 5 KPI toàn chuỗi và biến động so với kỳ trước")
+    @GetMapping("/overview")
+    public ResponseEntity<PulseResponse> getOverview(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @AuthenticationPrincipal User user) {
+        if (fromDate == null) fromDate = LocalDate.now().minusDays(30);
+        if (toDate == null) toDate = LocalDate.now();
+        return ResponseEntity.ok(executiveDashboardService.getOverview(user, fromDate, toDate));
     }
 
     /** sort không hợp lệ/rỗng → null, service tự fallback MetricKey.REVENUE. */

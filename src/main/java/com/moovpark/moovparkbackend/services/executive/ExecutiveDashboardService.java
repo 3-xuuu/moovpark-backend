@@ -1,6 +1,7 @@
 package com.moovpark.moovparkbackend.services.executive;
 
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.BranchMatrixResponse;
+import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.PulseResponse;
 import com.moovpark.moovparkbackend.models.User;
 
 import java.time.LocalDate;
@@ -26,4 +27,6 @@ public interface ExecutiveDashboardService {
      */
     BranchMatrixResponse getBranchMatrix(User caller, LocalDate from, LocalDate to,
                                           MetricKey sortKey, boolean descending);
+
+    PulseResponse getOverview(User caller, LocalDate from, LocalDate to);
 }

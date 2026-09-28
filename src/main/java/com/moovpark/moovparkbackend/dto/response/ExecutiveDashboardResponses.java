@@ -7,6 +7,7 @@ import com.moovpark.moovparkbackend.services.executive.MetricKey;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import com.moovpark.moovparkbackend.services.executive.MetricCell;
 
 /**
  * Response DTOs cho Executive Dashboard module — xem
@@ -46,4 +47,14 @@ public class ExecutiveDashboardResponses {
             MetricDirection direction
     ) {
     }
+
+    public record PulseMetric(MetricKey key, MetricDirection direction, MetricCell cell) {}
+
+    public record PulseResponse(
+            List<PulseMetric> metrics,
+            String currencyCode,
+            LocalDate from,
+            LocalDate to,
+            Instant asOf
+    ) {}
 }
