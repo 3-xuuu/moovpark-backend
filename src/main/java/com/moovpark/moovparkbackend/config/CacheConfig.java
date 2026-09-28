@@ -40,6 +40,7 @@ public class CacheConfig {
     public static final String PUBLIC_TEACHERS = "publicTeachers";
     public static final String PUBLIC_LANDING = "publicLanding";
     public static final String VN_BANKS = "vnBanks";
+    public static final String EXECUTIVE_BRANCH_MATRIX = "executiveBranchMatrix";
 
     @Bean
     public CacheManager cacheManager() {
@@ -47,7 +48,8 @@ public class CacheConfig {
                 PUBLIC_TENANT,
                 PUBLIC_COURSES,
                 PUBLIC_TEACHERS,
-                PUBLIC_LANDING
+                PUBLIC_LANDING,
+                EXECUTIVE_BRANCH_MATRIX
         );
         manager.setCaffeine(Caffeine.newBuilder()
                 .expireAfterWrite(Duration.ofMinutes(5))

@@ -5,6 +5,7 @@ import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.Pul
 import com.moovpark.moovparkbackend.dto.response.ExecutiveDashboardResponses.TrendResponse;
 import com.moovpark.moovparkbackend.models.User;
 import com.moovpark.moovparkbackend.services.executive.ExecutiveDashboardService;
+import com.moovpark.moovparkbackend.services.executive.ExecutiveDashboardExportService;
 import com.moovpark.moovparkbackend.services.executive.MetricKey;
 import com.moovpark.moovparkbackend.services.executive.BranchMatrixRow;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,6 +13,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -37,6 +40,7 @@ import java.util.List;
 public class ExecutiveDashboardController {
 
     private final ExecutiveDashboardService executiveDashboardService;
+    private final ExecutiveDashboardExportService exportService;
 
     /**
      * WHY PARTNER (chủ chi nhánh) cũng được phép gọi, không chỉ CENTER/COMPLEX?
@@ -62,6 +66,37 @@ public class ExecutiveDashboardController {
 
         return ResponseEntity.ok(executiveDashboardService.getBranchMatrix(
                 user, fromDate, toDate, parseSortKey(sort), desc));
+    }
+
+    @GetMapping("/branch-matrix.xlsx")
+    public ResponseEntity<byte[]> exportBranchMatrixXlsx(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) String sort,
+            @RequestParam(defaultValue = "true") boolean desc,
+            @AuthenticationPrincipal User user) {
+        return download(exportService.exportXlsx(user, fromDate, toDate, parseSortKey(sort), desc),
+                "MoovPark-Branch-Matrix-" + toDate + ".xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    @GetMapping("/branch-matrix.pdf")
+    public ResponseEntity<byte[]> exportBranchMatrixPdf(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) String sort,
+            @RequestParam(defaultValue = "true") boolean desc,
+            @AuthenticationPrincipal User user) {
+        return download(exportService.exportPdf(user, fromDate, toDate, parseSortKey(sort), desc),
+                "MoovPark-Branch-Matrix-" + toDate + ".pdf", MediaType.APPLICATION_PDF_VALUE);
+    }
+
+    private ResponseEntity<byte[]> download(byte[] body, String filename, String contentType) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(MediaType.parseMediaType(contentType))
+                .contentLength(body.length)
+                .body(body);
     }
 
     @Operation(summary = "Pulse — 5 KPI toàn chuỗi và biến động so với kỳ trước")

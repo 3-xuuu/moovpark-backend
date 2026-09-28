@@ -29,7 +29,9 @@ import com.moovpark.moovparkbackend.services.executive.MetricDirection;
 import com.moovpark.moovparkbackend.services.executive.MetricKey;
 import com.moovpark.moovparkbackend.services.executive.metrics.BranchMetricProvider;
 import com.moovpark.moovparkbackend.utils.CurrencyResolver;
+import com.moovpark.moovparkbackend.config.CacheConfig;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -68,6 +70,9 @@ public class ExecutiveDashboardServiceImpl implements ExecutiveDashboardService 
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(value = CacheConfig.EXECUTIVE_BRANCH_MATRIX,
+            key = "#caller.id + ':' + #from + ':' + #to + ':' + (#sortKey == null ? 'REVENUE' : #sortKey.name()) + ':' + #descending",
+            sync = true)
     public BranchMatrixResponse getBranchMatrix(User caller, LocalDate from, LocalDate to,
                                                  MetricKey sortKey, boolean descending) {
         // WHY branchIds LUÔN từ CallerContext, KHÔNG NHẬN branchId nào từ client:
